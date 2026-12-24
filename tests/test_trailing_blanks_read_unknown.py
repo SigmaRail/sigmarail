@@ -494,3 +494,60 @@ def test_profitability_is_unknown_with_an_unknown_return_on_equity(run):
 
 def test_momentum_is_unknown_with_an_unknown_margin_and_the_composite_is_unchanged(run):
     assert _rounded(_ratings_world(run)["ratings"]["NOGM"]) == {**ALL_RATED, "high_growth_momentum_rating": None}
+
+
+# --- yearly growth in mrt_derived (ADR 0139 rule 2) ------------------------------------------------
+
+#: Five trailing rows a company, one a quarter; growth is read on the last. It compares the last
+#: value with the one four rows earlier, so only those two decide whether it is known.
+GROWTH_DATES = ("2023-06-30", "2023-09-30", "2023-12-31", "2024-03-31", "2024-06-30")
+#: field -> (the value four rows earlier, the last value, the growth worked by hand).
+GROWTH: dict[str, tuple[float, float, float]] = {
+    "roa": (0.25, 0.375, 0.5),               # (0.375 - 0.25) / 0.25
+    "roe": (0.5, 0.625, 0.25),               # (0.625 - 0.5) / 0.5
+    "roic": (0.5, 0.375, -0.25),             # (0.375 - 0.5) / 0.5
+    "capex_abs": (40_000.0, 100_000.0, 1.5),  # (100,000 - 40,000) / 40,000
+}
+GROWTH_COLUMNS = ("roa_yoy_growth", "roe_yoy_growth", "roic_yoy_growth", "capex_yoy_growth")
+KNOWN_GROWTH = dict(zip(GROWTH_COLUMNS, (worked for _first, _last, worked in GROWTH.values())))
+NO_GROWTH = dict.fromkeys(GROWTH_COLUMNS)
+#: ticker -> (positions of the five rows left blank, the positions the company has no row for).
+GROWTH_CASES: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {
+    "FULL": ((), ()),
+    "MIDONE": ((2,), ()),
+    "MIDALL": ((1, 2, 3), ()),
+    "NOLAST": ((4,), ()),
+    "NOFRST": ((0,), ()),
+    "FOUR": ((), (0,)),
+}
+
+
+def _growth_world(run: Run) -> Rows:
+    script = base({t: ("Tech", "Software") for t in GROWTH_CASES}, MRT_FILE, "170-schema-mrt_derived.sql")
+    for ticker, (blank, missing) in GROWTH_CASES.items():
+        for position, day in enumerate(GROWTH_DATES):
+            if position in missing:
+                continue
+            # The three rows between the ends hold another value, so a growth that read one of them is wrong.
+            row = {field: None if position in blank else (first if position == 0 else last if position == 4 else 9.0)
+                   for field, (first, last, _worked) in GROWTH.items()}
+            script += (f"INSERT INTO mrt (ticker, date, {', '.join(row)}) VALUES "
+                       f"('{ticker}', '{day}', {', '.join(_literal(v) for v in row.values())});\n")
+    script += fill("170-schema-mrt_derived.sql")
+    return world(run, script, {"growth": (
+        f"SELECT ticker, {', '.join(GROWTH_COLUMNS)} FROM mrt_derived FINAL WHERE date = '{GROWTH_DATES[-1]}'",
+        GROWTH_COLUMNS)})
+
+
+def test_every_growth_case_has_a_last_row(run):
+    assert sorted(_growth_world(run)["growth"]) == sorted(GROWTH_CASES)
+
+
+@pytest.mark.parametrize("ticker", ["FULL", "MIDONE", "MIDALL"])
+def test_yearly_growth_is_known_when_both_ends_are_known_whatever_lies_between(run, ticker):
+    assert _growth_world(run)["growth"][ticker] == KNOWN_GROWTH
+
+
+@pytest.mark.parametrize("ticker", ["NOLAST", "NOFRST", "FOUR"])
+def test_yearly_growth_is_unknown_without_the_last_value_the_earlier_one_or_a_fifth_row(run, ticker):
+    assert _growth_world(run)["growth"][ticker] == NO_GROWTH

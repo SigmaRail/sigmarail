@@ -19,6 +19,39 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
 import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
 
+/** How many labels the return axis carries, 0 among them. */
+const MIN_RETURN_TICKS = 5;
+const MAX_RETURN_TICKS = 8;
+
+/**
+ * The return axis, in percent units, lowest first: evenly spaced labels on a round step that
+ * reach the lowest and highest returns, five to eight of them, 0 always one (#1467). The step is
+ * the smallest of 0.5, 1, 2, 5, 10, 20, 50… that needs no more than eight labels; half a percent
+ * is the smallest because labels are written to one decimal. When that leaves fewer than five,
+ * labels are added on the side where the line has less room. The chart's scale runs from the
+ * first label to the last.
+ */
+export function returnTicks(lowPct: number, highPct: number): number[] {
+  const low = Math.min(0, lowPct);
+  const high = Math.max(0, highPct);
+  // A return a rounding error past a step (0.6 * 100 = 60.00000000000001) is on that step.
+  const reach = (step: number) => [Math.floor(low / step + 1e-9), Math.ceil(high / step - 1e-9)] as const;
+  let step = 0.5;
+  for (let size = 1; reach(step)[1] - reach(step)[0] + 1 > MAX_RETURN_TICKS; size *= 10) {
+    step = [size, size * 2, size * 5].find((s) => reach(s)[1] - reach(s)[0] + 1 <= MAX_RETURN_TICKS) ?? size * 5;
+  }
+  let [first, last] = reach(step);
+  while (last - first + 1 < MIN_RETURN_TICKS) {
+    const roomAbove = last * step - high;
+    const roomBelow = low - first * step;
+    if (roomAbove < roomBelow || (roomAbove === roomBelow && last >= -first)) last += 1;
+    else first -= 1;
+  }
+  const ticks: number[] = [];
+  for (let i = first; i <= last; i += 1) ticks.push(i * step || 0);
+  return ticks;
+}
+
 export interface ShiftedTimelineDay {
   dayIndex: number; // 0, 1, 2, ...
   date: string;
@@ -238,11 +271,9 @@ export function DayZeroShiftedTimelinePanel({
     const innerH = svgH - pad.top - pad.bottom;
 
     const cumVals = days.map((d) => d.cumulativeReturnPct);
-    const rawMin = Math.min(0, ...cumVals);
-    const rawMax = Math.max(0, ...cumVals);
-    const span = rawMax - rawMin || 2;
-    const minVal = Math.floor(rawMin - span * 0.15);
-    const maxVal = Math.ceil(rawMax + span * 0.15);
+    const ticks = returnTicks(Math.min(...cumVals), Math.max(...cumVals));
+    const minVal = ticks[0]!;
+    const maxVal = ticks[ticks.length - 1]!;
 
     const scaleX = (dIdx: number) =>
       pad.left + (dIdx / Math.max(1, days.length - 1)) * innerW;
@@ -263,8 +294,7 @@ export function DayZeroShiftedTimelinePanel({
       pad,
       innerW,
       innerH,
-      minVal,
-      maxVal,
+      ticks,
       scaleX,
       scaleY,
       linePoints,
@@ -431,9 +461,7 @@ export function DayZeroShiftedTimelinePanel({
               />
 
               {/* Grid Lines & Labels */}
-              {[-4, -2, 0, 2, 4, 6, 8, 10, 12, 14, 16].filter(
-                (v) => v >= timelineData.minVal && v <= timelineData.maxVal
-              ).map((v) => {
+              {timelineData.ticks.map((v) => {
                 const y = timelineData.scaleY(v);
                 return (
                   <g key={v}>

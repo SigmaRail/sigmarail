@@ -13596,7 +13596,7 @@
         {
           "name": "capex_yoy_growth",
           "type": "Nullable(Float64)",
-          "comment": "kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.",
+          "comment": "kind=sigmarail_derived. (capex_abs - capex_abs four trailing-year rows earlier) / its absolute value; unknown when either value is unknown, the earlier value is 0, or the company has fewer than four earlier rows.",
           "id": "sigmarail.field.mrt_derived.capex_yoy_growth.capex_yoy_growth",
           "classification": "sharadar_derived",
           "lineage_roots": [
