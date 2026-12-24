@@ -208,6 +208,21 @@ describe("V3TickerQuickLook (issue #474)", () => {
     expect(screen.getByTestId("v3-quick-look-why").textContent).toMatch(/price_above_sma200dyes/);
   });
 
+  it("dates the last close by the last day that has one (#1102)", async () => {
+    const unpriced = { open: null, high: null, low: null, close: null, volume: null };
+    overview.mockResolvedValue({
+      ticker: "BBB",
+      as_of: "2026-12-04",
+      as_of_kpis: {},
+      chart_series: [
+        { time: "2026-11-20", open: 1, high: 1, low: 1, close: 1, volume: 1 },
+        { time: "2026-12-04", ...unpriced },
+      ],
+    });
+    renderQuickLook();
+    expect(await screen.findByText(/Price to 2026-12-04 \(last close 2026-11-20\)/)).toBeTruthy();
+  });
+
   it("says when the summary can't load, with Try again", async () => {
     overview.mockRejectedValue(new Error("Server unavailable"));
     renderQuickLook();

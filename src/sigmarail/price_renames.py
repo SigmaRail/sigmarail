@@ -40,7 +40,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, TypeVar
 
 from sigmarail import ch_deletes
 from sigmarail.ch_deletes import (  # noqa: F401  (re-exported for callers and tests)
@@ -501,6 +501,24 @@ def chain_symbols(renames: Sequence[Rename], symbols: Set[str]) -> Set[str]:
                 out |= {rename.old, rename.new}
                 changed = True
     return out
+
+
+T = TypeVar("T")
+
+
+def approved_lines(path: Path, parse: Callable[[Any], T]) -> List[T]:
+    """Every line of a ``--report`` file, read by ``parse``. Raises ValueError unless all of it can be read."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ValueError(f"{path} cannot be read: {error}") from error
+    lines = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        try:
+            lines.append(parse(json.loads(raw)))
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise ValueError(f"{path}, line {number}, is not a line this version's --report writes") from error
+    return lines
 
 
 class ReadOnlyClient:

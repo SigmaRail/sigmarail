@@ -232,7 +232,7 @@ def test_only_a_full_successful_download_checks_renames(overrides, ok, expected)
     assert load.should_check_renames(_args(**overrides), ok) is expected
 
 
-def _run_main(monkeypatch, argv, step, *, load_ok=True):
+def _run_main(monkeypatch, argv, step, *, load_ok=True, fundamentals=None):
     calls = MagicMock()  # records the order of load, rename step and backup
     loader = calls.loader
     loader.SHARADAR_TABLES = {"ACTIONS": {"date_field": "date"}}
@@ -248,6 +248,7 @@ def _run_main(monkeypatch, argv, step, *, load_ok=True):
         patch("sigmarail.load.optimize_tables", return_value=True),
         patch("sigmarail.load._print_event_summary"),
         patch("sigmarail.load.apply_new_renames", step),
+        patch("sigmarail.load.apply_fundamentals_renames", fundamentals or MagicMock(return_value=[])),
     ):
         code = load.main()
     order = [c[0] for c in calls.mock_calls if c[0] in ("loader.load_csv_files", "step", "loader.backup_csv_files")]
@@ -265,6 +266,24 @@ def test_the_daily_load_runs_the_rename_step_read_only_after_the_load_and_before
     step = MagicMock(return_value=[])
     assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], step)[0] == 0
     assert step.call_args.kwargs["apply"] is True
+
+
+def test_the_fundamentals_step_follows_the_price_step_under_the_same_switches(monkeypatch, capsys):
+    prices, stored = MagicMock(return_value=[]), MagicMock(return_value=[])
+    assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], prices, fundamentals=stored)[0] == 0
+    assert stored.call_args.kwargs == {"apply": True}
+    stored = MagicMock(return_value=[])
+    assert _run_main(monkeypatch, [*DAILY, "--no-renames"], prices, fundamentals=stored)[0] == 0
+    stored.assert_not_called()
+    failed_prices = MagicMock(side_effect=load.RenameStepError("loading failed", inserted=True))
+    assert _run_main(monkeypatch, DAILY, failed_prices, fundamentals=stored)[0] == 1
+    stored.assert_not_called()
+    # A failure stops populate only when rows had started to change, whatever the switch:
+    # the step can be read-only under --apply-renames.
+    for inserted, code in ((False, 0), (True, 1)):
+        stored = MagicMock(side_effect=load.RenameStepError("Read timed out", inserted=inserted))
+        assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], prices, fundamentals=stored)[0] == code
+        assert "FUNDAMENTALS RENAME STEP FAILED: Read timed out" in capsys.readouterr().out
 
 
 def test_a_failed_load_skips_the_rename_step(monkeypatch):
