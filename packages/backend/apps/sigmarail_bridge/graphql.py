@@ -57,22 +57,23 @@ def _first_saved_by_run(tenant, rows) -> dict:
     return {pk: saved.get((s.pk, h)) if s is not None else None for pk, (s, h) in versions.items()}
 
 
+def tenant_key(tenant_id):
+    """The tenant's own ID, from its global ID or the bare ID; both are accepted as ``tenantId``."""
+    try:
+        type_name, decoded_id = from_global_id(tenant_id)
+    except (TypeError, ValueError):
+        return tenant_id
+    return decoded_id if type_name == "TenantType" else tenant_id
+
+
 def _authorize_tenant(info, tenant_id):
     """Require an authenticated user with accepted membership in tenant_id."""
     user = getattr(info.context, "user", None)
     if user is None or not user.is_authenticated:
         raise ValidationError("Authentication is required.")
 
-    raw_tenant_id = tenant_id
-    try:
-        type_name, decoded_id = from_global_id(tenant_id)
-        if type_name == "TenantType":
-            raw_tenant_id = decoded_id
-    except (TypeError, ValueError):
-        pass
-
     tenant = get_current_tenant_with_membership_check(
-        raw_tenant_id, user, getattr(info.context, "_request", info.context)
+        tenant_key(tenant_id), user, getattr(info.context, "_request", info.context)
     )
     if tenant is None:
         raise ValidationError("You are not a member of this tenant.")

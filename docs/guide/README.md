@@ -18,7 +18,8 @@ Studio's Learn panel explains each screen and term in place.
    believe a good one.
 5. [Paper trading](paper-trading.md): deploying a strategy to a paper account and watching it.
    **Planned**
-6. [Working with an AI agent](agents-and-mcp.md): using SigmaRail MCP from an assistant. **Planned**
+6. [Working with an AI agent](agents-and-mcp.md): choosing what each AI app may do
+   in SigmaRail. The rest of the page is **Planned**.
 
 [Glossary](glossary.md): every term the guide and Studio use, generated from the same
 definitions Studio's Learn panel shows.

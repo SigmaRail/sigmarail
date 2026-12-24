@@ -15,13 +15,11 @@ export function OptimizerRunInspector({
   onOpenInRunsTab,
   onPromoteRun,
   onEditInComposer,
-  oosDays = 0,
 }: {
   runPoint: OptimizerRunPoint | null;
   onOpenInRunsTab?: (runId: string) => void;
   onPromoteRun?: (runId: string) => void;
   onEditInComposer?: (irId: string, runPoint: OptimizerRunPoint) => void;
-  oosDays?: number;
 }) {
   const runId = runPoint?.run_id ?? "";
 
@@ -65,8 +63,8 @@ export function OptimizerRunInspector({
     orders: m?.total_orders ?? runPoint.total_orders,
   };
 
-  const stability = runPoint.stability_score ?? 1.0;
-  const isPlateau = stability >= 0.7;
+  const stability = runPoint.stability_score;
+  const isPlateau = stability != null && stability >= 0.7;
 
   return (
     <div data-testid="optimizer-run-inspector" className="flex h-full flex-col overflow-y-auto rounded-lg border border-line bg-surface p-3.5 shadow-sm space-y-3">
@@ -133,7 +131,7 @@ export function OptimizerRunInspector({
         </div>
       </div>
 
-      {/* Quant Scorecards (8 Metrics + Stability Index) */}
+      {/* Quant Scorecards; Stability only when it was calculated (#1459) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Sharpe</span>
@@ -177,31 +175,21 @@ export function OptimizerRunInspector({
             {metrics.orders != null ? metrics.orders : "—"}
           </span>
         </div>
-        <div className="rounded border border-line bg-surface-sunk p-2">
-          <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
-          <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
-            {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
-          </span>
-        </div>
+        {stability != null ? (
+          <div className="rounded border border-line bg-surface-sunk p-2">
+            <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
+            <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
+              {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
+            </span>
+          </div>
+        ) : null}
       </div>
 
-      {/* Out-of-Sample (OOS) Efficiency Badge if available */}
-      {oosDays > 0 && runPoint.oos_sharpe_ratio != null && (
-        <div className="flex items-center justify-between rounded border border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px]">
-          <span className="text-ink-muted">
-            OOS Validation ({oosDays} days): <span className="font-bold text-ink">Sharpe {formatNumber(runPoint.oos_sharpe_ratio, { digits: 2 })}</span>
-          </span>
-          <span className="font-bold text-accent">
-            Efficiency: {formatPercent(runPoint.oos_efficiency ?? 0.85, { digits: 0 })}
-          </span>
-        </div>
-      )}
-
-      {/* Equity Curve with IS/OOS Boundary */}
+      {/* Equity Curve */}
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-            Cumulative Equity Curve {oosDays > 0 ? "(IS vs OOS Forward Test)" : ""}
+            Cumulative Equity Curve
           </span>
         </div>
         <div className="h-44 w-full rounded border border-line bg-surface-sunk p-1">

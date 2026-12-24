@@ -182,6 +182,31 @@ describe('ActionLogCard: Component', () => {
     expect(await screen.findByText(/entity-123/)).toBeInTheDocument();
   });
 
+  it('names the connected app that made a change', async () => {
+    const tenant = tenantFactory({
+      id: TENANT_ID,
+      actionLoggingEnabled: true,
+      membership: membershipFactory({ role: TenantUserRole.OWNER }),
+    });
+    const apolloMocks = [
+      fillCommonQueryWithUser(currentUserFactory({ tenants: [tenant] })),
+      createPermissionsMock(TENANT_ID, ['security.logs.view', 'security.logs.export']),
+      createActionLogsMock(
+        [{ actionType: 'DEACTIVATE', entityType: 'backtest', actorType: 'AI_AGENT', metadata: { app: 'ChatGPT' } }],
+        1
+      ),
+    ];
+    const routerProps = createMockRouterProps(RoutesConfig.tenant.settings.activityLogs, { tenantId: TENANT_ID });
+
+    render(<ActionLogCard />, { apolloMocks, routerProps });
+
+    await userEvent.click(await screen.findByText('Cancelled Backtest'));
+
+    // The row and its details both name the app and the person; neither shows the stored actor type.
+    expect(await screen.findAllByText('ChatGPT, for user@example.com')).toHaveLength(2);
+    expect(screen.queryByText('AI_AGENT')).not.toBeInTheDocument();
+  });
+
   it('should show export button when user has export permission', async () => {
     const tenant = tenantFactory({
       id: TENANT_ID,

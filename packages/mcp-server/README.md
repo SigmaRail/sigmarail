@@ -29,7 +29,7 @@ mcp-server/
 | `OPENAI_API_KEY`        | OpenAI API key                                              | Required                           |
 | `MCP_TELEMETRY_ENABLED` | Enable OpenTelemetry                                        | `false`                            |
 | `MCP_LOG_LEVEL`         | Log level                                                   | `info`                             |
-| `MUTATION_MODE`         | Mutation mode: `none` or `explicit` (allowlisted only)      | `explicit` in primary Compose     |
+| `MUTATION_MODE`         | Mutation mode: `none`, `explicit` or `all` (see below)       | `all` in primary Compose          |
 
 ### SigmaRail AST tools
 
@@ -139,9 +139,12 @@ explanations, entry-gate evaluation, transition weighting, candidate ranking, an
 between two bounded periods. These resolve through the existing SigmaRail feature functions;
 they do not write strategy state or orders.
 
-Apollo's generic ad hoc GraphQL `execute` tool is disabled. Agents can shape query results
-through the AST's `select` list without receiving arbitrary execution over the full
-AppTension GraphQL schema.
+Apollo's `execute` tool sends a GraphQL request the app writes itself, a query or a mutation. The
+backend checks each field of every request, named or not, against what the person allows that app
+to do in their profile under **Connected apps** ([ADR 0146](../../docs/adr/0146-connected-app-permissions.md)).
+A new GraphQL field is refused to every app until `apps/integrations/ai_assistant/app_access.py`
+places it, and a test fails while a field has no place. The assistant inside SigmaRail Studio is not
+a connected app and does not get `execute`.
 
 ### Adding New Operations
 
@@ -170,8 +173,9 @@ query MyToolName($tenantId: ID!, $otherParam: String) {
 - Every SigmaRail operation requires a tenant ID and checks the authenticated user's
   accepted membership on the backend. A supplied tenant ID is never trusted without that
   membership check.
+- Every GraphQL field a connected app uses is checked against the permissions the person gave it
 - Rate limiting is configured at both proxy and MCP server levels
-- Mutation mode defaults to `none`; primary Compose opts into the explicit allowlist
+- Mutation mode defaults to `none`; primary Compose sets `all`
 - To change mutation behavior, set `MUTATION_MODE` environment variable or update `config.yaml`
 
 ### Mutation Modes
@@ -179,8 +183,8 @@ query MyToolName($tenantId: ID!, $otherParam: String) {
 | Mode       | Description                             | Recommended For            |
 | ---------- | --------------------------------------- | -------------------------- |
 | `none`     | Mutations disabled                      | High security environments |
-| `explicit` | Only allowlisted operation files loaded | Primary Compose; exposes named SigmaRail writes |
-| `all`      | Not supported for SigmaRail deployment  | Do not use |
+| `explicit` | Only the named writes in `mutation-allowlist.txt`; `execute` can only read | Turning off writes an app makes up itself |
+| `all`      | The same named writes, and `execute` can also change data | Primary Compose |
 
 ## Deployment
 

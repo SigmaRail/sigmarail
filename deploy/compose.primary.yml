@@ -350,7 +350,7 @@ services:
       dockerfile: packages/mcp-server/Dockerfile
     environment:
       GRAPHQL_ENDPOINT: http://backend:80/api/graphql/
-      MUTATION_MODE: ${MCP_MUTATION_MODE:-explicit}
+      MUTATION_MODE: ${MCP_MUTATION_MODE:-all}
       MCP_LOG_LEVEL: info
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
       SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
