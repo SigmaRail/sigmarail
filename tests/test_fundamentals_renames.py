@@ -95,7 +95,8 @@ def test_apply_takes_the_renames_that_pass_and_the_later_steps_they_reach():
 
 def test_the_report_counts_every_result_and_lists_refused_ones_by_reason():
     results = [
-        FundamentalsResult(_rename("2020-01-02", "A", "B"), APPLIED, moved={"sf1": 3}, superseded={"sf1": 1}),
+        FundamentalsResult(_rename("2020-01-02", "A", "B"), APPLIED, moved={"sf1": 3}, superseded={"sf1": 1},
+                           not_resent={"sf3": 2}),
         FundamentalsResult(_rename("2020-01-02", "N", "O"), NOTHING_TO_MOVE),
         *(FundamentalsResult(_rename("2020-01-02", f"R{i}", "T"), REFUSED, VALUES_DISAGREE, 4, 3, moved={"sf1": i})
           for i in range(1, 4)),
@@ -105,6 +106,8 @@ def test_the_report_counts_every_result_and_lists_refused_ones_by_reason():
     assert text.splitlines()[0] == (
         "FUNDAMENTALS RENAMES (read-only): 6 checked; would apply 1; refused 4; nothing to move 1")
     assert "  sf1: 3 keys to the new symbol, 1 superseded copies removed" in text, "refused rows are not counted"
+    assert "0 superseded copies removed, 2 the vendor did not send again removed" in text
+    assert "sent their quarter again without them: 1" in text and "A -> B: 2 in sf3" in text
     assert "Refused, some shared filing periods differ: 3" in text
     assert "R3 -> T: 3 of 4 periods agree, 3 rows stay" in text and "R1 -> T" not in text and "and 1 more" in text
     assert "now differ from their backup: 1" in text and "K -> L: 9 rows stay" in text
@@ -201,7 +204,7 @@ def test_apply_without_an_approved_list_it_can_read_does_nothing(monkeypatch, tm
         "refused.jsonl": (refused, "lists no rename to move"),
         "printed.txt": (report([], applied=False), "line 1, is not a line"),
         "cut.jsonl": (good + good[:40], "line 2, is not a line"),
-        "older.jsonl": (good.replace('"outdated"', '"other"'), "line 1, is not a line"),
+        "older.jsonl": (good.replace('"not_resent"', '"other"'), "line 1, is not a line"),
         "twice.jsonl": (good * 2, "twice"),
     }
     for name, (text, said) in cases.items():
@@ -262,6 +265,7 @@ class _Client:
 
 STORED = "2024-01-05 06:07:08"
 EARLIER, LATER = "2023-12-01 00:00:00", "2100-01-01 00:00:00"
+BEFORE_RENAME, ON_RENAME = "2023-04-28 00:00:00", "2023-05-01 23:00:00"  # most renames here are of 2023-05-01
 
 
 class _World:
@@ -593,13 +597,13 @@ def test_a_row_stored_again_during_the_run_stops_it_before_any_delete(world, mon
     world.renames(("2023-05-01", "OLD", "NEW"))
     world.listed("NEW", "X")
     for symbol in ("OLD", "NEW"):
-        world.filing(symbol, "2022-03-31", "2022-05-02")
+        world.filing(symbol, "2022-03-31", "2022-05-02", updated=BEFORE_RENAME)
     missing = FundamentalsRenamer._missing
 
-    def store_again(self, table, params):  # after the backup and the fill, before the comparison
+    def store_again(self, table, renames):  # after the backup and the fill, before the comparison
         world.client.command(
             f"ALTER TABLE sf1 UPDATE sharesbas = 42 WHERE ticker = '{ticker}' SETTINGS mutations_sync = 1")
-        return missing(self, table, params)
+        return missing(self, table, renames)
 
     with monkeypatch.context() as m:
         m.setattr(FundamentalsRenamer, "_missing", store_again)
@@ -928,52 +932,202 @@ def test_an_approved_chain_moves_whole_or_not_at_all(world, tmp_path):
     assert [t for t, _, _ in world.daily("A", "B", "C", "X", "Y", "Z")] == ["C", "C", "X", "Y", "Y"]
 
 
-@needs_local
-@pytest.mark.parametrize("stored, updated, removed", [
-    (1.0, STORED, True), (5.0, LATER, True), (5.0, STORED, False), (5.0, EARLIER, False)])
-def test_an_old_row_with_another_value_is_removed_only_when_the_new_symbols_row_is_later(
-        world, stored, updated, removed):
-    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
-    world.cap("OLD", "2020-06-01", 1.0)
-    world.cap("NEW", "2020-06-01", stored, updated)
-    result = world.run(apply=True)["OLD"]
-    text = report([result], applied=True)
-    if removed:
-        assert (result.status, result.superseded["daily"], result.differing) == (APPLIED, 1, {})
-        assert result.outdated == ({"daily": 1} if stored != 1.0 else {})
-        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", stored)]
-        assert world.rows("SELECT ticker, marketcap, reason FROM daily_rename_backup") == [("OLD", "1.0", "superseded")]
-        assert ("OLD -> NEW: 1 in daily" in text) == (stored != 1.0)
-    else:
-        assert (result.status, result.check) == (REFUSED, ROWS_DIFFER)
-        assert (result.differing, result.outdated) == ({"daily": 1}, {})
-        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
-        assert "1 in daily differ" in text
+# The new symbol's value and when it was sent, when the old copy (value 1) was sent, and whether the old copy goes.
+VALUES_SENT = {
+    "SAME": (1.0, STORED, STORED, True),
+    "SAMEOLD": (1.0, BEFORE_RENAME, STORED, True),
+    "LATER": (5.0, LATER, STORED, True),
+    "EQUAL": (5.0, STORED, STORED, True),
+    "EARLIER": (5.0, EARLIER, STORED, False),
+    "ONDAY": (5.0, ON_RENAME, BEFORE_RENAME, False),
+    "BEFORE": (5.0, BEFORE_RENAME, BEFORE_RENAME, False),
+}
 
 
 @needs_local
-def test_a_differing_row_in_a_table_without_lastupdated_refuses_the_rename(world):
-    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
-    world.cap("OLD", "2020-06-01", 1.0)
-    world.cap("NEW", "2020-06-01", 5.0, LATER)
-    for symbol, codes in (("OLD", "22"), ("NEW", "22|34")):
-        world.put("events", {"ticker": symbol, "date": "2020-06-01", "eventcodes": codes})
-    result = world.run(apply=True, tables=COVERED_TABLES)["OLD"]
-    assert (result.check, result.differing, result.outdated) == (ROWS_DIFFER, {"events": 1}, {"daily": 1})
-    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
-
-
-@needs_local
-def test_along_a_chain_the_last_symbols_later_row_stays(world):
-    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
-    for symbol, value, updated in (("A", 1.0, EARLIER), ("B", 2.0, STORED), ("C", 3.0, LATER)):
-        world.cap(symbol, "2010-01-04", value, updated)
+def test_an_old_row_with_another_value_is_removed_only_when_the_new_one_was_sent_after_the_rename(world):
+    _agreeing(world, *(("2023-05-01", old, f"{old}2") for old in VALUES_SENT))
+    for old, (stored, updated, old_updated, _) in VALUES_SENT.items():
+        world.cap(old, "2020-06-01", 1.0, old_updated)
+        world.cap(f"{old}2", "2020-06-01", stored, updated)
     results = world.run(apply=True)
-    assert {old: (r.status, r.outdated) for old, r in results.items()} == {
-        "A": (APPLIED, {"daily": 1}), "B": (APPLIED, {"daily": 1})}
-    assert world.daily("A", "B", "C") == [("C", "2010-01-04", 3.0)]
+    backed_up = world.rows("SELECT ticker, marketcap, reason FROM daily_rename_backup ORDER BY ticker")
+    assert backed_up == [(old, "1.0", "superseded") for old in sorted(VALUES_SENT) if VALUES_SENT[old][3]]
+    for old, (stored, _, _, removed) in VALUES_SENT.items():
+        new, result = f"{old}2", results[old]
+        text = report([result], applied=True)
+        if removed:
+            assert (result.status, result.superseded["daily"], result.differing) == (APPLIED, 1, {}), old
+            assert result.outdated == ({"daily": 1} if stored != 1.0 else {}), old
+            assert world.daily(old, new) == [(new, "2020-06-01", stored)], old
+            assert (f"{old} -> {new}: 1 in daily" in text) == (stored != 1.0), old
+        else:
+            assert (result.status, result.check) == (REFUSED, ROWS_DIFFER), old
+            assert (result.differing, result.outdated) == ({"daily": 1}, {}), old
+            assert world.daily(old, new) == [(old, "2020-06-01", 1.0), (new, "2020-06-01", 5.0)], old
+            assert "1 in daily differ" in text, old
+
+
+# The first market cap sent for the new symbol and when it was sent, the codes its event of 2020-06-01 has where
+# the old symbol's has 22 and 34, and whether the old event goes.
+EVENTS_SENT = {
+    "AGAIN": ("2020-06-01", STORED, "22|34|91", True),
+    "OUTSIDE": ("2020-06-02", STORED, "22|34|91", False),
+    "ONDAY": ("2020-06-01", ON_RENAME, "22|34|91", False),
+    "BEFORE": ("2020-06-01", BEFORE_RENAME, "22|34|91", False),
+    "LOSES": ("2020-06-01", STORED, "34|91", False),
+    "EMPTY": ("2020-06-01", STORED, "", False),
+}
+
+
+@needs_local
+def test_an_event_with_other_codes_is_removed_only_inside_the_window_and_when_no_code_is_lost(world):
+    _agreeing(world, *(("2023-05-01", old, f"{old}2") for old in EVENTS_SENT))
+    for old, (first, updated, codes, _) in EVENTS_SENT.items():
+        world.cap(f"{old}2", first, 5.0, updated)
+        world.cap(f"{old}2", "2023-05-02", 5.0, LATER)  # after the rename, so it opens no window
+        for symbol, held in ((old, "22|34"), (f"{old}2", codes)):
+            world.put("events", {"ticker": symbol, "date": "2020-06-01", "eventcodes": held})
+    results = world.run(apply=True, tables=COVERED_TABLES)
+    left = world.rows("SELECT ticker, eventcodes FROM events FINAL ORDER BY ticker")
+    assert world.rows("SELECT ticker, eventcodes, reason FROM events_rename_backup") == [
+        ("AGAIN", "22|34", "superseded")]
+    for old, (_, _, codes, removed) in EVENTS_SENT.items():
+        result = results[old]
+        assert (f"{old}2", codes) in left, old
+        assert ((old, "22|34") in left) != removed, old
+        if removed:
+            assert (result.status, result.outdated, result.differing) == (APPLIED, {"events": 1}, {}), old
+        else:
+            assert (result.check, result.differing, result.outdated) == (ROWS_DIFFER, {"events": 1}, {}), old
+
+
+def _holding(ticker, day, investor, units):
+    return {"ticker": ticker, "date": day, "investorid": investor, "securitytype": "SHR", "units": units}
+
+
+def _quarters_sent_again(world):
+    """OLD's holdings in shares; the vendor sent NEW's again from 2021-09-30 on, in thousands, without I1 in 2022-03."""
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.cap("NEW", "2021-09-30")
+    world.cap("OLD", "2019-01-02")  # it moves to NEW, and does not make the window start in 2019
+    world.put(
+        "sf3",
+        _holding("OLD", "2020-03-31", "I1", 1000.0), _holding("NEW", "2020-03-31", "I9", 9.0),  # before the window
+        _holding("OLD", "2022-03-31", "I1", 1000.0), _holding("OLD", "2022-03-31", "I2", 2000.0),
+        _holding("NEW", "2022-03-31", "I2", 2.0),
+        _holding("OLD", "2022-06-30", "I1", 1000.0), _holding("OLD", "2022-06-30", "I2", 2000.0),  # NEW has none
+    )
+
+
+HOLDINGS_LEFT = [
+    ("NEW", "2020-03-31", "I1", "1000.0"), ("NEW", "2020-03-31", "I9", "9.0"), ("NEW", "2022-03-31", "I2", "2.0"),
+    ("NEW", "2022-06-30", "I1", "1000.0"), ("NEW", "2022-06-30", "I2", "2000.0")]
+
+
+def _check_the_quarters_sent_again(world):
+    holdings = "SELECT ticker, date, investorid, units FROM sf3 FINAL ORDER BY ticker, date, investorid"
+    assert world.rows(holdings) == HOLDINGS_LEFT
+    assert world.rows("SELECT date, investorid, units, reason FROM sf3_rename_backup ORDER BY date, investorid") == [
+        ("2020-03-31", "I1", "1000.0", "moved"), ("2022-03-31", "I1", "1000.0", "not_resent"),
+        ("2022-03-31", "I2", "2000.0", "superseded"), ("2022-06-30", "I1", "1000.0", "moved"),
+        ("2022-06-30", "I2", "2000.0", "moved")]
+    log = "SELECT rows_moved, rows_superseded, rows_not_resent FROM fundamentals_rename_log WHERE source_table = 'sf3'"
+    assert world.rows(log) == [("3", "1", "1")]
+
+
+@needs_local
+def test_a_holding_left_out_of_a_quarter_sent_again_is_removed_and_not_moved(world, tmp_path):
+    _quarters_sent_again(world)
+    plan = world.results(tables=COVERED_TABLES)
+    (result,) = plan
+    assert (result.moved["sf3"], result.superseded["sf3"], result.not_resent) == (3, 1, {"sf3": 1})
+    assert (result.outdated, result.differing) == ({"sf3": 1}, {})
+    approved = fr.read_approved(_approved_file(tmp_path, *plan))
+    done = world.run(apply=True, approved=approved, tables=COVERED_TABLES)["OLD"]
+    assert (done.status, done.not_resent) == (APPLIED, {"sf3": 1})
+    _check_the_quarters_sent_again(world)
+    assert world.run(apply=True, tables=COVERED_TABLES) == {}, "nothing is left to check"
+
+
+@needs_local
+@pytest.mark.parametrize("step", ["_back_up", "_missing", "_delete"])
+def test_a_run_stopped_among_the_holdings_ends_as_one_that_was_not(world, monkeypatch, tmp_path, step):
+    _quarters_sent_again(world)
+    approved = fr.read_approved(_approved_file(tmp_path, *world.results(tables=COVERED_TABLES)))
+    whole = getattr(FundamentalsRenamer, step)
+
+    def stop(self, table, *more):
+        if table.name == "sf3":
+            raise RuntimeError("stopped")
+        return whole(self, table, *more)
+
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, step, stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, approved=approved, tables=COVERED_TABLES)
+    assert world.rows("SELECT count() FROM daily FINAL WHERE ticker = 'OLD'") == [("0",)]
+    assert world.rows("SELECT count() FROM sf3 FINAL WHERE ticker = 'OLD'") == [("5",)]
+    finished = world.results(apply=True, approved=approved, tables=COVERED_TABLES)
+    assert {r.status for r in finished} <= {APPLIED}, "a rename with only the removal left is finished without a line"
+    _check_the_quarters_sent_again(world)
+
+
+@needs_local
+def test_a_holding_is_kept_when_the_new_symbol_no_longer_holds_its_quarter(world, monkeypatch):
+    _quarters_sent_again(world)
+    delete = FundamentalsRenamer._delete
+
+    def stop(self, table, params):
+        if table.name == "sf3":
+            raise RuntimeError("stopped")
+        delete(self, table, params)
+
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_delete", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, tables=COVERED_TABLES)
+    world.client.command("DELETE FROM sf3 WHERE ticker = 'NEW' AND date = '2022-03-31'")
+    results = world.results(apply=True, tables=COVERED_TABLES)
+    assert NEW_ROWS_MISSING in [r.check for r in results]
+    assert world.rows("SELECT count() FROM sf3 FINAL WHERE ticker = 'OLD'") == [("5",)]
+
+
+@needs_local
+def test_holdings_left_out_since_the_approval_are_kept(world, tmp_path):
+    _quarters_sent_again(world)
+    approved = fr.read_approved(_approved_file(tmp_path, *world.results(tables=COVERED_TABLES)))
+    world.put("sf3", _holding("NEW", "2022-06-30", "I9", 9.0))  # the download brings the quarter, without I1 and I2
+    result = world.run(apply=True, approved=approved, tables=COVERED_TABLES)["OLD"]
+    assert (result.check, result.not_resent) == (CHANGED_SINCE_APPROVAL, {"sf3": 3})
+    assert world.rows("SELECT count() FROM sf3 FINAL WHERE ticker = 'OLD'") == [("5",)]
+
+
+def test_a_started_rename_removes_no_more_holdings_than_approved():
+    approved = fr.Approved({"sf3": 2}, {}, {"sf3": 1}, {}, {}, ())
+    gap = partial(fr.approval_gap, approved=approved, tables=["sf3"], started=["sf3"])
+    assert not gap(FundamentalsResult(AB, APPLIED, moved={"sf3": 1}, superseded={"sf3": 1}, not_resent={"sf3": 1}))
+    assert gap(FundamentalsResult(AB, APPLIED, moved={"sf3": 1}, not_resent={"sf3": 2})) == (
+        "sf3 has 2 rows the vendor did not send again to remove, approved 1")
+
+
+@needs_local
+@pytest.mark.parametrize("updated, applied", [("2016-01-04 00:00:00", True), (STORED, False)])
+def test_along_a_chain_each_symbols_row_counts_from_the_time_the_company_had_it(world, updated, applied):
+    # The company was B from 2015 to 2023: what the vendor sent for B after that may be another company's.
+    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    for symbol, value, sent in (("A", 1.0, "2014-12-01 00:00:00"), ("B", 2.0, updated), ("C", 3.0, LATER)):
+        world.cap(symbol, "2010-01-04", value, sent)
+    results = world.run(apply=True)
+    assert (results["B"].status, results["B"].outdated) == (APPLIED, {"daily": 1})
+    if applied:
+        assert (results["A"].status, results["A"].outdated) == (APPLIED, {"daily": 1})
+        assert world.daily("A", "B", "C") == [("C", "2010-01-04", 3.0)]
+    else:
+        assert (results["A"].check, results["A"].differing) == (ROWS_DIFFER, {"daily": 1})
+        assert world.daily("A", "B", "C") == [("A", "2010-01-04", 1.0), ("C", "2010-01-04", 3.0)]
     kept = world.rows("SELECT ticker, marketcap FROM daily_rename_backup ORDER BY ticker")
-    assert kept == [("A", "1.0"), ("B", "2.0")]
+    assert kept == [("A", "1.0"), ("B", "2.0")][0 if applied else 1:]
 
 
 @needs_local
@@ -999,7 +1153,7 @@ def _rows_that_differ(world):
     for name, day, more in (("AAA", "2015-02-02", {first: "2015-03-31"}), ("CCC", "2015-02-02", {last: 7.0}),
                             ("CCC", "2015-05-04", {last: 7.0, "sharesbas": 9.0}), ("ZZZ", "2020-02-03", {last: 7.0})):
         world.filing(name, day, day)
-        world.filing(f"{name}2", day, day, **more)
+        world.filing(f"{name}2", day, day, updated=BEFORE_RENAME, **more)
     return {"AAA": {first: 1}, "CCC": {last: 2, "sharesbas": 1}, "ZZZ": {last: 1}}
 
 
@@ -1088,21 +1242,54 @@ def test_rows_backed_up_a_few_years_at_a_time_all_move(world, monkeypatch):
 
 
 @needs_local
-@pytest.mark.parametrize("stored", [1.0, 5.0])
-def test_a_row_another_company_left_at_the_new_symbol_refuses_the_rename(world, stored):
-    # B became Z in 2012 and A took B in 2015: the row at B from 2011 is Z's, with the same value or not.
+@pytest.mark.parametrize("stored, updated, applied", [
+    (1.0, "2012-01-03 00:00:00", True), (5.0, "2012-01-03 00:00:00", False), (5.0, STORED, True)])
+def test_a_row_another_company_left_at_the_new_symbol_refuses_the_rename_when_it_differs(
+        world, stored, updated, applied):
+    # B became Z in 2012 and A took B in 2015: the row at B from 2011 is Z's, unless it was sent after 2015.
     world.renames(("2012-01-04", "B", "Z"), ("2015-01-02", "A", "B"))
     world.listed("Z", "X")
     world.listed("B", "Y", "2005-01-03")
     for symbol in ("A", "B"):
         world.filing(symbol, "2014-09-30", "2014-11-03")
-    world.cap("A", "2011-06-01", 1.0)
-    world.cap("B", "2011-06-01", stored)
+    world.cap("A", "2011-06-01", 1.0, "2011-06-02 00:00:00")
+    world.cap("B", "2011-06-01", stored, updated)
     before = world.daily("A", "B", "Z")
     results = world.run(apply=True)
     assert results["B"].check == NO_SHARED_PERIOD
-    assert (results["A"].status, results["A"].check, results["A"].shared) == (REFUSED, NEW_SYMBOL_SHARED, {"daily": 1})
-    assert world.daily("A", "B", "Z") == before
+    if applied:
+        assert (results["A"].status, results["A"].shared) == (APPLIED, {})
+        assert world.daily("A", "B", "Z") == [("B", "2011-06-01", stored)]
+    else:
+        assert (results["A"].check, results["A"].shared) == (NEW_SYMBOL_SHARED, {"daily": 1})
+        assert world.daily("A", "B", "Z") == before
+
+
+@needs_local
+@pytest.mark.parametrize("first, applied", [("2011-06-30", True), ("2011-07-01", False)])
+def test_a_former_holders_undated_row_from_before_the_window_refuses_the_rename(world, first, applied):
+    # For each table: B became Z in 2012 and A took B in 2015. The row at B from 2011 is Z's, unless it was sent again.
+    tables = ("sf2", "sf3", "sf3a")
+    world.renames(*(r for t in tables for r in (("2012-01-04", f"B{t}", f"Z{t}"), ("2015-01-02", f"A{t}", f"B{t}"))))
+    for table in tables:
+        old, new = f"A{table}", f"B{table}"
+        world.listed(f"Z{table}", f"X{table}")
+        world.listed(new, f"Y{table}", "2005-01-03")
+        for symbol in (old, new):
+            world.filing(symbol, "2014-09-30", "2014-11-03")
+        world.cap(new, first)
+        column = world.rows(
+            "SELECT name FROM system.columns WHERE database = currentDatabase() AND NOT is_in_sorting_key "
+            f"AND table = '{table}' AND type LIKE '%Float%' ORDER BY position LIMIT 1")[0][0]
+        world.put(table, *(
+            {"ticker": symbol, "date": "2011-06-30", column: value} for symbol, value in ((old, 1.0), (new, 5.0))))
+    results = world.run(tables=COVERED_TABLES)
+    for table in tables:
+        result = results[f"A{table}"]
+        if applied:
+            assert (result.status, result.outdated) == (APPLIED, {table: 1})
+        else:
+            assert (result.check, result.shared, result.outdated) == (NEW_SYMBOL_SHARED, {table: 1}, {})
 
 
 @needs_local

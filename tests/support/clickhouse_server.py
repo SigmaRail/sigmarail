@@ -22,6 +22,7 @@ import clickhouse_connect
 START_SECONDS = 60
 
 # No system logs and no other port: nothing outlives the module or meets another server on the machine.
+# async_insert is off because it makes each insert wait for others to join it, and the tests insert one row at a time.
 CONFIG = """<clickhouse>
   <logger><level>warning</level><console>true</console></logger>
   <listen_host>127.0.0.1</listen_host>
@@ -36,7 +37,7 @@ CONFIG = """<clickhouse>
     <password></password><networks><ip>127.0.0.1</ip></networks>
     <profile>default</profile><quota>default</quota><access_management>1</access_management>
   </default></users>
-  <profiles><default><max_threads>1</max_threads></default></profiles>
+  <profiles><default><max_threads>1</max_threads><async_insert>0</async_insert></default></profiles>
   <quotas><default/></quotas>
 </clickhouse>
 """
