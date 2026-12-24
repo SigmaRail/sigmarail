@@ -32,7 +32,7 @@ entities:
   kind: concept
   title: Broad stage (stage 1-4)
   unit: text
-  definition: 'Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract.'
+  definition: "The stock's market stage: 1 base, 2 advance, 3 top, 4 decline. It is weekly. A date reads the latest week whose Friday is on or before it, and a week still trading is never read. Stage 2 is a rising 30-week average with the weekly close above it. Stage 4 is a falling average with the close at or below it. When the average stops rising after Stage 2, the stage is 3. When it stops falling after Stage 4, the stage is 1. In any other week the last stage holds, so a dip below a rising average stays Stage 2. Rising means the average is more than 1% above its value 8 weeks earlier, and falling means more than 1% below. The stage is unknown when the average or that 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, its direction, the price's side of it and the four stages are Stan Weinstein's. The 8 weeks, the 1%, the simple average and leaving out his volume and breakout tests are our choices."
   binds:
     column: stage_primary
     table: screener_stage_weekly_daily
@@ -41,7 +41,7 @@ entities:
   kind: concept
   title: Stage quality (score 0-100)
   unit: ratio
-  definition: Stage quality 0-100
+  definition: "A score for the weekly stage code, on our own scale and not Weinstein's. 2A scores 80, or 90 when the session's volume is more than 1.5 times its 20-day average. 1B scores 70, 2B 60, 1A 50, 3A and 3B 40, and 4A and 4B 20. Unknown when the stage is unknown."
   binds:
     column: stage_quality
     table: screener_stage_weekly_daily
@@ -50,7 +50,7 @@ entities:
   kind: concept
   title: Allocation implied by the stage (fraction)
   unit: fraction
-  definition: 'Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract.'
+  definition: "The share of a full position the weekly market stage implies, from 0 to 1, on our own scale and not Weinstein's. Stage 2 gives 1.0 when the 50-week average rose more than 0.2% in its latest completed week, 0.3 when it fell more than 0.2%, and 0.7 in between. Stage 3 gives 0.2, 0 and 0.1 on the same test. Stages 1 and 4 give 0. The letter doesn't change it. Unknown when the stage is unknown, or when Stage 2 or 3 has no 50-week change to test."
   binds:
     column: allocation_fraction
     table: screener_stage_weekly_daily
@@ -210,18 +210,18 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.days_in_stage
   kind: concept
-  title: Sessions in the current stage (sessions)
-  unit: sessions
-  definition: 'Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.'
+  title: "Weeks in the current stage, older field (weeks)"
+  unit: count
+  definition: "Deprecated copy of \"Weeks in the current stage\". It counts completed weeks, although its exact name says days. Unknown when that field is unknown."
   binds:
     column: days_in_stage
     table: screener_stage_weekly_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_stage_weekly_daily.days_in_substage
   kind: concept
-  title: Sessions in the current substage (sessions)
-  unit: sessions
-  definition: 'Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration.'
+  title: "Weeks in the current stage code (weeks)"
+  unit: count
+  definition: "How many completed weeks the stock has held its current stage code, such as 2B, counting the first. A new stage or a change of letter restarts the count. Unknown when the stage is unknown, or until the stock's history shows the stage begin or its letter change. Deprecated. It counts weeks, although its exact name says days."
   binds:
     column: days_in_substage
     table: screener_stage_weekly_daily
@@ -230,7 +230,7 @@ entities:
   kind: concept
   title: Stage transition, new or continuing (category)
   unit: text
-  definition: Stage transition label
+  definition: "NEW on every date that reads a stage's first completed week. CONTINUING in its later weeks, a change of letter included. UNKNOWN when the number of weeks in the stage is unknown."
   binds:
     column: stage_transition
     table: screener_stage_weekly_daily

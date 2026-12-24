@@ -93,7 +93,7 @@ entities:
 - id: sigmarail.mart.ary.dps
   kind: concept
   title: dps
-  definition: Dividends per Basic Common Share (ARY) for the fiscal year.
+  definition: "Dividends per Basic Common Share (ARY) for the fiscal year, in US dollars per share."
   binds:
     column: dps
     table: ary

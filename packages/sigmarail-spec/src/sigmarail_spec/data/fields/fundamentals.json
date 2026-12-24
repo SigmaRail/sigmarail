@@ -703,7 +703,7 @@
     },
     {
       "column": "art_capex",
-      "description": "CapEx (ART)",
+      "description": "CapEx (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex.art_capex",
       "lineage_roots": [
         "actions",
@@ -715,7 +715,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex",
         "kind": "concept",
         "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
@@ -728,7 +728,7 @@
     },
     {
       "column": "art_capex_abs",
-      "description": "abs(capex) ART",
+      "description": "abs(capex) ART. It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_abs.art_capex_abs",
       "lineage_roots": [
         "actions",
@@ -740,7 +740,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_abs",
         "kind": "concept",
         "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
@@ -803,7 +803,7 @@
     },
     {
       "column": "art_capex_to_ocf_industry_rank",
-      "description": "Industry rank ART CapEx/OCF",
+      "description": "Industry rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -815,7 +815,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Industry rank ART CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Industry rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within industry, restated (percentile 0-100)",
@@ -828,7 +828,7 @@
     },
     {
       "column": "art_capex_to_ocf_sector_rank",
-      "description": "Sector rank ART CapEx/OCF",
+      "description": "Sector rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -840,7 +840,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Sector rank ART CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Sector rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "Capital spending to operating cash flow, trailing 12 months as reported, rank within sector, restated (percentile 0-100)",
@@ -978,7 +978,7 @@
     },
     {
       "column": "art_depamor",
-      "description": "Depreciation/Amortization (ART)",
+      "description": "Depreciation/Amortization (ART). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_depamor.art_depamor",
       "lineage_roots": [
         "actions",
@@ -990,7 +990,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_depamor",
         "kind": "concept",
         "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
@@ -1003,7 +1003,7 @@
     },
     {
       "column": "art_fcf",
-      "description": "Free Cash Flow (ART)",
+      "description": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_fcf.art_fcf",
       "lineage_roots": [
         "actions",
@@ -1015,7 +1015,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
@@ -1140,7 +1140,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars.",
+        "definition": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_fxusd",
         "kind": "concept",
         "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
@@ -1153,7 +1153,7 @@
     },
     {
       "column": "art_ncfo",
-      "description": "Net Cash Flow from Operations (ART)",
+      "description": "Net Cash Flow from Operations (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_ncfo.art_ncfo",
       "lineage_roots": [
         "actions",
@@ -1165,7 +1165,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_ncfo",
         "kind": "concept",
         "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
@@ -1203,7 +1203,7 @@
     },
     {
       "column": "art_revenue",
-      "description": "Revenue (ART)",
+      "description": "Revenue (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_revenue.art_revenue",
       "lineage_roots": [
         "actions",
@@ -1215,7 +1215,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months as reported (reporting currency)",
@@ -1228,7 +1228,7 @@
     },
     {
       "column": "art_roic",
-      "description": "ROIC (ART)",
+      "description": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.art_roic.art_roic",
       "lineage_roots": [
         "actions",
@@ -1240,7 +1240,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "ROIC (ART)",
+        "definition": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.art_roic",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months as reported (fraction)",
@@ -1340,11 +1340,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two.",
         "id": "sigmarail.mart.screener_fundamentals_daily.ary_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
-        "unit": "reporting_currency"
+        "title": "Dividends per share, fiscal year as reported (US dollars per share)",
+        "unit": "dollars"
       },
       "name": "ary_dps",
       "sql": "screener_fundamentals_daily.ary_dps",
@@ -2489,7 +2489,7 @@
     },
     {
       "column": "mrt_assetsavg",
-      "description": "Average Assets (TTM)",
+      "description": "Average Assets (TTM). A value of 0 reads unknown.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_assetsavg.mrt_assetsavg",
       "lineage_roots": [
         "actions",
@@ -2501,7 +2501,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Assets (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_assetsavg",
         "kind": "concept",
         "title": "Average total assets, trailing 12 months, restated (reporting currency)",
@@ -2514,7 +2514,7 @@
     },
     {
       "column": "mrt_capex",
-      "description": "CapEx (TTM)",
+      "description": "CapEx (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex.mrt_capex",
       "lineage_roots": [
         "actions",
@@ -2526,7 +2526,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. CapEx (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex",
         "kind": "concept",
         "title": "Capital spending, negative when spent, trailing 12 months, restated (reporting currency)",
@@ -2539,7 +2539,7 @@
     },
     {
       "column": "mrt_capex_abs",
-      "description": "abs(capex) TTM",
+      "description": "abs(capex) TTM. It is unknown when capital spending is unknown.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_abs.mrt_capex_abs",
       "lineage_roots": [
         "actions",
@@ -2551,7 +2551,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. abs(capex) TTM. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. It is unknown when capital spending is unknown.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_abs",
         "kind": "concept",
         "title": "Capital spending, absolute amount, trailing 12 months, restated (reporting currency)",
@@ -2614,7 +2614,7 @@
     },
     {
       "column": "mrt_capex_to_ocf_industry_rank",
-      "description": "Industry rank CapEx/OCF",
+      "description": "Industry rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
       "lineage_roots": [
         "actions",
@@ -2626,7 +2626,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Industry rank CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Industry rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank",
         "kind": "concept",
         "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within industry (percentile 0-100)",
@@ -2639,7 +2639,7 @@
     },
     {
       "column": "mrt_capex_to_ocf_sector_rank",
-      "description": "Sector rank CapEx/OCF",
+      "description": "Sector rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
       "lineage_roots": [
         "actions",
@@ -2651,7 +2651,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Sector rank CapEx/OCF",
+        "definition": "Restated; shows values that were not known on this date. Sector rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank",
         "kind": "concept",
         "title": "Capital spending to operating cash flow, trailing 12 months, restated, rank within sector (percentile 0-100)",
@@ -2764,7 +2764,7 @@
     },
     {
       "column": "mrt_de",
-      "description": "Debt to Equity (TTM)",
+      "description": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
       "lineage_roots": [
         "actions",
@@ -2776,7 +2776,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Debt to Equity (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_de",
         "kind": "concept",
         "title": "Debt to equity, trailing 12 months, restated (ratio)",
@@ -2789,7 +2789,7 @@
     },
     {
       "column": "mrt_depamor",
-      "description": "Depreciation/Amortization (TTM)",
+      "description": "Depreciation/Amortization (TTM). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_depamor.mrt_depamor",
       "lineage_roots": [
         "actions",
@@ -2801,7 +2801,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Depreciation/Amortization (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_depamor",
         "kind": "concept",
         "title": "Depreciation and amortization, trailing 12 months, restated (reporting currency)",
@@ -2814,7 +2814,7 @@
     },
     {
       "column": "mrt_ebit",
-      "description": "EBIT (TTM)",
+      "description": "EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebit.mrt_ebit",
       "lineage_roots": [
         "actions",
@@ -2826,7 +2826,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBIT (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebit",
         "kind": "concept",
         "title": "EBIT, earnings before interest and taxes, trailing 12 months, restated (reporting currency)",
@@ -2839,7 +2839,7 @@
     },
     {
       "column": "mrt_ebitda",
-      "description": "EBITDA (TTM)",
+      "description": "EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebitda.mrt_ebitda",
       "lineage_roots": [
         "actions",
@@ -2851,7 +2851,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. EBITDA (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ebitda",
         "kind": "concept",
         "title": "EBITDA, earnings before interest, taxes, depreciation and amortization, trailing 12 months, restated (reporting currency)",
@@ -2864,7 +2864,7 @@
     },
     {
       "column": "mrt_epsdil",
-      "description": "Diluted EPS (TTM)",
+      "description": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
       "lineage_roots": [
         "actions",
@@ -2876,7 +2876,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Diluted EPS (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_epsdil",
         "kind": "concept",
         "title": "Diluted earnings per share, trailing 12 months, restated (reporting currency per share)",
@@ -2889,7 +2889,7 @@
     },
     {
       "column": "mrt_equityavg",
-      "description": "Average Equity (TTM)",
+      "description": "Average Equity (TTM). A value of 0 reads unknown.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_equityavg.mrt_equityavg",
       "lineage_roots": [
         "actions",
@@ -2901,7 +2901,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Equity (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_equityavg",
         "kind": "concept",
         "title": "Average shareholders' equity, trailing 12 months, restated (reporting currency)",
@@ -2914,7 +2914,7 @@
     },
     {
       "column": "mrt_fcf",
-      "description": "Free Cash Flow (TTM)",
+      "description": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
       "lineage_roots": [
         "actions",
@@ -2926,7 +2926,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Free Cash Flow (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fcf",
         "kind": "concept",
         "title": "Free cash flow, trailing 12 months, restated (reporting currency)",
@@ -3026,10 +3026,10 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. FXUSD (TTM)",
+        "definition": "Restated; shows values that were not known on this date. How many units of the company's reporting currency make one US dollar, for the trailing 12 months; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_fxusd",
         "kind": "concept",
-        "title": "Exchange rate to US dollars, trailing 12 months, restated (USD per unit of reporting currency)",
+        "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months, restated (ratio)",
         "unit": "ratio"
       },
       "name": "mrt_fxusd",
@@ -3039,7 +3039,7 @@
     },
     {
       "column": "mrt_gp",
-      "description": "Gross Profit (TTM)",
+      "description": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
       "lineage_roots": [
         "actions",
@@ -3051,7 +3051,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Gross Profit (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_gp",
         "kind": "concept",
         "title": "Gross profit, trailing 12 months, restated (reporting currency)",
@@ -3064,7 +3064,7 @@
     },
     {
       "column": "mrt_grossmargin",
-      "description": "Gross Margin (TTM)",
+      "description": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
       "lineage_roots": [
         "actions",
@@ -3076,7 +3076,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_grossmargin",
         "kind": "concept",
         "title": "Gross margin, trailing 12 months, restated (fraction)",
@@ -3089,7 +3089,7 @@
     },
     {
       "column": "mrt_invcapavg",
-      "description": "Average Invested Capital (TTM)",
+      "description": "Average Invested Capital (TTM). A value of 0 reads unknown.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_invcapavg.mrt_invcapavg",
       "lineage_roots": [
         "actions",
@@ -3101,7 +3101,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Average Invested Capital (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_invcapavg",
         "kind": "concept",
         "title": "Average invested capital, trailing 12 months, restated (reporting currency)",
@@ -3114,7 +3114,7 @@
     },
     {
       "column": "mrt_ncfo",
-      "description": "Net Cash Flow from Operations (TTM)",
+      "description": "Net Cash Flow from Operations (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_ncfo.mrt_ncfo",
       "lineage_roots": [
         "actions",
@@ -3126,7 +3126,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Cash Flow from Operations (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_ncfo",
         "kind": "concept",
         "title": "Operating cash flow, trailing 12 months, restated (reporting currency)",
@@ -3139,7 +3139,7 @@
     },
     {
       "column": "mrt_netinccmn",
-      "description": "Net Income Common (TTM)",
+      "description": "Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_netinccmn.mrt_netinccmn",
       "lineage_roots": [
         "actions",
@@ -3151,7 +3151,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Net Income Common (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no net income figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netinccmn",
         "kind": "concept",
         "title": "Net income to common shareholders, trailing 12 months, restated (reporting currency)",
@@ -3164,7 +3164,7 @@
     },
     {
       "column": "mrt_netmargin",
-      "description": "Net Margin (TTM)",
+      "description": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
       "lineage_roots": [
         "actions",
@@ -3176,7 +3176,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Net Margin (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_netmargin",
         "kind": "concept",
         "title": "Net margin, trailing 12 months, restated (fraction)",
@@ -3214,7 +3214,7 @@
     },
     {
       "column": "mrt_revenue",
-      "description": "Revenue (TTM)",
+      "description": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
       "lineage_roots": [
         "actions",
@@ -3226,7 +3226,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Revenue (TTM). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_revenue",
         "kind": "concept",
         "title": "Revenue, trailing 12 months, restated (reporting currency)",
@@ -3239,7 +3239,7 @@
     },
     {
       "column": "mrt_roa",
-      "description": "Return on Assets (TTM)",
+      "description": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
       "lineage_roots": [
         "actions",
@@ -3251,7 +3251,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Assets (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa",
         "kind": "concept",
         "title": "Return on assets, trailing 12 months, restated (fraction)",
@@ -3264,7 +3264,7 @@
     },
     {
       "column": "mrt_roa_industry_rank",
-      "description": "Industry rank TTM ROA",
+      "description": "Industry rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_industry_rank.mrt_roa_industry_rank",
       "lineage_roots": [
         "actions",
@@ -3276,7 +3276,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROA",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_industry_rank",
         "kind": "concept",
         "title": "Return on assets, trailing 12 months, restated, rank within industry (percentile 0-100)",
@@ -3289,7 +3289,7 @@
     },
     {
       "column": "mrt_roa_sector_rank",
-      "description": "Sector rank TTM ROA",
+      "description": "Sector rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_sector_rank.mrt_roa_sector_rank",
       "lineage_roots": [
         "actions",
@@ -3301,7 +3301,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROA",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roa_sector_rank",
         "kind": "concept",
         "title": "Return on assets, trailing 12 months, restated, rank within sector (percentile 0-100)",
@@ -3339,7 +3339,7 @@
     },
     {
       "column": "mrt_roe",
-      "description": "Return on Equity (TTM)",
+      "description": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
       "lineage_roots": [
         "actions",
@@ -3351,7 +3351,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Equity (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe",
         "kind": "concept",
         "title": "Return on equity, trailing 12 months, restated (fraction)",
@@ -3364,7 +3364,7 @@
     },
     {
       "column": "mrt_roe_industry_rank",
-      "description": "Industry rank TTM ROE",
+      "description": "Industry rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_industry_rank.mrt_roe_industry_rank",
       "lineage_roots": [
         "actions",
@@ -3376,7 +3376,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROE",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_industry_rank",
         "kind": "concept",
         "title": "Return on equity, trailing 12 months, restated, rank within industry (percentile 0-100)",
@@ -3389,7 +3389,7 @@
     },
     {
       "column": "mrt_roe_sector_rank",
-      "description": "Sector rank TTM ROE",
+      "description": "Sector rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_sector_rank.mrt_roe_sector_rank",
       "lineage_roots": [
         "actions",
@@ -3401,7 +3401,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROE",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roe_sector_rank",
         "kind": "concept",
         "title": "Return on equity, trailing 12 months, restated, rank within sector (percentile 0-100)",
@@ -3439,7 +3439,7 @@
     },
     {
       "column": "mrt_roic",
-      "description": "Return on Invested Capital (TTM)",
+      "description": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
       "lineage_roots": [
         "actions",
@@ -3451,7 +3451,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Return on Invested Capital (TTM)",
+        "definition": "Restated; shows values that were not known on this date. Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months, restated (fraction)",
@@ -3464,7 +3464,7 @@
     },
     {
       "column": "mrt_roic_industry_rank",
-      "description": "Industry rank TTM ROIC",
+      "description": "Industry rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_industry_rank.mrt_roic_industry_rank",
       "lineage_roots": [
         "actions",
@@ -3476,7 +3476,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROIC",
+        "definition": "Restated; shows values that were not known on this date. Industry rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_industry_rank",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months, restated, rank within industry (percentile 0-100)",
@@ -3489,7 +3489,7 @@
     },
     {
       "column": "mrt_roic_sector_rank",
-      "description": "Sector rank TTM ROIC",
+      "description": "Sector rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
       "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_sector_rank.mrt_roic_sector_rank",
       "lineage_roots": [
         "actions",
@@ -3501,7 +3501,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROIC",
+        "definition": "Restated; shows values that were not known on this date. Sector rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mrt_roic_sector_rank",
         "kind": "concept",
         "title": "Return on invested capital, trailing 12 months, restated, rank within sector (percentile 0-100)",
@@ -3551,11 +3551,11 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "Restated; shows values that were not known on this date. Dividends Per Share (MRY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact.",
+        "definition": "Restated; shows values that were not known on this date. Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two.",
         "id": "sigmarail.mart.screener_fundamentals_daily.mry_dps",
         "kind": "concept",
-        "title": "Dividends per share, fiscal year, restated (reporting currency per share)",
-        "unit": "reporting_currency"
+        "title": "Dividends per share, fiscal year, restated (US dollars per share)",
+        "unit": "dollars"
       },
       "name": "mry_dps",
       "sql": "screener_fundamentals_daily.mry_dps",

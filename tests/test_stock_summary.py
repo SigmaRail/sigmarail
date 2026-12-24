@@ -329,6 +329,11 @@ def restated(store, **changed) -> dict:
                  id="no trailing year keeps mrq_de"),
     pytest.param({"mrt_revenue": 0.0, "arq_revenue": 0.0}, ("mrt_grossmargin", "mrt_netmargin"),
                  id="no sales at all keeps the returns"),
+    # A blank trailing row's sales read unknown, not 0 (ADR 0139 rule 4), beside a known return.
+    pytest.param({"mrt_revenue": None}, ("mrt_grossmargin", "mrt_netmargin", "mrt_roe", "mrt_roic"),
+                 id="unknown trailing sales beside a quarter with sales"),
+    pytest.param({"mrt_revenue": None, "arq_revenue": 0.0}, (), id="unknown trailing sales, a quarter of no sales"),
+    pytest.param({"mrt_revenue": None, "arq_revenue": None}, (), id="unknown trailing sales, no quarter"),
     pytest.param({"mrt_equityavg": 0.0}, ("mrt_roe",), id="zero average equity"),
     pytest.param({"mrt_invcapavg": 0.0}, ("mrt_roic",), id="zero average invested capital"),
 ])

@@ -214,7 +214,7 @@ The session a decision is for. Under Trade at the open it is the session after t
 
 ## Definition
 
-A named expression written once and used by any rule as def.name, such as def.liquid = average dollar volume is at least $20M. Every use is replaced by its expression when the strategy is read, before Check and before a run, so each rule reads the same formula on its own stock.
+A named expression written once and used by any rule as def.name, such as def.liquid = average dollar volume is at least $20M. Every use is replaced by its expression when the strategy is read, before a run, so each rule reads the same formula on its own stock. Check doesn't look inside a definition when it asks whether your Execution rules match every buy and sell, so write the order side in the rule itself.
 
 **See also:** [Parameter](#param), [Condition](#condition)
 
@@ -457,9 +457,9 @@ An example's page shows its query and rules, not its limits. Its card says what 
 
 ## Ready to run
 
-A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty.
+A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. Your Execution rules must also be sure to match every buy and every sell that Portfolio or Risk can ask for, because a run stops at the first order that no rule matches.
 
-No problems means the strategy can start, not that it does what you want. Check doesn't tell you that no rule sells, or that no rule buys. A run can also stop partway, when no Execution rule matches an order the strategy wants to place.
+No problems means the strategy can start, not that it does what you want. A strategy in which no rule sells can have no problems, and so can one in which no rule buys.
 
 **Example:** A draft begun from a screen already has one Portfolio rule, the one that sells. Write everything else but forget the rule that says how much to buy, and Check finds no problems. The backtest then buys nothing.
 
@@ -768,7 +768,7 @@ The Settings choice of when, once each trading day, the strategy decides and tra
 
 ## When no rule matches
 
-What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: every target must match an order rule, or the run stops, so most strategies keep one rule that always matches, such as the example's e1: when true, market order at the open.
+What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: a run stops at the first order that no rule matches. So Check finds a problem, before any run, when your Execution rules could miss a buy or a sell. Most strategies keep one rule that always matches, such as the example's e1: when true, market order at the open.
 
 **See also:** [Slot](#slot), [Rule](#rule)
 

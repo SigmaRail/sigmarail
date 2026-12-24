@@ -1288,7 +1288,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Return on Average Assets (ART).",
+          "comment": "kind=vendor_copy. Return on Average Assets (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.art.roa.roa",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1302,7 +1302,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Return on Average Equity (ART).",
+          "comment": "kind=vendor_copy. Return on Average Equity (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.art.roe.roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1316,7 +1316,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Return on Invested Capital (ART).",
+          "comment": "kind=vendor_copy. Return on Invested Capital (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.art.roic.roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1330,7 +1330,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Revenues (ART).",
+          "comment": "kind=vendor_copy. Revenues (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.art.revenue.revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1344,7 +1344,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Gross Profit (ART).",
+          "comment": "kind=vendor_copy. Gross Profit (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.art.gp.gp",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1358,7 +1358,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. EBIT (ART).",
+          "comment": "kind=vendor_copy. EBIT (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
           "id": "sigmarail.field.art.ebit.ebit",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1372,7 +1372,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. EBITDA (ART).",
+          "comment": "kind=vendor_copy. EBITDA (ART). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
           "id": "sigmarail.field.art.ebitda.ebitda",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1386,7 +1386,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Net Income Common Stock (ART).",
+          "comment": "kind=vendor_copy. Net Income Common Stock (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
           "id": "sigmarail.field.art.netinccmn.netinccmn",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1400,7 +1400,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Earnings per Diluted Share (ART).",
+          "comment": "kind=vendor_copy. Earnings per Diluted Share (ART). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.art.epsdil.epsdil",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1414,7 +1414,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative).",
+          "comment": "kind=vendor_copy. Free Cash Flow (ART): typically NCFO + CapEx (CapEx signed negative). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.art.fcf.fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1428,7 +1428,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Average Total Assets (ART).",
+          "comment": "kind=vendor_copy. Average Total Assets (ART). A value of 0 reads unknown.",
           "id": "sigmarail.field.art.assetsavg.assetsavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1442,7 +1442,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Average Shareholders Equity (ART).",
+          "comment": "kind=vendor_copy. Average Shareholders Equity (ART). A value of 0 reads unknown.",
           "id": "sigmarail.field.art.equityavg.equityavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1456,7 +1456,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Average Invested Capital (ART).",
+          "comment": "kind=vendor_copy. Average Invested Capital (ART). A value of 0 reads unknown.",
           "id": "sigmarail.field.art.invcapavg.invcapavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1484,7 +1484,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Debt to Equity Ratio (ART).",
+          "comment": "kind=vendor_copy. Debt to Equity Ratio (ART). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.art.de.de",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1498,7 +1498,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Gross Margin (ART).",
+          "comment": "kind=vendor_copy. Gross Margin (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
           "id": "sigmarail.field.art.grossmargin.grossmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1512,7 +1512,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Net Profit Margin (ART).",
+          "comment": "kind=vendor_copy. Net Profit Margin (ART). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.art.netmargin.netmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1526,7 +1526,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1.",
+          "comment": "kind=vendor_copy. Net Cash Flow from Operations (ART) from SF1. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.art.ncfo.ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1540,7 +1540,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow).",
+          "comment": "kind=vendor_copy. Capital Expenditures (ART) from SF1. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.art.capex.capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1554,7 +1554,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1.",
+          "comment": "kind=vendor_copy. Depreciation, Amortization & Accretion (ART) from SF1. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.art.depamor.depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1568,7 +1568,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 ART.",
+          "comment": "kind=vendor_copy. Units of the reporting currency per US dollar (ART); 1 for a company that reports in US dollars.",
           "id": "sigmarail.field.art.fxusd.fxusd",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1582,7 +1582,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+          "comment": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.art.capex_abs.capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1912,7 +1912,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels.",
+          "comment": "kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today's industry labels. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.art_derived_restated.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -1926,7 +1926,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels.",
+          "comment": "kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today's sector labels. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.art_derived_restated.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4589,7 +4589,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art.",
+          "comment": "kind=delivery_projection. Net Cash Flow from Operations (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.daily_fundamentals.art_ncfo.art_ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4605,7 +4605,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. CapEx (ART) from art; typically negative.",
+          "comment": "kind=delivery_projection. CapEx (ART) from art; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.daily_fundamentals.art_capex.art_capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4621,7 +4621,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Depreciation/Amortization (ART) from art.",
+          "comment": "kind=delivery_projection. Depreciation/Amortization (ART) from art. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.daily_fundamentals.art_depamor.art_depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4653,7 +4653,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. abs(capex) from art.",
+          "comment": "kind=delivery_projection. abs(capex) from art. It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.daily_fundamentals.art_capex_abs.art_capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4669,7 +4669,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Free Cash Flow (ART) from art.",
+          "comment": "kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.daily_fundamentals.art_fcf.art_fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4685,7 +4685,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Revenue (ART) from art.",
+          "comment": "kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals.art_revenue.art_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4701,7 +4701,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. ROIC (ART) from art.",
+          "comment": "kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_roic.art_roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4861,7 +4861,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).",
+          "comment": "Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_roe.art_roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4893,7 +4893,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1).",
+          "comment": "Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
           "id": "sigmarail.field.daily_fundamentals.art_grossmargin.art_grossmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -4909,7 +4909,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).",
+          "comment": "Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals.art_netmargin.art_netmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5049,7 +5049,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Assets (TTM)",
+          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa.mrt_roa",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5065,7 +5065,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Equity (TTM)",
+          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe.mrt_roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5081,7 +5081,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Invested Capital (TTM)",
+          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic.mrt_roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5097,7 +5097,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Revenue (TTM)",
+          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_revenue.mrt_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5113,7 +5113,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Profit (TTM)",
+          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_gp.mrt_gp",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5129,7 +5129,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "EBIT (TTM)",
+          "comment": "EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebit.mrt_ebit",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5145,7 +5145,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "EBITDA (TTM)",
+          "comment": "EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_ebitda.mrt_ebitda",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5161,7 +5161,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Income Common (TTM)",
+          "comment": "Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_netinccmn.mrt_netinccmn",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5177,7 +5177,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Diluted EPS (TTM)",
+          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_epsdil.mrt_epsdil",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5193,7 +5193,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (TTM)",
+          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_fcf.mrt_fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5209,7 +5209,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Assets (TTM context)",
+          "comment": "Average Assets (TTM context). A value of 0 reads unknown.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_assetsavg.mrt_assetsavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5225,7 +5225,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Equity (TTM context)",
+          "comment": "Average Equity (TTM context). A value of 0 reads unknown.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_equityavg.mrt_equityavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5241,7 +5241,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Invested Capital (TTM context)",
+          "comment": "Average Invested Capital (TTM context). A value of 0 reads unknown.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_invcapavg.mrt_invcapavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5273,7 +5273,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Debt to Equity Ratio (TTM)",
+          "comment": "Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_de.mrt_de",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5289,7 +5289,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Margin (TTM)",
+          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_grossmargin.mrt_grossmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5305,7 +5305,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Margin (TTM)",
+          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_netmargin.mrt_netmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5369,7 +5369,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROA",
+          "comment": "Industry percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_industry_rank.mrt_roa_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5385,7 +5385,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROE",
+          "comment": "Industry percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_industry_rank.mrt_roe_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5401,7 +5401,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry percentile rank for TTM ROIC",
+          "comment": "Industry percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_industry_rank.mrt_roic_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5417,7 +5417,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROA",
+          "comment": "Sector percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roa_sector_rank.mrt_roa_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5433,7 +5433,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROE",
+          "comment": "Sector percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roe_sector_rank.mrt_roe_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5449,7 +5449,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector percentile rank for TTM ROIC",
+          "comment": "Sector percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_roic_sector_rank.mrt_roic_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5465,7 +5465,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.",
+          "comment": "kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_ncfo.mrt_ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5481,7 +5481,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative.",
+          "comment": "kind=delivery_projection. CapEx (TTM) from mrt; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex.mrt_capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5497,7 +5497,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.",
+          "comment": "kind=delivery_projection. Depreciation/Amortization (TTM) from mrt. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_depamor.mrt_depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5529,7 +5529,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. abs(capex) from mrt.",
+          "comment": "kind=delivery_projection. abs(capex) from mrt. It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_abs.mrt_capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5673,7 +5673,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Industry rank of capex_to_ocf.",
+          "comment": "kind=delivery_projection. Industry rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -5689,7 +5689,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Sector rank of capex_to_ocf.",
+          "comment": "kind=delivery_projection. Sector rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -6393,7 +6393,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Industry rank of ART capex_to_ocf.",
+          "comment": "kind=delivery_projection. Industry rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -6409,7 +6409,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=delivery_projection. Sector rank of ART capex_to_ocf.",
+          "comment": "kind=delivery_projection. Sector rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.daily_fundamentals_restated.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8047,7 +8047,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Detailed daily stage token from the frozen OHLCV transition replay (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until sufficient daily moving-average history is available.",
+          "comment": "Daily position code, 1A to 4B: the daily close against its 50-, 150- and 200-session averages. Not the market stage, which is weekly. Unknown until all three averages are available and a rule first matches.",
           "id": "sigmarail.field.daily_metrics_derived.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8062,7 +8062,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code.",
+          "comment": "Sessions in a row in the current daily position code. Not the weeks in the market stage.",
           "id": "sigmarail.field.daily_metrics_derived.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13077,7 +13077,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets.",
+          "comment": "Return on Average Assets (TTM): NetIncomeCommon / AverageTotalAssets. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.mrt.roa.roa",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13091,7 +13091,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity.",
+          "comment": "Return on Average Equity (TTM): NetIncomeCommon / AverageShareholdersEquity. A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.mrt.roe.roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13105,7 +13105,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital.",
+          "comment": "Return on Invested Capital (TTM): EBIT / AverageInvestedCapital. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.mrt.roic.roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13119,7 +13119,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered.",
+          "comment": "Revenues (TTM). The amount of Revenue recognised from goods sold or services rendered. A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.mrt.revenue.revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13133,7 +13133,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Profit (TTM): Revenue - CostOfRevenue.",
+          "comment": "Gross Profit (TTM): Revenue - CostOfRevenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.mrt.gp.gp",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13147,7 +13147,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses.",
+          "comment": "Earnings Before Interest & Taxes (EBIT) (TTM): Revenue - COGS - OperatingExpenses. A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
           "id": "sigmarail.field.mrt.ebit.ebit",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13161,7 +13161,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization.",
+          "comment": "Earnings Before Interest, Taxes, Depreciation & Amortization (EBITDA) (TTM): EBIT + DepreciationAndAmortization. A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
           "id": "sigmarail.field.mrt.ebitda.ebitda",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13175,7 +13175,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Income Common Stock (TTM): Net income available to common shareholders.",
+          "comment": "Net Income Common Stock (TTM): Net income available to common shareholders. A value of 0 reads unknown when the source has no net income figure for the trailing year.",
           "id": "sigmarail.field.mrt.netinccmn.netinccmn",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13189,7 +13189,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted.",
+          "comment": "Earnings per Diluted Share (TTM): NetIncomeCommon / WeightedAverageSharesDiluted. A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.mrt.epsdil.epsdil",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13203,7 +13203,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures.",
+          "comment": "Free Cash Flow (TTM): NetCashFlowFromOperations - CapitalExpenditures. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.mrt.fcf.fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13217,7 +13217,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT.",
+          "comment": "kind=vendor_copy. Net Cash Flow from Operations (TTM) from SF1 MRT. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.mrt.ncfo.ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13231,7 +13231,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow).",
+          "comment": "kind=vendor_copy. Capital Expenditures (TTM) from SF1 MRT. Typically negative (cash outflow). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.mrt.capex.capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13245,7 +13245,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT.",
+          "comment": "kind=vendor_copy. Depreciation, Amortization & Accretion (TTM) from SF1 MRT. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.mrt.depamor.depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13259,7 +13259,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Foreign currency to USD exchange rate from SF1 MRT (1.0 for USD reporters).",
+          "comment": "kind=vendor_copy. Units of the reporting currency per US dollar (MRT); 1 for a company that reports in US dollars.",
           "id": "sigmarail.field.mrt.fxusd.fxusd",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13273,7 +13273,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=vendor_copy. Absolute CapEx spend: abs(capex).",
+          "comment": "kind=vendor_copy. Absolute CapEx spend: abs(capex). It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.mrt.capex_abs.capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13287,7 +13287,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Total Assets (TTM). Used in ROA calculation.",
+          "comment": "Average Total Assets (TTM). Used in ROA calculation. A value of 0 reads unknown.",
           "id": "sigmarail.field.mrt.assetsavg.assetsavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13301,7 +13301,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Shareholders Equity (TTM). Used in ROE calculation.",
+          "comment": "Average Shareholders Equity (TTM). Used in ROE calculation. A value of 0 reads unknown.",
           "id": "sigmarail.field.mrt.equityavg.equityavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13315,7 +13315,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Invested Capital (TTM). Used in ROIC calculation.",
+          "comment": "Average Invested Capital (TTM). Used in ROIC calculation. A value of 0 reads unknown.",
           "id": "sigmarail.field.mrt.invcapavg.invcapavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13343,7 +13343,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity.",
+          "comment": "Debt to Equity Ratio (TTM): TotalLiabilities / ShareholdersEquity. A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.mrt.de.de",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13357,7 +13357,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Margin (TTM): GrossProfit / Revenue.",
+          "comment": "Gross Margin (TTM): GrossProfit / Revenue. A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
           "id": "sigmarail.field.mrt.grossmargin.grossmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13371,7 +13371,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Profit Margin (TTM): NetIncomeCommon / Revenue.",
+          "comment": "Net Profit Margin (TTM): NetIncomeCommon / Revenue. A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.mrt.netmargin.netmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13620,7 +13620,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100).",
+          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roa_industry_rank.roa_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13634,7 +13634,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100).",
+          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roe_industry_rank.roe_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13648,7 +13648,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100).",
+          "comment": "kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roic_industry_rank.roic_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13662,7 +13662,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100).",
+          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roa_sector_rank.roa_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13676,7 +13676,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100).",
+          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roe_sector_rank.roe_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13690,7 +13690,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100).",
+          "comment": "kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.roic_sector_rank.roic_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13816,7 +13816,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).",
+          "comment": "kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.capex_to_ocf_industry_rank.capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -13830,7 +13830,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).",
+          "comment": "kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.mrt_derived.capex_to_ocf_sector_rank.capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15218,7 +15218,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Raw: stage_analysis.smoothed_allocation (0..1) for ticker",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
           "id": "sigmarail.field.regime_signals_canonical.s_stage_self_raw.s_stage_self_raw",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15234,7 +15234,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Normalized [0,1]: Weinstein stage-implied allocation (pass-through)",
+          "comment": "Allocation the weekly market stage of the stock implies, averaged over 5 sessions, 0 to 1. The scale is ours, not one from Weinstein. Unknown when any of the five sessions is unknown.",
           "id": "sigmarail.field.regime_signals_canonical.s_stage_self.s_stage_self",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -15246,7 +15246,7 @@
             "tickers"
           ],
           "name": "s_stage_self",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -17000,7 +17000,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Assets (TTM)",
+          "comment": "Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa.mrt_roa",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17016,7 +17016,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Equity (TTM)",
+          "comment": "Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe.mrt_roe",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17032,7 +17032,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Return on Invested Capital (TTM)",
+          "comment": "Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic.mrt_roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17048,7 +17048,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Revenue (TTM)",
+          "comment": "Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_revenue.mrt_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17064,7 +17064,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Profit (TTM)",
+          "comment": "Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_gp.mrt_gp",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17080,7 +17080,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "EBIT (TTM)",
+          "comment": "EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebit.mrt_ebit",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17096,7 +17096,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "EBITDA (TTM)",
+          "comment": "EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_ebitda.mrt_ebitda",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17112,7 +17112,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Income Common (TTM)",
+          "comment": "Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_netinccmn.mrt_netinccmn",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17128,7 +17128,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Diluted EPS (TTM)",
+          "comment": "Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_epsdil.mrt_epsdil",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17144,7 +17144,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (TTM)",
+          "comment": "Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_fcf.mrt_fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17160,7 +17160,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Assets (TTM)",
+          "comment": "Average Assets (TTM). A value of 0 reads unknown.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_assetsavg.mrt_assetsavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17176,7 +17176,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Equity (TTM)",
+          "comment": "Average Equity (TTM). A value of 0 reads unknown.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_equityavg.mrt_equityavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17192,7 +17192,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Average Invested Capital (TTM)",
+          "comment": "Average Invested Capital (TTM). A value of 0 reads unknown.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_invcapavg.mrt_invcapavg",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17224,7 +17224,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Debt to Equity (TTM)",
+          "comment": "Debt to Equity (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_de.mrt_de",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17240,7 +17240,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Gross Margin (TTM)",
+          "comment": "Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_grossmargin.mrt_grossmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17256,7 +17256,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Margin (TTM)",
+          "comment": "Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_netmargin.mrt_netmargin",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17320,7 +17320,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry rank TTM ROA",
+          "comment": "Industry rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_industry_rank.mrt_roa_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17336,7 +17336,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry rank TTM ROE",
+          "comment": "Industry rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_industry_rank.mrt_roe_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17352,7 +17352,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry rank TTM ROIC",
+          "comment": "Industry rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_industry_rank.mrt_roic_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17368,7 +17368,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector rank TTM ROA",
+          "comment": "Sector rank TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roa_sector_rank.mrt_roa_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17384,7 +17384,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector rank TTM ROE",
+          "comment": "Sector rank TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roe_sector_rank.mrt_roe_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17400,7 +17400,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector rank TTM ROIC",
+          "comment": "Sector rank TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_roic_sector_rank.mrt_roic_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17416,7 +17416,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Cash Flow from Operations (TTM)",
+          "comment": "Net Cash Flow from Operations (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_ncfo.mrt_ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17432,7 +17432,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "CapEx (TTM)",
+          "comment": "CapEx (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex.mrt_capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17448,7 +17448,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Depreciation/Amortization (TTM)",
+          "comment": "Depreciation/Amortization (TTM). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_depamor.mrt_depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17480,7 +17480,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "abs(capex) TTM",
+          "comment": "abs(capex) TTM. It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_abs.mrt_capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17624,7 +17624,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry rank CapEx/OCF",
+          "comment": "Industry rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_industry_rank.mrt_capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17640,7 +17640,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector rank CapEx/OCF",
+          "comment": "Sector rank CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.mrt_capex_to_ocf_sector_rank.mrt_capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19160,7 +19160,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Net Cash Flow from Operations (ART)",
+          "comment": "Net Cash Flow from Operations (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_ncfo.art_ncfo",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19176,7 +19176,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "CapEx (ART)",
+          "comment": "CapEx (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_capex.art_capex",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19192,7 +19192,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Depreciation/Amortization (ART)",
+          "comment": "Depreciation/Amortization (ART). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_depamor.art_depamor",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19224,7 +19224,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "abs(capex) ART",
+          "comment": "abs(capex) ART. It is unknown when capital spending is unknown.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_capex_abs.art_capex_abs",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19240,7 +19240,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Free Cash Flow (ART)",
+          "comment": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_fcf.art_fcf",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19256,7 +19256,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Revenue (ART)",
+          "comment": "Revenue (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_revenue.art_revenue",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19272,7 +19272,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "ROIC (ART)",
+          "comment": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_roic.art_roic",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19416,7 +19416,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Industry rank ART CapEx/OCF",
+          "comment": "Industry rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_industry_rank.art_capex_to_ocf_industry_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -19432,7 +19432,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Sector rank ART CapEx/OCF",
+          "comment": "Sector rank ART CapEx/OCF. A company whose value is unknown has no rank and is not counted among its peers.",
           "id": "sigmarail.field.screener_fundamentals_daily.art_capex_to_ocf_sector_rank.art_capex_to_ocf_sector_rank",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21210,7 +21210,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.screener_price_tech_daily.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21226,7 +21226,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.screener_price_tech_daily.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21790,7 +21790,8 @@
         "ticker_classification_daily",
         "relative_strength",
         "industry_group_strength",
-        "minervini_trend_template"
+        "minervini_trend_template",
+        "stage_analysis"
       ],
       "kind": "derived",
       "name": "screener_price_tech_daily",
@@ -21963,7 +21964,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]",
+          "comment": "Stage quality rescaled so that 90 reads 100, on our own scale. Unknown when the weekly market stage is unknown.",
           "id": "sigmarail.field.screener_ratings.weinstein_score.weinstein_score",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22218,7 +22219,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "In Weinstein Stage 2 [Stan Weinstein]",
+          "comment": "True when the weekly market stage is 2, with either letter. Reads completed weeks only. Unknown when the stage is unknown.",
           "id": "sigmarail.field.screener_ratings.is_stage_2_advancing.is_stage_2_advancing",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22974,7 +22975,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Deprecated broad-stage compatibility projection from stage_analysis.stage_code.",
+          "comment": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_primary.stage_primary",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -22989,7 +22990,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage quality 0-100",
+          "comment": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_quality.stage_quality",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23000,11 +23001,11 @@
             "tickers"
           ],
           "name": "stage_quality",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage allocation fraction",
+          "comment": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.allocation_fraction.allocation_fraction",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23015,7 +23016,7 @@
             "tickers"
           ],
           "name": "allocation_fraction",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -23274,7 +23275,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in current stage",
+          "comment": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
           "id": "sigmarail.field.screener_stage_weekly_daily.days_in_stage.days_in_stage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23285,11 +23286,11 @@
             "tickers"
           ],
           "name": "days_in_stage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in current substage",
+          "comment": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
           "id": "sigmarail.field.screener_stage_weekly_daily.days_in_substage.days_in_substage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -23300,11 +23301,11 @@
             "tickers"
           ],
           "name": "days_in_substage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Stage transition label",
+          "comment": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
           "id": "sigmarail.field.screener_stage_weekly_daily.stage_transition.stage_transition",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27156,7 +27157,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Canonical daily stage token, including substage when available (for example 2B); projected from daily_metrics_derived.stage_code.",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27171,7 +27172,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive valid daily observations in the current detailed stage_code; projected from daily_metrics_derived.stage_duration.",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.stage_analysis.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27186,7 +27187,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Temporary broad-stage compatibility alias derived from the canonical daily stage_code.",
+          "comment": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_primary.stage_primary",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27201,7 +27202,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Allocation fraction (0..1) implied by stage_primary",
+          "comment": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
           "id": "sigmarail.field.stage_analysis.allocation_fraction.allocation_fraction",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27212,11 +27213,11 @@
             "tickers"
           ],
           "name": "allocation_fraction",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Smoothed allocation fraction (0..1) for stability",
+          "comment": "Average of the stage-implied allocation over the last 5 sessions, 0 to 1. Unknown when any of the five is unknown. Also unknown when those sessions span more than 14 calendar days.",
           "id": "sigmarail.field.stage_analysis.smoothed_allocation.smoothed_allocation",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27227,7 +27228,7 @@
             "tickers"
           ],
           "name": "smoothed_allocation",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -27561,7 +27562,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in the current primary stage",
+          "comment": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
           "id": "sigmarail.field.stage_analysis.days_in_stage.days_in_stage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27572,11 +27573,11 @@
             "tickers"
           ],
           "name": "days_in_stage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Days in the current substage",
+          "comment": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
           "id": "sigmarail.field.stage_analysis.days_in_substage.days_in_substage",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27587,11 +27588,11 @@
             "tickers"
           ],
           "name": "days_in_substage",
-          "type": "UInt16"
+          "type": "Nullable(UInt16)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Transition type (NEW, CONTINUING, CHANGING)",
+          "comment": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
           "id": "sigmarail.field.stage_analysis.stage_transition.stage_transition",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27741,7 +27742,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Quality score for current stage (0-100)",
+          "comment": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
           "id": "sigmarail.field.stage_analysis.stage_quality.stage_quality",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -27752,7 +27753,7 @@
             "tickers"
           ],
           "name": "stage_quality",
-          "type": "Float32"
+          "type": "Nullable(Float32)"
         },
         {
           "classification": "sharadar_derived",
@@ -30447,7 +30448,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Completed-week stage token, including substage when available",
+          "comment": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_code.stage_code",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30462,7 +30463,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Consecutive completed weekly observations in the current stage token",
+          "comment": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_duration.stage_duration",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30477,7 +30478,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.",
+          "comment": "Internal state the next weekly chunk resumes from: stage number, letter, weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope.",
           "id": "sigmarail.field.weekly_metrics_derived.stage_transition_state.stage_transition_state",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -30488,7 +30489,7 @@
             "tickers"
           ],
           "name": "stage_transition_state",
-          "type": "Tuple(\n        UInt8,\n        Array(UInt32),\n        Float64,\n        UInt32,\n        UInt8)"
+          "type": "Tuple(\n        UInt8,\n        UInt8,\n        UInt16,\n        UInt16,\n        Float64,\n        Float64,\n        Float64,\n        UInt8)"
         },
         {
           "classification": "operational_metadata",

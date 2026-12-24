@@ -20,7 +20,7 @@ entities:
 - id: sigmarail.mart.art_derived_restated.capex_to_ocf_industry_rank
   kind: concept
   title: capex_to_ocf_industry_rank
-  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today''s industry labels.'
+  definition: 'kind=sigmarail_derived. Restated: industry percentile rank for capex_to_ocf (0-100), by today''s industry labels. A company whose value is unknown has no rank and is not counted among its peers.'
   binds:
     column: capex_to_ocf_industry_rank
     table: art_derived_restated
@@ -28,7 +28,7 @@ entities:
 - id: sigmarail.mart.art_derived_restated.capex_to_ocf_sector_rank
   kind: concept
   title: capex_to_ocf_sector_rank
-  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today''s sector labels.'
+  definition: 'kind=sigmarail_derived. Restated: sector percentile rank for capex_to_ocf (0-100), by today''s sector labels. A company whose value is unknown has no rank and is not counted among its peers.'
   binds:
     column: capex_to_ocf_sector_rank
     table: art_derived_restated

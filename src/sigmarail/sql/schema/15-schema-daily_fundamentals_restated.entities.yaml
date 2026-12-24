@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roa
   kind: concept
   title: mrt roa
-  definition: Return on Assets (TTM)
+  definition: Return on Assets (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average assets are 0.
   binds:
     column: mrt_roa
     table: daily_fundamentals_restated
@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roe
   kind: concept
   title: mrt roe
-  definition: Return on Equity (TTM)
+  definition: Return on Equity (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.
   binds:
     column: mrt_roe
     table: daily_fundamentals_restated
@@ -68,7 +68,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roic
   kind: concept
   title: mrt roic
-  definition: Return on Invested Capital (TTM)
+  definition: Return on Invested Capital (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.
   binds:
     column: mrt_roic
     table: daily_fundamentals_restated
@@ -76,7 +76,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_revenue
   kind: concept
   title: mrt revenue
-  definition: Revenue (TTM)
+  definition: Revenue (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: mrt_revenue
     table: daily_fundamentals_restated
@@ -84,7 +84,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_gp
   kind: concept
   title: mrt gp
-  definition: Gross Profit (TTM)
+  definition: Gross Profit (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, or revenue and cost of revenue differ.
   binds:
     column: mrt_gp
     table: daily_fundamentals_restated
@@ -92,7 +92,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_ebit
   kind: concept
   title: mrt ebit
-  definition: EBIT (TTM)
+  definition: EBIT (TTM). A value of 0 reads unknown when the source has no EBIT figure for the trailing year.
   binds:
     column: mrt_ebit
     table: daily_fundamentals_restated
@@ -100,7 +100,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_ebitda
   kind: concept
   title: mrt ebitda
-  definition: EBITDA (TTM)
+  definition: EBITDA (TTM). A value of 0 reads unknown when the source has no EBITDA figure for the trailing year.
   binds:
     column: mrt_ebitda
     table: daily_fundamentals_restated
@@ -108,7 +108,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_netinccmn
   kind: concept
   title: mrt netinccmn
-  definition: Net Income Common (TTM)
+  definition: Net Income Common (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year.
   binds:
     column: mrt_netinccmn
     table: daily_fundamentals_restated
@@ -116,7 +116,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_epsdil
   kind: concept
   title: mrt epsdil
-  definition: Diluted EPS (TTM)
+  definition: Diluted EPS (TTM). A value of 0 reads unknown when the source has no net income figure for the trailing year, there is no share count, or net income divided by the share count is 0.005 or more, as a profit or a loss.
   binds:
     column: mrt_epsdil
     table: daily_fundamentals_restated
@@ -124,7 +124,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_fcf
   kind: concept
   title: mrt fcf
-  definition: Free Cash Flow (TTM)
+  definition: Free Cash Flow (TTM). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.
   binds:
     column: mrt_fcf
     table: daily_fundamentals_restated
@@ -132,7 +132,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_assetsavg
   kind: concept
   title: mrt assetsavg
-  definition: Average Assets (TTM context)
+  definition: Average Assets (TTM context). A value of 0 reads unknown.
   binds:
     column: mrt_assetsavg
     table: daily_fundamentals_restated
@@ -140,7 +140,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_equityavg
   kind: concept
   title: mrt equityavg
-  definition: Average Equity (TTM context)
+  definition: Average Equity (TTM context). A value of 0 reads unknown.
   binds:
     column: mrt_equityavg
     table: daily_fundamentals_restated
@@ -148,7 +148,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_invcapavg
   kind: concept
   title: mrt invcapavg
-  definition: Average Invested Capital (TTM context)
+  definition: Average Invested Capital (TTM context). A value of 0 reads unknown.
   binds:
     column: mrt_invcapavg
     table: daily_fundamentals_restated
@@ -164,7 +164,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_de
   kind: concept
   title: mrt de
-  definition: Debt to Equity Ratio (TTM)
+  definition: Debt to Equity Ratio (TTM). A value of 0 reads unknown when the source has no equity figure, or equity is 0.
   binds:
     column: mrt_de
     table: daily_fundamentals_restated
@@ -172,7 +172,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_grossmargin
   kind: concept
   title: mrt grossmargin
-  definition: Gross Margin (TTM)
+  definition: Gross Margin (TTM). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.
   binds:
     column: mrt_grossmargin
     table: daily_fundamentals_restated
@@ -180,7 +180,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_netmargin
   kind: concept
   title: mrt netmargin
-  definition: Net Margin (TTM)
+  definition: Net Margin (TTM). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.
   binds:
     column: mrt_netmargin
     table: daily_fundamentals_restated
@@ -212,7 +212,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roa_industry_rank
   kind: concept
   title: mrt roa industry rank
-  definition: Industry percentile rank for TTM ROA
+  definition: Industry percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roa_industry_rank
     table: daily_fundamentals_restated
@@ -220,7 +220,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roe_industry_rank
   kind: concept
   title: mrt roe industry rank
-  definition: Industry percentile rank for TTM ROE
+  definition: Industry percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roe_industry_rank
     table: daily_fundamentals_restated
@@ -228,7 +228,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roic_industry_rank
   kind: concept
   title: mrt roic industry rank
-  definition: Industry percentile rank for TTM ROIC
+  definition: Industry percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roic_industry_rank
     table: daily_fundamentals_restated
@@ -236,7 +236,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roa_sector_rank
   kind: concept
   title: mrt roa sector rank
-  definition: Sector percentile rank for TTM ROA
+  definition: Sector percentile rank for TTM ROA. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roa_sector_rank
     table: daily_fundamentals_restated
@@ -244,7 +244,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roe_sector_rank
   kind: concept
   title: mrt roe sector rank
-  definition: Sector percentile rank for TTM ROE
+  definition: Sector percentile rank for TTM ROE. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roe_sector_rank
     table: daily_fundamentals_restated
@@ -252,7 +252,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_roic_sector_rank
   kind: concept
   title: mrt roic sector rank
-  definition: Sector percentile rank for TTM ROIC
+  definition: Sector percentile rank for TTM ROIC. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_roic_sector_rank
     table: daily_fundamentals_restated
@@ -260,7 +260,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_ncfo
   kind: concept
   title: mrt ncfo
-  definition: kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt.
+  definition: kind=delivery_projection. Net Cash Flow from Operations (TTM) from mrt. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.
   binds:
     column: mrt_ncfo
     table: daily_fundamentals_restated
@@ -268,7 +268,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_capex
   kind: concept
   title: mrt capex
-  definition: kind=delivery_projection. CapEx (TTM) from mrt; typically negative.
+  definition: kind=delivery_projection. CapEx (TTM) from mrt; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.
   binds:
     column: mrt_capex
     table: daily_fundamentals_restated
@@ -276,7 +276,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_depamor
   kind: concept
   title: mrt depamor
-  definition: kind=delivery_projection. Depreciation/Amortization (TTM) from mrt.
+  definition: kind=delivery_projection. Depreciation/Amortization (TTM) from mrt. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.
   binds:
     column: mrt_depamor
     table: daily_fundamentals_restated
@@ -284,7 +284,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_fxusd
   kind: concept
   title: mrt fxusd
-  definition: kind=delivery_projection. FXUSD from mrt.
+  definition: "kind=delivery_projection. Units of the reporting currency per US dollar, from mrt."
   binds:
     column: mrt_fxusd
     table: daily_fundamentals_restated
@@ -292,7 +292,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_capex_abs
   kind: concept
   title: mrt capex abs
-  definition: kind=delivery_projection. abs(capex) from mrt.
+  definition: kind=delivery_projection. abs(capex) from mrt. It is unknown when capital spending is unknown.
   binds:
     column: mrt_capex_abs
     table: daily_fundamentals_restated
@@ -364,7 +364,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_capex_to_ocf_industry_rank
   kind: concept
   title: mrt capex to ocf industry rank
-  definition: kind=delivery_projection. Industry rank of capex_to_ocf.
+  definition: kind=delivery_projection. Industry rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_capex_to_ocf_industry_rank
     table: daily_fundamentals_restated
@@ -372,7 +372,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mrt_capex_to_ocf_sector_rank
   kind: concept
   title: mrt capex to ocf sector rank
-  definition: kind=delivery_projection. Sector rank of capex_to_ocf.
+  definition: kind=delivery_projection. Sector rank of capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: mrt_capex_to_ocf_sector_rank
     table: daily_fundamentals_restated
@@ -588,7 +588,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.mry_dps
   kind: concept
   title: mry dps
-  definition: Dividends Per Share (Most Recent Year)
+  definition: "Dividends Per Share (Most Recent Year), in US dollars per share."
   binds:
     column: mry_dps
     table: daily_fundamentals_restated
@@ -724,7 +724,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.art_capex_to_ocf_industry_rank
   kind: concept
   title: art capex to ocf industry rank
-  definition: kind=delivery_projection. Industry rank of ART capex_to_ocf.
+  definition: kind=delivery_projection. Industry rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: art_capex_to_ocf_industry_rank
     table: daily_fundamentals_restated
@@ -732,7 +732,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals_restated.art_capex_to_ocf_sector_rank
   kind: concept
   title: art capex to ocf sector rank
-  definition: kind=delivery_projection. Sector rank of ART capex_to_ocf.
+  definition: kind=delivery_projection. Sector rank of ART capex_to_ocf. A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: art_capex_to_ocf_sector_rank
     table: daily_fundamentals_restated
