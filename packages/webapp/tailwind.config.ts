@@ -47,6 +47,10 @@ module.exports = {
           soft: 'hsl(var(--ring) / 0.12)',
         },
       },
+      // `text-danger` only: `bg-danger`, `border-danger` and the destructive buttons keep the fill.
+      textColor: {
+        danger: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
+      },
       boxShadow: {
         panel: '0 1px 0 rgb(15 23 42 / 0.06)',
       },
