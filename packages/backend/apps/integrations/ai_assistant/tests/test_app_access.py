@@ -16,6 +16,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from apps.integrations.ai_assistant import app_access
 from apps.integrations.ai_assistant.models import ConnectedApp
 from apps.multitenancy.models import ActionLog
+from apps.sigmarail_bridge.tests.v3_examples import example
 from apps.users.authentication import JSONWebTokenChannelsAuthentication
 from config.schema import schema
 
@@ -260,6 +261,23 @@ class TestActivityLog:
         assert (entry.tenant_id, entry.actor_user_id) == (person.first_tenant.pk, person.pk)
         assert (entry.action_type, entry.entity_type, entry.entity_id) == ("CREATE", "strategy", "s1")
         assert (entry.entity_name, entry.metadata["app"]) == ("Leaders", "Claude")
+
+    def test_a_strategy_and_a_screen_an_app_really_saves_are_logged(self, person, app):
+        from sigmarail.features.template_catalog import get_template
+
+        strategy = """mutation($t: ID!, $d: GenericScalar!) { sigmarailSaveStrategy(
+            tenantId: $t, irId: "app-strategy", title: "Leaders", pipelineDocument: $d) }"""
+        screen = """mutation($t: ID!, $d: GenericScalar!) { sigmarailSaveScreen(
+            tenantId: $t, screenName: "App screen", spec: $d) }"""
+        for query, document in ((strategy, example("liquid-rs-leaders")), (screen, get_template("leaders")["body"])):
+            body = send(person, app, query, {"t": person.tenant_gid, "d": document})
+            assert "errors" not in body
+            assert next(iter(body["data"].values()))["ok"] is True, body
+        logged = ActionLog.objects.filter(actor_type="AI_AGENT", tenant=person.first_tenant)
+        assert set(logged.values_list("entity_type", "entity_name")) == {
+            ("strategy", "Leaders"),
+            ("screen", "App screen"),
+        }
 
     def test_a_refused_write_is_not_logged_as_a_change(self, person, app, writes):
         query = """mutation($t: ID!) { sigmarailSubmitBacktest(
