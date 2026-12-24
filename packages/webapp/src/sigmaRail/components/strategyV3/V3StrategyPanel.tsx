@@ -178,6 +178,9 @@ type PendingScreen = {
   named?: string | null;
 };
 
+/** The never-saved edits in the editor on the page now, for a save whose own editor was left before the answer (#1373). */
+const editorOnPage: { unsavedNew: (() => V3Document | null) | null } = { unsavedNew: null };
+
 const HANDOFF_MODE = { use: "useDraft", discard: "discardDraft" } as const;
 
 /**
@@ -371,8 +374,11 @@ export function V3StrategyPanel({
   }, []);
   useEffect(() => {
     left.current = false;
+    const mine = () => unsavedNewRef.current;
+    editorOnPage.unsavedNew = mine;
     return () => {
       left.current = true;
+      if (editorOnPage.unsavedNew === mine) editorOnPage.unsavedNew = null;
       const unstored = unstoredNew();
       if (!unstored) return;
       // Only once the editor is really gone: in development React runs this once with it still there.
@@ -750,11 +756,16 @@ export function V3StrategyPanel({
 
   const save = useCallback(async () => {
     if (!savedDoc || pendingRef.current) return;
-    cancelDraftWrite();
+    // A new strategy's kept draft is brought up to what is being saved, so the answer can tell it from
+    // another one. A saved strategy's edits may be held back from another tab's (issue #476).
+    if (loaded?.ir_id) cancelDraftWrite();
+    else flushDraftWrite();
     setDraftOffer(null);
     setSaving(true);
     setError(null);
     const openedBefore = opened.current;
+    /** Whether the editor still shows what is being saved: an answer that comes later changes nothing in it (#1373). */
+    const stillOpen = () => !left.current && opened.current === openedBefore;
     try {
       const irId = loaded?.ir_id || newStrategyIrId();
       const saved = await saveBacktestSpec({
@@ -780,9 +791,19 @@ export function V3StrategyPanel({
         const storedText = stored && canonical(stored.doc);
         const done =
           storedText === canonical(savedDoc) ||
-          (mine && !left.current) ||
+          stillOpen() ||
           (later && storedText === canonical(later) && readDraft(savedId));
         if (done) clearNewDraft(restoredNew.current);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+      if (!stillOpen()) {
+        // An editor that was left still opens what it saved, unless another new strategy is being written.
+        const now = editorOnPage.unsavedNew?.() ?? null;
+        const another = now && ![savedDoc, unsavedNewRef.current].some((doc) => doc && canonical(doc) === canonical(now));
+        if (left.current && opened.current === openedBefore && !another && savedId !== routeStrategyIrId) {
+          onNavigateStrategy?.(savedId);
+        }
+        return;
       }
       setOtherTab(null);
       setLoaded({ ...saved, ir_id: savedId });
@@ -790,11 +811,12 @@ export function V3StrategyPanel({
       setChanged(new Set());
       setRemoteNotice(null);
       setSaves((n) => n + 1);
-      if (savedId !== routeStrategyIrId && opened.current === openedBefore) savedHere.current = savedId;
-      if (savedId !== routeStrategyIrId) onNavigateStrategy?.(savedId);
-      void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+      if (savedId !== routeStrategyIrId) {
+        savedHere.current = savedId;
+        onNavigateStrategy?.(savedId);
+      }
     } catch (err) {
-      if (err instanceof ApiError && err.code === "conflict" && loaded?.ir_id) {
+      if (err instanceof ApiError && err.code === "conflict" && loaded?.ir_id && stillOpen()) {
         await pullRemote();
         setError("Someone else saved first. Their changes are merged in below; review them and save again.");
       } else {
@@ -805,7 +827,7 @@ export function V3StrategyPanel({
     } finally {
       setSaving(false);
     }
-  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite]);
+  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite, flushDraftWrite]);
 
   // Keep unsaved edits in the browser so a reload or sign-in does not lose them (issue #419).
   // While an earlier draft is on offer the editor is hidden and the draft left alone, so

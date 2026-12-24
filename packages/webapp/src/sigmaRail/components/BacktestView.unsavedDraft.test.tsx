@@ -463,7 +463,7 @@ describe("typing while a new strategy is being saved (#1373)", () => {
   let irId = "";
 
   /** The server keeps what is saved, and gives it back when it is opened. */
-  async function saveWhileOpen(typedDuringSave: string | null, wait = false, beforeAnswer?: () => Promise<void>) {
+  async function saveWhileOpen(typedDuringSave: string | null, wait = false, beforeAnswer?: () => Promise<void>, before?: () => Promise<void>, stays = false) {
     let answer!: () => void;
     let hash = 1;
     let kept: unknown = null;
@@ -479,8 +479,9 @@ describe("typing while a new strategy is being saved (#1373)", () => {
     detail.mockImplementation(async (id: string) => ({ ir_id: id, schema_status: "v3", spec: kept, ir_content_hash: `h${hash}` }));
     (fetchBacktestSpecHead as jest.Mock).mockImplementation(async (id: string) => ({ ir_id: id, ir_content_hash: `h${hash}` }));
     const view = open(BLANK);
+    await before?.();
     fireEvent.change(await nameField(), { target: { value: "Being saved" } });
-    await press("Save");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
     const field = await nameField();
@@ -488,8 +489,9 @@ describe("typing while a new strategy is being saved (#1373)", () => {
     if (typedDuringSave) fireEvent.change(field, { target: { value: typedDuringSave } });
     if (wait) await settleDraft();
     await beforeAnswer?.();
+    const at = address();
     await act(async () => answer());
-    await waitFor(() => expect(address()).toBe(`/en/strategies/${irId}`));
+    await waitFor(() => expect(address()).toBe(stays ? at : `/en/strategies/${irId}`));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
     return { ...view, field };
   }
@@ -541,6 +543,46 @@ describe("typing while a new strategy is being saved (#1373)", () => {
     fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
     expect((await nameField()).value).toBe("Typed meanwhile");
     badge("Unsaved changes");
+  });
+
+  it("an earlier version kept before the save isn't left behind when the editor was left before the answer", async () => {
+    const earlier = async () => {
+      fireEvent.change(await nameField(), { target: { value: "Earlier name" } });
+      await settleDraft();
+      expect(readDraft(null)?.doc.name).toBe("Earlier name");
+    };
+    await saveWhileOpen(null, false, openRuns, earlier);
+    expect(stored()).toBeNull();
+    expect(readDraft(irId)).toBeNull();
+  });
+
+  it("a second new strategy being written when the answer comes stays on the page, new and kept", async () => {
+    await saveWhileOpen(null, false, async () => {
+      await press(NEW);
+      await beginPage();
+      await press(BLANK_BUTTON);
+      await question();
+      await press(START_BLANK);
+      fireEvent.change(await nameField(), { target: { value: "Second" } });
+      await settleDraft();
+    }, undefined, true);
+    expect((await nameField()).value).toBe("Second");
+    expect(readDraft(null)?.doc.name).toBe("Second");
+    expect(readDraft(irId)).toBeNull();
+    expect((saveBacktestSpec as jest.Mock).mock.calls[0][0]).toMatchObject({ ir_id: irId, title: "Being saved" });
+  });
+
+  it("the same draft continued before the answer comes becomes the saved strategy, not a second copy", async () => {
+    await saveWhileOpen(null, false, async () => {
+      await press(NEW);
+      await beginPage();
+      await press("Continue");
+      expect((await nameField()).value).toBe("Being saved");
+      await settleDraft();
+    });
+    expect((await nameField()).value).toBe("Being saved");
+    badge("Saved");
+    expect(stored()).toBeNull();
   });
 
   it("another new strategy begun after leaving stays kept as its own when the answer comes", async () => {

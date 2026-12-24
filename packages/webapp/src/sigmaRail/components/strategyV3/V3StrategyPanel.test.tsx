@@ -1410,6 +1410,36 @@ describe("V3StrategyPanel: a new strategy in each of two tabs (#1366)", () => {
     expect(raw()).toBe(kept);
   });
 
+  it("a save that answers after another new strategy was begun leaves that one new (#1373)", async () => {
+    let answer!: () => void;
+    save.mockImplementationOnce(
+      (body: { ir_id: string }) => new Promise((resolve) => (answer = () => resolve({ ...body, ir_content_hash: "h2" }))),
+    );
+    save.mockImplementationOnce(async (body: { ir_id: string }) => ({ ...body, ir_content_hash: "h3" }));
+    const { onNavigateStrategy } = renderPanel(null, null, "/", false);
+    await rename("First");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "New strategy" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard it and start blank" }));
+    await rename("Second");
+    onNavigateStrategy.mockClear();
+    await act(async () => answer());
+    await settle();
+    expect(onNavigateStrategy).not.toHaveBeenCalled();
+    expect((await nameInput()).value).toBe("Second");
+    expect(readDraft(null)?.doc.name).toBe("Second");
+    const first = save.mock.calls[0][0] as { ir_id: string };
+    expect(readDraft(first.ir_id)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    const second = save.mock.calls[1][0] as { ir_id: string; title: string; expected_hash?: string };
+    expect(second.title).toBe("Second");
+    expect(second.expected_hash).toBeUndefined();
+    expect(second.ir_id).not.toBe(first.ir_id);
+  });
+
   it.each([
     ["with its tab", `,"tab":"an-earlier-load"`],
     ["from before tabs were told apart", ""],
