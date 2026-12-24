@@ -1,6 +1,7 @@
 import { formatNumber, formatPercent } from "../lib/format";
 import { shortId } from "./IdBadge";
 import { useMemo } from "react";
+import { PanelState } from "./PanelState";
 import { PointsNote } from "./PointsNote";
 import type { MultiRunCompareRunItem } from "../types";
 
@@ -51,9 +52,7 @@ export function MultiEquityCurveChart({
       });
     });
 
-    if (minT === Infinity || maxT === -Infinity || minT === maxT) {
-      return null;
-    }
+    if (minT === Infinity) return null;
 
     // Pad Y-axis bounds slightly
     const ySpan = maxVal - minVal || 1;
@@ -63,7 +62,7 @@ export function MultiEquityCurveChart({
     const innerW = W - PAD.left - PAD.right;
     const innerH = H - PAD.top - PAD.bottom;
 
-    const toX = (t: number) => PAD.left + ((t - minT) / (maxT - minT)) * innerW;
+    const toX = (t: number) => PAD.left + ((t - minT) / (maxT - minT || 1)) * innerW;
     const toY = (v: number) => PAD.top + (1 - (v - yMin) / (yMax - yMin || 1)) * innerH;
 
     const paths = runs.map((r, i) => {
@@ -73,6 +72,8 @@ export function MultiEquityCurveChart({
       const d = r.points.reduce((acc, p, idx) => {
         const x = toX(p.t);
         const y = toY(p.normalized);
+        // A line back to the start draws a run with one point as a dot.
+        if (r.points.length === 1) return `M ${x.toFixed(1)} ${y.toFixed(1)} L ${x.toFixed(1)} ${y.toFixed(1)}`;
         return idx === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : `${acc} L ${x.toFixed(1)} ${y.toFixed(1)}`;
       }, "");
 
@@ -99,8 +100,14 @@ export function MultiEquityCurveChart({
 
   if (!seriesData) {
     return (
-      <div className="flex h-56 items-center justify-center rounded border border-line bg-surface text-[12px] text-ink-muted">
-        No equity curve data available for compared runs.
+      <div className="rounded border border-line bg-surface p-3.5">
+        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink">{title}</h4>
+        <PanelState
+          size="inline"
+          className="mt-2"
+          testId="compare-equity-state"
+          status={{ kind: "empty", text: "The equity history isn't available for these runs." }}
+        />
       </div>
     );
   }
@@ -123,8 +130,9 @@ export function MultiEquityCurveChart({
               />
               <span className="font-semibold text-ink" title={`Run ${p.run.run_id}`}>
                 {labels[p.run.run_id] ?? `Backtest ${shortId(p.run.run_id)}`}
+                {p.d ? "" : " · equity not available"}
               </span>
-              {p.run.metrics.total_return != null ? (
+              {p.d && p.run.metrics.total_return != null ? (
                 <span className={p.run.metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}>
                   ({formatPercent(p.run.metrics.total_return, { sign: "always" })})
                 </span>
@@ -200,7 +208,7 @@ export function MultiEquityCurveChart({
           </text>
 
           {/* Render Curve Paths */}
-          {seriesData.paths.map((p) => (
+          {seriesData.paths.filter((p) => p.d).map((p) => (
             <path
               key={p.run.run_id}
               d={p.d}
