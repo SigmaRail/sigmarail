@@ -296,6 +296,19 @@ def plan_company(
     plan = Plan([r for r in listed if within(held, r)])
     if not rows:
         return plan
+    if any(listing.first is None for listing in holder_listings):
+        plan.left = (
+            f"The ticker list has no first price date for today's {run.ticker}, so {_days(rows)} could be its own. "
+            "Leave these rows until the ticker list has that date."
+        )
+        return plan
+    present = [day for day in rows if any(listing.covers(day) for listing in holder_listings)]
+    if present:
+        plan.left = (
+            f"The ticker list gives {run.ticker} to the company that holds it now on {_days(present)}. "
+            "Correct the run's dates in the list."
+        )
+        return plan
     if named:
         added, plan.left = _added(run, held, owner_listings, holder_listings, rivals or {}, [*listed, *claimed])
         plan.runs += added
@@ -330,11 +343,6 @@ def _added(
             "cannot be found. Check the owner's ticker."
         )
     owners = [d for d in held if any(o.covers(d) for o in owner_listings) and not any(c.covers(d) for c in claimed)]
-    if owners and any(listing.first is None for listing in holder_listings):
-        return [], (
-            f"The ticker list has no first price date for today's {run.ticker}, so {_days(owners)} could belong to "
-            "either company. Name the owner of those days in the list."
-        )
     mine = {d for d in owners if not any(h.covers(d) for h in holder_listings)}
     for rival, listings in rivals.items():
         shared = [d for d in mine if any(listing.covers(d) for listing in listings)]

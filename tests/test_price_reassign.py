@@ -340,6 +340,44 @@ def test_days_inside_both_companies_listed_dates_stay(world):
         ("OLD1", "2001-01-02"), ("OLD1", "2001-01-03"), ("XYZ", "2001-01-04"), ("XYZ", "2001-01-05")]
 
 
+@pytest.mark.parametrize("owner", ["", "OLD1"])
+@pytest.mark.parametrize("label", ["stocks", "funds"])
+@pytest.mark.parametrize("first, last, days", [
+    ("2015-01-05", "", "1 day (2015-01-05)"),
+    ("2015-01-02", "", "2 days (2015-01-02 to 2015-01-05)"),
+    ("2000-01-03", "2001-01-02", "1 day (2001-01-02)"),
+])
+def test_a_listed_day_of_todays_company_leaves_the_whole_company(world, owner, label, first, last, days):
+    """Both listed dates are inclusive, and the holder may be a fund where the rows are a stock's."""
+    world.listed("OLD1", "2001-01-02", "2015-01-05")
+    world.listed("XYZ", first, last, label=label)
+    for day in ("2001-01-02", "2015-01-02", "2015-01-05"):
+        world.bar("XYZ", day)
+    (line,) = world.report(f"sep,XYZ,2001-01-02,2015-01-05,{owner}")
+    assert _counts(line) == (pr.LEFT, 0, 0, 0)
+    assert line.why == (
+        f"The ticker list gives XYZ to the company that holds it now on {days}. "
+        "Correct the run's dates in the list.")
+
+
+def test_a_listed_day_with_an_undated_holder_leaves_the_company(world):
+    world.listed("XYZ", "")
+    world.bar("XYZ", "2001-01-02")
+    (line,) = world.report("sep,XYZ,2001-01-02,2001-01-02,")
+    assert line.result == pr.LEFT and "no first price date for today's XYZ" in line.why
+
+
+@pytest.mark.parametrize("day, holders_last", [("2026-10-07", "2026-10-05"), ("2026-08-17", "2026-08-14")])
+def test_a_day_after_the_holders_last_listed_day_takes_a_placeholder(world, day, holders_last):
+    world.listed("XYZ", "2005-07-08", holders_last)
+    world.bar("XYZ", holders_last)
+    world.bar("XYZ", day)
+    lines = world.report(f"sep,XYZ,{day},{day},")
+    assert [_counts(x) for x in lines] == [(pr.MOVE, 0, 0, 1)]
+    world.apply(lines)
+    assert [r[:2] for r in world.closes()] == [(f"UNKNOWN:SEP:XYZ:{day}", day), ("XYZ", holders_last)]
+
+
 def test_an_owner_the_ticker_list_does_not_date_is_left(world):
     world.bar("XYZ", "2001-01-02")
     (line,) = world.report("sep,XYZ,2001-01-02,2001-01-02,OLD1")
