@@ -3,14 +3,18 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 
 import { fetchStockIntrospection } from "../../api/screens";
+import { fetchStockLinks } from "../../api/stockSummary";
 import { TickerLink } from "../TickerLink";
 import { V3TickerQuickLook, closesUpTo, periodReturn } from "./V3TickerQuickLook";
 
 jest.mock("@sb/webapp-core/hooks", () => ({ useGenerateLocalePath: () => (path: string) => `/en/${path}` }));
-jest.mock("../../api/screens", () => ({ fetchStockIntrospection: jest.fn() }));
+jest.mock("../../api/screens", () => ({ ...jest.requireActual("../../api/screens"), fetchStockIntrospection: jest.fn() }));
+jest.mock("../../api/stockSummary", () => ({ fetchStockLinks: jest.fn() }));
 jest.mock("../workbench/BookmarkButton", () => ({ BookmarkButton: () => null }));
 
 const overview = fetchStockIntrospection as jest.Mock;
+const links = jest.mocked(fetchStockLinks);
+const LISTING = { isdelisted: false, companysite: "https://bravo.example", secfilings: "https://www.sec.gov/bbb" };
 
 /** 300 sessions rising by 1 a day to 2026-12-04, then two sessions after it. */
 function series() {
@@ -27,6 +31,8 @@ function series() {
 
 beforeEach(() => {
   overview.mockReset();
+  links.mockReset();
+  links.mockResolvedValue({ names: { exchange: "NYSE" }, listing: LISTING });
   overview.mockResolvedValue({
     ticker: "BBB",
     as_of: "2026-12-04",
@@ -207,6 +213,53 @@ describe("V3TickerQuickLook (issue #474)", () => {
     renderQuickLook();
     expect(await screen.findByTestId("v3-quick-look-error")).toHaveTextContent(/^Couldn't load BBB's summary\./);
     expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
+  });
+});
+
+const outside = () => screen.getAllByRole("link", { name: /opens in a new tab/ }).map((link) => [link.textContent, link.getAttribute("href")]);
+const MARKET_LINKS = [
+  ["Yahoo Finance", "https://finance.yahoo.com/quote/BBB/"],
+  ["TradingView", "https://www.tradingview.com/chart/?symbol=NYSE%3ABBB"],
+  ["Finviz", "https://finviz.com/quote.ashx?t=BBB"],
+  ["StockAnalysis", "https://stockanalysis.com/stocks/bbb/"],
+];
+
+describe("links to other sites (#1441)", () => {
+  it("are the stock page's, under the company line, and today's rather than the results' date's", async () => {
+    renderQuickLook();
+    const row = await screen.findByRole("navigation", { name: "Links to other sites" });
+    expect(outside()).toEqual([...MARKET_LINKS, ["Company website", "https://bravo.example"], ["SEC filings", "https://www.sec.gov/bbb"]]);
+    expect((await screen.findByText("Bravo Corp · Technology · Software")).nextElementSibling).toBe(row);
+    expect(links.mock.calls.map(([asked]) => asked)).toEqual([{ ticker: "BBB", asOfDate: null, signal: expect.any(AbortSignal) }]);
+  });
+
+  it("leave Up, Down and Esc to the quick look when one has the focus", async () => {
+    const { onStep, onClose } = renderQuickLook();
+    const link = await screen.findByRole("link", { name: "Finviz (opens in a new tab)" });
+    link.focus();
+    fireEvent.keyDown(link, { key: "ArrowDown" });
+    fireEvent.keyDown(link, { key: "ArrowUp" });
+    expect(onStep.mock.calls).toEqual([["CCC"], ["AAA"]]);
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("don't say a stock with no prices and no stored listing failed to load", async () => {
+    links.mockResolvedValue({ names: null, listing: { isdelisted: null, companysite: null, secfilings: null } });
+    renderQuickLook();
+    const row = await screen.findByRole("navigation", { name: "Links to other sites" });
+    expect(row.textContent).toBe("Yahoo FinanceTradingViewFinvizStockAnalysis");
+  });
+
+  it.each([
+    ["the listing fails", () => links.mockResolvedValue({ names: { exchange: "NYSE" }, listing: null }), MARKET_LINKS],
+    ["the whole request fails", () => links.mockRejectedValue(new Error("no")), MARKET_LINKS.map((link) => (link[0] === "TradingView" ? ["TradingView", "https://www.tradingview.com/chart/?symbol=BBB"] : link))],
+  ])("keep the market sites when %s, and the rest of the quick look", async (_name, fail, expected) => {
+    fail();
+    renderQuickLook();
+    expect(await screen.findByText("The company website and SEC filings links did not load.")).toBeTruthy();
+    expect(outside()).toEqual(expected);
+    expect(await screen.findByText("Bravo Corp · Technology · Software")).toBeTruthy();
   });
 });
 

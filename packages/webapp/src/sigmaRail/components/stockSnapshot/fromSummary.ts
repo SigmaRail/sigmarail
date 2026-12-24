@@ -5,7 +5,7 @@ import type { StockSnapshotProps } from "./StockSnapshot";
 import type { Figure, PanelData, Session, StockAndIndustry, TrendPeriod, TrendSeries } from "./types";
 
 type Part = keyof StockSummary;
-type Served = Pick<StockSnapshotProps, "problem" | "session" | "header" | "panels" | "earlierDate">;
+type Served = Pick<StockSnapshotProps, "problem" | "session" | "header" | "links" | "panels" | "earlierDate">;
 type Nullable<T> = T | null | undefined;
 
 const known = (value: Nullable<number>): Figure => (value == null ? { state: "unknown" } : { state: "known", value });
@@ -76,6 +76,10 @@ export function fromSummary(summary: StockSummary | undefined, fetching: boolean
       exchange: names.exchange ?? null,
       priceUsd: price.close ?? null,
     })),
+    links: {
+      exchange: summary?.names?.exchange ?? null,
+      listing: panel(["listing"], ({ listing }) => listing),
+    },
     panels: {
       keyFacts: panel(["price", "valuation"], ({ price, valuation }) => ({
         // Served in millions of dollars.
