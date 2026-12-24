@@ -412,7 +412,7 @@
     {
       "id": "stop",
       "term": "Stop",
-      "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. Under Trade at the open the sale fills at the next open, often below the stop; under Trade at the close a market order at the close sells at that close. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
+      "definition": "A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. That sale fills when its Execution order does, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.",
       "records": [
         "0015",
         "0028",

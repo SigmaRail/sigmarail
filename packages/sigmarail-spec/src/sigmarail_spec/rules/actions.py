@@ -253,9 +253,8 @@ class ExitAction(Action):
     type: Literal["exit"] = "exit"
     title: ClassVar[str] = "Exit the position"
     meaning: ClassVar[str] = (
-        "Sells the whole position. The sale fills as its Execution order does: a market order fills at the "
-        "next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells "
-        "for protection with exit_fraction 1.")
+        "Sells the whole position. The sale fills when its Execution order does. Later Portfolio rules don't "
+        "run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.")
 
     def _effect(self, symbol, numbers):
         return fx.Exit(symbol)
