@@ -726,7 +726,7 @@ def test_compared_curves_leave_out_a_point_without_equity() -> None:
     ]
 
 
-def test_monthly_returns_keep_a_flat_month_and_leave_out_one_not_recorded() -> None:
+def test_a_month_with_no_recorded_return_is_left_out_and_its_year_has_no_total() -> None:
     from screens.run_artifacts import get_run_monthly_returns
 
     results = json.dumps({"rollingWindow": {
@@ -735,8 +735,36 @@ def test_monthly_returns_keep_a_flat_month_and_leave_out_one_not_recorded() -> N
         "M1_20260331": {"portfolioStatistics": {"totalNetProfit": "-0.05"}},
     }})
     out = get_run_monthly_returns(_run_client(results=results), "run-1")
-    assert {month: round(value, 6) for month, value in out["matrix"]["2026"].items()} == {"1": 0.0, "3": -0.05, "YTD": -0.05}
+    assert {month: round(value, 6) for month, value in out["matrix"]["2026"].items()} == {"1": 0.0, "3": -0.05}
     assert (out["total_months"], out["win_months"], out["win_rate_months"]) == (2, 0, 0.0)
+
+
+def _curve(*points) -> str:
+    """Stored results holding only an equity curve, from (month, day, UTC hour, equity) in 2026."""
+    from datetime import datetime, timezone
+
+    values = [[datetime(2026, mo, day, hour, tzinfo=timezone.utc).timestamp(), equity] for mo, day, hour, equity in points]
+    return json.dumps({"charts": {"Strategy Equity": {"series": {"Equity": {"values": values}}}}})
+
+
+def _year_2026(results: str) -> dict:
+    from screens.run_artifacts import get_run_monthly_returns
+
+    out = get_run_monthly_returns(_run_client(results=results), "run-1")
+    served = {month: round(value, 6) for month, value in out["matrix"]["2026"].items()}
+    return served | {"months": out["total_months"], "profitable": out["win_months"], "share": out["win_rate_months"]}
+
+
+def test_a_month_with_one_equity_point_has_no_return_and_its_year_no_total() -> None:
+    """The run is 5 January to 31 March: January rises 10%, February has one point, March is flat."""
+    results = _curve((1, 6, 5, 50000), (1, 30, 5, 55000), (2, 10, 5, 60000), (3, 3, 5, 66000), (3, 31, 4, 66000))
+    assert _year_2026(results) == {"1": 0.1, "3": 0.0, "months": 2, "profitable": 1, "share": 0.5}
+
+
+def test_a_partial_first_year_with_no_gap_keeps_its_total() -> None:
+    # 1.1 x 0.9 - 1 = -1%. The run ends on 31 March, whose equity is stamped midnight in New York: 1 April in UTC.
+    results = _curve((2, 3, 5, 50000), (2, 27, 5, 55000), (3, 3, 5, 60000), (3, 31, 4, 54000), (4, 1, 4, 54000))
+    assert _year_2026(results) == {"2": 0.1, "3": -0.1, "YTD": -0.01, "months": 2, "profitable": 1, "share": 0.5}
 
 
 EXPOSURE_SESSIONS = [
