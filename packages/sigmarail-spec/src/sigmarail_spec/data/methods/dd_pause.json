@@ -1,0 +1,79 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "dd_pause",
+  "title": "Drawdown pause",
+  "summary": "No new entries for dd_pause_days calendar days after the account falls dd_pause_limit below its peak; holdings keep their own stops (ADR 0033).",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "dd_pause_limit",
+    "dd_pause_days"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "dd_pause_limit",
+      "value": {
+        "max": 0.15,
+        "min": 0.05,
+        "type": "number",
+        "value": 0.1
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "dd_pause_days",
+      "value": {
+        "max": 40,
+        "min": 5,
+        "type": "number",
+        "value": 20
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "dd_pause_pause",
+        "label": "Pause new entries after the account drawdown limit",
+        "priority": 100,
+        "then": [
+          {
+            "days": {
+              "field": "dd_pause_days",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "pause_entries"
+          }
+        ],
+        "when": {
+          "left": {
+            "field": "drawdown",
+            "ns": "acct",
+            "type": "ref"
+          },
+          "right": {
+            "field": "dd_pause_limit",
+            "ns": "param",
+            "type": "ref"
+          },
+          "type": "gte"
+        }
+      },
+      "after": null
+    }
+  ]
+}

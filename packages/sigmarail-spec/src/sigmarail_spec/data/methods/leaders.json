@@ -1,0 +1,720 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "leaders",
+  "title": "Growth leaders universe",
+  "summary": "Common stocks and ADRs at $10 or more with at least min_dollar_vol average traded dollars over 50 days, in a trend template (close above the 50, 150 and 200-day averages, 50 > 150 > 200, the 200-day rising, at least low_mult above the 52-week low and within high_frac of the 52-week high), RS at least min_rs and a known sector; the top 200 by RS. Each condition is one line of the query's where. Its fields include the pivot, base range and volume fields the breakout methods read.",
+  "slots": [
+    "universe"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": "The trend template is written out as explicit conditions instead of the screener's minervini_tt_* flags, which have no documented definition. Top 200 is a literal limit.",
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [
+    "atr_14",
+    "atr_raw",
+    "avg_vol_50d",
+    "avg_vol_50d_prev",
+    "close",
+    "closeunadj",
+    "dollar_vol_50d",
+    "ema21d",
+    "high",
+    "high_52w",
+    "industry",
+    "low",
+    "low_52w",
+    "pivot",
+    "pivot_prev",
+    "pivot_raw",
+    "range_prev",
+    "range_tight",
+    "rs_pct",
+    "rs_rating",
+    "sector",
+    "security_type",
+    "sma150d",
+    "sma200_then",
+    "sma200d",
+    "sma50d",
+    "ticker",
+    "vol_10d",
+    "vol_10d_prev",
+    "volume"
+  ],
+  "params": [
+    "leaders_min_price",
+    "leaders_min_dollar_vol",
+    "leaders_sma200_rise",
+    "leaders_low_mult",
+    "leaders_high_frac",
+    "leaders_min_rs",
+    "leaders_pivot_len",
+    "leaders_tight_len"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "leaders_min_price",
+      "value": {
+        "type": "number",
+        "value": 10
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_min_dollar_vol",
+      "value": {
+        "max": 50000000,
+        "min": 5000000,
+        "type": "number",
+        "value": 20000000
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_sma200_rise",
+      "value": {
+        "max": 110,
+        "min": 22,
+        "type": "number",
+        "value": 22
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_low_mult",
+      "value": {
+        "max": 1.5,
+        "min": 1.25,
+        "type": "number",
+        "value": 1.3
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_high_frac",
+      "value": {
+        "max": 0.9,
+        "min": 0.75,
+        "type": "number",
+        "value": 0.75
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_min_rs",
+      "value": {
+        "max": 95,
+        "min": 70,
+        "type": "number",
+        "value": 80
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_pivot_len",
+      "value": {
+        "max": 60,
+        "min": 10,
+        "type": "number",
+        "value": 20
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "leaders_tight_len",
+      "value": {
+        "max": 20,
+        "min": 5,
+        "type": "number",
+        "value": 10
+      }
+    },
+    {
+      "op": "set_query",
+      "value": {
+        "fields": {
+          "atr_14": {
+            "field": "atr_14",
+            "ns": "row",
+            "type": "ref"
+          },
+          "atr_raw": {
+            "of": {
+              "field": "atr_14",
+              "ns": "row",
+              "type": "ref"
+            },
+            "type": "as_raw"
+          },
+          "avg_vol_50d": {
+            "field": "avg_vol_50d",
+            "ns": "row",
+            "type": "ref"
+          },
+          "avg_vol_50d_prev": {
+            "of": {
+              "field": "avg_vol_50d",
+              "ns": "row",
+              "type": "ref"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "lag"
+          },
+          "close": {
+            "field": "close",
+            "ns": "row",
+            "type": "ref"
+          },
+          "closeunadj": {
+            "field": "closeunadj",
+            "ns": "row",
+            "type": "ref"
+          },
+          "dollar_vol_50d": {
+            "fn": "mean",
+            "of": {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "volume",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "mul"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 50
+            },
+            "type": "window"
+          },
+          "ema21d": {
+            "field": "ema21d",
+            "ns": "row",
+            "type": "ref"
+          },
+          "high": {
+            "field": "high",
+            "ns": "row",
+            "type": "ref"
+          },
+          "high_52w": {
+            "field": "high_52w",
+            "ns": "row",
+            "type": "ref"
+          },
+          "industry": {
+            "field": "industry",
+            "ns": "row",
+            "type": "ref"
+          },
+          "low": {
+            "field": "low",
+            "ns": "row",
+            "type": "ref"
+          },
+          "low_52w": {
+            "field": "low_52w",
+            "ns": "row",
+            "type": "ref"
+          },
+          "pivot": {
+            "fn": "max",
+            "of": {
+              "field": "high",
+              "ns": "row",
+              "type": "ref"
+            },
+            "sessions": {
+              "field": "leaders_pivot_len",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "window"
+          },
+          "pivot_prev": {
+            "of": {
+              "fn": "max",
+              "of": {
+                "field": "high",
+                "ns": "row",
+                "type": "ref"
+              },
+              "sessions": {
+                "field": "leaders_pivot_len",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "window"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "lag"
+          },
+          "pivot_raw": {
+            "of": {
+              "fn": "max",
+              "of": {
+                "field": "high",
+                "ns": "row",
+                "type": "ref"
+              },
+              "sessions": {
+                "field": "leaders_pivot_len",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "window"
+            },
+            "type": "as_raw"
+          },
+          "range_prev": {
+            "of": {
+              "left": {
+                "left": {
+                  "fn": "max",
+                  "of": {
+                    "field": "high",
+                    "ns": "row",
+                    "type": "ref"
+                  },
+                  "sessions": {
+                    "field": "leaders_tight_len",
+                    "ns": "param",
+                    "type": "ref"
+                  },
+                  "type": "window"
+                },
+                "right": {
+                  "fn": "min",
+                  "of": {
+                    "field": "low",
+                    "ns": "row",
+                    "type": "ref"
+                  },
+                  "sessions": {
+                    "field": "leaders_tight_len",
+                    "ns": "param",
+                    "type": "ref"
+                  },
+                  "type": "window"
+                },
+                "type": "div"
+              },
+              "right": {
+                "type": "lit",
+                "value": 1
+              },
+              "type": "sub"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "lag"
+          },
+          "range_tight": {
+            "left": {
+              "left": {
+                "fn": "max",
+                "of": {
+                  "field": "high",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "sessions": {
+                  "field": "leaders_tight_len",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "type": "window"
+              },
+              "right": {
+                "fn": "min",
+                "of": {
+                  "field": "low",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "sessions": {
+                  "field": "leaders_tight_len",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "type": "window"
+              },
+              "type": "div"
+            },
+            "right": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "sub"
+          },
+          "rs_pct": {
+            "direction": "desc",
+            "of": {
+              "field": "rs_rating",
+              "ns": "row",
+              "type": "ref"
+            },
+            "type": "rank"
+          },
+          "rs_rating": {
+            "field": "rs_rating",
+            "ns": "row",
+            "type": "ref"
+          },
+          "sector": {
+            "field": "sector",
+            "ns": "row",
+            "type": "ref"
+          },
+          "security_type": {
+            "field": "security_type",
+            "ns": "row",
+            "type": "ref"
+          },
+          "sma150d": {
+            "field": "sma150d",
+            "ns": "row",
+            "type": "ref"
+          },
+          "sma200_then": {
+            "of": {
+              "field": "sma200d",
+              "ns": "row",
+              "type": "ref"
+            },
+            "sessions": {
+              "field": "leaders_sma200_rise",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "lag"
+          },
+          "sma200d": {
+            "field": "sma200d",
+            "ns": "row",
+            "type": "ref"
+          },
+          "sma50d": {
+            "field": "sma50d",
+            "ns": "row",
+            "type": "ref"
+          },
+          "ticker": {
+            "field": "ticker",
+            "ns": "row",
+            "type": "ref"
+          },
+          "vol_10d": {
+            "fn": "mean",
+            "of": {
+              "field": "volume",
+              "ns": "row",
+              "type": "ref"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 10
+            },
+            "type": "window"
+          },
+          "vol_10d_prev": {
+            "of": {
+              "fn": "mean",
+              "of": {
+                "field": "volume",
+                "ns": "row",
+                "type": "ref"
+              },
+              "sessions": {
+                "type": "lit",
+                "value": 10
+              },
+              "type": "window"
+            },
+            "sessions": {
+              "type": "lit",
+              "value": 1
+            },
+            "type": "lag"
+          },
+          "volume": {
+            "field": "volume",
+            "ns": "row",
+            "type": "ref"
+          }
+        },
+        "from": "screener",
+        "limit": {
+          "type": "lit",
+          "value": 200
+        },
+        "order_by": [
+          {
+            "direction": "desc",
+            "expr": {
+              "field": "rs_rating",
+              "ns": "row",
+              "type": "ref"
+            }
+          },
+          {
+            "direction": "asc",
+            "expr": {
+              "field": "ticker",
+              "ns": "row",
+              "type": "ref"
+            }
+          }
+        ],
+        "type": "query",
+        "version": 3,
+        "where": {
+          "items": [
+            {
+              "items": [
+                "common_stock",
+                "adr"
+              ],
+              "type": "in",
+              "value": {
+                "field": "security_type",
+                "ns": "row",
+                "type": "ref"
+              }
+            },
+            {
+              "left": {
+                "field": "closeunadj",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "leaders_min_price",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "fn": "mean",
+                "of": {
+                  "left": {
+                    "field": "close",
+                    "ns": "row",
+                    "type": "ref"
+                  },
+                  "right": {
+                    "field": "volume",
+                    "ns": "row",
+                    "type": "ref"
+                  },
+                  "type": "mul"
+                },
+                "sessions": {
+                  "type": "lit",
+                  "value": 50
+                },
+                "type": "window"
+              },
+              "right": {
+                "field": "leaders_min_dollar_vol",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "field": "sector",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "type": "lit",
+                "value": ""
+              },
+              "type": "neq"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "sma50d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "sma150d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "sma200d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "sma50d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "sma150d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "sma150d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "sma200d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "sma200d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "of": {
+                  "field": "sma200d",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "sessions": {
+                  "field": "leaders_sma200_rise",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "type": "lag"
+              },
+              "type": "gt"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "left": {
+                  "field": "leaders_low_mult",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "right": {
+                  "field": "low_52w",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "type": "mul"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "left": {
+                  "field": "leaders_high_frac",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "right": {
+                  "field": "high_52w",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "type": "mul"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "field": "rs_rating",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "leaders_min_rs",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "gte"
+            }
+          ],
+          "type": "all"
+        }
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "universe",
+      "rule": {
+        "id": "leaders_include",
+        "label": "Include query rows",
+        "then": [
+          {
+            "type": "include"
+          }
+        ],
+        "when": {
+          "type": "lit",
+          "value": true
+        }
+      },
+      "after": null
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "market_on_open",
+  "title": "Every order at the open",
+  "summary": "Every order is a market order at the next open (ADR 0015).",
+  "slots": [
+    "execution"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [],
+  "operations": [
+    {
+      "op": "add_rule",
+      "slot": "execution",
+      "rule": {
+        "id": "market_on_open_order",
+        "label": "Market on open",
+        "then": [
+          {
+            "order_type": "market",
+            "session": "open",
+            "type": "order"
+          }
+        ],
+        "when": {
+          "type": "lit",
+          "value": true
+        }
+      },
+      "after": null
+    }
+  ]
+}

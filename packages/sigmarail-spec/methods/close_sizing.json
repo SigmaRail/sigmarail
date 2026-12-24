@@ -16,7 +16,9 @@
   ],
   "reads_fields": [
     "atr_raw",
-    "closeunadj"
+    "closeunadj",
+    "rs_pct",
+    "ticker"
   ],
   "provides_fields": [],
   "params": [

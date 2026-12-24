@@ -16,7 +16,9 @@
   ],
   "reads_fields": [
     "atr_raw",
-    "pivot_raw"
+    "pivot_raw",
+    "rs_pct",
+    "ticker"
   ],
   "provides_fields": [],
   "params": [

@@ -1,0 +1,89 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "partial_profit",
+  "title": "Partial profit at a multiple of risk",
+  "summary": "Sells partial_profit_take_frac of the position once it reaches partial_profit_take_r R, once per position.",
+  "slots": [
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [],
+  "provides_fields": [],
+  "params": [
+    "partial_profit_take_r",
+    "partial_profit_take_frac"
+  ],
+  "operations": [
+    {
+      "op": "set_risk_mode",
+      "mode": "rules"
+    },
+    {
+      "op": "set_param",
+      "name": "partial_profit_take_r",
+      "value": {
+        "max": 4,
+        "min": 1,
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "partial_profit_take_frac",
+      "value": {
+        "max": 0.5,
+        "min": 0.25,
+        "type": "number",
+        "value": 0.3333
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "risk",
+      "rule": {
+        "id": "partial_profit_take",
+        "label": "Sell take_frac of the position at +take_r R, once",
+        "once": "position",
+        "priority": 40,
+        "then": [
+          {
+            "fraction": {
+              "field": "partial_profit_take_frac",
+              "ns": "param",
+              "type": "ref"
+            },
+            "type": "exit_fraction"
+          }
+        ],
+        "when": {
+          "left": {
+            "args": [
+              {
+                "field": "r",
+                "ns": "pos",
+                "type": "ref"
+              },
+              {
+                "type": "lit",
+                "value": 0
+              }
+            ],
+            "type": "coalesce"
+          },
+          "right": {
+            "field": "partial_profit_take_r",
+            "ns": "param",
+            "type": "ref"
+          },
+          "type": "gte"
+        }
+      },
+      "after": null
+    }
+  ]
+}

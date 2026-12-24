@@ -11,7 +11,9 @@
   "sources": [],
   "differs_from_sources": null,
   "requires": [],
-  "reads_fields": [],
+  "reads_fields": [
+    "sector"
+  ],
   "provides_fields": [],
   "params": [
     "sector_cap_max"

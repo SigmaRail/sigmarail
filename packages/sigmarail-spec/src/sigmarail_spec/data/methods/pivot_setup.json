@@ -1,0 +1,160 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "pivot_setup",
+  "title": "Pivot breakout setup",
+  "summary": "An up insight with setup breakout and conviction = RS percentile when the close is within pivot_setup_band below the pivot (the highest high of the base), the base's range is at most pivot_setup_max_range and its volume is drying up (10-day below pivot_setup_dryup_max times the 50-day). For an order that rests at the pivot (pivot_buy_stop_limit).",
+  "slots": [
+    "alpha"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": null,
+  "requires": [],
+  "reads_fields": [
+    "avg_vol_50d",
+    "close",
+    "pivot",
+    "range_tight",
+    "rs_pct",
+    "vol_10d"
+  ],
+  "provides_fields": [],
+  "params": [
+    "pivot_setup_band",
+    "pivot_setup_max_range",
+    "pivot_setup_dryup_max"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "pivot_setup_band",
+      "value": {
+        "max": 0.08,
+        "min": 0.02,
+        "type": "number",
+        "value": 0.05
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "pivot_setup_max_range",
+      "value": {
+        "max": 0.15,
+        "min": 0.05,
+        "type": "number",
+        "value": 0.1
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "pivot_setup_dryup_max",
+      "value": {
+        "max": 1,
+        "min": 0.6,
+        "type": "number",
+        "value": 1
+      }
+    },
+    {
+      "op": "add_rule",
+      "slot": "alpha",
+      "rule": {
+        "id": "pivot_setup_breakout",
+        "label": "Breakout setup: close within pivot_band below the pivot, tight range, volume drying up",
+        "then": [
+          {
+            "confidence": {
+              "field": "rs_pct",
+              "ns": "row",
+              "type": "ref"
+            },
+            "direction": "up",
+            "period_days": {
+              "type": "lit",
+              "value": 1
+            },
+            "setup": "breakout",
+            "type": "insight"
+          }
+        ],
+        "when": {
+          "items": [
+            {
+              "item": {
+                "field": "is_open",
+                "ns": "pos",
+                "type": "ref"
+              },
+              "type": "not"
+            },
+            {
+              "left": {
+                "field": "close",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "left": {
+                  "field": "pivot",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "right": {
+                  "left": {
+                    "type": "lit",
+                    "value": 1
+                  },
+                  "right": {
+                    "field": "pivot_setup_band",
+                    "ns": "param",
+                    "type": "ref"
+                  },
+                  "type": "sub"
+                },
+                "type": "mul"
+              },
+              "type": "gte"
+            },
+            {
+              "left": {
+                "field": "range_tight",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "field": "pivot_setup_max_range",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "lte"
+            },
+            {
+              "left": {
+                "field": "vol_10d",
+                "ns": "row",
+                "type": "ref"
+              },
+              "right": {
+                "left": {
+                  "field": "avg_vol_50d",
+                  "ns": "row",
+                  "type": "ref"
+                },
+                "right": {
+                  "field": "pivot_setup_dryup_max",
+                  "ns": "param",
+                  "type": "ref"
+                },
+                "type": "mul"
+              },
+              "type": "lt"
+            }
+          ],
+          "type": "all"
+        }
+      },
+      "after": null
+    }
+  ]
+}

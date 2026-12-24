@@ -14,8 +14,17 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_spec.edits import EditError, blank_document, diagnose
-from sigmarail_spec.methods import CATALOG_DIR, Method, insert, is_inserted, load_catalog, problems
+from sigmarail_spec.edits import EditError, apply, blank_document, diagnose
+from sigmarail_spec.methods import (
+    CATALOG_DIR,
+    CatalogError,
+    Method,
+    insert,
+    is_inserted,
+    list_methods,
+    load_catalog,
+    problems,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "methods"
 CATALOG = load_catalog()
@@ -57,23 +66,221 @@ def test_the_mvp_composes_from_the_catalog_without_diagnostics(order):
     assert all(is_inserted(doc, CATALOG[m]) for m in order)
 
 
-def test_a_method_never_overwrites_what_the_document_has():
-    doc = compose(TARGET)
-    with pytest.raises(EditError, match="already has a rule|already has a param"):
-        insert(doc, CATALOG["dd_pause"], CATALOG)
-    # A document with its own query, and none of the method's names, still refuses a second query.
-    other = blank_document()
-    other["universe"]["query"] = copy.deepcopy(doc["universe"]["query"])
-    with pytest.raises(EditError, match="already has a Universe query"):
-        insert(other, CATALOG["leaders"], CATALOG)
-    # The two sizing methods both set the allocation: only one can be in a document.
-    with pytest.raises(EditError, match="allocation already sets"):
-        insert(doc, CATALOG["close_sizing"], CATALOG)
+# --- insert_method: the edit operation (ADR 0054 rule 5 as amended; #683) -----------------------
+
+NOT_INSERTED = {
+    "dd_pause": '"Drawdown pause" was not inserted because',
+    "leaders": '"Growth leaders universe" was not inserted because',
+    "regime_gate": '"Market regime gate" was not inserted because',
+    "stop_distance": '"Stop distance: the tighter of a percentage and an ATR multiple" was not inserted because',
+    "pivot_sizing": '"Risk-based size at the pivot" was not inserted because',
+    "close_sizing": '"Risk-based size at the last close" was not inserted because',
+}
+COLLISION = (" the strategy already has a rule, setting or definition named {name}. If this method is already in "
+             "the strategy, nothing more is needed. If the name belongs to something else, remove that first.")
+RENAME = {"op": "set_name", "value": "Renamed"}
+
+
+def _op(method_id):
+    return {"op": "insert_method", "method": method_id}
+
+
+def _refused(document, operations):
+    """The refusal of a batch, after checking that it changed nothing."""
+    before = copy.deepcopy(document)
+    with pytest.raises(EditError) as refusal:
+        apply(document, operations)
+    assert document == before
+    return refusal.value.index, refusal.value.code, refusal.value.message
+
+
+def test_insert_method_gives_the_document_that_insert_gives():
+    for method_id in ("leaders", "dd_pause", "regime_gate", "market_on_open"):
+        by_operation = apply(blank_document("MVP"), [_op(method_id)])
+        by_function = insert(blank_document("MVP"), CATALOG[method_id], CATALOG)
+        assert by_operation.document == by_function.document, method_id
+        assert by_operation.touched == by_function.touched, method_id
+    assert apply(blank_document("MVP"), [_op(m) for m in TARGET]).document == compose(TARGET)
+
+
+def test_a_batch_inserts_a_required_method_then_the_one_that_needs_it():
+    result = apply(blank_document(), [_op("stop_distance"), _op("stop_exit")])
+    assert [rule["id"] for rule in result.document["risk"]["rules"]] == ["stop_exit_hit"]
+    assert result.document["params"]["stop_distance_pct"]["value"] == 0.08
+    assert _refused(blank_document(), [RENAME, _op("stop_exit"), _op("stop_distance")]) == (
+        1, "missing_requirement",
+        '"Exit below the stop (decision time)" was not inserted because it needs "Stop distance: the tighter of a '
+        'percentage and an ATR multiple" first. Insert that method, then this one.')
+
+
+def test_a_set_param_after_the_insert_changes_the_starting_value():
+    result = apply(blank_document(), [
+        _op("dd_pause"), {"op": "set_param", "name": "dd_pause_days", "value": {"type": "number", "value": 30}}])
+    assert result.document["params"]["dd_pause_days"] == {"type": "number", "value": 30}
+    assert result.document["params"]["dd_pause_limit"] == {"type": "number", "value": 0.1, "min": 0.05, "max": 0.15}
+
+
+def test_a_second_insert_is_refused_and_keeps_the_authors_value():
+    doc = apply(blank_document(), [_op("leaders"), {"op": "set_param", "name": "leaders_min_rs", "value": {
+        "type": "number", "value": 93, "min": 70, "max": 95}}]).document
+    assert _refused(doc, [RENAME, _op("leaders")]) == (
+        1, "name_collision", NOT_INSERTED["leaders"] + COLLISION.format(name="leaders_min_price"))
+    assert doc["params"]["leaders_min_rs"]["value"] == 93 and doc["name"] != "Renamed"
+
+
+def test_a_method_never_replaces_a_rule_a_param_or_a_def():
+    with_rule = blank_document()
+    with_rule["risk"] = {"rules": [
+        {**CATALOG["dd_pause"].operations[3]["rule"], "label": "The author's own pause"}]}
+    assert _refused(with_rule, [RENAME, RENAME, _op("dd_pause")]) == (
+        2, "name_collision", NOT_INSERTED["dd_pause"] + COLLISION.format(name="dd_pause_pause"))
+    with_param = blank_document()
+    with_param["params"]["dd_pause_days"] = {"type": "number", "value": 7}
+    assert _refused(with_param, [_op("dd_pause")]) == (
+        0, "name_collision", NOT_INSERTED["dd_pause"] + COLLISION.format(name="dd_pause_days"))
+    with_def = blank_document()
+    with_def["defs"]["stop_distance_initial_stop"] = {"type": "lit", "value": 1}
+    assert _refused(with_def, [RENAME, _op("stop_distance")]) == (
+        1, "name_collision", NOT_INSERTED["stop_distance"] + COLLISION.format(name="stop_distance_initial_stop"))
+
+
+def test_a_method_never_replaces_the_query_the_regime_or_an_allocation_field():
+    with_query = blank_document()
+    with_query["universe"]["query"] = copy.deepcopy(compose(["leaders"])["universe"]["query"])
+    assert _refused(with_query, [RENAME, _op("leaders")]) == (
+        1, "already_set", NOT_INSERTED["leaders"] + " the strategy already has a Universe query. Keep your query, or "
+                                                    "insert this method into a new strategy.")
+    with_regime = blank_document()
+    with_regime["regime"] = copy.deepcopy(compose(["regime_gate"])["regime"])
+    assert _refused(with_regime, [RENAME, _op("regime_gate")]) == (
+        1, "already_set", NOT_INSERTED["regime_gate"] + " the strategy already declares a market regime. Keep yours, "
+                                                        "or remove it first.")
+    # The author set one allocation field; the sizing method would set it too.
+    with_field = compose(["stop_distance", "regime_gate"])
+    with_field["portfolio"]["allocation"]["max_positions"] = {"type": "lit", "value": 4}
+    assert _refused(with_field, [RENAME, _op("pivot_sizing")]) == (
+        1, "already_set", NOT_INSERTED["pivot_sizing"] + " the strategy's allocation already sets Most positions. "
+                                                         "Clear that setting first, or keep what you have.")
+    # The two sizing methods set the same allocation fields: the second is refused at the first of them.
+    assert _refused(compose(["stop_distance", "regime_gate", "pivot_sizing"]), [_op("close_sizing")]) == (
+        0, "already_set", NOT_INSERTED["close_sizing"] + " the strategy's allocation already sets Candidate order. "
+                                                         "Clear that setting first, or keep what you have.")
+
+
+def test_group_limits_the_author_set_are_not_replaced():
+    doc = blank_document()
+    doc["portfolio"]["allocation"]["groups"] = [{"by": "industry", "max_positions": {"type": "lit", "value": 2}}]
+    index, code, message = _refused(doc, [_op("sector_cap")])
+    assert (index, code) == (0, "already_set")
+    assert message == ('"Sector cap" was not inserted because the strategy\'s allocation already sets Group limits. '
+                       "Clear that setting first, or keep what you have.")
 
 
 def test_a_method_needs_what_it_requires():
-    with pytest.raises(EditError, match="requires 'stop_distance'; insert it first"):
-        insert(compose(["leaders", "regime_gate"]), CATALOG["pivot_sizing"], CATALOG)
+    assert _refused(compose(["leaders", "regime_gate"]), [RENAME, _op("pivot_sizing")]) == (
+        1, "missing_requirement", NOT_INSERTED["pivot_sizing"] + ' it needs "Stop distance: the tighter of a '
+        'percentage and an ATR multiple" first. Insert that method, then this one.')
+
+
+def test_the_sizing_methods_need_a_declared_regime_and_take_the_authors_own():
+    # regime_gate writes no rule, param or def: it counts as inserted only when a regime is declared.
+    assert not is_inserted(blank_document(), CATALOG["regime_gate"])
+    assert _refused(compose(["stop_distance"]), [_op("pivot_sizing")]) == (
+        0, "missing_requirement",
+        NOT_INSERTED["pivot_sizing"] + ' it needs "Market regime gate" first. Insert that method, then this one.')
+    own = compose(["stop_distance"])
+    own["regime"] = {**copy.deepcopy(compose(["regime_gate"])["regime"]), "confirm_sessions": 5}
+    assert is_inserted(own, CATALOG["regime_gate"])
+    result = apply(own, [_op("pivot_sizing")]).document
+    assert result["regime"] == own["regime"]
+    assert [rule["id"] for rule in result["portfolio"]["rules"]] == ["pivot_sizing_enter"]
+
+
+def test_an_unknown_method_id_is_refused():
+    assert _refused(blank_document(), [RENAME, _op("pivot")]) == (
+        1, "unknown_method", "No method has the id pivot. List the methods to see the ids you can use.")
+
+
+def test_a_methods_own_operations_may_not_insert_a_method():
+    nested = Method.model_validate({**CATALOG["dd_pause"].model_dump(), "operations": [
+        *CATALOG["dd_pause"].operations, {"op": "insert_method", "method": "time_stop"}]})
+    assert problems(nested, CATALOG) == ["dd_pause: operation 4: a method can't insert_method"]
+
+
+# --- the catalog's checks -----------------------------------------------------------------------
+
+
+def _with_rule_reading(ns, field):
+    rule = copy.deepcopy(CATALOG["dd_pause"].operations[3])
+    rule["rule"]["when"]["right"] = {"type": "ref", "ns": ns, "field": field}
+    return Method.model_validate({**CATALOG["dd_pause"].model_dump(),
+                                  "operations": [*CATALOG["dd_pause"].operations[:3], rule]})
+
+
+def test_a_method_reads_only_the_fields_params_and_defs_it_declares():
+    assert problems(_with_rule_reading("row", "rs_pct"), CATALOG) == [
+        "dd_pause: reads row.rs_pct, which isn't in its reads_fields"]
+    assert problems(_with_rule_reading("param", "time_stop_r"), CATALOG) == [
+        "dd_pause: reads the param 'time_stop_r', which neither it nor a method it requires declares"]
+    assert problems(_with_rule_reading("def", "stop_distance_initial_stop"), CATALOG) == [
+        "dd_pause: reads the def 'stop_distance_initial_stop', which neither it nor a method it requires declares"]
+    # The same def is fine once the method requires the one that declares it.
+    requiring = Method.model_validate({**_with_rule_reading("def", "stop_distance_initial_stop").model_dump(),
+                                       "requires": ["stop_distance"]})
+    assert problems(requiring, CATALOG) == []
+    missing = Method.model_validate({**CATALOG["dd_pause"].model_dump(), "requires": ["no_such"]})
+    assert problems(missing, CATALOG) == ["dd_pause: requires 'no_such', which isn't in the catalog"]
+
+
+def test_the_fields_the_sizing_and_sector_methods_read_are_declared():
+    assert CATALOG["pivot_sizing"].reads_fields == ["atr_raw", "pivot_raw", "rs_pct", "ticker"]
+    assert CATALOG["close_sizing"].reads_fields == ["atr_raw", "closeunadj", "rs_pct", "ticker"]
+    assert CATALOG["sector_cap"].reads_fields == ["sector"]
+    undeclared = Method.model_validate({**CATALOG["sector_cap"].model_dump(), "reads_fields": []})
+    assert problems(undeclared, CATALOG) == ["sector_cap: reads row.sector, which isn't in its reads_fields"]
+
+
+# --- the catalog as it is served ----------------------------------------------------------------
+
+
+def test_the_list_is_every_method_by_id_without_operations():
+    rows = list_methods()
+    assert [row["id"] for row in rows] == sorted(set(TARGET) | set(NOW))
+    assert [set(row) for row in rows] == [{
+        "id", "title", "summary", "slots", "verification", "sources", "differs_from_sources", "requires",
+        "reads_fields", "provides_fields", "params"}] * 17
+    pause = next(row for row in rows if row["id"] == "dd_pause")
+    assert pause["params"] == [{"name": "dd_pause_limit", "type": "number", "value": 0.1, "min": 0.05, "max": 0.15},
+                               {"name": "dd_pause_days", "type": "number", "value": 20, "min": 5, "max": 40}]
+    assert (pause["title"], pause["slots"], pause["verification"], pause["requires"]) == (
+        "Drawdown pause", ["risk"], "unverified", [])
+    assert next(row for row in rows if row["id"] == "leaders")["params"][0] == {
+        "name": "leaders_min_price", "type": "number", "value": 10}
+
+
+def test_slot_and_ids_filter_and_ids_add_the_operations():
+    assert [row["id"] for row in list_methods(slot="execution")] == ["market_on_open", "pivot_buy_stop_limit", "sell_open"]
+    assert [row["id"] for row in list_methods(slot="risk")] == [
+        "breakeven_stop", "dd_pause", "ema21_trail", "partial_profit", "stop_distance", "stop_exit", "time_stop"]
+    named = list_methods(ids=["stop_distance", "dd_pause"])
+    assert [row["id"] for row in named] == ["dd_pause", "stop_distance"]
+    assert named[0]["operations"] == CATALOG["dd_pause"].operations
+    assert [row["id"] for row in list_methods(slot="portfolio", ids=["stop_distance", "dd_pause"])] == ["stop_distance"]
+    assert list_methods(slot="alpha", ids=["dd_pause"]) == []
+    # A caller that changes what it was given doesn't change the catalog.
+    named[0]["operations"].clear()
+    assert len(list_methods(ids=["dd_pause"])[0]["operations"]) == 4
+
+
+def test_an_unknown_slot_or_id_is_refused_not_an_empty_list():
+    with pytest.raises(CatalogError) as slot:
+        list_methods(slot="entries")
+    assert (slot.value.code, slot.value.message) == (
+        "unknown_slot", "No slot is named entries. Use universe, alpha, portfolio, risk or execution.")
+    with pytest.raises(CatalogError) as method:
+        list_methods(ids=["dd_pause", "pivot"])
+    assert (method.value.code, method.value.message) == (
+        "unknown_method", "No method has the id pivot. List the methods to see the ids you can use.")
 
 
 def test_reads_fields_are_returned_by_the_leaders_query():

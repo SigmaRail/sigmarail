@@ -684,9 +684,17 @@ class SetRiskMode(_Op):
     discard_rules: bool = False
 
 
+class InsertMethod(_Op):
+    """Insert a method from the catalog, by id (ADR 0054 rule 5). It only adds: it is refused when
+    it would replace anything in the document, or when a method it requires is missing."""
+
+    op: Literal["insert_method"]
+    method: str
+
+
 Operation = Annotated[
     Union[AddRule, RemoveRule, MoveRule, SetRule, SetName, SetSchedule, SetQuery, SetAllocation,
-          SetParam, SetDef, SetRegime, SetRiskMode],
+          SetParam, SetDef, SetRegime, SetRiskMode, InsertMethod],
     Field(discriminator="op"),
 ]
 _OPERATION = TypeAdapter(Operation)
@@ -799,6 +807,11 @@ def _apply_one(doc: dict[str, Any], op: Any, index: int) -> None:
             if doc["risk"]["rules"] and not op.discard_rules:
                 raise EditError(index, "rules_exist", "Risk still has rules; remove them or pass discard_rules: true")
             doc["risk"] = {"mode": "none"}
+    elif isinstance(op, InsertMethod):
+        # The catalog module builds on this one, so it is imported here, when the operation runs.
+        from .methods import insert_by_id
+
+        insert_by_id(doc, op.method, index)
 
 
 def apply(document: dict[str, Any], operations: Sequence[Any]) -> EditResult:
@@ -884,7 +897,8 @@ def merge_documents(base: dict[str, Any], mine: dict[str, Any], theirs: dict[str
 
 
 __all__ = [
-    "ALLOCATION_FIELDS", "OPTIONAL_ALLOCATION_FIELDS", "AddRule", "EditError", "EditResult", "MergeConflict", "MergeResult", "MoveRule",
+    "ALLOCATION_FIELDS", "OPTIONAL_ALLOCATION_FIELDS", "AddRule", "EditError", "EditResult", "InsertMethod", "MergeConflict",
+    "MergeResult", "MoveRule",
     "OPTIONAL_TOP_LEVEL", "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam",
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
