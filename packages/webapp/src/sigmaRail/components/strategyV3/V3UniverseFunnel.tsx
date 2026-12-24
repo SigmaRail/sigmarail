@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 import { fetchUniverseFunnel, type UniverseFunnel } from "../../api/universeFunnel";
 import { formatNumber } from "../../lib/format";
+import { PROBLEM_LOOK } from "../ruleFieldPicker/FieldNotice";
 import { hasEmptySortKey, isEmptySortKey, placeShows, type PlaceShows, type QueryCheck } from "./LookBackProblems";
 import type { V3Document } from "./v3Document";
 import type { FunnelDatePicker, QueryCounts } from "./V3QueryEditor";
@@ -266,10 +267,17 @@ function useFunnelLine(target: FunnelTarget): { funnel: CountedFunnel | undefine
  */
 export function V3UniverseFunnelLine({ target }: { target: FunnelTarget }) {
   const { funnel, shows } = useFunnelLine(target);
-  if (shows.kind === "waits" || !funnel) {
+  if (shows.kind === "waits") {
+    return (
+      <span data-testid="v3-universe-funnel-line" className={`inline-block ${PROBLEM_LOOK}`}>
+        {shows.message}
+      </span>
+    );
+  }
+  if (!funnel) {
     return (
       <span data-testid="v3-universe-funnel-line" className="text-ink-muted">
-        {shows.kind === "waits" ? shows.message : shows.kind === "failed" ? "Couldn't count the funnel." : "Counting…"}
+        {shows.kind === "failed" ? "Couldn't count the funnel." : "Counting…"}
       </span>
     );
   }

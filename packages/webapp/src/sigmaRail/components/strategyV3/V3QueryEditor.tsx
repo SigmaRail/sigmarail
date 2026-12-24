@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
-import { UndoLine } from "../ruleFieldPicker/FieldNotice";
+import { PROBLEM_LOOK, UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { TryAgainButton } from "../TryAgainButton";
 import { columnNameToShow, isEmptySortKey, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
@@ -253,8 +253,8 @@ function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (counts.waits) {
     return (
       <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
-        <span className="text-warn">{counts.waits}</span>
-        {period ? <> · {period}</> : null}
+        <p className={PROBLEM_LOOK}>{counts.waits}</p>
+        {period ? <div className="mt-1">{period}</div> : null}
       </div>
     );
   }

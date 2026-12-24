@@ -193,7 +193,7 @@ export function V3UniverseResults({
   const rowsShow = shows("rows", membersQuery.isError ? membersQuery.error : null);
   let membersStatus: PanelStatus;
   if (!hasQuery || !asOf) membersStatus = { kind: "ready" };
-  else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
+  else if (rowsShow.kind === "waits") membersStatus = rowsShow;
   else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
   else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
   // The rows, and all that is drawn from them below: the sectors, the session they are for, the
