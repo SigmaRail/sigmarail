@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 from screens.spec_save import hash_algorithm_json, run_revision_stale
-from sigmarail.features.backtest_runs import unknown_alpha_beta
 
 
 def _parse_framework_slots(algo_json: str | None) -> dict[str, Any]:
@@ -92,6 +91,8 @@ def list_backtest_runs(
     include_jobs: bool = True,
 ) -> dict[str, Any]:
     """List enriched backtest runs from ``strategy_runs`` and ``backtest_jobs``."""
+    from sigmarail.features.backtest_runs import unknown_alpha_beta
+
     limit = max(1, min(int(limit), 500))
     status_filter = (status or "").strip().lower() if status else None
     run_type_filter = (run_type or "").strip().lower() if run_type else None
