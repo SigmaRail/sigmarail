@@ -1009,7 +1009,8 @@ export type AppliedFilterGroup = {
   children?: AppliedFilterGroup[];
 };
 
-export type MonthlyReturnsMatrix = Record<string, Record<string, number>>;
+/** By year, then month ("1" to "12") or "YTD". A month with no known return is missing, and then so is its year's "YTD". */
+export type MonthlyReturnsMatrix = Record<string, Partial<Record<string, number>>>;
 
 export type MonthlyReturnsResponse = {
   run_id: string;

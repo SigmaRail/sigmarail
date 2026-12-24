@@ -446,8 +446,25 @@ def get_run_closed_trades(
     }
 
 
+def _months_inside_run(client: Any, run_id: str, months: set[tuple[int, int]]) -> set[tuple[int, int]]:
+    """Those of ``months`` between the run's stored first and last days; a day that isn't stored rules none out.
+
+    The engine stamps a session's equity at midnight New York time, so a run that ends on the last day
+    of a month has one point in the next.
+    """
+    rows = client.query(
+        "SELECT period_start, period_end FROM strategy_runs FINAL WHERE run_id = %(run_id)s",
+        parameters={"run_id": run_id},
+    ).result_rows
+    start, end = (str(day or "")[:7] for day in rows[0]) if rows else ("", "")
+    return {(yr, mo) for yr, mo in months if (not start or start <= f"{yr}-{mo:02d}") and (not end or f"{yr}-{mo:02d}" <= end)}
+
+
 def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
-    """Extract monthly performance matrix (years x months + YTD)."""
+    """Extract monthly performance matrix (years x months + YTD).
+
+    A year with a month of the run left out, because its return isn't known, has no YTD (#1459).
+    """
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -455,6 +472,7 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
     payload = _load_backtest_results_payload(client, run_id)
     matrix: dict[str, dict[str, float]] = {}
     years_set: set[int] = set()
+    left_out: set[tuple[int, int]] = set()
 
     # 1. Prefer rollingWindow if available
     rw = payload.get("rollingWindow") if payload else None
@@ -469,7 +487,8 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                     pstats = slice_data.get("portfolioStatistics") or {}
                     stored = pstats.get("totalNetProfit")
                     if stored is None:
-                        continue  # not recorded: the month is left out, never shown as 0%
+                        left_out.add((yr, mo))  # not recorded: never shown as 0%
+                        continue
                     net_profit = float(stored)
                     years_set.add(yr)
                     yr_str = str(yr)
@@ -483,6 +502,7 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
     if not matrix and payload:
         eq_points = _extract_equity_points(payload)
         if eq_points:
+            left_out.clear()  # the curve decides each month from here
             from datetime import datetime, timezone
             from collections import defaultdict
             grouped = defaultdict(list)
@@ -501,8 +521,11 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                     if yr_str not in matrix:
                         matrix[yr_str] = {}
                     matrix[yr_str][str(mo)] = round(ret, 4)
+                else:
+                    left_out.add((yr, mo))
 
-    # Compute YTD for each year in matrix
+    # Compute YTD for each year in matrix with every month of the run known
+    no_total = {str(yr) for yr, _ in _months_inside_run(client, run_id, left_out)} if left_out and matrix else set()
     total_months = 0
     win_months = 0
     for yr_str, months in matrix.items():
@@ -513,7 +536,8 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                 total_months += 1
                 if val > 0:
                     win_months += 1
-        months["YTD"] = cum - 1.0
+        if yr_str not in no_total:
+            months["YTD"] = cum - 1.0
 
     return {
         "run_id": run_id,
