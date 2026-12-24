@@ -37,6 +37,16 @@ Each full daily load (`sigmarail-load --download`) also runs a rename step after
 
 The full daily load runs this step after the price rename step, under the same `--no-renames` and `--apply-renames` switches. It covers every rename not yet logged, not only the last 30 days. It first downloads the served window of the seven tables for a renamed symbol that was not fetched yet. The first move is made by hand: until a `sigmarail-fundamentals-renames --apply --approved FILE` over every rename has completed with none left for a new approval and none unfinished, the nightly step moves nothing, even with `--apply-renames`. It still downloads and loads those source rows, and reports the renames. Each completed run by hand is a row in `fundamentals_rename_runs`. A failure stops the load before populate only if rows had started to change.
 
+### Rows stored under another company's ticker
+
+Some stored SEP and SFP rows belong to an earlier company whose ticker was later given to another, and no ACTIONS rename explains them. `sigmarail-price-reassign` moves them from a list a person has reviewed ([ADR 0145](../adr/0145-misfiled-price-rows.md)). No nightly job calls it.
+
+- **Report** (reads only): `sigmarail-price-reassign --runs LIST.csv --list-date YYYY-MM-DD --report FILE.jsonl`. The list has one line per run, with the columns `table` (`sep` or `sfp`), `ticker`, `first_date`, `last_date`, `owner`, `evidence` and `confidence`. A blank `owner` gives the rows a placeholder name, `UNKNOWN:<TABLE>:<ticker>:<first date>`. The list's date marks its backup rows, so each list needs its own; a date on which ACTIONS renames a listed pair is refused.
+- **Apply:** take the declined lines out of the report file, then `--apply --approved FILE.jsonl`. `--approved` alone checks the file against the stored rows without writing. A company moves whole or not at all, so taking out one of its lines leaves all of it. Prices are never rescaled. After a stop, run the same command with the same file.
+- **Undo:** `--undo --approved FILE.jsonl` puts back the rows that file moved or removed, and no others. Undo a newer list before an older one.
+
+Both writes hold the daily update's lock, copy each row to `price_history_backup` before changing it, and need a populate afterwards.
+
 ## TICKERS: one row per security per source table
 
 TICKERS has one row for each Sharadar table a security appears in. The `table` column says which: `stocks`, `funds`, `fundamentals`, `insiders` and `holdings_investor` (older rows use `SEP`, `SFP`, `SF1`). Each row has its own `lastupdated`. `holdings_investor` rows are investment managers, not securities.
