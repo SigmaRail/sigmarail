@@ -43,14 +43,15 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             printf 'python=true\nwebapp=true\nlean=true\ne2e=true\ne2e_lean=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # --no-renames lists both names of a renamed file, so a .py renamed to .md still counts.
-          git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt
+          # HEAD is the pull request's merge commit and HEAD^1 the main it was built on. The event's
+          # recorded base can be older, which would count what main gained since (#1080).
+          git diff --no-renames --name-only HEAD^1 HEAD > changed.txt
           echo "Changed files:"; cat changed.txt
           # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
           python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"
