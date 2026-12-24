@@ -2,7 +2,7 @@ import { setActiveTenantId } from "../lib/tenantRequest";
 
 import { authenticatedFetch } from "./authenticatedFetch";
 import { ApiError } from "./httpErrors";
-import { fetchStockSummary, fetchWholeHistory } from "./stockSummary";
+import { fetchStockLinks, fetchStockSummary, fetchWholeHistory } from "./stockSummary";
 
 jest.mock("./authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 
@@ -12,7 +12,7 @@ afterEach(() => setActiveTenantId(null));
 const ASKED = { ticker: "ABCD", asOfDate: null };
 const replies = (body: string, status = 200) => jest.mocked(authenticatedFetch).mockResolvedValue(new Response(body, { status }));
 const failure = (request: Promise<unknown>) => request.then(() => "no failure", (error: unknown) => error);
-const BOTH = [["the page's facts", fetchStockSummary], ["the whole history", fetchWholeHistory]] as const;
+const EACH = [["the page's facts", fetchStockSummary], ["the whole history", fetchWholeHistory], ["the links", fetchStockLinks]] as const;
 
 const REASON = "Couldn't load the prices. They aren't unknown: the read failed. Try again.";
 
@@ -31,7 +31,16 @@ test("a stock with no bars has an empty history", async () => {
   expect(await fetchWholeHistory(ASKED)).toEqual([]);
 });
 
-describe.each(BOTH)("%s", (_, request) => {
+test("the links ask for the exchange and the listing and nothing else, and keep a part that failed as null", async () => {
+  const summary = { names: { exchange: "NYSE" }, listing: null };
+  replies(JSON.stringify({ data: { sigmarailStockSummary: summary }, errors: [{ message: REASON }] }));
+  expect(await fetchStockLinks(ASKED)).toEqual(summary);
+  const { query, variables } = JSON.parse(String(jest.mocked(authenticatedFetch).mock.lastCall![1]?.body));
+  expect(query.replace(/\s+/g, " ")).toContain("{ names { exchange } listing { isdelisted companysite secfilings } } }");
+  expect(variables).toEqual({ tenantId: "tenant-1", ticker: "ABCD", asOfDate: null });
+});
+
+describe.each(EACH)("%s", (_, request) => {
   test("fails with the status when the server refuses, even when its answer has the facts in it", async () => {
     replies(JSON.stringify({ detail: "You can't see this tenant.", data: { sigmarailStockSummary: { bars: [] } } }), 403);
     const error = await failure(request(ASKED));
