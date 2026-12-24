@@ -16,6 +16,7 @@ import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, Res
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 import type { ActiveRiskMetrics } from "../../types";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
 import { TryAgainButton } from "../TryAgainButton";
 import { PointsNote } from "../PointsNote";
 
@@ -198,10 +199,10 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const query = useQuery({
     ...runBenchmarkComparisonQuery(runId, benchmark),
     enabled: Boolean(runId),
-    // Right after a run finishes its equity may not be saved yet: the server answers with an error
-    // and no series. Ask again for about a minute instead of showing nothing (#860).
+    // Right after a run finishes its equity may not be saved yet: the server says it has no
+    // run equity. Ask again for about a minute (#860); no other reason changes by waiting.
     refetchInterval: (q) =>
-      q.state.data?.error && !q.state.data.series?.length && q.state.dataUpdateCount < BENCHMARK_NOT_READY_TRIES
+      q.state.data?.reason === "no_run_equity" && q.state.dataUpdateCount < BENCHMARK_NOT_READY_TRIES
         ? BENCHMARK_NOT_READY_RETRY_MS
         : false,
   });
@@ -209,7 +210,22 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const growthSpanDays = axisSpanDays(series[0]?.date, series[series.length - 1]?.date);
   // Figures show only when the server sent every one (#860): a partial answer has no numbers.
   const metrics = comparisonMetrics(query.data?.metrics);
-  const notReady = Boolean(query.data?.error) && series.length === 0;
+  const retry = () => void query.refetch();
+  const requested = panelStatus(query, { what: "the benchmark comparison" });
+  const status: PanelStatus =
+    requested.kind !== "ready" || series.length > 0
+      ? requested
+      : query.data?.reason === "no_benchmark_prices"
+        ? {
+            kind: "empty",
+            text: `This run can't be compared with ${benchmark} because there aren't enough usable ${benchmark} prices for the run's period. Choose another benchmark.`,
+          }
+        : query.data?.reason === "no_run_equity"
+          ? {
+              kind: "empty",
+              text: `This run's equity history isn't available, so it can't be compared with ${benchmark}. If the run has just finished, its daily values may still be saving.`,
+            }
+          : { kind: "failed", what: "the benchmark comparison", error: null, onRetry: retry, retrying: query.isFetching };
   const reasons = metrics ? unknownReasons(metrics) : [];
 
   return (
@@ -333,28 +349,12 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       ) : null}
 
       <div className="p-3 sm:p-4">
-        {query.isLoading ? (
-          <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">Loading benchmark series for {benchmark}…</div>
-        ) : query.isError ? (
-          <div role="alert" className="flex h-56 items-center justify-center text-sm text-destructive">{(query.error as Error).message}</div>
-        ) : series.length === 0 ? (
-          <div className="flex h-56 flex-col items-center justify-center px-4 text-center text-sm text-muted-foreground">
-            {notReady ? (
-              <>
-                <p data-testid="benchmark-not-ready" className="font-medium text-foreground">
-                  The comparison isn't ready yet: the run's daily values are still being saved.
-                </p>
-                <p className="mt-1 max-w-md text-xs">
-                  {query.isFetching ? "Checking again…" : "Try again in a moment."} ({query.data?.error})
-                </p>
-                <TryAgainButton className="mt-2" onClick={() => void query.refetch()} retrying={query.isFetching} />
-              </>
-            ) : (
-              <>
-                <p className="font-medium text-foreground">{`No comparative equity data for ${benchmark}.`}</p>
-                <p className="mt-1 max-w-md text-xs">Check that the symbol has price history during this backtest window.</p>
-              </>
-            )}
+        {status.kind !== "ready" ? (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center px-4 text-center">
+            <PanelState size="inline" className="max-w-md justify-center" testId="benchmark-state" status={status} />
+            {status.kind === "empty" && query.data?.reason === "no_run_equity" ? (
+              <TryAgainButton className="mt-2" onClick={retry} retrying={query.isFetching} />
+            ) : null}
           </div>
         ) : (
           <ChartContainer

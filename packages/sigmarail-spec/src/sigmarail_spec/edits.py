@@ -20,7 +20,7 @@ import json
 import re
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -227,6 +227,23 @@ def _schema_errors(exc: ValidationError, prefix: str, raw: Any, rule_id: str | N
     return out
 
 
+_SORT_KEY = re.compile(r"^universe\.query\.order_by\[(\d+)\]")
+
+
+def _filled_sort_keys(query: Any, found: Sequence[Diagnostic]) -> list[int] | None:
+    """Where the query's filled-in sort keys are, when empty ones are all that is wrong with it; otherwise None."""
+    if not found or any(d.message != EMPTY_SORT_KEY_MESSAGE for d in found):
+        return None
+    empty = {d.path for d in found}
+    return [i for i in range(len(query["order_by"])) if f"universe.query.order_by[{i}].expr" not in empty]
+
+
+def _at_written_key(diag: Diagnostic, kept: list[int]) -> Diagnostic:
+    """A sort key's problem at the key's place in the query as written, not in the query without its empty keys."""
+    path = _SORT_KEY.sub(lambda m: f"universe.query.order_by[{kept[int(m.group(1))]}]", diag.path)
+    return replace(diag, path=path)
+
+
 def _inline(part: Any, defs: dict[str, Any], path: str, rule_id: str | None = None) -> tuple[Any, list[Diagnostic]]:
     try:
         return inline_defs(part, defs), []
@@ -279,8 +296,9 @@ def _diagnose(document: Any) -> list[Diagnostic]:
        allocation. A rule's path uses its ID (``alpha.rules[id=a1].when``) and the
        diagnostic carries ``rule_id``.
     3. Semantic checks (:func:`validate_document`) on every part that passed step 2. A broken
-       rule is left out of them rather than hiding problems elsewhere. When the query, a
-       param or a def is broken, rules can't be type-checked, and only empty slots are reported.
+       rule is left out of them rather than hiding problems elsewhere, and so is a Universe
+       sort key with nothing chosen yet (#1385). When the query is broken in any other way, or
+       a param or a def is, rules can't be type-checked, and only empty slots are reported.
     """
     outline = check_outline(document)
     if outline:
@@ -310,11 +328,18 @@ def _diagnose(document: Any) -> list[Diagnostic]:
         out += found
         context_ok = context_ok and not found
     query = document["universe"]["query"]
+    kept_keys: list[int] | None = None
     if query is None:
         out.append(Diagnostic("missing_query", "universe.query", MISSING_QUERY_TEXT))
         context_ok = False
     else:
         found = _validate(Query.model_validate, query, "universe.query", defs)
+        kept_keys = _filled_sort_keys(query, found)
+        if kept_keys is not None:
+            # An empty key reads nothing, so the rest of the query is checked without it (#1385).
+            out += found
+            query = {**query, "order_by": [query["order_by"][i] for i in kept_keys]}
+            found = [_at_written_key(d, kept_keys) for d in _validate(Query.model_validate, query, "universe.query", defs)]
         out += found
         context_ok = context_ok and not found
 
@@ -345,6 +370,7 @@ def _diagnose(document: Any) -> list[Diagnostic]:
         return out
 
     assembled = copy.deepcopy(document)
+    assembled["universe"]["query"] = copy.deepcopy(query)
     if schedule_problems:
         assembled["schedule"] = {"decide": "at_close"}
     if out and any(d.path == "name" for d in out):
@@ -378,7 +404,7 @@ def _diagnose(document: Any) -> list[Diagnostic]:
             path = f"{slot}.rules[id={rid}]" + diag.path[match.end():]
             out.append(Diagnostic(diag.code, path, diag.message, rid))
         else:
-            out.append(diag)
+            out.append(diag if kept_keys is None else _at_written_key(diag, kept_keys))
     return out
 
 

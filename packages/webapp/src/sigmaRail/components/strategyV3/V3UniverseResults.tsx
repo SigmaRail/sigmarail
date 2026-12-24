@@ -53,7 +53,7 @@ import {
 } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
-import { hasEmptySortKey, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
+import { hasEmptySortKey, isLookBack, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -193,7 +193,7 @@ export function V3UniverseResults({
   const rowsShow = shows("rows", membersQuery.isError ? membersQuery.error : null);
   let membersStatus: PanelStatus;
   if (!hasQuery || !asOf) membersStatus = { kind: "ready" };
-  else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
+  else if (rowsShow.kind === "waits") membersStatus = rowsShow;
   else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
   else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
   // The rows, and all that is drawn from them below: the sectors, the session they are for, the
@@ -684,7 +684,9 @@ function AfterRulesNote({
     );
   }
   if (refusal) {
-    const problems = (refusal.problems ?? []).map((p) => p.message).filter(Boolean) as string[];
+    // A look-back problem already stands at each field it is about, so it isn't said again here (#1385).
+    const others = (refusal.problems ?? []).filter((p) => !isLookBack(p)).map((p) => p.message);
+    const problems = [...new Set(others.filter(Boolean))];
     return (
       <div data-testid="v3-universe-after-rules-note" role="note" className="space-y-0.5 text-[11px] text-ink-muted">
         <p data-testid="v3-universe-after-rules-refused">

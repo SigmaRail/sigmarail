@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { READ_REFUSAL_FALLBACK, refusalOf, type Refusal } from "../api/httpErrors";
+import { PROBLEM_LOOK } from "./ruleFieldPicker/FieldNotice";
 import { errorText, SLOW_REQUEST_MS } from "./RequestState";
 import { TryAgainButton } from "./TryAgainButton";
 
@@ -40,10 +41,12 @@ export type FailedStatus = {
 };
 export type EmptyStatus = { kind: "empty"; text: string; next?: NextStep };
 export type RefusedStatus = { kind: "refused" } & Refusal;
+/** Nothing can load until the author fixes a problem with the query; the sentence says which (#1385). */
+export type WaitsStatus = { kind: "waits"; message: string };
 export type ReadyStatus = { kind: "ready" };
 
 /** Any state, for a one-line or table-row place, where an empty state may stand alone. */
-export type PanelStatus = LoadingStatus | FailedStatus | EmptyStatus | RefusedStatus | ReadyStatus;
+export type PanelStatus = LoadingStatus | FailedStatus | EmptyStatus | RefusedStatus | WaitsStatus | ReadyStatus;
 /** A whole panel's state: an empty panel always offers a next step (designer, #1000). */
 export type WholePanelStatus = LoadingStatus | FailedStatus | (EmptyStatus & { next: NextStep }) | RefusedStatus | ReadyStatus;
 
@@ -113,6 +116,12 @@ export function PanelState({ status, size = "panel", testId, className = "", chi
             <p>{status.message.trim() || READ_REFUSAL_FALLBACK}</p>
             {status.next ? <p className="mt-1">{status.next}</p> : null}
           </div>
+        </div>
+      );
+    case "waits":
+      return (
+        <div role="status" {...common} className={place}>
+          <p className={`${PROBLEM_LOOK} [overflow-wrap:anywhere]`}>{status.message}</p>
         </div>
       );
   }

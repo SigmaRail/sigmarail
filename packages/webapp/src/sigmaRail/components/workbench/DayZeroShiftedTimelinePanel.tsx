@@ -17,6 +17,7 @@ export function pct(value: number | null | undefined): string {
 }
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
+import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
 
 export interface ShiftedTimelineDay {
   dayIndex: number; // 0, 1, 2, ...
@@ -81,7 +82,7 @@ export function DayZeroShiftedTimelinePanel({
     enabled: Boolean(runId),
   });
 
-  const timelineData = useMemo(() => {
+  const timeline = useMemo(() => {
     const points = equityQuery.data?.points ?? [];
     const orders = ordersQuery.data?.orders ?? [];
 
@@ -128,7 +129,9 @@ export function DayZeroShiftedTimelinePanel({
 
     const day0Idx = sortedDates.indexOf(day0DateStr);
     const effectiveDay0Idx = day0Idx >= 0 ? day0Idx : 0;
-    const baseEquity = byDate.get(sortedDates[effectiveDay0Idx]) || points[0].equity || 100000;
+    const baseEquity = byDate.get(sortedDates[effectiveDay0Idx])!;
+    // A return needs a starting amount above zero.
+    if (!(baseEquity > 0)) return null;
 
     // 3. Build shifted days from Day 0 onwards
     const days: ShiftedTimelineDay[] = [];
@@ -209,6 +212,20 @@ export function DayZeroShiftedTimelinePanel({
   // A version 3 run waits for the calendar, so day numbers don't shift once it arrives;
   // if the calendar fails, weekends are still dropped.
   const isLoading = equityQuery.isLoading || ordersQuery.isLoading || (isV3 && sessionsQuery.isLoading);
+  const what = "the returns since the first buy";
+  // Without its orders the first buy is unknown, so a failed request of either kind shows no figures.
+  const unread = [panelStatus(equityQuery, { what }), panelStatus(ordersQuery, { what })].find(
+    (request) => request.kind === "failed" || request.kind === "refused",
+  );
+  const status: PanelStatus =
+    unread ??
+    (timeline
+      ? { kind: "ready" }
+      : {
+          kind: "empty",
+          text: "Returns since the first buy can't be calculated because this run's equity history isn't available.",
+        });
+  const timelineData = !isLoading && status.kind === "ready" ? timeline : null;
 
   return (
     <div className="flex flex-col rounded-lg border border-line bg-surface shadow-sm overflow-hidden">
@@ -224,6 +241,7 @@ export function DayZeroShiftedTimelinePanel({
         </div>
 
         {/* Horizon Selector */}
+        {timelineData ? (
         <div className="flex items-center gap-1">
           <span className="text-[11px] text-ink-faint mr-1">Horizon:</span>
           {([14, 30, 60, 90] as const).map((h) => (
@@ -239,6 +257,7 @@ export function DayZeroShiftedTimelinePanel({
             </Button>
           ))}
         </div>
+        ) : null}
       </div>
 
       {/* Summary Scorecard */}
@@ -278,14 +297,12 @@ export function DayZeroShiftedTimelinePanel({
 
       {/* Chart Canvas */}
       <div className="p-3">
-        {isLoading ? (
+        {isLoading && !unread ? (
           <div className="flex h-48 items-center justify-center text-[12px] text-ink-muted">
             Loading shifted baseline timeline…
           </div>
-        ) : !timelineData || timelineData.days.length === 0 ? (
-          <div className="flex h-48 items-center justify-center text-[12px] text-ink-muted">
-            No order inception data found to anchor Day 0.
-          </div>
+        ) : !timelineData ? (
+          <PanelState size="inline" className="min-h-[6rem] justify-center" testId="first-buy-state" status={status} />
         ) : (
           <div className="space-y-4">
             {/* Active inspection banner */}
