@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -162,3 +164,17 @@ def test_retired_vera_routes_answer_gone(path: str) -> None:
     assert payload["error"] == "gone"
     assert "/sigmarail/mcp" in payload["message"]
     assert not hasattr(gateway, "LEGACY")
+
+
+@pytest.mark.parametrize(
+    ("client_id", "passed_on"),
+    [("app-1", "app-1"), (None, None), ("", None), ("x" * 256, None), (7, None)],
+)
+def test_assertion_names_the_app_only_when_the_sign_in_service_does(monkeypatch, client_id, passed_on) -> None:
+    monkeypatch.setattr(gateway, "IDENTITY_HMAC_SECRET", "synthetic-secret")
+    assertion = gateway._identity_assertion(
+        {"sub": "userid:1", "email": "person@example.com"}, {"sub": "1", "client_id": client_id}
+    )
+    encoded = assertion.split(".")[0]
+    payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert payload.get("client_id") == passed_on

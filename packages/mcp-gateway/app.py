@@ -115,6 +115,10 @@ def _identity_assertion(userinfo: dict, token_info: dict) -> str:
         "identity_verified": True,
         "exp": int(time.time()) + 120,
     }
+    # Which app this is (ADR 0146). SigmaRail treats an assertion without it as an unidentified app.
+    client_id = token_info.get("client_id")
+    if isinstance(client_id, str) and 0 < len(client_id) <= 255:
+        payload["client_id"] = client_id
     encoded = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
     signature = hmac.new(IDENTITY_HMAC_SECRET.encode(), encoded.encode("ascii"), hashlib.sha256).digest()
     return f"{encoded}.{_b64(signature)}"
