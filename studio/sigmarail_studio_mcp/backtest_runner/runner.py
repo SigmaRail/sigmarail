@@ -1204,7 +1204,10 @@ def run_job(
             return {"job_id": job_id, "status": stopped.status, "lean_project": lean_project}
         finally:
             capture_client.close()
-        staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
+        try:
+            staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
+        finally:
+            v3_jobs.close_v3_run_package(v3_package)
         # Issue #1234: LEAN reads the package from disk; the worker keeps only what it passes on.
         v3_package = {"run_spec": v3_package["run_spec"], "hashes": v3_package["hashes"]}
     else:

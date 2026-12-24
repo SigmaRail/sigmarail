@@ -1,6 +1,6 @@
 # 0057. The 50-day EMA is a stored metric, `ema50d`, not a history node
 
-- **Status:** Accepted (2026-12-04, #277), by the Lead (ADR 0048)
+- **Status:** Accepted (2026-12-04, #277), by the Lead (ADR 0048); rule 3 (refresh) and the consequence that `daily_metrics` holds `ema50d` amended by [0124](0124-ema-state-tables.md) (Proposed)
 - **Date:** 2026-12-03
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.3. Extends [0022](0022-structure-bands-and-extension.md)'s table; keeps [0039](0039-history-functions.md) rule 1 (five history nodes) unchanged. Issue #269 (MVP gap G4 on #267).
 

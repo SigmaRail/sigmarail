@@ -50,7 +50,7 @@ def test_weekly_asof_inputs_use_bounded_recent_rows_and_exact_sparse_ticker_seed
     assert sql.count("WHERE recent.available_date = toDate(0)") == 2
     assert "chunk_stock_first" in sql
     assert "stock.first_stock_date >= recent.available_date" in sql
-    assert "ORDER BY rs.performance_3m ASC, stock.ticker ASC" in normalized
+    assert "ORDER BY performance_3m ASC, ticker ASC" in normalized
     assert "weekly_derived_recent\n    UNION ALL" in sql
     assert "weekly_sma_recent\n    UNION ALL" in sql
     assert "FROM daily_metrics FINAL" in sql
@@ -65,4 +65,4 @@ def test_classification_asof_source_stops_at_chunk_end_without_changing_asof_key
     assert "FROM ticker_classification_daily" in classification
     assert "WHERE date <= toDate({chunk_end_date:String})" in classification
     assert "chunk_start_date" not in classification
-    assert "stock.date >= cls.date" in sql
+    assert "dm.date >= cls.date" in sql

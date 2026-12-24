@@ -242,99 +242,39 @@ class TestEMACalculations:
     end_date_of_interest = date.fromisoformat(TEST_DATE)
 
     @pytest.mark.parametrize("window", [12, 20, 26])
-    def test_weekly_ema_calculation(self, db_client, weekly_metrics_for_validation, sep_for_weekly_validation, window):
+    def test_weekly_ema_calculation(self, db_client, window):
         """
-        Validates weekly EMA calculations in weekly_metrics against a definitive ClickHouse query
-        that replicates the exact production transform.
+        ema{12,20,26}w is a true EMA of the weekly close (#1266, ADR 0057's stored-EMA rule):
+        alpha = 2/(N+1), seeded with the N-week simple average on the ticker's N-th week, folded
+        over every week of the ticker's history. Stored in ema_weekly (ADR 0126). The
+        reference is pandas ewm(alpha=2/(N+1), adjust=False) over all of AAPL's weekly closes up
+        to the last chunk's end, each week's close being its last session's close.
         """
-        logger.info(f"--- Test: Validating ema{window}w for {self.ticker} on {self.end_date_of_interest} ---")
         col_name = f'ema{window}w'
+        stored = db_client.query(
+            f"SELECT {col_name} FROM ema_weekly FINAL "
+            f"WHERE ticker = '{self.ticker}' AND date = toDate('{self.end_date_of_interest}')"
+        ).result_rows
+        assert stored, "ema_weekly has the ticker's week"
+        db_value = stored[0][0]
 
-        # 1. Get the pre-calculated EMA value from the production process
-        metric_row = weekly_metrics_for_validation.loc[self.end_date_of_interest]
-        db_value = metric_row[col_name]
+        weekly = db_client.query_df(f"""
+            SELECT toMonday(date) AS week_start, argMax(close, date) AS week_close
+            FROM sep FINAL
+            WHERE ticker = '{self.ticker}' AND close IS NOT NULL
+              AND date <= toMonday(toDate('{self.end_date_of_interest}') + INTERVAL 7 DAY)
+            GROUP BY week_start ORDER BY week_start
+        """)
+        weekly['week_start'] = pd.to_datetime(weekly['week_start']).dt.date
+        closes = weekly['week_close'].astype(float).reset_index(drop=True)
+        assert len(closes) > 52 + window, "the fixture holds more than a year of weeks before the EMA"
+        seeded = pd.concat([pd.Series([closes.iloc[:window].mean()]), closes.iloc[window:]], ignore_index=True)
+        ema = seeded.ewm(alpha=2 / (window + 1), adjust=False).mean()
+        position = weekly.index[weekly['week_start'] == self.end_date_of_interest][0]
+        want = ema.iloc[position - (window - 1)]
 
-        # 2. Define the definitive query that replicates the exact production transform
-        # The weekly transform uses: date BETWEEN toMonday(chunk_start_date) - INTERVAL 400 DAY AND toMonday(chunk_end_date)
-        # We need to calculate the exact lookback period used in the transform
-        
-        # Calculate the chunk boundaries (same logic as the transform)
-        chunk_start_date = self.end_date_of_interest.replace(day=1)
-        next_month_start = (chunk_start_date.replace(day=28) + timedelta(days=4)).replace(day=1)
-        chunk_end_date = next_month_start - timedelta(days=1)
-        
-        chunk_start_date_str = chunk_start_date.strftime('%Y-%m-%d')
-        chunk_end_date_str = chunk_end_date.strftime('%Y-%m-%d')
-        
-        # This is the definitive query that replicates the exact production transform
-        # Note: The weekly transform processes data in monthly chunks, so we need to use the exact same chunk boundaries
-        definitive_ema_query = f"""
-            WITH price_data_with_adjustments AS (
-                SELECT
-                    p.ticker,
-                    p.date,
-                    p.close
-                FROM (
-                    SELECT p.ticker, p.date, p.close FROM sep AS p FINAL
-                    INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` = 'SEP'
-                    WHERE p.date BETWEEN toMonday(CAST('{chunk_start_date_str}' AS Date)) - INTERVAL 400 DAY AND toMonday(CAST('{chunk_end_date_str}' AS Date))
-                    UNION ALL
-                    SELECT p.ticker, p.date, p.close FROM sfp AS p FINAL
-                    INNER JOIN tickers AS t FINAL ON t.ticker = p.ticker AND t.`table` = 'SFP'
-                    WHERE p.date BETWEEN toMonday(CAST('{chunk_start_date_str}' AS Date)) - INTERVAL 400 DAY AND toMonday(CAST('{chunk_end_date_str}' AS Date))
-                ) p
-            ),
-            weekly_aggregated AS (
-                SELECT
-                    ticker,
-                    toMonday(date) AS week_start,
-                    argMax(close, date) AS close,
-                    -- Use week number based on earliest week from daily_price_sequence for consistent EMA calculation
-                    (toMonday(date) - (SELECT MIN(toMonday(date)) FROM daily_price_sequence)) / 7 + 1 AS week_num
-                FROM price_data_with_adjustments
-                GROUP BY ticker, toMonday(date)
-            ),
-            all_weeks_with_ema AS (
-                SELECT
-                    ticker,
-                    week_start,
-                    exponentialMovingAverage(2 / ({window} + 1))(close, week_num) OVER (PARTITION BY ticker ORDER BY week_start ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS definitive_ema
-                FROM weekly_aggregated
-                WHERE week_start BETWEEN toMonday(CAST('{chunk_start_date_str}' AS Date)) AND toMonday(CAST('{chunk_end_date_str}' AS Date))
-                AND ticker = '{self.ticker}'
-            )
-            SELECT definitive_ema
-            FROM all_weeks_with_ema
-            WHERE week_start = toDate('{self.end_date_of_interest.strftime('%Y-%m-%d')}')
-        """
-        
-        # Get the definitive value from ClickHouse
-        definitive_result = db_client.query_df(definitive_ema_query)
-        if definitive_result.empty:
-            logger.warning(f"No definitive EMA result found for {self.ticker} on {self.end_date_of_interest}")
-            definitive_value = None
-        else:
-            definitive_value = definitive_result['definitive_ema'].iloc[0]
-
-        # 3. The definitive query above is sufficient validation.
-        #    The manual calculation was removed as it was not accurately replicating
-        #    ClickHouse's internal EMA implementation with the standard alpha formula.
-
-        logger.info(f"Production (chunked) ema{window}w: {db_value}")
-        if definitive_value is not None:
-            logger.info(f"Definitive (non-chunked) ema{window}w: {definitive_value}")
-            # Validate against the definitive query (relaxed tolerance for weekly due to chunked processing)
-            # The weekly transform processes data in monthly chunks, which can create small differences
-            # in the week_num values and EMA calculations compared to non-chunked processing
-            # Chunked weekly populate can diverge slightly from a single-query replay (week_num boundaries).
-            assert db_value == pytest.approx(definitive_value, rel=0.004), \
-                f"Weekly EMA{window}w definitive mismatch: DB={db_value}, Definitive={definitive_value}"
-        
-        # Additional validation: ensure the value is reasonable (positive and not extreme)
-        assert db_value > 0, f"EMA{window}w value {db_value} should be positive"
-        assert db_value < 1000, f"EMA{window}w value {db_value} seems unreasonably high"
-        
-        logger.info(f"PASS: EMA{window}w validation with definitive query")
+        assert db_value == pytest.approx(want, rel=1e-9), \
+            f"Weekly {col_name} mismatch on {self.end_date_of_interest}: DB={db_value}, pandas={want}"
 
 class TestATRCalculations:
     """Validates weekly Average True Range (ATR) calculations."""
@@ -491,7 +431,6 @@ class TestWeeklyDataQuality:
             'open', 'high', 'low', 'close', 'volume',
             'openadj', 'highadj', 'lowadj', 'closeadj',
             'sma10w', 'sma20w', 'sma30w', 'sma40w', 'sma50w',
-            'ema12w', 'ema20w', 'ema26w',
             'weekly_tr', 'week_volume_sma50',
             'high_4w', 'high_13w', 'high_26w', 'high_52w',
             'low_4w', 'low_13w', 'low_26w', 'low_52w',
@@ -501,6 +440,9 @@ class TestWeeklyDataQuality:
         
         for col in expected_columns:
             assert col in metric_row.index, f"Expected column {col} not found in weekly_metrics"
+        # ADR 0126: the weekly EMAs live in ema_weekly, not here.
+        for col in ('ema12w', 'ema20w', 'ema26w'):
+            assert col not in metric_row.index, f"{col} should live in ema_weekly, not weekly_metrics"
         
         logger.info(f"PASS: All expected columns present in weekly_metrics")
 
@@ -512,13 +454,6 @@ class TestWeeklyDataQuality:
         # Test SMA values are reasonable
         sma_columns = ['sma10w', 'sma20w', 'sma30w', 'sma40w', 'sma50w']
         for col in sma_columns:
-            if not pd.isna(metric_row[col]):
-                value = metric_row[col]
-                assert value > 0, f"{col} value {value} should be positive"
-
-        # Test EMA values are reasonable
-        ema_columns = ['ema12w', 'ema20w', 'ema26w']
-        for col in ema_columns:
             if not pd.isna(metric_row[col]):
                 value = metric_row[col]
                 assert value > 0, f"{col} value {value} should be positive"

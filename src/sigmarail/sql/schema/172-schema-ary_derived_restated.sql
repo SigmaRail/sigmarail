@@ -41,7 +41,7 @@ CREATE VIEW IF NOT EXISTS xform_ary_derived_restated (
     ebitdamargin_sector_rank,
     lastupdated
 )
-COMMENT '{"order":23,"target":"ary_derived_restated","sources":["ary","tickers"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"ary":["date","calendardate","revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry"]}}'
+COMMENT '{"order":23,"target":"ary_derived_restated","sources":["ary","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"ary":["date","calendardate","revenue","netmargin","ebitdamargin"],"tickers":["ticker","sector","industry","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 -- Each ticker's latest filing of each calendar year, for the chunk's years and the year before.
@@ -55,8 +55,11 @@ years AS (
         tupleElement(argMax(vals, (filed, reportperiod)), 1) AS revenue,
         tupleElement(argMax(vals, (filed, reportperiod)), 2) AS netmargin,
         tupleElement(argMax(vals, (filed, reportperiod)), 3) AS ebitdamargin
-    FROM (SELECT *, date AS filed, tuple(revenue, netmargin, ebitdamargin) AS vals FROM ary FINAL)
-    WHERE calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND toDate({chunk_end_date:String})
+    FROM (SELECT *, date AS filed, tuple(revenue, netmargin, ebitdamargin) AS vals FROM ary FINAL) AS f
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = f.ticker
+    -- A period dated inside the ticker's shell window is left out, whenever it was filed (ADR 0135 rule 1).
+    WHERE (g.gate_from IS NULL OR f.calendardate < g.gate_from OR f.calendardate >= g.gate_to)
+      AND calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND toDate({chunk_end_date:String})
     GROUP BY ticker, calendardate
 ),
 growth AS (
@@ -70,7 +73,7 @@ growth AS (
 labelled AS (
     SELECT g.*, t.industry AS industry, t.sector AS sector
     FROM growth g
-    INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON g.ticker = t.ticker
+    INNER JOIN admitted_tickers AS t ON g.ticker = t.ticker
     WHERE g.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
 )
 SELECT

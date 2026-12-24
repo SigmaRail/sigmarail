@@ -224,6 +224,29 @@ def test_alpaca_load_adds_current_listings_to_stored_symbols_newest_first_and_sk
     assert len(client.rows(intraday_bars.CALENDAR_TABLE)) == 2
 
 
+def test_active_symbols_keep_texas_exchange_listings_and_drop_otc() -> None:
+    class Assets:
+        def __init__(self) -> None:
+            self.requests: list[tuple[str, dict]] = []
+
+        def get(self, url: str, *, headers, params, timeout):
+            self.requests.append((url, dict(params)))
+            return Response([
+                {"symbol": "TXAA", "exchange": "TXSE"}, {"symbol": "OTCX", "exchange": "OTC"},
+                {"symbol": "AAPL", "exchange": "NASDAQ"}, {"symbol": "IBM", "exchange": "NYSE"},
+                {"symbol": "SPY", "exchange": "ARCA"}, {"symbol": "CRF", "exchange": "AMEX"},
+                {"symbol": "CBOE", "exchange": "BATS"}, {"symbol": "CRYP", "exchange": "CRYPTO"},
+            ])
+
+    assets = Assets()
+    symbols = intraday_bars.fetch_active_symbols(credentials=CREDENTIALS, environment="paper", session=assets)
+
+    assert symbols == ["AAPL", "CBOE", "CRF", "IBM", "SPY", "TXAA"]
+    assert assets.requests == [
+        (f"{alpaca_bars.PAPER_TRADING_URL}/v2/assets", {"status": "active", "asset_class": "us_equity"}),
+    ]
+
+
 def test_alpaca_load_uses_current_listings_without_stored_symbols_and_reads_them_once() -> None:
     client = FakeClient()
     alpaca = FakeAlpaca(["2026-11-24", "2026-11-25"])

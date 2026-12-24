@@ -61,7 +61,7 @@ export function LiveLogDrawer({
         size="xl"
         className="flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-5xl flex-col gap-0 overflow-hidden rounded-xl p-0 sm:h-[88dvh] sm:max-h-[88dvh]"
       >
-        <DialogHeader className="flex flex-col gap-2 border-b px-4 py-3 pr-12 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+        <DialogHeader className="flex flex-col gap-2 border-b px-4 py-3 pr-12 sm:flex-row sm:items-start sm:justify-between sm:pl-5">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span

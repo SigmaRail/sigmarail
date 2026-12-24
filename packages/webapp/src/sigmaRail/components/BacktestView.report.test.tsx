@@ -72,14 +72,14 @@ describe("the run page when a run finishes (#860)", () => {
     expect(fetchBacktestReport).toHaveBeenCalledTimes(3);
   });
 
-  it("a report that really fails says why and offers Retry", async () => {
+  it("a report that really fails says why and offers Try again", async () => {
     (fetchBacktestReport as jest.Mock)
       .mockRejectedValueOnce(new ApiError("The server ran into a problem.", 500, null))
       .mockResolvedValue(REPORT);
     renderRun("done");
     const failed = await screen.findByTestId("run-report-failed");
-    expect(failed).toHaveTextContent(/^Couldn't load this run's report\. The server ran into a problem\.Retry$/);
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(failed).toHaveTextContent(/^Couldn't load this run's report\. The server ran into a problem\.Try again$/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getAllByText("2 Jan 2024 → 31 Dec 2024").length).toBeGreaterThan(0));
   });
 });

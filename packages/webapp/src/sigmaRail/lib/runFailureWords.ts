@@ -6,6 +6,13 @@
  */
 export type FailureWords = { sentence: string; next: string; details: string | null };
 
+const OUT_OF_MEMORY = {
+  sentence: "The backtest ran out of memory and was stopped.",
+  next: "Shorten the date range or narrow the universe, then run it again.",
+};
+
+// In the order the backend reads them (`failure_reason`): a memory kill or a full disk is the
+// cause even when saving the results is what met it. ClickHouse's own full disk is not the run's.
 const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => string); next: string }> = [
   { test: /^Cancell?ed by user/i, sentence: "This run was cancelled.", next: "Run it again when you're ready." },
   {
@@ -18,16 +25,18 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     sentence: "The run was queued without its strategy, date range or run settings.",
     next: "Submit it again from the strategy.",
   },
+  { test: /killed for memory \(OOMKilled|reported an out-of-memory kill/i, ...OUT_OF_MEMORY },
+  {
+    test: /^(?![\s\S]*(?:Received ClickHouse|ClickHouse(?:DataProvider|Error|Exception)|clickhouse_connect))[\s\S]*No space left on device/i,
+    sentence: "The backtest ran out of disk space and stopped.",
+    next: "Free disk space where backtests run, shorten the date range or narrow the universe, then run it again.",
+  },
   {
     test: /^Backtest result persistence failed/i,
     sentence: "The backtest finished, but its results could not be saved.",
     next: "Run it again. If it fails the same way, open the execution log and keep the run ID from Details: they say where saving stopped.",
   },
-  {
-    test: /OOMKilled|out of memory|rc=137\b/i,
-    sentence: "The backtest ran out of memory and was stopped.",
-    next: "Shorten the date range or narrow the universe, then run it again.",
-  },
+  { test: /OOMKilled|out of memory|rc=137\b/i, ...OUT_OF_MEMORY },
   {
     test: /Traceback \(most recent call last\)|\bRuntime Error\b|Exception:/,
     sentence: "The strategy stopped with an error while the backtest ran.",

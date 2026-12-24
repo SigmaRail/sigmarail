@@ -6,8 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from sigmarail_lab.v3 import runtime
 from sigmarail_lab.v3.decision import Bar, DecisionContext, OrderState, Position
 from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
+from sigmarail_spec.document import DocumentError, parse_document
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
@@ -109,12 +111,28 @@ def test_case_2_first_order_rejected():
     assert rt.records[1]["portfolio"][0]["rules"][0]["status"] == "matched"
 
 
-def test_target_without_execution_rule_is_not_runnable():
+# Holding 200 SPY and 1,000 in cash: equity is 200 x 500 + 1,000 = 101,000. Portfolio sizes only what
+# isn't held, so the sell comes from a rule that targets 0.
+@pytest.mark.parametrize("held, side, want", [(0, "buy", 190), (200, "sell", 0)])
+def test_target_without_execution_rule_is_not_runnable(monkeypatch, held, side, want):
+    """Check refuses this document before a run (ADR 0072), so the invariant is reached only without it."""
     doc = json.loads(json.dumps(SPY_DOC))
     doc["execution"]["rules"][0]["when"] = {"type": "lit", "value": False}
+    if held:
+        doc["portfolio"]["rules"] = [{"id": "p1", "label": "Sell", "when": {"type": "lit", "value": True},
+                                      "then": [{"type": "exit"}]}]
+    with pytest.raises(DocumentError):
+        StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
+    monkeypatch.setattr(runtime, "load_document", parse_document)
     rt = StrategyRuntime(doc, {}, capture_for(DAYS), initial_cash=100_000.0)
-    with pytest.raises(NotRunnable, match="no Execution rule"):
-        rt.decide(Broker(100_000.0).context(DAYS[1], DAYS[0], {"target": 0.95}))
+    broker = Broker(1_000.0 if held else 100_000.0)
+    broker.qty, broker.avg = held, 500.0
+    with pytest.raises(NotRunnable) as stopped:
+        rt.decide(broker.context(DAYS[1], DAYS[0], {"target": 0.95}))
+    assert str(stopped.value) == (
+        f"2024-12-03: no Execution rule matched the {side} order for SPY (holding {held} shares, target {want} "
+        "shares), so the run stopped. Check should have found this before the run. Add an Execution rule with the "
+        f"condition “Order side equals {side}”, save the strategy and run it again.")
 
 
 def test_missing_capture_date_skips_the_session():
@@ -332,36 +350,59 @@ def test_exit_fraction_after_a_share_target_sells_a_fraction_of_the_shares():
 SHARE_TARGET = {"type": "target_quantity", "quantity": {"type": "lit", "value": 10}}
 
 
-def _share_then(later):
-    """SPY_DOC plus two Portfolio rules for the holding: a share target, then a later target."""
-    doc = _retarget_held(SHARE_TARGET)
-    doc["portfolio"]["rules"].append({"id": "p3", "label": "Later target",
-                                      "when": {"type": "ref", "ns": "pos", "field": "is_open"}, "then": [later]})
+HALF_WEIGHT = {"type": "target_weight", "weight": {"type": "lit", "value": 0.5}}
+
+
+def _two_targets(first, second):
+    """SPY_DOC plus two Portfolio rules that both match the holding: p2, then p3."""
+    doc = _retarget_held(first)
+    doc["portfolio"]["rules"].append({"id": "p3", "label": "Lower target",
+                                      "when": {"type": "ref", "ns": "pos", "field": "is_open"}, "then": [second]})
     return doc
 
 
-def test_a_later_target_weight_replaces_an_earlier_share_target():
-    # #770: the last matching target wins, so the order follows the weight, not the 10 shares.
-    rt, _, intents = _buy_then_decide(_share_then({"type": "target_weight", "weight": {"type": "lit", "value": 0.5}}))
+def _portfolio_trace(rt):
+    (trace,) = rt.records[-1]["portfolio"]
+    return trace
+
+
+def test_the_first_of_two_target_weights_wins_and_the_second_is_also_true():
+    # ADR 0094: 0.5 of equity is 99 shares, so the 190 held are cut by 91; 0.25 is never set.
+    lower = {"type": "target_weight", "weight": {"type": "lit", "value": 0.25}}
+    rt, _, intents = _buy_then_decide(_two_targets(HALF_WEIGHT, lower))
+    assert rt.records[-1]["allocation"]["targets"] == {"SPY": 0.5}
+    assert [(i.symbol, i.quantity, i.reason["target_quantity"]) for i in intents] == [("SPY", -91, 99)]
+    trace = _portfolio_trace(rt)
+    assert (trace["stopped_by"], trace["also_true"]) == ("p2", ["p3"])
+
+
+@pytest.mark.parametrize("lower", [HALF_WEIGHT, {"type": "exit"}])
+def test_a_share_target_is_kept_when_a_lower_rule_also_matches(lower):
+    # ADR 0094 rule 3: one target per symbol; the order goes from 190 shares to the 10 targeted.
+    rt, _, intents = _buy_then_decide(_two_targets(SHARE_TARGET, lower))
+    assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -180)]
+    assert (intents[0].reason["target_weight"], intents[0].reason["target_quantity"]) == (None, 10)
+    assert _portfolio_trace(rt)["also_true"] == ["p3"]
+
+
+def test_a_target_weight_leaves_no_share_count_from_a_lower_rule():
+    rt, _, intents = _buy_then_decide(_two_targets(HALF_WEIGHT, SHARE_TARGET))
     assert rt.records[-1]["allocation"]["targets"] == {"SPY": 0.5}
     assert [(i.symbol, i.quantity, i.reason["target_quantity"]) for i in intents] == [("SPY", -91, 99)]
 
 
-def test_a_later_exit_replaces_an_earlier_share_target():
-    rt, _, intents = _buy_then_decide(_share_then({"type": "exit"}))
-    assert rt.records[-1]["allocation"]["targets"] == {"SPY": 0.0}
-    assert [(i.symbol, i.quantity, i.reason["target_quantity"]) for i in intents] == [("SPY", -190, 0)]
-
-
-def test_a_later_share_target_replaces_an_earlier_target_weight():
-    # The other order: the share target applies last, so the order follows the 10 shares.
-    doc = _retarget_held({"type": "target_weight", "weight": {"type": "lit", "value": 0.5}})
-    doc["portfolio"]["rules"].append({"id": "p3", "label": "Later share target",
-                                      "when": {"type": "ref", "ns": "pos", "field": "is_open"}, "then": [SHARE_TARGET]})
-    _, _, intents = _buy_then_decide(doc)
+def test_a_second_target_in_one_rule_is_dropped_and_the_trace_says_so():
+    doc = _retarget_held(SHARE_TARGET)
+    doc["portfolio"]["rules"][-1]["then"].append(HALF_WEIGHT)
+    rt, _, intents = _buy_then_decide(doc)
     assert [(i.symbol, i.quantity) for i in intents] == [("SPY", -180)]
-    assert intents[0].reason["target_weight"] is None
-    assert intents[0].reason["target_quantity"] == 10
+    trace = _portfolio_trace(rt)
+    (rule,) = [r for r in trace["rules"] if r["id"] == "p2"]
+    assert [e["kind"] for e in rule["effects"]] == ["target_quantity"]
+    assert rule["dropped"] == [
+        {"type": "target_weight", "reason": "an earlier action in this rule already set the target"}]
+    assert "also_true" not in trace
+
 
 def test_a_risk_exit_sized_in_shares_records_no_target_weight():
     # #762: no slot decided a weight; the intent names the share target only.
@@ -596,7 +637,10 @@ def test_the_first_matching_alpha_rule_names_the_setup_and_portfolio_sizes_by_it
     assert alpha["rules"][0]["effects"][0]["setup"] == "breakout"
     # a1 was also true: before ADR 0040 its insight, the last match, would have won.
     assert alpha["also_true"] == ["a1"]
-    assert [r["status"] for r in rt.records[0]["portfolio"][0]["rules"]] == ["matched", "false"]
+    # The breakout target ends Portfolio for SPY (ADR 0094); the pullback rule wasn't true.
+    portfolio = rt.records[0]["portfolio"][0]
+    assert [r["status"] for r in portfolio["rules"]] == ["matched", "skipped"]
+    assert "also_true" not in portfolio
 
 
 def test_the_position_remembers_its_entry_setup_for_risk_rules():

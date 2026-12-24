@@ -274,3 +274,35 @@ def test_universe_history_across_threads_stops_at_the_request_deadline(user, ten
     _assert_time_limit_error(response, 7)
     # 7 s at 3 s a query: a few queries start, not all 30 sessions.
     assert len(queries) < 10
+
+
+def test_a_client_with_a_memory_or_thread_limit_is_opened_with_every_limit_and_no_session_id():
+    with (
+        override_settings(**CLICKHOUSE),
+        patch("apps.sigmarail_bridge.core_data.clickhouse_connect.get_client", return_value=object()) as create,
+    ):
+        _clickhouse_client(time_limit=10, max_memory=500_000_000, max_threads=2, autogenerate_session_id=False)
+
+    kwargs = create.call_args.kwargs
+    assert kwargs["settings"] == {
+        "max_execution_time": 10,
+        "timeout_overflow_mode": "throw",
+        "max_memory_usage": 500_000_000,
+        "max_threads": 2,
+    }
+    assert kwargs["send_receive_timeout"] == 15
+    assert kwargs["autogenerate_session_id"] is False
+
+
+@pytest.mark.parametrize("limit", [{"max_memory": 500_000_000}, {"max_threads": 2}])
+def test_a_refused_memory_or_thread_limit_fails_instead_of_running_unlimited(limit):
+    refused = ProgrammingError("Setting max_execution_time is readonly")
+    with (
+        override_settings(**CLICKHOUSE),
+        patch("apps.sigmarail_bridge.core_data.clickhouse_connect.get_client", side_effect=refused) as create,
+        pytest.raises(ProgrammingError) as raised,
+    ):
+        _clickhouse_client(time_limit=10, **limit)
+
+    assert raised.value is refused
+    assert create.call_count == 1

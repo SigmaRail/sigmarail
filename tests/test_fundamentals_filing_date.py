@@ -8,8 +8,10 @@ import re
 import pytest
 
 from tests.support.fundamentals_local import SCHEMA, SF1_DDL, fill, needs_local, rows, sf1_row
+from tests.support.ticker_gate import gate_sql
 
 AS_REPORTED = {"arq": "10-schema-arq.sql", "ary": "11-schema-ary.sql", "art": "174-schema-art.sql"}
+GATE_SOURCES = ["tickers", "security_type_map", "actions"]  # the ticker gate's own sources (ADR 0135)
 
 
 def _config(file_name: str) -> dict:
@@ -285,7 +287,8 @@ def _ary_derived(extra=(), skip=(), columns="date, datekey, reportperiod, filing
 
 def test_ary_derived_reads_only_its_own_dimension():
     config = _config(ARY_DERIVED)
-    assert config["sources"] == ["ary"] and set(config["reads"]) == {"ary"}
+    # Its own dimension, and the ticker gate it joins (ADR 0135).
+    assert config["sources"] == ["ary", *GATE_SOURCES] and set(config["reads"]) == {"ary", *GATE_SOURCES}
     assert config["lookahead_sessions"] == 0
     text = (SCHEMA / ARY_DERIVED).read_text(encoding="utf-8")
     assert "_rank" not in text, "the ranks are in ary_derived_restated (ADR 0105 rule 5)"
@@ -343,7 +346,8 @@ def _art_derived(quarters, columns):
 
 def test_art_derived_reads_only_its_own_dimension():
     config = _config(ART_DERIVED)
-    assert config["sources"] == ["art"] and set(config["reads"]) == {"art"}
+    # Its own dimension, and the ticker gate it joins (ADR 0135).
+    assert config["sources"] == ["art", *GATE_SOURCES] and set(config["reads"]) == {"art", *GATE_SOURCES}
     text = (SCHEMA / ART_DERIVED).read_text(encoding="utf-8")
     view = text[text.index("CREATE VIEW"):]
     assert "_rank" not in view and "cash_posture_disagree" not in view and "mrt_derived" not in view
@@ -378,8 +382,9 @@ def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
 # --- rule 5: the restated ranks keep today's calendar-period values --------------
 
 TICKERS_DDL = (
-    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, lastupdated DateTime DEFAULT now()) "
-    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n"
+    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, "
+    "category String DEFAULT '', siccode String DEFAULT '', lastupdated DateTime DEFAULT now()) "
+    "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n" + gate_sql(admit_all=True) +
     "INSERT INTO tickers (`table`, ticker, sector, industry) VALUES "
     "('SEP', 'AAA', 'Tech', 'Software'), ('SEP', 'BBB', 'Tech', 'Software'), ('SEP', 'CCC', 'Tech', 'Software');\n"
 )
@@ -452,6 +457,82 @@ def test_restated_values_all_come_from_the_latest_filing_even_when_it_leaves_one
     assert got == [("AAA", "\\N"), ("BBB", "1")]
 
 
+# --- the restated ranks leave out a period dated inside a shell window (ADR 0135 rules 1 and 8) ---
+
+#: MRG is listed on 2021-03-01 and merges on 2022-09-15: its shell window is those days, the
+#: merger date left out. AAA and CCC have no window.
+SHELL_TICKERS_DDL = (
+    TICKERS_DDL.replace("('SEP', 'BBB', 'Tech', 'Software')", "('SEP', 'MRG', 'Tech', 'Software')")
+    + "INSERT INTO actions (date, action, ticker, contraticker) VALUES "
+    "('2021-03-01', 'listed', 'MRG', ''), ('2022-09-15', 'spacmerger', 'MRG', '');\n"
+)
+
+
+@needs_local
+def test_ary_derived_restated_leaves_out_a_year_dated_in_the_shell_window_and_growth_against_it_is_unknown():
+    setup = [
+        SF1_DDL, SHELL_TICKERS_DDL,
+        sf1_row("AAA", "ARY", "2022-02-10", "2021-12-31", "2021-12-31", revenue=100),
+        sf1_row("AAA", "ARY", "2023-02-10", "2022-12-31", "2022-12-31", revenue=200),
+        sf1_row("AAA", "ARY", "2024-02-10", "2023-12-31", "2023-12-31", revenue=300),
+        # MRG's shell year 2021, filed after the merger: the as-reported table keeps the filing
+        # (its date is outside the window), the restated view dates the row 2021-12-31.
+        sf1_row("MRG", "ARY", "2022-11-01", "2021-12-31", "2021-12-31", revenue=100),
+        sf1_row("MRG", "ARY", "2023-02-10", "2022-12-31", "2022-12-31", revenue=150),
+        sf1_row("MRG", "ARY", "2024-02-10", "2023-12-31", "2023-12-31", revenue=180),
+        # CCC's first year is 2022: its 2022 growth is unknown, as any first year's is.
+        sf1_row("CCC", "ARY", "2023-02-10", "2022-12-31", "2022-12-31", revenue=100),
+        sf1_row("CCC", "ARY", "2024-02-10", "2023-12-31", "2023-12-31", revenue=200),
+        fill(AS_REPORTED["ary"]),
+        fill("172-schema-ary_derived_restated.sql"),
+    ]
+    assert rows(setup, "SELECT date, revenue FROM ary FINAL WHERE ticker = 'MRG' ORDER BY date") == [
+        ("2022-11-01", "100"), ("2023-02-10", "150"), ("2024-02-10", "180"),
+    ]
+    got = rows(setup, "SELECT ticker, date, revenue_yoy_growth_industry_rank "
+                      "FROM ary_derived_restated FINAL ORDER BY date, ticker")
+    # 2022: AAA grew 100 -> 200 (1.0). MRG's growth is unknown, so it ranks with CCC, whose is
+    # too, after AAA: 1 of 2 places up, 50. Measured against the shell year it would be
+    # 100 -> 150 (0.5), the lowest: MRG 0, AAA 50, CCC 100.
+    # 2023: MRG 150 -> 180 (0.2), AAA 200 -> 300 (0.5), CCC 100 -> 200 (1.0).
+    assert got == [
+        ("AAA", "2021-12-31", "0"),
+        ("AAA", "2022-12-31", "0"),
+        ("CCC", "2022-12-31", "50"),
+        ("MRG", "2022-12-31", "50"),
+        ("AAA", "2023-12-31", "50"),
+        ("CCC", "2023-12-31", "100"),
+        ("MRG", "2023-12-31", "0"),
+    ]
+
+
+@needs_local
+def test_art_derived_restated_leaves_out_a_quarter_dated_in_the_shell_window():
+    setup = [
+        SF1_DDL, SHELL_TICKERS_DDL,
+        "CREATE TABLE mrt_derived (ticker String, date Date, cash_posture Nullable(Int8)) ENGINE = ReplacingMergeTree ORDER BY (ticker, date);\n"
+        "INSERT INTO mrt_derived VALUES ('AAA', '2022-06-30', 1), ('AAA', '2022-12-31', 1), ('MRG', '2022-12-31', 1);\n",
+        sf1_row("AAA", "ART", "2022-08-01", "2022-06-30", "2022-06-30", ncfo=100, capex=-30),
+        sf1_row("AAA", "ART", "2023-02-10", "2022-12-31", "2022-12-31", ncfo=100, capex=-30),
+        # MRG's shell quarter, filed after the merger; then its first quarter after it.
+        sf1_row("MRG", "ART", "2022-11-01", "2022-06-30", "2022-06-30", ncfo=100, capex=-60),
+        sf1_row("MRG", "ART", "2023-02-10", "2022-12-31", "2022-12-31", ncfo=100, capex=-60),
+        fill(AS_REPORTED["art"]),
+        fill("173-schema-art_derived_restated.sql"),
+    ]
+    assert rows(setup, "SELECT date FROM art FINAL WHERE ticker = 'MRG' ORDER BY date") == [
+        ("2022-11-01",), ("2023-02-10",),
+    ]
+    got = rows(setup, "SELECT ticker, date, capex_to_ocf_industry_rank, cash_posture_disagree "
+                      "FROM art_derived_restated FINAL ORDER BY date, ticker")
+    # AAA spends 0.3 of its cash flow (posture 1, as MRT says), MRG 0.6 (posture 2, MRT says 1).
+    assert got == [
+        ("AAA", "2022-06-30", "0", "0"),
+        ("AAA", "2022-12-31", "0", "0"),
+        ("MRG", "2022-12-31", "100", "1"),
+    ]
+
+
 # --- rules 2 and 4: daily_fundamentals reads what a session knows ----------------
 
 DAILY = "15-schema-daily_fundamentals.sql"
@@ -470,7 +551,7 @@ def _daily(filings, sessions, columns):
         SF1_DDL, DAILY_METRICS_DDL, _sessions("AAPL", sessions), *filings,
         fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
         fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
-        fill(DAILY, params=", force_refresh=1"),
+        fill(DAILY),
     ]
     return {r[0]: r[1:] for r in rows(setup, f"SELECT date, {columns} FROM daily_fundamentals FINAL ORDER BY date")}
 
@@ -577,7 +658,7 @@ def test_the_restated_table_and_the_delivery_run_together():
         fill(AS_REPORTED["arq"]), fill(AS_REPORTED["ary"]), fill(AS_REPORTED["art"]),
         fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
         fill("172-schema-ary_derived_restated.sql"), fill("173-schema-art_derived_restated.sql"),
-        fill(DAILY, params=", force_refresh=1"), fill(RESTATED, params=", force_refresh=1"),
+        fill(DAILY), fill(RESTATED),
         fill(DELIVERY),
     ]
     got = rows(setup, "SELECT date, arq_revenue, arq_datekey, mrt_roe, sector, art_capex_to_ocf_industry_rank "

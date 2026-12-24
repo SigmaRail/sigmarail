@@ -42,7 +42,7 @@ def test_main_reports_download_failure_even_when_existing_csvs_load(monkeypatch)
     loader.SHARADAR_TABLES = {"SEP": {"date_field": "lastupdated"}}
     loader.download_data.side_effect = RuntimeError("Sharadar unavailable")
     loader.load_csv_files.return_value = True
-    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice"])
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-heal"])
 
     with (
         patch("sigmarail.load.DataLoader", return_value=loader),
@@ -68,7 +68,7 @@ def test_the_load_exits_1_when_a_download_runs_out_of_retries(monkeypatch, tmp_p
     calls = []
     monkeypatch.setattr(sharadar_client, "_sleep", lambda seconds: None)
     monkeypatch.setattr(sharadar_client.requests, "get", lambda *a, **k: calls.append(k) or Unavailable())
-    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-splice",
+    monkeypatch.setattr(sys, "argv", ["sigmarail-load", "--download", "--tables", "SEP", "--no-heal",
                                       "--start-date", "2026-12-04", "--end-date", "2026-12-04"])
     loaded = []
     stale = tmp_path / "data" / "SHARADAR_SEP_2026-12-04.csv"
@@ -125,3 +125,31 @@ def test_a_failed_download_removes_the_joined_csv_of_an_earlier_run(tmp_path) ->
                 loader.download_data(table, "2026-12-04", "2026-12-04", incremental=False, **kwargs)
             assert not path.exists(), path.name
             assert list(tmp_path.iterdir()) == []
+
+
+def test_joined_per_ticker_parts_keep_each_served_value(tmp_path) -> None:
+    """The per-ticker and TICKERS parts are joined as text: one header, every row as served, so the
+    symbol NA and the word N/A are not read as missing and written back blank."""
+    served = {
+        "NA": "ticker,date,contraticker\nNA,2026-12-10,N/A\n",
+        "AAPL": "ticker,date,contraticker\nAAPL,2026-12-10,\n",
+        "stocks": "table,ticker,relatedtickers\nSEP,NA,\n",
+        "funds": "table,ticker,relatedtickers\nSFP,SPY,None\n",
+    }
+
+    def write_part(**kwargs):
+        params = kwargs["params"]
+        kwargs["output_path"].write_text(served[params.get("ticker") or params["table"]], encoding="utf-8")
+        return 1
+
+    loader = _loader(tmp_path)
+    with patch("sigmarail.load.download_table_with_pagination", side_effect=write_part), \
+            patch("sigmarail.load._ticker_slug", return_value="NA-AAPL"):
+        loader.download_data("SEP", "2026-12-10", "2026-12-10", incremental=False, tickers=["NA", "AAPL"])
+        loader.download_data("TICKERS", "2026-12-10", "2026-12-10", incremental=False)
+
+    joined = {p.name.split("_")[1]: p.read_text(encoding="utf-8") for p in tmp_path.glob("*.csv")}
+    assert joined == {
+        "SEP": "ticker,date,contraticker\nNA,2026-12-10,N/A\nAAPL,2026-12-10,\n",
+        "TICKERS": "table,ticker,relatedtickers\nSEP,NA,\nSFP,SPY,None\n",
+    }

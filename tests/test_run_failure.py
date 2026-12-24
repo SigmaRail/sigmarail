@@ -203,6 +203,7 @@ def test_docker_s_memory_kill_is_out_of_memory_and_a_silent_stop_says_most_likel
     assert reason["code"] == "out_of_memory"
     assert reason["label"] == "Ran out of memory"
     assert "Shorten the date range" in reason["next_step"]
+    assert reason["retry_may_help"] is False  # #1235: the same run needs the same memory
 
     assert "most likely because it ran out of memory" in failure_reason("failed", SILENT_STOP)["sentence"]
     # The container exited, not killed for memory: no guess about memory.
@@ -243,6 +244,27 @@ def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():
     assert (network["code"], network["retry_may_help"]) == ("data_service_error", True)
     queued = failure_reason("failed", "Queued version 3 backtest is missing its run spec.")
     assert (queued["code"], queued["retry_may_help"]) == ("invalid_submission", False)
+
+
+def test_a_full_disk_is_named_wherever_the_run_met_it():
+    """#1331: a long run keeps its captured rows on disk, so it can fill it."""
+    for error in (
+        "Backtest worker failed: OSError: [Errno 28] No space left on device",
+        "Backtest result persistence failed: OSError: [Errno 28] No space left on device: '/tmp/x/report.json'",
+        "lean exited rc=1: System.IO.IOException: No space left on device : '/Results/log.txt'",
+    ):
+        reason = failure_reason("failed", error)
+        assert (reason["code"], reason["label"], reason["retry_may_help"]) == (
+            "disk_full", "Ran out of disk space", False), error
+        assert reason["sentence"] == "The backtest ran out of disk space and stopped."
+        assert reason["next_step"] == ("Free disk space where backtests run, shorten the date range or narrow the "
+                                       "universe, then run it again.")
+    # ClickHouse's own disk is the data service's, and other system errors may still pass.
+    service = failure_reason("failed", "Backtest worker failed: DatabaseError: Received ClickHouse exception, "
+                                       "code: 243: No space left on device")
+    assert (service["code"], service["retry_may_help"]) == ("data_service_error", True)
+    other = failure_reason("failed", "Backtest worker failed: OSError: [Errno 5] Input/output error")
+    assert (other["code"], other["retry_may_help"]) == ("worker_error", True)
 
 
 def test_only_failed_jobs_have_a_reason_and_an_empty_error_says_so():

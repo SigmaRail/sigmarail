@@ -18,7 +18,7 @@ import math
 from dataclasses import replace
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from .lang import (
     HISTORY_TYPES,
@@ -34,13 +34,14 @@ from .lang import (
     history_lookback,
     parse_expr,
 )
-from .lang.query import Query, check_query
+from .lang.query import Query, check_query, unsupported_look_back_reads
 from .lang.schema import Unit
 from .lang.values import Basis
 from .lang.screener import screener_catalog
-from .lang.nodes import In, Lit, Ref
+from .lang.nodes import All, In, Lit, Ref
 from .rules import InsightAction, Rule, validate_rules
 from .rules.actions import text as _text
+from .rules.order_sides import multiple_orders, uncovered_sides
 
 DOCUMENT_KIND = "sigmarail.strategy"
 DOCUMENT_VERSION = 3
@@ -526,10 +527,10 @@ class Allocation(_Model):
         unit_text="stocks"))
     max_weight: Any = Field(**_text(
         "Largest position", "fraction",
-        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is "
-        "cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past "
-        "it isn't sold down.",
-        summary="The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target is "
+        "cut to it. A share target is cut to whole shares, rounded down, unless the stock has no close on "
+        "the data date. It limits buying only: a holding that grows past it isn't sold down.",
+        summary="The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
         unit_text="share of equity: 0.25 = 25%",
         display="percent_of_equity"))
     max_exposure: Any = Field(**_text(
@@ -653,6 +654,10 @@ class StrategyDocument(_Model):
     execution: RuleSlot
     #: Optional (ADR 0033). Rules may read ``regime`` only when it is declared.
     regime: RegimeBlock | None = None
+    #: Each Execution rule's condition as the author wrote it, before ``defs`` are inlined (ADR 0072
+    #: rule 2 counts a definition as unknown). Read only by :func:`execution_diagnostics`; private, so
+    #: it is never served, saved or hashed. ``parse_document`` sets it.
+    _written_execution: tuple[Node, ...] | None = PrivateAttr(default=None)
 
 
 class DocumentError(ValueError):
@@ -690,6 +695,47 @@ def inline_defs(data: Any, defs: dict[str, Any]) -> Any:
 
 # ----- parsing and validation -------------------------------------------------------------
 
+def _is_def(node: Any) -> bool:
+    return isinstance(node, dict) and node.get("type") == "ref" and node.get("ns") == "def"
+
+
+def _written_execution(body: dict[str, Any], defs: dict[str, Any]) -> tuple[Node, ...]:
+    """Each Execution rule's condition as the author wrote it, definitions left as references.
+
+    ``inline_defs`` has accepted ``body``, so every definition exists and none refers to itself.
+    """
+
+    def follow(node: Any) -> Any:  # a definition can also hold a rule, or the whole slot
+        while _is_def(node):
+            node = defs[node["field"]]
+        return node
+
+    return tuple(_written_condition(follow(rule)["when"]) for rule in follow(follow(body["execution"])["rules"]))
+
+
+def _written_condition(when: Any) -> Node:
+    refs: list[Ref] = []
+
+    def keep(node: Any) -> Any:
+        if _is_def(node):
+            # Built unvalidated: a definition's name may hold a space or a capital, a field's can't.
+            refs.append(Ref.model_construct(ns="def", field=node["field"]))
+            return refs[-1]
+        if isinstance(node, dict):
+            return {k: keep(v) for k, v in node.items()}
+        return [keep(v) for v in node] if isinstance(node, list) else node
+
+    kept = keep(when)
+    try:
+        return parse_expr(kept)
+    except ValueError:
+        if not refs:
+            raise
+        # A definition stands where only a constant can, such as a list of values, so the condition
+        # has no form that keeps it. It is undecided, and waits on its definitions.
+        return All.model_construct(items=refs)
+
+
 def parse_document(data: dict[str, Any]) -> StrategyDocument:
     """Validate a raw document, inlining ``defs`` first. Raises DocumentError."""
     if not isinstance(data, dict):
@@ -700,7 +746,9 @@ def parse_document(data: dict[str, Any]) -> StrategyDocument:
     body = {k: v for k, v in data.items() if k != "defs"}
     try:
         resolved = inline_defs(body, defs)
-        return StrategyDocument.model_validate({**resolved, "defs": defs})
+        doc = StrategyDocument.model_validate({**resolved, "defs": defs})
+        doc._written_execution = _written_execution(body, defs)
+        return doc
     except DocumentError:
         raise
     except ValueError as exc:
@@ -924,14 +972,21 @@ def validate_document(doc: StrategyDocument, *, screener: FieldCatalog | None = 
              "execution": doc.execution.rules}
     if isinstance(doc.risk, RuleSlot):
         slots["risk"] = doc.risk.rules
+    execution_problems: list[Diagnostic] = []
     for slot, rules in slots.items():
-        out += prefixed(slot, validate_rules(rules, slot, catalog))
+        found = prefixed(slot, validate_rules(rules, slot, catalog))
+        out += found
+        if slot == "execution":
+            execution_problems = found
     for slot in ("universe", "alpha", "portfolio", "execution"):
         if not slots[slot]:
             out.append(Diagnostic("empty_slot", f"{slot}.rules", EMPTY_SLOT_TEXT[slot]))
 
     out += setup_diagnostics(slots)
     out += side_diagnostics(slots.get("execution", []))
+    # A condition with a problem of its own can't be evaluated, so it is reported first, alone.
+    unreadable = any(d.path.startswith("execution.rules[") and "].when" in d.path for d in execution_problems)
+    out += execution_diagnostics(doc, catalog, screener, conditions=not unreadable)
     out += runtime_diagnostics(doc)
 
     alloc = doc.portfolio.allocation
@@ -991,6 +1046,38 @@ def side_diagnostics(execution_rules: list[Rule]) -> list[Diagnostic]:
     return out
 
 
+def _field_titles(doc: StrategyDocument, catalog: FieldCatalog, screener: FieldCatalog) -> dict[tuple[str, str], str]:
+    """Served titles of the fields a rule can read. A query column that returns the screener's field
+    of the same name has that field's title; a column the author computed has none."""
+    titles = {(f.ns, f.name): f.title for f in catalog if f.title}
+    for name, expr in doc.universe.query.fields.items():
+        if isinstance(expr, Ref) and (expr.ns, expr.field) == ("row", name):
+            spec = screener.get("row", name)
+            if spec is not None and spec.title:
+                titles["row", name] = spec.title
+    return titles
+
+
+def execution_diagnostics(doc: StrategyDocument, catalog: FieldCatalog, screener: FieldCatalog, *,
+                          conditions: bool = True) -> list[Diagnostic]:
+    """``uncovered_side`` for each side Portfolio or Risk can order that no Execution rule is sure to
+    match, and ``multiple_orders`` for each Execution rule with more than one order (ADR 0072).
+    ``conditions`` False leaves out ``uncovered_side``, which has to evaluate the conditions."""
+    rules = doc.execution.rules
+    out: list[Diagnostic] = []
+    if conditions:
+        risk = doc.risk.rules if isinstance(doc.risk, RuleSlot) else []
+        actions = [action for rule in [*doc.portfolio.rules, *risk] for action in rule.then]
+        whens = doc._written_execution
+        if whens is None:  # built without parse_document, so nothing was inlined
+            whens = tuple(rule.when for rule in rules)
+        out += [Diagnostic("uncovered_side", "execution.rules", message)
+                for message in uncovered_sides(actions, rules, whens, _field_titles(doc, catalog, screener))]
+    out += [Diagnostic("multiple_orders", f"execution.rules[{i}].then", message, rules[i].id)
+            for i, message in multiple_orders(rules)]
+    return out
+
+
 #: The (order type, session) pairs the v3 runtime places under each ``schedule.decide`` (ADR
 #: 0028 rule 4, ADR 0096 rule 2). The order schema accepts more; Validate refuses the rest so a
 #: run never fails on them (#665). A decide value missing here runs no order at all.
@@ -1010,12 +1097,14 @@ RUNTIME_DECISION_MINUTES = 30
 
 
 def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
-    """What the document asks for that the v3 runtime can't run (#665, #666, ADR 0096).
+    """What the document asks for that the v3 runtime can't run (#665, #666, #1360, ADR 0080, ADR 0096).
 
     ``unsupported_order`` at an Execution ``order`` action whose type and session the runtime
     doesn't place under the document's ``schedule.decide``, and ``unsupported_schedule`` at
     ``schedule.minutes`` when it isn't the runtime's fixed time under before_open or is given
-    under at_close. Each names what is supported.
+    under at_close. Each names what is supported. ``unsupported_look_back`` at each Universe
+    query expression that reads a field the compiler can't read in a query that looks back over
+    past sessions, once per field (ADR 0080 rule 5).
     """
     out: list[Diagnostic] = []
     decide = doc.schedule.decide
@@ -1048,6 +1137,12 @@ def runtime_diagnostics(doc: StrategyDocument) -> list[Diagnostic]:
             "unsupported_schedule", "schedule.minutes",
             "Trade at the close decides on the session's close, so it takes no minutes; remove minutes "
             "(ADR 0096 rule 1)"))
+    fields = screener_catalog()
+    for path, name in unsupported_look_back_reads(doc.universe.query):
+        out.append(Diagnostic(
+            "unsupported_look_back", f"universe.query.{path}",
+            f"Universe can't use {fields.get('row', name).title} while it also looks back over past sessions. "
+            "Remove the field, or remove what looks back: a condition, a computed column or the sort order."))
     return out
 
 

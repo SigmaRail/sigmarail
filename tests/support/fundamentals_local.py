@@ -16,6 +16,7 @@ from typing import Iterable, Sequence
 import pytest
 
 from sigmarail.transform_sql import parse_transform
+from tests.support.ticker_gate import gate_sql, gate_write_sql, raw_table_ddl
 
 SCHEMA = Path(__file__).resolve().parents[2] / "src" / "sigmarail" / "sql" / "schema"
 
@@ -26,18 +27,23 @@ SF1_VALUES = (
     "revenue", "gp", "ebit", "ebitda", "netinccmn", "epsdil", "fcf", "dps", "grossmargin", "netmargin",
     "ebitdamargin", "currentratio", "de", "roa", "roe", "roic", "assetsavg", "equityavg", "invcapavg",
     "ncfo", "capex", "depamor", "fxusd",
+    # Read only by the tests for a blank in art and mrt (ADR 0139).
+    "cor", "equity", "assets", "ncfi", "ncff", "shareswadil", "shareswa", "sharefactor",
 )
+#: The dollar columns SF1 leaves NULL where it has no figure, as the stored table declares them.
+SF1_NULLABLE = ("revenueusd", "netinccmnusd", "ebitusd", "ebitdausd", "equityusd")
 SF1_DDL = (
     "CREATE TABLE sf1 (ticker LowCardinality(String), dimension LowCardinality(String), calendardate Date, "
     "date Date, reportperiod Date, lastupdated DateTime DEFAULT now(), "
     + ", ".join(f"{c} Float64 DEFAULT 0" for c in SF1_VALUES)
+    + ", " + ", ".join(f"{c} Nullable(Float64)" for c in SF1_NULLABLE)
     + ") ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date, dimension, reportperiod);\n"
 )
 
 
 def sf1_row(ticker: str, dimension: str, filed: str, reportperiod: str, calendardate: str, **values: float) -> str:
     """One SF1 INSERT: ``filed`` is ``sf1.date``, the filing date of an as-reported row."""
-    unknown = set(values) - set(SF1_VALUES)
+    unknown = set(values) - set(SF1_VALUES) - set(SF1_NULLABLE)
     assert not unknown, unknown
     columns = ["ticker", "dimension", "date", "reportperiod", "calendardate", *values]
     literals = [f"'{ticker}'", f"'{dimension}'", f"'{filed}'", f"'{reportperiod}'", f"'{calendardate}'"]
@@ -51,16 +57,37 @@ def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", par
     spec = parse_transform(text[text.index("CREATE VIEW"):], path=SCHEMA / file_name)
     columns = ", ".join(spec.columns)
     view = re.search(r"CREATE VIEW IF NOT EXISTS (\w+)", text).group(1)
+    # As a populate run does: the stored gate is written before the transform runs (ADR 0135 rule 12).
     return (
-        text + "\n"
+        text + "\n" + gate_write_sql() +
         f"INSERT INTO {spec.target} ({columns}) SELECT {columns} FROM {view}("
         f"chunk_start_date='{start}', chunk_end_date='{end}'{params});\n"
     )
 
 
+#: The ticker list, for a test that does not make its own: each SF1 ticker is listed as a stock
+#: as its first row arrives, and the gate admits every listed ticker (ADR 0135).
+SF1_LISTED = (
+    "CREATE MATERIALIZED VIEW sf1_listed TO tickers AS "
+    "SELECT DISTINCT 'SEP' AS `table`, toString(ticker) AS permaticker, ticker FROM sf1;\n"
+)
+
+
+def with_ticker_list(statements: Iterable[str]) -> list[str]:
+    """``statements`` with the ticker list and the gate, unless they make their own tickers."""
+    statements = list(statements)
+    if any("CREATE TABLE tickers" in s for s in statements):
+        return statements
+    listed = [raw_table_ddl("tickers"), gate_sql(admit_all=True)]
+    if SF1_DDL in statements:
+        at = statements.index(SF1_DDL) + 1
+        return [*listed, *statements[:at], SF1_LISTED, *statements[at:]]
+    return [*listed, *statements]
+
+
 def run(statements: Iterable[str], query: str) -> list[list[str]]:
     """Run the statements, then the query; rows come back as lists of text (``\\N`` is NULL)."""
-    sql = "".join(statements) + query.rstrip().rstrip(";") + " FORMAT TSV;"
+    sql = "".join(with_ticker_list(statements)) + gate_write_sql() + query.rstrip().rstrip(";") + " FORMAT TSV;"
     # On stdin: a long setup exceeds Linux's 128 KiB limit on one argument (#1032).
     done = subprocess.run(
         ["clickhouse", "local", "--multiquery"], input=sql,

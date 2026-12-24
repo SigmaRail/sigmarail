@@ -51,11 +51,11 @@ CREATE VIEW IF NOT EXISTS xform_ticker_classification_daily (
     observed_on,
     lastupdated
 )
-COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":[],"tickers":["ticker","exchange","category","sicsector","sicindustry","famaindustry","sector","industry"],"ticker_classification_daily":[]}}'
+COMMENT '{"order":2,"target":"ticker_classification_daily","sources":["daily_metrics","tickers","security_type_map","actions"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":[],"tickers":["ticker","exchange","category","sicsector","sicindustry","famaindustry","sector","industry","siccode"],"ticker_classification_daily":[],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
 current_tickers AS (
-    SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')
+    SELECT * FROM admitted_tickers
 ),
 -- The newest data date, when it falls in this chunk and has no snapshot yet.
 newest AS (

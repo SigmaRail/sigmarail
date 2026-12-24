@@ -3,7 +3,7 @@ import { defaultRunId, failureWords, withoutLocalPaths } from "./runFailureWords
 const TRACEBACK = `Traceback (most recent call last):
   File "/Users/someone/FinanceProjects/sigmarail/src/sigmarail_lab/v3/runtime.py", line 440, in decide
     raise NotRunnable(msg)
-sigmarail_lab.v3.runtime.NotRunnable: 2026-09-02: no Execution rule matched the AAA target of 22 shares`;
+sigmarail_lab.v3.runtime.NotRunnable: 2026-09-02: no Execution rule matched the buy order for AAA (holding 0 shares, target 22 shares), so the run stopped. Check should have found this before the run. Add an Execution rule with the condition “Order side equals buy”, save the strategy and run it again.`;
 
 describe("failed runs in words (#567)", () => {
   it("gives one sentence and a next step, with the traceback for Details and no local path", () => {
@@ -33,6 +33,38 @@ describe("failed runs in words (#567)", () => {
     // There is no support desk: the next step is something the person can do (#596).
     expect(failureWords("Backtest result persistence failed: timeout").next).not.toMatch(/support/i);
     expect(failureWords("Backtest result persistence failed: timeout").next).toMatch(/execution log/);
+  });
+
+  it("says a memory kill needs a smaller run, wherever it was recorded (#1331)", () => {
+    for (const error of [
+      "The run was stopped because the backtest worker ran out of memory (the system reported an out-of-memory kill). The job's last update was 2026-12-19T22:14:45. Running it again unchanged may end the same way. Shorten the date range or narrow the universe to use less memory, then submit the backtest again.",
+      "lean exited rc=1: LEAN's container was killed for memory (OOMKilled, exit code 137) after: Launching analysis.",
+      "lean exited rc=1: Docker reported an out-of-memory kill in LEAN's container, exit code 137.",
+      "Backtest result persistence failed: Docker reported an out-of-memory kill",
+    ]) {
+      expect(failureWords(error)).toEqual({
+        sentence: "The backtest ran out of memory and was stopped.",
+        next: "Shorten the date range or narrow the universe, then run it again.",
+        details: error,
+      });
+    }
+  });
+
+  it("names a full disk wherever the run met it, but not ClickHouse's own (#1331)", () => {
+    for (const error of [
+      "Backtest worker failed: OSError: [Errno 28] No space left on device",
+      "Backtest result persistence failed: OSError: [Errno 28] No space left on device",
+      "lean exited rc=1: System.IO.IOException: No space left on device",
+    ]) {
+      expect(failureWords(error)).toEqual({
+        sentence: "The backtest ran out of disk space and stopped.",
+        next: "Free disk space where backtests run, shorten the date range or narrow the universe, then run it again.",
+        details: error,
+      });
+    }
+    expect(
+      failureWords("Backtest result persistence failed: DatabaseError: Received ClickHouse exception, code: 243: No space left on device").sentence,
+    ).toBe("The backtest finished, but its results could not be saved.");
   });
 
   it("falls back to a plain sentence, and says when nothing was recorded", () => {

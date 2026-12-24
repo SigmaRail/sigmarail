@@ -202,11 +202,11 @@ describe("V3TickerQuickLook (issue #474)", () => {
     expect(screen.getByTestId("v3-quick-look-why").textContent).toMatch(/price_above_sma200dyes/);
   });
 
-  it("says when the summary can't load, with Retry", async () => {
+  it("says when the summary can't load, with Try again", async () => {
     overview.mockRejectedValue(new Error("Server unavailable"));
     renderQuickLook();
     expect(await screen.findByTestId("v3-quick-look-error")).toHaveTextContent(/^Couldn't load BBB's summary\./);
-    expect(screen.getByRole("button", { name: /Retry/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeTruthy();
   });
 });
 

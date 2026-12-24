@@ -34,7 +34,7 @@ SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: symbol_technical_features_daily
 -- Symbol-level tactical technical features (SMA proxies for IBD-style rules).
--- Expects ClickHouse parameters: chunk_start_date, chunk_end_date
+-- Expects ClickHouse parameters: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 DROP VIEW IF EXISTS xform_symbol_technical_features_daily;
 
@@ -97,7 +97,7 @@ FROM (
         -- holiday-thinned months; 120d keeps every emitted row fully warmed.
         WHERE dm.date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 120 DAY
                           AND toDate({chunk_end_date:String})
-                          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
+                          AND dm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     ),
     flags AS (
         SELECT
@@ -195,7 +195,7 @@ FROM (
             max(date) AS seed_date
         FROM symbol_technical_features_daily FINAL
         WHERE date < toDate({chunk_start_date:String})
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+          AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
         GROUP BY ticker
     ),
     marked AS (

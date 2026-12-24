@@ -373,6 +373,33 @@ def test_a_backtest_of_a_non_runnable_strategy_is_refused_before_any_record(user
     assert not WorkspaceBacktestReference.objects.exists()
 
 
+def test_a_look_back_beside_a_rating_is_saved_unchanged_and_its_backtest_is_refused(
+    user, tenant, tenant_membership_factory
+):
+    """ADR 0080 rule 5 (#1360): the save keeps the document and names the problem; no run starts."""
+    client = _client(user, tenant, tenant_membership_factory)
+    document = example(LEADERS)
+    close = {"type": "ref", "ns": "row", "field": "close"}
+    document["universe"]["query"]["fields"] |= {
+        "earlier": {"type": "lag", "of": close, "sessions": {"type": "lit", "value": 5}},
+        "picked": {"type": "ref", "ns": "row", "field": "accumulation_distribution_rating"},
+    }
+    saved = _save(client, tenant, document)
+    assert saved.status_code == 201, saved.json()
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec == document
+    assert [(d["code"], d["path"]) for d in saved.json()["diagnostics"]] == [
+        ("unsupported_look_back", "universe.query.fields.picked")]
+    assert saved.json()["runnable"] is False
+
+    response = _post(client, tenant, "/api/backtests/jobs", {
+        "ir_id": "leaders", "start_date": "2024-12-02", "end_date": "2024-12-05",
+        "cost_assumptions": STATED_COSTS, "extra_env": {"initial-cash": "100000", "benchmark": "SPY"},
+    })
+    assert response.status_code == 400 and response.json()["code"] == "invalid_strategy_document"
+    assert response.json()["diagnostics"] == saved.json()["diagnostics"]
+    assert not WorkspaceBacktestReference.objects.exists()
+
+
 def test_an_optimization_of_a_non_runnable_strategy_is_refused_before_forwarding(
     user, tenant, tenant_membership_factory
 ):
@@ -522,6 +549,52 @@ def test_mcp_edits_record_source_mcp_whatever_the_client_sends(user, tenant, ten
     assert payload["irContentHash"] == WorkspaceStrategyReference.objects.get(ir_id="leaders").content_hash
     assert payload["lastSaved"]["source"] == "mcp"
     assert StrategyRevision.objects.order_by("-created_at").first().source == "mcp"
+
+
+def _requirements(exit_exists):
+    """The buy-and-hold example's results (ADR 0086), with ``exit_exists`` as given."""
+    return [
+        {"id": "stop_acted_on", "met": True, "paths": []},
+        {"id": "cooldown_read", "met": True, "paths": []},
+        {"id": "holdings_sizing_read", "met": True, "paths": ["portfolio.rules[id=p1]"]},
+        {"id": "exit_exists", **exit_exists},
+        {"id": "candidate_order_set", "met": True, "paths": ["portfolio.allocation.order_by"]},
+    ]
+
+
+NO_EXIT = _requirements({"met": False, "paths": ["risk"]})
+WITH_EXIT = _requirements({"met": True, "paths": ["portfolio.rules[id=p2].then[0]"]})
+ADD_EXIT = {"op": "add_rule", "slot": "portfolio", "after": "p1", "rule": {
+    "id": "p2", "label": "Sell it all", "when": {"type": "ref", "ns": "pos", "field": "is_open"},
+    "then": [{"type": "exit"}]}}
+
+
+def test_studio_saves_and_edits_return_the_requirements(user, tenant, tenant_membership_factory):
+    """ADR 0086: the results are the new document's, and one that isn't met never blocks."""
+    client = _client(user, tenant, tenant_membership_factory)
+    saved = _save(client, tenant, example("spy-buy-and-hold")).json()
+    assert saved["requirements"] == NO_EXIT
+    assert saved["runnable"] is True and saved["diagnostics"] == []
+
+    edited = _post(client, tenant, "/api/backtests/specs/leaders/edit",
+                   {"expected_hash": saved["ir_content_hash"], "operations": [ADD_EXIT]}).json()
+    assert edited["requirements"] == WITH_EXIT
+
+
+def test_mcp_saves_and_edits_return_the_requirements(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        saved = Mutation.resolve_sigmarail_save_strategy(
+            None, info, "t", "leaders", "Leaders", example("spy-buy-and-hold"))
+    assert saved["requirements"] == NO_EXIT
+    assert saved["runnable"] is True and saved["diagnostics"] == []
+
+    response = _graphql(client, EDIT, {
+        "tenantId": to_global_id("TenantType", tenant.id), "irId": "leaders",
+        "expectedHash": saved["irContentHash"], "operations": [ADD_EXIT],
+    })
+    assert response.json()["data"]["sigmarailEditStrategy"]["requirements"] == WITH_EXIT
 
 
 def test_mcp_edit_conflict_returns_the_current_hash(user, tenant, tenant_membership_factory):

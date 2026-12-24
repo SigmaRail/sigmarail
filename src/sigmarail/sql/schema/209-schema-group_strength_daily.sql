@@ -55,27 +55,9 @@ CREATE VIEW IF NOT EXISTS xform_group_strength_daily (
     rank_change_1d,
     lastupdated
 )
-COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily","daily_prices"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct","lastupdated"],"daily_metrics":["close","avg_vol_20d"],"ticker_classification_daily":["sector","industry","famaindustry"],"daily_prices":["closeunadj"],"group_strength_daily":["member_count","score","score_mean","score_breadth","group_rank","lastupdated"]}}'
+COMMENT '{"order":134,"target":"group_strength_daily","sources":["relative_strength_ranks","daily_metrics","ticker_classification_daily","daily_prices"],"chunk_size":"1m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength_ranks":["yearly_pct","performance_6m_pct","performance_3m_pct","performance_1m_pct"],"daily_metrics":["close","avg_vol_20d"],"ticker_classification_daily":["sector","industry","famaindustry"],"daily_prices":["closeunadj"],"group_strength_daily":["member_count","score","score_mean","score_breadth","group_rank"]}}'
 AS
 WITH
--- Freshness: only dates whose ranks data is newer than the grid.
-updates_dates AS (
-    SELECT COALESCE(s.date, t.date) AS date
-    FROM (
-        SELECT date, max(lastupdated) AS source_last_updated
-        FROM relative_strength_ranks FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) s
-    FULL OUTER JOIN (
-        SELECT date, max(lastupdated) AS target_last_updated
-        FROM group_strength_daily FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-        GROUP BY date
-    ) t ON s.date = t.date
-    WHERE t.target_last_updated IS NULL
-       OR s.source_last_updated > t.target_last_updated
-),
 members AS (
     SELECT
         r.ticker AS ticker,
@@ -88,7 +70,6 @@ members AS (
         c.famaindustry,
         c.industry
     FROM relative_strength_ranks r FINAL
-    INNER JOIN updates_dates ud ON r.date = ud.date
     ASOF LEFT JOIN ticker_classification_daily c FINAL
         ON c.ticker = r.ticker AND r.date >= c.date
     INNER JOIN daily_metrics dm FINAL

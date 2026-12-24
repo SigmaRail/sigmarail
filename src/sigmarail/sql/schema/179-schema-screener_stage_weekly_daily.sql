@@ -2,9 +2,10 @@
 -- TABLE: screener_stage_weekly_daily
 -- kind=delivery_projection layer=L7
 -- =============================================================================
--- Sparse OK. Legacy daily-keyed stage/weekly compatibility projection from stage_analysis.
--- Canonical detailed completed-week stage_code/stage_duration remain at their native
--- weekly_metrics_derived grain and are intentionally not copied into this table.
+-- Sparse OK. Legacy daily-keyed compatibility projection from stage_analysis. Every stage value
+-- is the weekly market stage as of the session (ADR 0138): the latest completed week, never a
+-- daily reading. stage_code and stage_duration are not copied into this table; a daily row of
+-- them is on stage_analysis and screener_price_tech_daily.
 -- Populated by: sql/transform/metrics/123-screener-stage-weekly-daily.sql
 -- entities.yaml: skipped for M2 (Episode A2).
 -- =============================================================================
@@ -14,9 +15,9 @@ CREATE TABLE IF NOT EXISTS screener_stage_weekly_daily
     `ticker` String COMMENT 'Stock ticker symbol',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
-    `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Deprecated broad-stage compatibility projection from stage_analysis.stage_code.',
-    `stage_quality` Float32 COMMENT 'Stage quality 0-100',
-    `allocation_fraction` Float32 COMMENT 'Stage allocation fraction',
+    `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.',
+    `stage_quality` Nullable(Float32) COMMENT 'Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.',
+    `allocation_fraction` Nullable(Float32) COMMENT 'Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.',
     `sma30w_slope` Float32 COMMENT '30w SMA slope from stage_analysis',
     `sma50w_slope` Float32 COMMENT '50w SMA slope from stage_analysis',
     `sma50d_slope_20d` Float32 COMMENT '50d SMA slope ~20d from stage_analysis',
@@ -34,9 +35,9 @@ CREATE TABLE IF NOT EXISTS screener_stage_weekly_daily
     `volume_breakout_strength` Float32 COMMENT 'Breakout strength',
     `relative_strength_vs_spy` Float32 COMMENT 'RS vs SPY (stage_analysis)',
     `relative_strength_vs_sector` Float32 COMMENT 'RS vs sector (stage_analysis)',
-    `days_in_stage` UInt16 COMMENT 'Days in current stage',
-    `days_in_substage` UInt16 COMMENT 'Days in current substage',
-    `stage_transition` String COMMENT 'Stage transition label',
+    `days_in_stage` Nullable(UInt16) COMMENT 'Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.',
+    `days_in_substage` Nullable(UInt16) COMMENT 'Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.',
+    `stage_transition` String COMMENT 'NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.',
     `trend_duration_weeks` UInt16 COMMENT 'Weeks in trend',
     `ma_alignment_score` Float32 COMMENT 'MA alignment score',
     `trend_consistency` Float32 COMMENT 'Trend consistency',
@@ -50,7 +51,7 @@ ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
 ORDER BY (ticker, date)
 SETTINGS index_granularity = 8192
-COMMENT 'L7 compatibility projection: legacy daily-keyed stage/weekly fields for existing consumers; canonical completed-week stage outputs remain in weekly_metrics_derived.';
+COMMENT 'L7 compatibility projection of stage_analysis, one row per ticker and session. Its stage fields read the weekly market stage from the latest completed week. The weekly rows are in weekly_metrics_derived.';
 
 -- Managed transform view for target: screener_stage_weekly_daily
 -- =============================================================================

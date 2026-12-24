@@ -12,7 +12,7 @@ from sigmarail_spec import edits
 from sigmarail_spec.edits import EditError, apply, blank_document, canonical, check_outline, diagnose
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json"))
+EXAMPLES = sorted(p.stem for p in (ROOT / "examples" / "v3").glob("*.json") if p.stem != "manifest")
 FIXTURES = ROOT / "tests" / "fixtures" / "editing"
 
 
@@ -97,7 +97,7 @@ def test_expression_descriptions_skip_what_does_not_parse():
     described = edits.describe_expressions(doc)
     assert "universe.query.where" not in described
     assert "alpha.rules[id=a1].when" not in described
-    assert described["universe.query.limit"] == "100"
+    assert described["alpha.rules[id=a1].then[0].period_days"] == "1"
 
 
 @pytest.mark.parametrize("name", EXAMPLES)
@@ -191,6 +191,108 @@ def test_blank_document_problems_say_what_to_do_in_plain_words():
         assert "_" not in message and "defaults exist" not in message and "% of equity)" not in message
 
 
+EMPTY_SORT_KEY = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
+def test_an_empty_universe_sort_key_is_named_in_plain_words():
+    """#1402 decision 5: the code stays `schema`; only the message changes, at the key's own path."""
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [
+        {"expr": None, "direction": "desc"},
+        {"expr": {"type": "ref", "ns": "row", "field": "ticker"}, "direction": "asc"},
+        {"expr": None, "direction": "asc"},
+    ]
+    assert [(d.code, d.path, d.message) for d in diagnose(doc)] == [
+        ("schema", "universe.query.order_by[0].expr", EMPTY_SORT_KEY),
+        ("schema", "universe.query.order_by[2].expr", EMPTY_SORT_KEY),
+    ]
+
+
+REF = {"type": "ref", "ns": "row", "field": "ticker"}
+
+
+SORT_KEY_SHAPES = json.loads((ROOT / "tests" / "fixtures" / "sort-key-shapes.json").read_text())
+
+
+def _sorted_by(expr, defs=None):
+    doc = example("etf-momentum-rotation")
+    key = {"direction": "desc"} if expr == "missing" else {"expr": expr, "direction": "desc"}
+    doc["universe"]["query"]["order_by"] = [{"expr": REF, "direction": "asc"}, key]
+    doc["defs"] = defs or {}
+    return [(d.code, d.path, d.message) for d in diagnose(doc)]
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [pytest.param("missing", id="no expr at all"), *(pytest.param(s["expr"], id=s["name"]) for s in SORT_KEY_SHAPES["empty"])],
+)
+def test_a_sort_key_with_nothing_chosen_yet_is_said_once_as_empty(expr):
+    """What each choice in Studio's sort key writes before a field is picked or anything is typed:
+    one message at the key, not the schema's messages beneath it."""
+    assert _sorted_by(expr) == [("schema", "universe.query.order_by[1].expr", EMPTY_SORT_KEY)]
+
+
+@pytest.mark.parametrize("expr", [pytest.param(s["expr"], id=s["name"]) for s in SORT_KEY_SHAPES["not_empty"]])
+def test_a_sort_key_with_something_chosen_is_never_called_empty(expr):
+    """The shapes Studio reads the same way: a key that isn't empty keeps its own problems, or has none."""
+    assert EMPTY_SORT_KEY not in [message for _, _, message in _sorted_by(expr)]
+
+
+AT_KEY = "universe.query.order_by[1].expr"
+
+
+def test_a_half_written_sort_key_keeps_its_own_problems():
+    """A formula the author has begun, a value that isn't an expression, and a field with no
+    namespace are not empty keys."""
+    assert _sorted_by({"type": "add", "left": REF, "right": None}) == [
+        ("schema", f"{AT_KEY}.right", "Input should be a valid dictionary or object to extract fields from"),
+    ]
+    assert _sorted_by({}) == [("schema", AT_KEY, "Unable to extract tag using discriminator 'type'")]
+    assert _sorted_by({"type": "ref", "field": "ticker"}) == [("schema", f"{AT_KEY}.ns", "Field required")]
+    assert _sorted_by({"type": "ref", "ns": None, "field": "ticker"}) == [
+        ("schema", f"{AT_KEY}.ns", "Input should be a valid string"),
+    ]
+
+
+def test_a_mistake_in_an_empty_sort_key_keeps_its_own_message():
+    """The empty message stands in only for what nothing being chosen causes (#1409)."""
+    # A node type the schema doesn't have is only that.
+    [(code, path, message)] = _sorted_by({"type": "nope", "of": None})
+    assert (code, path) == ("schema", AT_KEY)
+    assert message.startswith("Input tag 'nope' found using 'type' does not match any of the expected tags")
+    # A property the node doesn't have is said beside the empty key.
+    assert _sorted_by({"type": "ref", "ns": None, "field": None, "bogus": None}) == [
+        ("schema", AT_KEY, EMPTY_SORT_KEY),
+        ("schema", f"{AT_KEY}.bogus", "Extra inputs are not permitted"),
+    ]
+
+
+def test_a_sort_key_that_reads_a_definition_is_not_empty_whatever_the_definition_holds():
+    """Empty is decided on the query as written, before definitions are inlined (#1409)."""
+    found = _sorted_by({"type": "ref", "ns": "def", "field": "blank"}, {"blank": {"type": "add", "left": None, "right": None}})
+    assert EMPTY_SORT_KEY not in [message for _, _, message in found]
+    assert ("schema", f"{AT_KEY}.left", "Input should be a valid dictionary or object to extract fields from") in found
+    assert ("schema", f"{AT_KEY}.right", "Input should be a valid dictionary or object to extract fields from") in found
+
+
+def test_an_empty_sort_key_hides_no_other_problem_of_the_key_or_the_query():
+    doc = example("etf-momentum-rotation")
+    doc["universe"]["query"]["order_by"] = [{"expr": {"type": "ref", "ns": None, "field": None}, "direction": "sideways"}]
+    doc["universe"]["query"]["limit"] = "ten"
+    found = [(d.path, d.message) for d in diagnose(doc)]
+    assert ("universe.query.order_by[0].expr", EMPTY_SORT_KEY) in found
+    assert [path for path, _ in found] == ["universe.query.order_by[0].expr", "universe.query.order_by[0].direction", "universe.query.limit"]
+
+
+def test_an_empty_portfolio_sort_key_keeps_its_own_message():
+    """Only the Universe query's sort keys are covered (#434 holds Portfolio's own order)."""
+    doc = leaders()
+    doc["portfolio"]["allocation"]["order_by"] = [{"expr": None, "direction": "desc"}]
+    found = diagnose(doc)
+    assert [(d.code, d.path) for d in found] == [("invalid_expression", "portfolio.allocation.order_by[0].expr")]
+    assert found[0].message.startswith("1 validation error for tagged-union")
+
+
 def test_schema_errors_carry_rule_id_paths():
     doc = leaders()
     doc["portfolio"]["rules"][1]["when"] = {"type": "gt", "left": {"type": "ref", "ns": "row", "field": "rs_rating"}}
@@ -212,7 +314,8 @@ def test_a_broken_rule_does_not_hide_problems_elsewhere():
     doc = leaders()
     doc["alpha"]["rules"][0]["then"] = []
     doc["execution"]["rules"] = []
-    assert codes(diagnose(doc)) == [("schema", "alpha.rules[id=a1].then"), ("empty_slot", "execution.rules")]
+    assert codes(diagnose(doc)) == [("schema", "alpha.rules[id=a1].then"), ("empty_slot", "execution.rules"),
+                                    ("uncovered_side", "execution.rules"), ("uncovered_side", "execution.rules")]
 
 
 def test_semantic_problems_carry_rule_ids():

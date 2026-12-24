@@ -2,8 +2,8 @@
 
 `deploy/compose.primary.yml` is the laptop runtime definition for the primary
 SigmaRail checkout on `main`. It keeps the Django API, Apollo MCP, Postgres and
-Redis as separate containers. Studio isn't a container: port 4300 serves it from the
-work folder's Vite dev server (see Ports below). ClickHouse remains native
+Redis as separate containers. Studio is the `frontend-dev` container: a Vite dev
+server that serves the mounted work folder on port 4300 (see Ports below). ClickHouse remains native
 on macOS and is reached from Docker through `host.docker.internal`.
 
 This is the current development-machine setup, not a portable public installer.
@@ -97,13 +97,19 @@ docker compose -f deploy/compose.primary.yml down
 ## Ports
 
 - **Studio, the primary build: `127.0.0.1:4300`**, served on the tailnet at
-  `https://turnip.tail850cb1.ts.net:8445`. It is the Vite dev server of the shared work folder
-  (`~/FinanceProjects/sigmarail`), on whatever branch the current goal has checked out, run
-  against the backend on 5001 (`pnpm exec vite --port 4300 --strictPort`, from
-  `packages/webapp` with the `VITE_*` variables set) (#690, ADR 0085). It is always running: the
-  owner and every role review there, on any device, regardless of branch. Nothing else may use
-  this port. If 8445 answers with a connection error, the dev server is down; restart it from the
-  work folder.
+  `https://turnip.tail850cb1.ts.net:8445`. The `frontend-dev` container runs the Vite dev server on the shared
+  work folder (`~/FinanceProjects/sigmarail`), mounted read-only, on whatever branch the current
+  goal has checked out, against the backend container (#690, ADR 0085). A saved file shows at
+  once. It is always running, and starts again with Docker: the owner and every role review
+  there, on any device, regardless of branch. Nothing else may use this port. If 8445 answers
+  with a connection error, start it from the work folder:
+
+  ```bash
+  SIGMARAIL_BUILD_BRANCH=$(git branch --show-current) SIGMARAIL_BUILD_REVISION=$(git rev-parse HEAD) docker compose -p sigmarail -f deploy/compose.primary.yml up -d --no-deps frontend-dev
+  ```
+
+  After a change to the frontend's dependencies, add `--build -V`, which installs them again.
+- **Stories (Storybook): `127.0.0.1:5002`**, from the same container, on this Mac only.
 - Backend: container port 80, published at `127.0.0.1:5001` for local API
   access; Studio's API calls go through the Vite dev server's `/api` proxy.
 - Postgres and Redis remain loopback-only on ports 5432 and 6379.

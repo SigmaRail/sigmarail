@@ -65,7 +65,7 @@ CREATE VIEW IF NOT EXISTS xform_factor_residuals (
     n_obs,
     lastupdated
 )
-COMMENT '{"order":101,"target":"factor_residuals","sources":["asset_returns_daily","tickers","sector_factor_residuals_daily"],"chunk_size":"6m","grain":"date","lookback":"430d","lookahead_sessions":0,"benchmarks":["SPY","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"],"reads":{"asset_returns_daily":["close_ret","cash_ret"],"tickers":["ticker","isdelisted","category","sector","scalemarketcap"],"sector_factor_residuals_daily":["sector_orth"]}}'
+COMMENT '{"order":101,"target":"factor_residuals","sources":["asset_returns_daily","tickers","security_type_map","actions","sector_factor_residuals_daily"],"chunk_size":"6m","grain":"date","lookback":"430d","lookahead_sessions":0,"benchmarks":["SPY","XLB","XLC","XLE","XLF","XLI","XLK","XLP","XLRE","XLU","XLV","XLY"],"reads":{"asset_returns_daily":["close_ret","cash_ret"],"tickers":["ticker","isdelisted","category","sector","scalemarketcap","siccode"],"sector_factor_residuals_daily":["sector_orth"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
   addDays(toDate({chunk_start_date:String}), -430) AS lookback_start,
@@ -89,7 +89,7 @@ WITH
       spy.x1                              AS x1,   -- market excess (SPY)
       toFloat64(sfr.sector_orth)          AS x2    -- market-orthogonalized sector excess
     FROM asset_returns_daily AS r FINAL
-    INNER JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
+    INNER JOIN admitted_tickers AS t
       ON t.ticker = r.ticker
     INNER JOIN spy ON spy.date = r.date
     INNER JOIN sector_factor_residuals_daily AS sfr FINAL

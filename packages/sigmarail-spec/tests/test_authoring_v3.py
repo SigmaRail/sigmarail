@@ -40,8 +40,9 @@ def test_every_action_and_node_is_described_with_known_kinds():
         "direction": "enum", "period_days": "expr", "confidence": "expr", "weight": "expr", "setup": "string",
     }
     assert not next(f for f in insight["fields"] if f["name"] == "setup")["required"]
-    # ADR 0040: an insight is terminal in Alpha.
-    assert insight["terminal"]
+    # ADR 0040: an insight is terminal in Alpha. ADR 0094: so is every Portfolio action.
+    assert {a["type"] for a in meta["actions"] if a["terminal"]} == {
+        "insight", "target_weight", "target_quantity", "exit"}
 
 
 def test_allocation_limits_are_expressions_and_all_required():

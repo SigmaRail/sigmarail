@@ -6,6 +6,10 @@ keyed by (``table``, ``permaticker``) (#71). A read that does not filter on
 ``table`` gets several rows for one ticker: joins fan out, and investor rows from
 ``holdings_investor`` appear as securities. Readers that want one row per ticker
 filter ``table`` IN ('SEP', 'stocks', 'SFP', 'funds').
+
+The ticker gate, ``admitted_tickers``, is such a read (ADR 0135): its view filters on those four
+tables, and most transforms take their tickers from it. Its readers are counted with the reads
+of ``tickers`` when checking that this guard still sees the code.
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ SOURCES = [
 ]
 
 _READ = re.compile(r"\b(?:FROM|JOIN)\s+`?tickers`?\b(?!_)")
+_GATE_READ = re.compile(r"\b(?:FROM|JOIN)\s+`?admitted_tickers`?\b(?!_)")
 _FILTER = re.compile(r"`table`\s+IN\s*\(")
 #: Characters after the read in which the ``table`` filter must appear.
 WINDOW = 200
@@ -48,7 +53,10 @@ def test_every_tickers_read_filters_on_table():
 
 
 def test_guard_sees_the_reads():
-    assert sum(len(_READ.findall(p.read_text())) for p in SOURCES) >= 20
+    texts = [p.read_text() for p in SOURCES]
+    assert sum(len(_READ.findall(text)) + len(_GATE_READ.findall(text)) for text in texts) >= 20
+    gate = (ROOT / "src" / "sigmarail" / "sql" / "schema" / "011-schema-admitted_tickers.sql").read_text()
+    assert len(_READ.findall(gate)) == 1  # the gate's own read of ``tickers``, which carries the filter
 
 
 def test_tickers_is_keyed_by_table_and_permaticker():

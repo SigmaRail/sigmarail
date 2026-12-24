@@ -1,4 +1,6 @@
-import { formatMarketCap } from "./StockOverviewPanel";
+import { render, screen } from "@testing-library/react";
+import type { StockIntrospectionData } from "../../types";
+import { formatMarketCap, StockOverviewPanel } from "./StockOverviewPanel";
 
 describe("formatMarketCap", () => {
   // as_of_kpis.marketcap is in USD millions (daily_valuation), #568.
@@ -20,4 +22,13 @@ describe("formatMarketCap", () => {
     expect(formatMarketCap(null)).toBe("—");
     expect(formatMarketCap(0)).toBe("$0");
   });
+});
+
+it("names the liabilities ratio for what it is, never as debt (#1353)", () => {
+  // 41.2 of liabilities over 35 of equity is 1.177…, shown to two places.
+  const data = { as_of_kpis: { mrq_de: 41.2 / 35 } } as unknown as StockIntrospectionData;
+  render(<StockOverviewPanel data={data} />);
+
+  expect(screen.getByText("Liabilities to equity").parentElement).toHaveTextContent(/^Liabilities to equity1\.18$/);
+  expect(screen.queryByText("Debt / equity")).toBeNull();
 });

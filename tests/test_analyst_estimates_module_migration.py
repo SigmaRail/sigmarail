@@ -9,6 +9,7 @@ from clickhouse_connect.driver.exceptions import OperationalError
 import pytest
 
 from sigmarail.sql_script import split_sql_statements
+from tests.support.ticker_gate import install_gate, raw_table_ddl
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "deploy/migrations/2026-12-01-analyst-estimates-module-tables.sql"
@@ -121,6 +122,11 @@ def migrated(sigmarail_clickhouse_service):
     try:
         for ddl in LEGACY_TABLES:
             client.command(ddl)
+        # The ticker gate the module's transform reads (ADR 0135): AAA and BBB are common stock.
+        client.command(raw_table_ddl("tickers"))
+        client.insert("tickers", [("stocks", "P_" + t, t, "Domestic Common Stock") for t in ("AAA", "BBB")],
+                      column_names=["table", "permaticker", "ticker", "category"])
+        install_gate(client)
         # Module tables and the module's transform view, as sigmarail-schema installs them.
         for name in sorted(p.name for p in MODULE.glob("*.sql")):
             for statement in split_sql_statements((MODULE / name).read_text(encoding="utf-8")):

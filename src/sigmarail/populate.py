@@ -2,6 +2,7 @@
 Command to populate ClickHouse metrics tables (daily_metrics, weekly_metrics, etc.)
 """
 import argparse
+import dataclasses
 import logging
 import math
 import json
@@ -21,7 +22,7 @@ if __name__ == '__main__' and __package__ is None:
     if str(project_src) not in sys.path:
         sys.path.insert(0, str(project_src))
 
-from sigmarail.database import get_client, load_schema
+from sigmarail.database import declared_create_table, get_client, load_schema
 
 from sigmarail.config import (
     create_shared_parser,
@@ -33,7 +34,8 @@ from sigmarail.config import (
     get_database_config,
     get_project_root,
 )
-from sigmarail.build_id import BUILD_ID_COLUMN, new_build_id
+from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text, new_build_id
+from sigmarail.fingerprints import quote_string
 from sigmarail.transform_sql import (
     TransformSpec,
     chunk_insert_sql,
@@ -53,6 +55,7 @@ from sigmarail import fingerprints
 from sigmarail import lineage
 from sigmarail import populate_retry
 from sigmarail import populate_runs
+from sigmarail import ticker_gate
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
     PendingPlan,
@@ -90,6 +93,42 @@ def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:
     if not names:
         raise ValueError("--tickers named no ticker")
     return sorted(set(names))
+
+
+class _RebuildStopped(Exception):
+    """A --rebuild piece failed and was reported; the swap does not happen."""
+
+
+def _rename_created_table(statement: str, table: str, new: str) -> str:
+    """``statement``'s ``CREATE TABLE <table>``, creating ``new`` instead."""
+    renamed, count = re.subn(
+        r"(?i)(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)`?" + re.escape(table) + r"`?(?![\w.])",
+        lambda m: m.group(1) + new, statement, count=1,
+    )
+    if not count:
+        raise ValueError(f"no CREATE TABLE {table} in the schema statement")
+    return renamed
+
+
+def _repoint_self_reads(ddl: str, table: str, new: str) -> str:
+    """A view's DDL with its reads of ``table`` (``FROM``/``JOIN``) pointed at ``new``."""
+    return re.sub(
+        r"(?i)\b(FROM|JOIN)(\s+)((?:`?\w+`?\.)?)`?" + re.escape(table) + r"`?(?![\w(.])",
+        lambda m: m.group(1) + m.group(2) + m.group(3) + new, ddl,
+    )
+
+
+def _rebuild_pieces(first: date, last: date, months: int) -> List[Tuple[date, date]]:
+    """``[first, last]`` in calendar pieces of ``months`` months, oldest first."""
+    pieces = []
+    start = date(first.year, (first.month - 1) // months * months + 1, 1)
+    while start <= last:
+        month = start.month - 1 + months
+        stop = date(start.year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+        pieces.append((max(start, first), min(stop, last)))
+        stop_next = stop + timedelta(days=1)
+        start = stop_next
+    return pieces
 
 
 def _to_date(value) -> date:
@@ -170,8 +209,11 @@ class DataPopulator:
     # Before the earliest SEP/SFP session (1997-12-31); a full-history
     # refresh starts here.
     FULL_HISTORY_START = '1997-01-01'
-    # Ticker list for the chunk being run; None means every ticker.
-    _chunk_scope: Optional[List[str]] = None
+    # The chunk being run, as the work_* view parameters naming its rows in lineage_work
+    # (ADR 0127); None for a transform that takes no ticker scope.
+    _work: Optional[Dict[str, Any]] = None
+    # A memory failure splits a chunk's tickers by hash into at most this many parts.
+    MAX_HASH_PARTS = 64
     # Read transform definitions from source files instead of the catalog
     # (--plan, which must not register views).
     use_file_specs = False
@@ -198,6 +240,13 @@ class DataPopulator:
     run_specs: Sequence[Any] = ()
     # Stale tickers whose keys are read and deleted together (ADR 0024).
     STALE_DELETE_BATCH = 50
+    #: A dropped connection splits the chunk like a memory failure; set by --rebuild (#1309).
+    _split_on_server_drop = False
+    #: --rebuild builds a table as <table>_rebuild and keeps the old rows as <table>_before_rebuild.
+    REBUILD_SUFFIX = '_rebuild'
+    BEFORE_REBUILD_SUFFIX = '_before_rebuild'
+    #: Months in one --rebuild piece, oldest first; a piece that fails on memory is split.
+    REBUILD_PIECE_MONTHS = 3
 
     def __init__(self, modules: Optional[List[str]] = None):
         """Initialize the DataPopulator for the core or selected modules."""
@@ -210,7 +259,7 @@ class DataPopulator:
         self.client = get_client()
         if not self.client:
             raise RuntimeError(f"Failed to get ClickHouse client for mode '{app_config.mode}'")
-        self._chunk_scope = None
+        self._work = None
         self.use_file_specs = False
         # Written into every row this run inserts (ADR 0068 rule 10).
         self.build_id = new_build_id()
@@ -357,28 +406,19 @@ class DataPopulator:
         sql_or_spec,
         chunk_start: str,
         chunk_end: str,
-        *,
-        force_refresh: bool = False,
     ) -> Dict[str, Any]:
         params: Dict[str, Any] = {
             'chunk_start_date': chunk_start,
             'chunk_end_date': chunk_end,
         }
-        if isinstance(sql_or_spec, TransformSpec):
-            declares_force_refresh = (
-                'force_refresh' in sql_or_spec.param_names
-                if sql_or_spec.shape == 'view'
-                else '{force_refresh' in sql_or_spec.body
-            )
-            if declares_force_refresh:
-                params['force_refresh'] = 1 if force_refresh else 0
-            if 'scope_tickers' in sql_or_spec.param_names:
-                scoped = self._chunk_scope is not None
-                params['scope_all'] = 0 if scoped else 1
-                # A non-empty placeholder keeps the literal typed as Array(String).
-                params['scope_tickers'] = list(self._chunk_scope) if scoped else ['']
-        elif '{force_refresh' in sql_or_spec:
-            params['force_refresh'] = 1 if force_refresh else 0
+        if isinstance(sql_or_spec, TransformSpec) and 'work_chunk' in sql_or_spec.param_names:
+            # The view reads its tickers from lineage_work by these numbers (ADR 0127 rule 3).
+            if self._work is None:
+                raise ValueError(
+                    f"{self._transform_label(sql_or_spec)} reads its tickers from lineage_work; "
+                    "it runs only as a planned chunk"
+                )
+            params.update(self._work)
         return params
 
     def _chunk_dates_already_populated(
@@ -718,7 +758,7 @@ class DataPopulator:
         for attempt in range(len(waits) + 1):
             try:
                 logger.debug(f"    Executing SQL: {label} (no parameters)")
-                params = self._chunk_sql_params(sql_or_spec, '', '', force_refresh=True)
+                params = self._chunk_sql_params(sql_or_spec, '', '')
                 sql_content = self._transform_run_sql(sql_or_spec, params)
                 self.client.command(sql_content, settings=self._populate_query_settings(sql_or_spec))
                 logger.info(f"    Successfully executed: {label}")
@@ -859,7 +899,13 @@ class DataPopulator:
     def _chunk_text(self, sql_or_spec, chunk_start: str, chunk_end: str) -> str:
         """``daily_metrics, 2020-05-15 to 2020-05-21 (7 days, 120 tickers)`` for cause lines."""
         days = (_to_date(chunk_end) - _to_date(chunk_start)).days + 1
-        tickers = "all tickers" if self._chunk_scope is None else f"{len(self._chunk_scope):,} tickers"
+        work = self._work
+        if work is None:
+            tickers = "all tickers"
+        else:
+            tickers = f"work round {work['work_round']} chunk {work['work_chunk']}"
+            if work['work_parts'] > 1:
+                tickers += f", ticker part {work['work_part'] + 1} of {work['work_parts']}"
         return (f"{self._table_name(sql_or_spec)}, {chunk_start} to {chunk_end} "
                 f"({days} {'day' if days == 1 else 'days'}, {tickers})")
 
@@ -938,7 +984,6 @@ class DataPopulator:
         chunk_end: str,
         original_chunk_size: int,
         merge_table: Optional[str] = None,
-        force_refresh: bool = False,
         _server_restarts: int = 0,
     ) -> bool:
         """Execute a SQL transform for a specific chunk with error recovery.
@@ -947,9 +992,7 @@ class DataPopulator:
         If the server goes away, wait for it and run the chunk again from the top (#379).
         """
         label = self._transform_label(sql_or_spec)
-        params = self._chunk_sql_params(
-            sql_or_spec, chunk_start, chunk_end, force_refresh=force_refresh
-        )
+        params = self._chunk_sql_params(sql_or_spec, chunk_start, chunk_end)
         sql_content = self._transform_run_sql(sql_or_spec, params)
         # View shape renders params as view-invocation literals — no client-side
         # substitution. Legacy insert shape still uses server parameters.
@@ -987,11 +1030,15 @@ class DataPopulator:
                 )
                 if not self._wait_for_server():
                     return False
-                return self._execute_transform_for_chunk_with_recovery(
-                    sql_or_spec, chunk_start, chunk_end, original_chunk_size,
-                    merge_table=merge_table, force_refresh=force_refresh,
-                    _server_restarts=_server_restarts + 1,
-                )
+                if not self._split_on_server_drop:
+                    return self._execute_transform_for_chunk_with_recovery(
+                        sql_or_spec, chunk_start, chunk_end, original_chunk_size,
+                        merge_table=merge_table,
+                        _server_restarts=_server_restarts + 1,
+                    )
+                # A rebuild's pieces are large: a dropped connection is most likely the server
+                # running out of memory, so the piece is split like a memory failure (#1309).
+                is_memory_error = True
 
             if is_memory_error:
                 # Memory error: immediately reduce chunk size instead of retrying
@@ -1005,15 +1052,13 @@ class DataPopulator:
                 self._release_memory()
                 time.sleep(3)  # Allow cleanup to complete
 
-                if self._ticker_separable(sql_or_spec):
-                    scope = (list(self._chunk_scope) if self._chunk_scope is not None
-                             else self._source_tickers(chunk_start, chunk_end))
-                    if len(scope) > 1:
-                        self.retries += 1
-                        return self._execute_transform_with_ticker_halves(
-                            sql_or_spec, chunk_start, chunk_end, original_chunk_size, scope,
-                            merge_table=merge_table, force_refresh=force_refresh,
-                        )
+                if self._work is not None and self._work['work_parts'] < self.MAX_HASH_PARTS \
+                        and self._work_part_tickers() > 1:
+                    self.retries += 1
+                    return self._execute_transform_in_hash_parts(
+                        sql_or_spec, chunk_start, chunk_end, original_chunk_size,
+                        merge_table=merge_table,
+                    )
 
                 smaller_chunk_size = self._get_smaller_chunk_size(original_chunk_size)
 
@@ -1029,7 +1074,6 @@ class DataPopulator:
                         chunk_start,
                         chunk_end,
                         smaller_chunk_size,
-                        force_refresh=force_refresh,
                     )
                 else:
                     # Already at 1-day chunks - can't reduce further, must retry with delays
@@ -1098,64 +1142,143 @@ class DataPopulator:
         return False
 
     def _ticker_separable(self, sql_or_spec) -> bool:
-        """A per-ticker transform that takes a ticker scope: its rows for a set of tickers
-        are the same whether they are written together or in parts (ADR 0031 grains)."""
+        """A per-ticker transform that reads its tickers from lineage_work: its rows for a set
+        of tickers are the same whether they are written together or in parts (ADR 0031 grains)."""
         return (
             isinstance(sql_or_spec, TransformSpec)
             and transform_grain(sql_or_spec.config) == 'ticker'
-            and 'scope_tickers' in sql_or_spec.param_names
+            and 'work_chunk' in sql_or_spec.param_names
         )
 
-    def _source_tickers(self, start: str, end: str) -> List[str]:
-        """Every SEP/SFP ticker with a row within a margin of ``[start, end]``.
-
-        A superset of the tickers a per-ticker transform writes on those dates: its rows
-        come from the ticker's own sessions (a weekly row is dated by its Monday).
-        """
-        result = self.client.query(
-            "SELECT DISTINCT ticker FROM ("
-            " SELECT ticker FROM sep WHERE date BETWEEN {lo:Date} AND {hi:Date}"
-            " UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN {lo:Date} AND {hi:Date}"
-            ") ORDER BY ticker",
-            parameters={
-                'lo': _to_date(start) - timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
-                'hi': _to_date(end) + timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS),
-            },
+    def _work_where(self, work: Dict[str, Any]) -> str:
+        return (
+            f"build_id = {quote_string(work['work_build'])} AND target = {quote_string(work['work_target'])} "
+            f"AND round = {int(work['work_round'])} AND chunk_no = {int(work['work_chunk'])} "
+            f"AND cityHash64(ticker) % {int(work['work_parts'])} = {int(work['work_part'])}"
         )
-        return [str(row[0]) for row in result.result_rows]
 
-    def _execute_transform_with_ticker_halves(
+    def _work_part_tickers(self) -> int:
+        """Tickers in the running chunk's part."""
+        return int(self.client.query(
+            f"SELECT uniqExact(ticker) FROM lineage_work WHERE {self._work_where(self._work)}"
+        ).result_rows[0][0])
+
+    def _execute_transform_in_hash_parts(
         self,
         sql_or_spec,
         chunk_start: str,
         chunk_end: str,
         chunk_size: int,
-        scope: List[str],
         merge_table: Optional[str] = None,
-        force_refresh: bool = False,
     ) -> bool:
-        """After a memory error, run the same dates for each half of the tickers (#238).
+        """After a memory error, run the same dates for each half of the chunk's tickers (#238).
 
-        Memory falls with the ticker count; a date split would leave every ticker's
-        lookback in each part. One ticker that still fails falls back to date splitting.
+        The halves are hash parts (ADR 0127 rule 5): a part ``p`` of ``n`` splits into parts
+        ``p`` and ``p + n`` of ``2n``, so no ticker list is sent. Memory falls with the ticker
+        count; a date split would leave every ticker's lookback in each part. A part of one
+        ticker that still fails falls back to date splitting.
         """
-        middle = len(scope) // 2
+        outer = self._work
+        parts, part = outer['work_parts'], outer['work_part']
         populate_retry.say(
             f"    🔄 Retrying {self._table_name(sql_or_spec)} {chunk_start} to {chunk_end} "
-            f"in two halves of {middle:,} and {len(scope) - middle:,} tickers."
+            f"in two halves of its tickers (parts {part + 1} and {part + parts + 1} of {2 * parts})."
         )
-        outer = self._chunk_scope
+        self._parts_needed = max(getattr(self, '_parts_needed', 1), 2 * parts)
         try:
-            for half in (scope[:middle], scope[middle:]):
-                self._chunk_scope = half
+            for half in (part, part + parts):
+                self._work = {**outer, 'work_parts': 2 * parts, 'work_part': half}
                 if not self._execute_transform_for_chunk_with_recovery(
-                    sql_or_spec, chunk_start, chunk_end, chunk_size,
-                    merge_table=merge_table, force_refresh=force_refresh,
+                    sql_or_spec, chunk_start, chunk_end, chunk_size, merge_table=merge_table,
                 ):
                     return False
         finally:
-            self._chunk_scope = outer
+            self._work = outer
         return True
+
+    def _run_work_chunks(
+        self,
+        spec,
+        label: str,
+        chunks: Sequence[Tuple[str, str]],
+        days: int,
+        merge_table: Optional[str],
+        *,
+        tickers: Optional[Sequence[str]] = None,
+        batch: Optional[int] = None,
+        cause: str = 'plain',
+    ) -> None:
+        """Run date ``chunks`` of a transform outside the lineage driver (ADR 0127 rule 7).
+
+        A transform that reads its tickers from lineage_work gets its pieces there first: one
+        survey row per ticker (``tickers``, or every SEP/SFP ticker near the dates), then one
+        planned row per ticker and date chunk, numbered by ``batch`` tickers per chunk. Each
+        chunk then runs by its number. Any other transform runs the dates as they are.
+        """
+        if not chunks:
+            return
+        if not self._ticker_separable(spec):
+            for chunk_start, chunk_end in chunks:
+                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
+                if not self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, days, merge_table=merge_table,
+                ):
+                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            return
+        build, target = build_id_text(self.build_id), spec.target
+        survey = lineage.next_round(self.client, build, target)
+        lo, hi = _to_date(chunks[0][0]), _to_date(chunks[-1][1])
+        columns = ['build_id', 'target', 'round', 'chunk_no', 'ticker', 'period_start', 'period_end',
+                   'cause', 'chunk_start', 'chunk_end']
+        if tickers is not None:
+            # Tickers a person typed or the refresh plan found: sent as data, not query text.
+            self.client.insert('lineage_work', [
+                [build, target, survey, 0, str(t), lo, hi, cause, lo, hi] for t in sorted(set(tickers))
+            ], column_names=columns)
+        else:
+            margin = timedelta(days=self.SOURCE_TICKER_MARGIN_DAYS)
+            self.client.command(
+                f"INSERT INTO lineage_work ({', '.join(columns)}) "
+                f"SELECT {quote_string(build)}, {quote_string(target)}, {survey}, 0, ticker, "
+                f"toDate('{lo}'), toDate('{hi}'), {quote_string(cause)}, toDate('{lo}'), toDate('{hi}') "
+                "FROM (SELECT DISTINCT ticker FROM ("
+                f" SELECT ticker FROM sep WHERE date BETWEEN toDate('{lo - margin}') AND toDate('{hi + margin}')"
+                f" UNION ALL SELECT ticker FROM sfp WHERE date BETWEEN toDate('{lo - margin}') AND toDate('{hi + margin}')))"
+            )
+        survey_where = lineage.work_where(build, target, survey)
+        count = int(self.client.query(
+            f"SELECT uniqExact(ticker) FROM lineage_work WHERE {survey_where}"
+        ).result_rows[0][0])
+        if not count:
+            logger.info("  %s: no tickers to run", label)
+            return
+        per = batch or count
+        batches = -(-count // per)
+        planned = survey + 1
+        for n, (chunk_start, chunk_end) in enumerate(chunks):
+            self.client.command(
+                f"INSERT INTO lineage_work ({', '.join(columns)}) "
+                f"SELECT {quote_string(build)}, {quote_string(target)}, {planned}, "
+                f"{n * batches + 1} + intDiv(row_number() OVER (ORDER BY ticker) - 1, {per}), ticker, "
+                f"toDate('{chunk_start}'), toDate('{chunk_end}'), {quote_string(cause)}, "
+                f"toDate('{chunk_start}'), toDate('{chunk_end}') "
+                f"FROM (SELECT DISTINCT ticker FROM lineage_work WHERE {survey_where})"
+            )
+        logger.info("  %s: %s ticker(s) in %s batch(es) over %s date chunk(s)", label, count, batches, len(chunks))
+        for no in range(1, len(chunks) * batches + 1):
+            chunk_start, chunk_end = chunks[(no - 1) // batches]
+            work = lineage.Work(build, target, planned, no)
+            logger.info("    Chunk %s: %s to %s", no, chunk_start, chunk_end)
+            self._work = work.params()
+            try:
+                ok = self._execute_transform_for_chunk_with_recovery(
+                    spec, chunk_start, chunk_end, days, merge_table=merge_table,
+                )
+            finally:
+                self._work = None
+            if not ok:
+                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            lineage.mark_done(self.client, work)
 
     def _run_all_tickers(
         self,
@@ -1165,7 +1288,6 @@ class DataPopulator:
         end: str,
         chunk_size_days: int,
         merge_table: Optional[str],
-        force_refresh: bool,
     ) -> bool:
         """Run ``[start, end]`` for every ticker in ticker batches over long chunks, if it pays.
 
@@ -1176,26 +1298,11 @@ class DataPopulator:
             return False
         if (_to_date(end) - _to_date(start)).days < self.BATCHED_RANGE_DAYS:
             return False
-        tickers = self._source_tickers(start, end)
         days = self._scoped_chunk_days(spec, chunk_size_days)
-        batches = [tickers[b:b + self.SCOPED_TICKER_BATCH] for b in range(0, len(tickers), self.SCOPED_TICKER_BATCH)]
-        logger.info(
-            "  %s: all %s ticker(s) %s to %s in %s batch(es), %s-day chunks",
-            label, len(tickers), start, end, len(batches), days,
+        self._run_work_chunks(
+            spec, label, self._determine_processing_chunks(start, end, days), days, merge_table,
+            batch=self.SCOPED_TICKER_BATCH,
         )
-        for n, batch in enumerate(batches, 1):
-            self._chunk_scope = batch
-            try:
-                for chunk_start, chunk_end in self._determine_processing_chunks(start, end, days):
-                    logger.info("    Batch %s/%s (%s tickers), chunk %s to %s",
-                                n, len(batches), len(batch), chunk_start, chunk_end)
-                    if not self._execute_transform_for_chunk_with_recovery(
-                        spec, chunk_start, chunk_end, days,
-                        merge_table=merge_table, force_refresh=force_refresh,
-                    ):
-                        raise Exception(f"Failed to execute {label} for batch {n}, chunk {chunk_start} to {chunk_end}")
-            finally:
-                self._chunk_scope = None
         return True
 
     def _execute_transform_with_smaller_chunks(
@@ -1204,7 +1311,6 @@ class DataPopulator:
         chunk_start: str,
         chunk_end: str,
         smaller_chunk_size: int,
-        force_refresh: bool = False,
     ) -> bool:
         """Execute a transform by breaking it into smaller chunks."""
         try:
@@ -1220,7 +1326,6 @@ class DataPopulator:
                     small_chunk_end,
                     smaller_chunk_size,
                     merge_table=self._transform_target_table(sql_or_spec),
-                    force_refresh=force_refresh,
                 ):
                     return False
 
@@ -1284,8 +1389,10 @@ class DataPopulator:
             logger.debug(f"Skipping freshness check for {source_table} -> {target_table} (no timestamp columns)")
             return None
 
-        # Static / dimension tables have no daily (date, lastupdated) grain
-        non_temporal = frozenset({'tickers'})
+        # Static / dimension tables have no daily (date, lastupdated) grain. The ticker gate's
+        # other two tables are read only to decide which rows exist (ADR 0135 rule 1): an action's
+        # date is not a session the target owes a row for, and the mapping has no date.
+        non_temporal = frozenset({'tickers', 'security_type_map', 'actions'})
         if source_table in non_temporal or target_table in non_temporal:
             logger.debug(f"Skipping freshness check for {source_table} -> {target_table} (non-temporal table)")
             return None
@@ -1579,7 +1686,9 @@ class DataPopulator:
         scoped = getattr(self, '_date_scoped', None)
         return scoped is None or spec.target in scoped
 
-    def fingerprint_sources(self, today: Optional[date] = None) -> List[fingerprints.SourceStats]:
+    def fingerprint_sources(
+        self, today: Optional[date] = None, *, write_gate: bool = False,
+    ) -> List[fingerprints.SourceStats]:
         """Fingerprint every loaded source the transforms read (ADR 0068 rule 8, #409).
 
         The first step of every populate run, and all of ``--fingerprint-sources``. It reads
@@ -1587,6 +1696,13 @@ class DataPopulator:
         or a repair. A missing ``build_state`` and any error stop the run before a transform
         runs: transforms must not run on sources whose state is unknown. ``--plan`` does not
         call it.
+
+        A run that executes transforms passes ``write_gate=True``: after the source fingerprints
+        it writes the stored ticker gate, then records the gate's shell days from the rows just
+        stored (ADR 0135 rule 12). A failed write raises, so the run stops before any transform
+        and records no piece; the source fingerprints already written stay. Without it
+        (``--fingerprint-sources``) the gate is not written and the shell days are read from
+        the stored gate as it stands.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
             raise RuntimeError(
@@ -1597,13 +1713,24 @@ class DataPopulator:
         # merge last year's month pieces before the rollover (ADR 0068 rule 11).
         # Its statements read sources and replace build_state rows (rule 2), so each one can
         # wait out a memory failure and run again.
-        return fingerprints.fingerprint_sources(
-            self._retrying_client(),
-            specs,
-            today or lineage.effective_today(self.client, date.today()),
-            settings=self._populate_query_settings(),
-            log=lambda line: (logger.info(line), print(line, flush=True)),
+        today = today or lineage.effective_today(self.client, date.today())
+        settings = self._populate_query_settings()
+
+        def log(line: str) -> None:
+            logger.info(line)
+            print(line, flush=True)
+
+        results = fingerprints.fingerprint_sources(
+            self._retrying_client(), specs, today, settings=settings, log=log, shell_days=not write_gate,
         )
+        if write_gate:
+            if fingerprints.reads_shell_days(specs):
+                ticker_gate.write_gate(self.client)
+                log("🔏 Ticker gate: stored rows written from the definition")
+            results.extend(
+                fingerprints.record_shell_days(self._retrying_client(), specs, today, settings=settings, log=log)
+            )
+        return results
 
     def populate_metrics(
         self,
@@ -1644,7 +1771,7 @@ class DataPopulator:
             self.run_specs = list(sql_files)
             explicit_start = start_date
             manual = bool(explicit_start or force_refresh)
-            self._chunk_scope = None
+            self._work = None
             self._manual_scope = sorted(set(tickers)) if tickers else None
             if self._manual_scope:
                 if not manual:
@@ -1652,7 +1779,7 @@ class DataPopulator:
                 unscoped = [
                     self._transform_label(spec) for spec in sql_files
                     if transform_grain(spec.config) != 'ticker'
-                    or 'scope_tickers' not in getattr(spec, 'param_names', ())
+                    or 'work_chunk' not in getattr(spec, 'param_names', ())
                     or self._get_chunk_size_for_transform(spec) is None
                 ]
                 if unscoped:
@@ -1683,7 +1810,7 @@ class DataPopulator:
                 )
 
             if not plan_only:
-                self.fingerprint_sources()
+                self.fingerprint_sources(write_gate=True)
 
             price_derived = set() if manual else self._price_derived_targets()
             self._date_scoped = None if manual else self._date_scoped_targets()
@@ -1741,6 +1868,7 @@ class DataPopulator:
                 self._verify_screener_price_tech_coverage(
                     end_date, tickers=getattr(self, '_manual_scope', None)
                 )
+            self._check_ticker_gate()
             self._refresh_screens()
 
             logger.info("Metrics population process finished.")
@@ -1822,7 +1950,7 @@ class DataPopulator:
             return True
         with lineage.populate_lock(self._lineage_lock_path()):
             effective = lineage.effective_today(self.client, today)
-            self.fingerprint_sources(today=effective)
+            self.fingerprint_sources(today=effective, write_gate=True)
             keep = {spec.target for spec in all_specs if spec.target}
             keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
             lineage.drop_unscheduled_state(self._retrying_client(), keep, log)
@@ -1841,9 +1969,274 @@ class DataPopulator:
         self._warn_on_empty_targets(specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
+        self._check_ticker_gate()
         self._refresh_screens()
         logger.info("Metrics population process finished (lineage).")
         return True
+
+    # -- --rebuild: build beside, then swap (#1309) --
+
+    def rebuild_and_swap(self, tables: Sequence[str], *, schema=None) -> int:
+        """Build each table in ``tables`` again beside the old one, then swap it in (#1309).
+
+        In schedule order, each table is created empty from the schema as ``<table>_rebuild`` and
+        filled from its view (a ranged view a quarter at a time, oldest first); a view that reads
+        its own table reads the new one. The old table is not touched until the new one is
+        complete; then its build state is cleared, the two are exchanged, the old rows stay as
+        ``<table>_before_rebuild`` until the next rebuild of that table, and the rebuilt pieces
+        are recorded in ``build_state`` (ADR 0068 rule 7). A table that fails stops the run: the
+        tables after it are not touched, and the tables before it stay swapped in; a failure
+        during or after the swap can clear the failed table's build state or leave its new table
+        in use. Stored screens are refreshed for every table swapped in. Everything runs under
+        the populate lock, the schema load (``schema``) included. Returns the exit code.
+        """
+        wanted = list(dict.fromkeys(tables))
+        for refused, one, several in (
+            (self.BASE_DATA_TABLES, "is loaded data, not built from a view",
+             "are loaded data, not built from views"),
+            (self.SNAPSHOT_TABLES, "is a point-in-time snapshot, written once and never rebuilt",
+             "are point-in-time snapshots, written once and never rebuilt"),
+        ):
+            hit = sorted(set(wanted) & set(refused))
+            if hit:
+                print(f"❌ Not rebuilt: {', '.join(hit)} {one if len(hit) == 1 else several}.", flush=True)
+                return 1
+        today = getattr(self, "_lineage_today", None) or date.today()
+
+        def log(line: str) -> None:
+            logger.info(line)
+            print(line, flush=True)
+
+        swapped: list[str] = []
+        try:
+            with lineage.populate_lock(self._lineage_lock_path()):
+                if schema is not None and not schema():
+                    log("❌ The schema did not load, so nothing was rebuilt.")
+                    return 1
+                if not fingerprints.table_exists(self.client, "build_state"):
+                    raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
+                all_specs = self._get_transform_specs(None)
+                by_target: Dict[str, List[TransformSpec]] = {}
+                for spec in all_specs:
+                    if spec.target in wanted:
+                        by_target.setdefault(spec.target, []).append(spec)
+                for table in wanted:
+                    count = len(by_target.get(table, []))
+                    if count != 1:
+                        why = "no view writes it" if not count else f"{count} views write it"
+                        log(f"❌ Not rebuilt: {table}, because {why}.")
+                        return 1
+                bodies = self._view_bodies()
+                effective = lineage.effective_today(self.client, today)
+                self.fingerprint_sources(today=effective, write_gate=True)
+                self._register_scheduled_views(all_specs)
+                self._split_on_server_drop = True
+                try:
+                    for spec in all_specs:  # schedule order
+                        if spec.target in by_target and not self._rebuild_table(
+                            spec, all_specs, bodies, effective, today, log, swapped,
+                        ):
+                            if swapped:
+                                log(f"ℹ️ Swapped in before the failure, and kept: {', '.join(swapped)}.")
+                            return 1
+                finally:
+                    self._split_on_server_drop = False
+            return 0
+        finally:
+            if swapped:
+                self._refresh_screens()
+
+    @staticmethod
+    def _table_uuid(client, table: str) -> str | None:
+        """The table's UUID, which follows it through a rename or an exchange; None when absent."""
+        rows = client.query(
+            "SELECT toString(uuid) FROM system.tables WHERE database = currentDatabase() "
+            f"AND name = {quote_string(table)}"
+        ).result_rows
+        return rows[0][0] if rows else None
+
+    def _key_count(self, client, table: str, keys: Sequence[str]) -> int:
+        """The table's distinct keys, one partition at a time under the populate limits.
+
+        Rows are replaced only within a partition, so the partitions' counts add up to the
+        table's rows after replacement."""
+        q = fingerprints.quote_identifier
+        counted = f"uniqExact({', '.join(q(k) for k in keys)})" if keys else "count()"
+        partitions = client.query(
+            "SELECT DISTINCT partition_id FROM system.parts WHERE database = currentDatabase() "
+            f"AND table = {quote_string(table)} AND active ORDER BY partition_id"
+        ).result_rows
+        return sum(
+            client.query(f"SELECT {counted} FROM {q(table)} WHERE _partition_id = {quote_string(pid)}",
+                         settings=self._populate_query_settings()).result_rows[0][0]
+            for (pid,) in partitions
+        )
+
+    def _rebuild_table(self, spec: TransformSpec, all_specs, bodies, effective: date, today: date, log,
+                       swapped: list[str]) -> bool:
+        """One table of :meth:`rebuild_and_swap`; whether it was swapped in and recorded.
+
+        The table goes on ``swapped`` once it is in use, recorded or not. Which table holds which
+        rows is read from their UUIDs, never assumed from a statement's outcome, so a table that
+        may hold the only copy of some rows is never dropped."""
+        table = spec.target
+        new = f"{table}{self.REBUILD_SUFFIX}"
+        before = f"{table}{self.BEFORE_REBUILD_SUFFIX}"
+        view = f"rebuild_{spec.view_name}"  # not xform_*: kept out of the schedule
+        q = fingerprints.quote_identifier
+        client = self._retrying_client()
+        declared = declared_create_table(table, self.modules)
+        source = next((s for s in discover_transform_specs(modules=self.modules)
+                       if s.view_name == spec.view_name and s.create_ddl), None)
+        if declared is None or source is None:
+            log(f"❌ Not rebuilt: {table}, because no schema file defines "
+                f"{'it' if declared is None else spec.view_name}.")
+            return False
+        old_uuid = self._table_uuid(client, table)
+        if old_uuid is None:
+            log(f"❌ Not rebuilt: {table}, because it does not exist yet; a populate builds it.")
+            return False
+        if self._table_uuid(client, new) is not None:
+            log(f"❌ Not rebuilt: {table}, because {new} already exists and may hold the only copy of "
+                f"rows from an earlier rebuild. Check what it holds, and drop it when it is not needed.")
+            return False
+        client.command(f"DROP VIEW IF EXISTS {q(view)}")
+        new_uuid = None
+        try:
+            # 1. The new table, as the schema declares it: columns the live table has and the
+            # schema no longer declares are left behind (#1066).
+            client.command(_rename_created_table(declared, table, new))
+            new_uuid = self._table_uuid(client, new)
+            register_transform_view(
+                self.client, dataclasses.replace(source, create_ddl=_repoint_self_reads(source.create_ddl, table, new)),
+                name=view,
+            )
+            # 2. The pieces to build: every piece the sources give, as a manual run plans them.
+            driver = lineage.Driver(self, [spec], all_specs, effective, today, bodies=bodies, log=log)
+            node = driver.nodes[0]
+            survey = lineage.next_round(driver.client, driver.build_text, table)
+            everything = "period_end >= toDate('1900-01-01')"
+            driver._survey(node, lineage.manual_pieces_sql(node, driver._inputs(node), everything), survey)
+            where = lineage.work_where(driver.build_text, table, survey)
+            first, last, pieces = client.query(
+                f"SELECT min(period_start), max(period_end), count() FROM lineage_work FINAL WHERE {where}"
+            ).result_rows[0]
+            if not pieces:
+                log(f"❌ Not rebuilt: {table}, because its sources give it no rows.")
+                raise _RebuildStopped()
+            log(f"🔨 {table}: building {pieces:,} pieces from {first} to {last} into {new}")
+            work = None
+            if 'work_chunk' in spec.param_names:
+                # One chunk of every ticker; a piece that fails on memory splits it by hash.
+                planned = survey + 1
+                client.command(
+                    f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) SELECT build_id, target, {planned}, 1, "
+                    f"ticker, period_start, period_end, cause, toDate('{first}'), "
+                    f"toDate('{last}') FROM lineage_work FINAL WHERE {where}"
+                )
+                work = lineage.Work(driver.build_text, table, planned, 1).params()
+            # 3. The rows, oldest first, so a view that reads its own table finds the rows before.
+            run = dataclasses.replace(spec, target=new, view_name=view)
+            self._work = work
+            self._parts_needed = 1
+            try:
+                if node.ranged:
+                    for lo, hi in _rebuild_pieces(first, last, self.REBUILD_PIECE_MONTHS):
+                        log(f"🔨 {table}: {lo} to {hi}")
+                        # A piece starts at the ticker parts the one before needed: later pieces
+                        # hold more history, so starting again at one part only fails again.
+                        parts = self._parts_needed if work else 1
+                        for part in range(parts):
+                            if work:
+                                self._work = {**work, 'work_parts': parts, 'work_part': part}
+                            if not self._execute_transform_for_chunk_with_recovery(
+                                run, lo.isoformat(), hi.isoformat(), (hi - lo).days + 1, merge_table=new,
+                            ):
+                                raise _RebuildStopped()
+                elif not self._execute_transform_without_params(run):
+                    raise _RebuildStopped()
+            finally:
+                self._work = None
+            # 4. Key counts; a new table with no rows never replaces one that has some.
+            old_keys = self._key_count(client, table, node.keys)
+            new_keys = self._key_count(client, new, node.keys)
+            log(f"🔢 {table}: {old_keys:,} keys in the old table, {new_keys:,} in the new one")
+            if old_keys and not new_keys:
+                log(f"❌ Not swapped: {table}, because the new table has no rows and the old one has "
+                    f"{old_keys:,} keys.")
+                raise _RebuildStopped()
+            hook = getattr(self, "_lineage_hook", None)
+            if hook:
+                hook("rebuild_swap", node, None)
+            self._note_screener_rewrite(table, first.isoformat())
+            # 5. The swap. The old state goes first: old state must never describe new rows.
+            client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(table)}")
+            error = None
+            try:
+                client.command(f"EXCHANGE TABLES {q(table)} AND {q(new)}")
+            except Exception as exc:  # it may have applied all the same: the UUIDs say
+                logger.exception("EXCHANGE TABLES for %s raised", table)
+                error = exc
+            said = f" ClickHouse said: {populate_retry.first_line(error)}" if error else ""
+            now = (self._table_uuid(client, table), self._table_uuid(client, new))
+            if now == (old_uuid, new_uuid):
+                log(f"❌ {table}: the swap failed, so the old table is still in use, but its build state "
+                    f"was already cleared and the next populate would build all of it again. Run the "
+                    f"rebuild again.{said}")
+                return False
+            if now != (new_uuid, old_uuid):
+                log(f"❌ {table}: the swap may not have finished, so {table} and {new} are both kept and "
+                    f"the build state is cleared. Check which one holds the new rows before rebuilding "
+                    f"again.{said}")
+                new_uuid = None  # drop nothing
+                return False
+            swapped.append(table)
+            try:
+                client.command(f"DROP TABLE IF EXISTS {q(before)}")
+                client.command(f"RENAME TABLE {q(new)} TO {q(before)}")
+                log(f"🔁 {table}: swapped in; the old rows are in {before}")
+            except Exception as exc:
+                logger.exception("Keeping the old rows of %s", table)
+                log(f"⚠️ {table}: swapped in, but the old rows stay in {new}, not {before}. "
+                    f"ClickHouse said: {populate_retry.first_line(exc)}")
+        except _RebuildStopped:
+            log(f"❌ {table}: the rebuild stopped; the table and its build state are unchanged.")
+            return False
+        except Exception as exc:
+            if table in swapped:
+                raise
+            logger.exception("Rebuild of %s failed", table)
+            log(f"❌ {table}: the rebuild failed and no rows were lost. If {new} still exists, "
+                f"check it before rebuilding again. "
+                f"ClickHouse said: {populate_retry.first_line(exc)}")
+            return False
+        finally:
+            self._drop_rebuild_leftovers(client, view, new, new_uuid)
+        # 6. The state of the rebuilt pieces, from the rows as stored (ADR 0068 rule 7).
+        recorder = lineage.Driver(self, [spec], all_specs, effective, today, bodies=bodies, log=log,
+                                  record_only=True)
+        try:
+            recorder.run(manual=(first, last, None))
+        except Exception as exc:
+            logger.exception("Recording the rebuild of %s failed", table)
+            log(f"❌ {table}: swapped in, but its build state was not recorded, so the next populate "
+                f"would build all of it again. Running the rebuild again replaces {before}, "
+                f"so copy any rows you need from it first. "
+                f"ClickHouse said: {populate_retry.first_line(exc)}")
+            return False
+        log(f"✅ {table}: rebuilt and recorded")
+        return True
+
+    def _drop_rebuild_leftovers(self, client, view: str, new: str, new_uuid: str | None) -> None:
+        """Drop the rebuild's view, and ``new`` only while it is still the table this rebuild
+        created: after an exchange it holds the old rows, which may be their only copy."""
+        q = fingerprints.quote_identifier
+        client.command(f"DROP VIEW IF EXISTS {q(view)}")
+        try:
+            if new_uuid is not None and self._table_uuid(client, new) == new_uuid:
+                client.command(f"DROP TABLE IF EXISTS {q(new)}")
+        except Exception:
+            logger.exception("Could not check or drop %s; it is kept", new)
 
     def _run_freshness_transform(
         self,
@@ -1885,26 +2278,17 @@ class DataPopulator:
         if scope:
             # A ticker-scoped repair: few tickers, so long date chunks.
             scoped_days = self._scoped_chunk_days(spec, chunk_size_days)
-            for b in range(0, len(scope), self.SCOPED_TICKER_BATCH):
-                self._chunk_scope = scope[b:b + self.SCOPED_TICKER_BATCH]
-                try:
-                    for chunk_start, chunk_end in self._determine_processing_chunks(file_start, end_date, scoped_days):
-                        logger.info("    Processing %s ticker(s), chunk %s to %s",
-                                    len(self._chunk_scope), chunk_start, chunk_end)
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            spec, chunk_start, chunk_end, scoped_days,
-                            merge_table=merge_table, force_refresh=True,
-                        ):
-                            raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
-                finally:
-                    self._chunk_scope = None
+            self._run_work_chunks(
+                spec, label, self._determine_processing_chunks(file_start, end_date, scoped_days),
+                scoped_days, merge_table, tickers=scope, batch=self.SCOPED_TICKER_BATCH, cause='manual',
+            )
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
             return
 
         # A forced refresh rewrites every chunk, so long ranges can run in ticker batches.
         if force_refresh and self._run_all_tickers(
-            spec, label, file_start, end_date, chunk_size_days, merge_table, force_refresh,
+            spec, label, file_start, end_date, chunk_size_days, merge_table,
         ):
             self._remove_stale_keys(merge_table, stale)
             print(f"✅ Completed: {label}", flush=True)
@@ -1912,6 +2296,7 @@ class DataPopulator:
 
         chunks = self._determine_processing_chunks(file_start, end_date, chunk_size_days)
         logger.info(f"  Processing {label} in {len(chunks)} chunks of {chunk_size_days} days")
+        todo = []
         for chunk_start, chunk_end in chunks:
             if (
                 not force_refresh
@@ -1923,16 +2308,9 @@ class DataPopulator:
                     f"({merge_table} already has trading days in range)"
                 )
                 continue
-            logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-            if not self._execute_transform_for_chunk_with_recovery(
-                spec,
-                chunk_start,
-                chunk_end,
-                chunk_size_days,
-                merge_table=merge_table,
-                force_refresh=force_refresh,
-            ):
-                raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+            todo.append((chunk_start, chunk_end))
+        self._run_work_chunks(spec, label, todo, chunk_size_days, merge_table,
+                              cause='manual' if force_refresh else 'plain')
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 
@@ -2066,37 +2444,19 @@ class DataPopulator:
             # calendar period: weekly_metrics reads its sources only up to
             # the Monday of chunk_end, so the last full week before a Monday
             # date_start was written from that Monday alone (#402).
-            scoped_end = end_date
             scoped_chunk_days = self._scoped_chunk_days(spec, chunk_size_days)
-            for b in range(0, len(ticker_scope), self.SCOPED_TICKER_BATCH):
-                batch = ticker_scope[b:b + self.SCOPED_TICKER_BATCH]
-                self._chunk_scope = batch
-                try:
-                    for chunk_start, chunk_end in self._determine_processing_chunks(
-                        history_start, scoped_end, scoped_chunk_days
-                    ):
-                        logger.info(
-                            "    Processing %s restated ticker(s), chunk %s to %s",
-                            len(batch), chunk_start, chunk_end,
-                        )
-                        if not self._execute_transform_for_chunk_with_recovery(
-                            spec, chunk_start, chunk_end, scoped_chunk_days,
-                            merge_table=merge_table, force_refresh=True,
-                        ):
-                            raise Exception(
-                                f"Failed to execute {label} for restated tickers, chunk {chunk_start} to {chunk_end}"
-                            )
-                finally:
-                    self._chunk_scope = None
+            self._run_work_chunks(
+                spec, label,
+                self._determine_processing_chunks(history_start, end_date, scoped_chunk_days),
+                scoped_chunk_days, merge_table, tickers=ticker_scope, batch=self.SCOPED_TICKER_BATCH,
+                cause='restated',
+            )
 
-        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table, True):
-            for chunk_start, chunk_end in self._determine_processing_chunks(date_start, end_date, chunk_size_days):
-                logger.info("    Processing chunk: %s to %s", chunk_start, chunk_end)
-                if not self._execute_transform_for_chunk_with_recovery(
-                    spec, chunk_start, chunk_end, chunk_size_days,
-                    merge_table=merge_table, force_refresh=True,
-                ):
-                    raise Exception(f"Failed to execute {label} for chunk {chunk_start} to {chunk_end}")
+        if not self._run_all_tickers(spec, label, date_start, end_date, chunk_size_days, merge_table):
+            self._run_work_chunks(
+                spec, label, self._determine_processing_chunks(date_start, end_date, chunk_size_days),
+                chunk_size_days, merge_table,
+            )
         self._remove_stale_keys(merge_table, stale)
         print(f"✅ Completed: {label}", flush=True)
 
@@ -2337,6 +2697,25 @@ class DataPopulator:
                 f"missing_tickers={int(missing)}, extra_tickers={int(extra)}"
             )
 
+    def _check_ticker_gate(self) -> None:
+        """Report the ticker gate and fail the run when a derived table holds what it excludes.
+
+        ADR 0135 rules 4, 5 and 8: the report lists tickers with no ticker-list entry, categories
+        the mapping does not name and every shell window; the guard counts held-out tickers and
+        rows in a shell window in every derived table, and any count above zero fails the run.
+        A table on hold is not checked: no populate writes it, so its rows cannot be put right by
+        another run. The log names each one.
+        """
+        specs = [spec for spec in discover_transform_specs(modules=self.modules) if spec.target]
+        targets = {spec.target for spec in specs if not self._spec_on_hold(spec)}
+        for table in sorted({spec.target for spec in specs} - targets):
+            line = f"{table} is on hold, so the ticker gate check leaves it out."
+            logger.info(line)
+            print(line, flush=True)
+        message = ticker_gate.report_and_guard(self.client, targets, write=False)  # written at the run's start
+        if message:
+            raise RuntimeError(message)
+
     def _warn_on_empty_targets(self, sql_files: List[Path]) -> None:
         """Warn when a processed transform's target table has zero rows.
 
@@ -2487,8 +2866,12 @@ def _main(run: Dict[str, Any]) -> int:
         '--module', action='append', choices=sorted(get_schema_modules()), default=[],
         help='Opt in to an external-data module; repeat for multiple modules. Core remains enabled.',
     )
-    parser.add_argument('--rebuild', action='store_true', help='Drop the tables specified in --metrics before processing. If --metrics is not provided, all derived tables are dropped, and freshness checks are bypassed for the rebuild.')
-    parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range without requiring --rebuild.')
+    parser.add_argument('--rebuild', action='store_true', help=(
+        'Build each table named in --metrics (required) again from its view, beside the old one, '
+        'then swap it in. '
+        'The old rows stay as <table>_before_rebuild until the next rebuild of that table.'
+    ))
+    parser.add_argument('--force-refresh', action='store_true', help='(Optional) Ignore upstream freshness checks and process exactly the requested date range.')
     parser.add_argument('--register-views', action='store_true', help='Register all xform_* transform views and exit (no population).')
     parser.add_argument(
         '--plan',
@@ -2608,6 +2991,11 @@ def _main(run: Dict[str, Any]) -> int:
         if args.plan and args.rebuild:
             print("❌ --plan writes nothing and cannot be combined with --rebuild", flush=True)
             return 2
+        tables = list(dict.fromkeys(args.metrics or []))
+        if args.rebuild and (not tables or 'all' in tables):
+            print("❌ --rebuild needs the tables to rebuild in --metrics, for example: "
+                  "--rebuild --metrics ema_daily", flush=True)
+            return 2
         # From here a run populates (or rebuilds) and gets its line in populate-runs.jsonl.
         run["writes"] = not args.plan
         # --plan reads transform definitions from source files and never
@@ -2615,8 +3003,14 @@ def _main(run: Dict[str, Any]) -> int:
         skip_schema = os.getenv("SIGMARAIL_SKIP_SCHEMA") == "1" or bool(args.plan)
         populator.use_file_specs = bool(args.plan)
 
-        # Load schema files only when needed (metrics processing or rebuild)
-        if args.metrics is not None or args.rebuild:
+        if args.rebuild:
+            # Build each named table beside the old one and swap it in (#1309). The schema loads
+            # under the populate lock, with the named tables' drift left to the swap (#1066).
+            schema = None if skip_schema else (lambda: load_schema(modules=args.module, rebuilding=tables))
+            return populator.rebuild_and_swap(tables, schema=schema)
+
+        # Load schema files only when needed (metrics processing)
+        if args.metrics is not None:
             if skip_schema:
                 logger.info("Skipping schema load due to SIGMARAIL_SKIP_SCHEMA=1")
             else:
@@ -2626,56 +3020,6 @@ def _main(run: Dict[str, Any]) -> int:
                     return 1
                 logger.info("Schema files loaded successfully")
                 print("✅ Schema loaded successfully", flush=True)
-
-        # Handle rebuilding tables if requested
-        if args.rebuild:
-            tables_to_drop = []
-            # If --metrics is provided (even if empty), it dictates what to drop
-            if args.metrics is not None:
-                if args.metrics and 'all' not in args.metrics:
-                    tables_to_drop = [_normalize_metric_name(metric) for metric in args.metrics]
-                else:  # --metrics (with no args)
-                    logger.info("--metrics flag present with no tables; all derived tables will be dropped.")
-                    tables_to_drop = populator._get_all_derived_tables()
-            else: # --rebuild run by itself
-                 logger.info("Only --rebuild specified; all derived tables will be dropped.")
-                 tables_to_drop = populator._get_all_derived_tables()
-
-            if not tables_to_drop:
-                logger.warning("Rebuild requested, but no tables identified to drop.")
-            else:
-                logger.info(f"Rebuild requested. The following tables will be dropped: {tables_to_drop}")
-                # Safety check against base tables
-                base_tables_to_drop = set(tables_to_drop) & populator.BASE_DATA_TABLES
-                if base_tables_to_drop:
-                    logger.error(f"Cannot rebuild base data tables: {base_tables_to_drop}")
-                    return 1
-                snapshots = set(tables_to_drop) & populator.SNAPSHOT_TABLES
-                if snapshots:
-                    logger.error(f"Cannot rebuild snapshot tables, which are written once (ADR 0047): {snapshots}")
-                    return 1
-
-                # Drop the tables
-                for table in tables_to_drop:
-                    logger.info(f"Dropping table: {table}")
-                    populator.client.command(f"DROP TABLE IF EXISTS {table}")
-                # Their recorded pieces go too, or the lineage driver would find them current.
-                if fingerprints.table_exists(populator.client, "build_state"):
-                    populator.client.command(
-                        "DELETE FROM build_state WHERE `table` IN ("
-                        + ", ".join(fingerprints.quote_string(t) for t in tables_to_drop) + ")"
-                    )
-
-                logger.info("Tables dropped successfully")
-
-                # Reload schema files to recreate the tables
-                if skip_schema:
-                    logger.info("Skipping schema reload after rebuild due to SIGMARAIL_SKIP_SCHEMA=1")
-                else:
-                    if not load_schema(modules=args.module):
-                        logger.error("Failed to reload schema files after rebuild")
-                        return 1
-                    logger.info("Schema files reloaded successfully after rebuild")
 
         # Determine which metrics to run. This runs if --metrics was specified at all.
         logger.debug(f"args.metrics = {args.metrics}")
@@ -2688,7 +3032,7 @@ def _main(run: Dict[str, Any]) -> int:
                 start_date=args.start_date,
                 end_date=args.end_date,
                 metrics_to_process=metrics_to_run,
-                force_refresh=(args.force_refresh or args.rebuild),
+                force_refresh=args.force_refresh,
                 plan_only=bool(args.plan),
                 tickers=scoped_tickers,
                 lineage=True if args.lineage else None,

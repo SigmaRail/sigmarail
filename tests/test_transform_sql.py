@@ -45,14 +45,20 @@ SELECT ticker, date, trend FROM daily_metrics
 WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 """
 
-VIEW_FORCE_REFRESH_SQL = """CREATE OR REPLACE VIEW xform_daily_metrics (ticker, date, lastupdated)
+WORK_PARAMS = ["work_build", "work_target", "work_round", "work_chunk", "work_parts", "work_part"]
+
+# A per-ticker view reads its tickers from lineage_work by chunk number (ADR 0127 rule 4).
+VIEW_WORK_SQL = """CREATE OR REPLACE VIEW xform_daily_metrics (ticker, date, lastupdated)
 COMMENT '{"order":1,"target":"daily_metrics","sources":["sep","sfp"],"chunk_size":"1w"}'
 AS
 SELECT ticker, date, now() AS lastupdated
 FROM sep FINAL
-WHERE ({force_refresh:UInt8} = 1 OR needs_update = 1)
+WHERE ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
   AND date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 """
+
+WORK = {"work_build": "b1", "work_target": "daily_metrics", "work_round": 1,
+        "work_chunk": 4, "work_parts": 2, "work_part": 1}
 
 INSERT_SQL = """-- @transform-config
 -- sources:
@@ -126,10 +132,11 @@ class TestParseView:
         assert spec.columns is None
         assert spec.target == "market_trend_template"
 
-    def test_force_refresh_param(self):
-        spec = parse_transform(VIEW_FORCE_REFRESH_SQL)
-        assert spec.param_names == ["force_refresh", "chunk_start_date", "chunk_end_date"]
-        assert spec.param_types["force_refresh"] == "UInt8"
+    def test_work_params(self):
+        spec = parse_transform(VIEW_WORK_SQL)
+        assert spec.param_names == WORK_PARAMS + ["chunk_start_date", "chunk_end_date"]
+        assert spec.param_types["work_build"] == "String"
+        assert spec.param_types["work_chunk"] == "UInt32"
 
     def test_order_fallback_to_filename(self):
         spec = parse_transform(VIEW_NO_COLS_SQL, path=Path("457-xform-market-trend-template.sql"))
@@ -183,22 +190,22 @@ class TestChunkInsert:
             "chunk_start_date='2024-01-01', chunk_end_date='2024-01-31')"
         )
 
-    def test_uint8_param_bare(self):
-        spec = parse_transform(VIEW_FORCE_REFRESH_SQL)
+    def test_uint32_param_bare(self):
+        spec = parse_transform(VIEW_WORK_SQL)
         sql = chunk_insert_sql(
-            spec,
-            {"chunk_start_date": "2024-01-01", "chunk_end_date": "2024-01-07", "force_refresh": 1},
+            spec, {"chunk_start_date": "2024-01-01", "chunk_end_date": "2024-01-07", **WORK},
         )
-        assert "force_refresh=1" in sql
-        assert "force_refresh='1'" not in sql
+        assert "work_chunk=4" in sql
+        assert "work_chunk='4'" not in sql
+        assert "work_build='b1'" in sql
 
     def test_undeclared_params_not_passed(self):
         spec = parse_transform(VIEW_SQL)
         sql = chunk_insert_sql(
             spec,
-            {"chunk_start_date": "2024-01-01", "chunk_end_date": "2024-01-31", "force_refresh": 1},
+            {"chunk_start_date": "2024-01-01", "chunk_end_date": "2024-01-31", **WORK},
         )
-        assert "force_refresh" not in sql
+        assert "work_" not in sql
 
     def test_no_col_list_positional_insert(self):
         spec = parse_transform(VIEW_NO_COLS_SQL)
@@ -285,22 +292,19 @@ class TestRunTransformFile:
         assert calls[0].lstrip().startswith("CREATE OR REPLACE VIEW xform_relative_strength")
         assert calls[1].startswith("INSERT INTO relative_strength")
 
-    def test_a_declared_force_refresh_defaults_to_zero(self):
-        """A caller that names no force_refresh gets the populate's default, not a ClickHouse error (#726)."""
+    def test_a_scoped_view_gets_the_work_chunk_and_no_freshness_default(self):
+        """The caller's work_* params pass through; no force_refresh is added (ADR 0127 rule 8)."""
         from sigmarail.transform_sql import run_transform_file
 
         calls = []
-        run_transform_file(self._client([], calls), VIEW_FORCE_REFRESH_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
-        assert "force_refresh=0" in calls[-1]
-        calls.clear()
         run_transform_file(
-            self._client([], calls), VIEW_FORCE_REFRESH_SQL,
-            {"chunk_start_date": "a", "chunk_end_date": "b", "force_refresh": 1},
+            self._client([], calls), VIEW_WORK_SQL, {"chunk_start_date": "a", "chunk_end_date": "b", **WORK},
         )
-        assert "force_refresh=1" in calls[-1]
+        assert "work_build='b1'" in calls[-1] and "work_chunk=4" in calls[-1]
+        assert "force_refresh" not in calls[-1]
         calls.clear()
         run_transform_file(self._client([], calls), VIEW_SQL, {"chunk_start_date": "a", "chunk_end_date": "b"})
-        assert "force_refresh" not in calls[-1], "a view that does not declare it is not given it"
+        assert "work_" not in calls[-1], "a view that does not declare them is not given them"
 
     def test_scoped_view_name_renames_registration(self):
         calls = []

@@ -291,13 +291,13 @@ services:
   # One sequential scheduler for all SigmaRail source loads and derived-data
   # population. It deliberately has no Docker socket and is independent of the
   # LEAN backtest worker.
-  data-updater:
+  data-updater: &data-updater
     image: sigmarail/data-updater:main
     build:
       context: ..
       dockerfile: deploy/data-updater.Dockerfile
     profiles: [data-update]
-    environment:
+    environment: &data-updater-environment
       TZ: America/New_York
       SIGMARAIL_MODE: prod
       SIGMARAIL_HOME: /var/lib/sigmarail
@@ -341,6 +341,24 @@ services:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
+  # The Lead's development container (ADR 0133). The same image, settings and secrets as the
+  # data updater, with no scheduler: it idles until scripts/data-dev.sh runs a job in it. The
+  # work folder's data code is mounted read-only and comes first on the import path, so a job
+  # here runs exactly what the work folder holds. It shares the updater's volume, and so its
+  # populate lock and logs. The nightly updater above is never used for development.
+  data-dev:
+    <<: *data-updater
+    profiles: [data-dev]
+    command: ["sleep", "infinity"]
+    environment:
+      <<: *data-updater-environment
+      PYTHONPATH: /work
+    volumes:
+      - sigmarail_data_updater:/var/lib/sigmarail
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
+      - ../src/sigmarail:/work/sigmarail:ro
+      - ../packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
+    restart: "no"
   mcp-server:
     image: sigmarail/apollo-mcp:main
     build:
@@ -405,6 +423,61 @@ services:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_HOST_REPO_ROOT:-/Users/mdiggory/FinanceProjects/sigmarail}
+
+  # Studio from the work folder: Vite on 4300 and Storybook on 5002, reloading as files change.
+  # The source is mounted read-only; each node_modules below is a volume filled from the image,
+  # because the Mac's own hold macOS binaries. After a dependency change:
+  #   docker compose -p sigmarail -f deploy/compose.primary.yml up -d --build --no-deps -V frontend-dev
+  frontend-dev:
+    profiles: [frontend-dev]
+    image: sigmarail/frontend-dev:local
+    build:
+      context: ..
+      dockerfile: deploy/frontend-dev.Dockerfile
+    labels:
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
+    restart: unless-stopped
+    init: true
+    # Room for both dev servers beside a LEAN run and a test ClickHouse in the Docker VM.
+    mem_limit: 3g
+    ports:
+      - "127.0.0.1:${SIGMARAIL_STUDIO_PORT:-4300}:4300"
+      - "127.0.0.1:${SIGMARAIL_STORYBOOK_PORT:-5002}:5002"
+    environment:
+      SIGMARAIL_API_PROXY_TARGET: http://backend:80
+      SIGMARAIL_BUILD_TREE: ${SIGMARAIL_HOST_REPO_ROOT:-work folder}
+      # The mounted repository is read-only, so git must not refresh its index.
+      GIT_OPTIONAL_LOCKS: "0"
+      # No browser in the container for Vite to open.
+      BROWSER: none
+      # Storybook's esbuild otherwise keeps over 700 MB.
+      GOMEMLIMIT: 300MiB
+      VITE_BASE_API_URL: /api
+      VITE_ENVIRONMENT_NAME: development
+      VITE_ENABLE_PASSWORD_LOGIN: "true"
+      VITE_EMAIL_ASSETS_URL: /email-assets
+    volumes:
+      - ..:/work:ro
+      - /work/node_modules
+      - /work/packages/webapp/node_modules
+      - /work/packages/internal/core/node_modules
+      - /work/packages/internal/tools/node_modules
+      - /work/packages/infra/infra-core/node_modules
+      - /work/packages/infra/infra-shared/node_modules
+      - /work/packages/webapp-libs/webapp-ai-assistant/node_modules
+      - /work/packages/webapp-libs/webapp-api-client/node_modules
+      - /work/packages/webapp-libs/webapp-backup/node_modules
+      - /work/packages/webapp-libs/webapp-contentful/node_modules
+      - /work/packages/webapp-libs/webapp-core/node_modules
+      - /work/packages/webapp-libs/webapp-crud-demo/node_modules
+      - /work/packages/webapp-libs/webapp-documents/node_modules
+      - /work/packages/webapp-libs/webapp-emails/node_modules
+      - /work/packages/webapp-libs/webapp-finances/node_modules
+      - /work/packages/webapp-libs/webapp-generative-ai/node_modules
+      - /work/packages/webapp-libs/webapp-notifications/node_modules
+      - /work/packages/webapp-libs/webapp-sso/node_modules
+      - /work/packages/webapp-libs/webapp-tenants/node_modules
 
 volumes:
   sigmarail_postgres_data:

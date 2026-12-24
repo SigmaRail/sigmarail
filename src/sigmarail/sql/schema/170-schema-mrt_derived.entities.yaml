@@ -44,7 +44,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roa_industry_rank
   kind: concept
   title: roa industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100).
+  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roa_industry_rank
     table: mrt_derived
@@ -52,7 +52,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roe_industry_rank
   kind: concept
   title: roe industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100).
+  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roe_industry_rank
     table: mrt_derived
@@ -60,7 +60,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roic_industry_rank
   kind: concept
   title: roic industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100).
+  definition: kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roic_industry_rank
     table: mrt_derived
@@ -68,7 +68,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roa_sector_rank
   kind: concept
   title: roa sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100).
+  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roa_sector_rank
     table: mrt_derived
@@ -76,7 +76,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roe_sector_rank
   kind: concept
   title: roe sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100).
+  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roe_sector_rank
     table: mrt_derived
@@ -84,7 +84,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.roic_sector_rank
   kind: concept
   title: roic sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100).
+  definition: kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: roic_sector_rank
     table: mrt_derived
@@ -158,7 +158,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.capex_to_ocf_industry_rank
   kind: concept
   title: capex to ocf industry rank
-  definition: kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).
+  definition: kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: capex_to_ocf_industry_rank
     table: mrt_derived
@@ -166,7 +166,7 @@ entities:
 - id: sigmarail.mart.mrt_derived.capex_to_ocf_sector_rank
   kind: concept
   title: capex to ocf sector rank
-  definition: kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).
+  definition: kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.
   binds:
     column: capex_to_ocf_sector_rank
     table: mrt_derived

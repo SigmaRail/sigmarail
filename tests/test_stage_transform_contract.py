@@ -1,4 +1,4 @@
-"""Stage compatibility surfaces must project the canonical detailed series."""
+"""Stage surfaces project the weekly market stage (ADR 0138); no table classifies a stage of its own."""
 
 from pathlib import Path
 
@@ -21,10 +21,14 @@ def test_weekly_transform_has_no_parallel_broad_classifier():
     assert "stage_hist_duration AS" not in sql
 
 
-def test_daily_screener_projects_only_neutral_canonical_stage_fields():
+def test_daily_screener_projects_the_weekly_stage_from_stage_analysis():
+    """ADR 0138 rule 7: the screener's stage is the weekly one as of the session, which
+    stage_analysis holds; the daily position code of daily_metrics_derived is not projected."""
     sql = (ROOT / "sql/schema/176-schema-screener_price_tech_daily.sql").read_text()
-    assert "dmd.stage_code AS `stage_code`" in sql
-    assert "dmd.stage_duration AS `stage_duration`" in sql
+    assert "sta.stage_code AS `stage_code`" in sql
+    assert "sta.stage_duration AS `stage_duration`" in sql
+    assert "LEFT JOIN stage_analysis AS sta FINAL\n    ON dm.ticker = sta.ticker AND dm.date = sta.date" in sql
+    assert "dmd.stage_code" not in sql and "dmd.stage_duration" not in sql
     assert "w_stage" not in sql
 
 

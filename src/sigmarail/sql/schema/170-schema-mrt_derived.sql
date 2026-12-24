@@ -7,12 +7,12 @@ CREATE TABLE IF NOT EXISTS mrt_derived
     `roa_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY ROA growth (TTM vs 4Q ago).',
     `roe_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY ROE growth (TTM vs 4Q ago).',
     `roic_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. YoY ROIC growth (TTM vs 4Q ago).',
-    `roa_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100).',
-    `roe_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100).',
-    `roic_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100).',
-    `roa_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100).',
-    `roe_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100).',
-    `roic_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100).',
+    `roa_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `roe_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `roic_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `roa_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROA (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `roe_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROE (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `roic_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for TTM ROIC (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
     `ocf_margin` Nullable(Float64) COMMENT 'kind=sigmarail_derived. ncfo / nullIf(revenue, 0).',
     `fcf_margin` Nullable(Float64) COMMENT 'kind=sigmarail_derived. fcf / nullIf(revenue, 0).',
     `capex_to_ocf` Nullable(Float64) COMMENT 'kind=sigmarail_derived. capex_abs / nullIf(ncfo, 0).',
@@ -21,8 +21,8 @@ CREATE TABLE IF NOT EXISTS mrt_derived
     `fcf_recon_gap` Nullable(Float64) COMMENT 'kind=sigmarail_derived. fcf - (ncfo + capex); expect ~0 when SF1 fields present.',
     `capex_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.',
     `capex_vs_5y` Nullable(Float64) COMMENT 'kind=sigmarail_derived. capex_abs / nullIf(avg(capex_abs) over prior 20 TTM rows, 0) when >=20 points.',
-    `capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100).',
-    `capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100).',
+    `capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
+    `capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
     `cash_posture` Nullable(Int8) COMMENT 'kind=sigmarail_derived. 2=high_reinvestment (capex_to_ocf>=0.5 & ncfo>0); 1=moderate (0.2<=ratio<0.5); 0=low_capex (ratio<0.2 & ncfo>0); NULL if ncfo null/<=0.',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'Timestamp of the last update to this record.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
@@ -65,39 +65,9 @@ CREATE VIEW IF NOT EXISTS xform_mrt_derived (
     cash_posture,
     lastupdated
 )
-COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrt":["roa","roe","roic","revenue","fcf","ncfo","capex","depamor","capex_abs","lastupdated"],"tickers":["ticker","sector","industry"],"mrt_derived":["lastupdated"]}}'
+COMMENT '{"order":19,"target":"mrt_derived","sources":["mrt","tickers","security_type_map","actions"],"chunk_size":"6m","grain":"date","lookback":"2000d","lookahead_sessions":0,"benchmarks":[],"reads":{"mrt":["roa","roe","roic","revenue","fcf","ncfo","capex","depamor","capex_abs"],"tickers":["ticker","sector","industry","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
-ticker_freshness_check AS (
-    SELECT
-        d.ticker,
-        count() as target_row_count,
-        max(d.lastupdated) as target_last_updated
-    FROM mrt_derived d FINAL
-    WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY d.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM mrt FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 2000 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
 mrt_history AS (
     SELECT
         ticker,
@@ -113,10 +83,9 @@ mrt_history AS (
         capex_abs
     FROM mrt FINAL
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 2000 DAY AND {chunk_end_date:String}
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
 ),
 tickers_info AS (
-    SELECT ticker, industry, sector FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')
+    SELECT ticker, industry, sector FROM admitted_tickers
 ),
 mrt_with_yoy AS (
     SELECT
@@ -170,22 +139,24 @@ mrt_with_yoy AS (
 mrt_with_ranks AS (
     SELECT
         y.*,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roa ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roa ASC) * 100, NULL) as roa_industry_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roe ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roe ASC) * 100, NULL) as roe_industry_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roic ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.roic ASC) * 100, NULL) as roic_industry_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roa ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roa ASC) * 100, NULL) as roa_sector_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roe ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roe ASC) * 100, NULL) as roe_sector_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roic ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.roic ASC) * 100, NULL) as roic_sector_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.capex_to_ocf_calc ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.industry ORDER BY y.capex_to_ocf_calc ASC) * 100, NULL) as capex_to_ocf_industry_rank_calc,
-        if(isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.capex_to_ocf_calc ASC) * 100),
-           percent_rank() OVER (PARTITION BY y.date, y.sector ORDER BY y.capex_to_ocf_calc ASC) * 100, NULL) as capex_to_ocf_sector_rank_calc
+        -- A rank is among known values only (ADR 0139 rule 3): an unknown value has no rank, and its own
+        -- partition keeps it out of its peers' count. ClickHouse would sort it last and so rank it highest.
+        if(y.roa IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry, y.roa IS NULL ORDER BY y.roa ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.industry, y.roa IS NULL ORDER BY y.roa ASC) * 100, NULL) as roa_industry_rank_calc,
+        if(y.roe IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry, y.roe IS NULL ORDER BY y.roe ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.industry, y.roe IS NULL ORDER BY y.roe ASC) * 100, NULL) as roe_industry_rank_calc,
+        if(y.roic IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry, y.roic IS NULL ORDER BY y.roic ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.industry, y.roic IS NULL ORDER BY y.roic ASC) * 100, NULL) as roic_industry_rank_calc,
+        if(y.roa IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector, y.roa IS NULL ORDER BY y.roa ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.sector, y.roa IS NULL ORDER BY y.roa ASC) * 100, NULL) as roa_sector_rank_calc,
+        if(y.roe IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector, y.roe IS NULL ORDER BY y.roe ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.sector, y.roe IS NULL ORDER BY y.roe ASC) * 100, NULL) as roe_sector_rank_calc,
+        if(y.roic IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector, y.roic IS NULL ORDER BY y.roic ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.sector, y.roic IS NULL ORDER BY y.roic ASC) * 100, NULL) as roic_sector_rank_calc,
+        if(y.capex_to_ocf_calc IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.industry, y.capex_to_ocf_calc IS NULL ORDER BY y.capex_to_ocf_calc ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.industry, y.capex_to_ocf_calc IS NULL ORDER BY y.capex_to_ocf_calc ASC) * 100, NULL) as capex_to_ocf_industry_rank_calc,
+        if(y.capex_to_ocf_calc IS NOT NULL AND isFinite(percent_rank() OVER (PARTITION BY y.date, y.sector, y.capex_to_ocf_calc IS NULL ORDER BY y.capex_to_ocf_calc ASC) * 100),
+           percent_rank() OVER (PARTITION BY y.date, y.sector, y.capex_to_ocf_calc IS NULL ORDER BY y.capex_to_ocf_calc ASC) * 100, NULL) as capex_to_ocf_sector_rank_calc
     FROM mrt_with_yoy y
 )
 SELECT

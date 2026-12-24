@@ -37,7 +37,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_valuation (
     pe,
     ps
 )
-COMMENT '{"order":0,"target":"daily_valuation","sources":["daily"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily":["ev","evebit","evebitda","marketcap","pb","pe","ps"]}}'
+COMMENT '{"order":0,"target":"daily_valuation","sources":["daily","tickers","security_type_map","actions"],"chunk_size":"1m","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily":["ev","evebit","evebitda","marketcap","pb","pe","ps"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 SELECT
     d.ticker,
@@ -45,4 +45,6 @@ SELECT
     now() AS lastupdated,
     d.ev, d.evebit, d.evebitda, d.marketcap, d.pb, d.pe, d.ps
 FROM daily AS d FINAL
-WHERE d.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});
+INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = d.ticker
+WHERE (g.gate_from IS NULL OR d.date < g.gate_from OR d.date >= g.gate_to)
+  AND d.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});

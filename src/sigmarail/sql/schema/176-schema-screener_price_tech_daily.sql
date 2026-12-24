@@ -36,10 +36,8 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `sma150d` Nullable(Float64) COMMENT '150-day SMA',
     `sma200d` Nullable(Float64) COMMENT '200-day SMA',
     `sma200_lag_30d` Nullable(Float64) COMMENT '200-day SMA lagged 30 sessions (soft TT rising)',
-    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it (daily_metrics.ema21d)',
-    `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it (daily_metrics.ema50d)',
-    `ema30d` Nullable(Float64) COMMENT '30-day EMA',
-    `ema130d` Nullable(Float64) COMMENT '130-day EMA',
+    `ema21d` Nullable(Float64) COMMENT '21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker''s 21st price row; NULL before it (ema_daily.ema21d)',
+    `ema50d` Nullable(Float64) COMMENT '50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker''s 50th price row; NULL before it (ema_daily.ema50d)',
     `high_5d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)',
     `high_30d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)',
     `high_90d` Nullable(Float64) COMMENT 'Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)',
@@ -97,8 +95,8 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `price_30pct_above_52w_low` Nullable(UInt8) COMMENT 'From daily_metrics_derived',
     `price_70pct_above_52w_low` Nullable(UInt8) COMMENT 'From daily_metrics_derived',
     `price_within_25pct_52w_high` Nullable(UInt8) COMMENT 'From daily_metrics_derived',
-    `stage_code` Nullable(String) COMMENT 'Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.',
-    `stage_duration` Nullable(UInt32) COMMENT 'Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.',
+    `stage_code` Nullable(String) COMMENT 'Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.',
+    `stage_duration` Nullable(UInt32) COMMENT 'Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.',
     `stage_slope30_atr` Nullable(Float64) COMMENT 'Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.',
     `breakout_signal` Nullable(UInt8) COMMENT 'From daily_metrics_derived',
     `vcp_consolidation_days_5pct_30d` Nullable(UInt32) COMMENT 'From daily_metrics_derived',
@@ -124,7 +122,7 @@ CREATE TABLE IF NOT EXISTS screener_price_tech_daily
     `minervini_tt_all_conditions_full` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_full',
     `minervini_tt_all_conditions_light` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_light',
     `minervini_tt_all_conditions_enhanced` UInt8 DEFAULT 0 COMMENT 'From minervini_trend_template.tt_all_conditions_enhanced',
-    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown',
+    `security_type` LowCardinality(String) DEFAULT 'unknown' COMMENT 'Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category''s type (ADR 0047) when the mapping admits it, the ticker list''s current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown',
     `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
     `marketcap` Nullable(Float64) COMMENT 'Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row',
     `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars',
@@ -175,8 +173,6 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `sma200_lag_30d`,
     `ema21d`,
     `ema50d`,
-    `ema30d`,
-    `ema130d`,
     `high_5d`,
     `high_30d`,
     `high_90d`,
@@ -270,7 +266,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_price_tech_daily (
     `sicindustry`,
     `classification_pit`
 )
-COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","ema21d","ema50d","ema30d","ema130d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_code","stage_duration","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"]}}'
+COMMENT '{"order":120,"target":"screener_price_tech_daily","sources":["daily_metrics","ema_daily","daily_metrics_derived","daily_prices","daily","tickers","security_type_map","actions","ticker_classification_daily","relative_strength","industry_group_strength","minervini_trend_template","stage_analysis"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["open","high","low","close","volume","openadj","highadj","lowadj","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_30d","avg_vol_50d","avg_vol_60d","avg_vol_90d","true_range","atr_5","atr_14","atr_21","atr_14_pct"],"ema_daily":["ema21d","ema50d"],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","total_return_5d","total_return_10d","total_return_1m","total_return_3m","total_return_6m","total_return_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_52w_high","price_vs_sma20","price_vs_52w_low","vcp_tightness_5d_90d","vcp_volume_dryup_5d_90d","vcp_proximity_90d","vcp_atr_compression_5d_90d","vcp_max_drawdown_90d","vcp_consolidation_days_5pct_30d","breakout_signal","sma200_lag_30d","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d","price_30pct_above_52w_low","price_70pct_above_52w_low","price_within_25pct_52w_high","stage_slope30_atr"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency","category","siccode"],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"minervini_trend_template":["tt_score_full","tt_score_light","tt_score_enhanced","tt_all_conditions_full","tt_all_conditions_light","tt_all_conditions_enhanced"],"security_type_map":["security_type","admitted"],"actions":[],"stage_analysis":["stage_code","stage_duration"]}}'
 AS
 SELECT
     dm.ticker AS ticker,
@@ -297,10 +293,8 @@ SELECT
     dm.sma150d,
     dm.sma200d,
     dmd.sma200_lag_30d AS `sma200_lag_30d`,
-    dm.ema21d,
-    dm.ema50d,
-    dm.ema30d,
-    dm.ema130d,
+    ed.ema21d AS ema21d,
+    ed.ema50d AS ema50d,
     dm.high_5d,
     dm.high_30d,
     dm.high_90d,
@@ -358,8 +352,8 @@ SELECT
     dmd.price_30pct_above_52w_low AS `price_30pct_above_52w_low`,
     dmd.price_70pct_above_52w_low AS `price_70pct_above_52w_low`,
     dmd.price_within_25pct_52w_high AS `price_within_25pct_52w_high`,
-    dmd.stage_code AS `stage_code`,
-    dmd.stage_duration AS `stage_duration`,
+    sta.stage_code AS `stage_code`,
+    sta.stage_duration AS `stage_duration`,
     dmd.stage_slope30_atr AS `stage_slope30_atr`,
     dmd.breakout_signal,
     dmd.vcp_consolidation_days_5pct_30d AS `vcp_consolidation_days_5pct_30d`,
@@ -387,8 +381,8 @@ SELECT
     coalesce(mttt.tt_all_conditions_enhanced, 0) AS minervini_tt_all_conditions_enhanced,
     multiIf(
         c.category = '', 'unknown',
-        stc.security_type != '', stc.security_type,
-        'other'
+        stc.admitted = 1, stc.security_type,
+        t.security_type
     ) AS security_type,
     dp.closeunadj,
     -- Unmatched LEFT JOIN rows carry the key default (''), not NULL.
@@ -406,15 +400,19 @@ FROM daily_metrics AS dm FINAL
 LEFT JOIN daily_metrics_derived AS dmd FINAL
     ON dm.ticker = dmd.ticker AND dm.date = dmd.date
    AND dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
+   AND dmd.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
+LEFT JOIN ema_daily AS ed FINAL
+    ON dm.ticker = ed.ticker AND dm.date = ed.date
+   AND ed.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND ed.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN daily_prices AS dp FINAL
     ON dm.ticker = dp.ticker AND dm.date = dp.date
    AND dp.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dp.ticker))
+   AND dp.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN daily AS dly FINAL
     ON dm.ticker = dly.ticker AND dm.date = dly.date
    AND dly.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dly.ticker))
+   AND dly.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN (
     -- 40 calendar days of preload give every row in the chunk a full 20-session window.
     SELECT
@@ -425,10 +423,10 @@ LEFT JOIN (
         ) AS adv20_dollar
     FROM daily_metrics FINAL
     WHERE date BETWEEN addDays(toDate({chunk_start_date:String}), -40) AND toDate({chunk_end_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ) AS dv
     ON dm.ticker = dv.ticker AND dm.date = dv.date
-LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t
+INNER JOIN admitted_tickers AS t
     ON dm.ticker = t.ticker
 -- ADR 0047: classification as Sharadar listed it on the data date, the latest snapshot
 -- on or before it. A ticker with none reads empty labels and classification_pit false.
@@ -440,7 +438,7 @@ ASOF LEFT JOIN (
     SELECT ticker, date, sector, industry, exchange, category, famaindustry, sicsector, sicindustry, observed_on
     FROM ticker_classification_daily FINAL
     WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     UNION ALL
     SELECT
         ticker,
@@ -455,55 +453,35 @@ ASOF LEFT JOIN (
         argMax(observed_on, (date, lastupdated)) AS last_observed_on
     FROM ticker_classification_daily
     WHERE date < toDate({chunk_start_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY ticker
 ) AS c
     ON c.ticker = dm.ticker AND dm.date >= c.date
 LEFT JOIN (
-    -- security_type mapping v1 (ADR 0016): Sharadar TICKERS category -> security_type.
-    -- Unlisted categories map to 'other'; a blank category (ticker missing from
-    -- TICKERS) maps to 'unknown'. Changing it requires repopulating this table.
-    SELECT category, security_type
-    FROM values(
-        'category String, security_type String',
-        ('Domestic Common Stock', 'common_stock'),
-        ('Domestic Common Stock Primary Class', 'common_stock'),
-        ('Domestic Common Stock Secondary Class', 'common_stock'),
-        ('Canadian Common Stock', 'common_stock'),
-        ('Canadian Common Stock Primary Class', 'common_stock'),
-        ('Canadian Common Stock Secondary Class', 'common_stock'),
-        ('ADR Common Stock', 'adr'),
-        ('ADR Common Stock Primary Class', 'adr'),
-        ('ADR Common Stock Secondary Class', 'adr'),
-        ('ETF', 'etf'),
-        ('ETMF', 'etf'),
-        ('ETN', 'etn'),
-        ('CEF', 'cef'),
-        ('IDX', 'index'),
-        ('Domestic Preferred Stock', 'preferred'),
-        ('ADR Preferred Stock', 'preferred'),
-        ('Canadian Preferred Stock', 'preferred'),
-        ('CEF Preferred', 'preferred'),
-        ('Domestic Common Stock Warrant', 'warrant'),
-        ('ADR Common Stock Warrant', 'warrant'),
-        ('Canadian Common Stock Warrant', 'warrant'),
-        ('CEF Warrant', 'warrant'),
-        ('UNIT', 'unit'),
-        ('ETD', 'other'),
-        ('MF', 'other')
-    )
+    -- ADR 0135 rule 2: the newest mapping version's category rows. A point-in-time
+    -- category the mapping does not admit takes the ticker list's current type. A row with
+    -- no dated category reads 'unknown' (rule 6), whatever the ticker list says today.
+    SELECT value AS category, security_type, admitted
+    FROM security_type_map FINAL
+    WHERE match_on = 'category'
+      AND mapping_version = (SELECT max(mapping_version) FROM security_type_map)
 ) AS stc
     ON c.category = stc.category
 LEFT JOIN relative_strength AS rs FINAL
     ON dm.ticker = rs.ticker AND dm.date = rs.date
    AND rs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, rs.ticker))
+   AND rs.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 LEFT JOIN industry_group_strength AS igs FINAL
     ON dm.date = igs.date AND c.sicindustry = igs.industry
    AND igs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 LEFT JOIN minervini_trend_template AS mttt FINAL
     ON dm.ticker = mttt.ticker AND dm.date = mttt.date
    AND mttt.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-   AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, mttt.ticker))
+   AND mttt.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
+-- The weekly market stage as stage_analysis reads it on the session (ADR 0138 rule 7).
+LEFT JOIN stage_analysis AS sta FINAL
+    ON dm.ticker = sta.ticker AND dm.date = sta.date
+   AND sta.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+   AND sta.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker));
+  AND dm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}));

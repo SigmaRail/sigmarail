@@ -133,3 +133,80 @@ def test_the_record_carries_the_captures_classification_totals(harness):
     assert harness._classification_totals({"classification": counts}) == {"rows": 50, "not_pit": 35}
     # A capture made before the counts carries none.
     assert harness._classification_totals({"members": {}}) is None
+
+
+def _stored(item):
+    return len(json.dumps(item, separators=(",", ":"), default=str))
+
+
+def test_a_session_recorded_again_replaces_its_size_in_the_count(harness, tmp_path, monkeypatch):
+    # #1422: a decision at the close records its session again, and so does each fill at the close.
+    algorithm = _algorithm(harness, tmp_path, monkeypatch)
+    algorithm._sessions, algorithm._record_bytes = [], 0
+    algorithm.Portfolio.TotalFees = 0.0
+    algorithm._record_session()
+
+    for cash in (900.0, 80.0, 7.0):
+        algorithm.Portfolio.Cash = cash
+        algorithm._rerecord_session()
+
+    (session,) = algorithm._sessions
+    assert session["cash"] == 7.0
+    # {"session":"2025-06-04","cash":7.0,"equity":1000.0,"total_fees":0.0,"positions":{},"orders":[]}
+    assert algorithm._record_bytes == _stored(session) == 95
+
+
+def _submitted_inside(algorithm, order_id, tag):
+    """LEAN's StopMarketOrder, reporting the submission before the call returns."""
+    order = types.SimpleNamespace(Id=order_id, Quantity=-10, Tag=tag)
+    algorithm.Transactions = types.SimpleNamespace(GetOrderById=lambda asked: order)
+    algorithm._as_today = lambda order, order_id: (order.Quantity, 18.0)
+    algorithm._ticker_of = lambda symbol: "AAA"
+    algorithm.Securities["sym-AAA"].GetLastData = lambda: None
+    fee = types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0))
+
+    def place(*args):
+        algorithm.OnOrderEvent(types.SimpleNamespace(
+            OrderId=order_id, Symbol="sym-AAA", Status=1, OrderFee=fee, FillQuantity=0, FillPrice=0.0,
+            Message="x" * 500))
+        return types.SimpleNamespace(OrderId=order_id)
+
+    algorithm.StopMarketOrder = place
+
+
+def _attached_stop(harness, algorithm):
+    _submitted_inside(algorithm, 2, "v3:attach_stop:1")
+    algorithm._protect("AAA", {
+        "order_id": 1, "symbol": "AAA", "order_type": "moc", "setup": None, "submitted_for": "2025-06-03",
+        "fill_quantity": 10, "attach_stop": 18.0})
+
+
+def _live_stop(harness, algorithm):
+    algorithm._live_protection = lambda: types.SimpleNamespace(on_event=lambda *args, **kwargs: None)
+    desk = harness._LeanDesk(algorithm)
+    tag = f"{harness.STOP_TAG}AAA:c1"
+    _submitted_inside(algorithm, 2, tag)
+    assert desk.place_stop("AAA", 10, 18.0, "c1") == 2
+
+
+def _replaced_stop(harness, algorithm):
+    _submitted_inside(algorithm, 2, "v3:attach_stop:replaced-AAA")
+    algorithm.Portfolio["sym-AAA"].Quantity = 10
+    algorithm._protective, algorithm._closed_by_sale = {}, {"AAA": {"setup": None, "entry_order_id": 1}}
+    book = types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=18.0)})
+    algorithm._replace_stops_of_unclosed_positions(book, {})
+
+
+@pytest.mark.parametrize("place", [_attached_stop, _live_stop, _replaced_stop])
+def test_a_stop_recorded_over_its_submission_event_is_counted_once(harness, tmp_path, monkeypatch, place):
+    # #1422: the event arrives inside the order call and is recorded first; the stop's own
+    # record then replaces that one.
+    algorithm = _algorithm(harness, tmp_path, monkeypatch)
+    algorithm._record_bytes = 0
+
+    place(harness, algorithm)
+
+    assert list(algorithm._orders) == [2]
+    assert algorithm._orders[2]["order_type"] == harness.PROTECTIVE_STOP
+    # The event's message alone is 500 bytes; status and fee fields change in place by a few.
+    assert abs(algorithm._record_bytes - _stored(algorithm._orders[2])) < 20

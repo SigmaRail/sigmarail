@@ -299,7 +299,7 @@ export type ApiMutation = {
   sendAiMessage?: Maybe<SendAiMessageMutation>;
   /** Cancel a pending or running backtest owned by the active tenant. This stops that backtest job; it does not affect live deployments or broker orders. */
   sigmarailCancelBacktest?: Maybe<Scalars['GenericScalar']['output']>;
-  /** Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions. */
+  /** Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. Returns the new irContentHash, the touched items, diagnostics, runnable, requirements and rule descriptions. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block an edit or a run, and their texts are in GetSigmaRailStrategyAuthoring. An empty requirements list means the strategy was not checked for them, never that it meets them all. */
   sigmarailEditStrategy?: Maybe<Scalars['GenericScalar']['output']>;
   /** The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio action only: no MCP tool calls it. */
   sigmarailOverrideValidatorRejection?: Maybe<Scalars['GenericScalar']['output']>;
@@ -313,7 +313,7 @@ export type ApiMutation = {
   sigmarailRequestDeployment?: Maybe<Scalars['GenericScalar']['output']>;
   /** Save a private screen in the workspace. spec is a version 3 query with no parameters or definitions, the same object as a strategy's Universe query, and its fields' order is the screen's column order. A spec that doesn't check is refused with code invalid_universe_query and the checker's diagnostics, and nothing is saved. */
   sigmarailSaveScreen?: Maybe<Scalars['GenericScalar']['output']>;
-  /** Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the irContentHash you read; a new irId needs none. An incomplete document is saved and returned with its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; keep it for every revision. */
+  /** Save a whole version 3 strategy document ({kind: sigmarail.strategy, version: 3}), passed as pipelineDocument, in the active tenant. Saving an existing strategy requires expectedHash, the irContentHash you read; a new irId needs none. An incomplete document is saved and returned with its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; keep it for every revision. The result also lists requirements: [{id, met, paths}], as ValidateSigmaRailStrategy does. They never block a save or a run; their texts are in GetSigmaRailStrategyAuthoring. An empty requirements list means the strategy was not checked for them, never that it meets them all. */
   sigmarailSaveStrategy?: Maybe<Scalars['GenericScalar']['output']>;
   /** Submit an asynchronous historical backtest for a saved, tenant-owned strategy. Requires a stable idempotencyKey, explicit date bounds and explicit costAssumptions: either {commission_per_share, commission_minimum, slippage_bps} (all numbers >= 0; there are no defaults; unknown keys are rejected), or, for a version 3 strategy, {schema_version: 2, max_fill_quantity, slippage_bps, commission, fees}, four expressions evaluated per fill over fill.* (side, opens, order_type, session, ordered_quantity; then quantity, price, notional; then fill_price), row.* screener fields and literals (ADR 0046). Each must give a known number >= 0 and slippage at most 1000 bps, or the run fails. A capped fill's rest expires (order.last_status partial). Costs are reported as the run's effective cost model, with per-term totals. outOfSamplePeriod is recorded as experiment metadata only and does not create a second run. A version 3 strategy also requires initialCash and benchmark (ADR 0007: no defaults). Inspect the resulting run before conclusions. */
   sigmarailSubmitBacktest?: Maybe<Scalars['GenericScalar']['output']>;
@@ -3151,7 +3151,9 @@ export type Query = {
   sigmarailScreenToV3Query?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the latest or point-in-time price, trend, and relative-strength snapshot for one stock from SigmaRail's read-only daily dataset. The result reports its actual asOfDate, requestedAsOfDate, availabilityStatus, and latestAvailableDate; historical requests may resolve to the latest prior available session. */
   sigmarailStockSnapshot?: Maybe<SigmaRailStockSnapshot>;
-  /** Start here to write a version 3 strategy. Everything a version 3 document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions. Each slot also gives the question it answers, its profile (what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run), which also says what SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one decision session step by step: the data read and when it is cut, the decision, when orders are sent, when each order type fills and where stops are checked, for backtest, paper and live, with every way paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs. */
+  /** One stock's facts, filed periods and price bars for one session. A null value is unknown, not zero. A part that couldn't be loaded is null and has its own error. */
+  sigmarailStockSummary?: Maybe<SigmaRailStockSummary>;
+  /** Start here to write a version 3 strategy. Everything a version 3 document can contain: the five slots and the actions each allows, expression nodes, and fields with their types and descriptions. Each slot also gives the question it answers, its profile (what it does, what its rules can use, its capabilities and outputs with their records, and how its rules run), which also says what SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one decision session step by step: the data read and when it is cut, the decision, when orders are sent, when each order type fills and where stops are checked, for backtest, paper and live, with every way paper differs from the backtest and the record that allows it. requirements lists each requirement's id, slot, text and records: what a strategy may leave out or leave unused, and what happens then. Validate, save and edit say which ones a strategy meets. They are notes, not errors, and never block. Then validate, save or edit, submit a backtest, read its job, report and run facts, and compare runs. */
   sigmarailStrategyAuthoring?: Maybe<Scalars['GenericScalar']['output']>;
   /** Compile a validated SigmaRail PipelineDocument into the LEAN-compatible runtime spec. */
   sigmarailStrategyCompilePipeline?: Maybe<Scalars['GenericScalar']['output']>;
@@ -3169,6 +3171,8 @@ export type Query = {
   sigmarailStrategyDiff?: Maybe<Scalars['GenericScalar']['output']>;
   /** A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest first. versions lists, per content hash, the sign-off that stands (none withdrawn), the Validator decision that stands (a rejection no owner override names, else the latest decision) and whether an owner override covers a rejection. Each record, withdrawal and override gives recorded_at and recorded_by (the member's name, else their email) beside its declared label. contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its version when it was admitted; backtest job, run and report reads give each run's evidence. versions[].saved_at and current_saved_at are when that version was first saved, in UTC (ISO 8601), or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). */
   sigmarailStrategyEvidence?: Maybe<Scalars['GenericScalar']['output']>;
+  /** The worked version 3 strategy examples, in display order. Each has its id, name, a one-sentence description and its complete document, to copy into a new strategy. Read-only. */
+  sigmarailStrategyExamples?: Maybe<Scalars['GenericScalar']['output']>;
   /** Legacy schema 2, not for version 3 strategies: the schema 2 semantic factors and their field mappings. Version 3 fields are in sigmarailStrategyAuthoring. */
   sigmarailStrategyFactors?: Maybe<Scalars['GenericScalar']['output']>;
   /** Validate a PipelineDocument and report runtime-contract errors and warnings. */
@@ -3187,7 +3191,7 @@ export type Query = {
   sigmarailStrategySavedSpecs?: Maybe<Scalars['GenericScalar']['output']>;
   /** List canonical setup recipe packs used to compose strategy PipelineDocuments. */
   sigmarailStrategySetupRecipes?: Maybe<Scalars['GenericScalar']['output']>;
-  /** Validate a version 3 strategy document without saving it. Returns the diagnostics Save would return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. */
+  /** Validate a version 3 strategy document without saving it. Returns the diagnostics Save would return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, with the rules or actions each is about. A requirement that isn't met never changes runnable and never blocks a save or a run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the user what it says before changing the strategy for it: it may be what they want. An empty requirements list means the strategy was not checked for them, never that it meets them all. */
   sigmarailStrategyValidate?: Maybe<Scalars['GenericScalar']['output']>;
   /** Validate a versioned SigmaRail PipelineDocument AST using the canonical strategy package. */
   sigmarailStrategyValidatePipeline?: Maybe<Scalars['GenericScalar']['output']>;
@@ -3766,6 +3770,13 @@ export type QuerySigmarailStockSnapshotArgs = {
 };
 
 
+export type QuerySigmarailStockSummaryArgs = {
+  asOfDate?: InputMaybe<Scalars['String']['input']>;
+  tenantId: Scalars['ID']['input'];
+  ticker: Scalars['String']['input'];
+};
+
+
 export type QuerySigmarailStrategyAuthoringArgs = {
   tenantId: Scalars['ID']['input'];
 };
@@ -3818,6 +3829,11 @@ export type QuerySigmarailStrategyDiffArgs = {
 export type QuerySigmarailStrategyEvidenceArgs = {
   contentHash?: InputMaybe<Scalars['String']['input']>;
   irId: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyExamplesArgs = {
   tenantId: Scalars['ID']['input'];
 };
 
@@ -4327,6 +4343,213 @@ export type SigmaRailStockSnapshot = {
   sma200d?: Maybe<Scalars['Float']['output']>;
   stageCode?: Maybe<Scalars['String']['output']>;
   ticker: Scalars['String']['output'];
+};
+
+export type SigmaRailStockSummary = {
+  __typename?: 'SigmaRailStockSummary';
+  /** The session the figures are for. Null when the stock has no session on or before the date asked for. */
+  asOfDate?: Maybe<Scalars['String']['output']>;
+  /** How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null. */
+  availabilityStatus: Scalars['String']['output'];
+  /** Daily price bars, oldest first, ending at asOfDate. Prices and volumes are adjusted for splits up to the last data load, and not for dividends. A session without a complete price has no bar, but still counts toward the sessions asked for and the averages. So fewer bars than you asked for doesn't mean the history is complete: read hasEarlierBars. Null when there is no session. */
+  bars?: Maybe<Array<SigmaRailStockSummaryBar>>;
+  /** Sales and earnings growth, as filed by this session, as fractions: 0.05 means 5%. A filing counts from the session after its filing date. */
+  growth?: Maybe<SigmaRailStockSummaryGrowth>;
+  /** True when the stock has sessions earlier than the ones asked for in bars. False when it has none, or when the whole history was asked for. Null when there is no session or bars wasn't requested. Use this, not the number of bars, to tell whether the history is complete. */
+  hasEarlierBars?: Maybe<Scalars['Boolean']['output']>;
+  /** This stock's own latest session, even when it is after the date asked for. Null when no prices are stored for the ticker. */
+  latestAvailableDate?: Maybe<Scalars['String']['output']>;
+  /** The latest session stored for any stock. When asOfDate is earlier than this, the figures are not current. Null only when no prices are stored at all. */
+  latestLoadedDate?: Maybe<Scalars['String']['output']>;
+  /** The company's name, exchange, sector and industry. On a past session, these may not be the ones it had on that date. */
+  names?: Maybe<SigmaRailStockSummaryNames>;
+  /** How many institutions held the stock, from the latest quarter that counts by this session. A quarter counts from 45 days after it ends. One with fewer than 50 institutions, or fewer than half as many as the quarter before, counts only from 180 days after it ends, so a small company's figures can be about six months old. */
+  ownership?: Maybe<SigmaRailStockSummaryOwnership>;
+  /** The closing price and what it is measured against. Prices and volumes are adjusted for splits up to the last data load, so on a past session they can differ from the prices traded that day. They are not adjusted for dividends. */
+  price?: Maybe<SigmaRailStockSummaryPrice>;
+  /** The latest 8 fiscal quarters filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session. */
+  quarters?: Maybe<Array<SigmaRailStockSummaryQuarter>>;
+  /** SigmaRail's scores for the stock, from 0 to 100. Higher is better. They are scores, not ranks: 80 does not mean better than 80% of stocks. */
+  ratings?: Maybe<SigmaRailStockSummaryRatings>;
+  /** The date asked for. Null when no date was given. */
+  requestedAsOfDate?: Maybe<Scalars['String']['output']>;
+  /** Profitability and liabilities from the company's latest filings, including any later changes to what it first reported. Known only when asOfDate is the same as latestLoadedDate. On any earlier session every figure here is null. */
+  restated?: Maybe<SigmaRailStockSummaryRestated>;
+  /** The stock's returns and how they rank. Returns are fractions: 0.05 means 5%. They are price change only. Dividends and spin-offs are not included. */
+  strength?: Maybe<SigmaRailStockSummaryStrength>;
+  /** The ticker this answer is for. */
+  ticker: Scalars['String']['output'];
+  /** The company's market value and what the price pays for. On a filing date, the ratios can already use that day's filing. The filed quarters and years show it from the next session. */
+  valuation?: Maybe<SigmaRailStockSummaryValuation>;
+  /** The latest 6 fiscal years filed before this session, oldest first, as filed by then. Empty when none had been filed. Null when there is no session. */
+  years?: Maybe<Array<SigmaRailStockSummaryYear>>;
+};
+
+
+export type SigmaRailStockSummaryBarsArgs = {
+  sessions?: InputMaybe<Scalars['Int']['input']>;
+};
+
+export type SigmaRailStockSummaryBar = {
+  __typename?: 'SigmaRailStockSummaryBar';
+  /** The closing price, in US dollars, adjusted for splits. */
+  close?: Maybe<Scalars['Float']['output']>;
+  /** The session's date. */
+  date?: Maybe<Scalars['String']['output']>;
+  /** The 21-session exponential average of the close, in US dollars. It gives recent sessions more weight. Null before the stock's 21st session. */
+  ema21d?: Maybe<Scalars['Float']['output']>;
+  /** The highest price of the session, in US dollars, adjusted for splits. */
+  high?: Maybe<Scalars['Float']['output']>;
+  /** The lowest price of the session, in US dollars, adjusted for splits. */
+  low?: Maybe<Scalars['Float']['output']>;
+  /** The opening price, in US dollars, adjusted for splits. */
+  open?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the 50 sessions ending here, in US dollars. Null before the stock's 50th session. */
+  sma50d?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the 200 sessions ending here, in US dollars. Null before the stock's 200th session. */
+  sma200d?: Maybe<Scalars['Float']['output']>;
+  /** The closing price of SPY, the S&P 500 ETF, that session, in US dollars, adjusted for splits. Null when SPY has no price that session. */
+  spyClose?: Maybe<Scalars['Float']['output']>;
+  /** The number of shares traded, adjusted for splits. */
+  volume?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryGrowth = {
+  __typename?: 'SigmaRailStockSummaryGrowth';
+  /** Diluted EPS in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. When the earlier quarter was a loss, the change is measured against the size of that loss, so a positive figure can still be a loss. Null when the earlier quarter is unknown or was zero. */
+  arqEpsGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Sales in the latest filed quarter against the same quarter a year earlier, as a fraction: 0.05 means 5%. Null when the earlier quarter is unknown or had no sales. */
+  arqRevenueGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Diluted EPS in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown, zero or a loss. */
+  aryEpsGrowthYoy?: Maybe<Scalars['Float']['output']>;
+  /** Sales in the latest filed fiscal year against the year before, as a fraction: 0.05 means 5%. Null when the year before is unknown or had no sales. */
+  aryRevenueYoyGrowth?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryNames = {
+  __typename?: 'SigmaRailStockSummaryNames';
+  /** False means the sector, industry and exchange were not recorded at the time of this session, so they may differ from the ones it had then. True does not prove that they were: many older sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about companyName. */
+  classificationPit?: Maybe<Scalars['Boolean']['output']>;
+  /** The company's name today, whichever session you ask for. Null when none is stored. */
+  companyName?: Maybe<Scalars['String']['output']>;
+  /** The exchange the stock is listed on. On a past session it may not be the one it had then. Null when none is stored. */
+  exchange?: Maybe<Scalars['String']['output']>;
+  /** The company's industry. On a past session it may not be the one it had then. Null when none is stored. */
+  industry?: Maybe<Scalars['String']['output']>;
+  /** The company's sector. On a past session it may not be the one it had then. Null when none is stored. */
+  sector?: Maybe<Scalars['String']['output']>;
+};
+
+export type SigmaRailStockSummaryOwnership = {
+  __typename?: 'SigmaRailStockSummaryOwnership';
+  /** The last day of the quarter these holdings are for. It is not the date they were filed, which is later. Null when no holders are on file. */
+  instCalendardate?: Maybe<Scalars['String']['output']>;
+  /** The number of institutions holding the stock at the end of the quarter in instCalendardate. Null when no holders are on file. */
+  instShrholders?: Maybe<Scalars['Float']['output']>;
+  /** The change in the number of institutions from the last earlier quarter that counts, in percent: 5 means 5% more holders. That is usually the quarter before, but can be older. It counts holders, not shares. Null when either quarter is missing. */
+  instShrholdersQoqPct?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryPrice = {
+  __typename?: 'SigmaRailStockSummaryPrice';
+  /** The average of the last 14 sessions' true range, as a percent of the closing price: 2.5 means 2.5%. A session's true range runs from its high to its low and includes any gap from the previous close. Null when the stock has fewer than 15 sessions. */
+  atr14Pct?: Maybe<Scalars['Float']['output']>;
+  /** The average number of shares traded a day over the last 50 sessions, adjusted for splits. Null when the stock has fewer than 50 sessions. */
+  avgVol50d?: Maybe<Scalars['Float']['output']>;
+  /** The closing price, in US dollars, adjusted for splits. */
+  close?: Maybe<Scalars['Float']['output']>;
+  /** The highest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions. */
+  high52w?: Maybe<Scalars['Float']['output']>;
+  /** The lowest price of the last 252 sessions, about 52 weeks, in US dollars. Null when the stock has fewer than 252 sessions. */
+  low52w?: Maybe<Scalars['Float']['output']>;
+  /** The close as a percent of the 52-week high: 100 means at the high, and 90 means 10% below it. Null when the stock has fewer than 252 sessions. */
+  priceVs52wHigh?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the last 50 sessions, in US dollars. Null when the stock has fewer than 50 sessions. */
+  sma50d?: Maybe<Scalars['Float']['output']>;
+  /** The average close of the last 200 sessions, in US dollars. Null when the stock has fewer than 200 sessions. */
+  sma200d?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryQuarter = {
+  __typename?: 'SigmaRailStockSummaryQuarter';
+  /** The date this filing was made. Its figures count from the next session. */
+  datekey?: Maybe<Scalars['String']['output']>;
+  /** Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing. */
+  epsdilUsd?: Maybe<Scalars['Float']['output']>;
+  /** Gross profit divided by sales for the quarter, as a fraction: 0.4 means 40%. Null when the quarter has no sales. */
+  grossmargin?: Maybe<Scalars['Float']['output']>;
+  /** Net income divided by sales for the quarter, as a fraction: 0.1 means 10%. Null when the quarter has no sales. */
+  netmargin?: Maybe<Scalars['Float']['output']>;
+  /** The last day of the fiscal period. */
+  reportperiod?: Maybe<Scalars['String']['output']>;
+  /** Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales. */
+  revenueusd?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryRatings = {
+  __typename?: 'SigmaRailStockSummaryRatings';
+  /** A 0 to 100 score: the average of yearly sales growth and yearly EPS growth over three years, in percent. An average below 0 scores 0, and one above 100 scores 100. Null when either growth rate is unknown, which includes a loss now or three years ago. */
+  growthRating?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score that is 60% technical and 40% fundamental. Its technical part is the average of technicalRating and setupQualityRating. Its fundamental part always counts dividends as 0, so the highest score possible is 92. Null when either part is unknown. */
+  overallScore?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score for how tight the price is: narrow daily ranges over the last 30 sessions, a 5-session range that is small next to the 90-session range, and volume that is drying up. Being near the 90-day high adds nothing. Up to 10 of the points go only to a stock at least 85% below that high, so any other stock scores 90 at most. A missing input scores no points. With less than 90 sessions of history, the score uses the sessions the stock has. Null when no score is stored for this session. */
+  setupQualityRating?: Maybe<Scalars['Float']['output']>;
+  /** A 0 to 100 score for the strength of the price trend: relative strength, price against its 50-day and 200-day averages, place in the 52-week range, and volume. With less than a year of history, the averages and the range cover only the sessions the stock has, and a missing relative strength scores no points, so the score can be too high or too low. Null when no score is stored for this session. */
+  technicalRating?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryRestated = {
+  __typename?: 'SigmaRailStockSummaryRestated';
+  /** Liabilities to equity: total liabilities divided by shareholders' equity at the latest quarter end. It is a ratio: 1.5 means $1.50 of liabilities for each $1 of equity. It counts all liabilities, not only borrowings. A negative figure means the company owes more than it owns. Null on any session before latestLoadedDate, or when it is unknown. */
+  mrqDe?: Maybe<Scalars['Float']['output']>;
+  /** Gross profit divided by sales over the last twelve months, as a fraction: 0.4 means 40%. Null on any session before latestLoadedDate, or when there are no twelve-month sales. */
+  mrtGrossmargin?: Maybe<Scalars['Float']['output']>;
+  /** Net income divided by sales over the last twelve months, as a fraction: 0.1 means 10%. Null on any session before latestLoadedDate, or when there are no twelve-month sales. */
+  mrtNetmargin?: Maybe<Scalars['Float']['output']>;
+  /** Return on equity: net income over the last twelve months divided by average shareholders' equity, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average equity are missing. */
+  mrtRoe?: Maybe<Scalars['Float']['output']>;
+  /** Return on invested capital: earnings before interest and tax over the last twelve months divided by average invested capital, as a fraction: 0.15 means 15%. Null on any session before latestLoadedDate, or when twelve-month figures or average invested capital are missing. */
+  mrtRoic?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryStrength = {
+  __typename?: 'SigmaRailStockSummaryStrength';
+  /** How the stock's industry group ranks against other groups that session, from 0 to 100, by the average relative strength of its stocks. Higher is stronger, so 1 is weak, not first. The group comes from the stock's SIC code, a US government industry code, so it can differ from the industry field under names. On a past session, this rank may use industries that some stocks didn't have on that date. Null when it can't be ranked. */
+  industryGroupRank?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 21 sessions, about one month, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf1m?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 252 sessions, about one year, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf1y?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 63 sessions, about three months, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf3m?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 5 sessions, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf5d?: Maybe<Scalars['Float']['output']>;
+  /** Price change over the last 126 sessions, about six months, as a fraction: 0.05 means 5%. Null when the stock's history is too short. */
+  perf6m?: Maybe<Scalars['Float']['output']>;
+  /** Relative strength, from 0 to 100: how the stock's returns over 1, 3, 6 and 12 months rank against all stocks and ETFs that session. Higher is stronger. A stock listed for less than a year is ranked on the periods it has. Null when it can't be ranked. */
+  rsRating?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryValuation = {
+  __typename?: 'SigmaRailStockSummaryValuation';
+  /** Market value, in millions of US dollars: 2500 means $2.5 billion. Null when unknown. */
+  marketcap?: Maybe<Scalars['Float']['output']>;
+  /** Price to earnings: market value divided by net income. A negative figure means the company made a loss, not that the stock is cheap. Null when unknown. */
+  pe?: Maybe<Scalars['Float']['output']>;
+  /** Price to sales: market value divided by sales, rounded to one decimal. 0 is a real ratio below 0.05, not a missing one. Null when unknown. */
+  ps?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailStockSummaryYear = {
+  __typename?: 'SigmaRailStockSummaryYear';
+  /** The date this filing was made. Its figures count from the next session. */
+  datekey?: Maybe<Scalars['String']['output']>;
+  /** Diluted earnings per share for the period, in US dollars. It is the filed figure divided by the filing's exchange rate to the dollar, adjusted for later splits. Null when the diluted figure or the exchange rate is missing. */
+  epsdilUsd?: Maybe<Scalars['Float']['output']>;
+  /** The last day of the fiscal period. */
+  reportperiod?: Maybe<Scalars['String']['output']>;
+  /** Sales for the period, in US dollars. Null when unknown. A 0 can mean the company didn't report sales. */
+  revenueusd?: Maybe<Scalars['Float']['output']>;
 };
 
 export type SingUpMutationInput = {
@@ -6647,6 +6870,24 @@ export type DisableOtpMutationVariables = Exact<{
 
 export type DisableOtpMutation = { __typename?: 'ApiMutation', disableOtp?: { __typename?: 'DisableOTPMutationPayload', ok?: boolean | null } | null };
 
+export type SigmaRailStockPageQueryVariables = Exact<{
+  tenantId: Scalars['ID']['input'];
+  ticker: Scalars['String']['input'];
+  asOfDate?: InputMaybe<Scalars['String']['input']>;
+}>;
+
+
+export type SigmaRailStockPageQuery = { __typename?: 'Query', sigmarailStockSummary?: { __typename?: 'SigmaRailStockSummary', ticker: string, asOfDate?: string | null, requestedAsOfDate?: string | null, latestAvailableDate?: string | null, latestLoadedDate?: string | null, availabilityStatus: string, hasEarlierBars?: boolean | null, names?: { __typename?: 'SigmaRailStockSummaryNames', companyName?: string | null, exchange?: string | null, sector?: string | null, industry?: string | null } | null, price?: { __typename?: 'SigmaRailStockSummaryPrice', close?: number | null, sma50d?: number | null, sma200d?: number | null, high52w?: number | null, low52w?: number | null, avgVol50d?: number | null, atr14Pct?: number | null, priceVs52wHigh?: number | null } | null, strength?: { __typename?: 'SigmaRailStockSummaryStrength', perf5d?: number | null, perf1m?: number | null, perf3m?: number | null, perf6m?: number | null, perf1y?: number | null, rsRating?: number | null, industryGroupRank?: number | null } | null, ratings?: { __typename?: 'SigmaRailStockSummaryRatings', technicalRating?: number | null, setupQualityRating?: number | null, growthRating?: number | null, overallScore?: number | null } | null, valuation?: { __typename?: 'SigmaRailStockSummaryValuation', marketcap?: number | null, pe?: number | null, ps?: number | null } | null, growth?: { __typename?: 'SigmaRailStockSummaryGrowth', arqRevenueGrowthYoy?: number | null, arqEpsGrowthYoy?: number | null, aryRevenueYoyGrowth?: number | null, aryEpsGrowthYoy?: number | null } | null, restated?: { __typename?: 'SigmaRailStockSummaryRestated', mrtGrossmargin?: number | null, mrtNetmargin?: number | null, mrtRoe?: number | null, mrtRoic?: number | null, mrqDe?: number | null } | null, ownership?: { __typename?: 'SigmaRailStockSummaryOwnership', instShrholders?: number | null, instShrholdersQoqPct?: number | null, instCalendardate?: string | null } | null, quarters?: Array<{ __typename?: 'SigmaRailStockSummaryQuarter', reportperiod?: string | null, datekey?: string | null, revenueusd?: number | null, epsdilUsd?: number | null, grossmargin?: number | null, netmargin?: number | null }> | null, years?: Array<{ __typename?: 'SigmaRailStockSummaryYear', reportperiod?: string | null, datekey?: string | null, revenueusd?: number | null, epsdilUsd?: number | null }> | null, bars?: Array<{ __typename?: 'SigmaRailStockSummaryBar', date?: string | null, open?: number | null, high?: number | null, low?: number | null, close?: number | null, volume?: number | null, sma50d?: number | null, sma200d?: number | null, ema21d?: number | null, spyClose?: number | null }> | null } | null };
+
+export type SigmaRailStockWholeHistoryQueryVariables = Exact<{
+  tenantId: Scalars['ID']['input'];
+  ticker: Scalars['String']['input'];
+  asOfDate?: InputMaybe<Scalars['String']['input']>;
+}>;
+
+
+export type SigmaRailStockWholeHistoryQuery = { __typename?: 'Query', sigmarailStockSummary?: { __typename?: 'SigmaRailStockSummary', bars?: Array<{ __typename?: 'SigmaRailStockSummaryBar', date?: string | null, open?: number | null, high?: number | null, low?: number | null, close?: number | null, volume?: number | null, sma50d?: number | null, sma200d?: number | null, ema21d?: number | null, spyClose?: number | null }> | null } | null };
+
 export const PageCursorsFragmentFragmentDoc = {"kind":"Document","definitions":[{"kind":"FragmentDefinition","name":{"kind":"Name","value":"pageCursorsFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"PageCursors"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"around"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"cursor"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrent"}},{"kind":"Field","name":{"kind":"Name","value":"page"}}]}},{"kind":"Field","name":{"kind":"Name","value":"first"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"cursor"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrent"}},{"kind":"Field","name":{"kind":"Name","value":"page"}}]}},{"kind":"Field","name":{"kind":"Name","value":"last"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"cursor"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrent"}},{"kind":"Field","name":{"kind":"Name","value":"page"}}]}},{"kind":"Field","name":{"kind":"Name","value":"next"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"cursor"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrent"}},{"kind":"Field","name":{"kind":"Name","value":"page"}}]}},{"kind":"Field","name":{"kind":"Name","value":"previous"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"cursor"}},{"kind":"Field","name":{"kind":"Name","value":"isCurrent"}},{"kind":"Field","name":{"kind":"Name","value":"page"}}]}}]}}]} as unknown as DocumentNode<PageCursorsFragmentFragment, unknown>;
 export const CommonQueryCurrentUserFragmentFragmentDoc = {"kind":"Document","definitions":[{"kind":"FragmentDefinition","name":{"kind":"Name","value":"commonQueryCurrentUserFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"CurrentUserType"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"email"}},{"kind":"Field","name":{"kind":"Name","value":"firstName"}},{"kind":"Field","name":{"kind":"Name","value":"lastName"}},{"kind":"Field","name":{"kind":"Name","value":"language"}},{"kind":"Field","name":{"kind":"Name","value":"appearance"}},{"kind":"Field","name":{"kind":"Name","value":"roles"}},{"kind":"Field","name":{"kind":"Name","value":"avatar"}},{"kind":"Field","name":{"kind":"Name","value":"otpVerified"}},{"kind":"Field","name":{"kind":"Name","value":"otpEnabled"}}]}}]} as unknown as DocumentNode<CommonQueryCurrentUserFragmentFragment, unknown>;
 export const CommonQueryMembershipFragmentFragmentDoc = {"kind":"Document","definitions":[{"kind":"FragmentDefinition","name":{"kind":"Name","value":"commonQueryMembershipFragment"},"typeCondition":{"kind":"NamedType","name":{"kind":"Name","value":"TenantMembershipType"}},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"role"}},{"kind":"Field","name":{"kind":"Name","value":"invitationAccepted"}},{"kind":"Field","name":{"kind":"Name","value":"inviteeEmailAddress"}},{"kind":"Field","name":{"kind":"Name","value":"invitationToken"}},{"kind":"Field","name":{"kind":"Name","value":"userId"}},{"kind":"Field","name":{"kind":"Name","value":"firstName"}},{"kind":"Field","name":{"kind":"Name","value":"lastName"}},{"kind":"Field","name":{"kind":"Name","value":"userEmail"}},{"kind":"Field","name":{"kind":"Name","value":"avatar"}}]}}]} as unknown as DocumentNode<CommonQueryMembershipFragmentFragment, unknown>;
@@ -6788,3 +7029,5 @@ export const GenerateOtpDocument = {"kind":"Document","definitions":[{"kind":"Op
 export const VerifyOtpDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"verifyOtp"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"VerifyOTPMutationInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"verifyOtp"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"otpVerified"}}]}}]}}]} as unknown as DocumentNode<VerifyOtpMutation, VerifyOtpMutationVariables>;
 export const ValidateOtpDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"validateOtp"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ValidateOTPMutationInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"validateOtp"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"access"}},{"kind":"Field","name":{"kind":"Name","value":"refresh"}}]}}]}}]} as unknown as DocumentNode<ValidateOtpMutation, ValidateOtpMutationVariables>;
 export const DisableOtpDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"mutation","name":{"kind":"Name","value":"disableOtp"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"input"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"DisableOTPMutationInput"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"disableOtp"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"input"},"value":{"kind":"Variable","name":{"kind":"Name","value":"input"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"ok"}}]}}]}}]} as unknown as DocumentNode<DisableOtpMutation, DisableOtpMutationVariables>;
+export const SigmaRailStockPageDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"SigmaRailStockPage"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"tenantId"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ID"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"ticker"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"asOfDate"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sigmarailStockSummary"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"tenantId"},"value":{"kind":"Variable","name":{"kind":"Name","value":"tenantId"}}},{"kind":"Argument","name":{"kind":"Name","value":"ticker"},"value":{"kind":"Variable","name":{"kind":"Name","value":"ticker"}}},{"kind":"Argument","name":{"kind":"Name","value":"asOfDate"},"value":{"kind":"Variable","name":{"kind":"Name","value":"asOfDate"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"ticker"}},{"kind":"Field","name":{"kind":"Name","value":"asOfDate"}},{"kind":"Field","name":{"kind":"Name","value":"requestedAsOfDate"}},{"kind":"Field","name":{"kind":"Name","value":"latestAvailableDate"}},{"kind":"Field","name":{"kind":"Name","value":"latestLoadedDate"}},{"kind":"Field","name":{"kind":"Name","value":"availabilityStatus"}},{"kind":"Field","name":{"kind":"Name","value":"hasEarlierBars"}},{"kind":"Field","name":{"kind":"Name","value":"names"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"companyName"}},{"kind":"Field","name":{"kind":"Name","value":"exchange"}},{"kind":"Field","name":{"kind":"Name","value":"sector"}},{"kind":"Field","name":{"kind":"Name","value":"industry"}}]}},{"kind":"Field","name":{"kind":"Name","value":"price"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"close"}},{"kind":"Field","name":{"kind":"Name","value":"sma50d"}},{"kind":"Field","name":{"kind":"Name","value":"sma200d"}},{"kind":"Field","name":{"kind":"Name","value":"high52w"}},{"kind":"Field","name":{"kind":"Name","value":"low52w"}},{"kind":"Field","name":{"kind":"Name","value":"avgVol50d"}},{"kind":"Field","name":{"kind":"Name","value":"atr14Pct"}},{"kind":"Field","name":{"kind":"Name","value":"priceVs52wHigh"}}]}},{"kind":"Field","name":{"kind":"Name","value":"strength"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"perf5d"}},{"kind":"Field","name":{"kind":"Name","value":"perf1m"}},{"kind":"Field","name":{"kind":"Name","value":"perf3m"}},{"kind":"Field","name":{"kind":"Name","value":"perf6m"}},{"kind":"Field","name":{"kind":"Name","value":"perf1y"}},{"kind":"Field","name":{"kind":"Name","value":"rsRating"}},{"kind":"Field","name":{"kind":"Name","value":"industryGroupRank"}}]}},{"kind":"Field","name":{"kind":"Name","value":"ratings"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"technicalRating"}},{"kind":"Field","name":{"kind":"Name","value":"setupQualityRating"}},{"kind":"Field","name":{"kind":"Name","value":"growthRating"}},{"kind":"Field","name":{"kind":"Name","value":"overallScore"}}]}},{"kind":"Field","name":{"kind":"Name","value":"valuation"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"marketcap"}},{"kind":"Field","name":{"kind":"Name","value":"pe"}},{"kind":"Field","name":{"kind":"Name","value":"ps"}}]}},{"kind":"Field","name":{"kind":"Name","value":"growth"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"arqRevenueGrowthYoy"}},{"kind":"Field","name":{"kind":"Name","value":"arqEpsGrowthYoy"}},{"kind":"Field","name":{"kind":"Name","value":"aryRevenueYoyGrowth"}},{"kind":"Field","name":{"kind":"Name","value":"aryEpsGrowthYoy"}}]}},{"kind":"Field","name":{"kind":"Name","value":"restated"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"mrtGrossmargin"}},{"kind":"Field","name":{"kind":"Name","value":"mrtNetmargin"}},{"kind":"Field","name":{"kind":"Name","value":"mrtRoe"}},{"kind":"Field","name":{"kind":"Name","value":"mrtRoic"}},{"kind":"Field","name":{"kind":"Name","value":"mrqDe"}}]}},{"kind":"Field","name":{"kind":"Name","value":"ownership"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"instShrholders"}},{"kind":"Field","name":{"kind":"Name","value":"instShrholdersQoqPct"}},{"kind":"Field","name":{"kind":"Name","value":"instCalendardate"}}]}},{"kind":"Field","name":{"kind":"Name","value":"quarters"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"reportperiod"}},{"kind":"Field","name":{"kind":"Name","value":"datekey"}},{"kind":"Field","name":{"kind":"Name","value":"revenueusd"}},{"kind":"Field","name":{"kind":"Name","value":"epsdilUsd"}},{"kind":"Field","name":{"kind":"Name","value":"grossmargin"}},{"kind":"Field","name":{"kind":"Name","value":"netmargin"}}]}},{"kind":"Field","name":{"kind":"Name","value":"years"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"reportperiod"}},{"kind":"Field","name":{"kind":"Name","value":"datekey"}},{"kind":"Field","name":{"kind":"Name","value":"revenueusd"}},{"kind":"Field","name":{"kind":"Name","value":"epsdilUsd"}}]}},{"kind":"Field","name":{"kind":"Name","value":"bars"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"sessions"},"value":{"kind":"IntValue","value":"1260"}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"date"}},{"kind":"Field","name":{"kind":"Name","value":"open"}},{"kind":"Field","name":{"kind":"Name","value":"high"}},{"kind":"Field","name":{"kind":"Name","value":"low"}},{"kind":"Field","name":{"kind":"Name","value":"close"}},{"kind":"Field","name":{"kind":"Name","value":"volume"}},{"kind":"Field","name":{"kind":"Name","value":"sma50d"}},{"kind":"Field","name":{"kind":"Name","value":"sma200d"}},{"kind":"Field","name":{"kind":"Name","value":"ema21d"}},{"kind":"Field","name":{"kind":"Name","value":"spyClose"}}]}}]}}]}}]} as unknown as DocumentNode<SigmaRailStockPageQuery, SigmaRailStockPageQueryVariables>;
+export const SigmaRailStockWholeHistoryDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"SigmaRailStockWholeHistory"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"tenantId"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"ID"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"ticker"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}},{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"asOfDate"}},"type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"sigmarailStockSummary"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"tenantId"},"value":{"kind":"Variable","name":{"kind":"Name","value":"tenantId"}}},{"kind":"Argument","name":{"kind":"Name","value":"ticker"},"value":{"kind":"Variable","name":{"kind":"Name","value":"ticker"}}},{"kind":"Argument","name":{"kind":"Name","value":"asOfDate"},"value":{"kind":"Variable","name":{"kind":"Name","value":"asOfDate"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"bars"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"date"}},{"kind":"Field","name":{"kind":"Name","value":"open"}},{"kind":"Field","name":{"kind":"Name","value":"high"}},{"kind":"Field","name":{"kind":"Name","value":"low"}},{"kind":"Field","name":{"kind":"Name","value":"close"}},{"kind":"Field","name":{"kind":"Name","value":"volume"}},{"kind":"Field","name":{"kind":"Name","value":"sma50d"}},{"kind":"Field","name":{"kind":"Name","value":"sma200d"}},{"kind":"Field","name":{"kind":"Name","value":"ema21d"}},{"kind":"Field","name":{"kind":"Name","value":"spyClose"}}]}}]}}]}}]} as unknown as DocumentNode<SigmaRailStockWholeHistoryQuery, SigmaRailStockWholeHistoryQueryVariables>;

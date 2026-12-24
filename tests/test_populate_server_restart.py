@@ -44,8 +44,8 @@ def _populator(client, monkeypatch):
     monkeypatch.setattr("sigmarail.populate.get_client", lambda: client)
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = client
-    pop._chunk_scope = None
-    pop._chunk_sql_params = lambda spec, s, e, force_refresh=False: {}
+    pop._work = None
+    pop._chunk_sql_params = lambda spec, s, e: {}
     pop._transform_run_sql = lambda spec, params: "INSERT chunk"
     pop._transform_label = lambda spec: "xform_t"
     pop._populate_query_settings = lambda *a, **k: {}
@@ -105,16 +105,18 @@ def test_a_memory_error_after_the_restart_still_splits_the_chunk(monkeypatch):
     client = _RestartingClient(drops=1, then="Code: 241. DB::Exception: Query memory limit exceeded")
     pop = _populator(client, monkeypatch)
     pop._ticker_separable = lambda spec: True
-    pop._chunk_scope = ["AAA", "BBB"]
+    pop._work = {"work_build": "1", "work_target": "t", "work_round": 2, "work_chunk": 1,
+                 "work_parts": 1, "work_part": 0}
+    pop._work_part_tickers = lambda: 2
     halves = []
 
-    def split(spec, start, end, size, scope, merge_table=None, force_refresh=False):
-        halves.append(scope)
+    def split(spec, start, end, size, merge_table=None):
+        halves.append(dict(pop._work))
         return True
 
-    pop._execute_transform_with_ticker_halves = split
+    pop._execute_transform_in_hash_parts = split
     assert pop._execute_transform_for_chunk_with_recovery(object(), "2024-01-01", "2024-06-28", 180)
-    assert halves == [["AAA", "BBB"]], "the rerun went through the memory recovery"
+    assert [h["work_chunk"] for h in halves] == [1], "the rerun went through the memory recovery"
 
 
 def test_settings_are_rebuilt_after_the_restart(monkeypatch):

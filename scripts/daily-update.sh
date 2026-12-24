@@ -114,7 +114,7 @@ log "Configured environment: $VENV_PATH"
 log "Production database target is resolved from SigmaRail configuration."
 
 # Stop on partial load failure so populate never republishes stale inputs as success.
-if ! run_step "Sharadar download and load" "${LOAD_COMMAND[@]}" --download --backup --mode prod; then
+if ! run_step "Sharadar download and load" "${LOAD_COMMAND[@]}" --download --backup --mode prod --apply-renames; then
   notify "SigmaRail update failed" "Sharadar load failed; populate was not started"
   exit 1
 fi

@@ -2,7 +2,7 @@
 name: verifier
 description: Confirm that a merged SigmaRail change is deployed and behaves as its issue says on the running local stack. Give it the issue number, the merge commit and the behaviour to check. Read-only against production. Use as the last step before an issue is marked Done.
 tools: Bash, Read, Grep, Glob
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 ---
 

@@ -18,10 +18,11 @@ One host runs the Compose stack in `deploy/compose.primary.yml`, built from the 
 | `mcp-gateway` | `packages/mcp-gateway` | Public `/sigmarail/mcp` endpoint with OAuth through the Tailscale identity provider ([0019](../adr/0019-retire-vera-mcp.md)) |
 | `backtest-worker` | `packages/backtest-worker` | Claims run jobs, builds run packages, starts LEAN containers |
 | `paper-runner` | the `backtest-worker` image (Compose profile `paper`) | Starts, supervises and stops paper deployments, one LEAN live container each, and runs their nightly capture ([0100](../adr/0100-paper-deployment-hosting.md), [0099](../adr/0099-live-session-inputs.md)) |
-| `data-updater` | `deploy/data-updater.Dockerfile` | Scheduled Sharadar load, transforms and populate into ClickHouse |
+| `data-updater` | `deploy/data-updater.Dockerfile` | The nightly container: scheduled Sharadar load, transforms and populate into ClickHouse, always built from `main` |
+| `data-dev` | the `data-updater` image (Compose profile `data-dev`) | The Lead's development container: no scheduler, the work folder's data code mounted, run by hand against staging ([0133](../adr/0133-work-folder-staging-channel.md)) |
 | LEAN | `ghcr.io/sigmarail/lean/lean-clickhouse:<sha12>` | Started per run by the worker, and per paper deployment by `paper-runner` (`sigmarail-live-<id8>`, labelled `org.sigmarail.purpose=live`); reads prices from ClickHouse |
 
-Studio (`packages/webapp`, SigmaRail screens in `src/sigmaRail`) isn't a Compose service: it is the work folder's Vite dev server on port 4300 against the staging backend ([0085](../adr/0085-standing-team-and-live-review.md)).
+Studio (`packages/webapp`, SigmaRail screens in `src/sigmaRail`) is the Compose service `frontend-dev`: a Vite dev server that mounts the work folder read-only and serves it on port 4300 against the staging backend, with Storybook on 5002 ([0085](../adr/0085-standing-team-and-live-review.md)).
 
 ClickHouse holds market data, derived metrics, and run results and artifacts (`strategy_runs`, `strategy_run_artifacts`). Postgres holds what people and agents author.
 

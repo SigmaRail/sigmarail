@@ -23,18 +23,21 @@ The **New backtest** form asks for:
 - **Trading costs**: a commission per share, a minimum commission per order, and slippage in
   basis points (5 bps is 0.05%). Every cost is required: enter 0 to leave one out.
 
-If the strategy has been run before, the form fills in that run's settings, and says so. Change
-what you need, then press **Queue backtest**. The run waits its turn, then runs. **Explain this
-form** opens the Learn panel on the form.
+The form opens with the latest 252 trading days that have data (about a year), $100,000 and SPY. The
+costs start empty; the grey numbers in their boxes are examples, not defaults. If the strategy has
+been run before, the form fills in that run's settings instead, and says so. Change what you need,
+then press **Queue backtest**. The run waits its turn, then runs. **Explain this form** opens the
+Learn panel on the form.
 
 The [glossary](glossary.md#run_backtest) has the same steps in short form.
 
 ## Find a run
 
 The **Runs** page lists every backtest, newest first. Each card shows the strategy's name, the
-period, whether it traded at the open or the close, and its total return, Sharpe ratio and
-maximum drawdown. **⚠ older version** on a card means the strategy has been saved again since
-that run, so the run doesn't show what the strategy does now.
+period, whether it traded at the open or the close, and its total return, Sharpe ratio (the return
+compared with how much it swings from day to day) and maximum drawdown. **⚠ older version** on a
+card means the strategy has been saved again since that run, so the run doesn't show what the
+strategy does now.
 
 To narrow the list, search by strategy name or run ID, pick one strategy, or show only runs that
 are done, still running or failed. **More filters** narrows it by Sharpe ratio, total return or
@@ -69,17 +72,37 @@ example "Returned −2.8% against −3.5% for SPY over the same sessions (+0.8 p
 A line under the tiles repeats the run's settings: period, starting equity, costs and benchmark.
 
 Further down, **Benchmark comparison & active risk** charts the growth of $100 in the strategy and
-the benchmark, with beta, correlation, up- and down-market capture, alpha and information ratio.
-You can add other benchmarks to the chart. **Drawdowns and recoveries** lists the worst falls,
-when each started, bottomed and recovered, and whether it is still going. **Where the result
-comes from** shows, per session on average, how many stocks each step of the strategy passed
-along: rows the Universe read, its members, the Alpha picks, the targets and the positions held.
+the benchmark. You can add other benchmarks to the chart. Beside correlation and up- and down-market
+capture, it shows three measures worked out from daily returns:
+
+- **Beta**: how much the strategy tended to move when the benchmark moved 1%. A beta of 0.5 means
+  about half as much.
+- **Return above SPY (annualised)**, with your benchmark's name in place of SPY: the average daily
+  return above the benchmark's, multiplied by 252 sessions, about a year of trading. On a run of
+  fewer than 252 sessions the label says how many it was scaled up from, such as "annualised from 67
+  sessions", and the figure can be large and unstable. It isn't alpha. Alpha also takes out the part
+  of the return that came from moving with the benchmark (beta), and the risk-free rate, which is
+  what cash earns without risk. SigmaRail holds no risk-free rate, so the panel shows no alpha. That
+  alpha has nothing to do with the Alpha step, which picks stocks.
+- **Information ratio**: the return above the benchmark divided by how far the strategy's daily
+  returns typically differ from the benchmark's, scaled to a year. Higher means the lead over the
+  benchmark was steadier.
+
+A measure that can't be calculated shows a dash, and a line under the figures says why.
+
+**Drawdowns and recoveries** lists the worst falls, when each started, bottomed and recovered, and
+whether it is still going. **Where the result comes from** shows, per session on average, how many
+stocks each step of the strategy passed along: rows the Universe read, its members, the Alpha picks,
+the targets and the positions held.
 
 ### Trades
 
 The **Trades** tab measures the closed trades: expectancy, average win and loss, largest win and
-loss, average time held, the longest winning and losing streaks, and how far trades went against
-you and for you while they were open. A chart plots each trade's worst point against its best.
+loss, average time held, the longest winning and losing streaks, and how far trades went against you
+and for you while they were open. Expectancy is what each closing sale earned on average, after
+fees, as a multiple of the average losing sale: +0.20 means a fifth of an average loss gained per
+sale, and below zero means the sales lost money on average. A chart plots each trade's worst point
+against its best.
 
 The trades table lists each closed trade with its entry and exit, profit or loss, return, worst
 and best while open, and days held. Filter it to wins or losses, or switch to the lots still open
@@ -122,10 +145,15 @@ by](glossary.md#stopped_by), and the later rules that were [also true](glossary.
 
 ## Compare runs
 
-On the **Runs** page, tick **Select for comparison** on two or more runs, then press
-**Compare**. The comparison charts each run's equity from the same start and lists their results
-side by side: total and annual return, Sharpe and Sortino ratios, maximum drawdown, win rate,
-profit factor, trades, fees and streaks.
+On the **Runs** page, tick **Select for comparison** on two or more runs, then press **Compare**.
+The comparison charts each run's equity from the same start and lists their results side by side:
+total and annual return, Sharpe and Sortino ratios, maximum drawdown, win rate, expectancy,
+profit factor, trades, fees and streaks. Two of these are new here:
+
+- **Sortino ratio**: like the Sharpe ratio, but it compares the return only with the swings on
+  losing days, so large gains don't count against it.
+- **Profit factor**: the total made on winning trades divided by the total lost on losing ones,
+  before commission. Above 1, the winners made more than the losers lost.
 
 **What differs** lists every setting that isn't the same across the runs. When the runs cover
 different periods, start with different capital or have different costs, Studio says they can't
@@ -139,16 +167,37 @@ A backtest shows what your rules would have done on history, under the fills and
 It can't show what the market will do next, and its fills are a model:
 
 - Orders fill against each session's open, high, low and close by [fixed
-  rules](glossary.md#daily_bar_fill). A market order fills at the open, or at the close when the
-  strategy trades at the close. Your orders never move the price.
-- Under Trade at the close, a backtest decides on the session's official close and trades at it.
-  Live trading can't see that close in time; [the 15:45 stand-in](glossary.md#close_stand_in)
-  explains the difference.
+  rules](glossary.md#daily_bar_fill). Under Trade at the open, a market order fills at
+  that session's open. Under Trade at the close, it fills at the close the strategy decides on or at
+  the next session's open, whichever its rule asks for. Your orders never move the price.
+- Under Trade at the close, a backtest decides on the session's official close, and a market
+  order at the close fills at that same close. Live trading can't see that close in time; [the 15:45
+  stand-in](glossary.md#close_stand_in) explains the difference.
 - Slippage is the fixed amount you entered, on every fill.
 
-A good backtest is also not enough to trade a strategy on paper. [Promotion to
-paper](glossary.md#promotion) needs Risk to sign off the version's limits before its run is made,
-and the Validator to accept the version. A run made before Risk's sign-off doesn't count: run a new
-backtest once Risk has signed off.
+### Before you believe a good result
+
+- **How many trades made it?** Open **Trades**. If two or three trades made most of the profit,
+  you have learned about those trades, not about the rules.
+- **How many versions did you try?** Try 20 versions and the best will look good partly by luck.
+  Keep count, and set aside a period you don't look at until you have finished choosing.
+- **What did the benchmark do?** A gain of 12% in a year when the benchmark gained 20% is a poor
+  result with more work.
+- **Would another start date change the answer?** Run the same version over a period with a bad
+  market in it.
+- **Did you enter real costs?** Commission and slippage are the numbers you typed. At 0, every
+  trade is free, which flatters a strategy that trades often.
+- **Does a rule read a stock's sector, industry, exchange or type, or its industry's rank?** Those
+  labels were recorded daily only from December 2026. Before that, a backtest may use a label the
+  stock didn't have yet. Today's ticker list also decides which stocks a past day includes, which
+  rarely matters.
+
+### From a good result to paper
+
+A good backtest is not enough to trade a strategy on paper. [Promotion to
+paper](glossary.md#promotion) also needs two reviews of that exact version: Risk's sign-off on its
+limits, before the run is made, and the Validator's accept. A run made before Risk's sign-off doesn't
+count, so run a new backtest after it. [Getting started](getting-started.md#4-run-it-on-paper)
+explains both reviews, and what they mean when you work alone.
 
 Next: [Paper trading](paper-trading.md).
