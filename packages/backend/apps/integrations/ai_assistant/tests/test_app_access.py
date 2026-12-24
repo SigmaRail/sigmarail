@@ -5,6 +5,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.conf import settings
 from django.urls import reverse
 from django.utils import timezone
 from graphql import get_named_type, is_abstract_type, is_object_type
@@ -15,6 +16,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from apps.integrations.ai_assistant import app_access
 from apps.integrations.ai_assistant.models import ConnectedApp
 from apps.multitenancy.models import ActionLog
+from apps.users.authentication import JSONWebTokenChannelsAuthentication
 from config.schema import schema
 
 GRAPHQL = "/api/graphql/"
@@ -104,6 +106,10 @@ SAVE = """mutation($t: ID!) {
 }"""
 
 
+DEPLOYMENT = {"deployment_id": "d1", "requested_action": "stop", "ir_id": "s1", "account_profile_id": "a1"}
+STOP = 'mutation($t: ID!) { sigmarailRequestDeployment(tenantId: $t, action: "stop", deploymentId: "d1") }'
+
+
 @pytest.fixture
 def writes(monkeypatch):
     """Stand in for the write resolvers; what is tested is whether a request reaches them."""
@@ -118,7 +124,7 @@ def writes(monkeypatch):
         monkeypatch.setattr(field, "resolve", resolve)
 
     stand_in("sigmarailSaveStrategy", {"ok": True, "irId": "s1", "created": True, "written": True})
-    stand_in("sigmarailRequestDeployment", {"ok": True, "deployment": {"deployment_id": "d1"}})
+    stand_in("sigmarailRequestDeployment", {"ok": True, "deployment": DEPLOYMENT})
     stand_in("sigmarailSubmitBacktest", {"ok": False, "code": "X", "message": "Refused."})
     stand_in("sigmarailOverrideValidatorRejection", {"ok": True})
     return reached
@@ -176,6 +182,35 @@ class TestWhatAnAppMayDo:
         assert messages(body) == ([] if allowed else [app_access.CLOSED_MESSAGE])
         assert bool(writes) is allowed
 
+    def test_a_stop_tells_only_what_the_app_may_see(self, person, app, writes):
+        def stop():
+            return send(person, app, STOP, {"t": person.tenant_gid})["data"]["sigmarailRequestDeployment"]["deployment"]
+
+        assert stop() == DEPLOYMENT
+        ConnectedApp.objects.update(permissions=["deployments.stop"])
+        assert stop() == {"deployment_id": "d1", "requested_action": "stop"}
+
+    @pytest.mark.parametrize("run", ["paper:d1", "  paper:d1"])
+    def test_a_paper_deployments_run_facts_need_see_paper_trading(self, person, app, run):
+        query = 'query($t: ID!, $r: String!) { runFacts(tenantId: $t, run: $r, view: "summary") }'
+        ConnectedApp.objects.update(permissions=["strategies.read"])
+        assert messages(send(person, app, query, {"t": person.tenant_gid, "r": run})) == [
+            app_access.switched_off_message("Claude", "deployments.read")
+        ]
+        backtest = send(person, app, query, {"t": person.tenant_gid, "r": "r1"})
+        assert backtest["data"]["runFacts"]["code"] == "not_found"
+
+    def test_an_apps_token_works_only_on_graphql(self, person, app):
+        token = AccessToken.for_user(person)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_TENANT_ID=person.tenant_gid)
+        assert client.get("/api/screens/saved").status_code == 200
+        token[app_access.APP_CLAIM] = app.pk
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_TENANT_ID=person.tenant_gid)
+        assert client.get("/api/screens/saved").status_code in (401, 403)
+        scope = {"headers": [(b"cookie", f"{settings.ACCESS_TOKEN_COOKIE}={token}".encode())]}
+        assert JSONWebTokenChannelsAuthentication().authenticate(scope) is None
+
     def test_no_permission_lets_an_app_override_the_validator(self, person, app, writes):
         ConnectedApp.objects.update(permissions=EVERY_CODE)
         query = 'mutation($t: ID!) { sigmarailOverrideValidatorRejection(tenantId: $t, rejectionId: "r", reason: "x") }'
@@ -193,7 +228,8 @@ class TestWhatAnAppMayDo:
     def test_a_disconnected_app_gets_nothing(self, person, app):
         ConnectedApp.objects.update(disconnected_at=timezone.now())
         assert messages(send(person, app, "{ currentUser { email } }")) == [
-            "Claude is disconnected. You can allow it again in SigmaRail, in your profile under Connected apps."
+            "SigmaRail refused this request because Claude is disconnected. "
+            "You can allow it again in SigmaRail, in your profile under Connected apps."
         ]
 
     def test_an_app_no_row_matches_gets_nothing(self, person, app, user_factory):
@@ -201,7 +237,7 @@ class TestWhatAnAppMayDo:
         for user, claim in ((person, 10**9), (other, app.pk)):
             body = send(user, claim, "{ currentUser { email } }")
             assert not (body.get("data") or {}).get("currentUser")
-            assert "is disconnected" in messages(body)[0]
+            assert messages(body)[0] == app_access.UNKNOWN_APP_MESSAGE
 
     def test_the_person_is_not_limited_in_their_own_session(self, person, app, writes):
         ConnectedApp.objects.update(permissions=[], disconnected_at=timezone.now())
@@ -217,8 +253,9 @@ class TestWhatAnAppMayDo:
 
 @pytest.mark.django_db
 class TestActivityLog:
-    def test_a_change_names_the_app_that_made_it(self, person, app, writes):
-        send(person, app, SAVE, {"t": person.tenant_gid})
+    @pytest.mark.parametrize("bare_id", [False, True])
+    def test_a_change_names_the_app_that_made_it(self, person, app, writes, bare_id):
+        send(person, app, SAVE, {"t": str(person.first_tenant.pk) if bare_id else person.tenant_gid})
         entry = ActionLog.objects.get(actor_type="AI_AGENT")
         assert (entry.tenant_id, entry.actor_user_id) == (person.first_tenant.pk, person.pk)
         assert (entry.action_type, entry.entity_type, entry.entity_id) == ("CREATE", "strategy", "s1")
@@ -235,7 +272,7 @@ class TestActivityLog:
 
 @pytest.mark.django_db
 class TestAccountSettings:
-    LIST = """{ myConnectedApps { id name connected firstConnectedAt lastUsedAt
+    LIST = """{ myConnectedApps { id name shared connected firstConnectedAt lastUsedAt
         permissions { code kind title description allowed } } }"""
     CHANGE = """mutation($i: ID!, $p: [String!], $c: Boolean) {
         updateConnectedApp(id: $i, permissions: $p, connected: $c) {
@@ -246,6 +283,11 @@ class TestAccountSettings:
         apps = send(person, None, self.LIST)["data"]["myConnectedApps"]
         assert [found["name"] for found in apps] == ["Claude"]
         assert [permission["code"] for permission in apps[0]["permissions"]] == EVERY_CODE
+
+    def test_says_which_entry_apps_share(self, person, app):
+        ConnectedApp.seen(person, "")
+        apps = send(person, None, self.LIST)["data"]["myConnectedApps"]
+        assert {a["name"]: a["shared"] for a in apps} == {"Claude": False, "Unidentified app": True}
 
     def test_changes_one_app_and_leaves_the_others(self, person, app):
         other = ConnectedApp.objects.create(user=person, client_id="app-2", name="ChatGPT")

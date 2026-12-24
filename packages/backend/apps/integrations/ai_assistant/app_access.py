@@ -16,6 +16,8 @@ from dataclasses import dataclass
 
 from rest_framework.exceptions import PermissionDenied
 
+from apps.sigmarail_bridge.paper_record import PAPER_RUN_PREFIX
+
 logger = logging.getLogger(__name__)
 
 APP_CLAIM = "connected_app"
@@ -52,7 +54,7 @@ PERMISSIONS = (
     ),
     AppPermission(
         "strategies.write", "write", "Save strategies and screens",
-        "Create strategies and screens, and change saved ones.",
+        "Create strategies and screens, and change saved ones. An app sees the rules of a strategy it saves.",
     ),
     AppPermission(
         "backtests.run", "write", "Run backtests",
@@ -60,7 +62,8 @@ PERMISSIONS = (
     ),
     AppPermission(
         "decisions.record", "write", "Record decisions",
-        "Record research, risk and Validator decisions, and withdraw a risk sign-off.",
+        "Record research, risk and Validator decisions, and withdraw a risk sign-off. "
+        "Paper trading needs a Validator accept, and an app can record one.",
     ),
     AppPermission(
         "deployments.stop", "write", "Stop paper trading",
@@ -237,12 +240,20 @@ WRITE_LOG = {
     "sigmarailRequestDeployment": ("DEACTIVATE", "paper_deployment"),
 }
 
-CLOSED_MESSAGE = "Connected apps can't do this. Do it in SigmaRail yourself."
+CLOSED_MESSAGE = (
+    "SigmaRail refused this request because it asks for something no connected app may do. "
+    "If SigmaRail Studio offers it, you can do it there yourself."
+)
+UNKNOWN_APP_MESSAGE = (
+    "SigmaRail refused this request because it no longer has a record of this app. "
+    "Sign in to SigmaRail from the app again."
+)
 
 
 def disconnected_message(name: str) -> str:
     return (
-        f"{name} is disconnected. You can allow it again in SigmaRail, in your profile under Connected apps."
+        f"SigmaRail refused this request because {name} is disconnected. "
+        "You can allow it again in SigmaRail, in your profile under Connected apps."
     )
 
 
@@ -258,6 +269,8 @@ def required_permission(parent_type: str, field: str, args: dict, *, query_type:
     if field.startswith("__") or parent_type.startswith("__"):
         return BASIC
     if parent_type == query_type:
+        if field == "runFacts" and str(args.get("run")).strip().startswith(PAPER_RUN_PREFIX):
+            return "deployments.read"  # the same field reads a paper deployment's sessions
         return QUERY_FIELDS.get(field)
     if parent_type == mutation_type:
         if field == "sigmarailRequestDeployment" and args.get("action") != "stop":
@@ -295,6 +308,8 @@ class ConnectedAppMiddleware:
         result = next(root, info, **args)
         if info.parent_type is schema.mutation_type:
             self._log_write(app, info, args, result)
+            if info.field_name == "sigmarailRequestDeployment" and "deployments.read" not in app.permissions:
+                result = _without_deployment_details(result)
         return result
 
     @staticmethod
@@ -311,7 +326,7 @@ class ConnectedAppMiddleware:
                 app = ConnectedApp.objects.filter(pk=claim, user_id=context.user.pk).first()
                 if app is None:
                     # The token says it is an app's, and no app of this person matches it.
-                    raise PermissionDenied(disconnected_message(UNIDENTIFIED_APP))
+                    raise PermissionDenied(UNKNOWN_APP_MESSAGE)
                 context.is_ai_agent_request = True
             context._connected_app = app
         if app is not None and app.disconnected_at is not None:
@@ -320,7 +335,7 @@ class ConnectedAppMiddleware:
 
     @staticmethod
     def _log_write(app, info, args, result):
-        from apps.multitenancy.middleware import TenantUserRoleMiddleware
+        from apps.sigmarail_bridge.graphql import tenant_key
         from common.action_logging.service import log_action
 
         if info.field_name not in WRITE_LOG or not isinstance(result, dict) or not result.get("ok"):
@@ -332,7 +347,7 @@ class ConnectedAppMiddleware:
             action = "CREATE"
         entity_id, entity_name = _written_entity(args, result)
         log_action(
-            tenant_id=TenantUserRoleMiddleware._get_tenant_id_from_arguments(args),
+            tenant_id=tenant_key(args["tenant_id"]),
             action_type=action,
             entity_type=entity,
             entity_id=entity_id,
@@ -342,6 +357,14 @@ class ConnectedAppMiddleware:
             metadata={"app": app.label},
             force_log=True,
         )
+
+
+def _without_deployment_details(result):
+    """A stop's answer for an app that may not see paper trading: that it was asked, and nothing else."""
+    if not isinstance(result, dict) or not isinstance(result.get("deployment"), dict):
+        return result
+    kept = {key: result["deployment"].get(key) for key in ("deployment_id", "requested_action")}
+    return {**result, "deployment": kept}
 
 
 def _written_entity(args: dict, result: dict) -> tuple[str, str]:

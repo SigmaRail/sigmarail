@@ -82,6 +82,7 @@ The named tools come from the operation files; `mutation-allowlist.txt` lists th
 them. An app may also send its own GraphQL through `execute`. Either way, the backend checks every
 field against what the person lets that app do, in their profile under Connected apps
 ([ADR 0146](adr/0146-connected-app-permissions.md)). A field that no permission covers is refused.
+The token the backend gives Apollo for an app works only on the GraphQL endpoint.
 
 For an as-of request, inspect `requestedAsOfDate`, `asOfDate`, `availabilityStatus`, and
 `latestAvailableDate`. `prior_available` means the requested session was missing and the
