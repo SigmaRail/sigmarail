@@ -137,30 +137,6 @@ entities:
     column: sma50w
     table: weekly_metrics
   computability: sigmarail_native
-- id: sigmarail.mart.weekly_metrics.ema12w
-  kind: concept
-  title: ema12w
-  definition: 12-week exponential moving average of split-adjusted close
-  binds:
-    column: ema12w
-    table: weekly_metrics
-  computability: sigmarail_native
-- id: sigmarail.mart.weekly_metrics.ema20w
-  kind: concept
-  title: ema20w
-  definition: 20-week exponential moving average of split-adjusted close
-  binds:
-    column: ema20w
-    table: weekly_metrics
-  computability: sigmarail_native
-- id: sigmarail.mart.weekly_metrics.ema26w
-  kind: concept
-  title: ema26w
-  definition: 26-week exponential moving average of split-adjusted close
-  binds:
-    column: ema26w
-    table: weekly_metrics
-  computability: sigmarail_native
 - id: sigmarail.mart.weekly_metrics.weekly_tr
   kind: concept
   title: weekly tr

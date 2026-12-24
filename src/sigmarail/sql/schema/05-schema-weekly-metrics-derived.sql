@@ -51,14 +51,17 @@ CREATE TABLE IF NOT EXISTS weekly_metrics_derived
     `perf_4w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 4-week performance',
     `perf_8w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 8-week performance',
     `perf_12w_acceleration` Nullable(Float64) COMMENT 'Acceleration of 12-week performance',
-    `stage_code` Nullable(String) COMMENT 'Completed-week stage token, including substage when available',
-    `stage_duration` Nullable(UInt16) COMMENT 'Consecutive completed weekly observations in the current stage token',
+    `stage_code` Nullable(String) COMMENT 'Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.',
+    `stage_duration` Nullable(UInt16) COMMENT 'Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.',
     `stage_transition_state` Tuple(
         UInt8,
-        Array(UInt32),
+        UInt8,
+        UInt16,
+        UInt16,
         Float64,
-        UInt32,
-        UInt8) DEFAULT tuple(toUInt8(0), arrayWithConstant(8, toUInt32(0)), toFloat64(1000000000.), toUInt32(0), toUInt8(0)) COMMENT 'Internal completed-week transition checkpoint: stage id, eight transition counters, stage-4A low watermark, current-stage duration, and initialized marker.',
+        Float64,
+        Float64,
+        UInt8) COMMENT 'Internal state the next weekly chunk resumes from: stage number, letter, weeks in the stage and in the code (0 while unknown), steepest slope, highest and lowest close of the stage, and whether the week has an average and a slope.',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate'
 )
 ENGINE = ReplacingMergeTree(lastupdated)
@@ -69,10 +72,7 @@ SETTINGS index_granularity = 8192;
 -- Derived Weekly Metrics Transform
 -- Populates weekly_metrics_derived with derived indicators calculated from the base weekly_metrics table.
 -- This includes EMAs, MACD, Bollinger Bands, momentum, performance, volatility, and oscillator metrics.
--- Expects SQL variables: chunk_start_date, chunk_end_date, force_refresh
---
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of weekly derived metrics for tickers that haven't changed
+-- Expects SQL variables: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 DROP VIEW IF EXISTS xform_weekly_metrics_derived;
 
@@ -126,161 +126,71 @@ CREATE VIEW IF NOT EXISTS xform_weekly_metrics_derived (
     stage_duration,
     stage_transition_state
 )
-COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics"],"chunk_size":"6m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["lastupdated","high","low","close","closeadj","sma10w","sma20w","sma30w","sma40w","sma50w","ema12w","ema26w","weekly_tr"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
+COMMENT '{"order":4,"target":"weekly_metrics_derived","sources":["weekly_metrics","ema_weekly"],"chunk_size":"6m","grain":"ticker","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"weekly_metrics":["high","low","close","closeadj","sma10w","sma20w","sma30w","sma50w","weekly_tr"],"ema_weekly":["ema12w","ema26w"],"weekly_metrics_derived":["lastupdated","stage_transition_state"]}}'
 AS
 WITH
--- Fold the recovered eight-state weekly calculation in its original ordered
--- checks. Each weekly bar runs transitions 1 through 8, then appends its output
--- at step 9. State is checkpointed on the target row so later view chunks only
--- fold their own weekly bars.
-    (counts, target, resets) -> arrayMap(
-        (value, index) -> toUInt32(if(index = target, value + toUInt32(1), if(has(resets, index), toUInt32(0), value))),
-        counts,
-        arrayEnumerate(counts)
-    ) AS stage_set_counts,
-    (acc, step, bar) -> multiIf(
+-- The weekly market stage (ADR 0138 rules 2, 4 and 5), one completed week at a time. ClickHouse
+-- lambdas have no local names, so a week runs five steps and element 9 carries a step's answer to
+-- the next one.
+--   state: 1 stage number, 2 letter (1 A, 2 B), 3 weeks in the stage, 4 weeks in the code (both 0
+--          while unknown), 5 steepest slope of the stage, 6 and 7 its highest and lowest close,
+--          8 whether the week has an average and a slope (1 no, 2 yes), 9 scratch, 10 output rows
+--   week:  1 date, 2 close, 3 slope, 4 has an average and a slope, 5 direction of the average
+--          (1 rising, -1 falling, 0 flat), 6 close above the average, 7 belongs to this chunk
+    (state, step, week) -> multiIf(
+        -- The stage this week reads. A week without an average or a slope reads none, and the
+        -- next stage then has to start from a 2 or a 4.
         step = 1,
-            if(
-                (tupleElement(acc, 1) IN (0, 1, 7, 8))
-                    AND tupleElement(bar, 2) > tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 6),
-                (toUInt8(1), stage_set_counts(tupleElement(acc, 2), 1, [2, 3, 4, 5, 6, 7, 8]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
+            (state.1, state.2, state.3, state.4, state.5, state.6, state.7, state.8,
+             multiIf(
+                 week.4 = 0, toUInt8(0),
+                 week.5 = 1 AND week.6 = 1, toUInt8(2),
+                 week.5 = -1 AND week.6 = 0, toUInt8(4),
+                 state.1 = 2 AND week.5 != 1, toUInt8(3),
+                 state.1 = 4 AND week.5 != -1, toUInt8(1),
+                 state.1
+             ),
+             state.10),
+        -- No stage, a stage that begins (its age is known only if the week before had an average
+        -- and a slope), or one more week of the same stage.
         step = 2,
-            if(
-                (tupleElement(acc, 1) IN (0, 2, 1)) AND tupleElement(acc, 2)[1] >= 10,
-                (toUInt8(2), stage_set_counts(tupleElement(acc, 2), 2, [1, 3, 4, 5, 6, 7, 8]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
+            multiIf(
+                state.9 = 0,
+                    (toUInt8(0), toUInt8(0), toUInt16(0), toUInt16(0), toFloat64(0), toFloat64(0), toFloat64(0),
+                     toUInt8(if(week.4 = 1, 2, 1)), state.9, state.10),
+                state.9 != state.1,
+                    (state.9, toUInt8(1), toUInt16(state.8 = 2), toUInt16(state.8 = 2), week.3, week.2, week.2,
+                     toUInt8(2), state.9, state.10),
+                (state.1, state.2,
+                 toUInt16(if(state.3 > 0, state.3 + 1, 0)), toUInt16(if(state.4 > 0, state.4 + 1, 0)),
+                 state.5, greatest(state.6, week.2), least(state.7, week.2), toUInt8(2), state.9, state.10)
             ),
+        -- The letter. Stages 2 and 4 compare the slope with the steepest one of the stage, and a
+        -- new steepest slope goes back to A. Stages 1 and 3 move to B once, from the 5th week.
         step = 3,
-            if(
-                (tupleElement(acc, 1) IN (0, 3, 1, 2, 5, 6, 7, 8))
-                    AND tupleElement(bar, 2) > tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 6),
-                (toUInt8(3), stage_set_counts(tupleElement(acc, 2), 3, [1, 2, 4, 5, 6, 7, 8]), toFloat64(1e9), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
+            (state.1, state.2, state.3, state.4,
+             multiIf(state.1 = 2, greatest(state.5, week.3), state.1 = 4, least(state.5, week.3), state.5),
+             state.6, state.7, state.8,
+             multiIf(
+                 (state.1 = 2 AND week.3 > state.5) OR (state.1 = 4 AND week.3 < state.5), toUInt8(1),
+                 (state.1 = 2 AND week.3 < state.5 / 2) OR (state.1 = 4 AND week.3 > state.5 / 2), toUInt8(2),
+                 state.1 = 1 AND state.3 >= 5 AND week.6 = 1 AND state.6 > state.7
+                     AND (week.2 - state.7) * 3 >= (state.6 - state.7) * 2, toUInt8(2),
+                 state.1 = 3 AND state.3 >= 5 AND week.6 = 0 AND state.6 > state.7
+                     AND (week.2 - state.7) * 3 <= state.6 - state.7, toUInt8(2),
+                 state.2
+             ),
+             state.10),
+        -- A change of letter is week 1 of the new code.
         step = 4,
-            if(
-                (tupleElement(acc, 1) IN (0, 4, 3)) AND tupleElement(acc, 2)[3] >= 10,
-                (toUInt8(4), stage_set_counts(tupleElement(acc, 2), 4, [1, 2, 3, 5, 6, 7, 8]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
-        step = 5,
-            if(
-                (tupleElement(acc, 1) IN (0, 5, 3, 4))
-                    AND tupleElement(bar, 2) < tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 6),
-                (toUInt8(5), stage_set_counts(tupleElement(acc, 2), 5, [1, 2, 3, 4, 6, 7, 8]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
-        step = 6,
-            if(
-                (tupleElement(acc, 1) IN (0, 6, 5))
-                    AND tupleElement(bar, 2) < tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) > tupleElement(bar, 6),
-                (toUInt8(6), stage_set_counts(tupleElement(acc, 2), 6, [1, 2, 3, 4, 5, 7, 8]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
-        step = 7,
-            if(
-                tupleElement(bar, 2) < tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 6)
-                    AND tupleElement(bar, 2) <= tupleElement(acc, 3),
-                (toUInt8(7), stage_set_counts(tupleElement(acc, 2), 7, [1, 2, 3, 4, 5, 6, 8]), least(tupleElement(acc, 3), tupleElement(bar, 3)), tupleElement(acc, 4), tupleElement(acc, 5)),
-                if(
-                    tupleElement(acc, 1) = 7,
-                    (tupleElement(acc, 1), tupleElement(acc, 2), least(tupleElement(acc, 3), tupleElement(bar, 3)), tupleElement(acc, 4), tupleElement(acc, 5)),
-                    acc
-                )
-            ),
-        step = 8,
-            if(
-                tupleElement(acc, 1) = 7
-                    AND tupleElement(bar, 2) > tupleElement(bar, 4)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 5)
-                    AND tupleElement(bar, 2) < tupleElement(bar, 6),
-                (toUInt8(8), stage_set_counts(tupleElement(acc, 2), 8, [1, 2, 3, 4, 5, 6, 7]), tupleElement(acc, 3), tupleElement(acc, 4), tupleElement(acc, 5)),
-                acc
-            ),
-        step = 9,
-            (
-                tupleElement(acc, 1),
-                tupleElement(acc, 2),
-                tupleElement(acc, 3),
-                arrayPushBack(
-                    tupleElement(acc, 4),
-                    tuple(
-                        tupleElement(bar, 1),
-                        tupleElement(acc, 1),
-                        if(
-                            tupleElement(acc, 1) = 0,
-                            toUInt32(0),
-                            if(
-                                tupleElement(tupleElement(acc, 5), 1) = tupleElement(acc, 1),
-                                toUInt32(tupleElement(tupleElement(acc, 5), 2) + toUInt32(1)),
-                                toUInt32(1)
-                            )
-                        ),
-                        tupleElement(acc, 2),
-                        tupleElement(acc, 3)
-                    )
-                ),
-                tuple(
-                    tupleElement(acc, 1),
-                    if(
-                        tupleElement(acc, 1) = 0,
-                        toUInt32(0),
-                        if(
-                            tupleElement(tupleElement(acc, 5), 1) = tupleElement(acc, 1),
-                            toUInt32(tupleElement(tupleElement(acc, 5), 2) + toUInt32(1)),
-                            toUInt32(1)
-                        )
-                    )
-                )
-            ),
-        acc
-    ) AS stage_fold_step,
--- Check freshness per ticker - only process tickers where source data is newer
-ticker_freshness_check AS (
-    SELECT
-        wmd.ticker,
-        count() as target_row_count,
-        max(wmd.lastupdated) as target_last_updated
-    FROM weekly_metrics_derived wmd FINAL
-    WHERE wmd.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    GROUP BY wmd.ticker
-),
--- Get source freshness per ticker
-source_freshness_check AS (
-    SELECT
-        wm.ticker,
-        count() as source_row_count,
-        max(wm.lastupdated) as source_last_updated
-    FROM weekly_metrics wm FINAL
-    WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    GROUP BY wm.ticker
-),
--- Determine which tickers need updating
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New ticker
-            WHEN {force_refresh:UInt8} = 1 THEN 1  -- Force historical backfill after schema or calculation changes
-            WHEN s.source_row_count > t.target_row_count THEN 1  -- Missing rows in target for this chunk
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
+            (state.1, state.9, state.3, toUInt16(if(state.9 != state.2, 1, state.4)),
+             state.5, state.6, state.7, state.8, state.9, state.10),
+        -- Step 5 writes the week, if it is one of the chunk's.
+        (state.1, state.2, state.3, state.4, state.5, state.6, state.7, state.8, state.9,
+         if(week.7 = 1,
+            arrayPushBack(state.10, (week.1, (state.1, state.2, state.3, state.4, state.5, state.6, state.7, state.8))),
+            state.10))
+    ) AS stage_week_step,
 -- Step 1: Get base weekly data and add lagged values needed for subsequent calculations.
 base_data AS (
     SELECT
@@ -295,12 +205,19 @@ base_data AS (
         lagInFrame(sma30w, 1) OVER (PARTITION BY ticker ORDER BY date) AS sma30w_lag1,
         lagInFrame(sma50w, 1) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag1,
         lagInFrame(sma20w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma20w_lag4,
-        lagInFrame(sma50w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag4,
-        row_number() OVER (PARTITION BY ticker ORDER BY date) AS week_rn
-    FROM weekly_metrics FINAL
-    WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-    AND ticker IN (
-        SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
+        lagInFrame(sma50w, 4) OVER (PARTITION BY ticker ORDER BY date) AS sma50w_lag4
+    FROM (
+        -- The weekly EMAs live in ema_weekly (ADR 0126), keyed like weekly_metrics by (ticker, Monday).
+        SELECT wm.*, ew.ema12w AS ema12w, ew.ema26w AS ema26w
+        FROM weekly_metrics AS wm FINAL
+        LEFT JOIN (
+            SELECT ticker, date, ema12w, ema26w
+            FROM ema_weekly FINAL
+            WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+              AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
+        ) AS ew ON ew.ticker = wm.ticker AND ew.date = wm.date
+        WHERE wm.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY AND toMonday(CAST({chunk_end_date:String}, 'Date'))
+          AND wm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     )
 ),
 
@@ -314,12 +231,49 @@ metrics_step2 AS (
     FROM base_data
 ),
 
--- Step 3: Calculate MACD Signal line.
+-- Step 3: Calculate MACD Signal line: the 9-week EMA of the MACD line, alpha = 2/10, as the
+-- stored EMAs compute it (213-schema-ema_weekly.sql; ADR 0057 rule 2): a recursive fold over
+-- the ticker's whole series of non-NULL MACD values up to the chunk end, seeded with the SMA of
+-- its first 9 non-NULL MACD values on the 9th, NULL before it (0003). The seed is this file's
+-- choice (#1266): 0057 states the stored EMAs' seed, not the signal line's. Like the weekly
+-- EMAs it recomputes the whole series each run (#1266; #1265 measures resuming from the stored
+-- value). Closed form and centring as in 213-schema-ema_weekly.sql:
+--   E(m) = beta^(m-c) * (A * beta^c + alpha * sum over 0 < j <= m of x(j) * beta^(c-j)).
+macd_signal_series AS (
+    SELECT ticker, date, x,
+           toInt64(k) - 9 AS m9,
+           intDiv(toInt64(max(k) OVER (PARTITION BY ticker)), 2) AS c,
+           maxIf(sma9, k = 9) OVER (PARTITION BY ticker) AS a9
+    FROM (
+        SELECT ticker, date, x, k,
+               avg(x) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN 8 PRECEDING AND CURRENT ROW) AS sma9
+        FROM (
+            SELECT ticker, date, toFloat64(assumeNotNull(ema12w - ema26w)) AS x,
+                   row_number() OVER (PARTITION BY ticker ORDER BY date) AS k
+            FROM ema_weekly FINAL
+            WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
+              AND ema12w IS NOT NULL AND ema26w IS NOT NULL
+              AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
+        )
+    )
+),
+macd_signal_by_week AS (
+    SELECT ticker, date,
+           if(m9 < 0, CAST(NULL AS Nullable(Float64)),
+              CAST(pow(1 - 2 / 10, m9 - c) * (a9 * pow(1 - 2 / 10, c)
+                   + 2 / 10 * sum(if(m9 > 0, x * pow(1 - 2 / 10, c - m9), 0)) OVER (PARTITION BY ticker ORDER BY date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
+                   AS Nullable(Float64))) AS macd_signal
+    FROM macd_signal_series
+    -- The join below reads only the weeks base_data reads. QUALIFY drops the earlier weeks
+    -- after the running sum, so each kept value still folds the whole history.
+    QUALIFY date >= toMonday(CAST({chunk_start_date:String}, 'Date')) - INTERVAL 400 DAY
+),
 metrics_step3 AS (
     SELECT
-        *,
-        exponentialMovingAverage(2 / (9 + 1))(macd_line, week_rn) OVER (PARTITION BY ticker ORDER BY date) AS macd_signal
-    FROM metrics_step2
+        s2.*,
+        sig.macd_signal AS macd_signal
+    FROM metrics_step2 AS s2
+    LEFT JOIN macd_signal_by_week AS sig ON sig.ticker = s2.ticker AND sig.date = s2.date
 ),
 
 -- Step 4: Calculate performance, momentum, and final MACD histogram.
@@ -391,9 +345,9 @@ stage_conditions AS (
     LEFT JOIN weekly_oscillators USING (ticker, date)
 ),
 
--- Seed from the latest initialized checkpoint before this chunk. Do not impose
--- a time cutoff: stage duration and transition state persist across any gap in
--- observations, matching the original full-history fold exactly.
+-- The state of the last stored week before this chunk, with an average or without one: a gap in the
+-- averages resets the stage, so an older state must not be carried over it. No time cutoff, because
+-- a stage lasts across any gap in the weekly rows.
 stage_seed_state AS (
     SELECT
         wmd.ticker,
@@ -404,130 +358,86 @@ stage_seed_state AS (
         argMax(wmd.stage_transition_state, (wmd.date, wmd.lastupdated)) AS state
     FROM weekly_metrics_derived AS wmd
     WHERE wmd.date < toMonday(CAST({chunk_start_date:String}, 'Date'))
-      AND tupleElement(wmd.stage_transition_state, 5) = 1
-      AND wmd.ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+      AND wmd.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY wmd.ticker
+    HAVING state.8 > 0
 ),
-stage_tickers AS (
-    SELECT DISTINCT sc.ticker
-    FROM stage_conditions AS sc
-    INNER JOIN tickers_needing_update AS tnu ON sc.ticker = tnu.ticker
-    WHERE tnu.needs_update = 1
-      AND sc.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
-                      AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-),
--- Stage transition inputs are only this chunk's completed weekly bars. The
--- Monday-normalized bounds match the output grain and prevent a Tuesday-Friday
--- start date from both seeding and recalculating the same Monday row.
-stage_hist_base AS (
+-- The average counts its own rows: 30 stored weeks that all have a close, or it is unknown (the
+-- stored sma30w averages whatever rows exist). This reads the ticker's whole history because 38
+-- stored weeks can reach further back than any fixed number of days.
+stage_averages AS (
     SELECT
         ticker,
         date,
         close,
-        low,
-        sma10w,
-        sma30w,
-        sma40w
+        if(count(close) OVER last_30_weeks = 30, avg(close) OVER last_30_weeks, NULL) AS average_30w
     FROM weekly_metrics FINAL
-    WHERE date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date'))
-                   AND toMonday(CAST({chunk_end_date:String}, 'Date'))
-      AND ticker IN (SELECT ticker FROM tickers_needing_update WHERE needs_update = 1)
+    WHERE date <= toMonday(CAST({chunk_end_date:String}, 'Date'))
+      AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
+    WINDOW last_30_weeks AS (PARTITION BY ticker ORDER BY date ROWS BETWEEN 29 PRECEDING AND CURRENT ROW)
 ),
-stage_bar_arrays AS (
-    SELECT
-        ticker,
-        arraySort(x -> tupleElement(x, 1), groupArray(tuple(
-            date,
-            assumeNotNull(close),
-            assumeNotNull(low),
-            assumeNotNull(sma10w),
-            assumeNotNull(sma30w),
-            assumeNotNull(sma40w)
-        ))) AS bars
-    FROM stage_hist_base
-    WHERE isNotNull(close)
-      AND isNotNull(low)
-      AND isNotNull(sma10w)
-      AND isNotNull(sma30w)
-      AND isNotNull(sma40w)
-    GROUP BY ticker
-),
-stage_code_input AS (
-    SELECT
-        st.ticker AS ticker,
-        if(
-            ifNull(seed.ticker, '') = '',
-            tuple(toUInt8(0), arrayWithConstant(8, toUInt32(0)), toFloat64(1e9), toUInt32(0), toUInt8(0)),
-            seed.state
-        ) AS checkpoint,
-        ifNull(
-            bars.bars,
-            CAST([], 'Array(Tuple(Date, Float64, Float64, Float64, Float64, Float64))')
-        ) AS bars
-    FROM stage_tickers AS st
-    LEFT JOIN stage_seed_state AS seed ON st.ticker = seed.ticker
-    LEFT JOIN stage_bar_arrays AS bars ON st.ticker = bars.ticker
-),
-stage_code_folded AS (
-    SELECT
-        ticker,
-        arrayFold(
-            (acc, bar) -> arrayFold(
-                (state, step) -> stage_fold_step(state, step, bar),
-                range(1, 10),
-                acc
-            ),
-            bars,
-            (
-                tupleElement(checkpoint, 1),
-                tupleElement(checkpoint, 2),
-                tupleElement(checkpoint, 3),
-                CAST([], 'Array(Tuple(Date, UInt8, UInt32, Array(UInt32), Float64))'),
-                tuple(tupleElement(checkpoint, 1), tupleElement(checkpoint, 4))
-            )
-        ) AS stage_state
-    FROM stage_code_input
-),
-stage_code_rows AS (
-    SELECT
-        ticker,
-        tupleElement(stage_result, 1) AS date,
-        tupleElement(stage_result, 2) AS stage_id,
-        tupleElement(stage_result, 3) AS stage_duration,
-        tupleElement(stage_result, 4) AS stage_transition_counts,
-        tupleElement(stage_result, 5) AS stage_4a_low_watermark
-    FROM stage_code_folded
-    ARRAY JOIN tupleElement(stage_state, 4) AS stage_result
-),
-stage_code_history AS (
-    SELECT
-        ticker, date,
-        multiIf(
-            stage_id = 1, '1A',
-            stage_id = 2, '1B',
-            stage_id = 3, '2A',
-            stage_id = 4, '2B',
-            stage_id = 5, '3A',
-            stage_id = 6, '3B',
-            stage_id = 7, '4A',
-            stage_id = 8, '4B',
-            NULL
-        ) AS stage_code,
-        if(stage_id = 0, NULL, stage_duration) AS stage_duration
-    FROM stage_code_rows
-),
-stage_state_checkpoint AS (
+stage_slopes AS (
     SELECT
         ticker,
         date,
-        tuple(
-            stage_id,
-            stage_transition_counts,
-            stage_4a_low_watermark,
-            stage_duration,
-            toUInt8(1)
-        ) AS stage_transition_state
-    FROM stage_code_rows
+        close,
+        average_30w,
+        nullIf(lagInFrame(average_30w, 8) OVER (PARTITION BY ticker ORDER BY date), 0) AS average_30w_lag8,
+        average_30w / average_30w_lag8 - 1 AS slope
+    FROM stage_averages
+),
+-- The weeks to fold: this chunk's, or every week up to its end for a ticker with no stored state.
+-- The Monday-normalized bounds match the output grain and prevent a Tuesday-Friday start date from
+-- both seeding and recalculating the same Monday row.
+stage_weeks AS (
+    SELECT
+        ticker,
+        arraySort(week -> week.1, groupArray((
+            date,
+            ifNull(close, 0),
+            ifNull(slope, 0),
+            toUInt8(isNotNull(slope)),
+            -- Above +1% rises and below -1% falls; products keep an exact 1% flat.
+            multiIf(average_30w * 100 > average_30w_lag8 * 101, toInt8(1),
+                    average_30w * 100 < average_30w_lag8 * 99, toInt8(-1), toInt8(0)),
+            toUInt8(ifNull(close > average_30w, 0)),
+            toUInt8(date >= toMonday(CAST({chunk_start_date:String}, 'Date')))
+        ))) AS weeks
+    FROM stage_slopes
+    WHERE date >= toMonday(CAST({chunk_start_date:String}, 'Date'))
+       OR ticker NOT IN (SELECT ticker FROM stage_seed_state)
+    GROUP BY ticker
+),
+stage_folded AS (
+    SELECT
+        sw.ticker AS ticker,
+        arrayFold(
+            (state, week) -> arrayFold(
+                (inner_state, step) -> stage_week_step(inner_state, step, week),
+                range(1, 6),
+                state
+            ),
+            sw.weeks,
+            -- A ticker without a stored state gets the join's zeros: no stage, nothing seen.
+            (
+                seed.state.1, seed.state.2, seed.state.3, seed.state.4,
+                seed.state.5, seed.state.6, seed.state.7, seed.state.8,
+                toUInt8(0),
+                CAST([], 'Array(Tuple(Date, Tuple(UInt8, UInt8, UInt16, UInt16, Float64, Float64, Float64, UInt8)))')
+            )
+        ).10 AS stage_rows
+    FROM stage_weeks AS sw
+    LEFT JOIN stage_seed_state AS seed ON sw.ticker = seed.ticker
+),
+stage_history AS (
+    SELECT
+        ticker,
+        stage_row.1 AS date,
+        stage_row.2 AS state,
+        if(state.1 = 0, NULL, concat(toString(state.1), if(state.2 = 2, 'B', 'A'))) AS stage_code,
+        nullIf(state.3, 0) AS stage_duration
+    FROM stage_folded
+    ARRAY JOIN stage_rows AS stage_row
 ),
 
 -- Step 10: Calculate final performance accelerations.
@@ -608,16 +518,11 @@ SELECT
     -- Volatility & Price Action
     (close - low) / nullIf(high - low, 0) * 100 AS wcr_pct,                                                      -- Weekly Close Range Percentage (where close is within the week's high-low range)
     (atr_10w / nullIf(close, 0)) * 100 AS atr_10w_pct,                                                          -- 10-week Average True Range as a percentage of the close price
-    sch.stage_code AS stage_code,
-    sch.stage_duration AS stage_duration,
-    ifNull(
-        ssc.stage_transition_state,
-        tuple(toUInt8(0), arrayWithConstant(8, toUInt32(0)), toFloat64(1e9), toUInt32(0), toUInt8(0))
-    ) AS stage_transition_state
+    sh.stage_code AS stage_code,
+    sh.stage_duration AS stage_duration,
+    sh.state AS stage_transition_state
 
 FROM final_data
-LEFT JOIN stage_code_history AS sch
-    ON (final_data.ticker = sch.ticker) AND (final_data.date = sch.date)
-LEFT JOIN stage_state_checkpoint AS ssc
-    ON (final_data.ticker = ssc.ticker) AND (final_data.date = ssc.date)
+LEFT JOIN stage_history AS sh
+    ON (final_data.ticker = sh.ticker) AND (final_data.date = sh.date)
 WHERE final_data.date BETWEEN toMonday(CAST({chunk_start_date:String}, 'Date')) AND toMonday(CAST({chunk_end_date:String}, 'Date'));

@@ -8,6 +8,8 @@ tests run against a synthetic in-memory vendor that shuffles every answer and re
 
 from __future__ import annotations
 
+import json
+
 import random
 import re
 from datetime import date, timedelta
@@ -26,13 +28,13 @@ TODAY = date(2026, 12, 10)
 
 
 class _Response:
-    def __init__(self, status: int, rows=None, reason: str = ""):
+    """Answers in JSON, as the client asks for."""
+
+    def __init__(self, status: int, rows=None, reason: str = "", columns=()):
         self.status_code = status
         self.reason = reason or {200: "OK", 400: "Bad Request"}.get(status, "")
-        self._rows = rows or []
-
-    def json(self):
-        return {"data": self._rows}
+        data = [{c: row.get(c) for c in columns} for row in rows or []]
+        self.content = json.dumps({"count": len(data), "data": data}).encode()
 
 
 def _vendor_key(value) -> str:
@@ -54,6 +56,7 @@ class FakeVendor:
         self.requests: list[dict] = []
         self.answers: list[int] = []
         self._rng = random.Random(915)
+        self.columns = list(dict.fromkeys(key for row in rows for key in row))
 
     def __call__(self, url, params=None, timeout=None, **kwargs):
         params = dict(params or {})
@@ -80,7 +83,7 @@ class FakeVendor:
         self._rng.shuffle(matched)
         page = matched[: int(params["limit"])]
         self.answers.append(len(page))
-        return _Response(200, page)
+        return _Response(200, page, columns=self.columns)
 
 
 def _prices(days, tickers, *, lastupdated=None):

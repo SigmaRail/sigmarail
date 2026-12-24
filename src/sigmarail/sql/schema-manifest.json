@@ -3,7 +3,9 @@
   "project": "SigmaRail",
   "database": "sigmarail",
   "files": [
+    "000-schema-lineage_work.sql",
     "01-schema-data-tables.sql",
+    "011-schema-admitted_tickers.sql",
     "02-schema-daily_metrics.sql",
     "03-schema-daily_metrics_derived.sql",
     "04-schema-weekly-metrics.sql",
@@ -30,6 +32,7 @@
     "55-schema-industry-group-strength.sql",
     "56-schema-broad-market-breadth-weekly.sql",
     "57-schema-market-trend-template.sql",
+    "58-schema-breadth_mcclellan_daily.sql",
     "61-schema-sata-score.sql",
     "68-schema-minervini-trend-template.sql",
     "80-schema-market_regime_signals.sql",
@@ -66,6 +69,8 @@
     "205-schema-ticker_classification_daily.sql",
     "209-schema-group_strength_daily.sql",
     "210-schema-screen_metrics.sql",
-    "211-schema-build_state.sql"
+    "211-schema-build_state.sql",
+    "212-schema-ema_daily.sql",
+    "213-schema-ema_weekly.sql"
   ]
 }

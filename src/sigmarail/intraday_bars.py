@@ -56,7 +56,7 @@ EXTENDED_OPEN = wall_time(4, 0)
 EXTENDED_CLOSE = wall_time(20, 0)
 CORPORATE_ACTIONS_URL = f"{alpaca_bars.DATA_URL}/v1/corporate-actions"
 # Exchanges whose listings trade on the consolidated tape. OTC symbols are left out.
-ALPACA_EXCHANGES = frozenset({"NYSE", "NASDAQ", "ARCA", "AMEX", "BATS"})
+ALPACA_EXCHANGES = frozenset({"NYSE", "NASDAQ", "ARCA", "AMEX", "BATS", "TXSE"})
 
 Log = Callable[[str], None]
 

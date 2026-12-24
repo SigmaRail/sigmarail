@@ -196,7 +196,8 @@ def test_daily_pe_fails_from_daily_valuation(rebuilt):
     assert not v.passes and v.failed_on.startswith("daily.") and v.failed_source == "daily"
 
 
-def test_the_fundamentals_still_fail_without_the_as_reported_entries(rebuilt):
+@pytest.mark.parametrize("column", ["arq_revenue", "ary_revenue", "art_revenue"])
+def test_the_fundamentals_still_fail_without_the_as_reported_entries(rebuilt, column):
     unlisted = {k: v for k, v in POINT_IN_TIME.items() if k not in ("arq", "ary", "art")}
-    v = column_verdict("screener_fundamentals_daily", "arq_revenue", rebuilt, unlisted)
+    v = column_verdict("screener_fundamentals_daily", column, rebuilt, unlisted)
     assert not v.passes and v.failed_source == "sf1"

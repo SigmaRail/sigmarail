@@ -324,7 +324,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.ary_dps
   kind: concept
   title: ary dps
-  definition: Dividends Per Share (ARY)
+  definition: "Dividends Per Share (ARY), in US dollars per share."
   binds:
     column: ary_dps
     table: daily_fundamentals
@@ -436,7 +436,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_ncfo
   kind: concept
   title: art ncfo
-  definition: kind=delivery_projection. Net Cash Flow from Operations (ART) from art.
+  definition: kind=delivery_projection. Net Cash Flow from Operations (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0.
   binds:
     column: art_ncfo
     table: daily_fundamentals
@@ -444,7 +444,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_capex
   kind: concept
   title: art capex
-  definition: kind=delivery_projection. CapEx (ART) from art; typically negative.
+  definition: kind=delivery_projection. CapEx (ART) from art; typically negative. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.
   binds:
     column: art_capex
     table: daily_fundamentals
@@ -452,7 +452,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_depamor
   kind: concept
   title: art depamor
-  definition: kind=delivery_projection. Depreciation/Amortization (ART) from art.
+  definition: kind=delivery_projection. Depreciation/Amortization (ART) from art. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.
   binds:
     column: art_depamor
     table: daily_fundamentals
@@ -460,7 +460,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_fxusd
   kind: concept
   title: art fxusd
-  definition: kind=delivery_projection. FXUSD from art.
+  definition: "kind=delivery_projection. Units of the reporting currency per US dollar, from art."
   binds:
     column: art_fxusd
     table: daily_fundamentals
@@ -468,7 +468,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_capex_abs
   kind: concept
   title: art capex abs
-  definition: kind=delivery_projection. abs(capex) from art.
+  definition: kind=delivery_projection. abs(capex) from art. It is unknown when capital spending is unknown.
   binds:
     column: art_capex_abs
     table: daily_fundamentals
@@ -476,7 +476,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_fcf
   kind: concept
   title: art fcf
-  definition: kind=delivery_projection. Free Cash Flow (ART) from art.
+  definition: kind=delivery_projection. Free Cash Flow (ART) from art. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.
   binds:
     column: art_fcf
     table: daily_fundamentals
@@ -484,7 +484,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_revenue
   kind: concept
   title: art revenue
-  definition: kind=delivery_projection. Revenue (ART) from art.
+  definition: kind=delivery_projection. Revenue (ART) from art. A value of 0 reads unknown when the source has no revenue figure for the trailing year.
   binds:
     column: art_revenue
     table: daily_fundamentals
@@ -492,7 +492,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_roic
   kind: concept
   title: art roic
-  definition: kind=delivery_projection. ROIC (ART) from art.
+  definition: kind=delivery_projection. ROIC (ART) from art. A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.
   binds:
     column: art_roic
     table: daily_fundamentals
@@ -572,7 +572,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_roe
   kind: concept
   title: art_roe
-  definition: Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1).
+  definition: Return on Average Equity (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income figure for the trailing year, or average equity is 0.
   binds:
     column: art_roe
     table: daily_fundamentals
@@ -588,7 +588,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_grossmargin
   kind: concept
   title: art_grossmargin
-  definition: Gross Margin (ART), from the filing in use (ADR 0106 rule 1).
+  definition: Gross Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no revenue figure for the trailing year, revenue is 0, or gross profit is 0 while revenue and cost of revenue differ.
   binds:
     column: art_grossmargin
     table: daily_fundamentals
@@ -596,7 +596,7 @@ entities:
 - id: sigmarail.mart.daily_fundamentals.art_netmargin
   kind: concept
   title: art_netmargin
-  definition: Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1).
+  definition: Net Profit Margin (ART), from the filing in use (ADR 0106 rule 1). A value of 0 reads unknown when the source has no net income or revenue figure for the trailing year, or revenue is 0.
   binds:
     column: art_netmargin
     table: daily_fundamentals

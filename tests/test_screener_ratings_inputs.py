@@ -44,10 +44,11 @@ def _create_table(name):
     raise AssertionError(name)
 
 
-def _run(inserts, select):
+def _run(inserts, select, eps_growth="NULL"):
     sql = ";\n".join(_create_table(n) for n in SOURCES) + ";\n"
     sql += (SCHEMA / RATINGS).read_text() + "\n" + (SCHEMA / RATINGS_DAILY).read_text() + "\n"
-    sql += "INSERT INTO daily_fundamentals (ticker, date) VALUES " + ",".join(f"('AAA','{d}')" for d in SESSIONS) + ";\n"
+    sql += "INSERT INTO daily_fundamentals (ticker, date, ary_eps_growth_3y_cagr) VALUES " + ",".join(
+        f"('AAA','{d}',{eps_growth})" for d in SESSIONS) + ";\n"
     sql += "".join(i + ";\n" for i in inserts)
     params = {"chunk_start_date": SESSIONS[0], "chunk_end_date": SESSIONS[-1]}
     for name in (RATINGS, RATINGS_DAILY):
@@ -115,3 +116,24 @@ def test_is_bull_market_is_computed_by_the_daily_slice():
         "SELECT toString(date), toString(is_bull_market) FROM screener_ratings_daily FINAL ORDER BY date",
     )
     assert got == {"2024-06-03": ("true",), "2024-06-04": ("true",), "2024-06-05": ("false",)}
+
+
+@needs_local
+def test_a_stage_row_with_an_unknown_stage_reads_as_no_stage_row_does():
+    # Monday's stage is 2A, scored 90. Tuesday has a row whose stage is unknown (ADR 0138 rule 6);
+    # Wednesday has no row. The score's other two parts are known on all three days.
+    got = _run(
+        ["INSERT INTO stage_analysis (ticker, date, stage_code, stage_quality) VALUES "
+         "('AAA','2024-06-03','2A',90),('AAA','2024-06-04',NULL,NULL)",
+         "INSERT INTO daily_metrics_derived (ticker, date, breakout_signal) VALUES "
+         + ",".join(f"('AAA','{d}',1)" for d in SESSIONS)],
+        "SELECT toString(date), toString(weinstein_score), toString(minervini_score), "
+        "toString(is_stage_2_advancing), toString(oneil_score) FROM screener_ratings FINAL ORDER BY date",
+        eps_growth="0.40",
+    )
+    unknown = "\\N"
+    assert got == {
+        "2024-06-03": ("100", "80", "true", "40"),  # 90 of 90; (100 + 40 + 100) / 3
+        "2024-06-04": (unknown, unknown, unknown, "40"),
+        "2024-06-05": (unknown, unknown, unknown, "40"),
+    }

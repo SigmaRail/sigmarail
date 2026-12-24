@@ -21,15 +21,32 @@ TICKER = 'AAPL'
 @pytest.fixture(scope='class')
 def weekly_metrics_for_validation(global_client: clickhouse_connect.driver.Client) -> pd.DataFrame:
     """
-    Provides the populated weekly_metrics table as a pandas DataFrame.
+    Provides the populated weekly_metrics table, with ema12w and ema26w from ema_weekly (ADR 0126),
+    as a pandas DataFrame.
     """
     db_client = global_client
-    query = f"SELECT * FROM weekly_metrics FINAL WHERE ticker = '{TICKER}' ORDER BY date"
+    query = (f"SELECT wm.*, e.ema12w AS ema12w, e.ema26w AS ema26w FROM weekly_metrics AS wm FINAL "
+             f"LEFT JOIN (SELECT ticker, date, ema12w, ema26w FROM ema_weekly FINAL WHERE ticker = '{TICKER}') AS e "
+             f"ON e.ticker = wm.ticker AND e.date = wm.date "
+             f"WHERE wm.ticker = '{TICKER}' ORDER BY wm.date")
     metrics_df = db_client.query_df(query)
     metrics_df['date'] = pd.to_datetime(metrics_df['date']).dt.date
     if metrics_df.empty:
         pytest.fail("No rows found in weekly_metrics for validation.")
     return metrics_df.set_index('date')
+
+@pytest.fixture(scope='class')
+def ema_weekly_for_validation(global_client: clickhouse_connect.driver.Client) -> pd.DataFrame:
+    """
+    Provides the ticker's whole stored ema_weekly series. It starts at the ticker's first week,
+    before the populate start that bounds weekly_metrics (ADR 0126).
+    """
+    query = f"SELECT date, ema12w, ema26w FROM ema_weekly FINAL WHERE ticker = '{TICKER}' ORDER BY date"
+    ema_df = global_client.query_df(query)
+    ema_df['date'] = pd.to_datetime(ema_df['date']).dt.date
+    if ema_df.empty:
+        pytest.fail("No rows found in ema_weekly for validation.")
+    return ema_df.set_index('date')
 
 @pytest.fixture(scope='class')
 def weekly_metrics_derived_for_validation(global_client: clickhouse_connect.driver.Client) -> pd.DataFrame:
@@ -377,6 +394,25 @@ class TestMACDCalculations:
             tolerance = 0.05  # 5% tolerance
             assert db_macd == pytest.approx(pandas_macd, rel=tolerance), f"{col_name} mismatch: Pandas={pandas_macd}, DB={db_macd}, Tolerance={tolerance}"
         logger.info(f"PASS {col_name.upper()}: Value={db_macd}")
+
+    def test_weekly_macd_signal_and_histogram(self, ema_weekly_for_validation, weekly_metrics_derived_for_validation):
+        """
+        macd_signal is the 9-week EMA of macd_line (#1266): alpha = 2/10, seeded with the simple
+        average of the ticker's first 9 non-NULL macd_line values on the 9th of them, then folded
+        over every later week. macd_histogram = macd_line - macd_signal. The reference is pandas
+        ewm(alpha=0.2, adjust=False) over every stored ema_weekly week's ema12w - ema26w up to the
+        date, from the ticker's first week rather than the populate start.
+        """
+        history = ema_weekly_for_validation.sort_index()
+        history = history[history.index <= self.end_date_of_interest]
+        line = (history['ema12w'] - history['ema26w']).dropna().astype(float).reset_index(drop=True)
+        assert len(line) > 9 + 26, "the fixture holds more than half a year of MACD values"
+        seeded = pd.concat([pd.Series([line.iloc[:9].mean()]), line.iloc[9:]], ignore_index=True)
+        want_signal = seeded.ewm(alpha=2 / 10, adjust=False).mean().iloc[-1]
+
+        row = weekly_metrics_derived_for_validation.loc[self.end_date_of_interest]
+        assert row['macd_signal'] == pytest.approx(want_signal, rel=1e-9)
+        assert row['macd_histogram'] == pytest.approx(line.iloc[-1] - want_signal, rel=1e-9, abs=1e-12)
 
 class TestRSICalculations:
     """Validates weekly RSI calculations."""

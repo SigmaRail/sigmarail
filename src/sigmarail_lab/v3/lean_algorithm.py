@@ -528,6 +528,7 @@ class _LeanDesk:
         if order_id <= 0:
             return None
         early = algorithm._orders.get(order_id) or {}
+        algorithm._uncount_record_bytes(early or None)
         algorithm._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": -int(quantity), "order_type": PROTECTIVE_STOP,
             "tag": tag, "setup": None, "submitted_for": _as_date(algorithm.Time).isoformat(),
@@ -767,8 +768,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # deployment's capture starts empty; it also subscribes what its restored state holds or
         # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
-            {str(r["ticker"]) for rows in capture.members.values() for r in rows}
-            | {t for rows in capture.others.values() for t in rows}
+            capture.tickers()
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
         )
         self._symbols = {}
@@ -1263,8 +1263,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._write_paper_session(record)
 
     def _count_record_bytes(self, *items):
-        self._record_bytes = getattr(self, "_record_bytes", 0) + sum(
-            len(json.dumps(item, separators=(",", ":"), default=str)) for item in items if item is not None)
+        self._record_bytes = getattr(self, "_record_bytes", 0) + self._stored_bytes(*items)
+
+    def _uncount_record_bytes(self, *items):
+        """Take back what a new record replaces, so only what is kept is counted (#1422)."""
+        self._record_bytes = getattr(self, "_record_bytes", 0) - self._stored_bytes(*items)
+
+    @staticmethod
+    def _stored_bytes(*items):
+        return sum(len(json.dumps(item, separators=(",", ":"), default=str)) for item in items if item is not None)
 
     def _check_record_size(self):
         """Stop the run early when its session record would be larger than SigmaRail stores (#206).
@@ -1520,6 +1527,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if order_id <= 0:
             return
         early = self._orders.get(order_id)  # the submission event may already have been recorded
+        self._uncount_record_bytes(early)
         self._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
             "tag": f"v3:attach_stop:{record['order_id']}", "setup": record.get("setup"),
@@ -1634,6 +1642,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             order_id = int(ticket.OrderId)
             if order_id <= 0:
                 continue
+            self._uncount_record_bytes(self._orders.get(order_id))  # its submission event's record
             self._orders[order_id] = {
                 "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
                 "tag": tag, "setup": canceled.get("setup"), "submitted_for": _as_date(self.Time).isoformat(),
@@ -2281,7 +2290,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         orders and fills come after that record in the same step (ADR 0096 rules 1-2)."""
         sessions = getattr(self, "_sessions", None)
         if sessions and sessions[-1]["session"] == _as_date(self.Time).isoformat():
-            sessions.pop()
+            self._uncount_record_bytes(sessions.pop())
             self._record_session()
 
     def OnEndOfAlgorithm(self):

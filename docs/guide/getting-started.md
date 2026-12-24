@@ -12,8 +12,9 @@ and loading its data are covered in the [README](../../README.md#get-started).
 Studio's menu runs down the left side, grouped by what you are doing:
 
 - **Research:** Screener, Charts, Watchlists and Market.
-- **Build and test:** Strategies, Runs and Optimize.
-- **Trade on paper:** Deploy and Monitor.
+- **Backtests:** Strategies, Runs and Optimize, which backtests one strategy with many parameter
+  values and compares the results.
+- **Paper Trading:** Deploy and Monitor.
 
 **Learn**, at the top right of every page, explains what each part of the page you are on
 means. Open it whenever a number or a word is unfamiliar; the [glossary](glossary.md) has the
@@ -28,7 +29,10 @@ you choose, keeping the top number you set. It opens on the latest day that has 
 and tells you when a later day has none yet. To see one working, pick an example screen; to
 build your own, add a filter, pick how to rank, and choose how many to keep.
 
-When the list looks right, **Use in strategy** takes it into a strategy's Universe step.
+When the list looks right, **Use in strategy** takes it into a strategy's Universe step. A new
+strategy begun this way also gets a first rule that sells, and leaves the buying to you:
+[Start from a screen](writing-a-strategy/README.md#start-from-a-screen) says what is left to write.
+For your first strategy, start from an example instead, as the next section does.
 [Screening stocks](screening.md) covers the Screener, Charts, Watchlists and Market.
 
 ### 2. Write a strategy
@@ -38,30 +42,81 @@ to consider), **Alpha** (which of them show your setup today), **Portfolio** (ho
 to hold), **Risk** (what to cut or protect) and **Execution** (how orders reach the market).
 Each trading day, every step reads what the one before it handed on.
 
-On **Strategies**, the quickest start is **Start from the worked example**. It buys stocks that
-pass the trend template as they break out, sizes each position from the risk you allow on the
-account, and protects it with a ladder of five risk rules. You can also start blank or open a
-strategy you saved. A strategy can be backtested only once it is saved.
-[Writing a strategy](writing-a-strategy/README.md) explains each step.
+The surest way to learn the steps is to start from an example whose steps are all filled in,
+change one thing, and predict what the change does:
+
+1. Open **Strategies**. If it opens a strategy, press **New strategy**. The page asks "How do you
+   want to begin?"
+2. Under **Start from a working example**, find **Trend template breakout with a risk ladder** and
+   press **Copy and edit**. Name the copy something you will recognize in a list of runs, and press
+   **Create copy**. The copy opens, not yet saved. The example itself never changes.
+3. Open the **Risk** tab and read one rule as a sentence: "When the last close is below the stop,
+   sell all of the position and start a 10-session cooldown." If you can say each rule this way,
+   you understand the strategy. If you can't, press **Learn**.
+4. Open the **Settings** tab and, under **Parameters**, change `stop_atr` from 2 to 3. This puts
+   the first stop three average true ranges below the entry instead of two. A stock's average true
+   range is how far it typically moves in a day, overnight gaps included. Before you go on, decide
+   what the change does to the number of shares bought.
+5. Read the status line under the name. **Runnable once saved** means that nothing is left to fix.
+   **Not runnable** gives the number of things to do, and each tab shows how many are on it.
+6. Press **Save**, at the top right of the editor. The status line now reads **Saved · runnable**.
+
+The answer to step 4: it buys fewer shares. The example risks 1% of the account between the entry
+and the stop, so a stop further away means a smaller position. For a $50 stock with an average true
+range of 5%, $100,000 of equity buys 133 shares instead of 200.
+[Portfolio](writing-a-strategy/portfolio.md) shows the arithmetic, and
+[Risk](writing-a-strategy/risk.md) shows what the stop does afterwards.
+
+**Runnable** means that Check found no problem in the rules. Check is the test Studio runs as you
+edit. A run can still stop part-way, and runnable doesn't mean that the rules say what you meant, or
+that they are any good. [Writing a strategy](writing-a-strategy/README.md) covers the editor, the
+other example strategies, and each step.
 
 ### 3. Backtest it
 
-**Run backtest** replays the strategy over past trading days. Each day it makes one decision
-using only the data available that day, and its orders fill against the stored daily prices,
-less the costs you enter. A backtest shows what the rules would have done; it is a model of
-trading, not a record of it.
+A backtest replays the strategy over past trading days. Each day it makes one decision using only
+the data available that day, and its orders fill against the stored daily prices, less the costs
+you enter. It is a model of trading, not a record of it.
 
-**Runs** lists every backtest with its return, Sharpe ratio and worst drawdown. Open one to
-read its results, or compare it with another run. [Backtests](backtests.md) covers
-reading the results.
+1. Press **Run backtest**, beside **Save**. The **New backtest** form opens.
+2. For a first run, keep the dates, cash and benchmark it opens with: the latest 252 trading days
+   that have data (about a year), $100,000, and the SPY fund to compare with.
+3. Enter the three trading costs, which start empty. Each box shows an example in grey: $0.005 a
+   share, at least $1 an order, and slippage of 5 basis points (0.05%), which is how much worse than
+   the market price each order fills. Use those, or your own broker's. A 0 makes that cost free.
+4. Press **Queue backtest**. The run waits its turn, then appears in **Runs**.
+
+**Runs** lists every backtest with its return, its worst drawdown (the largest fall from a previous
+high) and its Sharpe ratio (the return compared with how much it swings from day to day). Open one
+to read its results. [Backtests](backtests.md) covers reading them and comparing runs.
+
+The example shows how a strategy is written. It isn't evidence that the strategy makes money, and
+neither is one good backtest. Start with one doubt: open **Trades** and see whether two or three
+trades made most of the profit. If they did, you have learned about those trades, not about the
+rules. [Before you believe a good result](backtests.md#before-you-believe-a-good-result) has the
+other questions to ask.
 
 ### 4. Run it on paper
 
-**Deploy** starts a strategy on a paper account from a finished backtest. A run can be deployed
-only once it is approved for paper: Risk has signed off the limits of that exact strategy
-version before the run was made, the Validator has accepted the version, and the run's trading
-costs are stated. Choose a run on Deploy to see what it still needs. Any edit makes a new
-version, which needs its own approval.
+**Deploy** starts a strategy on a paper account from a finished backtest, once that run is approved
+for paper. Approval needs three things:
+
+- **Risk has signed off.** Before the run was made, someone set limits for this exact version, such
+  as the largest drawdown they accept, and wrote down why.
+- **The Validator has accepted.** Someone examined runs of this version, looked for what is wrong
+  with the result, and recorded an accept.
+- **The run states its trading costs.** Every run you make from the form does.
+
+Risk and the Validator are two reviews, not two people SigmaRail provides. If you work alone, both
+are yours, and SigmaRail doesn't check that different people recorded them. They still help if you do
+them honestly: choose the limits before you see the result, and try to prove the result wrong before
+you accept it. Studio shows both records but has no button that makes them. For now they are recorded
+through an AI assistant connected to SigmaRail MCP.
+
+So your first backtest, made before any sign-off, can't be deployed. It isn't wasted: it shows
+whether the rules do what you meant, and it gives you a result to compare the next version with. When
+a version seems worth trading on paper, get Risk's sign-off on it, then run it again. Any edit makes
+a new version, which needs its own approval. Choose a run on **Deploy** to see what it still needs.
 
 Once a deployment is running, **Monitor** shows what the paper runner last reported for each
 one; its alerts and the button that stops it are on Deploy. [Paper trading](paper-trading.md)

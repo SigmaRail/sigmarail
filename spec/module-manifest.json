@@ -17,6 +17,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -45,7 +47,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -58,7 +63,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -71,7 +79,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -84,7 +95,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -97,6 +111,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -111,7 +127,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -124,7 +143,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -137,6 +159,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -151,8 +175,28 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.breadth_mcclellan_daily",
+      "table": "breadth_mcclellan_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -166,8 +210,11 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -181,6 +228,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -197,6 +246,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "tickers"
       ],
@@ -224,6 +275,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -240,6 +293,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -256,6 +311,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -271,6 +328,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -303,6 +362,8 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -318,7 +379,44 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "daily"
+        "actions",
+        "daily",
+        "security_type_map",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.ema_daily",
+      "table": "ema_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.ema_weekly",
+      "table": "ema_weekly",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -331,8 +429,11 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -359,6 +460,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -374,6 +477,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -389,6 +494,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -404,6 +511,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -420,6 +529,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -436,6 +547,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -452,6 +565,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -480,6 +595,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -495,7 +612,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -508,6 +628,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -522,7 +644,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -535,6 +660,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -549,7 +676,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sf1"
+        "actions",
+        "security_type_map",
+        "sf1",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -562,6 +692,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sf1",
         "tickers"
       ],
@@ -576,6 +708,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf2",
         "sf3a",
@@ -593,8 +727,11 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
+        "sp500",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
@@ -608,6 +745,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -623,6 +762,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -638,6 +779,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -653,6 +796,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -668,6 +813,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -683,7 +830,9 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -700,7 +849,9 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -719,6 +870,8 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -738,6 +891,8 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sf2",
         "sf3a",
@@ -758,7 +913,9 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -774,7 +931,9 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -794,7 +953,9 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sf1",
         "sfp",
@@ -815,6 +976,8 @@
       "as_of_semantics": "observation_time",
       "completion": "completed",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -830,7 +993,9 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -846,6 +1011,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -965,7 +1132,10 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
-        "sp500"
+        "actions",
+        "security_type_map",
+        "sp500",
+        "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
@@ -978,6 +1148,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -993,6 +1165,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "sp500",
@@ -1009,6 +1183,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -1024,6 +1200,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -1039,7 +1217,9 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
         "daily",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -1068,6 +1248,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"
@@ -1083,6 +1265,8 @@
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
       "source_ids": [
+        "actions",
+        "security_type_map",
         "sep",
         "sfp",
         "tickers"

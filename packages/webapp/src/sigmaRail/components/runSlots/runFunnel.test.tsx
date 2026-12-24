@@ -115,7 +115,7 @@ describe("RunFunnelPanel (#439)", () => {
     expect(await screen.findByText(/None of the loaded sessions decided anything/)).toBeTruthy();
   });
 
-  it("shows a failed record with Retry", async () => {
+  it("shows a failed record with Try again", async () => {
     facts.mockRejectedValue(new Error("boom"));
     wrap(<RunFunnelPanel runId="run-1" />);
     expect(await screen.findByTestId("run-funnel-error")).toHaveTextContent(/^Couldn't load the run's funnel\./);

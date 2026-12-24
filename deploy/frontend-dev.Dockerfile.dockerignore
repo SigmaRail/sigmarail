@@ -1,0 +1,11 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!patches
+!packages
+packages/**
+!packages/**/package.json
+**/node_modules
+**/build

@@ -12,6 +12,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 logger = logging.getLogger(__name__)
 
+#: daily-update.sh exits 3 when it ran but another populate held the lock (2 when populate failed).
+UPDATE_POPULATE_SKIPPED = 3
+
 
 def next_scheduled_run(
     now: datetime, *, schedule_time: str = "20:00", timezone_name: str = "America/New_York"
@@ -64,6 +67,11 @@ def run_scheduler(
             result = runner([str(update_script)], check=False)
             if result.returncode == 0:
                 logger.info("SigmaRail data update completed successfully")
+            elif result.returncode == UPDATE_POPULATE_SKIPPED:
+                logger.warning(
+                    "SigmaRail data update ran, but metrics population was skipped: "
+                    "another populate holds the lock"
+                )
             else:
                 logger.error("SigmaRail data update failed (exit %s)", result.returncode)
         except OSError:

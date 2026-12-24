@@ -3,7 +3,7 @@
 -- =============================================================================
 -- Grain: One row per ISO week; `date` is the week's Monday (same as v1/v2).
 -- Rows are emitted only after the week is closed (Mon + 4 days <= max trading
--- date in daily_price_sequence), matching v1/v2's freshness rule.
+-- date in daily_price_sequence), matching v1/v2's closed-week rule.
 --
 -- Relationship to v1/v2:
 --   * Strict column SUPERSET of v2 (which is a superset of v1). All existing
@@ -143,36 +143,9 @@ CREATE VIEW IF NOT EXISTS xform_market_regime_signals (
     dwell_min_weeks,
     tuning_bands
 )
-COMMENT '{"order":80,"target":"market_regime_signals","sources":["market_trend_template","broad_market_breadth_weekly","daily_price_sequence","enhanced_bear_market_signals"],"chunk_size":"6m","target_timestamp_column":"last_populated","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"market_trend_template":["price_vs_sma40w_pct","sma40w_slope_pct","is_sma30w_above_sma40w_duration","trend_score","lastupdated"],"broad_market_breadth_weekly":["pct_sp500_above_sma40w"],"daily_price_sequence":[],"enhanced_bear_market_signals":["bear_severity"],"market_regime_signals":["last_populated"]}}'
+COMMENT '{"order":80,"target":"market_regime_signals","sources":["market_trend_template","broad_market_breadth_weekly","daily_price_sequence","enhanced_bear_market_signals"],"chunk_size":"6m","target_timestamp_column":"last_populated","grain":"date","lookback":"all","lookahead_sessions":5,"benchmarks":[],"reads":{"market_trend_template":["price_vs_sma40w_pct","sma40w_slope_pct","is_sma30w_above_sma40w_duration","trend_score"],"broad_market_breadth_weekly":["pct_sp500_above_sma40w"],"daily_price_sequence":[],"enhanced_bear_market_signals":["bear_severity"]}}'
 AS
 WITH
-date_freshness_check AS (
-    SELECT
-        mrs.date,
-        max(mrs.last_populated) AS target_last_updated
-    FROM market_regime_signals AS mrs FINAL
-    WHERE mrs.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY mrs.date
-),
-source_date_freshness_check AS (
-    SELECT
-        mtt.date,
-        max(mtt.lastupdated) AS source_last_updated
-    FROM market_trend_template AS mtt FINAL
-    WHERE mtt.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY mtt.date
-),
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) AS date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END AS needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-),
 all_weeks AS (
     SELECT
         t.date,
@@ -525,7 +498,5 @@ SELECT
     )                                                AS tuning_bands
 FROM baseline b
 INNER JOIN unfolded u ON u.date = b.date
-INNER JOIN dates_needing_update dnu ON b.date = dnu.date
-WHERE dnu.needs_update = 1
-  AND b.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
+WHERE b.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
 ORDER BY b.date;

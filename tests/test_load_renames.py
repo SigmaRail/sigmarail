@@ -79,16 +79,14 @@ def test_recent_renames_are_the_last_30_days():
 
 def test_new_symbols_are_fetched_and_loaded_before_their_renames_are_checked(tmp_path, renamer, monkeypatch):
     loader = _Loader(tmp_path, _Client(logged=[LOGGED]))
-    loaded, spliced = [], []
+    loaded = []
     monkeypatch.setattr(load, "load_single_csv", lambda path, table: loaded.append((path, table)) or True)
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", lambda client, table, path: spliced.append(table) or 0)
 
     load.apply_new_renames(loader, today=TODAY)
 
     # Only the unlogged rename's new symbol, over its whole served window.
     assert loader.calls == [("download", "SEP", False, ("MERCQ",)), ("download", "SFP", False, ("MERCQ",))]
     assert loaded == [("SHARADAR_SEP_MERCQ.csv", "sep")], "an empty SFP download is not loaded"
-    assert spliced == ["sep"]
     (instance,) = renamer.instances
     assert instance.apply is False, "read-only unless asked to apply"
     assert instance.runs == [([LOGGED, NEW], {"SATS", "ECHO", "MERC", "MERCQ"})]
@@ -96,7 +94,6 @@ def test_new_symbols_are_fetched_and_loaded_before_their_renames_are_checked(tmp
 
 def test_apply_writes_only_when_asked(tmp_path, renamer, monkeypatch):
     monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", lambda client, table, path: 0)
     load.apply_new_renames(_Loader(tmp_path, _Client()), apply=True, today=TODAY)
     assert renamer.instances[0].apply is True
 
@@ -109,7 +106,6 @@ def test_no_recent_renames_downloads_nothing(tmp_path, renamer):
 
 def test_a_failed_load_stops_before_the_renames_and_says_rows_were_loading(tmp_path, renamer, monkeypatch):
     monkeypatch.setattr(load, "load_single_csv", lambda path, table: False)
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", lambda client, table, path: 0)
     # Nothing logged yet: both recent renames' new symbols are fetched.
     with pytest.raises(load.RenameStepError, match="loading SHARADAR_SEP_ECHO_MERCQ.csv into sep failed") as err:
         load.apply_new_renames(_Loader(tmp_path, _Client()), today=TODAY)
@@ -130,7 +126,6 @@ def test_a_failed_download_is_a_step_error_before_any_row_loads(tmp_path, rename
 
 def test_a_renamer_query_error_is_a_step_error(tmp_path, renamer, monkeypatch):
     monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", lambda client, table, path: 0)
     monkeypatch.setattr(_Renamer, "run", lambda self, renames=None, tickers=None: (_ for _ in ()).throw(
         RuntimeError("Code: 241. MEMORY_LIMIT_EXCEEDED")))
     loader = _Loader(tmp_path, _Client(first={("sep", "MERCQ"): date(2021, 9, 30), ("sep", "ECHO"): date(2008, 1, 2)}))
@@ -161,12 +156,6 @@ def test_a_rename_logged_for_sep_only_is_not_fetched_again_and_still_checked(tmp
     load.apply_new_renames(loader, today=TODAY)
     assert loader.calls == []
     assert renamer.instances[0].runs[0][0] == [LOGGED, NEW]
-
-
-def test_no_splice_is_honoured(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", lambda *a, **k: pytest.fail("--no-splice"))
-    load.apply_new_renames(_Loader(tmp_path, _Client(logged=[LOGGED])), splice=False, today=TODAY)
 
 
 def test_an_empty_download_warns(tmp_path, renamer, monkeypatch, caplog):
@@ -265,14 +254,14 @@ def _run_main(monkeypatch, argv, step, *, load_ok=True):
     return code, order
 
 
-DAILY = ["--download", "--tables", "ACTIONS", "--no-splice", "--backup"]
+DAILY = ["--download", "--tables", "ACTIONS", "--no-heal", "--backup"]
 
 
 def test_the_daily_load_runs_the_rename_step_read_only_after_the_load_and_before_the_backup(monkeypatch):
     step = MagicMock(return_value=[])
     code, order = _run_main(monkeypatch, DAILY, step)
     assert code == 0 and order == ["loader.load_csv_files", "step", "loader.backup_csv_files"]
-    assert step.call_args.kwargs == {"apply": False, "splice": False}
+    assert step.call_args.kwargs == {"apply": False}
     step = MagicMock(return_value=[])
     assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], step)[0] == 0
     assert step.call_args.kwargs["apply"] is True
@@ -297,25 +286,3 @@ def test_a_failed_step_that_loaded_rows_or_applies_stops_before_populate(monkeyp
     assert _run_main(monkeypatch, DAILY, step)[0] == 1
     step = MagicMock(side_effect=load.RenameStepError("Read timed out", inserted=False))
     assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], step)[0] == 1
-
-
-def test_a_splice_failure_in_the_rename_step_counts_as_rows_written_and_stops_the_update(tmp_path, renamer, monkeypatch):
-    """#394: a splice writes scaled bars, so its failure must stop the daily update before populate."""
-    from sigmarail.splice_price_history import SpliceError
-
-    def boom(client, table, path):
-        raise SpliceError("Code: 252. TOO_MANY_PARTS", table=table, windows_written=[])
-
-    monkeypatch.setattr(load, "splice_older_bars_from_csv", boom)
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("no load after a failed splice"))
-    with pytest.raises(load.RenameStepError, match="TOO_MANY_PARTS") as err:
-        load.apply_new_renames(_Loader(tmp_path, _Client(logged=[LOGGED])), today=TODAY)
-    assert err.value.inserted is True
-    assert load.rename_step_failure_exits(err.value, applied=False) is True
-    assert renamer.instances[0].runs == []
-
-
-def test_the_daily_load_stops_when_the_rename_steps_splice_fails(monkeypatch):
-    step = MagicMock(side_effect=load.RenameStepError("splice failed", inserted=True))
-    code, order = _run_main(monkeypatch, DAILY, step)
-    assert code == 1 and order == ["loader.load_csv_files", "step"], "no backup, and populate does not run"

@@ -28,7 +28,8 @@ class StrategyV3AuthoringView(APIView):
 
 
 class StrategyV3ValidateView(APIView):
-    """Validate a version 3 document without saving it: diagnostics by rule ID, rule and expression descriptions."""
+    """Validate a version 3 document without saving it: diagnostics by rule ID, requirements, rule and expression
+    descriptions."""
 
     def post(self, request: Request) -> Response:
         _, error = _workspace_for_request(request)
@@ -41,7 +42,8 @@ class StrategyV3ValidateView(APIView):
         # Design section 4.3: every problem located by rule ID, each rule's description, and
         # each expression's description by editor path (section 3.3), shown when collapsed.
         return Response({"valid": result["runnable"], "diagnostics": result["diagnostics"],
-                         "rules": result["rules"], "expressions": result["expressions"]})
+                         "rules": result["rules"], "expressions": result["expressions"],
+                         "requirements": result["requirements"]})
 
 
 def _iso_date(body: dict, key: str) -> str | None:

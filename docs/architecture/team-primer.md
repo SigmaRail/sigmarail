@@ -22,7 +22,7 @@ SigmaRail is the owner's own trading platform, for the owner's returns and a few
 |---|---|---|---|
 | Universe | which stocks to consider | a query over the screener; rules read `row` | members (`row.in_universe`) |
 | Alpha | which members show the setup today | `row`, `pos` | an insight with a setup name and a life in sessions ([0040](../adr/0040-named-setups.md), [0075](../adr/0075-insight-age.md)) |
-| Portfolio | how much to hold of each | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | targets; allocation applies the limits ([0013](../adr/0013-portfolio-allocation.md), [0045](../adr/0045-group-limits.md); accepted, not built: [0094](../adr/0094-portfolio-first-target-wins.md), [0095](../adr/0095-allocation-limits-read-market.md)) |
+| Portfolio | how much to hold of each | `cand`, `pos`, `sym`, `acct`, `order`, `row`, `grp` | targets; allocation applies the limits ([0013](../adr/0013-portfolio-allocation.md), [0045](../adr/0045-group-limits.md); first target wins, [0094](../adr/0094-portfolio-first-target-wins.md); accepted, not built: [0095](../adr/0095-allocation-limits-read-market.md)) |
 | Risk | what to cut or protect | `pos`, `sym`, `acct`, `order`, `row`, `grp` | `set_stop`, `exit_fraction`, `cooldown`, `pause_entries`; `set_mark` is accepted, not built ([0093](../adr/0093-position-mark.md)) |
 | Execution | how each change reaches the market | `order`, `row`, `acct` | one order per change: type, session, prices, `attach_stop` ([0028](../adr/0028-resting-session-orders.md), [0050](../adr/0050-order-side.md), [0072](../adr/0072-execution-covers-every-side.md)) |
 
@@ -41,8 +41,8 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 **Timing: two modes** ([0015](../adr/0015-timing-price-basis-stops.md), [0096](../adr/0096-decide-and-trade-at-the-close.md)), set by `schedule.decide` in the document:
 
-- **Trade at the open** (`before_open`, the only mode built today): decide 30 minutes before session D's open, on data through D−1. Market orders fill at D's open; `day` orders rest through D and expire at its close.
-- **Trade at the close** (`at_close`, accepted, not yet built; Goal 5, #816): decide on D's close, so the data date is D. `market` at `close` fills at D's close; `day` orders rest through D+1. Stops are judged on D's bar before the decision. Live at the close is refused until #819 is decided and built. This is the owner's chosen focus; both modes stay.
+- **Trade at the open** (`before_open`): decide 30 minutes before session D's open, on data through D−1. Market orders fill at D's open; `day` orders rest through D and expire at its close.
+- **Trade at the close** (`at_close`, built for backtests, #839): decide on D's close, so the data date is D. `market` at `close` fills at D's close; `day` orders rest through D+1. Stops are judged on D's bar before the decision. Paper and live runs at the close are decided in [0098](../adr/0098-live-decisions-at-the-close.md) but not built (#819), so they are refused until then. This is the owner's chosen focus; both modes stay.
 - `schedule.decide` is the extension point for later intraday modes. Never treat it as two-valued.
 
 **Fills from daily bars** (0028 rule 4, [0087](../adr/0087-limit-fills-capped-at-the-limit.md)). A backtest sees only open, high, low and close. A buy stop fills at max(open, stop); a limit fills at min(open, limit) for a buy; a gap through a stop fills at the open, worse than the stop. When one bar can't say which of two orders came first (a buy `stop` or `stop_limit` entry and its attached stop, or a sell stop and a sell limit), the runtime assumes the worse order and the trace flags it as assumed. A buy `limit` entry and its attached stop in one bar is a known fill, not assumed. Costs and slippage go on top; slippage never moves a limit fill past its limit.
@@ -106,7 +106,7 @@ Every role runs as a background agent the Lead launches. Its final report is the
 
 **Product designer** ([product-designer.md](../../.claude/agents/product-designer.md)). Judges whether a person can use a screen or MCP flow: writes "Done when" in spec mode, clicks through on 4300 in check mode, three viewports. Never builds.
 
-**Learning designer** ([learning-designer.md](../../.claude/agents/learning-designer.md)). Judges how well Learn, the intro and the tours teach: order, one idea per topic, plain words, worked examples. Never edits code. Claims go to the Architect for runtime truth and to the slot's research reviewer for soundness.
+**Documentation writer** ([documentation-writer.md](../../.claude/agents/documentation-writer.md)). Writes the user guide and the teaching content (glossary, Learn, intro, tours) as part of each goal, and keeps both true. Never changes behaviour. Claims go to the Architect for runtime truth and to the slot's research reviewer for soundness.
 - *Mistakes:* worked examples that imply a rule is profitable. A run shows each rule behaved as written; it does not show it works. Say so beside every example that cites a run. Citing a superseded run.
 
 **Architect** ([architect.md](../../.claude/agents/architect.md)). One record at a time, process documents, and domain truth: teaching text says what the runtime really does. Owns `docs/adr/`, `docs/architecture/`, `AGENTS.md`, `.agents/skills/`, `.claude/agents/`.

@@ -12,6 +12,7 @@ import { validateV3Document } from "../../api/strategyV3";
 import type { UnlistedScreen } from "../../api/screens";
 import type { SavedScreen, ScreenTemplateSummary } from "../../types";
 import { ConditionPeriodProvider, paramValues, useConditionCharts, type ChartPeriod } from "../strategyV3/V3ConditionCharts";
+import { isLookBack, type QueryCheck } from "../strategyV3/LookBackProblems";
 import { V3QueryEditor, withQuerySentences } from "../strategyV3/V3QueryEditor";
 import { nodeWordsOf, useExprView, V3ExprViewProvider } from "../strategyV3/V3ExprView";
 import { UNIVERSE_COUNTS_TOPIC, UniverseFunnelProvider, useUniverseQueryCounts } from "../strategyV3/V3UniverseFunnel";
@@ -83,7 +84,8 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
   const authoringQuery = useAuthoringQuery();
   const doc = useMemo(() => screenDocument(query), [query]);
   // The checker describes each condition in words; a newer edit drops an older answer.
-  const checkKey = useDebouncedValue(JSON.stringify(query), 400);
+  const liveCheckKey = JSON.stringify(query);
+  const checkKey = useDebouncedValue(liveCheckKey, 400);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const checkDoc = useMemo(() => doc, [checkKey]);
   const checkQuery = useQuery({
@@ -93,6 +95,20 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
     staleTime: 60_000,
     retry: false,
   });
+  // Check's answer counts only when it is for the query on screen (#1409): until then it is
+  // pending; a Check that failed reports nothing.
+  const checked = checkKey === liveCheckKey;
+  const diagnostics = useMemo(
+    () => (checked ? diagnosticsUnder(checkQuery.data?.diagnostics ?? [], QUERY_PATH) : []),
+    [checked, checkQuery.data],
+  );
+  const check: QueryCheck = !query || checkQuery.isError
+    ? "none"
+    : checked && checkQuery.data
+      ? diagnostics.some(isLookBack)
+        ? "look-back"
+        : "none"
+      : "pending";
   const authoring = authoringQuery.data;
   const descriptions = useMemo(
     () => (authoring ? withQuerySentences(checkQuery.data?.expressions ?? {}, query, QUERY_PATH, authoring) : {}),
@@ -105,7 +121,7 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
   }, [authoring]);
   const nodeWords = useMemo(() => nodeWordsOf(authoring?.nodes ?? []), [authoring]);
   return (
-    <UniverseFunnelProvider doc={doc}>
+    <UniverseFunnelProvider doc={doc} check={check}>
       <V3ExprViewProvider descriptions={descriptions} fieldTitles={fieldTitles} nodeWords={nodeWords}>
         <ConditionPeriodProvider
           defaultEnd={props.asOf}
@@ -118,7 +134,7 @@ export function InlineScreenerPanel(props: InlineScreenerPanelProps) {
           doc={doc}
           authoring={authoring ?? null}
           authoringStatus={authoringQuery}
-          diagnostics={diagnosticsUnder(checkQuery.data?.diagnostics ?? [], QUERY_PATH)}
+          diagnostics={diagnostics}
         />
         </ConditionPeriodProvider>
       </V3ExprViewProvider>
@@ -194,7 +210,8 @@ function ScreenerBody({
     query,
     params,
     defs: doc.defs,
-    enabled: canRun && diagnostics.length === 0,
+    enabled: canRun,
+    problems: diagnostics,
     date: shownDate ?? "",
     onPickDate: pickDate,
     queryPath: QUERY_PATH,

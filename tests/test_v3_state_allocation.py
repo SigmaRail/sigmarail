@@ -4,7 +4,8 @@ from datetime import date
 
 import pytest
 
-from sigmarail_lab.v3.allocation import AllocationConfig, AllocationError, Desired, allocate, target_shares
+from sigmarail_lab.v3.allocation import AllocationConfig, AllocationError, Desired, allocate
+from sigmarail_lab.v3.decision import whole_shares
 from sigmarail_lab.v3.state import StateBook, StateError
 
 LIT = lambda v: {"type": "lit", "value": v}  # noqa: E731
@@ -29,7 +30,7 @@ def test_spy_reference_case_1_state_and_allocation():
 
     result = allocate(cfg, desired={"SPY": Desired(weight=0.95)}, holdings={}, rows=_rows(SPY=0), params={})
     assert result.targets == {"SPY": 0.95}
-    qty = target_shares(result.targets["SPY"], equity=book.equity(), price=book.last_prices["SPY"])
+    qty = whole_shares(result.targets["SPY"], book.equity(), book.last_prices["SPY"])
     assert qty == 190
 
     book.begin_session(date(2025, 1, 3))  # D1
@@ -61,7 +62,7 @@ def test_spy_reference_case_2_reject_then_retry():
     assert ns[("order", "days_since_reject")] == 0
     book.mark("SPY", 505.00)
     assert book.cash == 100_000.00
-    qty = target_shares(0.95, equity=book.equity(), price=book.last_prices["SPY"])
+    qty = whole_shares(0.95, book.equity(), book.last_prices["SPY"])
     assert qty == 188
     book.begin_session(date(2025, 1, 6))
     book.order_submitted("SPY", qty)

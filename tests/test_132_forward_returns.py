@@ -23,6 +23,7 @@ import pytest
 
 from sigmarail.config import get_project_root
 from sigmarail.database import execute_sql_file
+from tests.support.lineage_work import create_lineage_work, work_params
 
 TICKERS = ("FWD_A", "FWD_B", "FWD_C")
 SEED_START = date(1990, 1, 2)
@@ -62,6 +63,7 @@ def _transform_body() -> str:
 
 
 def _ensure_schema(client: clickhouse_connect.driver.Client) -> None:
+    create_lineage_work(client)
     root = Path(get_project_root())
     for name in (
         "176-schema-screener_price_tech_daily.sql",
@@ -115,7 +117,7 @@ def fwd_mart(global_client: clickhouse_connect.driver.Client) -> clickhouse_conn
         run_transform_file(
             client,
             path,
-            {"chunk_start_date": start, "chunk_end_date": end, "scope_all": 1, "scope_tickers": [""]},
+            {"chunk_start_date": start, "chunk_end_date": end, **work_params(client, TICKERS, start, end)},
         )
     return client
 

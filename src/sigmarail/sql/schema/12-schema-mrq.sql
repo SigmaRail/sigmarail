@@ -62,40 +62,8 @@ CREATE VIEW IF NOT EXISTS xform_mrq (
     fcf,
     lastupdated
 )
-COMMENT '{"order":12,"target":"mrq","sources":["sf1"],"chunk_size":"6m","sf1_dimension":"MRQ","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","lastupdated","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"mrq":["lastupdated"]}}'
+COMMENT '{"order":12,"target":"mrq","sources":["sf1","tickers","security_type_map","actions"],"chunk_size":"6m","sf1_dimension":"MRQ","grain":"date","lookback":"400d","lookahead_sessions":"all","benchmarks":[],"reads":{"sf1":["calendardate","currentratio","de","ebit","ebitda","ebitdamargin","epsdil","fcf","gp","grossmargin","netinccmn","netmargin","revenue"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
-WITH
-ticker_freshness_check AS (
-    SELECT
-        mrq.ticker,
-        count() as target_row_count,
-        max(mrq.lastupdated) as target_last_updated
-    FROM mrq mrq FINAL
-    WHERE mrq.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY mrq.ticker
-),
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM sf1 FINAL
-    WHERE dimension = 'MRQ'
-      AND calendardate BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-    GROUP BY ticker
-),
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_row_count > t.target_row_count THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-)
 SELECT
     s1.ticker,
     s1.calendardate AS date,
@@ -113,8 +81,7 @@ SELECT
     s1.fcf,
     now() AS lastupdated
 FROM sf1 s1 FINAL
+INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = s1.ticker
 WHERE s1.dimension = 'MRQ'
-  AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-  AND s1.ticker IN (
-      SELECT ticker FROM tickers_needing_update WHERE needs_update = 1
-  );
+  AND (g.gate_from IS NULL OR s1.calendardate < g.gate_from OR s1.calendardate >= g.gate_to)
+  AND s1.calendardate BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

@@ -89,3 +89,10 @@ def split_sql_statements(text: str) -> List[str]:
     if trailing and contains_sql(trailing):
         statements.append(trailing)
     return statements
+
+
+def normalise_sql(body: str) -> str:
+    """One statement without comments, layout or its closing semicolon: the text a hash is taken of."""
+    body = re.sub(r"--[^\n]*", " ", body or "")
+    body = re.sub(r"/\*.*?\*/", " ", body, flags=re.S)
+    return re.sub(r"\s+", " ", body).strip().rstrip(";").strip()

@@ -27,7 +27,6 @@ SETTINGS index_granularity = 8192;
 -- =============================================================================
 -- Relative Strength Base Data
 --   * Stages performance horizons and SPY-relative ratios per ticker/date
---   * Keeps incremental refresh logic aligned with daily_metrics updates
 --
 -- NORMALIZATION POLICY (Option A):
 --   - SPY-relative price ratios are computed using split-adjusted daily_metrics.close.
@@ -52,39 +51,9 @@ CREATE VIEW IF NOT EXISTS xform_relative_strength_base (
     pool,
     lastupdated
 )
-COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"daily_metrics":["lastupdated","close"],"daily_metrics_derived":["lastupdated","perf_1m","perf_3m","perf_6m","perf_1y","perf_9m","perf_q1","perf_q2","perf_q3","perf_q4"],"tickers":["ticker"],"relative_strength_base":["lastupdated"]}}'
+COMMENT '{"order":48,"target":"relative_strength_base","sources":["daily_metrics","daily_metrics_derived","tickers","security_type_map","actions"],"chunk_size":"1m","grain":"ticker","benchmarks":["SPY"],"lookback":0,"lookahead_sessions":0,"reads":{"daily_metrics":["close"],"daily_metrics_derived":["perf_1m","perf_3m","perf_6m","perf_1y","perf_9m","perf_q1","perf_q2","perf_q3","perf_q4"],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH
-updates_dates AS (
-    SELECT COALESCE(s.date, t.date) AS date
-    FROM (
-        SELECT date, max(lastupdated) AS source_last_updated
-        FROM (
-            SELECT date, lastupdated
-            FROM daily_metrics FINAL
-            WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-            UNION ALL
-            -- perf_* columns come from daily_metrics_derived (#163): a derived
-            -- rewrite must re-fire this transform even when daily_metrics is
-            -- untouched, else staged perf values go stale.
-            SELECT date, lastupdated
-            FROM daily_metrics_derived FINAL
-            WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-              AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-        )
-        GROUP BY date
-    ) s
-    FULL OUTER JOIN (
-        SELECT date, max(lastupdated) AS target_last_updated
-        FROM relative_strength_base FINAL
-        WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-          AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-        GROUP BY date
-    ) t ON s.date = t.date
-    WHERE t.target_last_updated IS NULL
-       OR s.source_last_updated > t.target_last_updated
-),
 spy_prices AS (
     SELECT
         dm.date,
@@ -120,12 +89,11 @@ base AS (
             'unknown'
         ) AS pool
     FROM daily_metrics dm FINAL
-    INNER JOIN updates_dates ud ON dm.date = ud.date
-    LEFT JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON dm.ticker = t.ticker
+    INNER JOIN admitted_tickers AS t ON dm.ticker = t.ticker
     LEFT JOIN daily_metrics_derived dmd FINAL ON dm.ticker = dmd.ticker AND dm.date = dmd.date
     LEFT JOIN spy_prices sp ON dm.date = sp.date
     WHERE dm.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dm.ticker))
+      AND dm.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
       AND NOT startsWith(dm.ticker, '^')
 )
 SELECT

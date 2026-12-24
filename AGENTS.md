@@ -17,8 +17,19 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 - `trading_lab/` owns LEAN project templates and runners. Its `sigmarail_spec/` subset is generated from `packages/sigmarail-spec/` and must not be edited by hand.
 - `packages/` contains deployable services and frontend packages. Services in this repository should consume the local Spec package; downstream projects use a published, pinned PyPI version.
 
+## The work folder and staging
+
+The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-channel.md)):
+
+- "Primary" is the default work folder, whatever issue branch it holds. Branches are named for their issue and each has its own pull request to `main`, the stable branch. One pull request at a time is worked in the work folder, kept close to `main`.
+- The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge. That runs in the development container, which mounts the work folder's code and has no scheduler.
+- Other branches worked at the same time live in secondary worktrees. They may read staging. Their writes go to a test ClickHouse (a Docker container), never to staging.
+- The nightly load and populate is its own container, always built from `main`; development never runs in it. It is stopped while a staging fix is in development, and started again when the owner agrees the tables are stable.
+- Keep to the current objective. At most two subagents at once, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
+
 ## Commands
 
+- Where things stand (work folder branch and pull request, containers, running jobs, the hold): `scripts/status.sh`. Every script has a row in [`scripts/README.md`](scripts/README.md).
 - Work in flight and claims: `scripts/agent-board.py`.
 - Regenerate Spec artifacts with `packages/sigmarail-spec/tools/build.py` and the LEAN subset with `packages/sigmarail-spec/tools/sync_lean_vendor.py`; review generated diffs.
 - **No full test suites on the workstation; GitHub CI runs the full suite** (owner, 2026-12-08). Locally, run only the tests for the files you changed, on one worker (jest `--maxWorkers=1`, pytest without `-n`). No local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` runs, unless the Lead asks for one to reproduce a CI failure a `ci-triage` couldn't explain.
@@ -30,7 +41,7 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 - Preserve existing changes and inspect status before editing or committing.
 - No absolute paths into the work folder are committed.
 - Do not commit credentials, local runtime output, or user data.
-- Follow the nearest component guidance and existing focused validation commands. Tests use synthetic data and never touch production ClickHouse. No live broker actions.
+- Follow the nearest component guidance and existing focused validation commands. Tests use synthetic data and never touch staging or production ClickHouse; only the Lead's own validation runs do (ADR 0133). No live broker actions.
 - The repository is public: session names stay out of issues, pull requests and commits, and no commit or pull request carries AI attribution.
 - Hooks (`.claude/settings.json`, #1062) enforce the shared-folder git rules, no AI attribution, no hand edits to generated files and the live-stack limits; a blocked command prints the rule and the way through.
 

@@ -14,16 +14,105 @@ what every step shares: starting a strategy, how rules work, Settings, and savin
 
 ## Start a strategy
 
-Open **Strategies**. Above the editor are three ways in:
+Open **Strategies** and press **New strategy**. The page asks "How do you want to begin?", and
+nothing is created until you choose:
 
-- **New blank strategy** starts empty.
-- **Start from the worked example** gives you an editable copy of the example strategy "Trend
-  template breakout with a risk ladder". The pages in this section walk through it, step by
-  step.
-- **Strategy library** opens a strategy that already exists.
+| Begin from | What you get | What it costs you |
+|---|---|---|
+| A working example | every step filled in, ready to backtest | choices you didn't make |
+| One of your screens | the stocks to consider, a rule that sells and an order to buy in | you write the buying, and check that the selling suits it |
+| Blank | an empty strategy | you write every rule, including one that sells |
+
+If this is your first strategy, start from an example, so that you can change one thing and see what
+it does. You can change everything later, whichever you choose.
+
+**Strategies** reopens the last strategy you had open in this browser, or shows this page if there is
+none. To open a different one, use **Strategy library** above the editor, or **Open a saved
+strategy** on this page.
 
 The editor has one tab per step (**Universe**, **Alpha**, **Portfolio**, **Risk** and
 **Execution**), then **Settings**.
+
+### Start from an example
+
+There are five examples. Each card says what the example buys first, when it sells and when it
+trades, and **Read it** shows every rule as a sentence without creating anything. **Copy and edit**
+asks for a name, then opens an unsaved copy with the same rules. No example can be edited or
+overwritten.
+
+The pages in this section walk through one of them, "Trend template breakout with a risk ladder",
+and call it the worked example. It buys strength and sizes each position from the risk to its stop.
+It is also the only one of the five that trades at the open. The others trade at the close, which
+paper trading can't run yet.
+
+Read each rule in your copy, and delete what you can't explain. The examples show how a strategy is
+written. None is evidence that its rules make money.
+
+### Start from a screen
+
+Press **Choose a screen**, pick one you saved, and press **Use this screen**. **Use in strategy** in
+the [Screener](../screening.md) does the same with the screen in front of you. A draft opens, named
+after the screen, with three things in it:
+
+- **The screen, as its Universe.** Its filters, sort and limit are unchanged.
+- **One Portfolio rule, "Starting sell rule".** It reads: "Sell when the stock has left the Universe,
+  or its RS rating is below 70. A day with no RS rating never sells it." The RS rating, from 0 to
+  100, ranks a stock's price gains over the past month to year against other stocks and ETFs. If your
+  screen doesn't return it, Studio adds it to the Universe's columns and says so.
+- **An order to buy in**, under **Candidate order** in Portfolio: RS rating, then "Average daily
+  dollar volume, 20 sessions (USD)", highest first. Dollar volume is there only if your screen
+  returns it. The order matters when more stocks qualify than your limits have room for. A stock with
+  no RS rating that day goes last.
+
+The draft can't run yet. You still write:
+
+1. a **Universe** rule that says which of the screen's stocks to keep. One that includes every row
+   keeps them all;
+2. an **Alpha** rule that says when to buy;
+3. a **Portfolio** rule that says how much to buy, and the limits under Allocation, such as the most
+   positions to hold;
+4. an **Execution** rule that places the orders,
+   [sells as well as buys](execution.md#every-target-needs-an-order-rule).
+
+The sell rule is a place to start, not advice. It sells the whole position. At each decision, a stock
+you hold is treated like this:
+
+| The stock you hold | RS rating | What the rule does |
+|---|---|---|
+| is in the Universe | 70 or more | keeps it |
+| is in the Universe | below 70 | sells it |
+| has left the Universe | any known rating | sells it |
+| is in the Universe or has left it | unknown that day | keeps it |
+
+Three things to check before you rely on it:
+
+- **Your screen now decides sales too.** A stock leaves the Universe when it fails any filter, when a
+  Universe rule leaves it out, or when it falls past the number the screen keeps. If the screen keeps
+  50 and your stock slips from 48th to 51st, it is sold, even with an RS rating of 92. A small limit
+  or a strict filter means more trades, and each one pays costs.
+- **It is not a stop.** It never looks at what you paid or how far the price has fallen. A stock
+  whose rating stays unknown isn't sold by this rule at all. To limit the loss on a position, add a
+  [Risk](risk.md) rule.
+- **It can undo your own buying.** If your rules buy a stock rated 65, this rule sells it at the next
+  decision. Buy only above the level you sell at, or change the 70.
+
+You can change the rule or delete it. If you delete it, write another that sells.
+
+Sometimes Studio can't add the RS rating: the screen already returns 200 columns, the most allowed,
+or uses the name for something else. The draft then has no sell rule and no buying order, and Studio
+says that you need to write a rule that sells.
+
+Putting a screen into a draft you already have changes only its Universe. No sell rule or buying order
+is added.
+
+### If you already have an unsaved draft
+
+Studio keeps one draft that has never been saved, in this browser. **Continue**, at the top of the
+page, opens it again. If a choice would replace it, Studio asks first. **Keep my draft** leaves it as
+it is. Discarding it can't be undone. When you begin from a screen, you can also put the screen in
+the draft.
+
+To be sure of keeping a draft, press **Save**. You can save a strategy that isn't finished.
 
 ## Rules
 
@@ -40,8 +129,14 @@ is true for a stock, the actions apply to that stock. Every rule has the same co
 - **+ Add rule**, at the end of the list, adds a rule.
 
 Some actions are terminal: they end the step for that stock, so the rules below are skipped.
-Giving an insight, exiting a position and selling all of it are terminal. Each step's page says
-which of its actions are.
+They are: giving an [insight](../glossary.md#insight), which is Alpha's note that a stock shows
+your setup; every Portfolio action; and selling all of a position in Risk. In Execution, too, the
+first matching rule's order wins. Rules that should all apply go in Risk.
+
+To check that you understand a rule, read it as one sentence. The worked example's "Breakeven at
+2R" reads: "Once per position, when the gain reaches twice the first risk, move the stop to the
+average entry price." Then ask what happens the day after, and when the opposite is true. If the
+sentence is hard to say, split the rule in two.
 
 When no rule matches a stock, the step does nothing for it: Universe leaves it out, Alpha gives no
 insight, and Portfolio and Risk change nothing. Execution is the exception, as its page explains.
@@ -53,14 +148,23 @@ See [Rule](../glossary.md#rule), [Priority](../glossary.md#priority),
 ## Settings
 
 - **Name**: what the strategy is called.
-- **When it trades**: **Trade at the open** decides before the market opens, from the previous
-  close, and its orders fill at the open. **Trade at the close** decides at the close and trades
-  at that close. Under Trade at the open, **Minutes before the open** sets how early it decides;
-  the worked example decides 30 minutes before the open. Backtests run either choice. Paper
-  trading runs Trade at the open only, for now. The **Decision timeline** shows one decision
-  session and the ways paper trading differs from a backtest.
+- **When it trades**: when, once each trading day, the strategy decides and trades.
+  - **Trade at the open** decides before the market opens, from the previous close, and a market
+    order fills at the open. **Minutes before the open** sets how early it decides; the worked example
+    decides 30 minutes before. Choose it when your rules can wait overnight: every price they read is
+    final, and paper trading can do the same. The cost is the overnight gap: a stock that jumps on
+    news is bought at the higher price.
+  - **Trade at the close** decides at the close, and a market order fills at that close or at
+    the next session's open, whichever its rule asks for. Choose it when the idea depends on getting
+    that day's price. The cost is realism: a backtest decides on the final close,
+    which live trading [can't see in time](../glossary.md#close_stand_in), and paper trading can't
+    run it yet.
+
+  The **Decision timeline** shows one decision session and the ways paper trading differs from a
+  backtest.
 - **Parameters**: named values your rules read, such as `max_names` = 6. A number may have a
-  minimum and a maximum, which an optimization may try. A parameter is never unknown.
+  minimum and a maximum. Its value must stay between them, and they are the range **Optimize** may
+  try when it backtests many values.
 - **Definitions**: a named expression written once and reused by any rule. The worked example
   defines `stop_distance` as the average entry price × the 14-day average true range (as a
   percent) × `stop_atr` ÷ 100, and its Risk rules use it to place the first stop.
@@ -70,10 +174,29 @@ See [When it trades](../glossary.md#when_it_trades), [Parameter](../glossary.md#
 
 ## Save
 
-Your edits are a draft until you **Save**, and the header says **Draft**. Save keeps the strategy
-as a new version; Revert throws the draft away. **Run backtest** waits until the strategy is
-saved and has no problems. Each run records the version it ran, so compare two versions over the
-same period to see what an edit did.
+Nothing you change affects the saved strategy until you press **Save**. The badge under the name
+says whether your edits are saved:
+
+- **Draft**: a new strategy that has never been saved.
+- **Unsaved changes**: a saved strategy with edits you haven't saved. **Revert** discards them
+  all, and **Undo revert** brings them back until your next edit or save.
+- **Saved**: what you see is what a backtest will run.
+
+Studio checks the strategy as you edit, so there is no button to press. The status line beside the
+badge gives the result: **Runnable once saved**, **Saved · runnable**, or the number of things to do.
+You can save a strategy that still has things to do, but **Run backtest** waits until there are none.
+A runnable strategy is one Check finds no problem in. A run can still fail, for example because it
+ran out of memory. Its card under [Backtests](../backtests.md#find-a-run) then says why.
+
+Check can't tell what you meant. In the worked example, change "below" to "above" in the
+rule that sells a stopped-out stock, and the strategy is still runnable. A stock that closes
+above its new stop is then sold at the next open, right after it was bought. So read the rules
+aloud after every edit, and open a few trades in the first backtest to see that they did what you
+said.
+
+Each save makes a new version, and each run records the version it ran. **Change one thing, save,
+and run the same period again**, then [compare the two runs](../backtests.md#compare-runs). If you
+change three things at once, the result can't tell you which one mattered.
 
 See [Saving a strategy](../glossary.md#save_strategy) and [Revision](../glossary.md#revision)
 in the glossary. Next: [Backtests](../backtests.md).

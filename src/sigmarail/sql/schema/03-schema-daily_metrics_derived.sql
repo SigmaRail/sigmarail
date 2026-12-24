@@ -67,8 +67,8 @@ CREATE TABLE IF NOT EXISTS daily_metrics_derived
     `price_30pct_above_52w_low` Nullable(UInt8) COMMENT '1 when price is at least 30% above the 52-week low.',
     `price_70pct_above_52w_low` Nullable(UInt8) COMMENT '1 when price is at least 70% above the 52-week low.',
     `price_within_25pct_52w_high` Nullable(UInt8) COMMENT '1 when price is within 25% of the 52-week high.',
-    `stage_code` Nullable(String) COMMENT 'Detailed daily stage token from the frozen OHLCV transition replay (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until sufficient daily moving-average history is available.',
-    `stage_duration` Nullable(UInt32) COMMENT 'Consecutive valid daily observations in the current detailed stage_code.',
+    `stage_code` Nullable(String) COMMENT 'Daily position code, 1A to 4B: the daily close against its 50-, 150- and 200-session averages. Not the market stage, which is weekly. Unknown until all three averages are available and a rule first matches.',
+    `stage_duration` Nullable(UInt32) COMMENT 'Sessions in a row in the current daily position code. Not the weeks in the market stage.',
     `stage_transition_state` Tuple(
         UInt32,
         UInt32,
@@ -89,15 +89,12 @@ SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: daily_metrics_derived
 -- Populates daily_metrics_derived with derived metrics that require access to previously calculated values from daily_metrics.
--- Expects SQL variables: chunk_start_date, chunk_end_date
+-- Expects SQL variables: chunk_start_date, chunk_end_date, and the work_* numbers that name the chunk's tickers in lineage_work
 --
 -- NORMALIZATION POLICY (Option A):
 --   - Derived ratios/flags/performance are computed using split-adjusted prices from daily_metrics (`close`, `high`, `low`).
 --   - This keeps derived signals consistent with the OHLCV series used in chart-based research/backtesting.
 --   - Price performance uses split-adjusted close; total_return_* uses fully dividend-adjusted closeadj.
---
--- ENHANCED: Only processes tickers where source data is newer than target data
--- This prevents unnecessary recalculation of derived metrics for tickers that haven't changed
 --
 DROP VIEW IF EXISTS xform_daily_metrics_derived;
 
@@ -180,7 +177,7 @@ CREATE VIEW IF NOT EXISTS xform_daily_metrics_derived (
     fundamental_risk_pct,
     independent_risk_score
 )
-COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker","scoped_chunk_size":"6m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["lastupdated","high","low","close","volume","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_50d","avg_vol_60d","avg_vol_90d","atr_14"],"daily_metrics_derived":["lastupdated","stage_code","stage_duration","stage_transition_state"]}}'
+COMMENT '{"order":5,"target":"daily_metrics_derived","sources":["daily_metrics"],"chunk_size":"1m","grain":"ticker","scoped_chunk_size":"6m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"daily_metrics":["high","low","close","volume","closeadj","sma10d","sma20d","sma50d","sma150d","sma200d","high_5d","high_30d","high_90d","high_52w","low_5d","low_30d","low_90d","low_52w","avg_vol_5d","avg_vol_20d","avg_vol_50d","avg_vol_60d","avg_vol_90d","atr_14"],"daily_metrics_derived":["stage_code","stage_duration","stage_transition_state"]}}'
 AS
 WITH
 -- BEGIN DETAILED STAGE MACHINE
@@ -224,44 +221,6 @@ WITH
 ) AS daily_stage_transition,
 -- END DETAILED STAGE MACHINE,
 
--- Check freshness per ticker - only process tickers where source data is newer
-ticker_freshness_check AS (
-    SELECT
-        dmd.ticker,
-        count() as target_row_count,
-        max(dmd.lastupdated) as target_last_updated
-    FROM daily_metrics_derived dmd FINAL
-    WHERE dmd.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
-    GROUP BY dmd.ticker
-),
--- Get source freshness per ticker
-source_freshness_check AS (
-    SELECT
-        ticker,
-        count() as source_row_count,
-        max(lastupdated) as source_last_updated
-    FROM daily_metrics FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))
-    GROUP BY ticker
-),
--- Determine which tickers need updating
--- {force_refresh:UInt8}=1 bypasses per-ticker freshness (split rewrite / repair runs).
-tickers_needing_update AS (
-    SELECT
-        COALESCE(s.ticker, t.ticker) as ticker,
-        CASE
-            WHEN {force_refresh:UInt8} = 1 THEN 1
-            WHEN t.target_last_updated IS NULL THEN 1  -- New ticker
-            WHEN s.source_row_count > t.target_row_count THEN 1  -- Missing rows in target for this chunk
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_freshness_check s
-    FULL OUTER JOIN ticker_freshness_check t ON s.ticker = t.ticker
-),
-
 -- Carry the transition state forward from the last row before this chunk.
 -- The public code/duration are stored in their canonical columns; the tuple
 -- stores only the 1A/2A counters and 4A low watermark needed by the reducer.
@@ -281,8 +240,7 @@ stage_seed_state AS (
     -- beginning of history for every 30-day chunk, recreating the original cost.
     WHERE dmd.date >= toDate({chunk_start_date:String}) - INTERVAL 400 DAY
       AND dmd.date < toDate({chunk_start_date:String})
-      AND dmd.ticker IN (SELECT ticker FROM source_freshness_check)
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, dmd.ticker))
+      AND dmd.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY dmd.ticker
 ),
 stage_history_arrays AS (
@@ -312,11 +270,9 @@ stage_history_arrays AS (
             ))
         ) AS bars
     FROM daily_metrics AS d FINAL
-    INNER JOIN tickers_needing_update AS tnu ON d.ticker = tnu.ticker
     LEFT JOIN stage_seed_state AS seed ON d.ticker = seed.ticker
     WHERE d.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, d.ticker))
-      AND tnu.needs_update = 1
+      AND d.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
     GROUP BY d.ticker
 ),
 daily_stage_history_folded AS (
@@ -404,14 +360,11 @@ base_data AS (
         -- Previous close for True Range calculation
         lagInFrame(`close`, 1) OVER (PARTITION BY ticker ORDER BY date) AS prev_close
     FROM daily_metrics FINAL
-    -- NEW: Only process tickers that need updating
-    INNER JOIN tickers_needing_update tnu ON daily_metrics.ticker = tnu.ticker
     -- LOOKBACK CONTRACT: lagInFrame(close, 252) needs 252 *trading* rows of lead-in —
     -- ~365 calendar days — or perf_1y writes NULL for the first ~12 sessions of every
     -- chunk. 400 days of pad keeps the full 1y leg inside the read window.
     WHERE date BETWEEN toDate({chunk_start_date:String}) - INTERVAL 400 DAY AND {chunk_end_date:String}
-      AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, daily_metrics.ticker))
-      AND tnu.needs_update = 1
+      AND daily_metrics.ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 ),
 base_data_with_true_range AS (
     SELECT

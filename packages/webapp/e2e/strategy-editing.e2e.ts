@@ -27,7 +27,7 @@ test('1. build pullback-in-uptrend in Studio until it is runnable, and save it u
   test.setTimeout(240_000);
   const doc = example('pullback-in-uptrend');
   await openStrategies(page);
-  await page.getByRole('button', { name: 'New blank strategy' }).click();
+  await page.getByRole('button', { name: 'Start blank' }).click();
   await expectStatus(page, /^Not runnable: \d+ things? to do$/);
 
   await buildDocument(page, doc);
@@ -51,9 +51,10 @@ test('2. a strategy missing its Execution rule saves as not runnable, and its ba
   await expectStatus(page, 'Saved · runnable');
 
   await page.getByRole('article', { name: 'Rule e1' }).getByRole('button', { name: 'Delete rule' }).click();
-  await expectStatus(page, 'Not runnable: 1 thing to do');
+  // The empty step, and the buys and the sells its rules must handle (#635).
+  await expectStatus(page, 'Not runnable: 3 things to do');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expectStatus(page, 'Saved · not runnable: 1 thing to do');
+  await expectStatus(page, 'Saved · not runnable: 3 things to do');
   expect(((await getStrategy(page, irId)).spec.execution as { rules: unknown[] }).rules).toEqual([]);
 
   const data = await graphql<{ sigmarailSubmitBacktest: Record<string, unknown> }>(
@@ -169,7 +170,7 @@ test('6. the Universe tab: the query with its counts, the rules, membership over
     const conditions = target.locator('[data-condition-path]');
     await expect(conditions).toHaveCount(2);
     await expect(conditions.first().getByTestId('query-condition-counts')).toContainText(/[\d,]+ left · (−[\d,]+|none) alone/);
-    await expect(target.getByTestId('query-keep-row')).toContainText(/Keep top [\d,]+ of [\d,]+/);
+    await expect(target.getByTestId('query-keep-row')).toContainText(/Keep all of [\d,]+/);
     await expect(results.getByText('Funnel by condition', { exact: true })).toHaveCount(0);
     await expect(results.getByTestId('v3-universe-funnel-line')).toContainText(/[\d,]+ matched/, { timeout: 60_000 });
     const rows = results.getByTestId('v3-universe-rows');

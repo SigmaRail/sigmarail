@@ -72,9 +72,13 @@ test('a screen built on the Screener reads the same in a strategy, saves and que
   await expect(page.getByText(`Saved “${name}”. Find it again under Load screen → Saved.`)).toBeVisible({ timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByTestId('screen-name')).toHaveText(name);
 
-  // Use in strategy: the unsaved draft is not replaced without asking; Replace keeps its rename.
+  // Use in strategy: the never-saved draft is not replaced without asking (#1359); putting the
+  // screen in it keeps its rename. Nothing moves until the answer.
   await page.getByRole('button', { name: 'Use in strategy' }).click();
-  await page.getByRole('button', { name: 'Replace its Universe query' }).click({ timeout: PAGE_TIMEOUT_MS });
+  const draftQuestion = page.getByRole('alertdialog', { name: 'You have an unsaved draft' });
+  await expect(draftQuestion).toContainText(`“${strategyName}” isn't saved.`, { timeout: PAGE_TIMEOUT_MS });
+  await expect(page).toHaveURL(/\/screens\b/);
+  await draftQuestion.getByRole('button', { name: 'Use the screen in this draft' }).click();
   await expect(page).toHaveURL(/\/strategies\?new=blank&slot=universe$/, { timeout: PAGE_TIMEOUT_MS });
   await expect(page.getByText(`The Universe query now comes from the screen “${name}”. Nothing else in the draft changed.`, { exact: false })).toBeVisible();
 

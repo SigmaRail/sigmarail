@@ -206,7 +206,7 @@
           }
         ],
         "rules_run": "A stock is on the watchlist if a rule keeps it and no rule drops it. Drop wins. A stock no rule keeps is left off. Every rule runs; keep and drop don't stop the rules below.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -405,7 +405,7 @@
           }
         ],
         "rules_run": "The first rule that flags a stock wins; the rules below it don't run for that stock. If the flag's own fields (such as `period_days`) are unknown, the rule gives no flag and the rules below it still run. A stock no rule flags gets no new flag today, but an earlier flag still lasts its days. A test that reads an unknown value is neither true nor false, so that rule doesn't match.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -532,11 +532,12 @@
             "id": "weight_or_shares",
             "title": "A weight or a share count",
             "summary": "`target_weight` fixes the dollars (0.10 = 10% of equity); `target_quantity` fixes the shares, and with a stop, the risk.",
-            "text": "The allocation measures both as weights at the last close. If two rules set a target for the same stock, the later one replaces the earlier, whether it is a weight, a share count or an exit.\n\n**Caps for a share target go inside the size.** Largest position cuts a weight target but doesn't resize a share target. So write the caps into the share count: `min(risk size, 0.25 × equity ÷ price, 0.01 × average volume)`.",
+            "text": "The allocation measures both as weights at the last close. A stock gets one target per decision, from the first rule that sets one, whether it is a weight, a share count or an exit.\n\n**Largest position cuts a share target too**, to whole shares, rounded down. A stock with no close on the data date isn't cut. Write other caps into the share count: `min(risk size, 0.01 × average volume)`.",
             "rules": [],
             "records": [
               "0013",
-              "0081"
+              "0081",
+              "0094"
             ],
             "run": null
           },
@@ -544,13 +545,14 @@
             "id": "buy_once",
             "title": "Buy once, then let it run",
             "summary": "A target applies again at every decision its rule matches.",
-            "text": "A winner is trimmed back to the target, a loser is bought back up to it, and a partial sale is undone. A target rule that keeps matching a holding sells it down to that size. To buy once, make the rule match only when nothing is held. **Every buy-and-hold recipe needs a `not pos.is_open` guard, as the example has.**\n\nExample: on 12 June the example's sizing rule read \"position open\" true for RBLX and didn't match, so the allocation recorded RBLX \"held; no rule changed it\". That is also why Risk's sale of a third of a position sticks.\n\n**Adds that wait for a gain.** An add rule reads that the position is open and the gain over the first buy, for example +2.5% to +5%. Make each add smaller than the last, and stop adding past +5%. \"Last price at least entry price\" (never average down) is redundant for an add that triggers only on a gain; it matters only for adds on weakness.\n\n**When a stop-out comes back.** When a cooldown ends, the rule buys again if the setup is still live. Nothing requires a fresh setup, so a stock stopped out twice can be bought a third time. To limit that, read how many times it has been sold or how long ago.",
+            "text": "A winner is trimmed back to the target, a loser is bought back up to it, and a partial sale is undone. A target rule that keeps matching a holding sells it down to that size. To buy once, make the rule match only when nothing is held. **Every buy-and-hold recipe needs a `not pos.is_open` guard, as the example has.** Without it, an entry rule that still matches a holding sets its target again, and the Portfolio rules below it don't run for that stock.\n\nExample: on 12 June the example's sizing rule read \"position open\" true for RBLX and didn't match, so the allocation recorded RBLX \"held; no rule changed it\". That is also why Risk's sale of a third of a position sticks.\n\n**Adds that wait for a gain.** An add rule reads that the position is open and the gain over the first buy, for example +2.5% to +5%. Make each add smaller than the last, and stop adding past +5%. \"Last price at least entry price\" (never average down) is redundant for an add that triggers only on a gain; it matters only for adds on weakness.\n\n**When a stop-out comes back.** When a cooldown ends, the rule buys again if the setup is still live. Nothing requires a fresh setup, so a stock stopped out twice can be bought a third time. To limit that, read how many times it has been sold or how long ago.",
             "rules": [
               "p1"
             ],
             "records": [
               "0013",
-              "0005"
+              "0005",
+              "0094"
             ],
             "run": "7bbffb95"
           },
@@ -558,11 +560,12 @@
             "id": "exit",
             "title": "Exit",
             "summary": "`exit` sells the whole position and stops the Portfolio rules below it.",
-            "text": "Use it when the setup is over; Risk sells for protection. A `target_weight` of 0 also sells everything, but it isn't terminal: lower rules still run, and a later target replaces it. It still counts as a position for this decision's Most positions, so it can keep a new entry out; `exit` doesn't. Use `exit` for \"sell, and let no lower rule change that\". The example has no Portfolio exit; Risk's rules do its selling.",
+            "text": "Use it when the setup is over; Risk sells for protection. Put exit rules above target rules: an exit below a target rule that also matches never runs. A `target_weight` of 0 also sells everything and stops the rules below it, but it still counts as a position for this decision's Most positions, so it can keep a new entry out; `exit` doesn't. The example has no Portfolio exit; Risk's rules do its selling.",
             "rules": [],
             "records": [
               "0013",
-              "0081"
+              "0081",
+              "0094"
             ],
             "run": null
           },
@@ -611,7 +614,7 @@
             "id": "allocation_skip_or_scale",
             "title": "Allocation: When buys don't fit: skip or scale",
             "summary": null,
-            "text": "With *skip*, candidates are bought in order, and the first that doesn't fit is skipped, along with every one after it. *Scale* shrinks every new buy by one factor, so each position is smaller and, with its stop, risks less than planned. Today scale shrinks a weight target only; a share target, like the example's, is bought in full, so in the example scale changes nothing. Worked numbers: 30% room, targets of 20%, 15% and 5%. Scale gives 15%, 11.25% and 3.75%; skip buys the 20% only.",
+            "text": "With *skip*, candidates are bought in order, and the first that doesn't fit is skipped, along with every one after it. *Scale* shrinks every new buy by one factor, so each position is smaller and, with its stop, risks less than planned. Scale shrinks weight and share targets alike, and a share target is rounded down to whole shares. Worked numbers: 30% room, targets of 20%, 15% and 5%. Scale gives 15%, 11.25% and 3.75%; skip buys the 20% only.",
             "rules": [],
             "records": [
               "0013",
@@ -685,8 +688,8 @@
             "run": null
           }
         ],
-        "rules_run": "Every rule runs, highest priority first. If several rules set a target, the lowest-priority rule that matched wins; `exit` stops the rules below it. So write the general rule higher and the exception lower: the exception wins. This is the opposite of Alpha and Execution, where the first one wins. If no rule sets a target, the holding and its working orders stay as they are: only a rule sells.\n\nPaused buying (Risk's pause) drops targets that open or add before the allocation; sales still run.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run": "The first rule that sets a target or exits wins; the rules below it don't run for that stock. So write the exception higher and the general rule lower. If one rule has two target actions, the first that gives a target is used. A target whose own inputs are unknown sets nothing, and the rules below it still run. The trace lists the lower rules that were also true. If no rule sets a target, the holding and its working orders stay as they are: only a rule sells.\n\nPaused buying (Risk's pause) drops targets that open or add before the allocation; sales still run.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -791,7 +794,7 @@
             "id": "set_stop",
             "title": "Set the stop",
             "summary": "`set_stop` records a price on a position; it sells nothing.",
-            "text": "When a position has no stop yet, the example's first rule sets it to the entry price less a distance of two ATRs (entry price × `atr_14_pct` × `stop_atr` ÷ 100). Example: RBRK was bought at $99.85, and the rule set its stop at $92.82, a distance of $7.03.\n\n- **The first stop is set at the first decision after the buy**, so the position has no stop through the session it was bought in. An attached stop on the entry order closes that gap (Execution, \"The attached stop\").\n- **A stop set only by a Risk rule is a note.** It places no order. Nothing sells unless another Risk rule compares the close with it and exits.\n- **A stop doesn't only move up.** `set_stop` takes any price, even a lower one. To make a stop only rise, write `max(pos.stop, …)` in a rule that runs once a stop is known.\n- **Rules in one pass read the stop as it stood when the pass started; when several rules set a stop, the last one applied wins.** The order is priority, then written order.\n- **A new stop runs the rules again.** When a rule sets a stop, the rules that haven't matched yet run again on it. Example: on the first decision after the buy, the first rule sets the stop, then the stop-out rule checks it straight away.\n- **A split rescales the stop** with the price; it is not a lowered stop.",
+            "text": "When a position has no stop yet, the example's first rule sets it to the entry price less a distance of two ATRs (entry price × `atr_14_pct` × `stop_atr` ÷ 100). Example: RBRK was bought at $99.85, and the rule set its stop at $92.82, a distance of $7.03.\n\n- **The first stop is set at the first decision after the buy**, so the position has no stop until then. An attached stop on the entry order closes that gap (Execution, \"The attached stop\").\n- **A stop set only by a Risk rule is a note.** It places no order. Nothing sells unless another Risk rule compares the close with it and exits.\n- **A stop doesn't only move up.** `set_stop` takes any price, even a lower one. To make a stop only rise, write `max(pos.stop, …)` in a rule that runs once a stop is known.\n- **Rules in one pass read the stop as it stood when the pass started; when several rules set a stop, the last one applied wins.** The order is priority, then written order.\n- **A new stop runs the rules again.** When a rule sets a stop, the rules that haven't matched yet run again on it. Example: on the first decision after the buy, the first rule sets the stop, then the stop-out rule checks it straight away.\n- **A split rescales the stop** with the price; it is not a lowered stop.",
             "rules": [
               "r1"
             ],
@@ -806,7 +809,7 @@
             "id": "sell_on_stop",
             "title": "Sell on the stop",
             "summary": "A rule compares the close with the stop, then sells with `exit_fraction` 1.",
-            "text": "A stop by itself sells nothing. The example's rule asks whether the last close is below the stop; if so it sells everything at the next open. Example: RBRK closed at $87.55 on 10 June, below its $92.82 stop. The rule sold all 134 shares at the 11 June open, at $87.51: a loss of $1,654.05.\n\nThe stop is compared with the **previous close**, and the sale fills at the **next open**, so the reaction comes a full session after the close that broke the stop. Only an attached stop acts during the day.",
+            "text": "A stop by itself sells nothing. The example's rule asks whether the last close is below the stop; if so it sells everything. Example: RBRK closed at $87.55 on 10 June, below its $92.82 stop. The rule sold all 134 shares at the 11 June open, at $87.51: a loss of $1,654.05.\n\nThe stop is compared with a **close**, and the sale fills when its Execution order does, so a break during the session isn't acted on before that session's close. Only an attached stop acts during the day.",
             "rules": [
               "r0"
             ],
@@ -819,7 +822,7 @@
           {
             "id": "stop_is_checked",
             "title": "A stop is a price you check, not a price you get",
-            "summary": "The sale happens at the next open, not at the stop.",
+            "summary": "The sale fills when its Execution order does, not at the stop.",
             "text": "Example: after the stop moved to breakeven, RGC closed at $17.40 on 27 June, below its $19.69 stop. The rule sold the 76 shares left at the 30 June open, at $16.66. A breakeven stop still lost $230.44. An attached stop at $19.69 would have sold in the first session whose low reached it, on or before 27 June: at $19.69, or at that day's open if the stock opened below it. Only a gap below the stop fills worse than the stop. A stop never caps a loss.",
             "rules": [
               "r0"
@@ -957,7 +960,7 @@
           }
         ],
         "rules_run": "Rules run highest priority first, and a sale of the whole position stops the rest. Other effects don't stop anything: a stop move, a part sale, a cooldown and a pause all take effect, and several can fire at one decision. Rules in one pass all read the stop as it was when the pass started, and the last stop set wins; when a rule sets a new stop, the rules that haven't matched yet run again on it. If no rule matches, nothing changes: the stop stays where it was.\n\nExample: on 30 June the stop-out rule (priority 40) sold RGC, and the trace lists the rules below it as \"stopped by terminal effect of rule r0\".",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     },
@@ -984,7 +987,7 @@
           "inputs": "What your rules can use",
           "rules_run": "How rules run"
         },
-        "does": "For every stock whose target differs from what you hold, Execution picks the order: at the open, a limit for the day, or a buy stop. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
+        "does": "For every stock whose target differs from what you hold, Execution picks the order: a market order at the open, or at the close under Trade at the close; a limit order for the day; or a buy stop for the day, with or without a limit. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
         "inputs": [
           {
             "id": "side",
@@ -1052,7 +1055,7 @@
             "id": "every_change_needs_a_rule",
             "title": "Every change needs a rule",
             "summary": "If no Execution rule matches a target, the run stops at that target (\"no Execution rule matched\").",
-            "text": "Check doesn't catch an uncovered buy or sell side before the run yet, so keep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. A gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
+            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here. A buy that no rule matches stops the run, so put the gate in the Portfolio rule that asks for the buy.",
             "rules": [
               "e1"
             ],
@@ -1065,8 +1068,8 @@
           {
             "id": "whole_shares",
             "title": "Weights become whole shares",
-            "summary": "A share target is placed as it is; a weight target is turned into shares, rounded down: weight × equity ÷ the data date's close.",
-            "text": "Either way the order fills at a later price, so a gap at the open changes the cost, and buying power is checked only at that close, so cash can dip below zero.\n\nExample: Portfolio's sizing rule asked for equity × risk ÷ (close × ATR% × stop multiple) = 203.41 RBLX shares. The target is truncated to 203, and Execution placed 203. The weight rounding has no case in this run.",
+            "summary": "A share target is placed as written unless the allocation or Risk cuts it; a weight target is turned into shares, rounded down: weight × equity ÷ the data date's close.",
+            "text": "The share count is set at the decision. An order that fills at another price, such as after a gap at the open, costs more or less than planned, and buying power is checked only at that close, so cash can dip below zero.\n\nExample: Portfolio's sizing rule asked for equity × risk ÷ (close × ATR% × stop multiple) = 203.41 RBLX shares. The target is truncated to 203, and Execution placed 203. The weight rounding has no case in this run.",
             "rules": [
               "p1"
             ],
@@ -1116,7 +1119,7 @@
             "id": "attached_stop",
             "title": "The attached stop",
             "summary": "`attach_stop` on a buy places a protective sell stop at the broker once the entry fills.",
-            "text": "It is the only stop that acts during the day.\n- It sells when the day's low reaches it, at the stop, or at the open if the stock gaps below. A gap fills below any stop. Slippage is added.\n- It rests until it fills or the position is sold. A sale that would sell everything cancels it, and if that sale doesn't fill, the stop is placed again at the next decision. A partial sale shrinks it. An exit and the attached stop never sell more than is held. It can fill in the entry's own session.\n- An add resizes it: at once if the add carries its own attached stop (which also becomes the stop's price), otherwise at the next decision.\n- Risk's `set_stop` moves it **before the next open**.\n- **After a market entry at the open,** the order of events is known, so the stop simply fills if the day's low reaches it. **After a limit entry that fills during the session,** the entry certainly came first, so the stop also fills as a known fill. **Only after a buy `stop` or `stop_limit` filled during the session** can the daily bar not say which came first: if the bar didn't close below the stop, the run assumes the stop filled after the entry, and the report marks it.\n- **A stop inside the day's normal range is decided by the entry's own bar.** A limit at support with a stop 5% under it is often stopped out the same day. That says the stop sits inside the stock's normal daily range: size the stop to ATR, not a flat 5%.\n\nThe slot's key contrast, as a \"what if\" on the run's own bars: had the example's Execution attached a stop at the first stop of $92.82, RBRK would have sold on **9 June**, when the daily low was $92.37 (a daily-bar price, not in the run record), at **$92.77**. In the run, with no attached stop, Risk's rule sold it on **11 June** at **$87.51** ($87.506 with costs). That is $5.27 a share unrounded (92.820 less 5 bps = 92.7736, against 87.5062), about $706 on 134 shares: the price of a stop you check against the close versus one that rests at the broker. A gap still fills below any stop.",
+            "text": "It is the only stop that acts during the day.\n- It sells when the day's low reaches it, at the stop, or at the open if the stock gaps below. A gap fills below any stop. Slippage is added.\n- It rests until it fills or the position is sold. A sale that would sell everything cancels it, and if that sale doesn't fill, the stop is placed again at the next decision. A partial sale shrinks it. An exit and the attached stop never sell more than is held. It can fill in the entry's own session, unless the entry filled at the close.\n- An add resizes it: at once if the add carries its own attached stop (which also becomes the stop's price), otherwise at the next decision.\n- Risk's `set_stop` moves it **before the next open**.\n- **After a market entry at the open,** the order of events is known, so the stop simply fills if the day's low reaches it. **After a limit entry that fills during the session,** the entry certainly came first, so the stop also fills as a known fill. **Only after a buy `stop` or `stop_limit` filled during the session** can the daily bar not say which came first: if the bar didn't close below the stop, the run assumes the stop filled after the entry, and the report marks it.\n- **A stop inside the day's normal range is decided by the entry's own bar.** A limit at support with a stop 5% under it is often stopped out the same day. That says the stop sits inside the stock's normal daily range: size the stop to ATR, not a flat 5%.\n\nThe slot's key contrast, as a \"what if\" on the run's own bars: had the example's Execution attached a stop at the first stop of $92.82, RBRK would have sold on **9 June**, when the daily low was $92.37 (a daily-bar price, not in the run record), at **$92.77**. In the run, with no attached stop, Risk's rule sold it on **11 June** at **$87.51** ($87.506 with costs). That is $5.27 a share unrounded (92.820 less 5 bps = 92.7736, against 87.5062), about $706 on 134 shares: the price of a stop you check against the close versus one that rests at the broker. A gap still fills below any stop.",
             "rules": [],
             "records": [
               "0028",
@@ -1128,11 +1131,12 @@
             "id": "which_combinations_run",
             "title": "Which combinations run",
             "summary": null,
-            "text": "**Run:** `market` at the open; `limit`, `stop` or `stop_limit` for the day. **Refused by Check:** `market` at the close and `limit` at the open or close, which the schema accepts but the runtime doesn't place today. **Time in force:** only the day. The editor offers only the runnable pairs.",
+            "text": "**Trade at the open:** a market order at that session's open, or a limit, buy stop or buy stop-limit order for that day. **Trade at the close:** a market order at that close or at the next session's open, or a limit, buy stop or buy stop-limit order for the next session. Check refuses any other pair, such as a limit order at the open or the close. **Time in force:** only the day. The editor offers only the pairs that run under the strategy's trading time; a saved pair that doesn't run stays listed until you change it.",
             "rules": [],
             "records": [
               "0028",
-              "0080"
+              "0080",
+              "0096"
             ],
             "run": null
           },
@@ -1140,7 +1144,7 @@
             "id": "first_order_wins",
             "title": "The first order wins",
             "summary": "When several rules match, only the first order in priority order is placed; the trace lists the rest.",
-            "text": "A matched rule whose price is unknown places nothing, so a lower rule's order can be the one used. A broad rule above a narrow one hides it completely: put narrow rules higher, and keep one always-matching rule at the bottom. Check doesn't yet warn about a rule that a higher one always shadows.",
+            "text": "A matched rule whose price is unknown places nothing, so a lower rule's order can be the one used. Each rule may hold only one order: Check refuses a second, so put a fallback in a rule of its own with a lower priority. A broad rule above a narrow one hides it completely: put narrow rules higher, and keep one always-matching rule at the bottom. Check doesn't yet warn about a rule that a higher one always shadows.",
             "rules": [],
             "records": [
               "0072"
@@ -1175,7 +1179,7 @@
           }
         ],
         "rules_run": "The first rule that places an order wins; the rules below it don't place one for that stock. **Every change must match a rule, or the run stops.** Keep one rule that always matches, like the example's Market on open. A matched rule whose price is unknown places nothing, and the next rule is tried.",
-        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect; in Portfolio see its line. A rule marked once fires at most once per position, per stock or per run, as it says.",
+        "rules_run_shared": "Every slot runs its rules for each stock, highest priority first; equal priorities run in the order written. A rule has a condition and actions. A test that reads an unknown value is neither true nor false, so that rule doesn't match, and an action whose own inputs are unknown does nothing and doesn't stop the rules below it. What a matching rule does to the rules below it depends on the slot: in Alpha, Portfolio and Execution the first rule that gives a result wins; in Universe every rule runs and drop wins over keep; in Risk a sale of the whole position stops the rest, and other actions all take effect. So rules that should all apply go in Risk. A rule marked once fires at most once per position, per stock or per run, as it says.",
         "run_note": "The run shows each rule behaved as written; it does not show the strategy is profitable."
       }
     }
@@ -1211,7 +1215,7 @@
       "fields": [],
       "terminal": true,
       "title": "Exit the position",
-      "meaning": "Sells the whole position. The sale fills as its Execution order does: a market order fills at the next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.",
+      "meaning": "Sells the whole position. The sale fills when its Execution order does. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.",
       "doc": "Exit the whole position. Terminal."
     },
     {
@@ -1412,7 +1416,7 @@
       ],
       "terminal": false,
       "title": "Place an order",
-      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, or at the close under Trade at the close, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
       "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {
@@ -1461,9 +1465,9 @@
           "kind": "expr"
         }
       ],
-      "terminal": false,
+      "terminal": true,
       "title": "Target a share count",
-      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits and may leave the symbol out, but doesn't yet resize it. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does.",
+      "meaning": "Sets how many whole shares of the symbol to hold; a fraction is cut (270.27 holds 270). The allocation counts it against its limits, and may leave the symbol out or cut it to fewer whole shares. The cut is sized at the data date's close, even for a stop or limit order. A stock with no close on the data date isn't cut. Like target_weight, it applies again at every decision the rule matches, so a partial sale is bought back unless the rule matches only when no position is open, as the example's p1 does. Later Portfolio rules don't run for the symbol.",
       "doc": null
     },
     {
@@ -1478,9 +1482,9 @@
           "kind": "expr"
         }
       ],
-      "terminal": false,
+      "terminal": true,
       "title": "Target a weight",
-      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, make the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity.",
+      "meaning": "Sets how much of equity the symbol should be, before the allocation's limits. Execution turns it into whole shares, rounded down: at the data date's close for a market order, at the limit price for a limit order, and at the stop price for a stop or stop_limit order. The target applies again at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or was partly sold is bought back up to it. To buy once and let the position run, make the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at its stop; to fix the risk, use target_quantity. Later Portfolio rules don't run for the symbol.",
       "doc": null
     }
   ],
@@ -2540,40 +2544,20 @@
     },
     {
       "ns": "row",
-      "name": "ema130d",
-      "type": "number",
-      "basis": "split_adjusted",
-      "description": "130-day EMA",
-      "title": "130-day exponential moving average (price)",
-      "unit": "price",
-      "meaning": "Not built yet: always unknown."
-    },
-    {
-      "ns": "row",
       "name": "ema21d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (daily_metrics.ema21d)",
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (ema_daily.ema21d)",
       "title": "21-day exponential moving average (price)",
       "unit": "price",
       "meaning": "The 21-session exponential average of the split-adjusted close (weight 2/22), started from the 21-session simple average; unknown for a stock's first 20 sessions."
     },
     {
       "ns": "row",
-      "name": "ema30d",
-      "type": "number",
-      "basis": "split_adjusted",
-      "description": "30-day EMA",
-      "title": "30-day exponential moving average (price)",
-      "unit": "price",
-      "meaning": "Not built yet: always unknown."
-    },
-    {
-      "ns": "row",
       "name": "ema50d",
       "type": "number",
       "basis": "split_adjusted",
-      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (daily_metrics.ema50d)",
+      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (ema_daily.ema50d)",
       "title": "50-day exponential moving average (price)",
       "unit": "price",
       "meaning": "The 50-session exponential average of the split-adjusted close (weight 2/51), started from the 50-session simple average; unknown for a stock's first 49 sessions."
@@ -3083,10 +3067,10 @@
       "name": "security_type",
       "type": "string",
       "basis": "none",
-      "description": "Instrument type mapped from the point-in-time category (ADR 0016 mapping v1, ADR 0047): common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, unknown",
+      "description": "Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category's type (ADR 0047) when the mapping admits it, the ticker list's current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown",
       "title": "Security type (category)",
       "unit": "text",
-      "meaning": "The kind of security, from the category on the data date: common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, or unknown when there is no category."
+      "meaning": "The kind of security, from the category on the data date, or from the current category when that one is not carried: common_stock, adr, etf, etn, cef, index, unit, other (mutual funds only), or unknown when there is no category. Warrants, rights, preferred stock and blank-check companies are not carried."
     },
     {
       "ns": "row",
@@ -3343,20 +3327,20 @@
       "name": "stage_code",
       "type": "string",
       "basis": "none",
-      "description": "Canonical detailed daily stage token projected from daily_metrics_derived.stage_code (1A, 1B, 2A, 2B, 3A, 3B, 4A, 4B); NULL until the daily moving-average inputs are available.",
+      "description": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
       "title": "Market stage with substage, such as 2A (code)",
       "unit": "text",
-      "meaning": "The chart stage on the data date with its substage (1A-4B), read from where the close sits against its 50-, 150- and 200-session averages. A/B means a stage's start versus 10 or more sessions in, only for stages 1 and 2; 3B and 4B describe positions. There's no moving-average slope check, so it isn't Weinstein's stage analysis. Unknown until a stage's rule first matches."
+      "meaning": "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out."
     },
     {
       "ns": "row",
       "name": "stage_duration",
       "type": "number",
       "basis": "none",
-      "description": "Consecutive valid daily observations in the current detailed stage_code, projected from daily_metrics_derived.stage_duration.",
-      "title": "Sessions in the current stage (sessions)",
-      "unit": "sessions",
-      "meaning": "How many sessions in a row the stock has been in its current stage code, including the data date. Unknown when the stage is unknown."
+      "description": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
+      "title": "Weeks in the current stage (weeks)",
+      "unit": "count",
+      "meaning": "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin."
     },
     {
       "ns": "row",
@@ -3366,7 +3350,7 @@
       "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.",
       "title": "150-day average 30-session change, scaled by ATR (ratio)",
       "unit": "ratio",
-      "meaning": "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line, a slope check stage_code doesn't make."
+      "meaning": "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line. The market stage doesn't use it."
     },
     {
       "ns": "row",
@@ -3626,7 +3610,7 @@
       "description": "From screener_ratings",
       "title": "Stage 2 advancing (yes/no)",
       "unit": "bool",
-      "meaning": "True when the stock's weekly stage analysis puts it in stage 2 for the session."
+      "meaning": "True when the stock's weekly market stage is 2, with either letter, in the latest completed week. It can stay true while the price is below a 30-week average that is still rising. Unknown when the stage is unknown."
     },
     {
       "ns": "row",
@@ -3826,7 +3810,7 @@
       "description": "From screener_ratings",
       "title": "Weinstein stage analysis score (score 0-100)",
       "unit": "ratio",
-      "meaning": "The stock's stage quality from its weekly stage analysis, scaled so 90 or more scores 100. Unknown without a stage analysis for the session."
+      "meaning": "\"Stage quality\" rescaled so that 90 reads 100. The stage it scores is weekly and reads completed weeks only. The scale is ours, not Weinstein's. Unknown when the stage is unknown."
     },
     {
       "ns": "row",
@@ -4113,20 +4097,20 @@
       "name": "art_capex",
       "type": "number",
       "basis": "none",
-      "description": "CapEx (ART)",
+      "description": "CapEx (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow.",
       "title": "Capital spending, negative when spent, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "CapEx (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or free cash flow differs from operating cash flow."
     },
     {
       "ns": "row",
       "name": "art_capex_abs",
       "type": "number",
       "basis": "none",
-      "description": "abs(capex) ART",
+      "description": "abs(capex) ART. It is unknown when capital spending is unknown.",
       "title": "Capital spending, absolute amount, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "abs(capex) ART. It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. It is unknown when capital spending is unknown."
     },
     {
       "ns": "row",
@@ -4193,20 +4177,20 @@
       "name": "art_depamor",
       "type": "number",
       "basis": "none",
-      "description": "Depreciation/Amortization (ART)",
+      "description": "Depreciation/Amortization (ART). A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding.",
       "title": "Depreciation and amortization, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Depreciation/Amortization (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no EBIT or EBITDA figure for the trailing year, or EBITDA and EBIT differ by more than rounding."
     },
     {
       "ns": "row",
       "name": "art_fcf",
       "type": "number",
       "basis": "none",
-      "description": "Free Cash Flow (ART)",
+      "description": "Free Cash Flow (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0.",
       "title": "Free cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Free Cash Flow (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0, or operating cash flow plus capital spending isn't 0."
     },
     {
       "ns": "row",
@@ -4256,17 +4240,17 @@
       "description": "FXUSD (ART)",
       "title": "Exchange rate, units of reporting currency per US dollar, trailing 12 months as reported (ratio)",
       "unit": "ratio",
-      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in dollars. Divide an amount by it for dollars."
+      "meaning": "How many units of the company's reporting currency make one US dollar, as of the trailing 12 months' filing; 1 for a company that reports in US dollars. Divide an amount in the reporting currency by it to get US dollars. Don't divide an amount that is already in US dollars, such as dividends per share."
     },
     {
       "ns": "row",
       "name": "art_ncfo",
       "type": "number",
       "basis": "none",
-      "description": "Net Cash Flow from Operations (ART)",
+      "description": "Net Cash Flow from Operations (ART). A value of 0 reads unknown when operating, investing and financing cash flow are all 0.",
       "title": "Operating cash flow, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Net Cash Flow from Operations (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when operating, investing and financing cash flow are all 0."
     },
     {
       "ns": "row",
@@ -4283,20 +4267,20 @@
       "name": "art_revenue",
       "type": "number",
       "basis": "none",
-      "description": "Revenue (ART)",
+      "description": "Revenue (ART). A value of 0 reads unknown when the source has no revenue figure for the trailing year.",
       "title": "Revenue, trailing 12 months as reported (reporting currency)",
       "unit": "reporting_currency",
-      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "meaning": "Revenue (ART). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact. A value of 0 reads unknown when the source has no revenue figure for the trailing year."
     },
     {
       "ns": "row",
       "name": "art_roic",
       "type": "number",
       "basis": "none",
-      "description": "ROIC (ART)",
+      "description": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0.",
       "title": "Return on invested capital, trailing 12 months as reported (fraction)",
       "unit": "fraction",
-      "meaning": "ROIC (ART)"
+      "meaning": "ROIC (ART). A value of 0 reads unknown when the source has no EBIT figure for the trailing year, or average invested capital is 0."
     },
     {
       "ns": "row",
@@ -4334,9 +4318,9 @@
       "type": "number",
       "basis": "none",
       "description": "Dividends Per Share (ARY)",
-      "title": "Dividends per share, fiscal year as reported (reporting currency per share)",
-      "unit": "reporting_currency",
-      "meaning": "Dividends Per Share (ARY). It is in the company's reporting currency, not converted to US dollars, so comparing it across companies mixes currencies. For comparisons, use ratios, margins or growth, or divide by art_fxusd, the trailing 12 months' filing's units of reporting currency per US dollar; for a quarterly or annual amount that is close, not exact."
+      "title": "Dividends per share, fiscal year as reported (US dollars per share)",
+      "unit": "dollars",
+      "meaning": "Dividends per share of common stock for the fiscal year. It is already in US dollars, including for a company that reports in another currency, so don't divide it by the exchange rate field. Earnings per share is in the company's reporting currency, so convert the earnings to US dollars before you compare the two."
     },
     {
       "ns": "row",
@@ -4683,10 +4667,10 @@
       "name": "allocation_fraction",
       "type": "number",
       "basis": "none",
-      "description": "Stage allocation fraction",
+      "description": "Share of a full position the weekly market stage implies, 0 to 1, on our own scale. Unknown when the stage, or the 50-week change it needs, is unknown.",
       "title": "Allocation implied by the stage (fraction)",
       "unit": "fraction",
-      "meaning": "Legacy allocation fraction projected from stage_analysis for existing consumers. This compatibility surface does not change allocation behavior. See the SigmaRail core compatibility contract."
+      "meaning": "The share of a full position the weekly market stage implies, from 0 to 1, on our own scale and not Weinstein's. Stage 2 gives 1.0 when the 50-week average rose more than 0.2% in its latest completed week, 0.3 when it fell more than 0.2%, and 0.7 in between. Stage 3 gives 0.2, 0 and 0.1 on the same test. Stages 1 and 4 give 0. The letter doesn't change it. Unknown when the stage is unknown, or when Stage 2 or 3 has no 50-week change to test."
     },
     {
       "ns": "row",
@@ -4703,20 +4687,20 @@
       "name": "days_in_stage",
       "type": "number",
       "basis": "none",
-      "description": "Days in current stage",
-      "title": "Sessions in the current stage (sessions)",
-      "unit": "sessions",
-      "meaning": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration."
+      "description": "Deprecated copy of the weeks in the current stage. Counts completed weeks, not days.",
+      "title": "Weeks in the current stage, older field (weeks)",
+      "unit": "count",
+      "meaning": "Deprecated copy of \"Weeks in the current stage\". It counts completed weeks, although its exact name says days. Unknown when that field is unknown."
     },
     {
       "ns": "row",
       "name": "days_in_substage",
       "type": "number",
       "basis": "none",
-      "description": "Days in current substage",
-      "title": "Sessions in the current substage (sessions)",
-      "unit": "sessions",
-      "meaning": "Legacy stage_analysis duration field retained for compatibility. It is not the canonical daily stage_duration or completed-week stage_duration."
+      "description": "Deprecated. Completed weeks in the current stage code, letter included. Counts weeks, not days.",
+      "title": "Weeks in the current stage code (weeks)",
+      "unit": "count",
+      "meaning": "How many completed weeks the stock has held its current stage code, such as 2B, counting the first. A new stage or a change of letter restarts the count. Unknown when the stage is unknown, or until the stock's history shows the stage begin or its letter change. Deprecated. It counts weeks, although its exact name says days."
     },
     {
       "ns": "row",
@@ -4833,30 +4817,30 @@
       "name": "stage_primary",
       "type": "string",
       "basis": "none",
-      "description": "Deprecated broad-stage compatibility projection from stage_analysis.stage_code.",
+      "description": "Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.",
       "title": "Broad stage (stage 1-4)",
       "unit": "text",
-      "meaning": "Legacy broad-stage value projected from stage_analysis for existing daily-keyed allocation/screen consumers. This compatibility field is not the canonical detailed daily or completed-week stage output; weekly stage_code and stage_duration remain on weekly_metrics_derived at weekly grain. See the SigmaRail core compatibility contract."
+      "meaning": "The stock's market stage: 1 base, 2 advance, 3 top, 4 decline. It is weekly. A date reads the latest week whose Friday is on or before it, and a week still trading is never read. Stage 2 is a rising 30-week average with the weekly close above it. Stage 4 is a falling average with the close at or below it. When the average stops rising after Stage 2, the stage is 3. When it stops falling after Stage 4, the stage is 1. In any other week the last stage holds, so a dip below a rising average stays Stage 2. Rising means the average is more than 1% above its value 8 weeks earlier, and falling means more than 1% below. The stage is unknown when the average or that 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, its direction, the price's side of it and the four stages are Stan Weinstein's. The 8 weeks, the 1%, the simple average and leaving out his volume and breakout tests are our choices."
     },
     {
       "ns": "row",
       "name": "stage_quality",
       "type": "number",
       "basis": "none",
-      "description": "Stage quality 0-100",
+      "description": "Score of the weekly stage code, 0 to 100, on our own scale. Unknown when the stage is unknown.",
       "title": "Stage quality (score 0-100)",
       "unit": "ratio",
-      "meaning": "Stage quality 0-100"
+      "meaning": "A score for the weekly stage code, on our own scale and not Weinstein's. 2A scores 80, or 90 when the session's volume is more than 1.5 times its 20-day average. 1B scores 70, 2B 60, 1A 50, 3A and 3B 40, and 4A and 4B 20. Unknown when the stage is unknown."
     },
     {
       "ns": "row",
       "name": "stage_transition",
       "type": "string",
       "basis": "none",
-      "description": "Stage transition label",
+      "description": "NEW in the first completed week of a stage, CONTINUING in later weeks, UNKNOWN when the weeks in the stage are unknown.",
       "title": "Stage transition, new or continuing (category)",
       "unit": "text",
-      "meaning": "Stage transition label"
+      "meaning": "NEW on every date that reads a stage's first completed week. CONTINUING in its later weeks, a change of letter included. UNKNOWN when the number of weeks in the stage is unknown."
     },
     {
       "ns": "row",
@@ -5696,8 +5680,8 @@
         "required": true,
         "title": "Largest position",
         "unit": "fraction",
-        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target_weight is cut to it; a share target isn't resized yet. It limits buying only: a holding that grows past it isn't sold down.",
-        "summary": "The most equity one new target or add may take; a share-count target isn't cut yet. It limits buying only: a holding that grows past it isn't sold down.",
+        "meaning": "The largest share of equity a new target or an add may take: 0.25 is 25%. A bigger target is cut to it. A share target is cut to whole shares, rounded down, unless the stock has no close on the data date. It limits buying only: a holding that grows past it isn't sold down.",
+        "summary": "The most equity one new target or add may take. It limits buying only: a holding that grows past it isn't sold down.",
         "unit_text": "share of equity: 0.25 = 25%",
         "display": "percent_of_equity",
         "kind": "expr"
@@ -6055,5 +6039,53 @@
       "title": "No Risk rules",
       "meaning": "No Risk rules run: nothing exits, trims, moves a stop or pauses entries. An entry's attached stop still rests at the broker and can fill, and it sets pos.stop and pos.initial_stop."
     }
-  }
+  },
+  "requirements": [
+    {
+      "id": "stop_acted_on",
+      "slot": "risk",
+      "text": "A Risk rule sets a stop, but no rule with an exit, a partial exit or a target written as the number 0 checks the current stop, and no buy has a stop attached. A stop set this way is a recorded price: it places no order, so when the price falls past it, nothing is sold unless a rule sells. To act on it, add a Risk rule that compares the last close with the current stop and sells, or set Attached stop on the buy order in Execution. Once a stop is attached, Set the stop moves it from the next session.",
+      "records": [
+        "0015",
+        "0028"
+      ]
+    },
+    {
+      "id": "cooldown_read",
+      "slot": "risk",
+      "text": "A Risk rule starts a cooldown, but no rule checks whether one is running. A cooldown only counts sessions and blocks nothing by itself, so a Portfolio rule can buy the ticker again while it runs. To hold off new buys, add a condition to the Portfolio rule that buys: Cooldown running is false.",
+      "records": [
+        "0012",
+        "0082"
+      ]
+    },
+    {
+      "id": "holdings_sizing_read",
+      "slot": "portfolio",
+      "text": "A Portfolio rule sets a target without checking the position, so it applies to holdings as well as new candidates. At every decision where its target applies to a holding, the strategy trades back to it: a holding above the target is sold down, and one below is bought up, though the Allocation limits can hold a buy back. If that is what you want, nothing needs to change. To size new positions only, add a condition to that rule in Portfolio: Position open is false.",
+      "records": [
+        "0013",
+        "0081"
+      ]
+    },
+    {
+      "id": "exit_exists",
+      "slot": "risk",
+      "text": "This strategy has no written exit: no rule has an exit, a partial exit, a target written as the number 0 or a stop attached to a buy. Any other Portfolio target can still trim a holding or close it. The strategy places no order for a holding that no rule changes. For buy and hold, nothing needs to change. To add an exit, use a Portfolio rule that exits, a Risk rule that sells, or an attached stop in Execution.",
+      "records": [
+        "0006",
+        "0028",
+        "0072"
+      ]
+    },
+    {
+      "id": "candidate_order_set",
+      "slot": "portfolio",
+      "text": "No candidate order is set. When the limits leave too little room for every buy, adds to holdings are considered first, then new candidates, each A to Z by ticker. To rank them by something else, set Candidate order under Allocation in Portfolio; adds to holdings still come first.",
+      "records": [
+        "0013",
+        "0044"
+      ]
+    }
+  ]
 }

@@ -43,9 +43,17 @@ import {
 } from "../../api/universeAfterRules";
 import { formatValue } from "./v3Format";
 import { V3TickerQuickLook } from "./V3TickerQuickLook";
-import { SESSION_PICKER_ID, usePublishFunnelTarget, V3UniverseFunnelLine } from "./V3UniverseFunnel";
+import {
+  countKey,
+  resultsKey,
+  SESSION_PICKER_ID,
+  usePublishFunnelTarget,
+  useQueryCheck,
+  V3UniverseFunnelLine,
+} from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
+import { hasEmptySortKey, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -128,18 +136,21 @@ export function V3UniverseResults({
 }) {
   // Only the query and the parameters change the results; edits elsewhere don't refetch.
   const chartsPeriod = useConditionPeriod();
-  const queryKey = useDebouncedValue(JSON.stringify({ query: doc.universe.query, params: doc.params, defs: doc.defs }), 500);
+  const liveKey = resultsKey(doc);
+  const queryKey = useDebouncedValue(liveKey, 500);
   // The document as of the debounced key, so a request always matches its key.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const requestDoc = useMemo(() => doc, [queryKey]);
-  // The funnel counts the filter and the limit only: a column edit doesn't rerun its scan (#834 review).
+  // The funnel counts what `countKey` names only: a column edit doesn't rerun its scan (#834 review).
   const query = doc.universe.query;
-  const funnelKey = useDebouncedValue(
-    JSON.stringify({ from: query?.from, where: query?.where, limit: query?.limit, params: doc.params, defs: doc.defs }),
-    500,
+  const funnelKey = useDebouncedValue(countKey(doc), 500);
+  // The count is asked for the query without its empty sort keys, which its key leaves out too:
+  // removing an empty key then leaves a target that can be asked (#1409).
+  const funnelDoc = useMemo(
+    () => (doc.universe.query ? { ...doc, universe: { ...doc.universe, query: withoutEmptySortKeys(doc.universe.query) } } : doc),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [funnelKey],
   );
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const funnelDoc = useMemo(() => doc, [funnelKey]);
   const hasQuery = Boolean(doc.universe.query);
 
   const datesQuery = useQuery({
@@ -163,23 +174,43 @@ export function V3UniverseResults({
   const membersQuery = useQuery({
     queryKey: ["v3-universe-members", queryKey, asOf],
     queryFn: () => fetchV3UniverseMembers(requestDoc, asOf),
-    enabled: hasQuery && Boolean(asOf),
+    // An empty sort key is refused whole, so nothing is asked while the query has one.
+    enabled: hasQuery && Boolean(asOf) && !hasEmptySortKey(requestDoc.universe.query) && !hasEmptySortKey(query),
     staleTime: 60_000,
     placeholderData: keepPreviousData,
     retry: false,
   });
-  const members = membersQuery.data;
   // The rows' first-load state (#1000). A failed load shows the failure, never the last date's rows.
-  const membersStatus: PanelStatus =
-    hasQuery && asOf
-      ? panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" })
-      : { kind: "ready" };
+  const check = useQueryCheck();
+  // The requests follow the query on screen once typing settles; until then theirs is a query before the edit.
+  const asked = queryKey === liveKey;
+  // Between filling in an empty sort key and the request that follows, the settled query still has the empty key.
+  const notYetAsked = hasEmptySortKey(requestDoc.universe.query);
+  const shows = (place: QueryPlace, error: unknown): PlaceShows => {
+    const shown = placeShows(place, { query, asked, error, check });
+    return shown.kind === "own" && notYetAsked ? { kind: "loading" } : shown;
+  };
+  const rowsShow = shows("rows", membersQuery.isError ? membersQuery.error : null);
+  let membersStatus: PanelStatus;
+  if (!hasQuery || !asOf) membersStatus = { kind: "ready" };
+  else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
+  else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
+  else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
+  // The rows, and all that is drawn from them below: the sectors, the session they are for, the
+  // outcomes and members after the rules, and "Show more". They are the last answer only while the
+  // rows show their own results (an ordinary refetch keeps it, marked as updating). While the rows
+  // are loading, waiting or failed, the last answer is another query's or session's, so none of it shows.
+  const members = membersStatus.kind === "ready" ? membersQuery.data : undefined;
 
   // The funnel counts the session the rows are for: a picked date with no session (a weekend,
   // say) shows the last session before it, as the rows do. Until the rows for this date arrive,
   // the funnel waits; if they fail, it counts the picked date.
-  const membersForDate = members && members.requested_as_of === asOf ? members : null;
-  const funnelDate = membersForDate?.as_of ? membersForDate.as_of : membersQuery.isError ? asOf : null;
+  // Which session a date falls on is the calendar's answer, the same for any query, so it is read
+  // from the last answer for this date even while the rows wait.
+  const answered = membersQuery.data;
+  const membersForDate = answered && answered.requested_as_of === asOf ? answered : null;
+  // Rows that wait send no request, so they won't say which session the picked date falls on either.
+  const funnelDate = membersForDate?.as_of ? membersForDate.as_of : membersQuery.isError || rowsShow.kind === "waits" ? asOf : null;
   // While the rows for a new date load, the funnel keeps showing the last date it counted.
   const lastFunnelDate = useRef<string | null>(null);
   if (funnelDate) lastFunnelDate.current = funnelDate;
@@ -219,12 +250,14 @@ export function V3UniverseResults({
   const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
   // The rows' outcomes are asked for on the shown session only when it is inside the chart's
   // window, which the preview requires; otherwise the chart's line still shows.
+  const askedSession = answered?.as_of || null;
   const previewAsOf =
-    session && chartWindow && chartWindow.start_date <= session && session <= chartWindow.end_date ? session : null;
+    askedSession && chartWindow && chartWindow.start_date <= askedSession && askedSession <= chartWindow.end_date ? askedSession : null;
   const previewQuery = useQuery({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
-    enabled: showAfterRules && hasQuery && Boolean(chartWindow),
+    // An empty sort key is refused whole, so the preview isn't asked while the query has one.
+    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !hasEmptySortKey(previewDoc.universe.query) && !hasEmptySortKey(query),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
@@ -378,6 +411,7 @@ export function V3UniverseResults({
             onPickDate={(date) => setPinnedDate(date)}
             markDate={members?.as_of ?? null}
             memberLabel="Query rows"
+            shows={(error) => shows("membership", error)}
             afterRules={afterRules}
             onWindowChange={setChartWindow}
             priceTicker={stockReview ? (selectedTicker ?? null) : undefined}
@@ -480,7 +514,9 @@ export function V3UniverseResults({
           <span className={pageSession ? "mr-auto" : undefined}>
             {shownFunnelDate && !noSession ? (
               <>
-                <V3UniverseFunnelLine target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }} />
+                <V3UniverseFunnelLine
+                  target={{ doc: funnelDoc, docKey: funnelKey, asOf: shownFunnelDate }}
+                />
                 {runMembers != null ? (
                   <span data-testid="v3-universe-run-members" className="font-semibold text-ink">
                     {` · ${formatNumber(runMembers)} members`}

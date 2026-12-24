@@ -322,7 +322,7 @@ def test_screener_security_type_maps_synthetic_categories(global_client) -> None
     assert mapping["ETF"] == "etf"
     assert mapping["IDX"] == "index"
     assert set(mapping.values()) <= {
-        "common_stock", "adr", "etf", "etn", "cef", "index", "preferred", "warrant", "unit", "other", "unknown",
+        "common_stock", "adr", "etf", "etn", "cef", "index", "unit", "other",
     }
 
 

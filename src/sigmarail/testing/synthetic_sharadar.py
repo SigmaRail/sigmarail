@@ -344,8 +344,11 @@ def generate_synthetic_dataset(destination: Path | str) -> dict:
                for ticker, _, _, _ in _STOCKS for year in range(4) for month in (3, 6, 9, 12)]
     counts["actions"] = _write(out / "SHARADAR_ACTIONS_SYNTHETIC.csv", actions,
                                 [c for c in TABLES["actions"] if c != "lastupdated"])
-    sp500 = [{"date": START.isoformat(), "action": "added", "ticker": ticker,
+    # One historical list on START, as the vendor sends before its daily lists begin, so the
+    # membership view has a list to open periods from; the add events follow it.
+    sp500 = [{"date": START.isoformat(), "action": action, "ticker": ticker,
               "name": f"Synthetic {ticker}", "contraticker": "", "contraname": "", "note": "synthetic"}
+             for action in ("historical", "added")
              for ticker, _, _, _ in _STOCKS]
     counts["sp500"] = _write(out / "SHARADAR_SP500_SYNTHETIC.csv", sp500,
                              [c for c in TABLES["sp500"] if c != "lastupdated"])

@@ -1,0 +1,23 @@
+{
+  "about": "The sell rule a strategy begun from a screen starts with, and the Spec's column limit it is added under. Studio's test checks that it builds exactly this rule and stops at this limit; the runtime test runs this rule and checks the limit against the Spec.",
+  "max_columns": 200,
+  "rule": {
+    "id": "p1",
+    "label": "Starting sell rule",
+    "when": {
+      "type": "all",
+      "items": [
+        { "type": "ref", "ns": "pos", "field": "is_open" },
+        { "type": "is_known", "arg": { "type": "ref", "ns": "row", "field": "rs_rating" } },
+        {
+          "type": "any",
+          "items": [
+            { "type": "not", "item": { "type": "ref", "ns": "row", "field": "in_universe" } },
+            { "type": "lt", "left": { "type": "ref", "ns": "row", "field": "rs_rating" }, "right": { "type": "lit", "value": 70 } }
+          ]
+        }
+      ]
+    },
+    "then": [{ "type": "exit" }]
+  }
+}

@@ -26,6 +26,7 @@ import {
   AlertDescription,
   AlertTitle,
 } from "@sb/webapp-core/components/ui/alert";
+import { TryAgainButton } from "./TryAgainButton";
 
 function OptimizerQueryError({
   title,
@@ -44,9 +45,7 @@ function OptimizerQueryError({
         <AlertTitle>{title}</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
       </div>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={isRetrying}>
-        Retry
-      </Button>
+      <TryAgainButton onClick={onRetry} retrying={isRetrying} />
     </Alert>
   );
 }
@@ -287,17 +286,8 @@ export function OptimizerView({
         </div>
       ) : (
         <Card className="p-6 text-sm text-muted-foreground shadow-none">
-          Sweep results are not available yet. Retry to load the selected study.
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-3"
-            onClick={() => void heatmapQuery.refetch()}
-            disabled={heatmapQuery.isFetching}
-          >
-            Retry
-          </Button>
+          Sweep results are not available yet. Try again to load the selected study.
+          <TryAgainButton className="mt-3" onClick={() => void heatmapQuery.refetch()} retrying={heatmapQuery.isFetching} />
         </Card>
       )}
 

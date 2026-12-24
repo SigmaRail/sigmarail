@@ -1,6 +1,6 @@
 # 0023. Market breadth components by point-in-time universe
 
-- **Status:** Accepted
+- **Status:** Accepted; rule 2's McClellan components amended by [0130](0130-mcclellan-series-by-universe.md): their table, warm-ups and added series
 - **Date:** 2026-11-29
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.3 and 4.8
 

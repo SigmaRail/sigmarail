@@ -1,4 +1,4 @@
-"""Test-first: 4-for-1 splice across 5y window vs frozen older closeunadj."""
+"""The heal's rescale: rows before each ticker's edge are scaled, rows of the load are never written."""
 
 import shutil
 import subprocess
@@ -16,60 +16,9 @@ from sigmarail.splice_price_history import (
     SpliceFactor,
     apply_splice_factors,
     build_splice_insert_sql,
-    compute_splice_factor,
-    factors_from_download_vs_ch,
     month_windows,
     query_size_settings,
 )
-
-
-def test_compute_splice_factor_four_for_one():
-    """After a 4-for-1, restated close is 1/4 of the pre-restatement CH close."""
-    fac = compute_splice_factor(
-        ch_close=400.0,
-        ch_closeadj=400.0,
-        new_close=100.0,
-        new_closeadj=100.0,
-        ticker="AAPL",
-        splice_date="2021-01-04",
-    )
-    assert fac is not None
-    assert fac.needs_splice
-    assert fac.px_factor == pytest.approx(0.25)
-    assert fac.tr_factor == pytest.approx(0.25)
-
-
-def test_compute_splice_factor_noop_when_aligned():
-    fac = compute_splice_factor(
-        ch_close=100.0,
-        ch_closeadj=99.0,
-        new_close=100.0,
-        new_closeadj=99.0,
-        ticker="AAPL",
-        splice_date="2021-01-04",
-    )
-    assert fac is not None
-    assert not fac.needs_splice
-
-
-def test_factors_from_download_vs_ch_uses_oldest_date_per_ticker():
-    new_df = pd.DataFrame(
-        [
-            {"ticker": "AAPL", "date": "2021-01-05", "close": 101.0, "closeadj": 101.0},
-            {"ticker": "AAPL", "date": "2021-01-04", "close": 100.0, "closeadj": 100.0},
-            {"ticker": "MSFT", "date": "2021-01-04", "close": 50.0, "closeadj": 50.0},
-        ]
-    )
-    # CH still on pre-split basis at the overlap date for AAPL only.
-    ch_rows = [
-        ("AAPL", "2021-01-04", 400.0, 400.0),
-        ("MSFT", "2021-01-04", 50.0, 50.0),
-    ]
-    factors = factors_from_download_vs_ch(new_df, ch_rows)
-    assert len(factors) == 1
-    assert factors[0].ticker == "AAPL"
-    assert factors[0].splice_date == "2021-01-04"
-    assert factors[0].px_factor == pytest.approx(0.25)
 
 
 def test_build_splice_insert_sql_scales_ohlc_leaves_closeunadj():
@@ -93,33 +42,6 @@ def test_build_splice_insert_sql_scales_ohlc_leaves_closeunadj():
     assert "p.closeunadj *" not in sql
     assert "p.date < f.splice_date" in sql
     assert "'AAPL'" in sql
-
-
-def test_four_for_one_older_bar_math():
-    """Older split-adj close scales; closeunadj frozen (exchange print)."""
-    fac = compute_splice_factor(
-        ch_close=400.0,
-        ch_closeadj=380.0,
-        new_close=100.0,
-        new_closeadj=95.0,
-        ticker="AAPL",
-        splice_date="2021-01-04",
-    )
-    assert fac is not None
-    older_close = 800.0
-    older_closeunadj = 800.0
-    older_closeadj = 760.0
-    older_volume = 1_000_000.0
-
-    scaled_close = older_close * fac.px_factor
-    scaled_vol = older_volume / fac.px_factor
-    scaled_adj = older_closeadj * fac.tr_factor
-
-    assert scaled_close == pytest.approx(200.0)
-    assert scaled_vol == pytest.approx(4_000_000.0)
-    assert scaled_adj == pytest.approx(190.0)
-    # closeunadj must not be multiplied by px_factor
-    assert older_closeunadj == pytest.approx(800.0)
 
 
 # --- #394: write within the partition limit -------------------------------
@@ -250,23 +172,6 @@ def test_splice_over_348_monthly_partitions_at_the_default_limit(global_client):
         client.command(f"DROP TABLE IF EXISTS {target}")
 
 
-def test_the_step_error_lists_the_downloads_already_spliced(tmp_path, monkeypatch):
-    import sigmarail.splice_price_history as sp
-
-    for name in ("SHARADAR_SEP_a.csv", "SHARADAR_SEP_b.csv", "SHARADAR_SFP_a.csv"):
-        (tmp_path / name).write_text("x", encoding="utf-8")
-
-    def fake(client, table, path, dry_run=False):
-        if table == "sfp":
-            raise sp.SpliceError("boom", table=table, windows_written=[])
-        return 0 if path.name.endswith("b.csv") else 2
-
-    monkeypatch.setattr(sp, "splice_older_bars_from_csv", fake)
-    with pytest.raises(sp.SpliceStepError) as err:
-        sp.splice_downloaded_price_csvs(object(), tmp_path)
-    assert err.value.spliced == [("sep", tmp_path / "SHARADAR_SEP_a.csv")]
-
-
 # --- any number of factors (#1020) ----------------------------------------------
 
 
@@ -352,3 +257,45 @@ def test_three_thousand_factors_scale_each_ticker_by_its_own_factor_in_clickhous
     assert float(before[4]) == pytest.approx(3000 * 100 * 10), "volume scales inversely to price"
     assert before[5] == "30000", "closeunadj is never scaled"
     assert on[:4] == ["2020-06-01", "3000", "30000", "30000"], "bars on the splice date are left as they are"
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_rows_on_or_after_each_edge_come_out_byte_identical_and_older_rows_keep_their_stamp():
+    """The vendor's loaded rows are never rewritten; older rows are rescaled with their own lastupdated."""
+    factors = [SpliceFactor("ABC", "2021-12-20", px_factor=30.0, tr_factor=31.0),
+               SpliceFactor("XYZ", "2023-06-12", px_factor=0.5, tr_factor=0.5)]
+    sql = build_splice_insert_sql("sep", factors, window=(date(2021, 1, 1), date(2024, 1, 1)))
+    setup = (
+        "CREATE TABLE sep (ticker String, date Date, open Float64, high Float64, low Float64, close Float64, "
+        "volume Float64, closeadj Float64, closeunadj Float64, lastupdated DateTime) "
+        "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);\n"
+        "INSERT INTO sep VALUES "
+        # ABC: two stored rows before its edge, the loaded rows from the edge on.
+        "('ABC','2021-12-16',1,2,0.5,1.5,900,1.4,1.5,'2022-12-16 00:00:00'),"
+        "('ABC','2021-12-17',1,2,0.5,1.5,900,1.4,1.5,'2022-12-16 14:03:11'),"
+        "('ABC','2021-12-20',45.1,46.2,44.3,45.4,31,45.2,1.51,'2026-12-10 00:00:00'),"
+        "('ABC','2022-01-03',45.5,46.6,44.7,45.8,32,45.6,1.53,'2026-12-10 00:00:00'),"
+        # XYZ: one older row, its edge on a later date than ABC's.
+        "('XYZ','2023-06-09',8,8,8,8,100,8,8,'2023-06-09 00:00:00'),"
+        "('XYZ','2023-06-12',4.1,4.2,4,4.05,200,4.05,8.1,'2026-12-10 00:00:00'),"
+        # KEEP has no factor.
+        "('KEEP','2021-12-16',3,3,3,3,10,3,3,'2022-12-16 00:00:00');\n"
+    )
+    dump = "SELECT * FROM sep FINAL ORDER BY ticker, date FORMAT TSV;\n"
+    done = subprocess.run(
+        ["clickhouse", "local", "--multiquery"], input=setup + dump + sql + ";\n" + dump,
+        capture_output=True, text=True, timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    lines = done.stdout.splitlines()
+    before, after = lines[: len(lines) // 2], lines[len(lines) // 2 :]
+    assert len(before) == len(after) == 7
+    rows = {tuple(line.split("\t")[:2]): line for line in before}
+    new = {tuple(line.split("\t")[:2]): line for line in after}
+    for key in [("ABC", "2021-12-20"), ("ABC", "2022-01-03"), ("XYZ", "2023-06-12"), ("KEEP", "2021-12-16")]:
+        assert new[key] == rows[key], f"{key} is a loaded or unfactored row and must not change"
+    abc = new[("ABC", "2021-12-17")].split("\t")
+    assert abc[2:] == ["30", "60", "15", "45", "30", "43.4", "1.5", "2022-12-16 14:03:11"], \
+        "OHLC x30, volume /30, closeadj x31, closeunadj and lastupdated as stored"
+    assert new[("ABC", "2021-12-16")].split("\t")[-1] == "2022-12-16 00:00:00"
+    assert new[("XYZ", "2023-06-09")].split("\t")[2:] == ["4", "4", "4", "4", "200", "4", "8", "2023-06-09 00:00:00"]

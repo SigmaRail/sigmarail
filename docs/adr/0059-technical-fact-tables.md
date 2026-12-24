@@ -1,6 +1,6 @@
 # 0059. Technical facts are recipes unless they need storage, and stored facts go in tables by refresh class
 
-- **Status:** Accepted (2026-12-04, #294); partly deferred by 0064
+- **Status:** Accepted (2026-12-04, #294); partly deferred by 0064; rule 4's source for stage counts amended by [0138](0138-weekly-market-stage.md)
 - **Date:** 2026-12-04
 - **Context doc:** [technical-facts.md](../architecture/technical-facts.md) (the fact catalogue); [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md) section 4.3. Builds on [0021](0021-source-field-names.md), [0023](0023-breadth-by-universe.md), [0031](0031-ticker-scoped-refresh.md), [0032](0032-refresh-from-action-date.md), [0039](0039-history-functions.md), [0054](0054-slot-authoring-facts.md) rule 5. Issue #285.
 
@@ -42,7 +42,7 @@ The first plan (#286–#293) gave each family its own table, read from `screener
    - `weekly_metrics`, and a new `monthly_metrics` calendar-month roll-up (order 6) that reads the same sources as `weekly_metrics` (`sep`, `sfp`, `daily_price_sequence`) with `split_adjusted` prices;
    - other `tech_*` tables of a lower order.
 
-   They never read `screener_*` marts. Cross-section columns follow 0023's breadth transform and may read `daily_metrics_derived` (`stage_code`); this record adds `pct_above_sma5d` and the stage counts to 0023's component list. It also admits exchange universes (`nyse`, `nasdaq`, `nysemkt`, and `us_listed` for all three). Their membership is each ticker's exchange on that date in `ticker_classification_daily` (0047), which is the point-in-time membership 0023 rule 1 requires. Transform orders 140–149 are reserved for `tech_*`.
+   They never read `screener_*` marts. Cross-section columns follow 0023's breadth transform and may read `daily_metrics_derived` (`stage_code`; amended by [0138](0138-weekly-market-stage.md): stage counts read `stage_analysis.stage_code`); this record adds `pct_above_sma5d` and the stage counts to 0023's component list. It also admits exchange universes (`nyse`, `nasdaq`, `nysemkt`, and `us_listed` for all three). Their membership is each ticker's exchange on that date in `ticker_classification_daily` (0047), which is the point-in-time membership 0023 rule 1 requires. Transform orders 140–149 are reserved for `tech_*`.
 5. **Exposure.** Each `tech_*` table is registered in the Spec catalog and joined on `(ticker, date)`, like the other registered screener tables. Its columns are not copied into `screener_price_tech_daily`.
 6. **Names and values.**
    - Facts are measurements: ratios, counts, ages, prices and dates. Thresholds an author would tune stay in author rules.

@@ -46,3 +46,44 @@ def test_schedule_rejects_invalid_time(schedule_time):
 def test_schedule_requires_aware_datetime():
     with pytest.raises(ValueError, match="timezone-aware"):
         next_scheduled_run(datetime(2026, 11, 24, 19, 0))
+
+
+class _Stop(Exception):
+    pass
+
+
+def _one_scheduled_run(returncode, caplog):
+    """Run the scheduler loop once with a script that exits ``returncode``; return its log lines."""
+    from types import SimpleNamespace
+
+    from sigmarail.scheduler import run_scheduler
+
+    zone = ZoneInfo("America/New_York")
+    sleeps = []
+
+    def sleeper(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 1:
+            raise _Stop
+
+    caplog.set_level("INFO", logger="sigmarail.scheduler")
+    with pytest.raises(_Stop):
+        run_scheduler(
+            "daily-update.sh",
+            clock=lambda: datetime(2026, 11, 24, 20, 0, tzinfo=zone),
+            sleeper=sleeper,
+            runner=lambda args, check: SimpleNamespace(returncode=returncode),
+        )
+    return [(r.levelname, r.getMessage()) for r in caplog.records if "data update" in r.getMessage()
+            and not r.getMessage().startswith(("Next", "Starting"))]
+
+
+def test_a_skipped_metrics_population_is_logged_as_skipped_not_failed(caplog):
+    assert _one_scheduled_run(3, caplog) == [
+        ("WARNING", "SigmaRail data update ran, but metrics population was skipped: "
+                    "another populate holds the lock"),
+    ]
+
+
+def test_a_failed_update_is_logged_with_its_exit_code(caplog):
+    assert _one_scheduled_run(2, caplog) == [("ERROR", "SigmaRail data update failed (exit 2)")]

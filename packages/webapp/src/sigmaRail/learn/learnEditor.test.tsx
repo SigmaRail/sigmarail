@@ -83,8 +83,7 @@ describe("Learn targets on the strategy editor (#684)", () => {
     expect(container.querySelector('[data-learn="slot:risk"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="field:pos.stop"]')).not.toBeNull();
     expect(container.querySelector('[data-learn="action:set_stop"]')).not.toBeNull();
-    expect(container.querySelector('[data-learn="namespace:pos"]')).not.toBeNull();
-    for (const topic of ["field:pos.stop", "action:set_stop", "namespace:pos"]) expect(SERVED.topics[topic]!.definition).toBeTruthy();
+    for (const topic of ["field:pos.stop", "action:set_stop"]) expect(SERVED.topics[topic]!.definition).toBeTruthy();
     // No glossary is served yet (#682), so those parts make no target.
     expect(container.querySelector('[data-learn^="glossary:"]')).toBeNull();
   });

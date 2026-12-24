@@ -34,6 +34,9 @@ import { V3StrategyPanel } from "./strategyV3/V3StrategyPanel";
 import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
+import { useUnsavedDraftQuestion, type DraftAnswer } from "./strategyV3/useUnsavedDraftQuestion";
+import { clearDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
+import type { V3Query } from "./strategyV3/v3Document";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
 import { RunFunnelPanel } from "./runSlots/RunFunnelPanel";
@@ -256,6 +259,9 @@ function RunListItem({
     </div>
   );
 }
+
+/** `?new=choose`: "How do you want to begin?", asked for by "New strategy" (#431). */
+const CHOOSE = "choose";
 
 const RUN_STATUS_STYLE: Record<string, string> = {
   done: "border-emerald-500/40 text-emerald-500",
@@ -1655,6 +1661,7 @@ export function BacktestView({
   routeStrategyIrId = null,
   screenHandoff = null,
   onScreenHandoffDone,
+  onStartFromScreen,
 }: {
   activeTab: WorkbenchTab;
   onTabChange: (tab: WorkbenchTab) => void;
@@ -1666,6 +1673,9 @@ export function BacktestView({
   /** A screen sent from Screens, for the strategy editor's Universe query (issue #429). */
   screenHandoff?: ScreenHandoff | null;
   onScreenHandoffDone?: () => void;
+  /** A saved screen chosen on "How do you want to begin?" starts a draft the way Screens does (#431). */
+  /** `answered` is what the person said about a draft in the way, asked on "How do you want to begin?". */
+  onStartFromScreen?: (query: V3Query, name: string, answered?: DraftAnswer) => void;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1697,20 +1707,113 @@ export function BacktestView({
     [navigate, generateLocalePath],
   );
   // Strategies with no strategy and no new draft asked for reopens the last one, or offers a start (#715 C1).
+  // A strategy a run was opened with is the last one too, so it doesn't stand before a waiting draft (#1402).
   // Read from the address as it is now: Strategies' own "?new=blank" for a screen from Screens
   // can still be in flight when the panel is done with the screen, and for that one render the
   // landing would reopen the last strategy over the new draft (#1142, #998 item 1).
   const liveSearch = window.location.pathname === location.pathname ? window.location.search : location.search;
-  const newDraft = new URLSearchParams(liveSearch).get("new");
-  const showLanding = activeTab === "compose" && !routeStrategyIrId && !newDraft && !screenHandoff && !loadedComposeSpec;
+  const search = new URLSearchParams(liveSearch);
+  const newDraft = search.get("new");
+  // "New strategy" asks for "How do you want to begin?" by address (#431); nothing is created there.
+  const choosing = newDraft === CHOOSE;
+  const showLanding =
+    activeTab === "compose" && !routeStrategyIrId && !screenHandoff && (choosing || !newDraft);
   // A screen sent from Screens is a new draft, and the address says so. Otherwise, once the screen
   // is taken or refused, the landing would reopen the last strategy over the draft or the refusal
   // (#998 item 1).
+  /** The screen whose new draft's address has been shown; a return from there to choosing is the browser's Back. */
+  const screenAtDraft = useRef<number | null>(null);
+  const dropScreen = useRef(onScreenHandoffDone);
+  dropScreen.current = onScreenHandoffDone;
   useEffect(() => {
-    if (screenHandoff && activeTab === "compose" && !routeStrategyIrId && !newDraft) {
-      navigateToStrategy(null, { replace: true });
-    }
-  }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, navigateToStrategy]);
+    if (!screenHandoff) screenAtDraft.current = null;
+    if (!screenHandoff || activeTab !== "compose" || routeStrategyIrId) return;
+    if (newDraft === "blank") screenAtDraft.current = screenHandoff.id;
+    if (newDraft && !choosing) return;
+    // Back from the screen's draft, while it waited for something: the screen goes with it.
+    if (screenAtDraft.current === screenHandoff.id) dropScreen.current?.();
+    else navigateToStrategy(null, { replace: true });
+  }, [screenHandoff, activeTab, routeStrategyIrId, newDraft, choosing, navigateToStrategy]);
+
+  /** The draft agreed to be discarded, held for the worked example's load; leaving it drops the answer (#1359). */
+  const discardForExample = useRef<string | null>(null);
+  /** The draft "Keep my draft" opens in the editor at `?new=blank`; leaving that address drops it. */
+  const draftToOpen = useRef<KeptDraft | null>(null);
+  useEffect(() => {
+    if (newDraft !== "example") discardForExample.current = null;
+    if (newDraft !== "blank") draftToOpen.current = null;
+  }, [newDraft]);
+  const { beforeReplacing, draftQuestion } = useUnsavedDraftQuestion();
+  /**
+   * The editor's never-saved draft the browser couldn't store, held whenever the editor isn't on
+   * the page (How do you want to begin?, Runs, Optimize, Paper) until it is opened in the editor
+   * again or the person agrees to discard it. Leaving for Screens or Monitor still loses it (#1399).
+   */
+  const [heldDraft, setHeldDraft] = useState<KeptDraft | null>(null);
+  // Read as the page is drawn: another tab, or an answer just given, may have changed what is stored.
+  /** The never-saved draft in hand, chosen in one place: the held one unless this tab has stored since. */
+  const draftInHand = neverSavedDraftInHand(heldDraft);
+  // This tab stored a newer draft: the held one is out of date and is dropped.
+  const heldIsOld = Boolean(heldDraft) && draftInHand !== heldDraft;
+  useEffect(() => {
+    if (heldIsOld) setHeldDraft(null);
+  }, [heldIsOld]);
+  /** The held draft has waited with the editor gone: until then the editor that handed it over is still open. */
+  const heldWaited = useRef(false);
+  if (!heldDraft) heldWaited.current = false;
+  else if (choosing) heldWaited.current = true;
+  /** The editor left the page with a draft the browser couldn't store. */
+  const holdUnstoredDraft = useCallback((unstored: KeptDraft) => {
+    heldWaited.current = true;
+    setHeldDraft(unstored);
+  }, []);
+  // Back at the new draft's address (the browser's Back or Forward, or the Strategies tab): the editor
+  // opens the held draft as it was. Set as the page is drawn, because the editor reads it as it mounts.
+  const backToHeldDraft =
+    heldWaited.current && !heldIsOld && activeTab === "compose" && newDraft === "blank" && !routeStrategyIrId && !screenHandoff;
+  if (backToHeldDraft && !draftToOpen.current) draftToOpen.current = heldDraft;
+  useEffect(() => {
+    // The editor has it now, and hands it back when it next leaves the page.
+    if (backToHeldDraft) setHeldDraft(null);
+  }, [backToHeldDraft]);
+  const choosePath = (exampleId?: string | null) =>
+    localePath(generateLocalePath, `${strategyPath(null)}?new=${CHOOSE}${exampleId ? `&example=${encodeURIComponent(exampleId)}` : ""}`);
+  const openHowToBegin = (unstored: KeptDraft | null) => {
+    // From a saved strategy the editor has none to hand over, and one already held stays held.
+    if (unstored) setHeldDraft(unstored);
+    navigate(choosePath());
+  };
+  const waitingDraft = showLanding ? draftInHand : null;
+  // The editor the landing replaces keeps its last edits as it leaves, just after the landing is first
+  // drawn; drawn again after that, the draft in hand is the one it left.
+  const [editorLeft, setEditorLeft] = useState(false);
+  useEffect(() => {
+    let current = true;
+    // After the editor's own microtask, which hands up a draft the browser couldn't store.
+    queueMicrotask(() => {
+      if (current) setEditorLeft(showLanding);
+    });
+    return () => {
+      current = false;
+    };
+  }, [showLanding]);
+  /** Opens `kept` as the new draft at `?new=blank`, in place of any that waited. */
+  const openAsDraft = (kept: KeptDraft) => {
+    setHeldDraft(null);
+    draftToOpen.current = kept;
+    navigateToStrategy(null);
+  };
+  /** Runs `then` at once, or when the person agrees to discard the waiting draft (#1359); keeping it changes nothing. */
+  const beforeReplacingDraft = (from: "copy" | "blank", then: () => void) =>
+    beforeReplacing(draftInHand, { from }, () => then());
+  /** A screen chosen on the page: asked about the same draft in hand, and sent on with the answer. */
+  const startFromScreen = (query: V3Query, name: string) =>
+    beforeReplacing(draftInHand, { from: "screen", screenName: name || "Screen" }, (answer) => {
+      // "Use the screen in this draft" for a draft the browser couldn't store: the editor opens it, then takes the screen.
+      if (answer === "use" && heldDraft && draftInHand === heldDraft) draftToOpen.current = heldDraft;
+      setHeldDraft(null);
+      onStartFromScreen?.(query, name, answer);
+    });
 
   const handleEditInComposer = useCallback((run: BacktestRunSummary) => {
     const id = run.ir_id || run.run_id;
@@ -1741,19 +1844,42 @@ export function BacktestView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
+      {draftQuestion}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}
-          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
-          onNewBlank={() => navigateToStrategy(null)}
+          choosing={choosing}
+          draftKnown={editorLeft}
+          readingId={search.get("example")}
+          onRead={(exampleId) => navigate(choosePath(exampleId))}
+          draft={waitingDraft}
+          onContinue={() => waitingDraft && openAsDraft({ ...waitingDraft, focusName: true })}
+          beforeReplacingDraft={beforeReplacingDraft}
+          onOpenCopy={(doc) => {
+            // The copy takes the place of the draft the person agreed to discard, only now that it is made.
+            clearDraft(null);
+            openAsDraft({ doc, savedAt: null });
+          }}
+          onUseScreen={startFromScreen}
+          onOpenScreener={() => onTabChange("screens")}
+          onStartBlank={() => {
+            clearDraft(null);
+            setHeldDraft(null);
+            navigateToStrategy(null);
+          }}
         />
       ) : activeTab === "compose" ? (
         <V3StrategyPanel
-          initialSpec={loadedComposeSpec}
+          // A new draft asked for by the address replaces the strategy a run was opened with (#1359).
+          initialSpec={newDraft ? null : loadedComposeSpec}
           routeStrategyIrId={routeStrategyIrId}
           draftFrom={newDraft === "example" ? EXAMPLE_WALK_STRATEGY : null}
           onNavigateStrategy={navigateToStrategy}
-          onStartFromExample={() => navigate(localePath(generateLocalePath, `${strategyPath(null)}?new=example`))}
+          onNewStrategy={openHowToBegin}
+          onLeaveWithUnstoredDraft={holdUnstoredDraft}
+          exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
+          discardForExample={discardForExample}
+          draftToOpen={draftToOpen}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}
         />

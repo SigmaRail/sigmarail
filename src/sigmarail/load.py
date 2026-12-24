@@ -26,14 +26,12 @@ from sigmarail.config import (
 from sigmarail.sharadar_client import (
     TICKERS_QUERY_TABLE,
     download_table_with_pagination,
+    read_served_text,
+    read_vendor_csv,
+    write_vendor_csv,
 )
-from sigmarail.splice_price_history import (
-    HOLD_DIR,
-    RESUME_COMMAND,
-    hold_spliced_download,
-    splice_downloaded_price_csvs,
-    splice_older_bars_from_csv,
-)
+from sigmarail.heal_price_breaks import edges_in_downloads, heal_load_edges
+from sigmarail.splice_price_history import HOLD_DIR, PRICE_TABLES
 
 logger = logging.getLogger(__name__)
 
@@ -92,13 +90,31 @@ def earliest_date_from_csv(csv_path: Path, date_field: Optional[str]) -> Optiona
     try:
         if csv_path.stat().st_size == 0:
             return None
-        series = pd.read_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
+        series = read_vendor_csv(csv_path, usecols=[date_field], dtype=str)[date_field]
         if series.empty:
             return None
         return str(series.min())
     except (ValueError, KeyError, pd.errors.EmptyDataError) as exc:
         logger.debug("Could not read earliest date from %s: %s", csv_path, exc)
         return None
+
+
+def _join_parts(output_path: Path, parts: Sequence[Path]) -> int:
+    """Join per-request part files into ``output_path`` as served text, then remove the parts.
+
+    The rows are appended unchanged under one header (``write_vendor_csv``), so no value is
+    parsed and written back.
+    """
+    try:
+        present = [p for p in parts if p.is_file() and p.stat().st_size > 0]
+        return write_vendor_csv(output_path, (read_served_text(p) for p in present))
+    finally:
+        _remove(parts)
+
+
+def _remove(parts: Sequence[Path]) -> None:
+    for part in parts:
+        part.unlink(missing_ok=True)
 
 
 def format_download_earliest_date(
@@ -146,6 +162,10 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
             f"SELECT max({date_field}) FROM "
             f"{get_database_config().database}.{table_name.lower()} FINAL"
         )
+        if table_name.lower() in PRICE_TABLES and date_field == "lastupdated":
+            # The vendor stamps a price row at midnight. Rows an older rescale wrote carry
+            # the time it ran; the watermark is the vendor's, so those are not read.
+            query += f" WHERE {date_field} = toStartOfDay({date_field})"
         result = client.query(query)
         latest_db_update = result.result_rows[0][0] if result.result_rows and result.result_rows[0][0] else None
 
@@ -412,35 +432,28 @@ class DataLoader:
         if table_name == 'TICKERS':
             return self._download_tickers_sep_and_sfp(output_path, base_params, tickers=tickers)
 
-        frames: List[pd.DataFrame] = []
+        parts: List[Path] = []
         total = 0
-        for ticker in tickers:
-            part_path = output_path.with_name(
-                f"{output_path.stem}.{ticker.lower()}{output_path.suffix}"
-            )
-            part_params = dict(base_params or {})
-            part_params["ticker"] = ticker
-            n = download_table_with_pagination(
-                code=table_name,
-                output_path=part_path,
-                api_key=self.api_key,
-                params=part_params,
-                base_url=self.base_url,
-            )
-            total += n
-            if part_path.is_file() and part_path.stat().st_size > 0:
-                try:
-                    frames.append(pd.read_csv(part_path))
-                except pd.errors.EmptyDataError:
-                    pass
-            if part_path.exists():
-                part_path.unlink(missing_ok=True)
-
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        if frames:
-            pd.concat(frames, ignore_index=True).to_csv(output_path, index=False)
-        else:
-            pd.DataFrame().to_csv(output_path, index=False)
+        try:
+            for ticker in tickers:
+                part_path = output_path.with_name(
+                    f"{output_path.stem}.{ticker.lower()}{output_path.suffix}"
+                )
+                part_params = dict(base_params or {})
+                part_params["ticker"] = ticker
+                n = download_table_with_pagination(
+                    code=table_name,
+                    output_path=part_path,
+                    api_key=self.api_key,
+                    params=part_params,
+                    base_url=self.base_url,
+                )
+                total += n
+                parts.append(part_path)
+        except BaseException:
+            _remove(parts)
+            raise
+        _join_parts(output_path, parts)
         logger.info(
             "Scoped download %s tickers=%s rows=%s -> %s",
             table_name,
@@ -457,41 +470,36 @@ class DataLoader:
         *,
         tickers: Optional[Sequence[str]] = None,
     ) -> int:
-        """Download Sharadar TICKERS for stocks(SEP) + funds(SFP), concat to one CSV."""
-        frames: List[pd.DataFrame] = []
+        """Download Sharadar TICKERS for stocks(SEP) + funds(SFP), joined into one CSV."""
+        parts: List[Path] = []
         total = 0
-        scoped = parse_ticker_list(tickers)
-        for legacy_table, query_table in TICKERS_QUERY_TABLE.items():
-            targets = scoped or [None]
-            for ticker in targets:
-                suffix = f".{legacy_table.lower()}"
-                if ticker:
-                    suffix += f".{ticker.lower()}"
-                part_path = output_path.with_name(f"{output_path.stem}{suffix}{output_path.suffix}")
-                part_params = dict(base_params or {})
-                part_params["table"] = query_table
-                if ticker:
-                    part_params["ticker"] = ticker
-                n = download_table_with_pagination(
-                    code="TICKERS",
-                    output_path=part_path,
-                    api_key=self.api_key,
-                    params=part_params,
-                    base_url=self.base_url,
-                    split_tickers=self._stored_tickers,
-                )
-                total += n
-                if part_path.is_file() and part_path.stat().st_size > 0:
-                    try:
-                        frames.append(pd.read_csv(part_path))
-                    except pd.errors.EmptyDataError:
-                        pass
-                if part_path.exists():
-                    part_path.unlink(missing_ok=True)
-        if frames:
-            pd.concat(frames, ignore_index=True).to_csv(output_path, index=False)
-        else:
-            output_path.touch()
+        try:
+            scoped = parse_ticker_list(tickers)
+            for legacy_table, query_table in TICKERS_QUERY_TABLE.items():
+                targets = scoped or [None]
+                for ticker in targets:
+                    suffix = f".{legacy_table.lower()}"
+                    if ticker:
+                        suffix += f".{ticker.lower()}"
+                    part_path = output_path.with_name(f"{output_path.stem}{suffix}{output_path.suffix}")
+                    part_params = dict(base_params or {})
+                    part_params["table"] = query_table
+                    if ticker:
+                        part_params["ticker"] = ticker
+                    n = download_table_with_pagination(
+                        code="TICKERS",
+                        output_path=part_path,
+                        api_key=self.api_key,
+                        params=part_params,
+                        base_url=self.base_url,
+                        split_tickers=self._stored_tickers,
+                    )
+                    total += n
+                    parts.append(part_path)
+        except BaseException:
+            _remove(parts)
+            raise
+        _join_parts(output_path, parts)
         logger.info(
             "TICKERS stocks+funds (SEP+SFP) download complete: %s rows -> %s",
             total,
@@ -593,7 +601,7 @@ class DataLoader:
                                 continue
                         else:
                             # For regular CSV files, read the first row to check for content
-                            df_peek = pd.read_csv(file_path, nrows=1)
+                            df_peek = read_vendor_csv(file_path, nrows=1)
                             if df_peek.empty:
                                 logger.warning(f"  - Skipping empty file: {file_path.name}")
                                 continue
@@ -763,7 +771,6 @@ def apply_new_renames(
     loader: "DataLoader",
     *,
     apply: bool = False,
-    splice: bool = True,
     today: Optional[date] = None,
     lookback_days: int = RENAME_LOOKBACK_DAYS,
 ) -> List[Any]:
@@ -800,9 +807,6 @@ def apply_new_renames(
                 if not count or path is None:
                     continue
                 fetched += count
-                if splice:
-                    inserted = True  # a splice writes scaled bars
-                    splice_older_bars_from_csv(loader.client, table.lower(), path)
                 inserted = True
                 if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
                     raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
@@ -959,9 +963,12 @@ def main() -> int:
         help='Bulk zip history length (sharadar.com). Overrides date filters when set.',
     )
     parser.add_argument(
-        '--no-splice',
+        '--no-heal',
         action='store_true',
-        help='Skip scaling sep/sfp bars older than the download window before load',
+        help=(
+            'Skip the post-load heal: sep/sfp rows older than each ticker\'s oldest loaded row '
+            'stay on their stored basis'
+        ),
     )
 
     parser.add_argument(
@@ -1109,38 +1116,6 @@ def main() -> int:
             else:
                 logger.info("Data download completed.")
 
-            # Scale older-than-window sep/sfp bars before inserting the restated window.
-            if not args.no_splice:
-                try:
-                    splice_counts = splice_downloaded_price_csvs(
-                        loader.client,
-                        loader.data_dir,
-                        tables=args.tables,
-                    )
-                    logger.info("Pre-load price splice: %s", splice_counts)
-                except Exception as e:
-                    # #394: loading the restated window without the splice
-                    # leaves older bars on the previous basis, so stop here.
-                    print(f"PRE-LOAD PRICE SPLICE FAILED: {_redact_sensitive_text(e)}", flush=True)
-                    logger.error(
-                        "Pre-load price splice failed; the load stops before inserting the restated window: %s",
-                        _redact_sensitive_text(e),
-                    )
-                    # Downloads already spliced must be loaded now, or the next
-                    # run would scale their older bars a second time.
-                    for table, path in getattr(e, "spliced", []):
-                        rel = str(Path(path).relative_to(loader.data_dir))
-                        if load_single_csv(rel, table):
-                            logger.info("Loaded already-spliced %s into %s before stopping", rel, table)
-                        else:
-                            marker = hold_spliced_download(table, Path(path), loader.data_dir / HOLD_DIR)
-                            logger.error(
-                                "Already-spliced %s did not load into %s; it is held with %s and every splice "
-                                "is refused until it is loaded with: %s",
-                                rel, table, marker, RESUME_COMMAND,
-                            )
-                    return 1
-
         # Load CSV files
         logger.info("Starting CSV file loading...")
         if not loader.load_csv_files(tables=args.tables):
@@ -1155,7 +1130,7 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames, splice=not args.no_splice)
+                apply_new_renames(loader, apply=args.apply_renames)
                 logger.info("Rename step completed.")
             except RenameStepError as e:
                 print(f"RENAME STEP FAILED: {e}", flush=True)
@@ -1163,6 +1138,31 @@ def main() -> int:
                 if rename_step_failure_exits(e, args.apply_renames):
                     return 1
                 logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
+
+        # The one rescale of stored bars, after every sep/sfp download (the renamed
+        # symbols' too) is loaded and before populate: at each ticker's oldest row in
+        # the load, a seam to the stored rows before it is closed by scaling only
+        # those older rows. A failure stops here, so populate does not run.
+        if not args.no_heal:
+            try:
+                load_edges = edges_in_downloads(loader.data_dir, tables=args.tables)
+            except Exception as e:
+                print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
+                logger.error("Could not read the sep/sfp downloads' edges; the load stops: %s",
+                             _redact_sensitive_text(e))
+                return 1
+            for table, edges in load_edges.items():
+                if not edges:
+                    continue
+                try:
+                    heal_load_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
+                except Exception as e:
+                    print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
+                    logger.error(
+                        "Healing %s after the load failed; rows older than the load may be on the "
+                        "previous basis: %s", table, _redact_sensitive_text(e),
+                    )
+                    return 1
 
         # Backup files if requested
         if args.backup:

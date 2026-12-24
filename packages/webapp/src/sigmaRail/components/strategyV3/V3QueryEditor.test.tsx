@@ -98,7 +98,8 @@ describe("the query editor takes a version 3 query and its counts (#1141)", () =
   test("a failed count says so with retry, and no row shows a number", () => {
     const retry = jest.fn();
     renderEditor({ counts: { ...COUNTS, failed: true, retry } });
-    fireEvent.click(screen.getByRole("button", { name: "Couldn’t count; retry" }));
+    expect(screen.getByTestId("query-funnel-scanned").textContent).toMatch(/^Couldn’t count\. Try again/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId("query-condition-counts")).toBeNull();
     expect(screen.queryByTestId("query-limit-counts")).toBeNull();
@@ -152,5 +153,88 @@ describe("withQuerySentences (#833, #831)", () => {
     const out = withQuerySentences({ [`${PATH}.where`]: "closeunadj is at least 5 and rs_rating is at least 85" }, QUERY, PATH, authoring);
     expect(out[`${PATH}.where.items[0]`]).toBe(`${titles.get("closeunadj")} is at least 5`);
     expect(out[`${PATH}.where.items[1]`]).toBe(`${titles.get("rs_rating")} is at least 85`);
+  });
+});
+
+describe("a look-back problem shows at what reads the field (#1360)", () => {
+  const DEBT = "Debt to equity, quarter as reported (ratio)";
+  const problemOf = (title: string) =>
+    `Universe can't use ${title} while it also looks back over past sessions. Remove the field, or remove what looks back: a condition, a computed column or the sort order.`;
+  const problem = (at: string, title = DEBT) => ({
+    code: "unsupported_look_back",
+    path: `${PATH}.${at}`,
+    message: problemOf(title),
+    rule_id: null,
+  });
+  const LOW_DEBT: V3Expr = { type: "lte", left: { type: "ref", ns: "row", field: "arq_de" }, right: { type: "lit", value: 1 } };
+  const problemsIn = (place: HTMLElement) =>
+    [...place.querySelectorAll<HTMLElement>(".border-l-amber-700")].map((e) => e.textContent);
+
+  test("in the filter: under the condition that reads it, once", () => {
+    const query: V3Query = { ...QUERY, where: { type: "all", items: [A, LOW_DEBT, B] } };
+    renderEditor({ query, diagnostics: [problem("where")] });
+    expect(rows().map(problemsIn)).toEqual([[], [problemOf(DEBT)], []]);
+    expect(screen.getAllByText(problemOf(DEBT))).toHaveLength(1);
+  });
+
+  test("in the filter through a definition: under the condition that uses it", () => {
+    const query: V3Query = { ...QUERY, where: { type: "all", items: [A, { type: "ref", ns: "def", field: "low_debt" }] } };
+    renderEditor({ query, doc: { ...blankV3Document("q"), defs: { low_debt: LOW_DEBT } }, diagnostics: [problem("where")] });
+    expect(rows().map(problemsIn)).toEqual([[], [problemOf(DEBT)]]);
+  });
+
+  // Two fields are both titled "Close distance from the 50-day moving average (fraction)".
+  test.each([
+    ["price_vs_sma50d", "sma50d_trend"],
+    ["sma50d_trend", "price_vs_sma50d"],
+  ])("in the filter, a title two of its fields share (%s, then %s): in the list below, under neither", (...fields) => {
+    const title = "Close distance from the 50-day moving average (fraction)";
+    const items = fields.map((field): V3Expr => ({ ...LOW_DEBT, left: { type: "ref", ns: "row", field } }));
+    renderEditor({ query: { ...QUERY, where: { type: "all", items } }, diagnostics: [problem("where", title)] });
+    expect(rows().map(problemsIn)).toEqual([[], []]);
+    expect(screen.getByRole("alert").textContent).toBe(problemOf(title));
+  });
+
+  test("in a filter that isn't one list: under its row", () => {
+    const query: V3Query = { ...QUERY, where: { type: "any", items: [A, LOW_DEBT] } };
+    renderEditor({ query, diagnostics: [problem("where")] });
+    expect(rows().map(problemsIn)).toEqual([[problemOf(DEBT)]]);
+  });
+
+  test("in the sort: after Sort by and before Keep", () => {
+    renderEditor({ diagnostics: [problem("order_by[0].expr")] });
+    const shown = screen.getByText(problemOf(DEBT));
+    expect(shown.closest(".border-l-amber-700")).not.toBeNull();
+    const follows = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(screen.getByTestId("query-sort-row"), shown)).toBe(true);
+    expect(follows(shown, screen.getByTestId("query-keep-row"))).toBe(true);
+  });
+
+  test("in a column: with the column's name only where the title doesn't name it", () => {
+    const debt: V3Expr = { type: "ref", ns: "row", field: "arq_de" };
+    const query: V3Query = { ...QUERY, fields: { ...QUERY.fields, arq_de: debt, debt } };
+    renderEditor({ query, diagnostics: [problem("fields.arq_de"), problem("fields.debt")] });
+    expect(screen.getAllByRole("alert").map((e) => e.textContent)).toEqual([problemOf(DEBT), `debt${problemOf(DEBT)}`]);
+  });
+
+  test("a problem no condition explains shows below with the same look, apart from any other kind", () => {
+    renderEditor({ diagnostics: [problem("where"), { code: "type_error", path: `${PATH}.limit`, message: "Not a number." }] });
+    expect(rows().map(problemsIn)).toEqual([[], []]);
+    const [lookBack, other, ...more] = screen.getAllByRole("alert");
+    expect(more).toEqual([]);
+    expect(problemsIn(lookBack!)).toEqual([problemOf(DEBT)]);
+    expect(lookBack!.querySelector("[data-diagnostic-path]")!.getAttribute("data-diagnostic-path")).toBe(`${PATH}.where`);
+    // Any other kind keeps the general list's look, and the look-back problem isn't repeated in it.
+    expect(other!.textContent).toBe("Not a number.");
+    expect(problemsIn(other!)).toEqual([]);
+  });
+
+  // jsdom lays nothing out: this holds the classes that keep the sentence off the chart box above it.
+  test("under a condition: with a gap above it", () => {
+    const query: V3Query = { ...QUERY, where: { type: "all", items: [A, LOW_DEBT] } };
+    renderEditor({ query, diagnostics: [problem("where")] });
+    expect(within(rows()[1]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1", "ml-5"]));
+    renderEditor({ query: { ...QUERY, where: { type: "any", items: [A, LOW_DEBT] } }, diagnostics: [problem("where")] });
+    expect(within(rows()[2]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1"]));
   });
 });

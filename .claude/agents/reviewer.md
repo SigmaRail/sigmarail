@@ -2,7 +2,7 @@
 name: reviewer
 description: Review one SigmaRail pull request from one named angle (correctness, contract, tests, efficiency, or challenge) and return findings with file and line. Give it the PR number, the issue number, the angle and the 1–3 design record paths. Read-only. Use from the review-panel skill or for a single independent review.
 tools: Bash, Read, Grep, Glob
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 ---
 

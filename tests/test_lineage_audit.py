@@ -18,6 +18,7 @@ from sigmarail.build_id import BUILD_ID_COLUMN, NO_BUILD, build_id_text, new_bui
 from sigmarail.config import get_schema_contract, get_schema_files
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, discover_transform_specs, parse_transform
+from tests.support.lineage_work import create_lineage_work, work_params
 
 MODULES = ["analyst_estimates"]
 TODAY = date(2026, 12, 7)
@@ -69,25 +70,28 @@ CREATE VIEW IF NOT EXISTS xform_audit_demo AS
 SELECT ticker, date, close * 2 AS doubled, now() AS lastupdated
 FROM audit_src
 WHERE date BETWEEN {chunk_start_date:Date} AND {chunk_end_date:Date}
-  AND (has({scope_tickers:Array(String)}, ticker) OR {scope_all:UInt8} = 1)
+  AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, parts = {work_parts:UInt32}, part = {work_part:UInt32}))
 COMMENT '{"order":1,"target":"audit_target","sources":["audit_src"],"chunk_size":"0m","grain":"ticker","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"audit_src":["close"]}}'
 """
 
 VIEW_WITH_COLUMNS = VIEW_DDL.replace("xform_audit_demo AS", "xform_audit_demo (ticker, date, doubled, lastupdated) AS")
 
 
-def _params(tickers=("AAA",), scope_all=0):
-    return {
-        "chunk_start_date": "2026-01-01",
-        "chunk_end_date": "2026-12-31",
-        "scope_tickers": list(tickers),
-        "scope_all": scope_all,
-    }
+#: The view reads its tickers from the populate's work table (ADR 0127).
+WORK = {"work_build": "b1", "work_target": "audit_target", "work_round": 1, "work_chunk": 1,
+        "work_parts": 1, "work_part": 0}
+
+
+def _params(work=WORK):
+    return {"chunk_start_date": "2026-01-01", "chunk_end_date": "2026-12-31", **work}
 
 
 def test_chunk_insert_writes_the_build_id_through_the_view():
     spec = parse_transform(VIEW_DDL)
-    assert chunk_insert_sql(spec, _params()).endswith("SELECT * FROM xform_audit_demo(chunk_start_date='2026-01-01', chunk_end_date='2026-12-31', scope_tickers=['AAA'], scope_all=0)")
+    assert chunk_insert_sql(spec, _params()).endswith(
+        "SELECT * FROM xform_audit_demo(chunk_start_date='2026-01-01', chunk_end_date='2026-12-31', "
+        "work_build='b1', work_target='audit_target', work_round=1, work_chunk=1, work_parts=1, work_part=0)"
+    )
     sql = chunk_insert_sql(spec, _params(), build_id=42)
     assert sql.startswith("INSERT INTO audit_target SELECT *, toUInt64(42) FROM xform_audit_demo(")
     named = chunk_insert_sql(parse_transform(VIEW_WITH_COLUMNS), _params(), build_id=42)
@@ -240,6 +244,7 @@ def ch(sigmarail_clickhouse_service):
     for statement in split_sql_statements(state_file.read_text()):
         if statement.strip():
             client.command(statement)
+    create_lineage_work(client)
     client.command(SOURCE_DDL)
     client.command(TARGET_DDL)
     client.command(VIEW_DDL)
@@ -275,7 +280,8 @@ def _populate(ch, tickers=("AAA", "BBB"), today=TODAY):
     build_id = new_build_id()
     names = ", ".join(fpm.quote_string(t) for t in tickers)
     ch.command(f"DELETE FROM audit_target WHERE ticker IN ({names})")
-    ch.command(chunk_insert_sql(_spec(), _params(tickers=tickers, scope_all=0) | {"chunk_start_date": "2000-01-01"}, build_id=build_id))
+    work = work_params(ch, tickers, "2000-01-01", "2026-12-31", target="audit_target")
+    ch.command(chunk_insert_sql(_spec(), _params(work) | {"chunk_start_date": "2000-01-01"}, build_id=build_id))
     sql = fpm.table_fingerprint_query(ch, "audit_target", "ticker_period", today=today, where=f"ticker IN ({names})")
     ch.command(
         "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, build_id) "

@@ -6,7 +6,7 @@
 The words SigmaRail uses for strategies, backtests and paper trading. Studio's Learn panel
 and SigmaRail MCP serve the same definitions.
 
-[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsized](#unsized) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate)
+[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
 
 <a id="drawdown"></a>
 
@@ -126,9 +126,23 @@ A candidate not added: max_positions reached, a group full, or an earlier candid
 
 ## Also true (in a trace)
 
-In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.
+In an Alpha or Portfolio rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups, targets or exits would have applied.
 
 **See also:** [Stopped by](#stopped_by), [Priority](#priority)
+
+<a id="beginning_from_screen"></a>
+
+## Beginning from a screen
+
+The strategy takes a copy of your screen. Its filters, sort order and limit become the Universe query, unchanged. From then on the two are separate: changing one doesn't change the other.
+
+Studio adds two things, and you can change or delete both: a rule that sells a stock when it leaves the Universe or its RS rating falls below 70, and an order to buy in, highest RS rating first. The rule needs the RS rating, so Studio adds that column if your screen doesn't have it. If it can't, the draft gets neither, and Studio tells you to write a rule that sells.
+
+While you keep that rule, your screen decides sales as well as purchases.
+
+**Example:** Your screen keeps 50 stocks. One you hold slips from 48th to 51st. It has left the Universe, so the rule sells it, even with an RS rating of 92.
+
+**See also:** [Ways to begin](#beginning), [Ready to run](#ready_to_run), [Universe member](#universe_member), [Candidate](#candidate)
 
 <a id="candidate"></a>
 
@@ -182,7 +196,7 @@ The last completed session a decision reads: yesterday under Trade at the open, 
 
 ## Decision
 
-Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and its orders fill at today's open. Under Trade at the close it decides at today's close and trades at that close. You choose which in Settings, under When it trades.
+Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and a market order fills at today's open. Under Trade at the close it decides at today's close, and a market order fills at that close or at the next session's open, whichever its rule asks for. You choose which in Settings, under When it trades.
 
 In detail: under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.
 
@@ -200,7 +214,7 @@ The session a decision is for. Under Trade at the open it is the session after t
 
 ## Definition
 
-A named expression written once and used by any rule as def.name, such as def.liquid = average dollar volume is at least $20M. Every use is replaced by its expression when the strategy is read, before Check and before a run, so each rule reads the same formula on its own stock.
+A named expression written once and used by any rule as def.name, such as def.liquid = average dollar volume is at least $20M. Every use is replaced by its expression when the strategy is read, before a run, so each rule reads the same formula on its own stock. Check doesn't look inside a definition when it asks whether your Execution rules match every buy and sell, so write the order side in the rule itself.
 
 **See also:** [Parameter](#param), [Condition](#condition)
 
@@ -250,7 +264,7 @@ A value a rule reads, written namespace.name, such as row.rs_rating or pos.stop.
 
 ## How a daily bar fills an order
 
-A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
+A backtest fills orders against each session's open, high, low and close. Under Trade at the open, a market order fills at that session's open. Under Trade at the close, it fills at the close the strategy decides on or at the next session's open, whichever its rule asks for. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
 
 **Example:** An attached stop at $92, with 5 bp slippage set in the run's costs; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp).
 
@@ -388,7 +402,7 @@ Prices come in three bases. Raw (as traded): the price on the tape that day; ord
 
 A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.
 
-**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true.
+**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped.
 
 **See also:** [Terminal action](#terminal), [Once](#once), [Also true (in a trace)](#also_true)
 
@@ -424,6 +438,32 @@ An open position's gain at the last close, in units of its first risk: (last clo
 The price as traded that day, before any later split or dividend adjustment, such as closeunadj. Positions, orders, stops and account values all use raw prices.
 
 **See also:** [Adjusted price](#adjusted_price), [Stop](#stop)
+
+<a id="reading_a_strategy"></a>
+
+## Reading a strategy
+
+Each card is one slot, in the order a stock goes through them. Universe starts with its query, which finds the stocks. Every other line is one rule. The part from “when” to the colon is the condition, and the part after the colon is what the rule does if the condition is true. “when true” means always.
+- **parameter** marks a setting: a named value, shown in brackets after its name.
+- **definition** marks a formula with a name. Press it to read the formula.
+
+An example's page shows its query and rules, not its limits. Its card says what it buys first and when it trades. Open a copy to see every setting.
+
+**Example:** “when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names (10)” is a buying rule. For a stock that reaches Portfolio, if you don't hold it and no order for it is waiting, aim to put 9.5% of equity in it.
+
+**See also:** [Slot](#slot), [Rule](#rule), [Parameter](#param), [Definition](#def)
+
+<a id="ready_to_run"></a>
+
+## Ready to run
+
+A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. For each side, buy or sell, that Portfolio or Risk can ask for, one Execution rule must be sure to match every order on that side, because a run stops at the first order that no rule matches.
+
+No problems means the strategy can start, not that it does what you want. A strategy in which no rule sells can have no problems, and so can one in which no rule buys.
+
+**Example:** A draft begun from a screen already has one Portfolio rule, the one that sells. Write everything else but forget the rule that says how much to buy, and Check finds no problems. The backtest then buys nothing.
+
+**See also:** [Saving a strategy](#save_strategy), [Running a backtest](#run_backtest), [When no rule matches](#no_match), [Allocation](#allocation)
 
 <a id="revision"></a>
 
@@ -537,7 +577,7 @@ One of the five steps a stock passes through each time the strategy decides, onc
 
 ## Stop
 
-A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. Under Trade at the open the sale fills at the next open, often below the stop; under Trade at the close a market order at the close sells at that close. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.
+A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. That sale fills when its Execution order does, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.
 
 **Example:** Under Trade at the open: RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51.
 
@@ -603,7 +643,7 @@ What Portfolio wants held of a symbol: a weight of equity (target_weight), a num
 
 ## Terminal action
 
-An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha), exit (Portfolio), selling a fraction of 1 (Risk). Not terminal: target_weight, target_quantity, set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
+An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha); target_weight, target_quantity and exit (Portfolio); selling a fraction of 1 (Risk). Not terminal: set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
 
 **Example:** An Alpha rule that gives a breakout insight is terminal, so a lower pullback rule that also matches gives no insight for that stock; the trace lists it under also_true.
 
@@ -621,7 +661,7 @@ One true-or-false test inside a condition, such as rs_rating is at least 80. Tes
 
 ## The 15:45 stand-in
 
-Under Trade at the close, a backtest decides on the session's official close and trades at that same close. Live trading can't: the broker takes orders for the closing auction only until 15:50 ET, before the close exists. So live trading at the close, once built, decides at 15:47 ET on prices cut at 15:45, read from the broker's IEX feed, and sends its orders by 15:48:30. The backtest uses the close as its stand-in for that 15:45 price. Measured on full-market data from November 2024 through 2025, the median gap between the two was 0.24%, and a "close above the prior 20-day high" rule answered differently on about 16% of the days it was true at either time. So an at-close backtest is a model of live: on those days its decisions can differ from what live would decide. Once built, paper trading at the close measures the real gap on IEX.
+Under Trade at the close, a backtest decides on the session's official close, and a market order at the close fills at that same close. Live trading can't: the broker takes orders for the closing auction only until 15:50 ET, before the close exists. So live trading at the close, once built, decides at 15:47 ET on prices cut at 15:45, read from the broker's IEX feed, and sends its orders by 15:48:30. The backtest uses the close as its stand-in for that 15:45 price. Measured on full-market data from November 2024 through 2025, the median gap between the two was 0.24%, and a "close above the prior 20-day high" rule answered differently on about 16% of the days it was true at either time. So an at-close backtest is a model of live: on those days its decisions can differ from what live would decide. Once built, paper trading at the close measures the real gap on IEX.
 
 **Example:** A floor on today's 20-day dollar volume needs today's full volume, which live doesn't have at 15:45. Written on the day before, lag(adv20_dollar, 1), it reads a final value in a backtest and live alike.
 
@@ -663,6 +703,18 @@ A value that isn't there: missing data, a stop not yet set, a division by zero. 
 
 **See also:** [Condition](#condition), [Test](#test)
 
+<a id="unsaved_draft"></a>
+
+## Unsaved draft
+
+Studio keeps one strategy that has never been saved, in this browser only. **Continue** opens it again.
+
+If beginning another strategy would replace it, Studio asks first. **Keep my draft** leaves it as it is. Discarding it can't be undone. When you begin from a screen there is a third choice: put the screen in the draft, which replaces its Universe query and nothing else.
+
+To be sure of keeping a strategy, save it. It doesn't have to be finished.
+
+**See also:** [Saving a strategy](#save_strategy), [Ways to begin](#beginning)
+
 <a id="unsized"></a>
 
 ## Unsized
@@ -670,6 +722,21 @@ A value that isn't there: missing data, a stop not yet set, a division by zero. 
 A weight target the runtime couldn't turn into shares because the stock had no price on the data date, so no order was placed. Exits and share targets are still placed; the report counts unsized orders as data gaps.
 
 **See also:** [Target](#target), [Raw price](#raw_price)
+
+<a id="beginning"></a>
+
+## Ways to begin
+
+The three ways to begin a strategy differ in how much is already written:
+- **A working example** has every rule and limit written. The choices are someone else's, so check that you can explain each one.
+- **One of your screens** becomes the Universe query. The draft usually also gets a rule that sells and an order to buy in. You still write which of the screen's stocks to keep, when to buy, how much, the limits, and how to place the orders.
+- **Blank** has a Universe query with no filter, and no rules. You write the rest, including a rule that sells.
+
+Whichever you choose, you can change all of it later.
+
+**Example:** “Liquid relative-strength leaders” buys only stocks with an RS rating of 80 or more. Copy it, change the 80 to 90, and backtest both: you learn what one number does before you write a rule of your own.
+
+**See also:** [Working example](#working_example), [Beginning from a screen](#beginning_from_screen), [Ready to run](#ready_to_run), [Strategy](#strategy)
 
 <a id="backtest"></a>
 
@@ -693,7 +760,7 @@ Paper fills can also be kinder than real ones. Your orders don't move the price,
 
 ## When it trades
 
-The Settings choice of when, once each trading day, the strategy decides and trades. Trade at the open: it decides before the market opens, from yesterday's close, and its orders fill at today's open. Trade at the close: it decides at today's close and trades at that close. Backtests run either; paper trading runs Trade at the open only, for now.
+The Settings choice of when, once each trading day, the strategy decides and trades. Trade at the open: it decides before the market opens, from yesterday's close, and a market order fills at today's open. Trade at the close: it decides at today's close, and a market order fills at that close or at the next session's open, whichever its rule asks for. Backtests run either; paper trading runs Trade at the open only, for now.
 
 **See also:** [Decision](#decision), [Data date](#data_date), [The 15:45 stand-in](#close_stand_in)
 
@@ -701,7 +768,7 @@ The Settings choice of when, once each trading day, the strategy decides and tra
 
 ## When no rule matches
 
-What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: every target must match an order rule, or the run stops, so most strategies keep one rule that always matches, such as the example's e1: when true, market order at the open.
+What a slot does for a stock no rule matched: Universe leaves it out, Alpha gives no new insight, Portfolio and Risk change nothing. Execution is the exception: a run stops at the first order that no rule matches. So Check finds a problem, before any run, when your Execution rules could miss a buy or a sell. Most strategies keep one rule that always matches, such as the example's e1: when true, market order at the open.
 
 **See also:** [Slot](#slot), [Rule](#rule)
 
@@ -724,3 +791,15 @@ The share of closing sales that made money after fees, as LEAN counts them: each
 **Example:** In the example's run, 3 of 5 closing sales made money after fees (RGC's first sale, RBLX and AEVA): a win rate of 60%.
 
 **See also:** [Trade](#trade), [Setup trade](#setup_trade), [Total return](#total_return)
+
+<a id="working_example"></a>
+
+## Working example
+
+A complete strategy to read, copy and backtest. **Copy and edit** asks for a name, then opens an unsaved copy with the same rules and settings. The example itself never changes, so you can copy it again.
+
+An example shows how a strategy is written. It is not evidence that its rules make money. Judge your copy by its own backtest, with realistic costs and over years that include a falling market.
+
+**Example:** “SPY buy and hold” is complete and passes Check, yet no rule in it sells. If SPY halves, the strategy still holds it.
+
+**See also:** [Reading a strategy](#reading_a_strategy), [Ways to begin](#beginning), [What a backtest is](#backtest)

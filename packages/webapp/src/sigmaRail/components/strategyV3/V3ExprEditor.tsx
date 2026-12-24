@@ -2,9 +2,12 @@ import { useMemo, useState, type ReactElement } from "react";
 import { cn } from "../../lib/utils";
 import { Learnable } from "../../learn/Learnable";
 import { useLearn } from "../../learn/LearnProvider";
+import { nodeName, servedLabel } from "../../lib/servedTitle";
+import { RuleFieldPicker } from "../ruleFieldPicker/RuleFieldPicker";
 import type { V3Authoring, V3Document, V3Expr } from "./v3Document";
 import { DescribedText, fallbackDescription, useExprView } from "./V3ExprView";
-import { fieldName, namespaceName, nodeName, plainCode, servedLabel } from "../../lib/servedTitle";
+import { PickNotice, useUniverseFieldPicks } from "./UniverseFieldPicks";
+import { chosenField, fieldCatalog, readsUniverse } from "./universeFields";
 
 export type ExprExpect = "bool" | "number" | "any";
 
@@ -68,7 +71,7 @@ export type V3ExprEditorProps = {
   depth?: number;
   /**
    * Document path of this expression, e.g. `alpha.rules[id=a1].when`. Set as `data-path` on
-   * each control (`<path>:ns`, `<path>:field`, `<path>:value`) so tests can address any node.
+   * each control (`<path>:value`, and `<path>:field` around the field picker) so tests can address any node.
    */
   path?: string;
 };
@@ -85,6 +88,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
   const { value, onChange, label, depth = 0, path } = props;
   const view = useExprView();
   const learn = useLearn();
+  const picks = useUniverseFieldPicks();
   if (!view || depth !== 0 || !path) return <ExprForm {...props} />;
   const name = label ?? "expression";
   // Learn mode never changes how an expression renders (#810 review): it opens only when the
@@ -92,7 +96,7 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
   const target = learn?.enabled ? learn.activeStep?.target : undefined;
   const toured = Boolean(value && target && (target === path || target.startsWith(`${path}.`)));
   if (value && !view.isOpen(path) && !toured) {
-    return (
+    const closed = (
       <button
         type="button"
         data-learn-pass
@@ -110,9 +114,17 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
         )}
       </button>
     );
+    return picks ? (
+      <span className="flex min-w-0 max-w-full flex-1 flex-col items-stretch">
+        {closed}
+        <PickNotice at={path} closed />
+      </span>
+    ) : (
+      closed
+    );
   }
   return (
-    <span className="flex min-w-0 max-w-full flex-1 flex-col items-start gap-1">
+    <span className="flex min-w-0 max-w-full flex-1 flex-col items-start">
       <ExprForm
         {...props}
         onChange={(next) => {
@@ -121,13 +133,14 @@ export function V3ExprEditor(props: V3ExprEditorProps) {
           onChange(next);
         }}
       />
+      <PickNotice at={path} />
       {value && !toured ? (
         <button
           type="button"
           data-learn-pass
           data-path={`${path}:close`}
           aria-label={`Done editing ${name}`}
-          className="text-[10px] text-accent hover:underline"
+          className="mt-1 text-[10px] text-accent hover:underline max-lg:min-h-11 max-lg:min-w-11"
           onClick={() => view.setOpen(path, false)}
         >
           Done
@@ -210,6 +223,7 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
         doc={doc}
         typeSelect={typeSelect}
         expect={expect}
+        label={label}
         path={path}
       />
     );
@@ -286,7 +300,7 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                 const itemPath = sub(childPath, `[${i}]`);
                 const partText = checkParts(depth === 0 && path ? view?.descriptions[path] : undefined, value.type, items.length)?.[i];
                 const row = (
-                <span key={i} className="inline-flex min-w-0 max-w-full items-start gap-1">
+                <span className="inline-flex min-w-0 max-w-full items-start gap-1">
                   <V3ExprEditor
                     {...childProps}
                     path={itemPath}
@@ -307,9 +321,8 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                 </span>
                 );
                 // Each test of a rule's top-level all/any is a part of the rule (#684).
-                return depth === 0 && CONNECTIVES.has(value.type) && item ? (
+                const learned = depth === 0 && CONNECTIVES.has(value.type) && item ? (
                   <Learnable
-                    key={i}
                     topic="glossary:test"
                     id={itemPath}
                     value={(itemPath && view?.descriptions[itemPath]) || partText || fallbackDescription(item, view?.fieldTitles, view?.nodeWords)}
@@ -318,6 +331,12 @@ function ExprForm({ value, onChange, expect, namespaces, authoring, doc, label, 
                   </Learnable>
                 ) : (
                   row
+                );
+                return (
+                  <span key={i} className="flex min-w-0 max-w-full flex-col items-start">
+                    {learned}
+                    <PickNotice at={itemPath} />
+                  </span>
                 );
               })}
               <button
@@ -398,77 +417,7 @@ function NodeCaption({ node }: { node: NodeMeta }) {
   );
 }
 
-/** Whether a value of `type` (`number`, `bool`, `string`) can stand where `expect` is wanted. */
-export function typeFits(type: string | undefined, expect: ExprExpect): boolean {
-  return expect === "any" || type === undefined || type === expect;
-}
-
-type FieldChoice = { name: string; type?: string; basis?: string; description?: string; title?: string; meaning?: string };
-
-/**
- * One line under a field picker: the field's title, e.g. "Relative strength rating (percentile 0-100)".
- * Its meaning shows on hover and in Learn (#715 C4). Older servers send no title: then the
- * description, after the price basis.
- */
-function FieldCaption({ field }: { field: FieldChoice }) {
-  const basis = field.basis && field.basis !== "none" ? (BASIS_WORDS[field.basis] ?? plainCode(field.basis)) : null;
-  const text = field.title ?? field.description;
-  if (!text && !basis) return null;
-  return (
-    <span
-      className="block w-full truncate text-[10px] leading-tight text-ink-muted"
-      data-testid="field-description"
-      title={field.meaning ?? field.description}
-    >
-      {!field.title && basis ? <strong className="font-semibold">{basis} · </strong> : null}
-      {text}
-    </span>
-  );
-}
-
-/** The fields a reference in `ns` may name here: only those of the expected type. */
-/** The price basis in words; Studio's own, as no text is served for it yet (#1004 gap list). */
-const BASIS_WORDS: Record<string, string> = {
-  raw: "as traded",
-  split_adjusted: "split-adjusted",
-  total_return: "total return",
-};
-
-/**
- * A field as the picker lists it: its served title (#1004). Parameters and definitions are the
- * author's own names and read as written. Where two fields share a title, the exact name follows
- * it so they read apart.
- */
-function choiceLabel(authoring: V3Authoring, ns: string, name: string, repeated = false): string {
-  if (ns === "param" || ns === "def") return name;
-  const label = servedLabel(fieldName(authoring, ns, name));
-  return repeated ? `${label} (${name})` : label;
-}
-
-export function fieldChoices(
-  ns: string,
-  expect: ExprExpect,
-  authoring: V3Authoring,
-  doc: Pick<V3Document, "params" | "defs">,
-): FieldChoice[] {
-  let choices: FieldChoice[];
-  if (ns === "param") {
-    choices = Object.entries(doc.params ?? {})
-      .map(([name, spec]) => ({ name, type: spec.type }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  } else if (ns === "def") {
-    // A def's type is that of its expression, which the editor doesn't infer: offer them all.
-    choices = Object.keys(doc.defs ?? {})
-      .sort()
-      .map((name) => ({ name }));
-  } else {
-    choices = authoring.fields
-      .filter((f) => f.ns === ns)
-      .map((f) => ({ name: f.name, type: f.type, basis: f.basis, description: f.description, title: f.title, meaning: f.meaning }));
-  }
-  return choices.filter((c) => typeFits(c.type, expect));
-}
-
+/** The field an expression reads: one searchable list of what this place can name. */
 function RefEditor({
   value,
   onChange,
@@ -477,71 +426,38 @@ function RefEditor({
   doc,
   typeSelect,
   expect,
+  label = "Field",
   path,
-}: {
-  value: V3Expr;
-  onChange: (next: V3Expr | null) => void;
-  namespaces: string[];
-  authoring: V3Authoring;
-  doc: V3Document;
-  typeSelect: ReactElement;
-  expect: ExprExpect;
-  path?: string;
-}) {
-  const ns = typeof value.ns === "string" ? value.ns : "";
-  const choices = useMemo(() => fieldChoices(ns, expect, authoring, doc), [ns, expect, authoring, doc]);
-  const field = typeof value.field === "string" ? value.field : "";
-  const selected = choices.find((c) => c.name === field);
-  const repeatedTitles = useMemo(() => {
-    const seen = new Set<string>();
-    const repeated = new Set<string>();
-    for (const c of choices) {
-      if (!c.title) continue;
-      if (seen.has(c.title)) repeated.add(c.title);
-      seen.add(c.title);
-    }
-    return repeated;
-  }, [choices]);
+}: Omit<V3ExprEditorProps, "value" | "depth"> & { value: V3Expr; typeSelect: ReactElement }) {
+  const picks = useUniverseFieldPicks();
+  const returned = Boolean(picks && path && readsUniverse(doc, path));
+  const catalog = useMemo(() => fieldCatalog(doc, authoring, namespaces, returned), [doc, authoring, namespaces, returned]);
+  const chosen = chosenField(value, catalog, authoring);
+  const ns = String(value.ns);
+  const topic = ns === "param" || ns === "def" ? `namespace:${ns}` : chosen ? `field:${chosen.id}` : "glossary:field";
 
   return (
     <span className="inline-flex max-w-full flex-wrap items-center gap-1">
       {typeSelect}
-      <Learnable topic={ns ? `namespace:${ns}` : "glossary:namespace"}>
-      <select
-        aria-label="Namespace"
-        data-path={sub(path, ":ns")}
-        className={selectClass}
-        value={ns}
-        onChange={(e) => onChange({ type: "ref", ns: e.target.value, field: null })}
-      >
-        <option value="">ns…</option>
-        {namespaces.map((n) => (
-          <option key={n} value={n} title={`Exact name: ${n}`}>
-            {servedLabel(namespaceName(authoring, n))}
-          </option>
-        ))}
-      </select>
+      <Learnable topic={topic}>
+        <div data-path={sub(path, ":field")} className="w-64 min-w-0 max-w-full">
+          <RuleFieldPicker
+            label={label}
+            catalog={catalog}
+            fit={expect === "any" ? undefined : expect}
+            firstTime={picks?.firstTime}
+            chosen={chosen}
+            onPick={(field, { adds }) => {
+              const edit = () => onChange({ type: "ref", ns: field.id.split(".")[0], field: field.name });
+              if (adds && picks && path) picks.add({ path, field, before: value }, edit);
+              else edit();
+            }}
+            // The strategy's fields are here before its editor is, and only a strategy can add one.
+            onRetry={() => undefined}
+            onGoToUniverse={() => picks?.goToUniverse()}
+          />
+        </div>
       </Learnable>
-      <Learnable topic={ns === "param" || ns === "def" ? `namespace:${ns}` : ns && field ? `field:${ns}.${field}` : "glossary:field"}>
-      <select
-        aria-label="Field"
-        data-path={sub(path, ":field")}
-        className={cn(selectClass, "max-w-48")}
-        value={field}
-        onChange={(e) => onChange({ type: "ref", ns, field: e.target.value })}
-        disabled={!ns}
-      >
-        <option value="">field…</option>
-        {field && !selected ? <option value={field}>{choiceLabel(authoring, ns, field)} (not offered here)</option> : null}
-        {choices.map((c) => (
-          <option key={c.name} value={c.name} title={`${c.meaning ?? c.description ?? ""}${c.meaning || c.description ? " " : ""}Exact name: ${c.name}`}>
-            {choiceLabel(authoring, ns, c.name, repeatedTitles.has(c.title ?? ""))}
-            {c.basis && BASIS_WORDS[c.basis] ? ` · ${BASIS_WORDS[c.basis]}` : ""}
-          </option>
-        ))}
-      </select>
-      </Learnable>
-      {selected ? <FieldCaption field={selected} /> : null}
     </span>
   );
 }
