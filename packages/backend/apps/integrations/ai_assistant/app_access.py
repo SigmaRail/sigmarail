@@ -11,14 +11,11 @@ that is not placed here. Anything unplaced is refused at runtime.
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 
 from rest_framework.exceptions import PermissionDenied
 
 from apps.sigmarail_bridge.paper_record import PAPER_RUN_PREFIX
-
-logger = logging.getLogger(__name__)
 
 APP_CLAIM = "connected_app"
 BASIC = "basic"
@@ -225,8 +222,7 @@ TYPE_FIELDS: dict[str, dict[str, str]] = {
 # Market data types hold nothing about an account; their root field's permission covers them.
 OPEN_TYPE_PREFIXES = ("SigmaRailStock",)
 
-# What a successful write leaves in the activity log: the action, the thing changed, and where
-# its ID and name are found, in the arguments (snake case) or the result.
+# What a successful write leaves in the activity log: the action and the kind of thing changed.
 WRITE_LOG = {
     "sigmarailSaveScreen": ("CREATE", "screen"),
     "sigmarailSaveStrategy": ("UPDATE", "strategy"),

@@ -124,7 +124,7 @@ export class McpServerStack extends Stack {
             environment: {
               GRAPHQL_ENDPOINT: graphqlEndpoint,
               MCP_LOG_LEVEL: 'info',
-              MUTATION_MODE: 'explicit',
+              MUTATION_MODE: 'all',
               CHAMBER_SERVICE_NAME: chamberServiceName,
               CHAMBER_KMS_KEY_ALIAS: MainKmsKey.getKeyAlias(envSettings),
             },

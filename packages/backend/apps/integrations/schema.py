@@ -1,4 +1,5 @@
 import graphene
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -78,22 +79,25 @@ class UpdateConnectedAppMutation(graphene.Mutation):
 
     class Arguments:
         id = graphene.ID(required=True)
-        permissions = graphene.List(
-            graphene.NonNull(graphene.String), description="Every permission the app keeps, by code."
-        )
+        permission = graphene.String(description="The one permission to change, by code. The others stay as they are.")
+        allowed = graphene.Boolean(description="Whether the app has that permission. Sent together with permission.")
         connected = graphene.Boolean()
 
     connected_app = graphene.Field(ConnectedAppType)
 
     @classmethod
-    def mutate(cls, root, info, id, permissions=None, connected=None):
-        app = get_object_or_404(ConnectedApp, pk=id, user=get_user_from_resolver(info))
+    @transaction.atomic
+    def mutate(cls, root, info, id, permission=None, allowed=None, connected=None):
+        if (permission is None) != (allowed is None):
+            raise ValidationError({"permission": "Send permission and allowed together."})
+        apps = ConnectedApp.objects.select_for_update()
+        app = get_object_or_404(apps, pk=id, user=get_user_from_resolver(info))
         changed = []
-        if permissions is not None:
-            unknown = sorted(set(permissions) - set(PERMISSION_BY_CODE))
-            if unknown:
-                raise ValidationError({"permissions": f"There is no permission named {', '.join(unknown)}."})
-            app.permissions = [code for code in PERMISSION_BY_CODE if code in permissions]
+        if permission is not None:
+            if permission not in PERMISSION_BY_CODE:
+                raise ValidationError({"permission": f"There is no permission named {permission}."})
+            kept = set(app.permissions) - {permission} | ({permission} if allowed else set())
+            app.permissions = [code for code in PERMISSION_BY_CODE if code in kept]
             changed.append("permissions")
         if connected is not None and connected != (app.disconnected_at is None):
             app.disconnected_at = None if connected else timezone.now()

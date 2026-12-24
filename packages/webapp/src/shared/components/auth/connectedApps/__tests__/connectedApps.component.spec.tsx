@@ -71,7 +71,7 @@ describe('ConnectedApps', () => {
   it('switches one permission off for one app and leaves the other app alone', async () => {
     show([
       listed([app('1', 'Claude'), app('2', 'ChatGPT')]),
-      changed({ id: '1', permissions: ['market.read'] }, app('1', 'Claude', true, false)),
+      changed({ id: '1', permission: 'backtests.run', allowed: false }, app('1', 'Claude', true, false)),
     ]);
     await userEvent.click((await card('Claude')).getByRole('switch', { name: 'Run backtests' }));
     await waitFor(async () =>
@@ -91,7 +91,7 @@ describe('ConnectedApps', () => {
     show([
       listed([app('1', 'Claude')]),
       {
-        request: { query: UPDATE_CONNECTED_APP_MUTATION, variables: { id: '1', permissions: ['market.read'] } },
+        request: { query: UPDATE_CONNECTED_APP_MUTATION, variables: { id: '1', permission: 'backtests.run', allowed: false } },
         error: new Error('refused'),
       },
     ]);

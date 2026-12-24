@@ -1846,9 +1846,11 @@ type ApiMutation {
   sendAiMessage(conversationId: String!, history: [JSONString], message: String!, tenantId: String!): SendAiMessageMutation
   generateSaasIdeas(input: GenerateSaasIdeasMutationInput!): GenerateSaasIdeasMutationPayload
   "Change what one app may do, disconnect it, or allow it again."
-  updateConnectedApp(connected: Boolean, id: ID!, 
-    "Every permission the app keeps, by code."
-    permissions: [String!]
+  updateConnectedApp(
+    "Whether the app has that permission. Sent together with permission."
+    allowed: Boolean,connected: Boolean, id: ID!, 
+    "The one permission to change, by code. The others stay as they are."
+    permission: String
   ): UpdateConnectedAppMutation
   changeActiveSubscription(input: ChangeActiveSubscriptionMutationInput!): ChangeActiveSubscriptionMutationPayload
   cancelActiveSubscription(input: CancelActiveSubscriptionMutationInput!): CancelActiveSubscriptionMutationPayload

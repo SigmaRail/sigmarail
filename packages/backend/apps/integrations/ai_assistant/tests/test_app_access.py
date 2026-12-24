@@ -208,7 +208,7 @@ class TestWhatAnAppMayDo:
         assert client.get("/api/screens/saved").status_code == 200
         token[app_access.APP_CLAIM] = app.pk
         client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}", HTTP_X_TENANT_ID=person.tenant_gid)
-        assert client.get("/api/screens/saved").status_code in (401, 403)
+        assert client.get("/api/screens/saved").status_code == 401
         scope = {"headers": [(b"cookie", f"{settings.ACCESS_TOKEN_COOKIE}={token}".encode())]}
         assert JSONWebTokenChannelsAuthentication().authenticate(scope) is None
 
@@ -220,7 +220,7 @@ class TestWhatAnAppMayDo:
 
     def test_an_app_cannot_read_or_change_what_apps_may_do(self, person, app):
         ConnectedApp.objects.update(permissions=EVERY_CODE)
-        change = "mutation($i: ID!) { updateConnectedApp(id: $i, permissions: []) { connectedApp { id } } }"
+        change = "mutation($i: ID!) { updateConnectedApp(id: $i, connected: true) { connectedApp { id } } }"
         assert messages(send(person, app, "{ myConnectedApps { id } }")) == [app_access.CLOSED_MESSAGE]
         assert messages(send(person, app, change, {"i": app.pk})) == [app_access.CLOSED_MESSAGE]
         app.refresh_from_db()
@@ -249,7 +249,7 @@ class TestWhatAnAppMayDo:
         ConnectedApp.objects.update(permissions=EVERY_CODE)
         other = to_global_id("TenantType", tenant_factory().pk)
         query = "query($t: ID!) { sigmarailStrategySavedSpecs(tenantId: $t) }"
-        assert messages(send(person, app, query, {"t": other}))
+        assert "You are not a member of this tenant." in messages(send(person, app, query, {"t": other}))[0]
 
 
 @pytest.mark.django_db
@@ -292,8 +292,8 @@ class TestActivityLog:
 class TestAccountSettings:
     LIST = """{ myConnectedApps { id name shared connected firstConnectedAt lastUsedAt
         permissions { code kind title description allowed } } }"""
-    CHANGE = """mutation($i: ID!, $p: [String!], $c: Boolean) {
-        updateConnectedApp(id: $i, permissions: $p, connected: $c) {
+    CHANGE = """mutation($i: ID!, $p: String, $a: Boolean, $c: Boolean) {
+        updateConnectedApp(id: $i, permission: $p, allowed: $a, connected: $c) {
             connectedApp { connected permissions { code allowed } } } }"""
 
     def test_lists_only_the_persons_own_apps(self, person, app, user_factory):
@@ -309,9 +309,14 @@ class TestAccountSettings:
 
     def test_changes_one_app_and_leaves_the_others(self, person, app):
         other = ConnectedApp.objects.create(user=person, client_id="app-2", name="ChatGPT")
-        body = send(person, None, self.CHANGE, {"i": app.pk, "p": ["market.read"]})
-        changed = body["data"]["updateConnectedApp"]["connectedApp"]
-        assert [permission["code"] for permission in changed["permissions"] if permission["allowed"]] == ["market.read"]
+        ConnectedApp.objects.filter(pk=app.pk).update(permissions=["market.read", "backtests.run"])
+        for code, allowed, expected in (
+            ("backtests.run", False, ["market.read"]),
+            ("strategies.read", True, ["market.read", "strategies.read"]),
+        ):
+            body = send(person, None, self.CHANGE, {"i": app.pk, "p": code, "a": allowed})
+            changed = body["data"]["updateConnectedApp"]["connectedApp"]
+            assert [found["code"] for found in changed["permissions"] if found["allowed"]] == expected
         before = other.permissions
         other.refresh_from_db()
         assert other.permissions == before
@@ -325,8 +330,12 @@ class TestAccountSettings:
         assert app.permissions == ["market.read"]
 
     def test_refuses_an_unknown_permission_and_another_persons_app(self, person, app, user_factory):
-        assert send(person, None, self.CHANGE, {"i": app.pk, "p": ["everything"]})["errors"]
-        assert send(user_factory(), None, self.CHANGE, {"i": app.pk, "p": []})["errors"]
+        unknown = send(person, None, self.CHANGE, {"i": app.pk, "p": "everything", "a": True})
+        assert "There is no permission named everything." in json.dumps(unknown["errors"])
+        half = send(person, None, self.CHANGE, {"i": app.pk, "p": "market.read"})
+        assert "Send permission and allowed together." in json.dumps(half["errors"])
+        off = {"i": app.pk, "p": "market.read", "a": False}
+        assert send(user_factory(), None, self.CHANGE, off)["errors"]
         app.refresh_from_db()
         assert "market.read" in app.permissions
 

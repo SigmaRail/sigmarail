@@ -28,8 +28,8 @@ export const CONNECTED_APPS_QUERY = gql(`
 `);
 
 export const UPDATE_CONNECTED_APP_MUTATION = gql(`
-  mutation UpdateConnectedAppMutation($id: ID!, $permissions: [String!], $connected: Boolean) {
-    updateConnectedApp(id: $id, permissions: $permissions, connected: $connected) {
+  mutation UpdateConnectedAppMutation($id: ID!, $permission: String, $allowed: Boolean, $connected: Boolean) {
+    updateConnectedApp(id: $id, permission: $permission, allowed: $allowed, connected: $connected) {
       connectedApp {
         id
         name
@@ -76,13 +76,7 @@ const ConnectedApp = ({ app }: { app: App }) => {
   });
 
   const setAllowed = (code: string, allowed: boolean) => {
-    const kept = app.permissions.filter((permission) => permission.allowed && permission.code !== code);
-    updateApp({
-      variables: {
-        id: app.id,
-        permissions: [...kept.map((permission) => permission.code), ...(allowed ? [code] : [])],
-      },
-    });
+    updateApp({ variables: { id: app.id, permission: code, allowed } });
   };
 
   const setConnected = async (connected: boolean) => {
