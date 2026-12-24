@@ -158,9 +158,12 @@ def test_the_edit_tool_inserts_a_method_and_returns_the_new_hash_and_diagnostics
 def test_an_insert_against_a_stale_hash_is_a_conflict(member, tenant):
     first = _saved(member, tenant, example("spy-buy-and-hold"))
     current = _edit(member, tenant, first, [_insert("time_stop")])["irContentHash"]
+    stored = WorkspaceStrategyReference.objects.get(ir_id="mine").spec
     stale = _edit(member, tenant, first, [_insert("dd_pause")])
     assert stale == {"ok": False, "code": "conflict", "message": stale["message"], "currentHash": current}
-    assert "dd_pause_dd" not in WorkspaceStrategyReference.objects.get(ir_id="mine").spec["params"]
+    reference = WorkspaceStrategyReference.objects.get(ir_id="mine")
+    assert (reference.content_hash, reference.spec) == (current, stored)
+    assert sorted(reference.spec["params"]) == ["target", "time_stop_r", "time_stop_sessions"]
 
 
 def test_a_refused_insert_names_its_place_in_the_batch_and_saves_nothing(member, tenant):
