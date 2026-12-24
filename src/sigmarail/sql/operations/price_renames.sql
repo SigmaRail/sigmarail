@@ -1,8 +1,9 @@
--- Lineage of every rename applied to stored SEP/SFP rows (ADR 0024, rule 3).
--- Created by `sigmarail-price-renames --apply`. These are audit tables, not
+-- Lineage of every rename applied to stored SEP/SFP rows (ADR 0024, rule 3), and of the
+-- rows a reviewed list moved (ADR 0145). Created by `sigmarail-price-renames --apply` and
+-- `sigmarail-price-reassign --apply`; the second writes only the backup. These are audit tables, not
 -- part of the data contract: no transform reads them.
 
--- Append-only copy of each stored row a rename moved or removed, unchanged.
+-- Append-only copy of each stored row a rename or a reviewed list moved or removed, unchanged.
 CREATE TABLE IF NOT EXISTS price_history_backup
 (
     `source_table` LowCardinality(String) COMMENT 'sep or sfp',
@@ -16,9 +17,9 @@ CREATE TABLE IF NOT EXISTS price_history_backup
     `closeadj` Float64,
     `closeunadj` Float64,
     `lastupdated` DateTime('America/New_York') COMMENT 'Original lastupdated of the stored row',
-    `new_ticker` String COMMENT 'Symbol the rename moved this security to',
-    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date',
-    `reason` LowCardinality(String) COMMENT 'moved (copied to the new symbol, rescaled) or superseded (the new symbol already had this date)',
+    `new_ticker` String COMMENT 'Symbol the rename or the list moved this security to, or a placeholder name (UNKNOWN:...)',
+    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date; for reassigned, second_copy and unidentified, the date of the reviewed list',
+    `reason` LowCardinality(String) COMMENT 'moved (copied to the new symbol, rescaled) or superseded (the new symbol already had this date), by a rename; reassigned (moved unchanged to its owner), second_copy (removed, the owner has the same prices) or unidentified (moved unchanged to a placeholder name), by a reviewed list',
     `backed_up_at` DateTime('America/New_York') DEFAULT now()
 )
 ENGINE = MergeTree
