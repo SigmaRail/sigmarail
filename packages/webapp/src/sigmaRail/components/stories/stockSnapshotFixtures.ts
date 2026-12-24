@@ -14,7 +14,7 @@ const pair = (stock: number, industry: number): StockAndIndustry => ({ stock: kn
 const ready = <T,>(data: T): PanelData<T> => ({ status: "ready", data });
 
 type Panels = StockSnapshotProps["panels"];
-type Page = Pick<StockSnapshotProps, "ticker" | "date" | "session" | "header" | "prices" | "panels" | "earlierDate" | "problem" | "initialTrendView" | "earlierPrices">;
+type Page = Pick<StockSnapshotProps, "ticker" | "date" | "session" | "header" | "links" | "prices" | "panels" | "earlierDate" | "problem" | "initialTrendView" | "earlierPrices">;
 
 /** Weekday bars up to the session, ending at the given close. */
 function madeUpBars({ seed, sessions, until, close, yearChange, swing }: { seed: number; sessions: number; until: string; close: number; yearChange: number; swing: number }): ChartCandlePoint[] {
@@ -197,6 +197,10 @@ function page(company: { ticker: string; name: string; sector: string; industry:
       exchange: company.exchange,
       priceUsd: bars[bars.length - 1].close,
     }),
+    links: {
+      exchange: company.exchange,
+      listing: ready({ isdelisted: false, companysite: `https://www.${company.ticker.toLowerCase()}.example`, secfilings: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany" }),
+    },
     prices: ready(bars),
     panels: withStatus(panels),
   };
@@ -343,7 +347,7 @@ function allPlaceholders(value: unknown): unknown {
 export const placeholders = page(devices, SESSION, devicesBars, allPlaceholders(fullPanels) as PanelContents);
 
 const loadingPanels = Object.fromEntries(Object.keys(fullPanels).map((key) => [key, { status: "loading" }])) as Panels;
-export const loading: Page = { ...fullData, session: null, header: { status: "loading" }, prices: { status: "loading" }, panels: loadingPanels };
+export const loading: Page = { ...fullData, session: null, header: { status: "loading" }, links: { exchange: null, listing: { status: "loading" } }, prices: { status: "loading" }, panels: loadingPanels };
 
 export const onePanelFailed: Page = { ...firstBuildPage, panels: { ...firstBuildPage.panels, valuation: { status: "failed", error: null } } };
 export const pageFailed: Page = { ...loading, problem: { kind: "failed", error: null } };
@@ -359,6 +363,13 @@ export const stoppedTrading: Page = { ...stopped, session: { date: LAST_TRADED, 
 
 export const allLoading: Page = { ...firstBuildPage, earlierPrices: "loading" };
 export const allFailed: Page = { ...firstBuildPage, earlierPrices: "failed" };
+
+export const listingFailed: Page = { ...firstBuildPage, links: { exchange: "NASDAQ", listing: { status: "failed", error: null } } };
+export const delisted: Page = {
+  ...stoppedTrading,
+  links: { exchange: "NASDAQ", listing: ready({ isdelisted: true, companysite: null, secfilings: "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany" }) },
+};
+export const preferredShare: Page = { ...firstBuildPage, ticker: "NGDX-PC" };
 
 /** A company name of 60 characters and an industry of 40. */
 export const longName = page(

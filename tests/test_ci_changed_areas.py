@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -134,10 +136,77 @@ def test_ci_runs_the_citation_check_and_reports_on_every_pull_request():
     jobs = workflow["jobs"]
     runs = [step.get("run") for step in jobs["changes"]["steps"]]
     assert "python3 scripts/check_hook_citations.py" in runs
-    # A rename lists both names, so a .py renamed to .md still runs the jobs for the .py.
-    lines = [line.strip() for run in runs if run for line in run.splitlines()]
-    assert 'git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt' in lines
     assert "if" not in jobs["changes"]
     assert jobs["ci-ok"]["if"] == "always()"
     assert sorted(jobs["ci-ok"]["needs"]) == sorted(
         name for name, job in jobs.items() if name not in ("ci-ok", "publish-spec"))
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                           "-c", "commit.gpgsign=false", *args],
+                          cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _commit(repo: Path, message: str, files: dict[str, str]) -> str:
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+    _git(repo, "add", *files)
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _run_classify_step(tmp_path: Path, event: str) -> tuple[Path, str]:
+    """Run the workflow's own classify step on a pull request whose recorded base is old.
+
+    The pull request edits a page and renames old.py to old.md. After it opened, main gained
+    engine.py; GitHub built the merge commit on that newer main. The classifier is a stand-in, so
+    this checks only which paths the step lists. Returns the repository and the step's output.
+    """
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    recorded_base = _commit(repo, "base", {
+        "page.md": "one\n", "old.py": "x = 1\n",
+        "scripts/ci_changed_areas.py": "print('classified=true')\n"})
+    _git(repo, "checkout", "-q", "-b", "change")
+    _commit(repo, "edit the page", {"page.md": "two\n"})
+    _git(repo, "mv", "old.py", "old.md")
+    _git(repo, "commit", "-q", "-m", "rename")
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "unrelated code", {"engine.py": "y = 2\n"})
+    _git(repo, "checkout", "-q", "--detach")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "change")
+
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    step = next(s for s in workflow["jobs"]["changes"]["steps"] if s.get("id") == "areas")
+    output = tmp_path / "output"
+    env = {**os.environ, "EVENT": event, "BASE_SHA": recorded_base, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=repo, env=env, check=True, capture_output=True)
+    return repo, output.read_text(encoding="utf-8")
+
+
+def test_a_pull_request_lists_only_its_own_files_when_main_has_moved(tmp_path):
+    # engine.py landed on main after the recorded base: it is not this pull request's (#1080).
+    # A rename lists both names, so a .py renamed to .md still runs the jobs for the .py.
+    repo, output = _run_classify_step(tmp_path, "pull_request")
+    assert (repo / "changed.txt").read_text(encoding="utf-8").splitlines() == ["old.md", "old.py", "page.md"]
+    assert output == "classified=true\n"
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
+def test_a_push_or_manual_run_tests_everything_without_a_diff(tmp_path, event):
+    repo, output = _run_classify_step(tmp_path, event)
+    assert output.splitlines() == [f"{area}=true" for area in NONE]
+    assert not (repo / "changed.txt").exists()
+
+
+def test_the_changes_job_checks_out_the_merge_commit_with_its_parents():
+    # The diff reads HEAD^1: a checkout of depth 1 has no parent, and a `ref` would replace the
+    # merge commit GitHub checks out for a pull request.
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    checkout = workflow["jobs"]["changes"]["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0
+    assert "ref" not in checkout["with"]

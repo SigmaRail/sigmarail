@@ -2,7 +2,7 @@
 
 :func:`stock_summary` finds the ticker's session (its latest ``screener_price_tech_daily`` row on
 or before the date asked for), then reads the parts asked for at that exact date, all at once on
-one client.
+one client. ``listing`` is the one part with no date: it is the ticker's row in ``tickers`` today.
 
 * **Stored values, by source name and in the stored unit.** A value is ``None`` when it is stored
   NULL, or when a second stored fact proves it isn't that fact (rules 3 to 5). Any other value is
@@ -59,6 +59,11 @@ _HOLDINGS = "ifNull(inst_calendardate > toDate(0), false) AND inst_shrholders > 
 _NAMES = {
     **{name: f"nullIf({name}, '')" for name in ("company_name", "exchange", "sector", "industry")},
     "classification_pit": "classification_pit",
+}
+_LISTING = {
+    "isdelisted": "multiIf(isdelisted = 'Y', true, isdelisted = 'N', false, NULL)",
+    "companysite": "nullIf(companysite, '')",
+    "secfilings": "nullIf(secfilings, '')",
 }
 _PRICE = {
     "close": "close",
@@ -129,6 +134,17 @@ def _row_sql(table: str, *parts: dict[str, str]) -> str:
     return f"SELECT {', '.join(sql for part in parts for sql in part.values())} FROM {table} {_ROW}"
 
 
+#: ``tickers`` has a row for each source table that covers the ticker. The stock's own row is the
+#: one used, or the fund's when there is none; the others don't all say whether it is delisted.
+_LISTING_SQL = f"""
+SELECT {', '.join(_LISTING.values())}
+FROM tickers FINAL
+WHERE ticker = {{ticker:String}} AND `table` IN ('stocks', 'funds')
+ORDER BY `table` = 'stocks' DESC, lastupdated DESC
+LIMIT 1
+"""
+
+
 def _periods_sql(table: str, dimension: str, fields: dict[str, str], count: int) -> str:
     """The latest ``count`` periods filed before the session, each from its latest such filing.
 
@@ -190,6 +206,7 @@ SETTINGS join_use_nulls = 1
 _ROW_READS: dict[str, tuple[str, dict[str, dict[str, str]]]] = {
     "price": (_row_sql(PRICES, _NAMES, _PRICE, _STRENGTH),
               {"names": _NAMES, "price": _PRICE, "strength": _STRENGTH}),
+    "listing": (_LISTING_SQL, {"listing": _LISTING}),
     "ratings": (_row_sql("screener_ratings_daily", _RATINGS), {"ratings": _RATINGS}),
     "valuation": (_row_sql("daily_valuation", _VALUATION), {"valuation": _VALUATION}),
     "fundamentals": (_row_sql("screener_fundamentals_daily", _GROWTH, _RESTATED, _SALES_USD),
@@ -203,16 +220,19 @@ _SERIES_READS: dict[str, tuple[str, dict[str, str]]] = {
 }
 #: The reads each part needs. ``valuation`` needs fundamentals for its ``ps`` check.
 _PART_READS: dict[str, tuple[str, ...]] = {
-    "names": ("price",), "price": ("price",), "strength": ("price",), "ratings": ("ratings",),
+    "names": ("price",), "listing": ("listing",), "price": ("price",), "strength": ("price",),
+    "ratings": ("ratings",),
     "valuation": ("valuation", "fundamentals"), "growth": ("fundamentals",),
     "restated": ("fundamentals",), "ownership": ("ownership",),
     "quarters": ("quarters",), "years": ("years",), "bars": ("bars",),
 }
 PARTS = tuple(_PART_READS)
+#: Reads with no date in them, so they run whether or not the ticker has a session.
+_UNDATED_READS = frozenset({"listing"})
 
 
 def _read(name: str, client: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """One read's parts. A table with no row for the session gives a part of unknown values."""
+    """One read's parts. A table with no row for it gives a part of unknown values."""
     if name in _SERIES_READS:
         sql, fields = _SERIES_READS[name]
         return {name: [dict(zip(fields, row)) for row in client.query(sql, parameters=params).result_rows]}
@@ -262,7 +282,7 @@ def stock_summary(
     Returns ``ticker``, ``asOfDate`` (the session), ``requestedAsOfDate``, ``latestAvailableDate``
     (the ticker's), ``latestLoadedDate`` (any ticker's), ``availabilityStatus``, ``hasEarlierBars``
     (``None`` unless ``bars`` is asked for), each part asked for, and ``errors``: the exception of
-    each part whose read failed. With no session every part is ``None``.
+    each part whose read failed. With no session every part but ``listing`` is ``None``.
     """
     wanted = tuple(dict.fromkeys(parts))
     if unknown := [part for part in wanted if part not in _PART_READS]:
@@ -282,12 +302,13 @@ def stock_summary(
     # A thread for each read and one for the newest loaded date, which no read waits for.
     with opened as shared, ThreadPoolExecutor(max_workers=1 + len(reads)) as pool:
         loaded = pool.submit(shared.query, _LOADED_SQL)
+        running = {name: pool.submit(_read, name, shared, {"ticker": ticker})
+                   for name in reads if name in _UNDATED_READS}
         latest_available, count, session, first = shared.query(_SESSION_SQL, parameters=lookup).result_rows[0]
-        running = {}
         if session is not None:
             params = {"ticker": ticker, "session": session, "count": count, "first": first,
                       "before": max(0, count - sessions) if sessions else 0}
-            running = {name: pool.submit(_read, name, shared, params) for name in reads}
+            running |= {name: pool.submit(_read, name, shared, params) for name in reads if name not in running}
         latest_loaded = loaded.result().result_rows[0][0]
         answer: dict[str, Any] = {
             "ticker": ticker,
@@ -300,11 +321,11 @@ def stock_summary(
             **dict.fromkeys(wanted),
             "errors": {},
         }
-        if session is None:
-            return answer
-        if "bars" in wanted:
+        if session is not None and "bars" in wanted:
             answer["hasEarlierBars"] = sessions is not None and count > sessions
         for part in wanted:
+            if not running.keys() >= set(_PART_READS[part]):  # no session to read it for
+                continue
             failure = next((error for read in _PART_READS[part]
                             if (error := running[read].exception()) is not None), None)
             if failure is not None:

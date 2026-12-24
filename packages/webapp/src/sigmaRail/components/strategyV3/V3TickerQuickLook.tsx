@@ -1,13 +1,16 @@
-import { formatPercent } from "../../lib/format";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 
 import { fetchStockIntrospection } from "../../api/screens";
+import { fetchStockLinks, type Listing } from "../../api/stockSummary";
+import { formatPercent } from "../../lib/format";
 import { type ChartOrigin, stockChartPath } from "../../routes";
 import type { ChartCandlePoint } from "../../types";
+import { OutsideLinks } from "../OutsideLinks";
 import { PanelState } from "../PanelState";
 import { useLocaleHref } from "../TickerLink";
+import type { PanelData } from "../stockSnapshot/types";
 import { StockOverviewPanel } from "../workbench/StockOverviewPanel";
 import { formatValue } from "./v3Format";
 
@@ -146,6 +149,17 @@ export function V3TickerQuickLook({
     queryFn: () => fetchStockIntrospection(ticker, asOf, HISTORY_DAYS, 0, false),
     staleTime: 5 * 60_000,
   });
+  // Today's, so the results' date isn't part of the request.
+  const links = useQuery({
+    queryKey: ["v3-quick-look-links", ticker],
+    queryFn: ({ signal }) => fetchStockLinks({ ticker, asOfDate: null, signal }),
+    staleTime: 5 * 60_000,
+  });
+  const listing: PanelData<Listing> = links.data?.listing
+    ? { status: "ready", data: links.data.listing }
+    : links.isPending
+      ? { status: "loading" }
+      : { status: "failed", error: null };
   const lastSession = useMemo(
     () =>
       (overview.data?.chart_series ?? [])
@@ -239,6 +253,7 @@ export function V3TickerQuickLook({
                 {[overview.data.company_name, overview.data.sector, overview.data.industry].filter(Boolean).join(" · ")}
               </p>
             ) : null}
+            <OutsideLinks ticker={ticker} exchange={links.data?.names?.exchange ?? null} listing={listing} />
           </header>
           <section
             data-testid="v3-quick-look-why"
