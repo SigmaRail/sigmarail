@@ -53,7 +53,17 @@ SIGMARAIL_BUILD_REVISION="$(git rev-parse HEAD)" \
 ```
 
 `clickhouse-route` has to be running before anything that uses ClickHouse. A start
-with `--no-deps` does not start it.
+with `--no-deps` does not start it. Take care with it:
+
+- Recreating or restarting it cuts every open query, including a running populate. Do
+  either only when no populate, backtest or paper run is using ClickHouse.
+- `up -d <service>` without `--no-deps`, as in the commands here, also recreates the route
+  if its definition in the Compose file changed, or if the command runs from another
+  folder. To leave it alone, use `up -d --no-deps <service>` from the work folder.
+- Its configuration is mounted from the work folder, so `deploy/clickhouse-route.cfg` must
+  exist on the branch that folder holds whenever the route starts or restarts.
+- Right after a start, one failed check marks a link down, not six. Check that the cable
+  and ClickHouse answer before starting it.
 
 The Compose project is named `sigmarail`. Its Postgres and Redis services mount
 the existing data volumes. Do not run a second Postgres container against the

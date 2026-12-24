@@ -23,13 +23,15 @@ refuse_without_route() {
   local config route
   config="$("$1" config "$2")"
   grep -Eq '^ *SIGMARAIL_DATABASE_HOST: "?clickhouse-route"?$' <<<"$config" || return 0
-  route="$(docker ps -q \
+  # status=running: a route in a crash loop is listed too, as restarting.
+  route="$(docker ps -q --filter status=running \
       --filter label=com.docker.compose.project=sigmarail \
       --filter label=com.docker.compose.service=clickhouse-route \
       --filter label=com.docker.compose.oneoff=False)"
   [[ -n "$route" ]] || {
     echo "clickhouse-route is not running, so $2 could not reach ClickHouse (#1269)." >&2
     echo "Start it first: docker compose -f deploy/compose.primary.yml up -d --no-deps clickhouse-route" >&2
+    echo "If it keeps restarting, see why: docker logs sigmarail-clickhouse-route-1" >&2
     echo "Or set SIGMARAIL_CLICKHOUSE_ADDR to an address the container can reach." >&2
     exit 1
   }

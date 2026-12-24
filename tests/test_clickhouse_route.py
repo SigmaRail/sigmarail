@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +76,36 @@ def test_starting_an_app_service_starts_the_route() -> None:
 def test_a_deploy_starts_a_missing_route_before_it_recreates_a_service() -> None:
     script = (ROOT / "scripts" / "deploy-on-merge.sh").read_text()
     loop = script[script.index("for svc in $SERVICES; do"):]
-    route = loop.index('compose_up "$NEW" --no-deps --no-recreate clickhouse-route')
+    route = loop.index('ensure_route "$NEW"')
     assert loop.index('[ "$DRY_RUN" = 1 ]') < route < loop.index("scripts/data-updater.sh up")
     assert route < loop.index('compose_up "$NEW" --no-build --no-deps "$svc"')
+
+
+@pytest.mark.parametrize(
+    "before, after, code, starts",
+    [
+        ("running", "running", 0, []),
+        ("exited", "running", 0, ["rev --no-deps --no-recreate clickhouse-route"]),
+        ("restarting", "restarting", 1, ["rev --no-deps --no-recreate clickhouse-route"]),
+    ],
+)
+def test_a_deploy_needs_a_route_that_stays_up(tmp_path: Path, before, after, code, starts) -> None:
+    script = (ROOT / "scripts" / "deploy-on-merge.sh").read_text()
+    functions = script[script.index("route_running() {"):script.index("log_issue() {")]
+    state, log = tmp_path / "state", tmp_path / "log"
+    state.write_text(before)
+    log.write_text("")
+    # Docker lists a restarting container unless only running ones are asked for.
+    program = f"""
+sleep() {{ :; }}
+docker() {{
+  case "$(cat {state}) $*" in
+    running*|restarting*) [[ "$(cat {state})" = restarting && "$*" = *status=running* ]] || echo id ;;
+  esac
+}}
+compose_up() {{ echo "$*" >> {log}; printf {after} > {state}; }}
+{functions}
+ensure_route rev
+"""
+    result = subprocess.run(["/bin/bash", "-c", program], capture_output=True, text=True, check=False)
+    assert (result.returncode, log.read_text().splitlines()) == (code, starts), result.stderr

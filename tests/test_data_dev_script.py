@@ -19,8 +19,10 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
     # A one-off container is listed only when the caller did not filter one-off ones out.
+    # A restarting one is listed unless the caller asked for running ones only.
     for service in data-dev data-updater clickhouse-route; do
       if [[ "$*" == *"service=$service"* ]]; then
+        [[ "${RESTARTING:-}" == "$service" && "$*" != *status=running* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service-oneoff "* && "$*" != *oneoff=False* ]] && echo "id-$service-oneoff"
       fi
@@ -156,6 +158,15 @@ def test_up_refuses_while_the_clickhouse_route_is_down(work: Path, tmp_path: Pat
     assert result.returncode == 1
     assert "clickhouse-route is not running" in result.stderr
     assert "up -d --no-deps clickhouse-route" in result.stderr
+    assert _compose_changes(calls) == []
+
+
+def test_up_refuses_while_the_clickhouse_route_keeps_restarting(work: Path, tmp_path: Path):
+    result, calls = _run(work, tmp_path, "up", running="data-updater", RESTARTING="clickhouse-route")
+
+    assert result.returncode == 1
+    assert "clickhouse-route is not running" in result.stderr
+    assert "docker logs sigmarail-clickhouse-route-1" in result.stderr
     assert _compose_changes(calls) == []
 
 
