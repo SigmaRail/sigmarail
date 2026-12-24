@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("sigmarail.backtest.worker")
+_LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 _STOP = False
 
 
@@ -49,6 +50,22 @@ def _django_setup() -> None:
     import django
 
     django.setup()
+
+
+def _add_log_file() -> None:
+    """Also write log messages to SIGMARAIL_BACKTEST_WORKER_LOG, which outlives the container (#195).
+
+    Call it after _django_setup(): Django's logging settings remove the handlers added before it (#1334).
+    """
+    log_file = os.environ.get("SIGMARAIL_BACKTEST_WORKER_LOG", "").strip()
+    if not log_file:
+        return
+    from logging.handlers import RotatingFileHandler
+
+    Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(log_file, maxBytes=20_000_000, backupCount=5)
+    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    logging.getLogger().addHandler(handler)
 
 
 def _heartbeat_path() -> Path:
@@ -355,6 +372,7 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
 
 def run_worker(*, poll_seconds: float = 5.0, once: bool = False) -> int:
     _django_setup()
+    _add_log_file()
     from sigmarail_studio_mcp.backtest_runner.runner import preflight
 
     _touch_heartbeat()
@@ -409,15 +427,7 @@ def main() -> int:
     parser.add_argument("--poll-seconds", type=float, default=5.0)
     parser.add_argument("--once", action="store_true", help="claim at most one queued job and exit")
     args = parser.parse_args()
-    handlers: list[logging.Handler] = [logging.StreamHandler()]
-    log_file = os.environ.get("SIGMARAIL_BACKTEST_WORKER_LOG", "").strip()
-    if log_file:
-        # #195: a log that outlives the container, so the cause of a restart can be read later.
-        from logging.handlers import RotatingFileHandler
-
-        Path(log_file).parent.mkdir(parents=True, exist_ok=True)
-        handlers.append(RotatingFileHandler(log_file, maxBytes=20_000_000, backupCount=5))
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
     signal.signal(signal.SIGTERM, _signal_stop)
     signal.signal(signal.SIGINT, _signal_stop)
     return run_worker(poll_seconds=args.poll_seconds, once=args.once)
