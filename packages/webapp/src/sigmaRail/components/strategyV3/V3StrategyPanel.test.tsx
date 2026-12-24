@@ -1473,7 +1473,7 @@ describe("V3StrategyPanel: problems after a check that failed (#1401)", () => {
   /** Neither the words, the counts nor the ways to them are left from the check before. */
   function expectNoProblems() {
     expect(screen.queryByText(PROBLEM.message)).toBeNull();
-    expect(screen.queryByLabelText(/problems$/)).toBeNull();
+    expect(screen.queryByLabelText(/problems?$/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Show problems" })).toBeNull();
     expect(status()).toBe("Check failed");
     expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
@@ -1485,7 +1485,7 @@ describe("V3StrategyPanel: problems after a check that failed (#1401)", () => {
     validate.mockImplementation(() => answer());
     renderPanel("strat-1", null, "/?slot=alpha");
     expect(await screen.findByText(PROBLEM.message)).toBeTruthy();
-    expect(within(tab(/^Alpha/)).getByLabelText("1 problems").textContent).toBe("1");
+    expect(within(tab(/^Alpha/)).getByLabelText("1 problem").textContent).toBe("1");
 
     answer = offline;
     fireEvent.change(await nameInput(), { target: { value: "Edited elsewhere" } });
@@ -1500,12 +1500,12 @@ describe("V3StrategyPanel: problems after a check that failed (#1401)", () => {
     fireEvent.click(within(screen.getByTestId("strategy-check-error")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(validate.mock.calls.length).toBe(calls + 1));
     expect(screen.queryByText(PROBLEM.message)).toBeNull();
-    expect(screen.queryByLabelText(/problems$/)).toBeNull();
+    expect(screen.queryByLabelText(/problems?$/)).toBeNull();
 
     await act(async () => arrive());
     expect(status()).toBe("Not runnable: 1 thing to do");
-    expect(within(tab(/^Portfolio/)).getByLabelText("1 problems").textContent).toBe("1");
-    expect(screen.getAllByLabelText(/problems$/)).toHaveLength(1);
+    expect(within(tab(/^Portfolio/)).getByLabelText("1 problem").textContent).toBe("1");
+    expect(screen.getAllByLabelText(/problems?$/)).toHaveLength(1);
     expect(screen.queryByText(PROBLEM.message)).toBeNull();
   }, 10_000);
 
@@ -1518,7 +1518,7 @@ describe("V3StrategyPanel: problems after a check that failed (#1401)", () => {
     });
     renderPanel("strat-1", null, "/?slot=execution");
     expect(await screen.findByText("Execution has no rules")).toBeTruthy();
-    expect(within(tab(/^Execution/)).getByLabelText("1 problems").textContent).toBe("1");
+    expect(within(tab(/^Execution/)).getByLabelText("1 problem").textContent).toBe("1");
     fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
     await screen.findByTestId("strategy-check-error");
     expect(screen.queryByText("Execution has no rules")).toBeNull();
