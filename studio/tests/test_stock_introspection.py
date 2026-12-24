@@ -626,3 +626,30 @@ def test_the_one_year_track_runs_to_day_252_of_the_forecast():
     assert (bars["2031-12-02"], bars["2032-08-09"]) == ((10.0, 10.0), (10.0, 10.0))
     assert bars["2032-08-10"] == (None, 10.0)
     assert {t for t, (one_year, _) in bars.items() if one_year is not None} == {t for t in bars if t <= "2032-08-09"}
+
+
+def _trend_checks(**snapshot):
+    """The passed checks and the score for a stock at $10 with a rising stack and an RS rating of 80."""
+    out = _stock([_bar(1)], close=10.0, sma50d=9.0, sma150d=8.5, sma200d=8.0, high_52w=11.0, low_52w=7.0,
+                 rs_rating=80.0, **snapshot)
+    template = out["trend_template"]
+    return [item["id"] for item in template["items"] if item["passed"]], template["score"], template["all_passed"]
+
+
+def test_a_rising_200_day_average_passes_its_check():
+    """#1451: every other check passes here, so the rising flag is the eighth."""
+    assert _trend_checks(sma200d_rising_30d=1) == (
+        ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"], "8/8", True)
+
+
+def test_a_falling_200_day_average_does_not_pass_its_check():
+    """#1451: the check passed for any stock that had a 200-day average at all."""
+    assert _trend_checks(sma200d_rising_30d=0) == (
+        ["c1", "c2", "c4", "c5", "c6", "c7", "c8"], "7/8", False)
+
+
+def test_a_200_day_average_with_no_rising_flag_does_not_pass_its_check():
+    """#1451: a missing flag is not a rising average, whether the column is null or absent."""
+    expected = (["c1", "c2", "c4", "c5", "c6", "c7", "c8"], "7/8", False)
+    assert _trend_checks(sma200d_rising_30d=None) == expected
+    assert _trend_checks() == expected

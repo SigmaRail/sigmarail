@@ -206,7 +206,7 @@ def get_stock_introspection(
         # 2. Minervini 8-Point Trend Template Scorecard
         c1 = bool(close_val > sma150 and close_val > sma200)
         c2 = bool(sma150 > sma200)
-        c3 = bool(as_of_dict.get("sma200d_rising_30d") == 1 or sma200 > 0)
+        c3 = bool(as_of_dict.get("sma200d_rising_30d") == 1)
         c4 = bool(sma50 > sma150 and sma50 > sma200)
         c5 = bool(close_val > sma50)
         c6 = bool(low_52w > 0 and close_val >= low_52w * 1.30)
