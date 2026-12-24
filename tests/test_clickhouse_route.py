@@ -29,8 +29,9 @@ def test_every_clickhouse_address_defaults_to_the_route() -> None:
             if value is not None:
                 found.append((name, variable))
                 assert value == "${SIGMARAIL_CLICKHOUSE_ADDR:-clickhouse-route}", (name, variable)
-    # backend, backtest-worker (two), paper-runner (two), data-updater
-    assert len(found) == 6
+    # backend, backtest-worker (two), paper-runner (two), data-updater, and data-dev, which
+    # takes the updater's settings
+    assert len(found) == 7
 
 
 def test_the_route_publishes_only_the_funnel_port_on_loopback() -> None:

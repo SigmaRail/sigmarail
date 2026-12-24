@@ -101,11 +101,13 @@ SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh stop
 It is the updater's image, settings and secrets with no scheduler. The work folder's
 `src/sigmarail` and Spec package source are mounted read-only and come first on the import
 path, so a job runs exactly what the work folder holds; nothing is copied and no image is
-rebuilt. `up` starts only this container. `run` refuses from a secondary worktree, while
-`origin/main` holds work the branch lacks, and while a load or populate runs in either
-container. Both containers share the `sigmarail_data_updater` volume, and so the populate
-lock and the logs. The image holds the installed dependencies: after a dependency change on
-`main`, run `data-updater.sh build` and `data-dev.sh up` again.
+rebuilt. `up` starts only this container, and refuses while `clickhouse-route`, its way to
+ClickHouse, is not running (unless `SIGMARAIL_CLICKHOUSE_ADDR` names another address). `run`
+refuses from a secondary worktree, while `origin/main` holds work the branch lacks, and
+while a load or populate runs in either container. Both containers share the
+`sigmarail_data_updater` volume, and so the populate lock and the logs. The image holds the
+installed dependencies: after a dependency change on `main`, run `data-updater.sh build` and
+`data-dev.sh up` again.
 
 While a staging fix is in development the nightly run is suspended: `data-updater.sh stop`.
 It is started again with `data-updater.sh up` when the owner and the Lead agree the tables

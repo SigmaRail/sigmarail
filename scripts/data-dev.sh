@@ -34,6 +34,22 @@ service_container() {
       --filter label=com.docker.compose.oneoff=False | head -1
 }
 
+# The container reaches ClickHouse through the clickhouse-route service (#1269) unless
+# SIGMARAIL_CLICKHOUSE_ADDR names another address. `up` starts one service only, so the route
+# has to be running already. Compose is asked for the address, because the override may come
+# from this shell or from Compose's own .env file.
+refuse_without_route() {
+  local config
+  config="$(compose config data-dev)"
+  grep -Eq '^ *SIGMARAIL_DATABASE_HOST: "?clickhouse-route"?$' <<<"$config" || return 0
+  [[ -n "$(service_container clickhouse-route)" ]] || {
+    echo "clickhouse-route is not running, so the development container could not reach ClickHouse (#1269)." >&2
+    echo "Start it first: docker compose -f deploy/compose.primary.yml up -d --no-deps clickhouse-route" >&2
+    echo "Or set SIGMARAIL_CLICKHOUSE_ADDR to an address the container can reach." >&2
+    exit 1
+  }
+}
+
 container() {
   local id
   id="$(service_container data-dev)"
@@ -119,6 +135,7 @@ case "${1:-}" in
     source "$SCRIPT_DIR/data-secrets.sh"
     [[ -x "$PYTHON_BIN" ]] || { echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2; exit 1; }
     load_keychain_secrets
+    refuse_without_route
     # A changed setting or secret recreates the container, which would kill a job in it.
     refuse_if_busy data-dev
     # Only this service: the nightly updater and every other container are left as they are.
