@@ -18,7 +18,7 @@ Claude [can now open an app beside the chat or full screen, and work inside it](
 |---|---|---|
 | **A. Small panels** | one job at a time, inside the conversation | the test in 0144 rule 7 |
 | **B. Studio views beside the chat** | a slot editor or a full backtest report at half width or full screen. Claude changes the draft on screen and the person sees it | every figure must come through a named MCP tool, because the view can't call Studio's own server. Side panels are for web and desktop only |
-| **C. The Studio site inside Claude** | all of Studio, unchanged | [Claude's rules](https://claude.com/docs/connectors/building/mcp-apps/embedded-sites.md) refuse IP addresses and private-network names. Studio's Tailscale name is neither, so it may be accepted; the rules don't mention Tailscale. Studio must also permit Claude to frame it, and sign-in must work inside a frame. For a private connector this is open to some organizations only |
+| **C. The Studio site inside Claude** | all of Studio, unchanged | [Claude's rules](https://claude.com/docs/connectors/building/mcp-apps/embedded-sites.md) refuse IP addresses and private-network names. Studio's Tailscale name is neither, so it may be accepted; the rules don't mention Tailscale. Studio can be framed, but it arrives signed out (see "Signing in"). For a private connector this is open to some organizations only |
 
 **Start with A, and decide on B after using it.** B answers the original question best: the person and Claude working on the same loaded draft. It also makes "which strategy is open?" disappear, because the view can tell Claude what it holds. But it is a much larger build that leans on preview features, and A proves the parts it depends on. B would need its own record and the owner's decision, because it adds a second place to edit beside Studio (principle 8). **C is worth a short test, not a plan yet.** If it works it could give all of Studio for less work than B. Try Studio's address on the owner's own Tailscale network first: the documentation implies that the person's browser loads the site, so Studio may not need to be public. Tailscale Funnel is the fallback. It would put Studio's sign-in page on the public internet, which is the owner's decision. How Claude would act inside an embedded Studio is not documented.
 
@@ -58,6 +58,12 @@ The gain is in the chain, not in any one panel. Each panel tells Claude what the
 - **Small in the conversation.** At most two buttons and about five facts before "more", readable at 320 points wide, in light and dark.
 - **Learnable.** Terms open the served glossary, as in Studio ([0083](../adr/0083-served-glossary.md)).
 
+## Signing in
+
+- **Routes A and B need no new sign-in.** A panel never signs in itself. Its buttons call SigmaRail through the connector, which the person already approved with OAuth, and the server checks the person and tenant on every call.
+- **Route C does.** Studio signs in with a browser cookie that is marked for use on its own site only, so the browser is expected to withhold it inside another site's page. Signing in again inside the frame probably wouldn't last, for the same reason.
+- **If C is ever built,** the likely way is for the connector, which knows who is asking, to give the frame a one-time sign-in that expires quickly, and for Studio to keep a separate cookie valid only inside Claude. Studio would then also have to refuse to be framed by any site except Claude; today it sets no such limit. This changes how sign-in works, so it needs its own record and a security review.
+
 ## What stays as it is
 
 - **Text only:** schemas, the data catalog, expression parsing, tenants, permissions and readiness.
@@ -73,8 +79,10 @@ The gain is in the chain, not in any one panel. Each panel tells Claude what the
 
 ## Known and not known
 
-**Known.** The MCP server version we run contains panel support, but it is not configured. Our gateway passes MCP messages through, but drops query parameters from the address; that matters only if we ship separate builds for different chat apps.
+**Known.** The MCP server version we run contains panel support, but it is not configured. It lists panels only on a connection whose address ends in `?app=<name>`. Our gateway drops that part of the address, so it needs a small change before any panel can ship.
+
+**Tried on 2026-12-24 in a local stand-in, not in Claude.** A throwaway panel drew, and its buttons reached SigmaRail's named read and write tools; with no sign-in, both calls were refused. Studio at its private address also drew inside a frame in Chrome, but showed its sign-in page although the same browser was signed in to Studio.
 
 **Documented by Claude, not tried by us:** a panel's button can call its own server's tools without a prompt; Claude asks before it uses an action inside a panel; and an action fails once the panel is closed.
 
-**Not known until the test:** whether Claude lets a panel button call a tool that writes; whether our server allows it with generic execution off, or needs a newer version ([#1159](https://github.com/SigmaRail/sigmarail/issues/1159)); whether this account has the preview features; and how reliably panels draw on each device.
+**Not known until the test:** whether Claude lets a panel button call a tool that writes; whether a signed-in read and save work from a button through the gateway; whether Claude accepts Studio's private address; whether this account has the preview features; and how reliably panels draw on each device.
