@@ -11,7 +11,8 @@ must show the renamed company as the only one the old symbol's rows can belong
 to (``candidates_sql``). Where the new symbol already holds a row's key, it must
 hold the same values or a row the vendor sent for this company after the rename
 (``differing_sql``): the row's ``lastupdated`` shows it, or, in a table without
-one, a date inside the window the vendor sent again (``windows_sql``). An accepted
+one, a date inside the window the vendor sent again (``windows_sql``, and
+``CoveredTable.window_start`` for the tables sent from a quarter earlier). An accepted
 rename's rows are backed up unchanged, moved where the new symbol lacks the key,
 logged, and then removed from the old symbol, only while they still equal their
 backup and the new symbol's row passes the same test. ClickHouse selects and
@@ -107,6 +108,7 @@ class CoveredTable:
     ``codes`` is a column of codes joined by ``|``, all of which a differing row must also
     have under the new symbol. ``by_quarter``: the vendor sends a quarter's rows together,
     so one it left out of a quarter it sent again is not moved (``not_resent_sql``).
+    ``quarter_earlier``: what the vendor sent again starts one quarter before ``daily``.
     """
 
     name: str
@@ -114,19 +116,30 @@ class CoveredTable:
     partition_date: Optional[str] = "date"
     codes: str = ""
     by_quarter: bool = False
+    quarter_earlier: bool = False
 
     @property
     def backup(self) -> str:
         return f"{self.name}_rename_backup"
+
+    def window_start(self, first: date, renamed: date) -> date:
+        """The first day sent again in this table, from the ``first`` in ``daily``.
+
+        With ``quarter_earlier``, it is the last quarter end strictly before that day. No window
+        stays none, and one of only the day of the rename stays so: it shows no history sent again.
+        """
+        if not self.quarter_earlier or first >= renamed:
+            return first
+        return date(first.year, first.month - (first.month - 1) % 3, 1) - timedelta(days=1)
 
 
 COVERED_TABLES = (
     CoveredTable("sf1", ("date", "dimension", "reportperiod"), partition_date="calendardate"),
     CoveredTable("daily", ("date",)),
     CoveredTable("metrics", ("date",)),
-    CoveredTable("sf2", ("date", "ownername", "formtype", "rownum"), partition_date=None),
+    CoveredTable("sf2", ("date", "ownername", "formtype", "rownum"), partition_date=None, quarter_earlier=True),
     CoveredTable("sf3", ("date", "investorid", "securitytype"), by_quarter=True),
-    CoveredTable("sf3a", ("date",)),
+    CoveredTable("sf3a", ("date",), quarter_earlier=True),
     CoveredTable("events", ("date",), codes="eventcodes"),
 )
 
@@ -325,11 +338,13 @@ def approval_gap(
 class Differences:
     """The keys of one rename and table whose two rows hold other values (``differing_sql``)."""
 
-    # value column -> its keys, and each key's symbol and date, where the new symbol's row is not shown correct
+    # value column -> its keys, where the new symbol's row is not shown correct
     columns: Dict[str, Set[str]] = field(default_factory=lambda: defaultdict(set))
-    refused: Set[Tuple[str, str, date]] = field(default_factory=set)
     # the keys where it is
     outdated: Set[str] = field(default_factory=set)
+    # symbol, key and date of the first ones, and of the others from before the window in ``daily``
+    refused: Set[Tuple[str, str, date]] = field(default_factory=set)
+    earlier: Set[Tuple[str, str, date]] = field(default_factory=set)
 
 
 def waves(items: Sequence[Candidate]) -> List[List[Candidate]]:
@@ -417,7 +432,8 @@ def owners_sql() -> str:
     ``owned`` has each rename's path to the company's current symbol, the company
     (``p``), the day it can have started (``first``) and the first quarter or price
     TICKERS records for it (``recorded``). ``holders`` has every company known to
-    have held a symbol, from its own start to the day it left.
+    have held a symbol, from its own start to the day it left, and the ``name`` the vendor
+    gives with the rename.
     """
     never, always = NEVER, ALWAYS
     return f"""
@@ -467,16 +483,18 @@ companies AS (
 owned AS (
     SELECT e.o AS o, e.n AS n, e.d AS d, e.path AS path,
            if(arrayExists(x -> x.1 > e.last_day AND x.2 != e.last.1, a.came), '', c.p) AS p,
-           if(p = '', {always}, c.start) AS first, if(p = '', {always}, c.recorded) AS recorded
+           if(p = '', {always}, c.start) AS first, if(p = '', {always}, c.recorded) AS recorded,
+           r.new_name AS name
     FROM ends AS e
+    INNER JOIN renames AS r ON r.o = e.o AND r.n = e.n AND r.d = e.d
     LEFT JOIN companies AS c ON c.s = e.last.2
     LEFT JOIN arrivals AS a ON a.s = e.last.2
 ),
 holders AS (
-    SELECT s, groupArray((p, first, until)) AS held FROM (
-        SELECT s, p, coalesce(first, {always}) AS first, {never} AS until FROM listed
-        UNION ALL SELECT n, p, first, if(length(path) > 1, path[2].1, {never}) FROM owned
-        UNION ALL SELECT o, p, first, d FROM owned
+    SELECT s, groupArray((p, first, until, name)) AS held FROM (
+        SELECT s, p, coalesce(first, {always}) AS first, {never} AS until, '' AS name FROM listed
+        UNION ALL SELECT n, p, first, if(length(path) > 1, path[2].1, {never}), name FROM owned
+        UNION ALL SELECT o, p, first, d, name FROM owned
     ) GROUP BY s
 )"""
 
@@ -635,13 +653,19 @@ SETTINGS join_use_nulls = 0"""
 
 
 def rivals_sql() -> str:
-    """Per rename in the batch and later symbol of its company, when other companies may own that symbol's rows."""
+    """Per rename in the batch and later symbol of its company, when other companies may own that symbol's rows.
+
+    The last value of a span says that TICKERS does not show whose it is, but the vendor's
+    rename gives it the same name as this one: the vendor files a company's earlier
+    renames under its current symbol, so they read as other companies arriving there.
+    """
     return f"""{owners_sql()}
 SELECT w.o AS o, w.n AS n, w.d AS d, w.s AS s,
        arrayMap(
-           h -> (h.2, if(h.3 = {NEVER}, h.3, h.3 + {LATE_DAYS})), arrayFilter(h -> h.1 != w.p, others.held)
+           h -> (h.2, if(h.3 = {NEVER}, h.3, h.3 + {LATE_DAYS}), h.1 = '' AND h.4 != '' AND h.4 = w.name),
+           arrayFilter(h -> h.1 != w.p, others.held)
        ) AS spans
-FROM (SELECT o, n, d, p, arrayJoin(arrayMap(x -> x.2, path)) AS s FROM owned WHERE 1{IN_RENAMES}) AS w
+FROM (SELECT o, n, d, p, name, arrayJoin(arrayMap(x -> x.2, path)) AS s FROM owned WHERE 1{IN_RENAMES}) AS w
 INNER JOIN holders AS others ON others.s = w.s"""
 
 
@@ -1305,19 +1329,27 @@ class FundamentalsRenamer:
                 result.status, result.check = REFUSED, ROWS_DIFFER
 
     def _shared(self, renames: Sequence[Candidate], found: Mapping[Key, Differences]) -> Dict[Key, int]:
-        """Per rename, the refused keys on a date when another holder of the later symbol may own its row."""
+        """Per rename, the keys on a date when another holder of the later symbol may own its row.
+
+        These are the refused ones, and those shown correct only by the earlier quarter
+        (``CoveredTable.quarter_earlier``): there a holder with this company's name is no other.
+        """
         counts: Dict[Key, int] = {}
-        for batch in _batches([c for c in renames if found[_key(c.rename)].refused]):
+        for batch in _batches([c for c in renames if found[_key(c.rename)].refused or found[_key(c.rename)].earlier]):
             spans = {
-                (_as_date(d), str(o), str(n), str(s)): [(_as_date(first), _as_date(last)) for first, last in held]
+                (_as_date(d), str(o), str(n), str(s)): [
+                    (_as_date(first), _as_date(last), bool(named)) for first, last, named in held
+                ]
                 for o, n, d, s, held in self._query(
                     rivals_sql(), {**rename_params(batch), "today": self.today.isoformat()},
                 )
             }
             for key in (_key(c.rename) for c in batch):
                 shared = {
-                    k for symbol, k, day in found[key].refused
-                    if any(first <= day <= last for first, last in spans.get((*key, symbol), ()))
+                    k for keys, accept_named in ((found[key].refused, False), (found[key].earlier, True))
+                    for symbol, k, day in keys
+                    if any(first <= day <= last and not (named and accept_named)
+                           for first, last, named in spans.get((*key, symbol), ()))
                 }
                 if shared:
                     counts[key] = len(shared)
@@ -1329,23 +1361,27 @@ class FundamentalsRenamer:
         """Count apart the keys counted to move that the vendor left out of a quarter it sent again."""
         backed_up = bool(renames) and self._exists(table.backup)
         for batch in _batches(renames):
-            params = self._pairs([(c, symbol) for c in batch for symbol in dict.fromkeys(c.symbols)], windows=True)
+            params = self._pairs([(c, symbol) for c in batch for symbol in dict.fromkeys(c.symbols)], table)
             for key, count in self._keys_per_rename(not_resent_sql(table, backed_up), params).items():
                 results[key].moved[table.name] -= count
                 results[key].not_resent[table.name] = count
 
-    def _pairs(self, pairs: Sequence[Tuple[Candidate, str]], windows: bool) -> Dict[str, Any]:
-        """The parameters of ``PAIRS_SQL``; without ``windows``, no row counts as inside one."""
+    def _pairs(self, pairs: Sequence[Tuple[Candidate, str]], table: Optional[CoveredTable]) -> Dict[str, Any]:
+        """The parameters of ``PAIRS_SQL``, with ``table``'s windows; without it, no row counts as inside one."""
         eras = [(symbol, *c.held(symbol)) for c, symbol in pairs]
-        first = self._window_starts(eras) if windows else {}
+        first = self._window_starts(eras) if table else {}
+        starts = [first.get(era, NEVER_DAY) for era in eras]
         return {
             **rename_params([c for c, _ in pairs]), "s": [symbol for _, symbol in pairs],
             "t": [taken.isoformat() for _, taken, _ in eras], "l": [left.isoformat() for _, _, left in eras],
-            "w": [first.get(era, NEVER_DAY).isoformat() for era in eras],
+            "w": [
+                (table.window_start(day, taken) if table else day).isoformat()
+                for day, (_, taken, _) in zip(starts, eras)
+            ],
         }
 
     def _window_starts(self, eras: Sequence[Tuple[str, date, date]]) -> Mapping[Tuple[str, date, date], date]:
-        """The first day the vendor sent again for each symbol while its company held it (``windows_sql``)."""
+        """The first ``daily`` day sent again for each symbol while its company held it (``windows_sql``)."""
         unread = sorted(set(eras) - self._windows.keys())
         backed_up = bool(unread) and self._exists("daily_rename_backup")
         for batch in _batches(unread):
@@ -1362,7 +1398,7 @@ class FundamentalsRenamer:
     def _params(self, table: CoveredTable, renames: Sequence[Candidate]) -> Dict[str, Any]:
         """The parameters of the statements that write or check a table's backup."""
         if table.by_quarter:
-            return self._pairs([(c, c.rename.new) for c in renames], windows=True)
+            return self._pairs([(c, c.rename.new) for c in renames], table)
         return rename_params(renames)
 
     def _differences(
@@ -1380,7 +1416,10 @@ class FundamentalsRenamer:
         dated = "lastupdated" in self._stored_columns(table.name)
         for batch in _batches(renames, RENAMES_PER_READ):
             pairs = [(c, symbol) for c in batch for symbol in dict.fromkeys(symbols(c))]
-            params = {**self._pairs(pairs, windows=not dated), **_dates(batch)}
+            params = {**self._pairs(pairs, None if dated else table), **_dates(batch)}
+            daily_from = {
+                (*_key(c.rename), symbol): self._windows[(symbol, *c.held(symbol))] for c, symbol in pairs
+            } if table.quarter_earlier and not dated else {}
             count, first, last, partitions = self._query(reads_sql(table, backup), params)[0]
             if not count:
                 continue
@@ -1389,12 +1428,16 @@ class FundamentalsRenamer:
                 for o, n, d, symbol, name, wins, keys in self._query(
                     differing_sql(table, part, backup, dated), {**params, "columns": list(part)},
                 ):
-                    differences = found[(_as_date(d), str(o), str(n))]
+                    key = (_as_date(d), str(o), str(n))
+                    differences = found[key]
+                    rows = {(str(symbol), str(k), _as_date(day)) for k, day in keys}
                     if wins:
-                        differences.outdated.update(str(k) for k, _ in keys)
+                        differences.outdated.update(k for _, k, _ in rows)
+                        daily_first = daily_from.get((*key, str(symbol)), EPOCH)
+                        differences.earlier.update(row for row in rows if row[2] < daily_first)
                     else:
-                        differences.columns[str(name)].update(str(k) for k, _ in keys)
-                        differences.refused.update((str(symbol), str(k), _as_date(day)) for k, day in keys)
+                        differences.columns[str(name)].update(k for _, k, _ in rows)
+                        differences.refused.update(rows)
         return found
 
     # writes

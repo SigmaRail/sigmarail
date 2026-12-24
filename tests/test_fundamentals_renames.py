@@ -1265,31 +1265,97 @@ def test_a_row_another_company_left_at_the_new_symbol_refuses_the_rename_when_it
         assert world.daily("A", "B", "Z") == before
 
 
+UNDATED = ("sf2", "sf3", "sf3a")
+
+
+def _another_value_at(world, table, old, new, day):
+    """A row for the same key under both symbols, with 1.0 in the old one and 5.0 in the new one."""
+    column = world.rows(
+        "SELECT name FROM system.columns WHERE database = currentDatabase() AND NOT is_in_sorting_key "
+        f"AND table = '{table}' AND type LIKE '%Float%' ORDER BY position LIMIT 1")[0][0]
+    world.put(table, *({"ticker": symbol, "date": day, column: value} for symbol, value in ((old, 1.0), (new, 5.0))))
+    return column
+
+
+# The first ``daily`` day sent again, the day of the row, and the tables where its new copy counts as sent again.
+QUARTER_EARLIER = {
+    "QUARTER": ("2011-08-15", "2011-06-30", ("sf2", "sf3a")),
+    "ATQUARTEREND": ("2011-06-30", "2011-03-31", ("sf2", "sf3a")),
+    "TOOEARLY": ("2011-08-15", "2011-06-29", ()),
+    "NOWINDOW": (None, "2011-06-30", ()),
+    "ONEDAY": ("2023-05-01", "2023-03-31", ()),
+}
+
+
 @needs_local
-@pytest.mark.parametrize("first, applied", [("2011-06-30", True), ("2011-07-01", False)])
-def test_a_former_holders_undated_row_from_before_the_window_refuses_the_rename(world, first, applied):
-    # For each table: B became Z in 2012 and A took B in 2015. The row at B from 2011 is Z's, unless it was sent again.
-    tables = ("sf2", "sf3", "sf3a")
-    world.renames(*(r for t in tables for r in (("2012-01-04", f"B{t}", f"Z{t}"), ("2015-01-02", f"A{t}", f"B{t}"))))
-    for table in tables:
-        old, new = f"A{table}", f"B{table}"
-        world.listed(f"Z{table}", f"X{table}")
-        world.listed(new, f"Y{table}", "2005-01-03")
+def test_ownership_rows_are_sent_again_from_a_quarter_before_the_daily_window(world):
+    cases = {
+        f"{name}{table}": (table, first, day, table in tables)
+        for name, (first, day, tables) in QUARTER_EARLIER.items() for table in UNDATED
+    }
+    _agreeing(world, *(("2023-05-01", old, f"{old}2") for old in cases))
+    columns = {}
+    for old, (table, first, day, _) in cases.items():
+        if first:
+            world.cap(f"{old}2", first)
+        columns[table] = _another_value_at(world, table, old, f"{old}2", day)
+    results = world.run(apply=True, tables=COVERED_TABLES)
+    for old, (table, _, _, removed) in cases.items():
+        result, column = results[old], columns[table]
+        stored = world.rows(f"SELECT ticker, {column} FROM {table} WHERE ticker IN ('{old}', '{old}2') ORDER BY ticker")
+        backup = world.rows(f"SELECT {column}, reason FROM {table}_rename_backup WHERE ticker = '{old}'")
+        if removed:
+            assert (result.status, result.outdated) == (APPLIED, {table: 1}), old
+            assert (stored, backup) == ([(f"{old}2", "5.0")], [("1.0", "superseded")]), old
+        else:
+            assert (result.check, result.differing, result.outdated) == (ROWS_DIFFER, {table: 1}, {}), old
+            assert (stored, backup) == ([(old, "1.0"), (f"{old}2", "5.0")], []), old
+
+
+@needs_local
+def test_a_former_holders_undated_row_from_before_the_window_refuses_the_rename(world):
+    # B became Z in 2012 and A took B in 2015. A row at B from 2011 is Z's, unless the daily window shows it was
+    # sent again: the quarter before that window is no evidence while another company had the symbol.
+    days = {"IN": ("2011-06-30", "2011-06-30"), "QUARTER": ("2011-07-01", "2011-06-30"),
+            "OLDER": ("2011-07-01", "2011-03-31")}
+    cases = {f"{case}{table}": (table, *days[case]) for case in days for table in UNDATED}
+    world.renames(*(r for c in cases for r in (("2012-01-04", f"B{c}", f"Z{c}"), ("2015-01-02", f"A{c}", f"B{c}"))))
+    for case, (table, first, day) in cases.items():
+        old, new = f"A{case}", f"B{case}"
+        world.listed(f"Z{case}", f"X{case}")
+        world.listed(new, f"Y{case}", "2005-01-03")
         for symbol in (old, new):
             world.filing(symbol, "2014-09-30", "2014-11-03")
         world.cap(new, first)
-        column = world.rows(
-            "SELECT name FROM system.columns WHERE database = currentDatabase() AND NOT is_in_sorting_key "
-            f"AND table = '{table}' AND type LIKE '%Float%' ORDER BY position LIMIT 1")[0][0]
-        world.put(table, *(
-            {"ticker": symbol, "date": "2011-06-30", column: value} for symbol, value in ((old, 1.0), (new, 5.0))))
-    results = world.run(tables=COVERED_TABLES)
-    for table in tables:
-        result = results[f"A{table}"]
-        if applied:
-            assert (result.status, result.outdated) == (APPLIED, {table: 1})
+        _another_value_at(world, table, old, new, day)
+    results = world.run(apply=True, tables=COVERED_TABLES)
+    for case, (table, first, day) in cases.items():
+        result = results[f"A{case}"]
+        if day >= first:
+            assert (result.status, result.outdated) == (APPLIED, {table: 1}), case
         else:
-            assert (result.check, result.shared, result.outdated) == (NEW_SYMBOL_SHARED, {table: 1}, {})
+            assert (result.check, result.shared) == (NEW_SYMBOL_SHARED, {table: 1}), case
+            assert world.rows(f"SELECT count() FROM {table} WHERE ticker = 'A{case}'") == [("1",)], case
+
+
+@needs_local
+def test_a_holder_not_known_is_the_same_company_a_quarter_before_the_window_only_with_its_name(world):
+    # The vendor files a company's earlier renames under its current symbol, so FIRST, then OLD, arrive at NEW.
+    # A row from an older quarter stays refused whatever the names.
+    cases = {"SAME": ("NEW CO", "2011-06-30"), "OTHER": ("OTHER CO", "2011-06-30"), "NONE": ("", "2011-06-30"),
+             "OLDER": ("NEW CO", "2011-03-31")}
+    for case, (name, day) in cases.items():
+        world.put("actions", *(
+            {"date": on, "action": "tickerchangefrom", "ticker": f"N{case}", "contraticker": old, "name": named}
+            for on, old, named in (("2012-01-04", f"F{case}", name), ("2023-05-01", f"O{case}", "NEW CO"))))
+        world.listed(f"N{case}", f"X{case}")
+        for symbol in (f"O{case}", f"N{case}"):
+            world.filing(symbol, "2014-09-30", "2014-11-03")
+        world.cap(f"N{case}", "2011-08-15")
+        _another_value_at(world, "sf3a", f"O{case}", f"N{case}", day)
+    results = world.run(tables=COVERED_TABLES)
+    assert {case: results[f"O{case}"].check for case in cases} == {
+        "SAME": "", "OTHER": NEW_SYMBOL_SHARED, "NONE": NEW_SYMBOL_SHARED, "OLDER": NEW_SYMBOL_SHARED}
 
 
 @needs_local
