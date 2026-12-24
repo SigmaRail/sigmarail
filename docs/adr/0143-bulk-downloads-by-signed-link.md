@@ -3,7 +3,7 @@
 - **Status:** Accepted (2026-12-24), [the owner's decision](https://github.com/SigmaRail/sigmarail/issues/1435#issuecomment-8039157800). Not built; the build waits for the owner's word
 - **Date:** 2026-12-24
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md) §1–2. Applies [0029](0029-application-boundaries.md), [0066](0066-contract-changes-and-principles.md) and [principles](../architecture/principles.md) 6 and 8. Issue [#1435](https://github.com/SigmaRail/sigmarail/issues/1435); related [#1159](https://github.com/SigmaRail/sigmarail/issues/1159).
-- **Need:** owner request, 2026-12-23, [#1435](https://github.com/SigmaRail/sigmarail/issues/1435): "Parquet/CSV downloads through the SigmaRail MCP". It is not on the path to #33 M3, so accepting this record does not queue a build: that needs the owner's word, and before M3 an exception to [0066](0066-contract-changes-and-principles.md) rule 4.
+- **Need:** owner request, 2026-12-23, [quoted on #1435](https://github.com/SigmaRail/sigmarail/issues/1435#issuecomment-8039157800): "Parquet/CSV downloads through the SigmaRail MCP". It is not on the path to #33 M3, so accepting this record does not queue a build: that needs the owner's word, and before M3 an exception to [0066](0066-contract-changes-and-principles.md) rule 4.
 - **Cost:** no new table and no stored files. One row of a few KB per download in the existing action log, and one new action type there (`EXPORT`). One MCP tool, one backend route and one gateway route to maintain. While it runs, an export shares ClickHouse with Studio, backtests and the nightly load.
 
 ## Decision
