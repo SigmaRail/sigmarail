@@ -13,6 +13,7 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { authenticatedFetch } from "../../api/authenticatedFetch";
 import { setActiveTenantId } from "../../lib/tenantRequest";
+import { PROBLEM_LOOK } from "../ruleFieldPicker/FieldNotice";
 import { InlineScreenerPanel, MEMBERSHIP_STORAGE_KEY } from "../workbench/InlineScreenerPanel";
 import { V3StrategyPanel } from "./V3StrategyPanel";
 import type { V3Document, V3Query } from "./v3Document";
@@ -327,6 +328,15 @@ test("a look-back problem beside another problem: each place still says its sent
   open({}, "look-back and another");
   for (const place of PLACES) await says(place);
   expect(tableLine()).toBe(SENTENCES.count);
+});
+
+describe("one look (#1385)", () => {
+  it.each(PLACES)("%s: the sentence has the look of a problem under a condition", async (place) => {
+    open({ [place]: "refused" });
+    await says(place);
+    const sentence = [placeOf(place), ...placeOf(place).querySelectorAll("*")].filter((el) => el.textContent === SENTENCES[place]).pop();
+    expect(sentence?.closest(".border-l-amber-700")).toHaveClass(...PROBLEM_LOOK.split(" "));
+  });
 });
 
 describe("the problem without the refusal", () => {

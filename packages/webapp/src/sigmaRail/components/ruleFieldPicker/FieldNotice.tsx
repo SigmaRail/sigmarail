@@ -40,6 +40,12 @@ export function UndoLine({
   );
 }
 
+/**
+ * The one look of a problem with the query, at the field it is about and at each place that
+ * waits for it to be fixed (#1385): normal text beside an amber bar.
+ */
+export const PROBLEM_LOOK = "border-l-4 border-l-amber-700 pl-2 text-left text-[13px] font-normal text-ink dark:border-l-amber-400";
+
 /** One of Check's problems at the thing it is about, in Check's own words. */
 export function FieldProblem({
   text,
@@ -51,7 +57,7 @@ export function FieldProblem({
   live?: boolean;
 }) {
   return (
-    <div className={cn(text && "border-l-4 border-l-amber-700 pl-2 text-[13px] text-ink dark:border-l-amber-400")}>
+    <div className={cn(text && PROBLEM_LOOK)}>
       <span role={live ? "status" : undefined}>{text}</span>
       {text && onGoToUniverse ? (
         <>
