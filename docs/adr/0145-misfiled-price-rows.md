@@ -1,6 +1,6 @@
 # 0145. Price rows stored under another company's ticker move from a reviewed list, once
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Context doc:** [data-sources.md](../architecture/data-sources.md), "Renames in stored history". Builds [0024](0024-price-history-renames.md) rule 4 for the companies on the list, and amends it and [0132](0132-renames-cover-fundamentals.md) rule 6, for these rows only: rows dated outside the numbered key's listed dates can move too, when a person has named their owner, and prices move without a rescale. Also amends 0024 rules 1 and 6 and [0135](0135-warrants-and-rights-held-out.md) rule 7: a row nobody can identify is stored under a placeholder name. Taken out of the proposed 0142 (rule 9, step 0), so it can be built first
 - **Need:** owner, 2026-12-24 ([on #1439](https://github.com/SigmaRail/sigmarail/issues/1439#issuecomment-8039735574)): "I want you to resolve the discrepancies in the 53,000 rows (0.1% of all price rows) and I want you to come up with a plachold permaticker for the orphaned rows we cannot figure out"; "once you have that figured out proceed". Serves [#33](https://github.com/SigmaRail/sigmarail/issues/33) M0
