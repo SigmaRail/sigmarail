@@ -264,7 +264,7 @@ A value a rule reads, written namespace.name, such as row.rs_rating or pos.stop.
 
 ## How a daily bar fills an order
 
-A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
+A backtest fills orders against each session's open, high, low and close. Under Trade at the open, a market order fills at that session's open. Under Trade at the close, it fills at the close the strategy decides on or at the next session's open, whichever its rule asks for. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
 
 **Example:** An attached stop at $92, with 5 bp slippage set in the run's costs; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp).
 
@@ -457,7 +457,7 @@ An example's page shows its query and rules, not its limits. Its card says what 
 
 ## Ready to run
 
-A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. Your Execution rules must also be sure to match every buy and every sell that Portfolio or Risk can ask for, because a run stops at the first order that no rule matches.
+A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. For each side, buy or sell, that Portfolio or Risk can ask for, one Execution rule must be sure to match every order on that side, because a run stops at the first order that no rule matches.
 
 No problems means the strategy can start, not that it does what you want. A strategy in which no rule sells can have no problems, and so can one in which no rule buys.
 

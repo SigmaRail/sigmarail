@@ -384,9 +384,9 @@ class OrderAction(Action):
     title: ClassVar[str] = "Place an order"
     meaning: ClassVar[str] = (
         "How Execution carries out a target: the order type, when it works and its prices. A run carries out "
-        "a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any "
-        "other combination. A day order not filled by the close is canceled, so every order ends before the "
-        "next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol "
+        "a market order at the open, or at the close under Trade at the close, and a limit, stop or stop_limit "
+        "order for the day; Check refuses any other combination. A day order not filled by the close is "
+        "canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol "
         "with an order still open at the broker gets no new order, which only happens live. Every fill pays "
         "the run's stated slippage and commission.")
     order_type: fx.OrderType = Field(**text(

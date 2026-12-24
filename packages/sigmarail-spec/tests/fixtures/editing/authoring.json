@@ -987,7 +987,7 @@
           "inputs": "What your rules can use",
           "rules_run": "How rules run"
         },
-        "does": "For every stock whose target differs from what you hold, Execution picks the order: at the open, a limit for the day, or a buy stop. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
+        "does": "For every stock whose target differs from what you hold, Execution picks the order: a market order at the open, or at the close under Trade at the close; a limit order for the day; or a buy stop for the day, with or without a limit. It can also attach a protective stop to a buy.\n\n**Every change needs a rule, or the run stops.** Keep one rule that always matches, like the example's \"Market on open\".",
         "inputs": [
           {
             "id": "side",
@@ -1055,7 +1055,7 @@
             "id": "every_change_needs_a_rule",
             "title": "Every change needs a rule",
             "summary": "If no Execution rule matches a target, the run stops at that target (\"no Execution rule matched\").",
-            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here: Execution must place an order for every change, so put the gate in the Portfolio rule that makes the change.",
+            "text": "Check looks for this before a run. If your rules could miss a buy or a sell, it names the side, and the strategy can't run until you fix it.\n\n**A side is covered only when one rule is sure to match every order on it.** These rules aren't sure to:\n- a rule that also needs something else, such as a volume above a minimum, because that can be false or unknown;\n- a rule limited by Once;\n- a rule that depends on a definition, which Check doesn't look inside here.\n\nKeep one rule that always matches, like the example's. Its condition is `true`, so it covers every buy and every sell. If you add narrower rules, give them a higher priority, and this one places the orders they don't match.\n\nA gate such as \"don't buy in a weak market\" doesn't go here. A buy that no rule matches stops the run, so put the gate in the Portfolio rule that asks for the buy.",
             "rules": [
               "e1"
             ],
@@ -1131,11 +1131,12 @@
             "id": "which_combinations_run",
             "title": "Which combinations run",
             "summary": null,
-            "text": "**Run:** `market` at the open; `limit`, `stop` or `stop_limit` for the day. **Refused by Check:** `market` at the close and `limit` at the open or close, which the schema accepts but the runtime doesn't place today. **Time in force:** only the day. The editor offers only the runnable pairs.",
+            "text": "**Trade at the open:** a market order at that session's open, or a limit, buy stop or buy stop-limit order for that day. **Trade at the close:** a market order at that close or at the next session's open, or a limit, buy stop or buy stop-limit order for the next session. Check refuses any other pair, such as a limit order at the open or the close. **Time in force:** only the day. The editor offers only the pairs that run under the strategy's trading time; a saved pair that doesn't run stays listed until you change it.",
             "rules": [],
             "records": [
               "0028",
-              "0080"
+              "0080",
+              "0096"
             ],
             "run": null
           },
@@ -1415,7 +1416,7 @@
       ],
       "terminal": false,
       "title": "Place an order",
-      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
+      "meaning": "How Execution carries out a target: the order type, when it works and its prices. A run carries out a market order at the open, or at the close under Trade at the close, and a limit, stop or stop_limit order for the day; Check refuses any other combination. A day order not filled by the close is canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol with an order still open at the broker gets no new order, which only happens live. Every fill pays the run's stated slippage and commission.",
       "doc": "Order instructions for a target (ADR 0028 rule 1).\n\n    Each order type rests for the sessions and needs exactly the prices of ``ORDER_TABLE``:\n    ``market`` at the open or close; ``limit`` at the open, close or for the whole ``day``;\n    ``stop`` and ``stop_limit`` for the ``day``. Prices are raw (ADR 0015). ``stop`` and\n    ``stop_limit`` are buy orders. ``attach_stop`` is the only sell stop that rests at the\n    broker, once the entry fills; Risk's ``set_stop`` moves it, and without it a stop is a value\n    Risk rules compare with the price."
     },
     {
