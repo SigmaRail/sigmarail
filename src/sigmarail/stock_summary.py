@@ -2,7 +2,7 @@
 
 :func:`stock_summary` finds the ticker's session (its latest ``screener_price_tech_daily`` row on
 or before the date asked for), then reads the parts asked for at that exact date, all at once on
-one client.
+one client. ``listing`` is the one part with no date: it is the ticker's row in ``tickers`` today.
 
 * **Stored values, by source name and in the stored unit.** A value is ``None`` when it is stored
   NULL, or when a second stored fact proves it isn't that fact (rules 3 to 5). Any other value is
@@ -59,6 +59,11 @@ _HOLDINGS = "ifNull(inst_calendardate > toDate(0), false) AND inst_shrholders > 
 _NAMES = {
     **{name: f"nullIf({name}, '')" for name in ("company_name", "exchange", "sector", "industry")},
     "classification_pit": "classification_pit",
+}
+_LISTING = {
+    "isdelisted": "multiIf(isdelisted = 'Y', true, isdelisted = 'N', false, NULL)",
+    "companysite": "nullIf(companysite, '')",
+    "secfilings": "nullIf(secfilings, '')",
 }
 _PRICE = {
     "close": "close",
@@ -129,6 +134,17 @@ def _row_sql(table: str, *parts: dict[str, str]) -> str:
     return f"SELECT {', '.join(sql for part in parts for sql in part.values())} FROM {table} {_ROW}"
 
 
+#: ``tickers`` has a row for each source table that covers the ticker. The stock's own row is the
+#: one used, or the fund's when there is none; the others don't all say whether it is delisted.
+_LISTING_SQL = f"""
+SELECT {', '.join(_LISTING.values())}
+FROM tickers FINAL
+WHERE ticker = {{ticker:String}} AND `table` IN ('stocks', 'funds')
+ORDER BY `table` = 'stocks' DESC
+LIMIT 1
+"""
+
+
 def _periods_sql(table: str, dimension: str, fields: dict[str, str], count: int) -> str:
     """The latest ``count`` periods filed before the session, each from its latest such filing.
 
@@ -190,6 +206,7 @@ SETTINGS join_use_nulls = 1
 _ROW_READS: dict[str, tuple[str, dict[str, dict[str, str]]]] = {
     "price": (_row_sql(PRICES, _NAMES, _PRICE, _STRENGTH),
               {"names": _NAMES, "price": _PRICE, "strength": _STRENGTH}),
+    "listing": (_LISTING_SQL, {"listing": _LISTING}),
     "ratings": (_row_sql("screener_ratings_daily", _RATINGS), {"ratings": _RATINGS}),
     "valuation": (_row_sql("daily_valuation", _VALUATION), {"valuation": _VALUATION}),
     "fundamentals": (_row_sql("screener_fundamentals_daily", _GROWTH, _RESTATED, _SALES_USD),
@@ -203,7 +220,8 @@ _SERIES_READS: dict[str, tuple[str, dict[str, str]]] = {
 }
 #: The reads each part needs. ``valuation`` needs fundamentals for its ``ps`` check.
 _PART_READS: dict[str, tuple[str, ...]] = {
-    "names": ("price",), "price": ("price",), "strength": ("price",), "ratings": ("ratings",),
+    "names": ("price",), "listing": ("listing",), "price": ("price",), "strength": ("price",),
+    "ratings": ("ratings",),
     "valuation": ("valuation", "fundamentals"), "growth": ("fundamentals",),
     "restated": ("fundamentals",), "ownership": ("ownership",),
     "quarters": ("quarters",), "years": ("years",), "bars": ("bars",),
@@ -212,7 +230,7 @@ PARTS = tuple(_PART_READS)
 
 
 def _read(name: str, client: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """One read's parts. A table with no row for the session gives a part of unknown values."""
+    """One read's parts. A table with no row for it gives a part of unknown values."""
     if name in _SERIES_READS:
         sql, fields = _SERIES_READS[name]
         return {name: [dict(zip(fields, row)) for row in client.query(sql, parameters=params).result_rows]}

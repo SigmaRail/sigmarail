@@ -1,7 +1,7 @@
 """The GraphQL types of ``sigmarailStockSummary`` and what a request selects from it (ADR 0069).
 
 Every field has its source name, which Graphene serves in camelCase. The texts are the ones agreed
-in #507; the webapp and the MCP tool both serve them from here.
+in #507 and, for ``listing``, #1441; the webapp and the MCP tool both serve them from here.
 """
 
 from __future__ import annotations
@@ -16,6 +16,10 @@ from sigmarail.stock_summary import PARTS
 #: What is served on a part whose read failed.
 PART_FAILED = {
     "names": "Couldn't load the company's name and industry. They aren't unknown: the read failed. Try again.",
+    "listing": (
+        "Couldn't load whether the stock is delisted, or its website and SEC filings addresses. They aren't "
+        "unknown: the read failed. Try again."
+    ),
     "price": "Couldn't load the price facts. They aren't unknown: the read failed. Try again.",
     "strength": "Couldn't load the returns and strength ranks. They aren't unknown: the read failed. Try again.",
     "ratings": "Couldn't load the ratings. They aren't unknown: the read failed. Try again.",
@@ -77,6 +81,18 @@ class SigmaRailStockSummaryNames(graphene.ObjectType):
             "sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about"
             " companyName."
         )
+    )
+
+
+class SigmaRailStockSummaryListing(graphene.ObjectType):
+    isdelisted = graphene.Boolean(
+        description=("True when the stock is no longer listed on an exchange. Null when not known.")
+    )
+    companysite = graphene.String(
+        description=("The address of the company's website. Null when none is stored.")
+    )
+    secfilings = graphene.String(
+        description=("The address of the company's filings on the SEC's website. Null when none is stored.")
     )
 
 
@@ -438,6 +454,14 @@ class SigmaRailStockSummary(graphene.ObjectType):
         description=(
             "The company's name, exchange, sector and industry. On a past session, these may not be the ones "
             "it had on that date."
+        ),
+    )
+    listing = graphene.Field(
+        SigmaRailStockSummaryListing,
+        resolver=_part("listing"),
+        description=(
+            "Whether the stock is delisted, and addresses for reading about the company elsewhere. All are "
+            "today's, whichever session you ask for."
         ),
     )
     price = graphene.Field(

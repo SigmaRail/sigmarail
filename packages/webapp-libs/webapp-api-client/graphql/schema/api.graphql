@@ -266,6 +266,8 @@ type SigmaRailStockSummary {
   hasEarlierBars: Boolean
   "The company's name, exchange, sector and industry. On a past session, these may not be the ones it had on that date."
   names: SigmaRailStockSummaryNames
+  "Whether the stock is delisted, and addresses for reading about the company elsewhere. All are today's, whichever session you ask for."
+  listing: SigmaRailStockSummaryListing
   "The closing price and what it is measured against. Prices and volumes are adjusted for splits up to the last data load, so on a past session they can differ from the prices traded that day. They are not adjusted for dividends."
   price: SigmaRailStockSummaryPrice
   "The stock's returns and how they rank. Returns are fractions: 0.05 means 5%. They are price change only. Dividends and spin-offs are not included."
@@ -301,6 +303,14 @@ type SigmaRailStockSummaryNames {
   industry: String
   "False means the sector, industry and exchange were not recorded at the time of this session, so they may differ from the ones it had then. True does not prove that they were: many older sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about companyName."
   classificationPit: Boolean
+}
+type SigmaRailStockSummaryListing {
+  "True when the stock is no longer listed on an exchange. Null when not known."
+  isdelisted: Boolean
+  "The address of the company's website. Null when none is stored."
+  companysite: String
+  "The address of the company's filings on the SEC's website. Null when none is stored."
+  secfilings: String
 }
 type SigmaRailStockSummaryPrice {
   "The closing price, in US dollars, adjusted for splits."

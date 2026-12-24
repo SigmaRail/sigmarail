@@ -43,6 +43,7 @@ TABLES = {
     "arq": "10-schema-arq.sql",
     "ary": "11-schema-ary.sql",
     "sf1": "01-schema-data-tables.sql",
+    "tickers": "01-schema-data-tables.sql",
 }
 SERVER_CONFIG = """<clickhouse>
   <logger><level>warning</level><console>1</console></logger>
@@ -79,6 +80,10 @@ TWO_LENGTHS = (
 )
 PART_FAILED = {
     "names": "Couldn't load the company's name and industry. They aren't unknown: the read failed. Try again.",
+    "listing": (
+        "Couldn't load whether the stock is delisted, or its website and SEC filings addresses. They aren't "
+        "unknown: the read failed. Try again."
+    ),
     "price": "Couldn't load the price facts. They aren't unknown: the read failed. Try again.",
     "strength": "Couldn't load the returns and strength ranks. They aren't unknown: the read failed. Try again.",
     "ratings": "Couldn't load the ratings. They aren't unknown: the read failed. Try again.",
@@ -271,6 +276,17 @@ def filled(store):
         },
     )
     store.add(
+        "tickers",
+        {
+            "table": "stocks",
+            "permaticker": "199059",
+            "ticker": "AAPL",
+            "isdelisted": "N",
+            "companysite": "http://www.apple.com",
+            "secfilings": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193",
+        },
+    )
+    store.add(
         "screener_ratings_daily",
         {
             "ticker": "AAPL",
@@ -348,6 +364,11 @@ EVERYTHING = {
         "sector": "Technology",
         "industry": "Consumer Electronics",
         "classificationPit": False,
+    },
+    "listing": {
+        "isdelisted": False,
+        "companysite": "http://www.apple.com",
+        "secfilings": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193",
     },
     "price": {
         "close": 103.0,
@@ -582,6 +603,7 @@ def test_a_request_that_is_not_signed_in_is_refused(tenant):
 @pytest.mark.parametrize(
     ("table", "failed"),
     [
+        ("tickers", ["listing"]),
         ("screener_ratings_daily", ["ratings"]),
         ("daily_valuation", ["valuation"]),
         ("screener_fundamentals_daily", ["valuation", "growth", "restated"]),
@@ -650,8 +672,8 @@ def test_every_query_carries_the_limits_and_the_client_is_closed(store, post, op
         "FROM system.query_log WHERE type = 'QueryFinish' AND current_database = 'stocks' AND query LIKE '%FROM %' "
         "AND query NOT LIKE '%system.%' GROUP BY ALL"
     ).result_rows
-    # Two date lookups, five one-row reads, two filed periods and the bars.
-    assert limits == [("500000000", "2", "10", 10)]
+    # Two date lookups, six one-row reads, two filed periods and the bars.
+    assert limits == [("500000000", "2", "10", 11)]
     ((close),) = opened
     close.assert_called_once_with()
 
@@ -712,10 +734,11 @@ def test_the_schema_serves_each_part_by_its_source_names():
         if name.startswith("SigmaRailStockSummary")
     }
     period = {"reportperiod": "String", "datekey": "String", "revenueusd": "Float", "epsdilUsd": "Float"}
-    text = {"companyName", "exchange", "sector", "industry", "instCalendardate"}
+    text = {"companyName", "exchange", "sector", "industry", "companysite", "secfilings", "instCalendardate"}
+    flags = {"classificationPit", "isdelisted"}
     facts = {
         part.capitalize(): {
-            field: "Boolean" if field == "classificationPit" else "String" if field in text else "Float"
+            field: "Boolean" if field in flags else "String" if field in text else "Float"
             for field in EVERYTHING[part]
         }
         for part in PARTS

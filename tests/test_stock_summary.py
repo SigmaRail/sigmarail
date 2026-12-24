@@ -34,6 +34,7 @@ TABLES = {
     "arq": "10-schema-arq.sql",
     "ary": "11-schema-ary.sql",
     "sf1": "01-schema-data-tables.sql",
+    "tickers": "01-schema-data-tables.sql",
 }
 #: A Friday. ``days(n)`` are the n weekdays ending on it.
 FRI = date(2024, 6, 28)
@@ -193,6 +194,52 @@ def test_a_daily_part_never_uses_an_earlier_row(store):
         "ownership": ("inst_shrholders", "inst_shrholders_qoq_pct", "inst_calendardate"),
     }.items():
         assert answer[part] == dict.fromkeys(fields), part
+
+
+# --- listing ----------------------------------------------------------------------------------------
+
+def listed(table: str, permaticker: str = "1", **values) -> dict:
+    return {"table": table, "permaticker": permaticker, "ticker": "AAA", "isdelisted": "N", "companysite": "",
+            "secfilings": "", **values}
+
+
+def test_the_listing_is_todays_whichever_session_is_asked_for(store):
+    store.prices("AAA", [THU, FRI])
+    store.add("tickers", listed("stocks", isdelisted="Y", companysite="http://a.example",
+                                secfilings="https://www.sec.gov/a"))
+    today = {"isdelisted": True, "companysite": "http://a.example", "secfilings": "https://www.sec.gov/a"}
+    assert store.part("listing") == today
+    assert store.part("listing", as_of=THU) == today
+
+
+@pytest.mark.parametrize(("stored", "expected"), [("Y", True), ("N", False), ("", None)])
+def test_delisted_is_unknown_unless_stored_as_yes_or_no(store, stored, expected):
+    store.prices("AAA", [FRI])
+    store.add("tickers", listed("stocks", isdelisted=stored))
+    assert store.part("listing") == {"isdelisted": expected, "companysite": None, "secfilings": None}
+
+
+@pytest.mark.parametrize(("tables", "site"), [
+    (("funds", "stocks"), "https://stocks.example"),
+    (("fundamentals", "funds", "holdings_investor", "insiders"), "https://funds.example"),
+    (("fundamentals", "holdings_investor", "insiders"), None),
+])
+def test_the_listing_is_the_stocks_row_or_else_the_funds(store, tables, site):
+    store.prices("AAA", [FRI])
+    store.add("tickers", *(listed(table, companysite=f"https://{table}.example") for table in tables))
+    assert store.part("listing")["companysite"] == site
+
+
+def test_a_ticker_with_no_listing_row_has_an_unknown_listing(store):
+    store.prices("AAA", [FRI])
+    assert store.part("listing") == {"isdelisted": None, "companysite": None, "secfilings": None}
+
+
+def test_a_reloaded_listing_gives_its_newer_values(store):
+    store.prices("AAA", [FRI])
+    store.add("tickers", listed("stocks", isdelisted="Y", companysite="https://new.example", lastupdated=NEW))
+    store.add("tickers", listed("stocks", companysite="https://old.example", lastupdated=OLD))
+    assert store.part("listing") == {"isdelisted": True, "companysite": "https://new.example", "secfilings": None}
 
 
 # --- names, price, strength, ratings, growth --------------------------------------------------------
@@ -533,6 +580,8 @@ def three_tickers(store) -> None:
     store.add("daily_valuation", *({**row, "marketcap": float(n)} for row, n in daily))
     store.add(FUNDAMENTALS, *({**row, "arq_revenue_growth_yoy": float(n), "mrq_de": float(n)} for row, n in daily))
     store.add(OWNERSHIP, *({**row, "inst_shrholders": n, "inst_calendardate": Q1} for row, n in daily))
+    store.add("tickers", *({"table": "stocks", "permaticker": row["ticker"], "ticker": row["ticker"],
+                            "companysite": f"https://{n}.example"} for row, n in daily))
     filings = [({"ticker": ticker, "date": date(2024, 5, 1), "reportperiod": period, "calendardate": period}, n, loaded)
                for ticker, n, loaded, periods in tickers for period in periods]
     for table in ("arq", "ary"):
@@ -543,6 +592,7 @@ def three_tickers(store) -> None:
 
 @pytest.mark.parametrize(("part", "expected"), [
     ("names", {"company_name": "MMM"}),
+    ("listing", {"companysite": "https://5.example"}),
     ("price", {"close": 5.0}),
     ("strength", {"rs_rating": 5.0}),
     ("ratings", {"technical_rating": 5.0}),
@@ -647,6 +697,7 @@ def test_a_bars_average_counts_the_whole_history(store, sessions, field, window)
 # --- failures and requests --------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("broken", "failed"), [
+    ("DROP TABLE tickers", {"listing"}),
     (f"DROP TABLE {RATINGS}", {"ratings"}),
     ("DROP TABLE daily_valuation", {"valuation"}),
     (f"DROP TABLE {FUNDAMENTALS}", {"valuation", "growth", "restated"}),
@@ -710,6 +761,7 @@ class Recorded:
     ("AAA", (), set(), 0),
     ("AAA", ("names", "price", "strength"), set(), 1),
     ("AAA", ("bars",), set(), 1),
+    ("AAA", ("names", "listing"), {"tickers"}, 2),
     ("AAA", ("growth",), {FUNDAMENTALS}, 1),
     ("AAA", ("valuation",), {"daily_valuation", FUNDAMENTALS}, 2),
     ("AAA", ("ratings", "ownership"), {RATINGS, OWNERSHIP}, 2),
@@ -752,8 +804,8 @@ def test_without_a_client_one_with_no_session_id_is_opened_and_closed(store, ope
     assert (answer["asOfDate"], answer["errors"]) == (FRI, {})
     (options, client), = opened
     assert options == {"autogenerate_session_id": False}
-    # Two date lookups and eight reads.
-    assert (len(client.queries), client.closed) == (10, 1)
+    # Two date lookups and nine reads.
+    assert (len(client.queries), client.closed) == (11, 1)
 
 
 def test_the_readers_own_client_is_closed_when_a_lookup_raises(store, opened):
