@@ -1,6 +1,9 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { parseExpression, printExpression } from "../../api/expressionText";
 import { V3ExprViewProvider } from "./V3ExprView";
 import { V3QueryEditor, withQuerySentences, type QueryCounts } from "./V3QueryEditor";
 import { blankV3Document, type V3Authoring, type V3Expr, type V3Query } from "./v3Document";
@@ -10,6 +13,7 @@ jest.mock("../../api/expressionText", () => ({
   ...jest.requireActual("../../api/expressionText"),
   parseExpression: jest.fn(),
   printExpression: jest.fn(),
+  completeExpression: jest.fn(async () => ({ word: null, suggestions: [] })),
 }));
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
@@ -236,5 +240,130 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
     expect(within(rows()[1]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1", "ml-5"]));
     renderEditor({ query: { ...QUERY, where: { type: "any", items: [A, LOW_DEBT] } }, diagnostics: [problem("where")] });
     expect(within(rows()[2]!).getByRole("alert").className.split(" ")).toEqual(expect.arrayContaining(["mt-2", "mb-1"]));
+  });
+});
+
+/** The editor as a page holds it: what it changes comes back to it. */
+function Page() {
+  const [query, setQuery] = useState<V3Query>(QUERY);
+  const doc = blankV3Document("q");
+  return (
+    <V3ExprViewProvider descriptions={SENTENCES}>
+      <input data-focus-home="page" aria-label="Name of this strategy" />
+      <V3QueryEditor
+        query={query}
+        onChange={(next) => setQuery(next)}
+        path={PATH}
+        doc={{ ...doc, universe: { ...doc.universe, query } }}
+        authoring={authoring}
+        diagnostics={[]}
+        counts={null}
+      />
+    </V3ExprViewProvider>
+  );
+}
+
+describe("where focus goes when the condition dialog closes (#1412)", () => {
+  const C: V3Expr = { type: "gte", left: { type: "ref", ns: "row", field: "rs_rating" }, right: { type: "lit", value: 90 } };
+
+  beforeEach(() => {
+    jest.mocked(printExpression).mockResolvedValue({ writable: true, text: "px.rs_rating >= 85", reason: null });
+    jest.mocked(parseExpression).mockImplementation(async (text) => ({
+      tree: text === "px.rs_rating >= 90" ? C : B,
+      result_type: "bool",
+      diagnostics: [],
+      sentence: text,
+    }));
+  });
+
+  /** Opened by keyboard from its button, then with `text` typed over what it holds. */
+  async function open(name: string, text?: string) {
+    render(<Page />);
+    const opener = screen.getByRole("button", { name });
+    opener.focus();
+    await userEvent.keyboard("{Enter}");
+    const box = await screen.findByTestId<HTMLTextAreaElement>("v3-condition-text");
+    if (text) {
+      await userEvent.clear(box);
+      await userEvent.type(box, text);
+    }
+    return opener;
+  }
+  const save = async () => {
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save condition" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "Save condition" }));
+  };
+  const backOn = async (opener: HTMLElement) => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(opener).toHaveFocus());
+  };
+
+  test("Save condition: the condition's edit button", async () => {
+    const opener = await open("Edit condition 2", "px.rs_rating >= 90");
+    await save();
+    await backOn(opener);
+  });
+
+  test("Save condition for a new one: + Condition", async () => {
+    const opener = await open("+ Condition", "px.rs_rating >= 90");
+    await save();
+    await backOn(opener);
+    expect(rows()).toHaveLength(3);
+  });
+
+  test.each(["Cancel", "Close"])("%s with nothing changed: the edit button", async (name) => {
+    const opener = await open("Edit condition 1");
+    await userEvent.click(screen.getByRole("button", { name }));
+    await backOn(opener);
+  });
+
+  test("Escape: the edit button", async () => {
+    const opener = await open("Edit condition 1");
+    await userEvent.keyboard("{Escape}");
+    await backOn(opener);
+  });
+
+  test("a click outside: the edit button", async () => {
+    const opener = await open("Edit condition 1");
+    // As the pointer goes down outside; Radix hears it from its next tick on.
+    await waitFor(() => {
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await backOn(opener);
+  });
+
+  test("Cancel, then Discard: the edit button, and nothing is written", async () => {
+    const opener = await open("Edit condition 2", "px.rs_rating >= 90");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await backOn(opener);
+    expect(within(rows()[1]!).getByTestId("query-condition-text").textContent).toBe("Relative strength rating is at least 85");
+  });
+});
+
+describe("controls to tap at 1024 px wide and below are 44 px (#1396)", () => {
+  const TAP = ["max-[1024px]:min-h-11", "max-[1024px]:min-w-11"];
+  const classes = (el: Element) => el.className.split(" ");
+
+  test("the sort editor: each key's direction, Move up and Remove, + add sort key and Done", () => {
+    renderEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Edit sort order" }));
+    const key = screen.getByRole("combobox", { name: "Sort by 1 direction" }).parentElement!;
+    for (const el of [
+      within(key).getByRole("combobox", { name: "Sort by 1 direction" }),
+      within(key).getByRole("button", { name: "Move up" }),
+      within(key).getByRole("button", { name: "Remove sort key" }),
+      screen.getByRole("button", { name: "+ add sort key" }),
+      screen.getByRole("button", { name: "Done editing Sort by" }),
+    ]) {
+      expect(classes(el)).toEqual(expect.arrayContaining(TAP));
+    }
+  });
+
+  test("Undo after a condition is removed, with no margin pulling it over its neighbours", () => {
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
+    expect(classes(screen.getByRole("button", { name: /^Undo/ }))).toEqual(expect.arrayContaining([...TAP, "max-[1024px]:my-0"]));
   });
 });
