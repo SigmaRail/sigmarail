@@ -10,6 +10,15 @@ fields:
 - **Time in force**: how long the order rests.
 - **Attached stop**: a sell stop that rests at the broker once the entry fills.
 
+Which orders run depends on **When it trades** in Settings:
+
+| When it trades | Market order | Limit, buy stop or buy stop-limit order |
+|---|---|---|
+| **Trade at the open** | At that session's open | For that day |
+| **Trade at the close** | At that close, or at the next session's open | For the next session |
+
+Check refuses any other pair, such as a limit order at the open or the close.
+
 ## Every target needs an order rule
 
 An order is needed only when a target differs from what you hold. Unlike the other steps, Execution
@@ -43,7 +52,9 @@ have a fallback, write another rule with a lower priority.
 
 A backtest fills each order against the session's open, high, low and close:
 
-- A market order fills at the open, or at the close under Trade at the close.
+- Under Trade at the open, a market order fills at that session's open. Under Trade at the close, it
+  fills at the close the strategy decides on or at the next session's open, whichever its rule asks
+  for.
 - A buy limit fills when the low reaches the limit.
 - A buy stop fills when the high reaches the stop, or at the open if the stock opens above it,
   which is worse. It rests for one session; the rules place it again at the next decision if they

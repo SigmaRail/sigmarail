@@ -150,15 +150,15 @@ def test_actions_are_pure_and_frozen():
 
 def test_priority_descending_then_authored_order():
     rs = ruleset(
-        "portfolio",
-        rule("a", TRUE, {"type": "target_weight", "weight": lit(0.1)}),
-        rule("b", TRUE, {"type": "target_weight", "weight": lit(0.2)}, priority=5),
-        rule("c", TRUE, {"type": "target_weight", "weight": lit(0.3)}),
-        rule("d", TRUE, {"type": "target_weight", "weight": lit(0.4)}, priority=5),
+        "risk",
+        rule("a", TRUE, {"type": "set_stop", "price": lit(1)}),
+        rule("b", TRUE, {"type": "set_stop", "price": lit(2)}, priority=5),
+        rule("c", TRUE, {"type": "set_stop", "price": lit(3)}),
+        rule("d", TRUE, {"type": "set_stop", "price": lit(4)}, priority=5),
     )
     trace = rs.evaluate("AAA", {})
     assert [r.rule_id for r in trace.rules] == ["b", "d", "a", "c"]
-    assert [e.weight for e in trace.effects] == [0.2, 0.4, 0.1, 0.3]
+    assert [e.price for e in trace.effects] == [2, 4, 1, 3]
 
 
 def test_duplicate_rule_ids_rejected():
@@ -182,7 +182,46 @@ def test_full_exit_stops_later_rules_for_the_symbol():
     # Not matched: later rules run.
     trace = rs.evaluate("AAA", {("pos", "r"): 2.0})
     assert trace.effects == (TargetWeight("AAA", 0.5),)
-    assert trace.stopped_by is None
+    assert trace.stopped_by == "hold"
+
+
+@pytest.mark.parametrize("action, effect", [
+    ({"type": "target_weight", "weight": lit(0.1)}, TargetWeight("AAA", 0.1)),
+    ({"type": "target_weight", "weight": lit(0)}, TargetWeight("AAA", 0.0)),
+    ({"type": "target_quantity", "quantity": lit(10)}, TargetQuantity("AAA", 10.0)),
+])
+def test_the_first_portfolio_target_stops_later_rules(action, effect):
+    # ADR 0094 rule 1: every Portfolio target is terminal, a weight of 0 included.
+    rs = ruleset("portfolio", rule("first", TRUE, action, priority=1), rule("second", TRUE, {"type": "exit"}))
+    trace = rs.evaluate("AAA", {})
+    assert trace.effects == (effect,)
+    assert trace.stopped_by == "first"
+    assert trace.result("second").status == "skipped"
+
+
+def test_a_portfolio_target_with_unknown_inputs_leaves_the_target_to_the_next_rule():
+    rs = ruleset(
+        "portfolio",
+        rule("unsized", TRUE, {"type": "target_weight", "weight": ref("param", "target")}, priority=2),
+        rule("sized", TRUE, {"type": "target_quantity", "quantity": lit(10)}, priority=1),
+        rule("last", TRUE, {"type": "exit"}),
+    )
+    trace = rs.evaluate("AAA", {("param", "target"): None})
+    assert trace.effects == (TargetQuantity("AAA", 10.0),)
+    assert trace.result("unsized").actions[0].unknown_inputs == ("weight",)
+    assert trace.stopped_by == "sized"
+
+
+def test_a_second_target_in_the_same_portfolio_rule_is_dropped_and_recorded():
+    rs = ruleset("portfolio", rule(
+        "p", TRUE, {"type": "target_quantity", "quantity": lit(10)}, {"type": "target_weight", "weight": lit(0.5)},
+    ))
+    trace = rs.evaluate("AAA", {})
+    assert trace.effects == (TargetQuantity("AAA", 10.0),)
+    first, second = trace.result("p").actions
+    assert first.dropped_reason is None
+    assert (second.type, second.effects, second.dropped_reason) == (
+        "target_weight", (), "an earlier action in this rule already set the target")
 
 
 def test_exit_fraction_of_one_is_terminal_and_partial_is_not():

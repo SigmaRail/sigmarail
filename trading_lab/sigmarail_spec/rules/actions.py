@@ -214,7 +214,7 @@ class TargetWeightAction(Action):
         "at every decision the rule matches: a holding that grew past it is trimmed back, one that shrank or "
         "was partly sold is bought back up to it. To buy once and let the position run, make "
         "the rule match only when no position is open. A weight fixes the dollars in a position, not the loss at "
-        "its stop; to fix the risk, use target_quantity.")
+        "its stop; to fix the risk, use target_quantity. Later Portfolio rules don't run for the symbol.")
     weight: Expr = Field(**text("Weight", "fraction", "Share of equity to hold: 0.05 is 5%."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("weight", SCALE_FREE),)
 
@@ -234,7 +234,8 @@ class TargetQuantityAction(Action):
         "shares. The cut is sized at the data date's close, even for a stop or limit order. A stock with no "
         "close on the data date isn't cut."
         " Like target_weight, it applies again at every decision the rule matches, so a partial sale "
-        "is bought back unless the rule matches only when no position is open, as the example's p1 does.")
+        "is bought back unless the rule matches only when no position is open, as the example's p1 does. "
+        "Later Portfolio rules don't run for the symbol.")
     quantity: Expr = Field(**text(
         "Shares", "shares", "Number of shares to hold; a fraction is cut to a whole number (12.9 holds 12)."))
     numeric_inputs: ClassVar[tuple[NumericInput, ...]] = (NumericInput("quantity", SCALE_FREE),)
@@ -252,9 +253,8 @@ class ExitAction(Action):
     type: Literal["exit"] = "exit"
     title: ClassVar[str] = "Exit the position"
     meaning: ClassVar[str] = (
-        "Sells the whole position. The sale fills as its Execution order does: a market order fills at the "
-        "next open. Later Portfolio rules don't run for the symbol. Use it when the setup is over; Risk sells "
-        "for protection with exit_fraction 1.")
+        "Sells the whole position. The sale fills when its Execution order does. Later Portfolio rules don't "
+        "run for the symbol. Use it when the setup is over; Risk sells for protection with exit_fraction 1.")
 
     def _effect(self, symbol, numbers):
         return fx.Exit(symbol)
@@ -383,9 +383,9 @@ class OrderAction(Action):
     title: ClassVar[str] = "Place an order"
     meaning: ClassVar[str] = (
         "How Execution carries out a target: the order type, when it works and its prices. A run carries out "
-        "a market order at the open, and a limit, stop or stop_limit order for the day; Check refuses any "
-        "other combination. A day order not filled by the close is canceled, so every order ends before the "
-        "next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol "
+        "a market order at the open, or at the close under Trade at the close, and a limit, stop or stop_limit "
+        "order for the day; Check refuses any other combination. A day order not filled by the close is "
+        "canceled, so every order ends before the next decision, except an attached stop, which keeps working and doesn't block new orders. A symbol "
         "with an order still open at the broker gets no new order, which only happens live. Every fill pays "
         "the run's stated slippage and commission.")
     order_type: fx.OrderType = Field(**text(

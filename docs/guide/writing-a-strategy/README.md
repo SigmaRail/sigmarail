@@ -129,8 +129,9 @@ is true for a stock, the actions apply to that stock. Every rule has the same co
 - **+ Add rule**, at the end of the list, adds a rule.
 
 Some actions are terminal: they end the step for that stock, so the rules below are skipped.
-Three are: giving an [insight](../glossary.md#insight), which is Alpha's note that a stock shows
-your setup; exiting a position in Portfolio; and selling all of a position in Risk.
+They are: giving an [insight](../glossary.md#insight), which is Alpha's note that a stock shows
+your setup; every Portfolio action; and selling all of a position in Risk. In Execution, too, the
+first matching rule's order wins. Rules that should all apply go in Risk.
 
 To check that you understand a rule, read it as one sentence. The worked example's "Breakeven at
 2R" reads: "Once per position, when the gain reaches twice the first risk, move the stop to the
@@ -148,13 +149,14 @@ See [Rule](../glossary.md#rule), [Priority](../glossary.md#priority),
 
 - **Name**: what the strategy is called.
 - **When it trades**: when, once each trading day, the strategy decides and trades.
-  - **Trade at the open** decides before the market opens, from the previous close, and its orders
-    fill at the open. **Minutes before the open** sets how early it decides; the worked example
+  - **Trade at the open** decides before the market opens, from the previous close, and a market
+    order fills at the open. **Minutes before the open** sets how early it decides; the worked example
     decides 30 minutes before. Choose it when your rules can wait overnight: every price they read is
     final, and paper trading can do the same. The cost is the overnight gap: a stock that jumps on
     news is bought at the higher price.
-  - **Trade at the close** decides at the close and trades at that close. Choose it when the idea
-    depends on getting that day's price. The cost is realism: a backtest decides on the final close,
+  - **Trade at the close** decides at the close, and a market order fills at that close or at
+    the next session's open, whichever its rule asks for. Choose it when the idea depends on getting
+    that day's price. The cost is realism: a backtest decides on the final close,
     which live trading [can't see in time](../glossary.md#close_stand_in), and paper trading can't
     run it yet.
 

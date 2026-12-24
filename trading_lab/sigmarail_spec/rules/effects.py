@@ -51,13 +51,19 @@ class Insight(Effect):
 
 @dataclass(frozen=True)
 class TargetWeight(Effect):
+    """Hold ``weight`` of equity, 0 included. Terminal: the first target wins (ADR 0094)."""
+
     kind: ClassVar[str] = "target_weight"
+    terminal: ClassVar[bool] = True
     weight: float
 
 
 @dataclass(frozen=True)
 class TargetQuantity(Effect):
+    """Hold ``quantity`` shares. Terminal: the first target wins (ADR 0094)."""
+
     kind: ClassVar[str] = "target_quantity"
+    terminal: ClassVar[bool] = True
     quantity: float
 
 

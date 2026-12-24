@@ -126,7 +126,7 @@ A candidate not added: max_positions reached, a group full, or an earlier candid
 
 ## Also true (in a trace)
 
-In a rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups or exits would have applied.
+In an Alpha or Portfolio rule trace, the later rules whose condition was also true when a terminal action stopped them. It shows which other setups, targets or exits would have applied.
 
 **See also:** [Stopped by](#stopped_by), [Priority](#priority)
 
@@ -196,7 +196,7 @@ The last completed session a decision reads: yesterday under Trade at the open, 
 
 ## Decision
 
-Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and its orders fill at today's open. Under Trade at the close it decides at today's close and trades at that close. You choose which in Settings, under When it trades.
+Once each trading day, the strategy looks at the market and decides what to buy, sell or change: one run of the five slots. Under Trade at the open it decides before the market opens, from yesterday's close, and a market order fills at today's open. Under Trade at the close it decides at today's close, and a market order fills at that close or at the next session's open, whichever its rule asks for. You choose which in Settings, under When it trades.
 
 In detail: under Trade at the open it decides 30 minutes before the session's open, on data through the previous close; a market order fills at that open, and a limit or stop order works through that session and expires unfilled at its close. Under Trade at the close it decides at the session's close, on data through that close; a market order at the close fills at that close, and a limit or stop order works through the next session. Each data date gets at most one decision.
 
@@ -264,7 +264,7 @@ A value a rule reads, written namespace.name, such as row.rs_rating or pos.stop.
 
 ## How a daily bar fills an order
 
-A backtest fills orders against each session's open, high, low and close. A market order fills at the open or, under Trade at the close, at the close. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
+A backtest fills orders against each session's open, high, low and close. Under Trade at the open, a market order fills at that session's open. Under Trade at the close, it fills at the close the strategy decides on or at the next session's open, whichever its rule asks for. A buy limit fills when the low reaches the limit; a buy stop fills when the high reaches the stop, or at the open if the stock gaps past it, which is worse. A sell stop the stock gaps below fills at the open. Slippage then moves each fill against you, but never past a limit order's limit.
 
 **Example:** An attached stop at $92, with 5 bp slippage set in the run's costs; the stock opens at $90: it sells at about $89.96 ($90 less 5 bp).
 
@@ -402,7 +402,7 @@ Prices come in three bases. Raw (as traded): the price on the tape that day; ord
 
 A number on each rule. Within a slot, rules run from the highest number down (40 before 30); rules with equal priority run in the order they are written. A terminal action stops the rules below it for that stock at this decision.
 
-**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped; the trace lists r4 under also_true.
+**Example:** Risk rules r0 (priority 40, sell all below the stop) and r4 (priority 0, sell all below the 50-day average): when both are true, r0 runs first, its exit is terminal, and r4 is skipped.
 
 **See also:** [Terminal action](#terminal), [Once](#once), [Also true (in a trace)](#also_true)
 
@@ -457,7 +457,7 @@ An example's page shows its query and rules, not its limits. Its card says what 
 
 ## Ready to run
 
-A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. Your Execution rules must also be sure to match every buy and every sell that Portfolio or Risk can ask for, because a run stops at the first order that no rule matches.
+A backtest runs a saved strategy in which Check finds no problems. Check asks for at least one rule each in Universe, Alpha, Portfolio and Execution, and for five limits in Portfolio: the most positions, the largest position, the most invested, the cash kept back, and what to do when buys don't fit. Risk can stay empty. For each side, buy or sell, that Portfolio or Risk can ask for, one Execution rule must be sure to match every order on that side, because a run stops at the first order that no rule matches.
 
 No problems means the strategy can start, not that it does what you want. A strategy in which no rule sells can have no problems, and so can one in which no rule buys.
 
@@ -577,7 +577,7 @@ One of the five steps a stock passes through each time the strategy decides, onc
 
 ## Stop
 
-A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. Under Trade at the open the sale fills at the next open, often below the stop; under Trade at the close a market order at the close sells at that close. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.
+A price stored on a position, below which you mean to sell, in raw prices. Without an attached stop it is a note, not a broker order: a Risk rule compares the latest close with it and sells. That sale fills when its Execution order does, often below the stop. If the entry carried an attached stop (Execution), a sell stop rests at the broker, can fill during the day, and moves to each later stop from the next session.
 
 **Example:** Under Trade at the open: RBRK's stop was $92.82. It closed at $87.55, below the stop, so r0 sold it at the next open, at $87.51.
 
@@ -643,7 +643,7 @@ What Portfolio wants held of a symbol: a weight of equity (target_weight), a num
 
 ## Terminal action
 
-An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha), exit (Portfolio), selling a fraction of 1 (Risk). Not terminal: target_weight, target_quantity, set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
+An action that ends the slot for that stock at this decision: rules below it are skipped. Terminal: insight (Alpha); target_weight, target_quantity and exit (Portfolio); selling a fraction of 1 (Risk). Not terminal: set_stop, cooldown, pause_entries, selling less than all, and Execution's order, where the first matching rule's order wins.
 
 **Example:** An Alpha rule that gives a breakout insight is terminal, so a lower pullback rule that also matches gives no insight for that stock; the trace lists it under also_true.
 
@@ -661,7 +661,7 @@ One true-or-false test inside a condition, such as rs_rating is at least 80. Tes
 
 ## The 15:45 stand-in
 
-Under Trade at the close, a backtest decides on the session's official close and trades at that same close. Live trading can't: the broker takes orders for the closing auction only until 15:50 ET, before the close exists. So live trading at the close, once built, decides at 15:47 ET on prices cut at 15:45, read from the broker's IEX feed, and sends its orders by 15:48:30. The backtest uses the close as its stand-in for that 15:45 price. Measured on full-market data from November 2024 through 2025, the median gap between the two was 0.24%, and a "close above the prior 20-day high" rule answered differently on about 16% of the days it was true at either time. So an at-close backtest is a model of live: on those days its decisions can differ from what live would decide. Once built, paper trading at the close measures the real gap on IEX.
+Under Trade at the close, a backtest decides on the session's official close, and a market order at the close fills at that same close. Live trading can't: the broker takes orders for the closing auction only until 15:50 ET, before the close exists. So live trading at the close, once built, decides at 15:47 ET on prices cut at 15:45, read from the broker's IEX feed, and sends its orders by 15:48:30. The backtest uses the close as its stand-in for that 15:45 price. Measured on full-market data from November 2024 through 2025, the median gap between the two was 0.24%, and a "close above the prior 20-day high" rule answered differently on about 16% of the days it was true at either time. So an at-close backtest is a model of live: on those days its decisions can differ from what live would decide. Once built, paper trading at the close measures the real gap on IEX.
 
 **Example:** A floor on today's 20-day dollar volume needs today's full volume, which live doesn't have at 15:45. Written on the day before, lag(adv20_dollar, 1), it reads a final value in a backtest and live alike.
 
@@ -760,7 +760,7 @@ Paper fills can also be kinder than real ones. Your orders don't move the price,
 
 ## When it trades
 
-The Settings choice of when, once each trading day, the strategy decides and trades. Trade at the open: it decides before the market opens, from yesterday's close, and its orders fill at today's open. Trade at the close: it decides at today's close and trades at that close. Backtests run either; paper trading runs Trade at the open only, for now.
+The Settings choice of when, once each trading day, the strategy decides and trades. Trade at the open: it decides before the market opens, from yesterday's close, and a market order fills at today's open. Trade at the close: it decides at today's close, and a market order fills at that close or at the next session's open, whichever its rule asks for. Backtests run either; paper trading runs Trade at the open only, for now.
 
 **See also:** [Decision](#decision), [Data date](#data_date), [The 15:45 stand-in](#close_stand_in)
 
