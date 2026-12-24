@@ -493,7 +493,8 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                 grouped[(dt.year, dt.month)].append(pt["equity"])
 
             for (yr, mo), eqs in sorted(grouped.items()):
-                if eqs and eqs[0] > 0:
+                # A return needs two points; a month with one is left out, never shown as 0%.
+                if len(eqs) > 1 and eqs[0] > 0:
                     ret = (eqs[-1] - eqs[0]) / eqs[0]
                     years_set.add(yr)
                     yr_str = str(yr)

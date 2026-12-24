@@ -739,6 +739,20 @@ def test_monthly_returns_keep_a_flat_month_and_leave_out_one_not_recorded() -> N
     assert (out["total_months"], out["win_months"], out["win_rate_months"]) == (2, 0, 0.0)
 
 
+def test_a_month_with_one_equity_point_has_no_return() -> None:
+    """January has one point, February rises 10% and March is flat."""
+    from datetime import datetime, timezone
+
+    from screens.run_artifacts import get_run_monthly_returns
+
+    points = [((2026, 1, 30), 50000), ((2026, 2, 2), 50000), ((2026, 2, 27), 55000), ((2026, 3, 2), 55000), ((2026, 3, 31), 55000)]
+    values = [[datetime(*day, 21, tzinfo=timezone.utc).timestamp(), equity] for day, equity in points]
+    results = json.dumps({"charts": {"Strategy Equity": {"series": {"Equity": {"values": values}}}}})
+    out = get_run_monthly_returns(_run_client(results=results), "run-1")
+    assert {month: round(value, 6) for month, value in out["matrix"]["2026"].items()} == {"2": 0.1, "3": 0.0, "YTD": 0.1}
+    assert (out["total_months"], out["win_months"], out["win_rate_months"]) == (2, 1, 0.5)
+
+
 EXPOSURE_SESSIONS = [
     {"session": "2026-01-05", "equity": 50000.0, "cash": 50000.0, "positions": {}},
     {"session": "2026-01-06", "equity": 50000.0, "cash": 20000.0, "positions": {"AAA": {}, "BBB": {}}},
