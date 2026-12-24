@@ -95,10 +95,24 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   deal: 'Deal',
   settings: 'Settings',
   tenant_settings: 'Tenant Settings',
+  strategy: 'Strategy',
+  screen: 'Screen',
+  backtest: 'Backtest',
+  risk_sign_off: 'Risk sign-off',
+  validator_decision: 'Validator decision',
+  research_decision: 'Research decision',
+  paper_deployment: 'Paper trading',
 };
 
 const getEntityLabel = (entityType: string): string => {
   return ENTITY_TYPE_LABELS[entityType] || entityType;
+};
+
+/** Who made the change: a connected app is named, never shown as the raw actor type. */
+const getActorLabel = (log: { actorType: string; metadata?: unknown }): string => {
+  const app = (log.metadata as { app?: unknown } | null | undefined)?.app;
+  if (log.actorType === 'AI_AGENT' && typeof app === 'string' && app) return app;
+  return log.actorType.replace('SYSTEM:', '');
 };
 
 const getActionIcon = (actionType: string) => {
@@ -693,7 +707,7 @@ export const ActionLogCard = () => {
                                 {isSystemAction ? (
                                   <>
                                     <Zap className="h-3 w-3" />
-                                    {log.actorType.replace('SYSTEM:', '')}
+                                    {getActorLabel(log)}
                                   </>
                                 ) : (
                                   <>
