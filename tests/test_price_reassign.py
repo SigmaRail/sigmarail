@@ -543,6 +543,80 @@ def test_a_rerun_leaves_its_own_copies_out_of_the_owners_rows(basic):
     assert basic.closes() == MOVED and [b[4] for b in basic.backups()] == ["reassigned", "reassigned", "second_copy"]
 
 
+def test_an_apply_after_an_undo_moves_the_unchanged_rows_again(basic):
+    lines, before = basic.report(RUN), basic.state()
+    basic.apply(lines)
+    basic.undo(lines)
+    (done,) = basic.apply(lines)
+    assert (done.left, done.written, done.removed) == ("", 2, 3)
+    assert basic.closes() == MOVED and len(basic.backups()) == 3
+    basic.undo(lines)
+    assert basic.state() == before
+
+
+@pytest.mark.parametrize("ticker, day, close, said", [
+    ("XYZ", "2001-01-02", 10.0, "The rows under XYZ on 1 day (2001-01-02) are not the approved ones any more."),
+    ("XYZ", "2001-01-04", 12.0, "The rows under XYZ on 1 day (2001-01-04) are not the approved ones any more."),
+    ("OLD1", "2001-01-04", 12.0, "are not the ones the approval was given on"),
+    ("OLD1", "2001-01-02", 10.0, "are not the ones the approval was given on"),
+])
+def test_an_apply_after_an_undo_checks_the_stored_rows_again(basic, ticker, day, close, said):
+    lines = basic.report(RUN)
+    basic.apply(lines)
+    basic.undo(lines)
+    basic.bar(ticker, day, close, volume=101.0, stamp=STAMP + 5)
+    before = basic.state()
+    (left,) = basic.apply(lines)
+    assert basic.state() == before, "the company moves whole or not at all"
+    assert (left.written, left.removed) == (0, 0)
+    assert said in left.left
+    assert left.left.endswith("Undo this file first, in case part of it is still applied.")
+
+
+def test_second_copies_are_checked_again_after_an_undo(basic):
+    basic.bar("OLD1", "2001-01-03", 11.0)
+    basic.client.client.command(
+        "DELETE FROM sep WHERE ticker = 'XYZ' AND date = '2001-01-02' SETTINGS lightweight_deletes_sync = 2")
+    lines = basic.report("sep,XYZ,2001-01-03,2001-01-04,OLD1")
+    assert [_counts(x) for x in lines] == [(pr.MOVE, 0, 2, 0)]
+    basic.apply(lines)
+    basic.undo(lines)
+    basic.bar("OLD1", "2001-01-03", 11.5, stamp=STAMP + 5)
+    before = basic.state()
+    (left,) = basic.apply(lines)
+    assert basic.state() == before
+    assert "are not the ones the approval was given on" in left.left
+
+
+def test_a_row_changed_after_a_stop_leaves_the_company_until_it_is_undone(basic):
+    before, lines = basic.state(), basic.report(RUN)
+    basic.client.stop_after = 1  # backed up, and nothing moved yet
+    with pytest.raises(_Stopped):
+        basic.apply(lines)
+    basic.client.stop_after = None
+    basic.bar("XYZ", "2001-01-02", 10.0, stamp=STAMP + 5)
+    changed = basic.state()
+    (left,) = basic.apply(lines)
+    assert basic.state() == changed != before
+    assert "on 1 day (2001-01-02) are not the approved ones any more" in left.left
+
+
+def test_a_new_report_with_an_undone_lists_date_is_left(basic):
+    """The backup of an undone list says the row moved; it is a second copy now."""
+    lines = basic.report(RUN)
+    basic.apply(lines)
+    basic.undo(lines)
+    basic.bar("OLD1", "2001-01-02", 10.0, volume=101.0)
+    before = basic.state()
+    again = basic.report(RUN)
+    assert _counts(again[0]) == (pr.MOVE, 1, 2, 0)
+    (left,) = basic.apply(again)
+    assert basic.state() == before
+    assert "already has a backup with another result for 1 day (2001-01-02)." in left.left
+    (done,) = basic.apply(basic.report(RUN, day=date(2026, 12, 2)))
+    assert (done.left, done.written, done.removed) == ("", 1, 3)
+
+
 def test_undo_leaves_the_owners_other_rows_and_a_row_changed_since(basic):
     lines = basic.report(RUN)
     basic.apply(lines)

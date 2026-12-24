@@ -67,6 +67,7 @@ PLACEHOLDER = "UNKNOWN:"
 MOVE = "move"
 LEFT = "left"
 EMPTY = "empty"
+NEW_REPORT = "Write a new report with a new list date and have it approved."
 
 TABLE_NAMES = {"sep": "stock prices", "sfp": "fund prices"}
 RUN_COLUMNS = ("table", "ticker", "first_date", "last_date", "owner", "evidence", "confidence")
@@ -689,19 +690,34 @@ class PriceReassigner:
             if rows is None:
                 outcome.left = (
                     f"The rows from {line.first_date} to {line.last_date} are not the approved ones any more. "
-                    "Write a new report and have it approved."
+                    f"{NEW_REPORT}"
                 )
                 return outcome
             before.update(rows)
-        waiting = before.keys() - saved.keys()
-        if waiting:
+        if self._must_judge(run, before, held, saved):
             reasons, outcome.left = self._judge_again(lines, runs, before, held, saved)
             if outcome.left:
+                if saved:
+                    outcome.left += " Undo this file first, in case part of it is still applied."
                 return outcome
-            store.back_up(run, list_date, {d: before[d] for d in waiting}, reasons)
+            store.back_up(run, list_date, {d: before[d] for d in before.keys() - saved.keys()}, reasons)
             saved = store.backups(run, list_date)
         self._finish(outcome, before.keys(), saved, run, later, list_date)
         return outcome
+
+    def _must_judge(self, run: Run, before: Bars, held: Bars, saved: Mapping[date, Backup]) -> bool:
+        """Whether rows are still to be written, or nothing has moved: a first apply, a stop or an undo.
+
+        New rows are all written before an old one is deleted, so once they are there only deletes are left.
+        """
+        if before.keys() - saved.keys():
+            return True
+        written = {d: saved[d] for d in before if saved[d].reason in WRITTEN}
+        if not written:
+            return before.keys() <= held.keys()
+        owned = self.store.rows(run.table, run.owner)
+        absent = {d: copy for d, copy in written.items() if d not in owned}
+        return bool(absent.keys() - self._moved_on(run, absent))
 
     def _held(self, run: Run, later: Sequence[Run], list_date: date) -> Bars:
         """The ticker's rows, without the ones a later company of the same list has moved there."""
@@ -726,7 +742,11 @@ class PriceReassigner:
     def _judge_again(
         self, lines: Sequence[Line], runs: Sequence[Run], before: Bars, held: Bars, saved: Mapping[date, Backup],
     ) -> Tuple[Dict[date, str], str]:
+        """Each day's reason, judged on the rows as they are stored now, or why the company is left."""
         run = lines[0].run()
+        changed = [d for d, bar in before.items() if not identical(held.get(d), bar)]
+        if changed:
+            return {}, f"The rows under {run.ticker} on {_days(changed)} are not the approved ones any more. {NEW_REPORT}"
         owned = {
             day: bar for day, bar in self.store.rows(run.table, run.owner).items()
             if not (day in saved and saved[day].reason in WRITTEN and identical(bar, saved[day].bar))
@@ -736,8 +756,7 @@ class PriceReassigner:
             if fingerprint({d: owned[d] for d in days if d in owned}) != line.owner_fingerprint:
                 return {}, (
                     f"The rows of {run.owner} from {line.first_date} to {line.last_date} are not the ones the approval "
-                    "was given on. An earlier line of the file may have been left. Write a new report and have it "
-                    "approved."
+                    f"was given on. An earlier line of the file may have been left. {NEW_REPORT}"
                 )
         listed = [line.run() for line in lines if not line.added]
         plan = self._plan(listed, [r for r in runs if not r.added], {**held, **before}, owned)
@@ -746,7 +765,12 @@ class PriceReassigner:
         if plan.results.keys() != before.keys():
             return {}, (
                 f"{_days(plan.results.keys() ^ before.keys())} under {run.ticker} would now be judged differently from "
-                "the approved report. Write a new report and have it approved."
+                f"the approved report. {NEW_REPORT}"
+            )
+        other = [d for d, copy in saved.items() if d in plan.results and copy.reason != plan.results[d]]
+        if other:
+            return {}, (
+                f"This list date already has a backup with another result for {_days(other)}. {NEW_REPORT}"
             )
         return plan.results, ""
 
