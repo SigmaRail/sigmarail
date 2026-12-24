@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
-import { DayZeroShiftedTimelinePanel, pct, sessionDates } from "./DayZeroShiftedTimelinePanel";
+import { DayZeroShiftedTimelinePanel, pct, returnTicks, sessionDates } from "./DayZeroShiftedTimelinePanel";
 import { formatDate } from "../../lib/format";
 
 jest.mock("../../api/backtests", () => ({ fetchRunEquityCurve: jest.fn(), fetchRunOrders: jest.fn() }));
@@ -28,15 +28,18 @@ function renderPanel({
   buyAt = "2025-02-07T15:00:00Z",
   sessions = SESSIONS,
   pointsNote = null,
+  equity = (i) => 100_000 + i * 100,
 }: {
   isV3: boolean;
   buyAt?: string;
   sessions?: string[] | Promise<string[]>;
   pointsNote?: string | null;
+  /** The account's equity at the curve's i-th calendar day. */
+  equity?: (i: number) => number;
 }) {
   (fetchRunEquityCurve as jest.Mock).mockResolvedValue({
     points_note: pointsNote,
-    points: CURVE.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: 100_000 + i * 100 })),
+    points: CURVE.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: equity(i) })),
   });
   (fetchRunOrders as jest.Mock).mockResolvedValue({
     source: "order_events",
@@ -287,5 +290,80 @@ describe("the days-since-first-buy panel writes returns by the shared rule (#100
     expect(pct(1.234)).toBe("+1.2%");
     expect(pct(-0.402)).toBe("−0.4%");
     expect(pct(null)).toBe("—");
+  });
+});
+
+describe("the return axis is worked out from the run's own returns (#1467)", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  /** The chart's axis labels, lowest first. They are the only right-aligned text in the chart. */
+  const axisLabels = () =>
+    Array.from(document.querySelectorAll('svg text[text-anchor="end"]'))
+      .map((label) => label.textContent!);
+  const gridLines = () => document.querySelectorAll('svg line[stroke-dasharray="3 3"]').length;
+
+  it("labels a 20% fall down to −20%, with a grid line beside each label", async () => {
+    // Day 0 is 100,000 and the last of the 12 sessions (the curve's 19th day) is 80,000.
+    renderPanel({ isV3: true, equity: (i) => 100_000 - (i * 20_000) / 18 });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    expect(axisLabels()).toEqual(["−20.0%", "−15.0%", "−10.0%", "−5.0%", "0.0%"]);
+    expect(gridLines()).toBe(5);
+  });
+
+  it("labels a 60% gain up to +60%, a label every 10%", async () => {
+    renderPanel({ isV3: true, equity: (i) => 100_000 + (i * 60_000) / 18 });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    expect(axisLabels()).toEqual(["0.0%", "+10.0%", "+20.0%", "+30.0%", "+40.0%", "+50.0%", "+60.0%"]);
+    expect(gridLines()).toBe(7);
+  });
+
+  it("gives a run that stays within 1% five labels that all read differently", async () => {
+    // Between −0.4% (the curve's 4th day, a Monday) and +0.6% (its last day).
+    renderPanel({ isV3: true, equity: (i) => (i === 3 ? 99_600 : i === 18 ? 100_600 : 100_000) });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    expect(axisLabels()).toEqual(["−1.0%", "−0.5%", "0.0%", "+0.5%", "+1.0%"]);
+  });
+
+  it("puts the line's lowest and highest points on the first and last labels' grid lines", async () => {
+    renderPanel({ isV3: true, equity: (i) => 100_000 - (i * 20_000) / 18 });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    // The plot is 164 high from y = 24: 0% at the top, −20% at the bottom, y = 188.
+    const points = document.querySelector("svg polyline")!.getAttribute("points")!.split(" ");
+    expect(Number(points[0]!.split(",")[1])).toBeCloseTo(24, 6);
+    expect(Number(points[points.length - 1]!.split(",")[1])).toBeCloseTo(188, 6);
+  });
+});
+
+describe("returnTicks (#1467)", () => {
+  it("takes the smallest round step that needs no more than eight labels", () => {
+    expect(returnTicks(-20, 0)).toEqual([-20, -15, -10, -5, 0]);
+    expect(returnTicks(0, 60)).toEqual([0, 10, 20, 30, 40, 50, 60]);
+    expect(returnTicks(-4, 16)).toEqual([-5, 0, 5, 10, 15, 20]);
+    expect(returnTicks(-1, 6)).toEqual([-1, 0, 1, 2, 3, 4, 5, 6]);
+    expect(returnTicks(0, 3.5)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
+  });
+
+  it("reaches past a low or high that falls between two steps", () => {
+    expect(returnTicks(-20.3, 2.1)).toEqual([-25, -20, -15, -10, -5, 0, 5]);
+    expect(returnTicks(-3.2, 187)).toEqual([-50, 0, 50, 100, 150, 200]);
+    // 0.6 * 100 is 60.00000000000001 in floating point; that is still 60, not a reason to reach 70.
+    expect(returnTicks(0, 0.6 * 100)).toEqual([0, 10, 20, 30, 40, 50, 60]);
+  });
+
+  it("always includes 0, once, when the returns are all above or all below it", () => {
+    expect(returnTicks(12, 31)).toEqual([0, 5, 10, 15, 20, 25, 30, 35]);
+    expect(returnTicks(-31, -12)).toEqual([-35, -30, -25, -20, -15, -10, -5, 0]);
+  });
+
+  it("adds a label on the side with less room when a step would leave fewer than five", () => {
+    expect(returnTicks(0, 15)).toEqual([0, 5, 10, 15, 20]);
+    expect(returnTicks(-15, 0)).toEqual([-20, -15, -10, -5, 0]);
+    expect(returnTicks(-0.4, 0.6)).toEqual([-1, -0.5, 0, 0.5, 1]);
+  });
+
+  it("gives a flat run five labels half a percent apart, the smallest step one decimal can show", () => {
+    expect(returnTicks(0, 0)).toEqual([-1, -0.5, 0, 0.5, 1]);
+    expect(returnTicks(-0.01, 0.02)).toEqual([-1, -0.5, 0, 0.5, 1]);
+    expect(returnTicks(0, 0).map((v) => pct(v))).toEqual(["−1.0%", "−0.5%", "0.0%", "+0.5%", "+1.0%"]);
   });
 });
