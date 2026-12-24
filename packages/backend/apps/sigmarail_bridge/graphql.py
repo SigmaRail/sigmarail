@@ -427,6 +427,17 @@ class Query(graphene.ObjectType):
             "Each has its id, name, a one-sentence description and its complete document, to copy into a new strategy. Read-only."
         ),
     )
+    sigmarail_strategy_methods = GenericScalar(
+        tenant_id=graphene.ID(required=True),
+        slot=graphene.String(),
+        ids=graphene.List(graphene.NonNull(graphene.String)),
+        description=(
+            "The method catalog: ready-made rules for the five slots. Each method says what it does, which slots it "
+            "fills, its settings with their starting values, the methods it needs first, and the Universe fields it "
+            "reads. Filter by slot or by id. Naming ids also returns the operations each method would apply. "
+            "A method marked unverified has no checked source. Read-only."
+        ),
+    )
     sigmarail_strategy_evidence = GenericScalar(
         ir_id=graphene.String(required=True),
         content_hash=graphene.String(),
@@ -1374,6 +1385,16 @@ class Query(graphene.ObjectType):
         from sigmarail_spec.examples import list_v3_examples
 
         return {"examples": list_v3_examples()}
+
+    @staticmethod
+    def resolve_sigmarail_strategy_methods(root, info, tenant_id, slot=None, ids=None):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail_spec.methods import CatalogError, list_methods
+
+        try:
+            return {"methods": list_methods(slot=slot, ids=ids)}
+        except CatalogError as exc:
+            raise ValidationError(exc.message) from exc
 
     @staticmethod
     def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):

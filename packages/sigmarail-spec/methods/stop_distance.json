@@ -3,14 +3,14 @@
   "version": 1,
   "id": "stop_distance",
   "title": "Stop distance: the tighter of a percentage and an ATR multiple",
-  "summary": "Declares the stop distance that sizing and the stop share: stop_distance_pct below the price or stop_distance_atr_mult ATRs below it, whichever is tighter. The def stop_distance_initial_stop is that stop under a held position's entry price.",
+  "summary": "Sets how far the stop sits below the price: a percentage or a multiple of the ATR, whichever is closer. It adds no rule; sizing and stop methods read it.",
   "slots": [
     "portfolio",
     "risk"
   ],
   "verification": "unverified",
   "sources": [],
-  "differs_from_sources": "The initial stop uses the ATR at the first decision after the fill, not the ATR on the entry day; a value frozen at entry needs #271.",
+  "differs_from_sources": "Until the position has a stop, the initial stop uses the latest ATR, not the ATR on the entry day.",
   "requires": [],
   "reads_fields": [
     "atr_raw"

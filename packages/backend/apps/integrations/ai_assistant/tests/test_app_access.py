@@ -98,6 +98,12 @@ def send(user, app, query, variables=None):
     return client.post(GRAPHQL, {"query": query, "variables": variables or {}}, format="json").json()
 
 
+def strategy_hash(ir_id):
+    from apps.sigmarail_bridge.models import WorkspaceStrategyReference
+
+    return WorkspaceStrategyReference.objects.get(ir_id=ir_id).content_hash
+
+
 def messages(body):
     return [error["message"] for error in body.get("errors", [])]
 
@@ -159,6 +165,39 @@ class TestWhatAnAppMayDo:
         hidden = hidden.replace("ApiMutation", schema.graphql_schema.mutation_type.name)
         assert "Save strategies and screens is off" in messages(send(person, app, hidden, {"t": person.tenant_gid}))[0]
         assert writes == []
+
+    def test_listing_methods_needs_see_strategies_and_inserting_one_needs_save(self, person, app):
+        listing = """query($t: ID!) { sigmarailStrategyMethods(tenantId: $t, slot: "execution") }"""
+        save = """mutation($t: ID!, $d: GenericScalar!) { sigmarailSaveStrategy(
+            tenantId: $t, irId: "app-strategy", title: "Buy and hold", pipelineDocument: $d) }"""
+        insert = """mutation($t: ID!, $h: String!, $o: GenericScalar!) { sigmarailEditStrategy(
+            tenantId: $t, irId: "app-strategy", expectedHash: $h, operations: $o) }"""
+        operations = [{"op": "insert_method", "method": "time_stop"}]
+        off = (
+            "Claude isn't allowed to do this: {} is off. "
+            "You can turn it on in SigmaRail, in your profile under Connected apps."
+        )
+        saved = send(person, app, save, {"t": person.tenant_gid, "d": example("spy-buy-and-hold")})
+        first = saved["data"]["sigmarailSaveStrategy"]["irContentHash"]
+
+        ConnectedApp.objects.update(permissions=["strategies.write"])
+        assert messages(send(person, app, listing, {"t": person.tenant_gid})) == [
+            off.format("See strategies and backtests")
+        ]
+
+        ConnectedApp.objects.update(permissions=["strategies.read"])
+        body = send(person, app, listing, {"t": person.tenant_gid})
+        assert [row["id"] for row in body["data"]["sigmarailStrategyMethods"]["methods"]] == [
+            "market_on_open", "pivot_buy_stop_limit", "sell_open",
+        ]
+        variables = {"t": person.tenant_gid, "h": first, "o": operations}
+        assert messages(send(person, app, insert, variables)) == [off.format("Save strategies and screens")]
+        assert strategy_hash("app-strategy") == first
+
+        ConnectedApp.objects.update(permissions=["strategies.write"])
+        edited = send(person, app, insert, variables)["data"]["sigmarailEditStrategy"]
+        assert (edited["ok"], edited["irContentHash"]) == (True, strategy_hash("app-strategy"))
+        assert edited["irContentHash"] != first
 
     def test_each_field_of_one_request_is_checked(self, person, app):
         body = send(person, app, "{ currentUser { email } mySessions { edges { node { id } } } }")

@@ -3,7 +3,7 @@
   "version": 1,
   "id": "pivot_sizing",
   "title": "Risk-based size at the pivot",
-  "summary": "Enters a fresh breakout (setup breakout, not held, no working order, no cooldown, entries not paused, regime on) with shares = pivot_sizing_risk_pct of equity / (pivot - stop), capped at pivot_sizing_max_weight of equity; sets the allocation's order (RS percentile, then ticker), positions, weight, exposure and cash buffer.",
+  "summary": "Sizes a new breakout position from the pivot, so that hitting the stop loses a set share of equity, up to a maximum weight. It buys only a stock you don't hold, with no pending order and no cooldown running, when the regime is on and entries aren't paused. It also sets the allocation: how many positions to hold, how much to invest, the cash to keep and which candidates come first.",
   "slots": [
     "portfolio"
   ],
@@ -16,7 +16,9 @@
   ],
   "reads_fields": [
     "atr_raw",
-    "pivot_raw"
+    "pivot_raw",
+    "rs_pct",
+    "ticker"
   ],
   "provides_fields": [],
   "params": [
