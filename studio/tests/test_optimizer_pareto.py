@@ -97,6 +97,18 @@ def test_two_nearby_runs_give_the_spread_of_their_sharpe_over_this_runs():
     }
 
 
+def test_repeats_of_the_same_parameters_are_not_nearby_runs():
+    """A sweep launched three times: every run has two twins with the same Sharpe ratio."""
+    runs = [(f"{name}{n}", {"stop": stop}, sharpe) for n in (3, 2, 1) for name, stop, sharpe in [("a", 0.1, 2.0), ("b", 0.2, 1.0)]]
+    assert _scores(runs) == dict.fromkeys(["a1", "a2", "a3", "b1", "b2", "b3"])
+
+
+def test_nearby_repeats_count_once_by_the_newest():
+    # a's neighbours are 1.0 (b's newest, listed first) and 1.4, spread 0.2: 1 - 0.2/2.0.
+    runs = [("b2", {"stop": 0.15}, 1.0), ("b1", {"stop": 0.15}, 9.0), ("a", {"stop": 0.10}, 2.0), ("c", {"stop": 0.20}, 1.4)]
+    assert _scores(runs)["a"] == 0.9
+
+
 def test_a_calculated_zero_is_served_as_zero():
     # a: neighbours 1.0 and 3.0 spread 1.0, more than its own 0.5.
     assert _scores([("a", {"stop": 0.10}, 0.5), ("b", {"stop": 0.15}, 1.0), ("c", {"stop": 0.20}, 3.0)])["a"] == 0.0

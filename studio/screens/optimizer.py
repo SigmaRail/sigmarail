@@ -354,7 +354,8 @@ def _compute_stability_scores(
     """Score how alike the nearby runs' Sharpe ratios are, scaled by this run's own.
 
     The score is null when it can't be worked out: this run has no stored Sharpe ratio or lacks a
-    swept value, or fewer than two nearby runs have both. One value alone has no spread.
+    swept value, or fewer than two nearby runs have both. One value alone has no spread. A repeat of the
+    same swept values is not a nearby run, and nearby repeats count once, by the newest.
     ``stored_sharpe`` is each run's stored value; a point's own ``sharpe_ratio`` reads 0 for a missing one.
     """
     swept = [param_x, param_y] if param_y else [param_x]
@@ -366,9 +367,13 @@ def _compute_stability_scores(
         if sharpe is not None and all(v is not None for v in values):
             scorable.append((p, tuple(float(v) for v in values), sharpe))
 
+    newest: dict[tuple[float, ...], float] = {}
+    for _, at, sharpe in scorable:  # points come newest first
+        newest.setdefault(at, sharpe)
+
     for p, at, sharpe in scorable:
         # Local neighborhood, in each parameter's own units.
-        nearby = [s for other, where, s in scorable if other is not p and math.dist(at, where) < 0.25]
+        nearby = [s for where, s in newest.items() if where != at and math.dist(at, where) < 0.25]
         if len(nearby) < 2:
             continue
         mean_n = sum(nearby) / len(nearby)
