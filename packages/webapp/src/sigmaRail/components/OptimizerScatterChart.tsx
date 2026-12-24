@@ -24,9 +24,13 @@ export function OptimizerScatterChart({
   const [viewMode, setViewMode] = useState<"scatter" | "pareto" | "sensitivity" | "heatmap">(
     strategyType === "grid" ? "scatter" : "scatter"
   );
-  const [metricKey, setMetricKey] = useState<"sharpe_ratio" | "total_return" | "max_drawdown" | "stability_score">(
+  const [chosenMetric, setMetricKey] = useState<"sharpe_ratio" | "total_return" | "max_drawdown" | "stability_score">(
     "sharpe_ratio"
   );
+
+  // With no score in the sweep there is nothing to color by, so the choice returns to Sharpe.
+  const hasStability = allPoints.some((p) => p.stability_score != null);
+  const metricKey = chosenMetric === "stability_score" && !hasStability ? "sharpe_ratio" : chosenMetric;
 
   const { param_x_name, param_y_name } = heatmap;
 
@@ -36,7 +40,10 @@ export function OptimizerScatterChart({
 
     const xs = allPoints.map((p) => Number(p.parameters[param_x_name] ?? 0));
     const ys = param_y_name ? allPoints.map((p) => Number(p.parameters[param_y_name] ?? 0)) : [0];
-    const vals = allPoints.map((p) => p[metricKey] ?? 0);
+    // A run without a stability score has no place in the color range.
+    const vals = allPoints
+      .filter((p) => metricKey !== "stability_score" || p.stability_score != null)
+      .map((p) => p[metricKey] ?? 0);
 
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs);
@@ -219,7 +226,7 @@ export function OptimizerScatterChart({
                     <SelectItem value="sharpe_ratio">Sharpe Ratio</SelectItem>
                     <SelectItem value="total_return">Total Return</SelectItem>
                     <SelectItem value="max_drawdown">Max Drawdown</SelectItem>
-                    <SelectItem value="stability_score">Stability Index</SelectItem>
+                    {hasStability ? <SelectItem value="stability_score">Stability Index</SelectItem> : null}
                   </SelectContent>
                 </Select>
               </span>
@@ -256,7 +263,11 @@ export function OptimizerScatterChart({
                   const cy = 200 - yNorm * 170;
 
                   const val = pt[metricKey] ?? 0;
-                  const color = getColor(val, bounds.minVal, bounds.maxVal);
+                  const unscored = metricKey === "stability_score" && pt.stability_score == null;
+                  const color = unscored ? "#6b7280" : getColor(val, bounds.minVal, bounds.maxVal);
+                  const stabilityLine = !hasStability
+                    ? ""
+                    : `Stability: ${pt.stability_score == null ? "not available" : formatPercent(pt.stability_score, { digits: 0 })}\n`;
                   const isSelected = pt.run_id === selectedRunId;
                   const passesConstraints = pt.passes_constraints ?? true;
                   const isPareto = paretoFrontier.some((pf) => pf.run_id === pt.run_id);
@@ -294,14 +305,15 @@ export function OptimizerScatterChart({
                         cx={cx}
                         cy={cy}
                         r={isSelected ? "7.5" : "5.5"}
-                        fill={passesConstraints ? color : "#6b7280"}
+                        fill={unscored ? "none" : passesConstraints ? color : "#6b7280"}
+                        pointerEvents="all"
                         opacity={passesConstraints ? "0.9" : "0.35"}
-                        stroke={isSelected ? "#fff" : passesConstraints ? "var(--line)" : "#374151"}
+                        stroke={isSelected ? "#fff" : unscored ? color : passesConstraints ? "var(--line)" : "#374151"}
                         strokeWidth={isSelected ? "2.5" : "1"}
                       />
 
                       {/* Tooltip on hover title */}
-                      <title>{`${param_x_name}: ${px}\n${param_y_name ? `${param_y_name}: ${py}\n` : ""}Sharpe: ${formatNumber(pt.sharpe_ratio, { digits: 2 })}\nReturn: ${formatPercent(pt.total_return, { sign: "always" })}\nMax drawdown: ${formatPercent(Math.abs(pt.max_drawdown))}\nStability: ${formatPercent(pt.stability_score ?? 1, { digits: 0 })}\nConstraints: ${passesConstraints ? "met" : "not met"}`}</title>
+                      <title>{`${param_x_name}: ${px}\n${param_y_name ? `${param_y_name}: ${py}\n` : ""}Sharpe: ${formatNumber(pt.sharpe_ratio, { digits: 2 })}\nReturn: ${formatPercent(pt.total_return, { sign: "always" })}\nMax drawdown: ${formatPercent(Math.abs(pt.max_drawdown))}\n${stabilityLine}Constraints: ${passesConstraints ? "met" : "not met"}`}</title>
                     </g>
                   );
                 })}

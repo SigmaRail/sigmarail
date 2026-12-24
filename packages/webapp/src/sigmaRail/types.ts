@@ -1255,10 +1255,9 @@ export type OptimizerRunPoint = {
   score: number;
   parameters: Record<string, unknown>;
   euler_generation?: number;
-  stability_score?: number;
+  /** How alike the nearby runs' Sharpe ratios are, scaled by this run's own; null when it can't be worked out. */
+  stability_score?: number | null;
   passes_constraints?: boolean;
-  oos_sharpe_ratio?: number | null;
-  oos_efficiency?: number | null;
 };
 
 export type OptimizerHeatmapData = {

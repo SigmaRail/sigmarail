@@ -269,7 +269,6 @@ export function OptimizerView({
                 onOpenInRunsTab={(runId) => onJumpToRun?.(runId)}
                 onPromoteRun={onPromoteRun}
                 onEditInComposer={onEditInComposer}
-                oosDays={heatmapData.session.oos_days}
               />
             </div>
           </div>
