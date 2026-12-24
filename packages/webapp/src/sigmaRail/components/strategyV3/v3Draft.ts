@@ -7,6 +7,7 @@
  * used for saves made elsewhere (ADR 0026), so a draft never silently overwrites a newer save.
  */
 import type { V3Document } from "./v3Document";
+import { canonical } from "./v3Merge";
 
 const PREFIX = "sigmarail.strategy-draft.v1:";
 
@@ -99,6 +100,22 @@ export function writeDraft(irId: string | null | undefined, draft: V3Draft): voi
 export function clearOwnDraft(irId: string | null | undefined): void {
   const stored = readDraft(irId);
   if (!stored?.tab || stored.tab === TAB_ID) clearDraft(irId);
+}
+
+/**
+ * Whether this tab may replace or remove the stored never-saved draft (#1366). The browser keeps
+ * one, and it belongs to the tab that wrote it: another tab's is a different strategy. `agreed` are
+ * drafts, as `canonical` text, that this tab restored or the person agreed to discard; one still
+ * stored exactly like that is this tab's too, which an earlier load of this page needs after a reload.
+ */
+export function ownsNewDraft(...agreed: (string | null)[]): boolean {
+  const stored = readDraft(null);
+  return !stored || stored.tab === TAB_ID || agreed.includes(canonical(stored.doc));
+}
+
+/** Clear the never-saved draft, unless it is another tab's (see `ownsNewDraft`). */
+export function clearNewDraft(...agreed: (string | null)[]): void {
+  if (ownsNewDraft(...agreed)) clearDraft(null);
 }
 
 export function clearDraft(irId: string | null | undefined): void {

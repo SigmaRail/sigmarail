@@ -17,7 +17,7 @@ import { loadOpenPanels, saveOpenPanels, type ClosingPanel } from "./openPanels"
 import { SnapshotHeader } from "./SnapshotHeader";
 import { PanelBody, SnapshotPanel, type Closing } from "./SnapshotPanel";
 import { TrendCharts, TrendViewSwitch, type TrendView } from "./TrendPanel";
-import type { Header, PanelContents, PanelData, PanelKey, Session, StockAndIndustry } from "./types";
+import type { Header, Links, PanelContents, PanelData, PanelKey, Session, StockAndIndustry } from "./types";
 import * as words from "./words";
 
 const money = (value: number) => formatMoney(value, { digits: 2 });
@@ -41,6 +41,7 @@ export type StockSnapshotProps = {
   /** Unknown until the page has loaded. */
   session: Session | null;
   header: PanelData<Header>;
+  links: Links;
   prices: PanelData<ChartCandlePoint[]>;
   /** What became of the whole history's earlier prices, while the chart's range asks for them. */
   earlierPrices?: EarlierPrices;
@@ -58,7 +59,7 @@ export type StockSnapshotProps = {
 };
 
 export function StockSnapshot(props: StockSnapshotProps) {
-  const { ticker, date, problem, session, header, panels, earlierDate, onRetry } = props;
+  const { ticker, date, problem, session, header, links, panels, earlierDate, onRetry } = props;
   const [page, setPage] = useState<HTMLElement | null>(null);
   const [beside, setBeside] = useState<HTMLElement | null>(null);
   const width = useSize(page, "width");
@@ -322,6 +323,7 @@ export function StockSnapshot(props: StockSnapshotProps) {
             date={date}
             session={problem ? null : session}
             header={!problem && header.status === "ready" ? header.data : null}
+            links={problem ? null : links}
             earlierDate={earlierDate}
             loading={!problem && header.status === "loading"}
             narrow={narrow}

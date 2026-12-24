@@ -26,9 +26,9 @@ nothing is created until you choose:
 If this is your first strategy, start from an example, so that you can change one thing and see what
 it does. You can change everything later, whichever you choose.
 
-**Strategies** reopens the last strategy you had open in this browser, or shows this page if there is
-none. To open a different one, use **Strategy library** above the editor, or **Open a saved
-strategy** on this page.
+**Strategies** shows this page if an unsaved draft is waiting or you have no earlier strategy.
+Otherwise it reopens the last strategy you had open in this browser. To open a different one, use
+**Strategy library** above the editor, or **Open a saved strategy** on this page.
 
 The editor has one tab per step (**Universe**, **Alpha**, **Portfolio**, **Risk** and
 **Execution**), then **Settings**.
@@ -108,9 +108,14 @@ is added.
 ### If you already have an unsaved draft
 
 Studio keeps one draft that has never been saved, in this browser. **Continue**, at the top of the
-page, opens it again. If a choice would replace it, Studio asks first. **Keep my draft** leaves it as
-it is. Discarding it can't be undone. When you begin from a screen, you can also put the screen in
-the draft.
+page, opens it again. If you reload the editor, press **Restore** there instead. If a choice would
+replace it, Studio asks first. **Keep my draft** leaves it as it is. Discarding it can't be undone.
+When you begin from a screen, you can also put the screen in the draft.
+
+The draft belongs to the browser tab you wrote it in. If you edit another new strategy in a second
+tab, a notice there says that its edits aren't being kept. Press **Save** in that tab before you
+leave it. If the same draft is open in two tabs, the first one you edit is kept, and the other shows
+the notice at its next edit.
 
 To be sure of keeping a draft, press **Save**. You can save a strategy that isn't finished.
 
@@ -181,6 +186,10 @@ says whether your edits are saved:
 - **Unsaved changes**: a saved strategy with edits you haven't saved. **Revert** discards them
   all, and **Undo revert** brings them back until your next edit or save.
 - **Saved**: what you see is what a backtest will run.
+
+What you type during a first save isn't in that save. Press **Save** again. If you went to another
+page first, Studio opens the strategy when the save finishes; press **Restore** to get those edits
+back.
 
 Studio checks the strategy as you edit, so there is no button to press. The status line beside the
 badge gives the result: **Runnable once saved**, **Saved · runnable**, or the number of things to do.

@@ -429,6 +429,8 @@ export type EquityCurvePoint = {
 };
 
 export type EquityCurveResponse = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   source?: string | null;
   points: EquityCurvePoint[];
@@ -1119,6 +1121,8 @@ export type MultiRunComparePoint = {
 };
 
 export type MultiRunCompareRunItem = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   ir_id?: string | null;
   period_start?: string | null;
@@ -1483,7 +1487,7 @@ export interface ForecastCalibrationData {
   has_realized_history: boolean;
   forward_sessions_evaluated: number;
   origin_date: string;
-  origin_price: number;
+  origin_price: number | null;
   projected_eps_1y: number;
   actual_eps_1y: number | null;
   eps_beat_1y_pct: number | null;
@@ -1516,6 +1520,16 @@ export interface IndustryPeerComp {
   valuation_status: string;
 }
 
+type BarPrice = "open" | "high" | "low" | "close" | "volume";
+
+/** A stock review day: a price or volume that isn't stored is null, never 0 (#1102). */
+export type StockReviewBar = Omit<ChartCandlePoint, BarPrice> & Record<BarPrice, number | null>;
+
+/** Whether the day has a close to draw or measure from. */
+export function hasClose<T extends { close: number | null }>(bar: T): bar is T & { close: number } {
+  return bar.close !== null && Number.isFinite(bar.close) && bar.close > 0;
+}
+
 export interface StockIntrospectionData {
   ticker: string;
   as_of: string;
@@ -1526,14 +1540,15 @@ export interface StockIntrospectionData {
   historical_median_pe?: number;
   valuation_forecast?: ValuationForecastSummary;
   as_of_kpis: Record<string, any>;
-  trend_template: TrendTemplateChecklist;
+  /** null when the day has no close to compare. */
+  trend_template: TrendTemplateChecklist | null;
   forward_stats: ForwardOutcomeStats;
   forecast_calibration?: ForecastCalibrationData;
   quarterly_growth: QuarterlyGrowthPoint[];
   annual_growth?: AnnualGrowthPoint[];
   earnings_events?: EarningsReportEvent[];
   industry_peers?: IndustryPeerComp[];
-  chart_series: ChartCandlePoint[];
+  chart_series: StockReviewBar[];
 }
 
 export type StrategyDecisionStage = "universe" | "alpha" | "portfolio" | "risk" | "execution";
@@ -1573,6 +1588,8 @@ export interface DrawdownEpisode {
 }
 
 export interface DrawdownAnalyticsResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   series: DrawdownPoint[];
   episodes: DrawdownEpisode[];
@@ -1616,6 +1633,8 @@ export interface ActiveRiskMetrics {
 }
 
 export interface BenchmarkComparisonResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   benchmark: string;
   series: BenchmarkDataPoint[];

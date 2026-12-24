@@ -247,6 +247,8 @@ export function V3UniverseResults({
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const previewDoc = useMemo(() => doc, [previewKey]);
+  // In the query now, or still in the one the preview is about to ask for.
+  const emptySortKey = hasEmptySortKey(query) || hasEmptySortKey(previewDoc.universe.query);
   const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
   // The rows' outcomes are asked for on the shown session only when it is inside the chart's
   // window, which the preview requires; otherwise the chart's line still shows.
@@ -257,7 +259,7 @@ export function V3UniverseResults({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
     // An empty sort key is refused whole, so the preview isn't asked while the query has one.
-    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !hasEmptySortKey(previewDoc.universe.query) && !hasEmptySortKey(query),
+    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !emptySortKey,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
@@ -431,7 +433,8 @@ export function V3UniverseResults({
           <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
             <h3 className="text-xs font-semibold">Membership over time</h3>
             {chart}
-            {showAfterRules ? (
+            {/* With an empty sort key no preview is asked for, so an earlier one's note is not about this query (#1436). */}
+            {showAfterRules && !emptySortKey ? (
               <AfterRulesNote
                 preview={preview}
                 refusal={refusal}

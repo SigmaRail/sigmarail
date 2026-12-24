@@ -19,7 +19,7 @@ Variances and covariances are sample ones (n - 1); beta and correlation are the 
 
 The portfolio's level is the equity the run recorded at each session (``v3_sessions.sessions``).
 LEAN's Strategy Equity chart is not used: its points are open, high, low and close candles, they
-are also taken at midnight, and on long runs they span more than a day.
+are also taken at midnight, and a run summary's can be a week apart.
 """
 
 from __future__ import annotations

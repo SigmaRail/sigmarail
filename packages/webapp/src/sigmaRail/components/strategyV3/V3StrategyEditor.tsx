@@ -158,7 +158,7 @@ export function V3StrategyEditor({
             <TabsTrigger ref={key === "universe" ? universeTab : undefined} value={key} className="min-h-9 px-1 text-[11px] sm:text-xs">
               {label}
               {count ? (
-                <span aria-label={`${count} problems`} className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">
+                <span aria-label={problemsText(count)} className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">
                   {count}
                 </span>
               ) : null}
@@ -266,6 +266,8 @@ const NO_DESCRIPTIONS: V3ExprDescriptions = {};
 const ruleWords = (n: number) => `${n} rule${n === 1 ? "" : "s"}`;
 
 /** A slot tab's value for Learn mode: how many rules this strategy gives it. */
+const problemsText = (count: number) => (count === 1 ? "1 problem" : `${count} problems`);
+
 function tabValue(doc: V3Document, tab: string): string | undefined {
   if (tab === "settings") return undefined;
   if (tab === "risk" && "mode" in doc.risk) return `mode ${doc.risk.mode}`;
@@ -373,7 +375,7 @@ function UniverseQueryEditor({
         <p className="text-[12px] leading-snug text-ink [overflow-wrap:anywhere]" data-testid="query-summary">
           {querySummary(query, view?.descriptions ?? {})}
           {queryDiagnostics.length ? (
-            <span className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">{queryDiagnostics.length} problems</span>
+            <span className="ml-1 rounded bg-warn-soft px-1 text-[10px] text-warn">{problemsText(queryDiagnostics.length)}</span>
           ) : null}
         </p>
       ) : (

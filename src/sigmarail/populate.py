@@ -55,6 +55,7 @@ from sigmarail import fingerprints
 from sigmarail import lineage
 from sigmarail import populate_retry
 from sigmarail import populate_runs
+from sigmarail import sp500_unmapped
 from sigmarail import ticker_gate
 from sigmarail.refresh_scope import (
     PRICE_SOURCES,
@@ -1864,6 +1865,7 @@ class DataPopulator:
             if plan_only:
                 return True
             self._warn_on_empty_targets(sql_files)
+            self._report_unmapped_sp500(spec.target for spec in sql_files)
             if any(spec.target == 'screener_price_tech_daily' for spec in sql_files):
                 self._verify_screener_price_tech_coverage(
                     end_date, tickers=getattr(self, '_manual_scope', None)
@@ -1967,6 +1969,7 @@ class DataPopulator:
             finally:
                 self.run_transforms = [_transform_record(result) for result in driver.results]
         self._warn_on_empty_targets(specs)
+        self._report_unmapped_sp500(spec.target for spec in specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
         self._check_ticker_gate()
@@ -2044,6 +2047,7 @@ class DataPopulator:
             return 0
         finally:
             if swapped:
+                self._report_unmapped_sp500(swapped)
                 self._refresh_screens()
 
     @staticmethod
@@ -2737,6 +2741,12 @@ class DataPopulator:
             if n == 0:
                 logger.warning(f"Target table {target} has 0 rows after population — check the transform inputs.")
                 print(f"⚠️  WARNING: {target} has 0 rows after population", flush=True)
+
+    def _report_unmapped_sp500(self, targets) -> None:
+        """After the S&P 500 membership periods are written, name the tickers that map to no company."""
+        if sp500_unmapped.TARGET in targets:
+            sp500_unmapped.report(self.client, self._view_bodies()[sp500_unmapped.VIEW],
+                                  settings=self._populate_query_settings())
 
     def rebuild_tables(self, tables_to_rebuild: List[str]) -> bool:
         """Rebuild specified tables by dropping and recreating them."""

@@ -1,5 +1,5 @@
 import { formatPercent } from "../../lib/format";
-import type { ChartCandlePoint } from "../../types";
+import { hasClose, type StockReviewBar } from "../../types";
 import { stockPath } from "../../routes";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Link } from "react-router-dom";
@@ -13,11 +13,11 @@ function weekStart(value: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function weeklyCloses(candles: ChartCandlePoint[], asOfDate: string): WeeklyClose[] {
+function weeklyCloses(candles: StockReviewBar[], asOfDate: string): WeeklyClose[] {
   const byWeek = new Map<string, number>();
-  for (const candle of [...candles].sort((a, b) => a.time.localeCompare(b.time))) {
+  for (const candle of candles.filter(hasClose).sort((a, b) => a.time.localeCompare(b.time))) {
     const date = candle.time.slice(0, 10);
-    if (date <= asOfDate && Number.isFinite(candle.close) && candle.close > 0) {
+    if (date <= asOfDate) {
       byWeek.set(weekStart(date), candle.close);
     }
   }
@@ -46,7 +46,7 @@ export function WeeklyPriceChart({
 }: {
   ticker: string;
   asOfDate: string;
-  candles: ChartCandlePoint[];
+  candles: StockReviewBar[];
 }) {
   const generateLocalePath = useGenerateLocalePath();
   const points = weeklyCloses(candles, asOfDate);
@@ -64,12 +64,14 @@ export function WeeklyPriceChart({
     const target = new Date(`${asOfDate}T00:00:00Z`);
     target.setUTCDate(target.getUTCDate() - days);
     const targetDate = target.toISOString().slice(0, 10);
-    return [...candles]
+    return candles
+      .filter(hasClose)
       .filter((candle) => candle.time.slice(0, 10) <= targetDate)
       .sort((a, b) => b.time.localeCompare(a.time))[0]?.close;
   };
   const yearStart = `${asOfDate.slice(0, 4)}-01-01`;
-  const ytdPrior = [...candles]
+  const ytdPrior = candles
+    .filter(hasClose)
     .filter((candle) => candle.time.slice(0, 10) < yearStart)
     .sort((a, b) => b.time.localeCompare(a.time))[0]?.close;
   const returns = [

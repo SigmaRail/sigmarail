@@ -25,6 +25,7 @@ import { useQuery } from "@tanstack/react-query";
 import { runDrawdownsQuery } from "../../lib/runDetailQueries";
 import { formatDate, formatDuration, formatMoney, formatPercent } from "../../lib/format";
 import { measureLabel, useMeasureTerms } from "../../lib/measures";
+import { PointsNote } from "../PointsNote";
 
 /** A drawdown is a size: one decimal, no sign (#1003). */
 const depth = (fraction: number) => formatPercent(fraction, { sign: "none" });
@@ -220,6 +221,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                 );
               })}
             </svg>
+            <PointsNote note={query.data?.points_note} />
           </div>
         )}
       </div>

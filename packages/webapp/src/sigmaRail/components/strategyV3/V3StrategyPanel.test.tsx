@@ -36,8 +36,10 @@ jest.mock("../../api/strategyV3", () => ({ fetchV3Authoring: jest.fn(), validate
 jest.mock("./V3UniverseResults", () => ({ V3UniverseResults: () => <div data-testid="universe-results" /> }));
 jest.mock("../workbench/SpecLibraryModal", () => ({ SpecLibraryModal: () => null }));
 jest.mock("../BacktestRunSetupDialog", () => ({
-  BacktestRunSetupDialog: ({ open, initialIrId }: { open: boolean; initialIrId?: string }) =>
-    open ? <div role="dialog" aria-label="New backtest">{`run ${initialIrId}`}</div> : null,
+  BacktestRunSetupDialog: ({ open, initialIrId, runNotes }: { open: boolean; initialIrId?: string; runNotes?: Record<string, string> }) =>
+    open ? (
+      <div role="dialog" aria-label="New backtest" data-notes={Object.values(runNotes ?? {}).join("|")}>{`run ${initialIrId}`}</div>
+    ) : null,
 }));
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
@@ -1207,6 +1209,356 @@ describe("V3StrategyPanel: Revert and the check (#852)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revert" }));
     expect(status()).toMatch(/^Checking…/);
     expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  });
+});
+
+describe("V3StrategyPanel: a new strategy in each of two tabs (#1366)", () => {
+  const KEY = draftKey(null);
+  const NOTICE = (name: string) =>
+    `This browser is already keeping another unsaved new strategy, “${name}”, and it can keep only one. ` +
+    "Your edits here will be lost if you reload or close this tab. Save this strategy to keep them.";
+  const named = (name: string) => ({ ...documentForSave(blankV3Document(name)) });
+  const raw = () => window.localStorage.getItem(KEY);
+  const settle = (ms = DRAFT_WRITE_MS + 100) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+  const rename = async (name: string) => fireEvent.change(await nameInput(), { target: { value: name } });
+  const notice = () => screen.queryByTestId("new-draft-elsewhere")?.textContent ?? null;
+
+  /** Another tab writes (or, with null, clears) the kept draft; the browser tells this one. */
+  function otherTab(name: string | null, tell = true) {
+    const value =
+      name === null
+        ? null
+        : JSON.stringify({ doc: named(name), base: null, baseHash: null, savedAt: "2026-12-07T10:05:00.000Z", tab: "tab-a" });
+    if (value === null) window.localStorage.removeItem(KEY);
+    else window.localStorage.setItem(KEY, value);
+    if (tell) act(() => void window.dispatchEvent(new StorageEvent("storage", { key: KEY, newValue: value })));
+    return value;
+  }
+  /** This tab, open and blank before the other kept its strategy. */
+  async function openBlankBeforeOther(name = "Tab A") {
+    renderPanel();
+    await nameInput();
+    return otherTab(name);
+  }
+
+  it("typing here leaves the other tab's draft as it is, says so once, and a reload offers that draft back", async () => {
+    const kept = await openBlankBeforeOther();
+    expect(notice()).toBeNull();
+    await rename("Tab B");
+    await settle();
+    expect(raw()).toBe(kept);
+    expect(notice()).toBe(NOTICE("Tab A"));
+    const shown = screen.getByTestId("new-draft-elsewhere");
+    expect(shown).toHaveAttribute("role", "status");
+    expect(within(shown).queryByRole("button")).toBeNull();
+    await rename("Tab B, more");
+    await settle();
+    // The same element with the same text: a screen reader isn't told again.
+    expect(screen.getByTestId("new-draft-elsewhere")).toBe(shown);
+    expect(notice()).toBe(NOTICE("Tab A"));
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(raw()).toBe(kept);
+
+    cleanup();
+    expect(raw()).toBe(kept);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameInput()).value).toBe("Tab A");
+  });
+
+  it("names a kept strategy without a name Untitled strategy", async () => {
+    await openBlankBeforeOther(" ");
+    await rename("Tab B");
+    await waitFor(() => expect(notice()).toBe(NOTICE("Untitled strategy")));
+  });
+
+  it("saving here leaves the other tab's draft kept, and the notice goes", async () => {
+    save.mockImplementation(async (body: { ir_id: string }) => ({ ...body, ir_content_hash: "h2" }));
+    head.mockImplementation(async (id: string) => ({ ir_id: id, ir_content_hash: "h2" }));
+    const kept = await openBlankBeforeOther();
+    await rename("Tab B");
+    // Saved before the edit is due to be kept: the save alone must leave the other draft.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByTestId("strategy-header")).toHaveTextContent("Saved"));
+    expect(save.mock.calls[0][0].spec.name).toBe("Tab B");
+    expect(raw()).toBe(kept);
+    expect(notice()).toBeNull();
+    await settle();
+    expect(raw()).toBe(kept);
+  });
+
+  it("when the other tab saves, this tab's edits are kept at once, and a reload offers them", async () => {
+    await openBlankBeforeOther();
+    await rename("Tab B");
+    await waitFor(() => expect(notice()).toBe(NOTICE("Tab A")));
+    otherTab(null);
+    expect(notice()).toBeNull();
+    expect(readDraft(null)).toMatchObject({ doc: { name: "Tab B" }, base: null, baseHash: null, tab: TAB_ID });
+    cleanup();
+    renderPanel();
+    expect(await screen.findByTestId("draft-offer")).toHaveTextContent("“Tab B”");
+  });
+
+  it("this tab's draft discarded from a third tab doesn't come back until the next edit here", async () => {
+    renderPanel();
+    await rename("Mine");
+    await settle();
+    expect(readDraft(null)?.doc.name).toBe("Mine");
+    otherTab(null);
+    await settle();
+    expect(raw()).toBeNull();
+    expect(notice()).toBeNull();
+    await rename("Mine, more");
+    await settle();
+    expect(readDraft(null)?.doc.name).toBe("Mine, more");
+  });
+
+  it("the same draft restored in both tabs: the first to edit is kept, the other is told at its next edit", async () => {
+    const both = otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await settle();
+    // Restoring isn't editing: the other tab still has its own.
+    expect(raw()).toBe(both);
+    const edited = otherTab("Shared, edited there");
+    expect(notice()).toBeNull();
+    await rename("Shared, edited here");
+    await waitFor(() => expect(notice()).toBe(NOTICE("Shared, edited there")));
+    await settle();
+    expect(raw()).toBe(edited);
+  });
+
+  it.each([
+    ["told of each edit", true],
+    ["told only of the last", false],
+  ])("the same draft restored in both tabs: changed back in the other tab, it is still that tab's (%s)", async (_how, tell) => {
+    otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await settle();
+    otherTab("Shared, edited there", tell);
+    await rename("Shared, edited here");
+    await waitFor(() => expect(notice()).toBe(NOTICE("Shared, edited there")));
+    const back = otherTab("Shared");
+    await settle();
+    expect(raw()).toBe(back);
+    expect(notice()).toBe(NOTICE("Shared"));
+    await rename("Shared, edited here again");
+    await settle();
+    expect(raw()).toBe(back);
+  });
+
+  it("the same draft restored in both tabs: changed and changed back there before an edit here, it is still that tab's", async () => {
+    otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await settle();
+    otherTab("Shared, edited there");
+    const back = otherTab("Shared");
+    await rename("Shared, edited here");
+    await settle();
+    expect(raw()).toBe(back);
+    expect(notice()).toBe(NOTICE("Shared"));
+  });
+
+  it("the same draft restored in both tabs: edited here first, it is this tab's to keep", async () => {
+    otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await rename("Shared, edited here");
+    await settle();
+    expect(notice()).toBeNull();
+    expect(readDraft(null)).toMatchObject({ doc: { name: "Shared, edited here" }, tab: TAB_ID });
+  });
+
+  it("a draft that went on in its own tab after it was offered isn't discarded unseen", async () => {
+    otherTab("Offered", false);
+    renderPanel();
+    const offer = await screen.findByTestId("draft-offer");
+    // Told of the edit, the offer is the latest.
+    otherTab("Edited since");
+    expect(offer).toHaveTextContent("“Edited since”");
+    const unseen = otherTab("Edited again", false);
+    fireEvent.click(within(offer).getByRole("button", { name: "Discard" }));
+    expect(raw()).toBe(unseen);
+  });
+
+  it.each([
+    ["starting a new strategy", null, "Discard it and start blank"],
+    ["the worked example", "trend-template-breakout", "Discard it and open the example"],
+  ])("this tab's own edits discarded by %s leave the other tab's draft kept", async (_how, from, agree) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (draftFrom: string | null) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <V3StrategyPanel routeStrategyIrId={null} draftFrom={draftFrom} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page(null));
+    await nameInput();
+    const kept = otherTab("Tab A");
+    await rename("Tab B");
+    if (from) rerender(page(from));
+    else fireEvent.click(screen.getByRole("button", { name: "New strategy" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("“Tab B” isn't saved.");
+    fireEvent.click(within(dialog).getByRole("button", { name: agree }));
+    if (from) await waitFor(async () => expect((await nameInput()).value).toBe(`Copy of ${example.name}`));
+    else expect(await screen.findByTestId("draft-offer")).toHaveTextContent("“Tab A”");
+    await settle();
+    expect(raw()).toBe(kept);
+  });
+
+  it("a save that answers after another new strategy was begun leaves that one new (#1373)", async () => {
+    let answer!: () => void;
+    save.mockImplementationOnce(
+      (body: { ir_id: string }) => new Promise((resolve) => (answer = () => resolve({ ...body, ir_content_hash: "h2" }))),
+    );
+    save.mockImplementationOnce(async (body: { ir_id: string }) => ({ ...body, ir_content_hash: "h3" }));
+    const { onNavigateStrategy } = renderPanel(null, null, "/", false);
+    await rename("First");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "New strategy" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Discard it and start blank" }));
+    await rename("Second");
+    onNavigateStrategy.mockClear();
+    await act(async () => answer());
+    await settle();
+    expect(onNavigateStrategy).not.toHaveBeenCalled();
+    expect((await nameInput()).value).toBe("Second");
+    expect(readDraft(null)?.doc.name).toBe("Second");
+    const first = save.mock.calls[0][0] as { ir_id: string };
+    expect(readDraft(first.ir_id)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    const second = save.mock.calls[1][0] as { ir_id: string; title: string; expected_hash?: string };
+    expect(second.title).toBe("Second");
+    expect(second.expected_hash).toBeUndefined();
+    expect(second.ir_id).not.toBe(first.ir_id);
+  });
+
+  it.each([
+    ["with its tab", `,"tab":"an-earlier-load"`],
+    ["from before tabs were told apart", ""],
+  ])("a draft stored in today's format, %s, still loads unchanged", async (_which, tab) => {
+    const doc = { ...example, name: "Kept yesterday" };
+    const text = `{"doc":${JSON.stringify(doc)},"base":null,"baseHash":null,"savedAt":"2026-12-23T15:30:00.000Z"${tab}}`;
+    window.localStorage.setItem("sigmarail.strategy-draft.v1:new", text);
+    save.mockImplementation(async (body: { ir_id: string }) => ({ ...body, ir_content_hash: "h2" }));
+    renderPanel();
+    const offer = await screen.findByTestId("draft-offer");
+    expect(offer).toHaveTextContent("“Kept yesterday”");
+    expect(raw()).toBe(text);
+    fireEvent.click(within(offer).getByRole("button", { name: "Restore" }));
+    expect((await nameInput()).value).toBe("Kept yesterday");
+    await settle();
+    expect(raw()).toBe(text);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0].spec).toEqual(doc);
+    await waitFor(() => expect(raw()).toBeNull());
+  });
+});
+
+describe("V3StrategyPanel: problems after a check that failed (#1401)", () => {
+  const PROBLEM = { path: "alpha.rules[id=a1].when", code: "x", message: "min_rs is too high" };
+  const OTHER = { path: "portfolio.rules[id=p1].when", code: "y", message: "exit_rs is too low" };
+  const status = () => screen.getByTestId("strategy-status").textContent;
+  const tab = (name: RegExp) => screen.getByRole("tab", { name });
+  const offline = () => Promise.reject(new Error("Request failed 502: bad gateway"));
+
+  /** Neither the words, the counts nor the ways to them are left from the check before. */
+  function expectNoProblems() {
+    expect(screen.queryByText(PROBLEM.message)).toBeNull();
+    expect(screen.queryByLabelText(/problems$/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show problems" })).toBeNull();
+    expect(status()).toBe("Check failed");
+    expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Run backtest" })).toBeDisabled();
+  }
+
+  it("a problem on one item fixed by editing another is gone with its count, and Try again shows only the new check's", async () => {
+    let answer: () => Promise<unknown> = async () => ({ valid: false, diagnostics: [PROBLEM] });
+    validate.mockImplementation(() => answer());
+    renderPanel("strat-1", null, "/?slot=alpha");
+    expect(await screen.findByText(PROBLEM.message)).toBeTruthy();
+    expect(within(tab(/^Alpha/)).getByLabelText("1 problems").textContent).toBe("1");
+
+    answer = offline;
+    fireEvent.change(await nameInput(), { target: { value: "Edited elsewhere" } });
+    await screen.findByTestId("strategy-check-error");
+    expectNoProblems();
+    expect(screen.getByTestId("run-blocked-reason").textContent).toBe("Save your edits to run them.");
+
+    // They stay hidden while Try again runs.
+    let arrive!: () => void;
+    answer = () => new Promise((resolve) => (arrive = () => resolve({ valid: false, diagnostics: [OTHER] })));
+    const calls = validate.mock.calls.length;
+    fireEvent.click(within(screen.getByTestId("strategy-check-error")).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(validate.mock.calls.length).toBe(calls + 1));
+    expect(screen.queryByText(PROBLEM.message)).toBeNull();
+    expect(screen.queryByLabelText(/problems$/)).toBeNull();
+
+    await act(async () => arrive());
+    expect(status()).toBe("Not runnable: 1 thing to do");
+    expect(within(tab(/^Portfolio/)).getByLabelText("1 problems").textContent).toBe("1");
+    expect(screen.getAllByLabelText(/problems$/)).toHaveLength(1);
+    expect(screen.queryByText(PROBLEM.message)).toBeNull();
+  }, 10_000);
+
+  it("a rule added to an empty slot takes the no-rules problem and its count away", async () => {
+    const empty = { ...example, execution: { ...example.execution, rules: [] } } as V3Document;
+    detail.mockResolvedValue({ ...SAVED, spec: empty });
+    validate.mockImplementation(async (doc: V3Document) => {
+      if (doc.execution.rules?.length) throw new Error("Request failed 502: bad gateway");
+      return { valid: false, diagnostics: [{ path: "execution.rules", code: "no_rules", message: "Execution has no rules" }] };
+    });
+    renderPanel("strat-1", null, "/?slot=execution");
+    expect(await screen.findByText("Execution has no rules")).toBeTruthy();
+    expect(within(tab(/^Execution/)).getByLabelText("1 problems").textContent).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "+ Add rule" }));
+    await screen.findByTestId("strategy-check-error");
+    expect(screen.queryByText("Execution has no rules")).toBeNull();
+    expectNoProblems();
+  });
+
+  it("holds when nothing was edited since the last good check, in the header and the Run backtest dialog too", async () => {
+    let answer: () => Promise<unknown> = async () => ({ valid: false, diagnostics: [PROBLEM] });
+    validate.mockImplementation(() => answer());
+    renderPanel("strat-1", null, "/?slot=alpha&backtest=new");
+    const dialog = await screen.findByRole("dialog", { name: "New backtest" });
+    await waitFor(() => expect(dialog.dataset.notes).toBe("not runnable: 1 thing to do"));
+    expect(screen.getByRole("button", { name: "Show problems" })).toBeTruthy();
+    // An edit whose check fails, taken back: the saved strategy is open again, unedited, and its own check shows.
+    answer = offline;
+    fireEvent.change(await nameInput(), { target: { value: "Edited" } });
+    await screen.findByTestId("strategy-check-error");
+    expect(dialog.dataset.notes).toBe("");
+    expectNoProblems();
+    fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    expect(status()).toBe("Saved · not runnable: 1 thing to do");
+    expect(screen.getByText(PROBLEM.message)).toBeTruthy();
+    expect(dialog.dataset.notes).toBe("not runnable: 1 thing to do");
+  });
+
+  it("an edited rule's sentence reads (updating…) while the check runs, and is left out once it fails, as before", async () => {
+    const path = "alpha.rule.a1";
+    let fail!: () => void;
+    validate
+      .mockResolvedValueOnce({ valid: true, diagnostics: [], rules: { [path]: "when rated high: buy" } })
+      .mockImplementation(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("Request failed 502: bad gateway")))));
+    renderPanel("strat-1", null, "/?slot=alpha");
+    expect(await screen.findByText("when rated high: buy")).toBeTruthy();
+    const calls = validate.mock.calls.length;
+    fireEvent.change(screen.getAllByLabelText("Rule label")[0]!, { target: { value: "Edited" } });
+    expect(await screen.findByText("when rated high: buy (updating…)")).toBeTruthy();
+    await waitFor(() => expect(validate.mock.calls.length).toBe(calls + 1));
+    await act(async () => fail());
+    await screen.findByTestId("strategy-check-error");
+    expect(screen.queryByText(/when rated high: buy/)).toBeNull();
   });
 });
 

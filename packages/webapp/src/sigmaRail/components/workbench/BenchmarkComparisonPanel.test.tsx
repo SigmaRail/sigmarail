@@ -116,6 +116,27 @@ describe("the benchmark comparison writes figures with the shared helper (#1003 
     expect(await figure("Information ratio")).toHaveTextContent(/^Information ratio−0\.39$/);
   });
 
+  it("shows the served summary note, and nothing without one (#1394)", async () => {
+    const note =
+      "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, so a short rise or fall may not show.";
+    const answer = {
+      points_note: note as string | null,
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 99, benchmark_equity: 98 },
+      ],
+      metrics: { strategy_total_return: -0.01, benchmark_total_return: -0.02 },
+    };
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue(answer as never);
+    const { unmount } = renderPanel();
+    expect(await screen.findByTestId("points-note")).toHaveTextContent(note);
+    unmount();
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({ ...answer, points_note: null } as never);
+    renderPanel();
+    expect(await screen.findByText("Strategy return")).toBeInTheDocument();
+    expect(screen.queryByTestId("points-note")).toBeNull();
+  });
+
   it("draws the Alpha tile once alpha is a number (#1379)", async () => {
     jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
       series: [

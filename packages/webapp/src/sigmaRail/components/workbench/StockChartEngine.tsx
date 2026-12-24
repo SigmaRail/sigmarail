@@ -133,10 +133,11 @@ type IndicatorOption = {
   weeklyLabel?: string;
   category: string;
   description: string;
+  weeklyDescription?: string;
   weeklyOnly?: boolean;
 };
 
-/** The indicators a framed chart offers: all are drawn from the bars alone. Daily bars bring no 10 EMA; weekly ones work it out. */
+/** The indicators a framed chart offers: all are drawn from the bars alone. Daily bars bring no 10-day average; weekly ones work theirs out. */
 const FRAMED_INDICATORS: Record<ChartTimeframe, readonly ChartIndicatorKey[]> = {
   "1D": ["rsLine", "ema21", "sma50", "sma200", "spxOverlay"],
   "1W": ["rsLine", "ema10", "ema21", "sma50", "sma200", "spxOverlay"],
@@ -161,12 +162,19 @@ const INDICATOR_OPTIONS: IndicatorOption[] = [
   { key: "expectationTracks", label: "Expectation Tracks", category: "Forecast", description: "1Y and 2Y prior target tracks" },
   { key: "multipleRibbon", label: "Multiples Fan", category: "Valuation", description: "Discrete P/E bands from 10x to 25x" },
   { key: "forecast", label: "Forecast", category: "Forecast", description: "Forward 2-year valuation forecast" },
-  { key: "ema10", label: "10 EMA", weeklyLabel: "10W EMA", category: "Trend", description: "Short-term exponential moving average" },
+  // Daily bars carry the stored simple average; weekly ones work out an exponential one. The saved setting keeps its key.
+  { key: "ema10", label: "10 SMA", weeklyLabel: "10W EMA", category: "Trend", description: "10-day simple moving average", weeklyDescription: "10-week exponential moving average" },
   { key: "ema21", label: "21 EMA", weeklyLabel: "21W EMA", category: "Trend", description: "Medium-term trend follow" },
   { key: "sma50", label: "50 SMA", weeklyLabel: "50W SMA", category: "Trend", description: "50-period simple moving average" },
   { key: "sma200", label: "200 SMA", weeklyLabel: "200W SMA", category: "Trend", description: "Long-term trend baseline" },
   { key: "spxOverlay", label: "SPX overlay", category: "Trend", description: "SPY close on a secondary scale" },
 ];
+
+/** What the menu calls the option on these bars. */
+const indicatorWords = (option: IndicatorOption, timeframe: ChartTimeframe) =>
+  timeframe === "1W"
+    ? { label: option.weeklyLabel ?? option.label, description: option.weeklyDescription ?? option.description }
+    : { label: option.label, description: option.description };
 
 function computeSma(values: number[], period: number): Array<number | null> {
   const out: Array<number | null> = [];
@@ -549,10 +557,10 @@ export function StockChartEngine({
   const filteredIndicators = indicatorOptions.filter((option) => {
     const query = indicatorSearch.trim().toLowerCase();
     if (!query) return true;
-    const label = timeframe === "1W" ? (option.weeklyLabel ?? option.label) : option.label;
+    const { label, description } = indicatorWords(option, timeframe);
     return (
       label.toLowerCase().includes(query) ||
-      option.description.toLowerCase().includes(query) ||
+      description.toLowerCase().includes(query) ||
       option.category.toLowerCase().includes(query)
     );
   });
@@ -1891,7 +1899,7 @@ export function StockChartEngine({
                       filteredIndicators.map((option) => {
                         const weeklyOnlyDisabled = Boolean(option.weeklyOnly && timeframe !== "1W");
                         const enabled = weeklyOnlyDisabled ? false : indicatorConfig[option.key];
-                        const label = timeframe === "1W" ? (option.weeklyLabel ?? option.label) : option.label;
+                        const { label, description } = indicatorWords(option, timeframe);
                         return (
                           <Button
                             key={option.key}
@@ -1923,7 +1931,7 @@ export function StockChartEngine({
                                 </span>
                               </div>
                               <div className="mt-0.5 truncate text-[10px] text-ink-muted">
-                                {weeklyOnlyDisabled ? "Weekly only" : option.description}
+                                {weeklyOnlyDisabled ? "Weekly only" : description}
                               </div>
                             </div>
                             <span

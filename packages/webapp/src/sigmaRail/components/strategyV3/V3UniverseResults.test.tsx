@@ -20,6 +20,7 @@ jest.mock("../../api/screens", () => ({
   fetchStockIntrospection: jest.fn(() => new Promise(() => {})),
   fetchScreenSparklines: jest.fn(async () => ({ as_of: "2026-11-27", weeks: 26, series: {} })),
 }));
+jest.mock("../../api/stockSummary", () => ({ fetchStockLinks: jest.fn(() => new Promise(() => {})) }));
 jest.mock("../../api/strategyV3", () => ({
   fetchV3UniverseMembers: jest.fn(),
   fetchV3UniverseHistory: jest.fn(),
@@ -539,6 +540,31 @@ describe("members after the rules for the document as edited (ADR 0097, #812)", 
     renderResults();
     await waitFor(() => expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("Fix the Universe's problems"));
     expect(screen.getByTestId("v3-universe-after-rules-note")).toHaveTextContent("This condition is empty.");
+  });
+
+  test("an empty sort key leaves no note under the chart, only the chart's own sentence (#1436)", async () => {
+    const TOO_LONG = "Pick a shorter range to see the members after the rules.";
+    const answers = async (_doc: unknown, window: { start_date: string }, asOf?: string | null) =>
+      window.start_date < "2026-01-01"
+        ? { refused: { code: "range_too_long", reason: TOO_LONG, problems: [] } }
+        : preview(asOf ?? "2026-11-27");
+    jest.mocked(fetchUniverseAfterRules).mockImplementation(answers as typeof fetchUniverseAfterRules);
+    const { rerenderDoc } = renderResults();
+    const note = () => screen.queryByTestId("v3-universe-after-rules-note");
+    // A range that is too long, with no empty key: the served refusal stays.
+    await waitFor(() => expect(note()).toHaveTextContent(TOO_LONG));
+    fireEvent.click(within(screen.getByTestId("v3-universe-membership")).getByRole("button", { name: "6M" }));
+    const query = doc.universe.query!;
+    const withKey = { ...doc, universe: { ...doc.universe, query: { ...query, order_by: [...query.order_by!, { expr: null, direction: "desc" as const }] } } };
+    rerenderDoc(withKey as V3Document);
+    expect(await screen.findByText("This chart can't load until the empty sort key is filled in or removed.")).toBeTruthy();
+    expect(note()).toBeNull();
+    expect(screen.queryByTestId("v3-universe-regime-note")).toBeNull();
+    expect(document.body.textContent).not.toContain(TOO_LONG);
+    // Removing the key brings the preview and its notes back.
+    rerenderDoc(doc);
+    await waitFor(() => expect(note()).toHaveTextContent("before Alpha"));
+    expect(document.body.textContent).not.toContain(TOO_LONG);
   });
 });
 

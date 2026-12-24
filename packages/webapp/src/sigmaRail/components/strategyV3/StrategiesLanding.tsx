@@ -95,6 +95,13 @@ export function StrategiesLanding({
       : { state: "loading" };
   const reading = (readingId && examplesQuery.data?.find((example) => example.id === readingId)) || null;
 
+  // The page that came up for "New strategy" or "Read it" takes focus at its heading, once, and
+  // only if the control that asked for it is gone (#1412). After the Back effect, which has the say on Back.
+  const arrived = reopening ? null : readingId ? reading && `read:${readingId}` : choosing ? "begin" : null;
+  useEffect(() => {
+    if (arrived && focusIsLost()) focusPage();
+  }, [arrived]);
+
   const sentencesQuery = useQuery({
     queryKey: ["strategy-example-sentences", reading?.id],
     queryFn: () => validateV3Document(reading!.document),

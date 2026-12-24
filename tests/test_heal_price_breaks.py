@@ -172,6 +172,7 @@ def _run_load(monkeypatch, argv, heal_fn, edges, tmp_path):
         patch("sigmarail.load._print_event_summary"),
         patch("sigmarail.load.should_check_renames", return_value=True),
         patch("sigmarail.load.apply_new_renames", side_effect=lambda *a, **k: order.append("renames") or []),
+        patch("sigmarail.load.apply_fundamentals_renames", return_value=[]),
         patch("sigmarail.load.edges_in_downloads", side_effect=lambda *a, **k: order.append("edges") or edges),
         patch("sigmarail.load.heal_load_edges",
               side_effect=lambda *a, **k: order.append("heal") or heal_fn(*a, **k)),

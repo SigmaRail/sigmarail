@@ -20,15 +20,19 @@ const EXTERNAL_EXCHANGE_CODES: Record<string, string> = {
   OTC: "OTC",
 };
 
+/** A preferred share, with or without a series letter: T-PC, DCOM-P. */
+export const PREFERRED_SHARE = /^(.+)-P([A-Z]?)$/;
+
 /**
  * Prefer bare ticker so the external provider can resolve the listing (NYSE vs NASDAQ).
  * If ``exchange`` is known (from CH), use ``EXCHANGE:TICKER``.
+ * The provider writes a preferred share with a slash: T-PC is T/PC.
  */
 export function toExternalChartSymbol(
   ticker: string,
   exchange?: string | null,
 ): string {
-  const raw = ticker.trim().toUpperCase();
+  const raw = ticker.trim().toUpperCase().replace(PREFERRED_SHARE, "$1/P$2");
   if (!raw) return "SPY";
   if (raw.includes(":")) return raw;
 

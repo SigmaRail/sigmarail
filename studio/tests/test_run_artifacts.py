@@ -564,3 +564,97 @@ def test_benchmark_strip_without_a_captured_series_reads_the_price_return() -> N
     strip = get_run_benchmark_comparison(client, "run-1", benchmark="QQQ")
     assert strip["metrics"]["benchmark_total_return"] == -0.02
     assert client.price_reads == ["QQQ"]
+
+
+SUMMARY_POINTS_NOTE = (
+    "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, "
+    "so a short rise or fall may not show."
+)
+
+
+def _candle_run(stored_in="backtest_results"):
+    """A run with no recorded daily equity: LEAN's candles [time, open, high, low, close] only,
+    in the artifact ``stored_in``.
+
+    By close the run goes 100,000 → 110,000 → 99,000 (−1%, 10% below its peak); by open it would go
+    100,000 → 100,000 → 110,000 (+10%, no drawdown).
+    """
+    days = ("2026-09-01", "2026-09-02", "2026-09-03")
+    stamps = (1788220800, 1788307200, 1788393600)
+    candles = [
+        [stamps[0], 100000.0, 100000.0, 100000.0, 100000.0],
+        [stamps[1], 100000.0, 112000.0, 100000.0, 110000.0],
+        [stamps[2], 110000.0, 110000.0, 98000.0, 99000.0],
+    ]
+    payload = {"charts": {"Strategy Equity": {"series": {
+        "Equity": {"values": candles},
+        "Return": {"values": [[stamps[0], 0.0], [stamps[1], 10.0]]},
+    }}}}
+
+    class Client:
+        def query(self, sql, parameters=None):
+            result = MagicMock(result_rows=[], column_names=["run_id"])
+            if "FROM strategy_runs" in sql:
+                result.result_rows = [("run-1",)]
+            elif "strategy_run_artifacts" in sql and "'v3_sessions'" not in sql:
+                if (parameters or {}).get("atype", "backtest_results") == stored_in:
+                    result.result_rows = [(json.dumps(payload),)]
+            elif "screener_price_tech_daily" in sql:
+                result.result_rows = [(day, 100.0) for day in days]
+            return result
+
+    return Client(), stamps
+
+
+def test_equity_reads_each_candles_close_and_a_two_value_point_its_value() -> None:
+    from screens.run_artifacts import get_run_chart_series
+
+    client, stamps = _candle_run()
+    curve = get_run_equity_curve(client, "run-1")
+    assert curve["points"] == [
+        {"t": stamps[0], "equity": 100000.0}, {"t": stamps[1], "equity": 110000.0}, {"t": stamps[2], "equity": 99000.0},
+    ]
+    series = get_run_chart_series(client, "run-1", chart="Strategy Equity", series="Return")
+    assert series["points"] == [{"t": stamps[0], "value": 0.0}, {"t": stamps[1], "value": 10.0}]
+
+
+def test_a_candle_without_a_readable_close_is_left_out() -> None:
+    from screens.run_artifacts import _extract_equity_points
+
+    payload = {"charts": {"Strategy Equity": {"series": {"Equity": {"values": [
+        [1, 100.0, 100.0, 100.0, None], [2, 100.0, 120.0, 100.0, 120.0],
+    ]}}}}}
+    assert _extract_equity_points(payload) == [{"t": 2, "equity": 120.0}]
+
+
+def test_returns_and_drawdown_without_recorded_daily_equity_use_the_closes() -> None:
+    from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
+
+    client, _ = _candle_run()
+    assert get_run_benchmark_comparison(client, "run-1")["metrics"]["strategy_total_return"] == -0.01
+    assert get_run_drawdown_analytics(client, "run-1")["max_drawdown"] == -0.1
+    normalized = [round(p["normalized"], 6) for p in compare_runs(client, ["run-1"])["runs"][0]["points"]]
+    assert normalized == [100.0, 110.0, 99.0]
+
+
+@pytest.mark.parametrize("stored_in, note", [("summary", SUMMARY_POINTS_NOTE), ("backtest_results", None)])
+def test_only_a_curve_from_the_summary_carries_the_note(stored_in, note) -> None:
+    from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
+
+    client, _ = _candle_run(stored_in)
+    curve = get_run_equity_curve(client, "run-1")
+    assert (curve["source"], curve["count"], curve["points_note"]) == (stored_in, 3, note)
+    assert get_run_drawdown_analytics(client, "run-1")["points_note"] == note
+    assert get_run_benchmark_comparison(client, "run-1")["points_note"] == note
+    assert compare_runs(client, ["run-1"])["runs"][0]["points_note"] == note
+
+
+def test_a_curve_from_neither_artifact_carries_no_note() -> None:
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    # A run that recorded its equity at each session draws those.
+    recorded, _ = _v3_benchmark_run()
+    assert get_run_benchmark_comparison(recorded, "run-1")["points_note"] is None
+    empty = MagicMock()
+    empty.query.return_value = MagicMock(result_rows=[])
+    assert get_run_equity_curve(empty, "run-1")["points_note"] is None

@@ -3,7 +3,7 @@ import { cn } from "@sb/webapp-core/lib/utils";
 
 /** A link button in a line of text: tall and wide enough to tap without spreading the lines. */
 export const LINK_IN_LINE =
-  "-my-2 h-auto min-h-8 justify-start p-0 text-[13px] font-semibold underline underline-offset-2 max-lg:-my-3 max-lg:min-h-11 max-lg:min-w-11";
+  "-my-2 h-auto min-h-8 justify-start p-0 text-[13px] font-semibold underline underline-offset-2 max-[1024px]:-my-3 max-[1024px]:min-h-11 max-[1024px]:min-w-11";
 
 export type FieldChange =
   /** `problem` is Check's served message when the added field can't be used as Universe stands. */
@@ -31,7 +31,8 @@ export function UndoLine({
         {text}
       </span>
       {onUndo ? (
-        <Button type="button" variant="link" className={LINK_IN_LINE} aria-label={undoLabel} onClick={onUndo}>
+        // On a narrow page its 44 px keep their own space, clear of the controls around the line (#1396).
+        <Button type="button" variant="link" className={cn(LINK_IN_LINE, "max-[1024px]:my-0")} aria-label={undoLabel} onClick={onUndo}>
           Undo
         </Button>
       ) : null}
