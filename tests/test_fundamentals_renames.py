@@ -24,6 +24,7 @@ import sigmarail.fundamentals_renames as fr
 import sigmarail.load as load
 from sigmarail.fundamentals_renames import (
     APPLIED,
+    BACKUP_OUTDATED,
     CHANGED_SINCE_APPROVAL,
     COMPANY_NOT_LISTED,
     COVERED_TABLES,
@@ -234,7 +235,7 @@ def test_a_run_that_leaves_a_rename_for_approval_is_not_recorded(monkeypatch, tm
 
 
 @pytest.mark.parametrize("check", [
-    STARTED_UNFINISHED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, fr.NEW_ROWS_DIFFER, fr.OLD_ROWS_HELD])
+    STARTED_UNFINISHED, BACKUP_OUTDATED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, fr.NEW_ROWS_DIFFER, fr.OLD_ROWS_HELD])
 def test_a_run_with_an_unfinished_rename_is_not_recorded(monkeypatch, tmp_path, capsys, check):
     rows = {"moved": {"daily": 1}} if check == STARTED_UNFINISHED else {"superseded": {"daily": 1}}
     open_one = FundamentalsResult(_rename("2020-01-02", "C", "D"), REFUSED, check, **rows)
@@ -578,6 +579,91 @@ def test_a_stopped_run_is_finished_by_the_next_one(world, monkeypatch):
     assert world.rows("SELECT count() FROM sf1 FINAL WHERE ticker = 'OLD'") == [("0",)]
     assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 2.0)]
     assert world.rows("SELECT count() FROM sf1_rename_backup") == [("2",)], "backed up once"
+
+
+DAILY = COVERED_TABLES[1:2]
+
+
+def _stopped_in(world, monkeypatch, method, stop=None):
+    """Apply the ``daily`` renames, stopping in this step of the write."""
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, method, stop or MagicMock(side_effect=RuntimeError("stopped")))
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, tables=DAILY)
+
+
+def _one_old_row_removed(self, table, params):
+    self.client.command("DELETE FROM daily WHERE ticker = 'OLD' AND date = '2020-06-01'")
+    raise RuntimeError("stopped")
+
+
+@needs_local
+@pytest.mark.parametrize("method, stop, old, new, logged", [
+    ("_year_spans", None, 2, 0, 0),  # backed up, not copied
+    ("_missing", None, 2, 2, 0),  # copied, not logged
+    ("_delete", None, 2, 2, 1),  # logged, nothing removed
+    ("_delete", _one_old_row_removed, 1, 2, 1),
+])
+def test_a_run_stopped_at_any_step_is_finished_by_the_next_one(world, monkeypatch, method, stop, old, new, logged):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.cap("OLD", "2020-06-01", 1.0)
+    world.cap("OLD", "2020-06-02", 2.0)
+    _stopped_in(world, monkeypatch, method, stop)
+    assert (len(world.daily("OLD")), len(world.daily("NEW"))) == (old, new)
+    assert world.rows("SELECT count() FROM fundamentals_rename_log") == [(str(logged),)]
+    results = world.results(apply=True, tables=DAILY)
+    assert not [r.check for r in results if r.check]
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 1.0), ("NEW", "2020-06-02", 2.0)]
+    assert world.rows("SELECT count() FROM daily_rename_backup") == [("2",)], "backed up once"
+    assert world.rows("SELECT count() FROM fundamentals_rename_log") == [("1",)]
+
+
+@needs_local
+@pytest.mark.parametrize("gone, stored", [
+    (None, [("OLD", "2020-06-01", 7.0), ("OLD", "2020-06-02", 2.0)]),
+    ("date = '2020-06-01'", [("OLD", "2020-06-02", 2.0)]),
+    ("1", []),
+])
+def test_old_rows_that_changed_or_went_after_their_backup_are_not_written(
+    world, monkeypatch, tmp_path, capsys, gone, stored,
+):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"), ("2023-05-01", "SAME", "SAME2"))
+    for symbol in ("OLD", "SAME"):
+        world.cap(symbol, "2020-06-01", 1.0)
+        world.cap(symbol, "2020-06-02", 2.0)
+    _stopped_in(world, monkeypatch, "_year_spans")
+    if gone:
+        world.client.command(f"DELETE FROM daily WHERE ticker = 'OLD' AND {gone}")
+    else:
+        world.cap("OLD", "2020-06-01", 7.0, LATER)
+    copies = "SELECT date, marketcap, reason, backed_up_at FROM daily_rename_backup WHERE ticker = 'OLD' ORDER BY date"
+    before = world.rows(copies)
+    # A new list is written and approved after the change.
+    assert fr.main(_command_on(world, monkeypatch, tmp_path, DAILY)) == 0
+    assert world.daily("OLD", "NEW") == stored, "nothing is written under the new symbol"
+    assert world.rows(copies) == before and len(before) == 2, "the first copy is kept"
+    assert world.daily("SAME", "SAME2") == [("SAME2", "2020-06-01", 1.0), ("SAME2", "2020-06-02", 2.0)]
+    assert world.rows("SELECT old_ticker FROM fundamentals_rename_log") == [("SAME",)]
+    out = capsys.readouterr().out
+    assert f", {2 if gone == '1' else 1} in daily no longer equal the backup" in out
+    assert "A person decides which are right" in out and "Renames not finished: 1." in out
+    assert not world.backfilled()
+
+
+@needs_local
+def test_the_steps_after_one_with_an_outdated_backup_wait(world, monkeypatch):
+    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    world.cap("A", "2010-01-04", 1.0)
+    world.cap("B", "2018-01-02", 2.0)
+    _stopped_in(world, monkeypatch, "_missing")  # A's row is also under B
+    world.client.command("DELETE FROM daily WHERE ticker = 'A'")
+    before = world.daily("A", "B", "C")
+    assert before == [("B", "2010-01-04", 1.0), ("B", "2018-01-02", 2.0)]
+    results = world.results(apply=True, tables=DAILY)
+    assert ("A", BACKUP_OUTDATED, {"daily": 1}) in [(r.rename.old, r.check, r.stale) for r in results]
+    assert [r.check for r in results if r.rename.old == "B"] == [WAITS_FOR_STEP]
+    assert [r.check for r in results if r.rename.old == "A"] == [BACKUP_OUTDATED], "reported once"
+    assert world.daily("A", "B", "C") == before
 
 
 @needs_local

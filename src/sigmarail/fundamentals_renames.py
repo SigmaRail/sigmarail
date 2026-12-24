@@ -15,7 +15,9 @@ one, a date inside the window the vendor sent again (``windows_sql``, and
 ``CoveredTable.window_start`` for the tables sent from a quarter earlier). An accepted
 rename's rows are backed up unchanged, moved where the new symbol lacks the key,
 logged, and then removed from the old symbol, only while they still equal their
-backup and the new symbol's row passes the same test. ClickHouse selects and
+backup and the new symbol's row passes the same test. Rows are moved from the
+backup, so a stopped run is only taken up again while the old symbol still holds
+every row it backed up, unchanged (``_check_backup``). ClickHouse selects and
 copies the rows; Python only holds the list of renames.
 
 Without ``--apply`` nothing is written. ``--apply`` moves only what an approved
@@ -67,6 +69,8 @@ CHANGED_SINCE_APPROVAL = "changed_since_approval"
 WAITS_FOR_STEP = "waits_for_step"
 # A stopped run copied its rows, or finished some of its tables, and it no longer passes, so no run finishes it.
 STARTED_UNFINISHED = "started_unfinished"
+# A stopped run backed up rows that are no longer the ones stored under the old symbol.
+BACKUP_OUTDATED = "backup_outdated"
 # Why a row was backed up, next to 'moved' and 'superseded': the vendor sent its quarter again without it.
 NOT_RESENT = "not_resent"
 # Why an applied rename's old rows, stored again or still, were not removed.
@@ -75,7 +79,9 @@ NEW_ROWS_MISSING = "new_rows_missing"
 NEW_ROWS_DIFFER = "new_rows_differ"
 OLD_ROWS_HELD = "old_rows_held"
 # No run finishes these by itself, and rows can still be under both symbols.
-UNFINISHED = frozenset({STARTED_UNFINISHED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, NEW_ROWS_DIFFER, OLD_ROWS_HELD})
+UNFINISHED = frozenset({
+    STARTED_UNFINISHED, BACKUP_OUTDATED, OLD_ROWS_CHANGED, NEW_ROWS_MISSING, NEW_ROWS_DIFFER, OLD_ROWS_HELD,
+})
 
 EPOCH = date(1970, 1, 1)
 # A company's rows can still arrive under its old symbol for about a quarter after it left.
@@ -203,6 +209,8 @@ class FundamentalsResult:
     differing_columns: Dict[str, Dict[str, int]] = field(default_factory=dict)
     # table -> those of the keys above that another holder of the new symbol may own
     shared: Dict[str, int] = field(default_factory=dict)
+    # table a stopped run backed up and did not log -> backed-up keys whose old row is gone or has other values
+    stale: Dict[str, int] = field(default_factory=dict)
     # table a stopped run did not reach, after it logged another -> old-symbol keys dated by the rename
     waiting: Dict[str, int] = field(default_factory=dict)
     # table -> a fingerprint of all the values of the old symbol's rows, for each part (contents_sql)
@@ -245,6 +253,7 @@ class FundamentalsResult:
             "differing": self.differing,
             "differing_columns": self.differing_columns,
             "shared": self.shared,
+            "stale": self.stale,
             "unexplained": self.unexplained,
             "in_start_margin": self.in_start_margin,
             "current_ticker": self.current,
@@ -395,7 +404,10 @@ def waves(items: Sequence[Candidate]) -> List[List[Candidate]]:
 
 
 def hold_steps(found: Sequence[Candidate], results: Mapping[Key, FundamentalsResult]) -> None:
-    """Refuse a step of a chain whose rows could not go on to the company's current symbol."""
+    """Refuse a step of a chain whose rows could not go on to the company's current symbol.
+
+    The steps after one with an outdated backup wait too: it may have brought some rows to their symbol.
+    """
     by_key = {_key(c.rename): c for c in found}
     refused = []
     for key, result in results.items():
@@ -413,8 +425,15 @@ def hold_steps(found: Sequence[Candidate], results: Mapping[Key, FundamentalsRes
             ):
                 refused.append(result)
                 break
+    waiting = [
+        results[_key(step)] for key, result in results.items() if result.check == BACKUP_OUTDATED
+        for step in by_key[key].later if _key(step) in results
+    ]
     for result in refused:
         result.status, result.check = REFUSED, LATER_STEP_REFUSED
+    for result in waiting:
+        if result.status == APPLIED:
+            result.status, result.check = REFUSED, WAITS_FOR_STEP
 
 
 def _batches(items: Sequence[Any], size: int = RENAMES_PER_BATCH) -> Iterable[Sequence[Any]]:
@@ -985,6 +1004,17 @@ def missing_sql(table: CoveredTable) -> str:
     )
 
 
+def gone_sql(table: CoveredTable) -> str:
+    """Per rename, backed-up keys the old symbol no longer holds."""
+    key = ", ".join(table.key)
+    return (
+        f"SELECT ticker, new_ticker, rename_date, count() FROM {table.backup} WHERE {IN_BATCH} "
+        f"AND (toString(ticker), {key}) NOT IN "
+        f"(SELECT toString(ticker), {key} FROM {table.name} WHERE ticker IN {{o:Array(String)}}) "
+        "GROUP BY ticker, new_ticker, rename_date"
+    )
+
+
 def filled_sql(table: CoveredTable) -> str:
     """Per rename, the backed-up keys its new symbol lacked before and holds now."""
     key = ", ".join(table.key)
@@ -1140,7 +1170,11 @@ class FundamentalsRenamer:
         if self.apply:
             self._ensure_tables()
             kept = self._finish(found)
-        items = self.unlogged(found)
+        # A stopped run's rename is checked even when its old symbol holds nothing any more.
+        logged, backed_up = self.logged(), self._started()
+        listed = {_key(c.rename) for c in self.unlogged(found)}
+        listed |= {key for key, tables in backed_up.items() if tables.keys() - logged.get(key, {}).keys()}
+        items = [c for c in found if _key(c.rename) in listed]
         wanted: Optional[Set[Key]] = None
         if tickers:
             named = [c for c in found if tickers & {c.rename.old, *c.symbols}]
@@ -1263,8 +1297,9 @@ class FundamentalsRenamer:
             day, old, new = key
             copied = {**waiting.get(key, {}), **filled.get(key, {})}
             copied = {table: count for table, count in copied.items() if table not in logged.get(key, {})}
-            passes = key in results and results[key].status == APPLIED
-            if not copied or passes or (tickers and key not in (wanted or ()) and not tickers & {old, new}):
+            # One with an outdated backup is already reported as unfinished.
+            said = key in results and (results[key].status == APPLIED or results[key].check == BACKUP_OUTDATED)
+            if not copied or said or (tickers and key not in (wanted or ()) and not tickers & {old, new}):
                 continue
             found.append(FundamentalsResult(
                 Rename(date=day, old=old, new=new), REFUSED, STARTED_UNFINISHED, moved=copied,
@@ -1354,7 +1389,34 @@ class FundamentalsRenamer:
                 # The next step is done, so rows moved to the new symbol would stay there.
                 result.status, result.check = REFUSED, LATER_RENAME_APPLIED
         self._check_values([c for c in items if results[_key(c.rename)].status == APPLIED], results, accepted)
+        self._check_backup([c for c in items if results[_key(c.rename)].status != REFUSED], results, accepted)
         return [results[_key(c.rename)] for c in items]
+
+    def _check_backup(
+        self, passed: Sequence[Candidate], results: Mapping[Key, FundamentalsResult],
+        logged: Mapping[Key, Mapping[str, int]],
+    ) -> None:
+        """Refuse a rename where a stopped run's backup is not what the old symbol holds now.
+
+        The new symbol is filled from the backup, so a changed or removed old row would be written as it was.
+        A table is logged before any of its old rows is removed, so until then every one must be there.
+        """
+        started = self._started()
+        for table in self.tables:
+            todo = [
+                c for c in passed
+                if table.name in started.get(_key(c.rename), {})
+                and table.name not in logged.get(_key(c.rename), {})
+            ]
+            stale = [self._changed(table, todo)] if todo else []
+            stale += [self._keys_per_rename(gone_sql(table), rename_params(batch)) for batch in _batches(todo)]
+            for counts in stale:
+                for key, count in counts.items():
+                    results[key].stale[table.name] = results[key].stale.get(table.name, 0) + count
+        for c in passed:
+            result = results[_key(c.rename)]
+            if result.stale:
+                result.status, result.check = REFUSED, BACKUP_OUTDATED
 
     def _add_arrived(self, results: Mapping[Key, FundamentalsResult]) -> None:
         """Count the keys an earlier step's move brought to each rename's old symbol."""
@@ -1779,6 +1841,10 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
             "started before and not finished: the new symbol has some of its rows and the old symbol still has rows, "
             "and the rename no longer passes. A person decides whether to finish it or undo it from the backup"
         )),
+        (BACKUP_OUTDATED, (
+            "a stopped run backed up rows that have since changed or gone under the old symbol, so nothing more was "
+            "written. A person decides which are right and makes the two equal, and the next run then finishes it"
+        )),
         (OLD_ROWS_CHANGED, "applied before, and the old symbol's rows now differ from their backup"),
         (NEW_ROWS_MISSING, "applied before, and the new symbol no longer holds the rows"),
         (NEW_ROWS_DIFFER, (
@@ -1799,6 +1865,7 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
             rows_differ = "".join(
                 f", {count} in {table} {words}" for counts, words in (
                     (r.differing, "differ"), (r.shared, "may be another company's"),
+                    (r.stale, "no longer equal the backup"),
                 ) for table, count in counts.items()
             )
             lines.append(f"  {_named(r)}: {periods}{r.rows} rows stay{rows_differ}")
