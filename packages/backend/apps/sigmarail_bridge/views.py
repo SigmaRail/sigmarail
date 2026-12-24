@@ -23,6 +23,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
@@ -700,7 +701,7 @@ class DomainAPIRouteView(APIView):
                     **progress,
                     "error_message": job.error_message,
                     "failure": failure_reason(job.status, job.error_message),
-                    "result_summary": job.result_summary,
+                    "result_summary": unknown_alpha_beta(job.result_summary),
                     "lean_output_path": progress.get("lean_output_path", ""),
                     "is_shared": False,
                     "schedule": run_schedule(job.strategy_snapshot),
@@ -731,7 +732,7 @@ class DomainAPIRouteView(APIView):
                 "error_message": job.error_message,
                 "failure": failure_reason(job.status, job.error_message),
                 "strategy_content_hash": job.strategy_content_hash,
-                "result_summary": job.result_summary,
+                "result_summary": unknown_alpha_beta(job.result_summary),
                 "is_shared": False,
                 "schedule": run_schedule(job.strategy_snapshot),
                 "phase": run_phase(job.status, progress),

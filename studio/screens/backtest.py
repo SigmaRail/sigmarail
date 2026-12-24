@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from screens.spec_save import hash_algorithm_json, run_revision_stale
+from sigmarail.features.backtest_runs import unknown_alpha_beta
 
 
 def _parse_framework_slots(algo_json: str | None) -> dict[str, Any]:
@@ -187,7 +188,7 @@ def list_backtest_runs(
             pass
         rows = client.query(sql, parameters=params)
         for row in rows.result_rows:
-            d = dict(zip(rows.column_names, row))
+            d = unknown_alpha_beta(dict(zip(rows.column_names, row)))
             algo_json = d.pop("algorithm_json", None)
             # `strategy_algorithm_specs` stores no hash column — derive the spec's
             # current hash from the algorithm_json already selected above, via the

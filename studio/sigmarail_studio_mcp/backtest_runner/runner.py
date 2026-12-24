@@ -987,7 +987,8 @@ def _read_strategy_run_summary(job_id: str) -> dict[str, int | float | None] | N
             return None
         row = result.result_rows[0]
         return {
-            key: (float(value) if isinstance(value, (float, int)) else None)
+            # The stored alpha and beta are LEAN's own, not the run report's calculation (#1238).
+            key: (float(value) if isinstance(value, (float, int)) and key not in ("alpha", "beta") else None)
             for key, value in zip(columns, row)
         }
     finally:
@@ -1035,8 +1036,10 @@ def _read_lean_result_summary(output_path: Path) -> dict[str, int | float | None
         "total_fees": number("Total Fees"),
         "start_equity": number("Start Equity"),
         "end_equity": number("End Equity"),
-        "alpha": number("Alpha"),
-        "beta": number("Beta"),
+        # LEAN's Alpha and Beta read 0 on runs that had a benchmark, and are not the
+        # run report's calculation (#1238).
+        "alpha": None,
+        "beta": None,
         "volatility": number("Annual Standard Deviation"),
         "information_ratio": number("Information Ratio"),
     }

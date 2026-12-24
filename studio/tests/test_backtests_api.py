@@ -111,6 +111,8 @@ def test_list_backtest_runs_happy() -> None:
     assert out["runs"][0]["run_id"] == "run-abc123"
     assert out["runs"][0]["ir_id"] == "ir-model-x"
     assert out["runs"][0]["sharpe_ratio"] == 1.45
+    # The table holds LEAN's own alpha and beta, not the run report's calculation (#1238).
+    assert (out["runs"][0]["alpha"], out["runs"][0]["beta"]) == (None, None)
     assert out["runs"][0]["alpha_type"] == "RsiAlphaModel"
     assert out["runs"][0]["spec_title"] == "RSI Momentum Strategy"
     assert "algorithm_json" not in out["runs"][0]
