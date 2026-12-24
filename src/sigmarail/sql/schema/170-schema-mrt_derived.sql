@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS mrt_derived
     `fcf_to_ocf` Nullable(Float64) COMMENT 'kind=sigmarail_derived. fcf / nullIf(ncfo, 0).',
     `capex_to_da` Nullable(Float64) COMMENT 'kind=sigmarail_derived. capex_abs / nullIf(abs(depamor), 0).',
     `fcf_recon_gap` Nullable(Float64) COMMENT 'kind=sigmarail_derived. fcf - (ncfo + capex); expect ~0 when SF1 fields present.',
-    `capex_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.',
+    `capex_yoy_growth` Nullable(Float64) COMMENT 'kind=sigmarail_derived. (capex_abs - capex_abs four trailing-year rows earlier) / its absolute value; unknown when either value is unknown, the earlier value is 0, or the company has fewer than four earlier rows.',
     `capex_vs_5y` Nullable(Float64) COMMENT 'kind=sigmarail_derived. capex_abs / nullIf(avg(capex_abs) over prior 20 TTM rows, 0) when >=20 points.',
     `capex_to_ocf_industry_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Industry percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
     `capex_to_ocf_sector_rank` Nullable(Float64) COMMENT 'kind=sigmarail_derived. Sector percentile rank for capex_to_ocf (0-100). A company whose value is unknown has no rank and is not counted among its peers.',
@@ -102,13 +102,15 @@ mrt_with_yoy AS (
         m.capex_abs,
         t.industry,
         t.sector,
-        CASE WHEN COUNT(m.roa) OVER w_yoy_4q >= 5
+        -- Yearly growth needs five rows in the window and both ends known (ADR 0139 rule 2): the inputs are
+        -- Nullable, so an unknown end makes the growth unknown, and a blank between the ends doesn't.
+        CASE WHEN count() OVER w_yoy_4q >= 5
              THEN (m.roa - lagInFrame(m.roa, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(m.roa, 4) OVER w_yoy_4q), 0)
              ELSE NULL END as roa_yoy_growth_calc,
-        CASE WHEN COUNT(m.roe) OVER w_yoy_4q >= 5
+        CASE WHEN count() OVER w_yoy_4q >= 5
              THEN (m.roe - lagInFrame(m.roe, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(m.roe, 4) OVER w_yoy_4q), 0)
              ELSE NULL END as roe_yoy_growth_calc,
-        CASE WHEN COUNT(m.roic) OVER w_yoy_4q >= 5
+        CASE WHEN count() OVER w_yoy_4q >= 5
              THEN (m.roic - lagInFrame(m.roic, 4) OVER w_yoy_4q) / nullIf(abs(lagInFrame(m.roic, 4) OVER w_yoy_4q), 0)
              ELSE NULL END as roic_yoy_growth_calc,
         m.ncfo / nullIf(m.revenue, 0) AS ocf_margin_calc,
@@ -117,7 +119,7 @@ mrt_with_yoy AS (
         m.fcf / nullIf(m.ncfo, 0) AS fcf_to_ocf_calc,
         m.capex_abs / nullIf(abs(m.depamor), 0) AS capex_to_da_calc,
         m.fcf - (m.ncfo + m.capex) AS fcf_recon_gap_calc,
-        CASE WHEN COUNT(m.capex_abs) OVER w_yoy_4q >= 5
+        CASE WHEN count() OVER w_yoy_4q >= 5
              THEN (m.capex_abs - lagInFrame(m.capex_abs, 4) OVER w_yoy_4q)
                   / nullIf(abs(lagInFrame(m.capex_abs, 4) OVER w_yoy_4q), 0)
              ELSE NULL END as capex_yoy_growth_calc,

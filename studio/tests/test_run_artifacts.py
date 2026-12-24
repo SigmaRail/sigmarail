@@ -564,3 +564,267 @@ def test_benchmark_strip_without_a_captured_series_reads_the_price_return() -> N
     strip = get_run_benchmark_comparison(client, "run-1", benchmark="QQQ")
     assert strip["metrics"]["benchmark_total_return"] == -0.02
     assert client.price_reads == ["QQQ"]
+
+
+SUMMARY_POINTS_NOTE = (
+    "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, "
+    "so a short rise or fall may not show."
+)
+
+
+def _candle_run(stored_in="backtest_results"):
+    """A run with no recorded daily equity: LEAN's candles [time, open, high, low, close] only,
+    in the artifact ``stored_in``.
+
+    By close the run goes 100,000 → 110,000 → 99,000 (−1%, 10% below its peak); by open it would go
+    100,000 → 100,000 → 110,000 (+10%, no drawdown).
+    """
+    days = ("2026-09-01", "2026-09-02", "2026-09-03")
+    stamps = (1788220800, 1788307200, 1788393600)
+    candles = [
+        [stamps[0], 100000.0, 100000.0, 100000.0, 100000.0],
+        [stamps[1], 100000.0, 112000.0, 100000.0, 110000.0],
+        [stamps[2], 110000.0, 110000.0, 98000.0, 99000.0],
+    ]
+    payload = {"charts": {"Strategy Equity": {"series": {
+        "Equity": {"values": candles},
+        "Return": {"values": [[stamps[0], 0.0], [stamps[1], 10.0]]},
+    }}}}
+
+    class Client:
+        def query(self, sql, parameters=None):
+            result = MagicMock(result_rows=[], column_names=["run_id"])
+            if "FROM strategy_runs" in sql:
+                result.result_rows = [("run-1",)]
+            elif "strategy_run_artifacts" in sql and "'v3_sessions'" not in sql:
+                if (parameters or {}).get("atype", "backtest_results") == stored_in:
+                    result.result_rows = [(json.dumps(payload),)]
+            elif "screener_price_tech_daily" in sql:
+                result.result_rows = [(day, 100.0) for day in days]
+            return result
+
+    return Client(), stamps
+
+
+def test_equity_reads_each_candles_close_and_a_two_value_point_its_value() -> None:
+    from screens.run_artifacts import get_run_chart_series
+
+    client, stamps = _candle_run()
+    curve = get_run_equity_curve(client, "run-1")
+    assert curve["points"] == [
+        {"t": stamps[0], "equity": 100000.0}, {"t": stamps[1], "equity": 110000.0}, {"t": stamps[2], "equity": 99000.0},
+    ]
+    series = get_run_chart_series(client, "run-1", chart="Strategy Equity", series="Return")
+    assert series["points"] == [{"t": stamps[0], "value": 0.0}, {"t": stamps[1], "value": 10.0}]
+
+
+def test_a_candle_without_a_readable_close_is_left_out() -> None:
+    from screens.run_artifacts import _extract_equity_points
+
+    payload = {"charts": {"Strategy Equity": {"series": {"Equity": {"values": [
+        [1, 100.0, 100.0, 100.0, None], [2, 100.0, 120.0, 100.0, 120.0],
+    ]}}}}}
+    assert _extract_equity_points(payload) == [{"t": 2, "equity": 120.0}]
+
+
+def test_returns_and_drawdown_without_recorded_daily_equity_use_the_closes() -> None:
+    from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
+
+    client, _ = _candle_run()
+    assert get_run_benchmark_comparison(client, "run-1")["metrics"]["strategy_total_return"] == -0.01
+    assert get_run_drawdown_analytics(client, "run-1")["max_drawdown"] == -0.1
+    normalized = [round(p["normalized"], 6) for p in compare_runs(client, ["run-1"])["runs"][0]["points"]]
+    assert normalized == [100.0, 110.0, 99.0]
+
+
+@pytest.mark.parametrize("stored_in, note", [("summary", SUMMARY_POINTS_NOTE), ("backtest_results", None)])
+def test_only_a_curve_from_the_summary_carries_the_note(stored_in, note) -> None:
+    from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
+
+    client, _ = _candle_run(stored_in)
+    curve = get_run_equity_curve(client, "run-1")
+    assert (curve["source"], curve["count"], curve["points_note"]) == (stored_in, 3, note)
+    assert get_run_drawdown_analytics(client, "run-1")["points_note"] == note
+    assert get_run_benchmark_comparison(client, "run-1")["points_note"] == note
+    assert compare_runs(client, ["run-1"])["runs"][0]["points_note"] == note
+
+
+def test_a_curve_from_neither_artifact_carries_no_note() -> None:
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    # A run that recorded its equity at each session draws those.
+    recorded, _ = _v3_benchmark_run()
+    assert get_run_benchmark_comparison(recorded, "run-1")["points_note"] is None
+    empty = MagicMock()
+    empty.query.return_value = MagicMock(result_rows=[])
+    assert get_run_equity_curve(empty, "run-1")["points_note"] is None
+
+
+def _run_client(*, results=None, sessions=None, prices=(), broken_prices=False):
+    """A finished run that made 20% on $50,000, with only the artifacts given.
+
+    ``results`` is the stored ``backtest_results`` text, ``sessions`` the recorded sessions and
+    ``prices`` the warehouse's (date, close) rows for any benchmark.
+    """
+    run = {"run_id": "run-1", "period_start": "2026-01-05", "period_end": "2026-03-31", "start_equity": 50000.0,
+           "end_equity": 60000.0, "total_return": 0.2, "max_drawdown": 0.1}
+
+    class Client:
+        def query(self, sql, parameters=None):
+            result = MagicMock(result_rows=[], column_names=[])
+            if "FROM strategy_runs" in sql:
+                result.column_names = [c.strip() for c in sql.split("SELECT ")[1].split(" FROM ")[0].split(",")]
+                result.result_rows = [tuple(run.get(c) for c in result.column_names)]
+            elif "'v3_sessions'" in sql:
+                if sessions is not None:
+                    result.result_rows = [(json.dumps({"sessions": sessions}),)]
+            elif "strategy_run_artifacts" in sql:
+                if results is not None and (parameters or {}).get("atype", "backtest_results") == "backtest_results":
+                    result.result_rows = [(results,)]
+            elif "screener_price_tech_daily" in sql or "FROM sep" in sql:
+                if broken_prices:
+                    raise RuntimeError("connection reset by 10.0.0.1")
+                result.result_rows = list(prices)
+            return result
+
+    return Client()
+
+
+@pytest.mark.parametrize("results", [None, "{not json"])
+def test_a_run_without_readable_results_has_no_invented_figures(results) -> None:
+    """#1450: such a run was served a made-up equity curve, made-up months, a drawdown and an 85%
+    exposure worked out from its start, end and total return."""
+    from screens.run_artifacts import (
+        compare_runs, get_run_drawdown_analytics, get_run_monthly_returns, get_run_portfolio_exposure,
+    )
+
+    client = _run_client(results=results)
+
+    curve = get_run_equity_curve(client, "run-1")
+    assert (curve["points"], curve["count"], curve["source"]) == ([], 0, None)
+    months = get_run_monthly_returns(client, "run-1")
+    assert (months["matrix"], months["years"], months["total_months"], months["win_rate_months"]) == ({}, [], 0, None)
+    drawdown = get_run_drawdown_analytics(client, "run-1")
+    assert (drawdown["series"], drawdown["episodes"]) == ([], [])
+    assert (drawdown["max_drawdown"], drawdown["current_drawdown"]) == (None, None)
+    assert get_run_portfolio_exposure(client, "run-1") == {
+        "run_id": "run-1", "series": [], "count": 0, "max_holdings": None, "avg_long_pct": None, "error": None,
+    }
+    compared = compare_runs(client, ["run-1"])["runs"][0]
+    assert (compared["points"], compared["point_count"]) == ([], 0)
+    assert compared["metrics"]["total_return"] == 0.2  # the stored result is still shown
+
+
+def test_compared_curves_leave_out_a_point_without_equity() -> None:
+    from screens.run_artifacts import compare_runs
+
+    points = [{"t": 1, "equity": None}, {"t": 2, "equity": 80000.0}, {"t": 3, "equity": None}, {"t": 4, "equity": 60000.0}]
+    with patch("screens.run_artifacts.get_run_equity_curve", return_value={"points": points}):
+        run = compare_runs(_run_client(), ["run-1"])["runs"][0]
+    assert run["points"] == [
+        {"t": 2, "equity": 80000.0, "normalized": 100.0}, {"t": 4, "equity": 60000.0, "normalized": 75.0},
+    ]
+
+
+def test_a_month_with_no_recorded_return_is_left_out_and_its_year_has_no_total() -> None:
+    from screens.run_artifacts import get_run_monthly_returns
+
+    results = json.dumps({"rollingWindow": {
+        "M1_20260131": {"portfolioStatistics": {"totalNetProfit": "0"}},
+        "M1_20260228": {"portfolioStatistics": {}},
+        "M1_20260331": {"portfolioStatistics": {"totalNetProfit": "-0.05"}},
+    }})
+    out = get_run_monthly_returns(_run_client(results=results), "run-1")
+    assert {month: round(value, 6) for month, value in out["matrix"]["2026"].items()} == {"1": 0.0, "3": -0.05}
+    assert (out["total_months"], out["win_months"], out["win_rate_months"]) == (2, 0, 0.0)
+
+
+def _curve(*points) -> str:
+    """Stored results holding only an equity curve, from (month, day, UTC hour, equity) in 2026."""
+    from datetime import datetime, timezone
+
+    values = [[datetime(2026, mo, day, hour, tzinfo=timezone.utc).timestamp(), equity] for mo, day, hour, equity in points]
+    return json.dumps({"charts": {"Strategy Equity": {"series": {"Equity": {"values": values}}}}})
+
+
+def _year_2026(results: str) -> dict:
+    from screens.run_artifacts import get_run_monthly_returns
+
+    out = get_run_monthly_returns(_run_client(results=results), "run-1")
+    served = {month: round(value, 6) for month, value in out["matrix"]["2026"].items()}
+    return served | {"months": out["total_months"], "profitable": out["win_months"], "share": out["win_rate_months"]}
+
+
+def test_a_month_with_one_equity_point_has_no_return_and_its_year_no_total() -> None:
+    """The run is 5 January to 31 March: January rises 10%, February has one point, March is flat."""
+    results = _curve((1, 6, 5, 50000), (1, 30, 5, 55000), (2, 10, 5, 60000), (3, 3, 5, 66000), (3, 31, 4, 66000))
+    assert _year_2026(results) == {"1": 0.1, "3": 0.0, "months": 2, "profitable": 1, "share": 0.5}
+
+
+def test_a_partial_first_year_with_no_gap_keeps_its_total() -> None:
+    # 1.1 x 0.9 - 1 = -1%. The run ends on 31 March, whose equity is stamped midnight in New York: 1 April in UTC.
+    results = _curve((2, 3, 5, 50000), (2, 27, 5, 55000), (3, 3, 5, 60000), (3, 31, 4, 54000), (4, 1, 4, 54000))
+    assert _year_2026(results) == {"2": 0.1, "3": -0.1, "YTD": -0.01, "months": 2, "profitable": 1, "share": 0.5}
+
+
+EXPOSURE_SESSIONS = [
+    {"session": "2026-01-05", "equity": 50000.0, "cash": 50000.0, "positions": {}},
+    {"session": "2026-01-06", "equity": 50000.0, "cash": 20000.0, "positions": {"AAA": {}, "BBB": {}}},
+    {"session": "2026-01-07", "equity": 40000.0, "cash": -10000.0, "positions": {"AAA": {}, "BBB": {}, "CCC": {}}},
+    {"session": "2026-01-08", "equity": 40000.0, "positions": {"AAA": {}}},
+    {"session": "2026-01-09", "equity": 0.0, "cash": 0.0, "positions": {}},
+]
+
+
+def test_exposure_is_what_each_session_recorded() -> None:
+    """An all-cash session is a real 0%, borrowed cash goes above 100%, and a session without cash
+    or without equity has no point."""
+    from screens.run_artifacts import get_run_portfolio_exposure
+    from sigmarail.features.run_facts import _account
+
+    out = get_run_portfolio_exposure(_run_client(sessions=EXPOSURE_SESSIONS), "run-1")
+
+    assert out["series"] == [
+        {"date": "2026-01-05", "equity": 50000.0, "long_value": 0.0, "cash_value": 50000.0,
+         "long_pct": 0.0, "cash_pct": 100.0, "holdings_count": 0},
+        {"date": "2026-01-06", "equity": 50000.0, "long_value": 30000.0, "cash_value": 20000.0,
+         "long_pct": 60.0, "cash_pct": 40.0, "holdings_count": 2},
+        {"date": "2026-01-07", "equity": 40000.0, "long_value": 50000.0, "cash_value": -10000.0,
+         "long_pct": 125.0, "cash_pct": -25.0, "holdings_count": 3},
+    ]
+    assert (out["count"], out["max_holdings"], out["avg_long_pct"], out["error"]) == (3, 3, 61.7, None)
+    # The run facts view shows the same shares, and none for the same two sessions.
+    assert [_account(session)["exposure"] for session in EXPOSURE_SESSIONS] == [0.0, 0.6, 1.25, None, None]
+
+
+_FIVE_DAYS = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09"]
+_FIVE_SESSIONS = [{"session": d, "equity": 100.0 + i} for i, d in enumerate(_FIVE_DAYS)]
+_FIVE_PRICES = [(d, 200.0 + 2 * i) for i, d in enumerate(_FIVE_DAYS)]
+
+
+@pytest.mark.parametrize("run, reason, rolling_reason", [
+    ({"prices": _FIVE_PRICES}, "no_run_equity", "no_run_equity"),
+    ({"sessions": _FIVE_SESSIONS}, "no_benchmark_prices", "no_benchmark_prices"),
+    # Prices exist, but on none of the run's dates.
+    ({"sessions": _FIVE_SESSIONS, "prices": [("2026-01-10", 200.0)]}, "no_benchmark_prices", "no_benchmark_prices"),
+    ({"sessions": _FIVE_SESSIONS, "prices": [(d, None) for d in _FIVE_DAYS]}, "no_benchmark_prices", "no_benchmark_prices"),
+    ({"sessions": _FIVE_SESSIONS, "broken_prices": True}, "benchmark_read_failed", "benchmark_read_failed"),
+    ({"sessions": _FIVE_SESSIONS, "prices": _FIVE_PRICES[:4]}, None, "too_few_sessions"),
+    ({"sessions": _FIVE_SESSIONS, "prices": _FIVE_PRICES}, None, None),
+])
+def test_the_benchmark_comparison_and_rolling_statistics_say_why_they_are_missing(run, reason, rolling_reason) -> None:
+    from screens.run_artifacts import get_run_benchmark_comparison, get_run_rolling_statistics
+
+    comparison = get_run_benchmark_comparison(_run_client(**run), "run-1")
+    assert comparison["reason"] == reason
+    if reason:
+        assert (comparison["series"], comparison["metrics"]) == ([], None)
+        assert "10.0.0.1" not in comparison["error"]
+    else:
+        assert comparison["metrics"]["strategy_total_return"] == 0.04
+        assert comparison["metrics"]["benchmark_total_return"] == (0.03 if rolling_reason else 0.04)
+        assert comparison["error"] is None
+
+    rolling = get_run_rolling_statistics(_run_client(**run), "run-1")
+    assert rolling["reason"] == rolling_reason
+    assert len(rolling["rolling_series"]) == (0 if rolling_reason else 4)

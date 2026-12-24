@@ -242,6 +242,35 @@ describe("How do you want to begin? (#431, #671)", () => {
   });
 });
 
+describe("where focus goes on New strategy (#1412)", () => {
+  const heading = () => screen.getByRole("heading", { level: 1, name: "How do you want to begin?" });
+
+  it("the page's heading at once; Tab goes on to its first control, and a slow examples answer leaves focus there", async () => {
+    let serve: (answer: StrategyExample[]) => void = () => undefined;
+    examples.mockReturnValue(new Promise((resolve) => (serve = resolve)));
+    renderLanding({ choosing: true });
+    expect(heading()).toHaveFocus();
+    expect(heading()).toHaveAttribute("tabindex", "-1");
+    await userEvent.tab();
+    const first = screen.getByRole("button", { name: "Open a saved strategy" });
+    expect(first).toHaveFocus();
+    serve(served());
+    await card("spy-buy-and-hold");
+    expect(first).toHaveFocus();
+  });
+
+  it("a slow examples answer doesn't bring focus back once the person has left the heading", async () => {
+    let serve: (answer: StrategyExample[]) => void = () => undefined;
+    examples.mockReturnValue(new Promise((resolve) => (serve = resolve)));
+    renderLanding({ choosing: true });
+    await userEvent.click(document.body);
+    expect(document.body).toHaveFocus();
+    serve(served());
+    await card("spy-buy-and-hold");
+    expect(document.body).toHaveFocus();
+  });
+});
+
 describe("Read it (#671)", () => {
   const readButton = (name: string) => screen.getByRole("button", { name: `Read it: ${name}` });
 
@@ -261,6 +290,27 @@ describe("Read it (#671)", () => {
     view.again({ readingId: null });
     expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveFocus();
     expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("Read it moves focus to the example's name, once; Tab goes on to Copy and edit (#1412)", async () => {
+    let described: (answer: unknown) => void = () => undefined;
+    (validateV3Document as jest.Mock).mockReturnValue(new Promise((resolve) => (described = resolve)));
+    const view = renderLanding({ choosing: true });
+    await press("Read it", await card("trend-template-breakout"));
+    view.again({ choosing: true, readingId: "trend-template-breakout" });
+    const name = screen.getByRole("heading", { level: 1, name: BREAKOUT });
+    expect(name).toHaveFocus();
+    expect(name).toHaveAttribute("tabindex", "-1");
+    await userEvent.tab();
+    const next = screen.getByRole("button", { name: /^Copy and edit/ });
+    expect(next).toHaveFocus();
+    // The rules' sentences arriving later doesn't take focus back.
+    described({ valid: true, diagnostics: [], rules: RULES["trend-template-breakout"], expressions: EXPRESSIONS["trend-template-breakout"] });
+    await screen.findByTestId("example-slot-universe");
+    expect(next).toHaveFocus();
+    // Back: that example's Read it, not the page's heading.
+    view.again({ choosing: true, readingId: null });
+    expect(readButton(BREAKOUT)).toHaveFocus();
   });
 
   it("asks for the example by address", async () => {

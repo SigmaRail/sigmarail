@@ -15,6 +15,7 @@ import {
   Lock,
   Mail,
   Monitor,
+  Plug,
   Shield,
   ShieldCheck,
   User,
@@ -25,6 +26,7 @@ import { Helmet } from 'react-helmet-async';
 import { FormattedMessage, useIntl } from 'react-intl';
 
 import { ActiveSessions } from '../../shared/components/auth/activeSessions';
+import { ConnectedApps } from '../../shared/components/auth/connectedApps';
 import { AvatarForm } from '../../shared/components/auth/avatarForm';
 import { ChangePasswordForm } from '../../shared/components/auth/changePasswordForm';
 import { EditProfileForm } from '../../shared/components/auth/editProfileForm';
@@ -373,6 +375,25 @@ export const Profile = () => {
           </CardHeader>
           <CardContent>
             <ActiveSessions />
+          </CardContent>
+        </Card>
+
+        {/* Connected Apps Card */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Plug className="h-5 w-5" />
+              <FormattedMessage defaultMessage="Connected apps" id="Auth / Profile details / Connected apps header" />
+            </CardTitle>
+            <CardDescription>
+              <FormattedMessage
+                defaultMessage="AI assistants and other apps that use SigmaRail with your account. An app can never do more than you can."
+                id="Auth / Profile details / Connected apps label"
+              />
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ConnectedApps />
           </CardContent>
         </Card>
       </div>

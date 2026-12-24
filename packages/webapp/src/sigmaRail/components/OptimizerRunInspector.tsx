@@ -8,19 +8,18 @@ import type { OptimizerRunPoint } from "../types";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runMonthlyReturnsQuery } from "../lib/runDetailQueries";
 import { PanelState, panelStatus } from "./PanelState";
+import { PointsNote } from "./PointsNote";
 
 export function OptimizerRunInspector({
   runPoint,
   onOpenInRunsTab,
   onPromoteRun,
   onEditInComposer,
-  oosDays = 0,
 }: {
   runPoint: OptimizerRunPoint | null;
   onOpenInRunsTab?: (runId: string) => void;
   onPromoteRun?: (runId: string) => void;
   onEditInComposer?: (irId: string, runPoint: OptimizerRunPoint) => void;
-  oosDays?: number;
 }) {
   const runId = runPoint?.run_id ?? "";
 
@@ -51,6 +50,7 @@ export function OptimizerRunInspector({
     );
   }
 
+  const equityStatus = panelStatus(equityQuery, { what: "the equity curve" });
   const m = reportQuery.data?.metrics;
   const metrics = {
     sharpe: m?.sharpe_ratio ?? runPoint.sharpe_ratio,
@@ -63,8 +63,8 @@ export function OptimizerRunInspector({
     orders: m?.total_orders ?? runPoint.total_orders,
   };
 
-  const stability = runPoint.stability_score ?? 1.0;
-  const isPlateau = stability >= 0.7;
+  const stability = runPoint.stability_score;
+  const isPlateau = stability != null && stability >= 0.7;
 
   return (
     <div data-testid="optimizer-run-inspector" className="flex h-full flex-col overflow-y-auto rounded-lg border border-line bg-surface p-3.5 shadow-sm space-y-3">
@@ -131,7 +131,7 @@ export function OptimizerRunInspector({
         </div>
       </div>
 
-      {/* Quant Scorecards (8 Metrics + Stability Index) */}
+      {/* Quant Scorecards; Stability only when it was calculated (#1459) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Sharpe</span>
@@ -175,45 +175,29 @@ export function OptimizerRunInspector({
             {metrics.orders != null ? metrics.orders : "—"}
           </span>
         </div>
-        <div className="rounded border border-line bg-surface-sunk p-2">
-          <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
-          <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
-            {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
-          </span>
-        </div>
+        {stability != null ? (
+          <div className="rounded border border-line bg-surface-sunk p-2">
+            <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
+            <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
+              {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
+            </span>
+          </div>
+        ) : null}
       </div>
 
-      {/* Out-of-Sample (OOS) Efficiency Badge if available */}
-      {oosDays > 0 && runPoint.oos_sharpe_ratio != null && (
-        <div className="flex items-center justify-between rounded border border-accent/30 bg-accent/10 px-3 py-1.5 text-[11px]">
-          <span className="text-ink-muted">
-            OOS Validation ({oosDays} days): <span className="font-bold text-ink">Sharpe {formatNumber(runPoint.oos_sharpe_ratio, { digits: 2 })}</span>
-          </span>
-          <span className="font-bold text-accent">
-            Efficiency: {formatPercent(runPoint.oos_efficiency ?? 0.85, { digits: 0 })}
-          </span>
-        </div>
-      )}
-
-      {/* Equity Curve with IS/OOS Boundary */}
+      {/* Equity Curve */}
       <div className="space-y-1">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
-            Cumulative Equity Curve {oosDays > 0 ? "(IS vs OOS Forward Test)" : ""}
+            Cumulative Equity Curve
           </span>
-          {equityQuery.isLoading ? (
-            <PanelState size="row" testId="optimizer-equity-state" status={{ kind: "loading", what: "the equity curve" }} />
-          ) : null}
         </div>
         <div className="h-44 w-full rounded border border-line bg-surface-sunk p-1">
-          {equityQuery.data?.points && equityQuery.data.points.length > 0 ? (
-            <EquityCurveChart points={equityQuery.data.points} />
-          ) : (
-            <div className="flex h-full items-center justify-center text-[11px] text-ink-faint">
-              {equityQuery.isLoading ? "Loading equity curve…" : "No equity data available"}
-            </div>
-          )}
+          <PanelState size="inline" className="h-full justify-center" testId="optimizer-equity-state" status={equityStatus}>
+            <EquityCurveChart points={equityQuery.data?.points ?? []} />
+          </PanelState>
         </div>
+        <PointsNote note={equityQuery.data?.points_note} />
       </div>
 
       {/* Monthly Returns Heatmap */}
@@ -221,13 +205,11 @@ export function OptimizerRunInspector({
         <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
           Monthly Returns Matrix
         </span>
-        {monthlyQuery.data ? (
-          <MonthlyReturnsHeatmap data={monthlyQuery.data} status={panelStatus(monthlyQuery, { what: "the monthly returns" })} />
-        ) : (
-          <div className="rounded border border-line bg-surface-sunk p-3 text-center text-[11px] text-ink-faint">
-            {monthlyQuery.isLoading ? "Loading monthly returns…" : "Monthly matrix pending"}
-          </div>
-        )}
+        <MonthlyReturnsHeatmap
+          data={monthlyQuery.data}
+          status={panelStatus(monthlyQuery, { what: "the monthly returns" })}
+          showHeading={false}
+        />
       </div>
     </div>
   );

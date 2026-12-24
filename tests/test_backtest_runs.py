@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sigmarail.features.backtest_runs import list_backtest_runs
+from sigmarail.features.backtest_runs import list_backtest_runs, unknown_alpha_beta
 
 
 class _Result:
@@ -51,3 +51,19 @@ def test_filters_become_bound_parameters():
     assert "ir_id = %(ir_id)s" in sql and params["ir_id"] == "s"
     assert params["min_sharpe"] == 1.0
     assert "run_type" not in sql.split("FROM", 1)[1]
+
+
+def test_alpha_and_beta_stored_by_lean_read_unknown():
+    """#1238: the table holds LEAN's own Alpha and Beta, stored as 0; the run report calculates them itself."""
+    client = FakeClient([{**RUN, "sharpe_ratio": 1.45, "alpha": 0.0, "beta": 0.0}])
+    run = list_backtest_runs(client, ["r1"])["runs"][0]
+    assert (run["alpha"], run["beta"], run["sharpe_ratio"]) == (None, None, 1.45)
+
+
+def test_a_stored_summary_reads_alpha_and_beta_as_unknown():
+    stored = {"total_return": 0.12, "alpha": 0.0, "beta": 0.0}
+    assert unknown_alpha_beta(stored) == {"total_return": 0.12, "alpha": None, "beta": None}
+    assert stored == {"total_return": 0.12, "alpha": 0.0, "beta": 0.0}
+    # A summary without the two figures gains none, and a job without a summary keeps none.
+    assert unknown_alpha_beta({"total_return": 0.12}) == {"total_return": 0.12}
+    assert unknown_alpha_beta(None) is None

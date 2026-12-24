@@ -50,7 +50,9 @@ export function EquityCurveChart({
     return (
       <div className={className ?? "rounded border border-line bg-surface px-3 py-6 text-center text-[12px] text-ink-muted"}>
         {title ? <div className="font-medium text-ink-muted mb-2">{title}</div> : null}
-        Series unavailable for this run.
+        {points.length === 1
+          ? "Only one equity value is available for this run, so there is no line to draw."
+          : "The equity history isn't available for this run."}
       </div>
     );
   }

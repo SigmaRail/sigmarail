@@ -533,3 +533,123 @@ def test_a_historical_date_without_earnings_compares_later_reports_with_no_forec
     assert [calibration[k] for k in
             ("projected_eps_1y", "eps_beat_1y_pct", "projected_target_normal_pe", "target_achieved_pct")
             ] == [None] * 4
+
+
+class _StockClient:
+    """Answers the snapshot, the chart series and the forecast row; every other query has no rows."""
+
+    def __init__(self, snapshot, bars, forecast_row=None):
+        self.snapshot, self.bars, self.forecast_row = snapshot, bars, forecast_row
+
+    def query(self, sql, parameters=None):
+        rows, columns = [], []
+        if "SELECT\n        p.ticker" in sql:
+            rows, columns = [tuple(self.snapshot.values())], list(self.snapshot)
+        elif "AS rs_line" in sql:
+            rows = self.bars
+        elif "date = toDate(%(as_of)s) AND model_type" in sql and self.forecast_row:
+            rows = [self.forecast_row]
+        return type("Result", (), {"result_rows": rows, "column_names": columns})()
+
+
+def _bar(n, open_=10.0, high=12.0, low=8.0, close=10.0, volume=1000.0, *, sma20d=None, ema21d=None, eps=None):
+    """One chart row, in the order the chart query selects its 20 columns."""
+    return (_day(n), open_, high, low, close, volume, None, sma20d, None, None, ema21d, None, None,
+            None, None, eps, None, None, None, None)
+
+
+def _stock(bars, *, as_of=1, forecast_row=None, **snapshot):
+    client = _StockClient({"ticker": "ZZQ", "date": _day(as_of), **snapshot}, bars, forecast_row)
+    return stock_introspection.get_stock_introspection(
+        client, "ZZQ", _day(as_of).isoformat(), history_days=30, include_dossier=False
+    )
+
+
+def test_a_missing_21_day_ema_is_unknown_not_the_20_day_average():
+    """#1102: a 20-day simple average was served as the 21-day EMA."""
+    out = _stock([_bar(1, sma20d=9.5), _bar(2, sma20d=9.6, ema21d=9.8)], as_of=2,
+                 close=10.0, sma20d=9.6, ema21d=None)
+    assert [(c["sma20"], c["ema21"]) for c in out["chart_series"]] == [(9.5, None), (9.6, 9.8)]
+    assert (out["as_of_kpis"]["sma20d"], out["as_of_kpis"]["ema21d"]) == (9.6, None)
+
+
+def test_a_day_without_a_stored_price_has_no_candle_at_zero():
+    """#1102: a missing price or volume was served as 0. A stored 0 volume stays 0."""
+    out = _stock([_bar(1, None, None, None, None, None), _bar(2, None, 12.0, 8.0, 10.0, 0.0)],
+                 as_of=2, close=10.0)
+    assert [[c[k] for k in ("time", "open", "high", "low", "close", "volume")] for c in out["chart_series"]] == [
+        ["2031-12-01", None, None, None, None, None],
+        ["2031-12-02", None, 12.0, 8.0, 10.0, 0.0],
+    ]
+
+
+def test_an_as_of_day_without_a_close_compares_nothing_with_a_price_of_zero():
+    """#1102: a missing close read as $0, so the stock was "Significantly Undervalued" at -100%."""
+    out = _stock([_bar(1, eps=0.5), _bar(2, None, None, None, None, None, eps=0.5), _bar(3, eps=0.5)],
+                 as_of=2, close=None, mrt_epsdil=0.5, sma50d=9.0, sma150d=8.5, sma200d=8.0)
+    # 10 / 0.5 = 20x on the priced days, so fair value is 0.5 x 20.
+    valuation = out["valuation_forecast"]
+    assert [valuation[k] for k in ("fair_value_price", "valuation_spread_pct", "valuation_status")] == [10.0, None, None]
+    assert out["trend_template"] is None
+    assert out["forecast_calibration"]["origin_price"] is None
+    assert out["forward_stats"] == {
+        "forward_sessions_available": 1, "return_5d_pct": None, "return_20d_pct": None, "return_60d_pct": None,
+        "return_250d_pct": None, "max_gain_pct": None, "max_loss_pct": None,
+    }
+
+
+def test_later_days_without_a_price_are_left_out_of_the_forward_outcome():
+    """#1102: a missing later price read as 0, a fall of 100%."""
+    unpriced = (None, None, None, None, None)
+    out = _stock([_bar(1), _bar(2, high=15.0, low=9.0), _bar(3, *unpriced), _bar(4, high=13.0, low=7.5),
+                  _bar(5, high=11.0, low=9.0), _bar(6, *unpriced)], close=10.0)
+    # The fifth and last later day has no close; the known highs and lows peak at 15 and bottom at 7.5.
+    assert out["forward_stats"] == {
+        "forward_sessions_available": 5, "return_5d_pct": None, "return_20d_pct": None, "return_60d_pct": None,
+        "return_250d_pct": None, "max_gain_pct": 50.0, "max_loss_pct": -25.0,
+    }
+    calibration = out["forecast_calibration"]
+    assert (calibration["actual_peak_price"], calibration["actual_latest_price"]) == (15.0, None)
+
+
+def test_later_days_with_no_price_at_all_have_no_forward_outcome():
+    out = _stock([_bar(1), _bar(2, None, None, None, None, None)], close=10.0)
+    assert (out["forward_stats"]["max_gain_pct"], out["forward_stats"]["max_loss_pct"]) == (None, None)
+    assert out["forecast_calibration"]["actual_peak_price"] is None
+
+
+def test_the_one_year_track_runs_to_day_252_of_the_forecast():
+    """#1083: every forecast bar read the last day's number, so the one-year track was never served."""
+    out = _stock([_bar(1, eps=0.5)], close=10.0, mrt_epsdil=0.5, forecast_row=(0.0, 0.5, 0.5, 7.5, 10.0, 0.0, 1.0))
+    bars = {c["time"]: (c["fwd_track_1y"], c["fwd_track_2y"]) for c in out["chart_series"] if c["is_forecast"]}
+    # No growth: 0.5 x 20 on every day. Day 1 is 2 Dec 2031; day 252 is 9 Aug 2032, a Monday.
+    assert (bars["2031-12-02"], bars["2032-08-09"]) == ((10.0, 10.0), (10.0, 10.0))
+    assert bars["2032-08-10"] == (None, 10.0)
+    assert {t for t, (one_year, _) in bars.items() if one_year is not None} == {t for t in bars if t <= "2032-08-09"}
+
+
+def _trend_checks(**snapshot):
+    """The passed checks and the score for a stock at $10 with a rising stack and an RS rating of 80."""
+    out = _stock([_bar(1)], close=10.0, sma50d=9.0, sma150d=8.5, sma200d=8.0, high_52w=11.0, low_52w=7.0,
+                 rs_rating=80.0, **snapshot)
+    template = out["trend_template"]
+    return [item["id"] for item in template["items"] if item["passed"]], template["score"], template["all_passed"]
+
+
+def test_a_rising_200_day_average_passes_its_check():
+    """#1451: every other check passes here, so the rising flag is the eighth."""
+    assert _trend_checks(sma200d_rising_30d=1) == (
+        ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"], "8/8", True)
+
+
+def test_a_falling_200_day_average_does_not_pass_its_check():
+    """#1451: the check passed for any stock that had a 200-day average at all."""
+    assert _trend_checks(sma200d_rising_30d=0) == (
+        ["c1", "c2", "c4", "c5", "c6", "c7", "c8"], "7/8", False)
+
+
+def test_a_200_day_average_with_no_rising_flag_does_not_pass_its_check():
+    """#1451: a missing flag is not a rising average, whether the column is null or absent."""
+    expected = (["c1", "c2", "c4", "c5", "c6", "c7", "c8"], "7/8", False)
+    assert _trend_checks(sma200d_rising_30d=None) == expected
+    assert _trend_checks() == expected

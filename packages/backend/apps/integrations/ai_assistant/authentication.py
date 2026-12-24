@@ -85,5 +85,14 @@ class TailscaleMCPGatewayAuthentication(BaseAuthentication):
         if not identity.user.is_active or not identity.user.is_confirmed:
             raise AuthenticationFailed("The linked AppTension user is inactive or unconfirmed")
         identity.save(update_fields=["last_seen_at"])
-        return identity.user, {"gateway": True, "issuer": payload["iss"], "subject": payload["sub"]}
+        # The app's OAuth client ID (ADR 0146). It is absent when the sign-in service returned none.
+        client_id = payload.get("client_id")
+        if not isinstance(client_id, str) or len(client_id) > 255:
+            client_id = ""
+        return identity.user, {
+            "gateway": True,
+            "issuer": payload["iss"],
+            "subject": payload["sub"],
+            "client_id": client_id,
+        }
 

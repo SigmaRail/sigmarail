@@ -5,7 +5,7 @@ import { cn } from "../../lib/utils";
 import { useLearn } from "../../learn/LearnProvider";
 import { formatDate, formatNumber } from "../../lib/format";
 import type { UniverseFunnel } from "../../api/universeFunnel";
-import { UndoLine } from "../ruleFieldPicker/FieldNotice";
+import { PROBLEM_LOOK, UndoLine } from "../ruleFieldPicker/FieldNotice";
 import { TryAgainButton } from "../TryAgainButton";
 import { columnNameToShow, isEmptySortKey, isLookBack, LookBackProblems, placeQueryProblems } from "./LookBackProblems";
 import { V3DiagnosticList } from "./V3DiagnosticList";
@@ -80,6 +80,9 @@ export type V3QueryEditorProps = {
 
 const selectClass =
   "h-7 rounded border border-line bg-surface px-1.5 text-[11px] text-ink focus:outline-none focus:ring-1 focus:ring-accent";
+
+/** At least 44 px to tap at 1024 px wide and below (#1396). */
+const TAP_SIZE = "max-[1024px]:min-h-11 max-[1024px]:min-w-11";
 
 /** The query's labels column: "Screen for", "Sort by", "Keep". */
 const rowLabel = "w-20 shrink-0 pt-1 text-[11px] font-semibold text-ink-muted";
@@ -250,8 +253,8 @@ function ScannedLine({ shown: { counts, topic, period } }: { shown: Shown }) {
   if (counts.waits) {
     return (
       <div data-testid="query-funnel-scanned" className="relative text-[11px] text-ink-muted">
-        <span className="text-warn">{counts.waits}</span>
-        {period ? <> · {period}</> : null}
+        <p className={PROBLEM_LOOK}>{counts.waits}</p>
+        {period ? <div className="mt-1">{period}</div> : null}
       </div>
     );
   }
@@ -442,7 +445,7 @@ function DoneButton({ path, label }: { path: string; label: string }) {
       data-learn-pass=""
       data-path={`${path}:close`}
       aria-label={`Done editing ${label}`}
-      className="text-[10px] text-accent hover:underline"
+      className={cn("text-[10px] text-accent hover:underline", TAP_SIZE)}
       onClick={() => view?.setOpen(path, false)}
     >
       Done
@@ -787,7 +790,7 @@ export function OrderKeysEditor({
           <select
             aria-label={`${label} ${i + 1} direction`}
             data-path={`${path}[${i}].direction`}
-            className={selectClass}
+            className={cn(selectClass, TAP_SIZE)}
             value={key.direction}
             onChange={(e) =>
               onChange(keys.map((k, j) => (j === i ? { ...k, direction: e.target.value as "asc" | "desc" } : k)))
@@ -796,9 +799,9 @@ export function OrderKeysEditor({
             <option value="asc">ascending</option>
             <option value="desc">descending</option>
           </select>
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2" aria-label="Move up"
+          <Button type="button" variant="ghost" size="sm" className={cn("h-7 px-2", TAP_SIZE)} aria-label="Move up"
             disabled={i === 0} onClick={() => onChange(moveItem(keys, i, -1))}>↑</Button>
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-danger" aria-label="Remove sort key"
+          <Button type="button" variant="ghost" size="sm" className={cn("h-7 px-2 text-danger", TAP_SIZE)} aria-label="Remove sort key"
             data-path={`${path}[${i}]:remove`}
             onClick={() => onChange(keys.filter((_, j) => j !== i))}>×</Button>
         </div>
@@ -806,7 +809,7 @@ export function OrderKeysEditor({
       <button
         type="button"
         data-path={`${path}:add`}
-        className="text-[11px] text-accent hover:underline"
+        className={cn("text-[11px] text-accent hover:underline", TAP_SIZE)}
         onClick={() => onChange([...keys, { expr: null, direction: "desc" }])}
       >
         + add sort key

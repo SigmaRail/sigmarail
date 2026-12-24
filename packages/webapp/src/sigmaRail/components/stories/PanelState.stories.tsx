@@ -24,6 +24,10 @@ const STATES: { name: string; status: PanelStatus }[] = [
       next: "Add a filter that narrows it, then run it again.",
     },
   },
+  {
+    name: "Waits",
+    status: { kind: "waits", message: "These rows can't load until the problem with looking back over past sessions is fixed." },
+  },
 ];
 
 function Grid({ size }: { size: PanelSize }) {

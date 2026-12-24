@@ -169,3 +169,27 @@ def test_the_rest_job_routes_serve_the_phase_and_sessions(user, tenant, tenant_m
     assert [(job["phase"], job["sessions"]) for job in listed] == [expected]
     one = client.get("/api/backtests/jobs/job-sim", **headers).json()
     assert (one["phase"], one["sessions"]) == expected
+
+
+def test_job_and_run_views_serve_a_stored_alpha_and_beta_as_unknown(user, tenant, tenant_membership_factory):
+    """#1238: jobs finished before the fix keep LEAN's 0 for both in their stored summary."""
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant, created_by=user, ir_id="spy-v3", job_id="job-old", run_id="job-old", status="done",
+        configuration={}, result_summary={"total_return": 0.12, "alpha": 0.0, "beta": 0.0},
+    )
+    served = {"total_return": 0.12, "alpha": None, "beta": None}
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        assert Query.resolve_sigmarail_backtest_job(None, info, "job-old", "tenant")["result_summary"] == served
+        assert Query.resolve_sigmarail_backtest_jobs(None, info, "tenant")["jobs"][0]["result_summary"] == served
+        assert Query.resolve_sigmarail_backtest_runs(None, info, "tenant")["runs"][0]["result_summary"] == served
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    assert client.get("/api/backtests/jobs", **headers).json()["jobs"][0]["result_summary"] == served
+    assert client.get("/api/backtests/jobs/job-old", **headers).json()["result_summary"] == served

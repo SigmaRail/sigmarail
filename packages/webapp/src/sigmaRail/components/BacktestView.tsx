@@ -35,7 +35,8 @@ import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { useUnsavedDraftQuestion, type DraftAnswer } from "./strategyV3/useUnsavedDraftQuestion";
-import { clearDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
+import { clearNewDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
+import { canonical } from "./strategyV3/v3Merge";
 import type { V3Query } from "./strategyV3/v3Document";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -658,7 +659,11 @@ function ReportPanel({
 
           {/* Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
+            <DayZeroShiftedTimelinePanel
+              runId={report.run_id}
+              isV3={isVersion3Run(report)}
+              totalOrders={report.metrics?.total_orders}
+            />
           </section>
 
           {/* Asset Volume Treemap & Capital Concentration */}
@@ -666,7 +671,7 @@ function ReportPanel({
             <AssetAllocationTreemap runId={report.run_id} />
           </section>
 
-          {/* Portfolio Exposure Ribbon & Strategy Capacity */}
+          {/* Portfolio exposure */}
           <section className="mb-4">
             <PortfolioExposurePanel runId={report.run_id} />
           </section>
@@ -1803,14 +1808,21 @@ export function BacktestView({
     draftToOpen.current = kept;
     navigateToStrategy(null);
   };
+  /** The draft the last question named, as `canonical` text: agreeing discards that one only (#1366). */
+  const namedDraft = useRef<string | null>(null);
+  const discardForScreen = useRef<string | null>(null);
   /** Runs `then` at once, or when the person agrees to discard the waiting draft (#1359); keeping it changes nothing. */
   const beforeReplacingDraft = (from: "copy" | "blank", then: () => void) =>
-    beforeReplacing(draftInHand, { from }, () => then());
+    beforeReplacing(draftInHand, { from }, () => {
+      namedDraft.current = draftInHand && canonical(draftInHand.doc);
+      then();
+    });
   /** A screen chosen on the page: asked about the same draft in hand, and sent on with the answer. */
   const startFromScreen = (query: V3Query, name: string) =>
     beforeReplacing(draftInHand, { from: "screen", screenName: name || "Screen" }, (answer) => {
       // "Use the screen in this draft" for a draft the browser couldn't store: the editor opens it, then takes the screen.
       if (answer === "use" && heldDraft && draftInHand === heldDraft) draftToOpen.current = heldDraft;
+      discardForScreen.current = answer === "discard" && draftInHand ? canonical(draftInHand.doc) : null;
       setHeldDraft(null);
       onStartFromScreen?.(query, name, answer);
     });
@@ -1857,13 +1869,13 @@ export function BacktestView({
           beforeReplacingDraft={beforeReplacingDraft}
           onOpenCopy={(doc) => {
             // The copy takes the place of the draft the person agreed to discard, only now that it is made.
-            clearDraft(null);
+            clearNewDraft(namedDraft.current);
             openAsDraft({ doc, savedAt: null });
           }}
           onUseScreen={startFromScreen}
           onOpenScreener={() => onTabChange("screens")}
           onStartBlank={() => {
-            clearDraft(null);
+            clearNewDraft(namedDraft.current);
             setHeldDraft(null);
             navigateToStrategy(null);
           }}
@@ -1879,6 +1891,7 @@ export function BacktestView({
           onLeaveWithUnstoredDraft={holdUnstoredDraft}
           exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
           discardForExample={discardForExample}
+          discardForScreen={discardForScreen}
           draftToOpen={draftToOpen}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}

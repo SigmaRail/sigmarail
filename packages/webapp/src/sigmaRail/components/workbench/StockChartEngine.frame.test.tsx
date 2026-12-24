@@ -252,7 +252,60 @@ test("a framed chart doesn't name its ticker, which the page's header does", asy
   expect(screen.queryByTestId("chart-ticker")).toBeNull();
 });
 
-test("a framed chart draws, lists and counts no 10 EMA on daily bars, and keeps the account's choice of it", async () => {
+describe("the 10-period average is named for what it draws (#1101)", () => {
+  // One session a week for eleven weeks, each with its stored 10-day simple average.
+  const closes = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 210];
+  const weeks = closes.map((close, i) => ({
+    ...candles[0],
+    time: new Date(Date.UTC(2026, 8, 29 + 7 * i)).toISOString().slice(0, 10),
+    close,
+    sma10: 500 + i,
+  }));
+  const drawn = (title: string) => mockSeries.filter((s) => s.title === title).at(-1)?.data.map(({ value }) => value);
+  const search = (text: string) => fireEvent.change(screen.getByPlaceholderText("Search indicators..."), { target: { value: text } });
+  const names = () => screen.queryAllByRole("button", { name: /^10/ }).map((button) => button.textContent);
+
+  beforeEach(async () => {
+    // As an account saved it before the label changed: the setting keeps its key.
+    const on = { ...DEFAULTS["1D"].indicators, ema10: true };
+    jest.mocked(fetchChartPreferences).mockResolvedValue({
+      userId: "u1",
+      configured: true,
+      settings: { ...DEFAULTS, "1D": { range: "ALL", indicators: on }, "1W": { range: "ALL", indicators: on } },
+    });
+    mockSeries.length = 0;
+    render(chart({ candles: weeks }));
+    await settled();
+    fireEvent.click(screen.getByRole("button", { name: /^Indicators/ }));
+  });
+
+  test("daily: 10 SMA, the stored simple average, found by its own words", () => {
+    const row = screen.getByRole("button", { name: /^10 SMA/ });
+    expect(row).toHaveTextContent("10-day simple moving average");
+    expect(row).toHaveAttribute("aria-pressed", "true");
+    expect(drawn("10D")).toEqual([500, 501, 502, 503, 504, 505, 506, 507, 508, 509, 510]);
+    expect(document.body.textContent).not.toContain("10 EMA");
+    for (const [text, found] of [["SMA", 1], ["simple", 1], ["10 EMA", 0], ["exponential", 0]] as const) {
+      search(text);
+      expect([text, names()]).toEqual([text, found ? [row.textContent] : []]);
+    }
+  });
+
+  test("weekly: 10W EMA, the exponential average of the weekly closes", () => {
+    fireEvent.click(screen.getByRole("button", { name: "1W" }));
+    if (!screen.queryByPlaceholderText("Search indicators...")) fireEvent.click(screen.getByRole("button", { name: /^Indicators/ }));
+    const row = screen.getByRole("button", { name: /^10W EMA/ });
+    expect(row).toHaveTextContent("10-week exponential moving average");
+    // Seeded with the first ten weeks' mean, 55; then 210 x 2/11 + 55 x 9/11. A simple average would be 75.
+    expect(drawn("10W")).toEqual([55, 83.18]);
+    for (const [text, found] of [["EMA", 1], ["exponential", 1], ["simple", 0]] as const) {
+      search(text);
+      expect([text, names()]).toEqual([text, found ? [row.textContent] : []]);
+    }
+  });
+});
+
+test("a framed chart draws, lists and counts no 10-day average on daily bars, and keeps the account's choice of it", async () => {
   const on = { ...saved["1D"].indicators, rsLine: false, ema10: true, ema21: false, sma50: true, sma200: false, spxOverlay: false };
   jest.mocked(fetchChartPreferences).mockResolvedValue({
     userId: "u1",
@@ -265,7 +318,7 @@ test("a framed chart draws, lists and counts no 10 EMA on daily bars, and keeps 
   const menu = () => screen.getByRole("button", { name: /^Indicators/ });
   expect(menu()).toHaveTextContent(/^Indicators1$/);
   fireEvent.click(menu());
-  expect(screen.queryByRole("button", { name: /^10 EMA/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^10 (EMA|SMA)/ })).toBeNull();
   expect(mockSeries.map(({ title }) => title)).not.toContain("10D");
 
   mockSeries.length = 0;

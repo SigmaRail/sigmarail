@@ -71,7 +71,19 @@ import {
 import { rowFieldTitles } from "./plainFieldNames";
 import { draftFromScreen, startsWithDollarVolume } from "./startingRule";
 import { newStrategyIrId } from "./strategyCopy";
-import { clearDraft, clearOwnDraft, draftKey, parseDraft, readDraft, TAB_ID, writeDraft, type KeptDraft, type V3Draft } from "./v3Draft";
+import {
+  clearDraft,
+  clearNewDraft,
+  clearOwnDraft,
+  draftKey,
+  ownsNewDraft,
+  parseDraft,
+  readDraft,
+  TAB_ID,
+  writeDraft,
+  type KeptDraft,
+  type V3Draft,
+} from "./v3Draft";
 import { describeTabChanges, mergeOtherTab, otherTabEdits } from "./v3Tabs";
 import { markUpdating, currentDescriptions, currentDiagnostics } from "./v3Descriptions";
 
@@ -142,6 +154,8 @@ export type V3StrategyPanelProps = {
    * edited since is asked about again.
    */
   discardForExample?: MutableRefObject<string | null>;
+  /** The never-saved draft the person agreed to discard for `screenHandoff`, as `canonical` text (#1366). */
+  discardForScreen?: MutableRefObject<string | null>;
   /** The kept draft a new strategy opens with, instead of offering it (#1359). */
   draftToOpen?: MutableRefObject<KeptDraft | null>;
   /** A screen sent from Screens → Use in strategy (issue #429). */
@@ -160,7 +174,12 @@ type PendingScreen = {
   name: string;
   query: V3Query;
   mode: "auto" | "ask" | "askDraft" | "new" | "replace" | "useDraft" | "discardDraft";
+  /** The draft the question named, as `canonical` text: `discardDraft` removes only that one (#1366). */
+  named?: string | null;
 };
+
+/** The never-saved edits in the editor on the page now, for a save whose own editor was left before the answer (#1373). */
+const editorOnPage: { unsavedNew: (() => V3Document | null) | null } = { unsavedNew: null };
 
 const HANDOFF_MODE = { use: "useDraft", discard: "discardDraft" } as const;
 
@@ -182,6 +201,7 @@ export function V3StrategyPanel({
   onLeaveWithUnstoredDraft,
   exampleStart,
   discardForExample,
+  discardForScreen,
   draftToOpen,
   screenHandoff,
   onScreenHandoffDone,
@@ -243,7 +263,11 @@ export function V3StrategyPanel({
   const [draftOffer, setDraftOffer] = useState<V3Draft | null>(null);
   /** Edits to this strategy made in another tab, offered until the author loads or declines them (#476). */
   const [otherTab, setOtherTab] = useState<V3Draft | null>(null);
-  /** Counts the other tab clearing the stored draft, so edits this tab skipped as already stored are written (#533). */
+  /** The strategy another tab keeps in the browser's one place, so these never-saved edits aren't kept (#1366). */
+  const [keptElsewhere, setKeptElsewhere] = useState<string | null>(null);
+  /** The never-saved draft this tab restored, as `canonical` text: its own to replace while it is still stored so. */
+  const restoredNew = useRef<string | null>(null);
+  /** Counts what cancels a draft write that is still wanted: the other tab clearing the stored draft (#533), a failed save. */
   const [storedCleared, setStoredCleared] = useState(0);
   /** The stored draft this tab took as its own instead of writing the same edits again (#533). */
   const adoptedDraft = useRef<string | null>(null);
@@ -287,6 +311,17 @@ export function V3StrategyPanel({
     const pendingWrite = pendingDraft.current;
     if (!pendingWrite) return;
     window.clearTimeout(pendingWrite.timer);
+    if (!pendingWrite.id) {
+      if (!ownsNewDraft(restoredNew.current)) {
+        // Held, not written over the other tab's, until its place is free (#1366). The draft restored
+        // here has gone on there, and stays that tab's even if it is changed back.
+        restoredNew.current = null;
+        pendingDraft.current = { ...pendingWrite, timer: 0 };
+        setKeptElsewhere(readDraft(null)?.doc.name.trim() || "Untitled strategy");
+        return;
+      }
+      setKeptElsewhere(null);
+    }
     pendingDraft.current = null;
     writeDraft(pendingWrite.id, pendingWrite.draft);
   }, []);
@@ -315,13 +350,13 @@ export function V3StrategyPanel({
   /** Whether the author is looking at never-saved edits, so keeping the draft changes nothing. */
   const draftOnScreen = useRef(false);
   /**
-   * The never-saved draft a new strategy would replace: the stored one, whichever tab wrote it, or
-   * this page's edits where the browser couldn't store them.
+   * The never-saved draft a new strategy would replace: this page's edits where the browser doesn't
+   * keep them, or the stored one, whichever tab wrote it.
    */
   const neverSavedDraft = useCallback((): KeptDraft | null => {
     const stored = readDraft(null);
     const mine = unsavedNewRef.current;
-    const notStored = mine && (!stored || (stored.tab === TAB_ID && canonical(stored.doc) !== canonical(mine)));
+    const notStored = mine && (!stored || canonical(stored.doc) !== canonical(mine));
     return notStored ? { doc: mine, savedAt: null } : stored;
   }, []);
 
@@ -330,21 +365,28 @@ export function V3StrategyPanel({
   const leaveWithUnstored = useRef(onLeaveWithUnstoredDraft);
   leaveWithUnstored.current = onLeaveWithUnstoredDraft;
   const left = useRef(false);
+  /** This page's never-saved edits when what is stored isn't them: nothing, or another tab's draft. */
+  const unstoredNew = useCallback((): KeptDraft | null => {
+    const mine = unsavedNewRef.current;
+    const stored = readDraft(null);
+    if (!mine || (stored && canonical(stored.doc) === canonical(mine))) return null;
+    return { doc: mine, savedAt: unsavedNewAt.current };
+  }, []);
   useEffect(() => {
     left.current = false;
+    const mine = () => unsavedNewRef.current;
+    editorOnPage.unsavedNew = mine;
     return () => {
       left.current = true;
-      // Unstored also when what is stored is another tab's draft, not these edits.
-      const mine = unsavedNewRef.current;
-      const stored = readDraft(null);
-      if (!mine || (stored && canonical(stored.doc) === canonical(mine))) return;
-      const unstored = { doc: mine, savedAt: unsavedNewAt.current };
+      if (editorOnPage.unsavedNew === mine) editorOnPage.unsavedNew = null;
+      const unstored = unstoredNew();
+      if (!unstored) return;
       // Only once the editor is really gone: in development React runs this once with it still there.
       queueMicrotask(() => {
         if (left.current) leaveWithUnstored.current?.(unstored);
       });
     };
-  }, []);
+  }, [unstoredNew]);
 
   // Opening another saved strategy starts with every expression collapsed again (issue #152);
   // saving a new strategy, which gives it an id, keeps what the author has open.
@@ -366,7 +408,14 @@ export function V3StrategyPanel({
   /** The copy just made in the library, until it is open and its name has the focus (#1402). */
   const openedCopy = useRef<string | null>(null);
 
+  /** Counts the documents opened here, so a save that finishes later can tell whether its own is still open. */
+  const opened = useRef(0);
+  /** The strategy this page has just saved from the editor: its address opens nothing (#1373). */
+  const savedHere = useRef<string | null>(null);
+
   const applyDetail = useCallback((detail: Detail | null) => {
+    opened.current += 1;
+    restoredNew.current = null;
     setLoaded(detail);
     setError(null);
     setChanged(new Set());
@@ -398,6 +447,7 @@ export function V3StrategyPanel({
   const openKeptDraft = useCallback(
     (kept: KeptDraft) => {
       applyDetail(null);
+      restoredNew.current = canonical(kept.doc);
       setDoc(documentForEditing(kept.doc));
       setDraftOffer(null);
       if (kept.savedAt) setRemoteNotice(`Restored your unsaved changes from ${formatTime(kept.savedAt)}.`);
@@ -411,9 +461,20 @@ export function V3StrategyPanel({
   useEffect(() => {
     const id = (routeStrategyIrId || initialSpec?.ir_id || "").trim();
     dropDraftQuestion();
+    // The first save gave the strategy open here its address. Loading it would put the saved version
+    // over what was typed during the save (#1373).
+    if (id && id === savedHere.current) {
+      setLoadingId(null);
+      setLoadError(null);
+      return;
+    }
+    savedHere.current = null;
     // Leaving a strategy keeps its last edits. Loading the same one again doesn't write them: they
     // may be held back from another tab's (issue #476).
     if (!id || pendingDraft.current?.id !== id) flushDraftWrite();
+    // A new strategy the browser doesn't keep goes along to the page, as when the editor leaves it (#1366).
+    const unstored = id ? unstoredNew() : null;
+    if (unstored) leaveWithUnstored.current?.(unstored);
     if (!id && draftFrom) {
       // A direct link, a reload and Back come here without a button having asked (#1359).
       const draft = neverSavedDraft();
@@ -446,13 +507,14 @@ export function V3StrategyPanel({
           if (!isV3Document(spec)) throw new Error("The worked example isn't a version 3 strategy");
           if (discardAnswer.current !== null) {
             const now = neverSavedDraft();
-            const asAgreed = !now || canonical(now.doc) === discardAnswer.current;
+            const agreed = discardAnswer.current;
+            const asAgreed = !now || canonical(now.doc) === agreed;
             discardAnswer.current = null;
             if (!asAgreed) {
               setLoadAttempt((n) => n + 1);
               return;
             }
-            clearDraft(null);
+            clearNewDraft(restoredNew.current, agreed);
           }
           applyDetail(null);
           // Unsaved until Save, which gives it its own id; the example itself is never changed.
@@ -507,6 +569,7 @@ export function V3StrategyPanel({
     loadAttempt,
     flushDraftWrite,
     neverSavedDraft,
+    unstoredNew,
     askAboutDraft,
     dropDraftQuestion,
     discardAnswer,
@@ -540,9 +603,12 @@ export function V3StrategyPanel({
     () => currentDescriptions(ruleDescriptions, describedDoc, savedDoc, validating ? markUpdating : undefined),
     [ruleDescriptions, describedDoc, savedDoc, validating],
   );
+  // A check that failed found nothing out, and an earlier check's problems may be fixed since: none
+  // are shown or counted until a check succeeds (#1401).
+  const foundProblems = validateError ? null : diagnostics;
   const shownDiagnostics = useMemo(
-    () => currentDiagnostics(diagnostics ?? [], describedDoc, savedDoc),
-    [diagnostics, describedDoc, savedDoc],
+    () => currentDiagnostics(foundProblems ?? [], describedDoc, savedDoc),
+    [foundProblems, describedDoc, savedDoc],
   );
   const shownExpressionDescriptions = useMemo(
     () => currentDescriptions(expressionDescriptions, describedDoc, savedDoc),
@@ -690,10 +756,16 @@ export function V3StrategyPanel({
 
   const save = useCallback(async () => {
     if (!savedDoc || pendingRef.current) return;
-    cancelDraftWrite();
+    // A new strategy's kept draft is brought up to what is being saved, so the answer can tell it from
+    // another one. A saved strategy's edits may be held back from another tab's (issue #476).
+    if (loaded?.ir_id) cancelDraftWrite();
+    else flushDraftWrite();
     setDraftOffer(null);
     setSaving(true);
     setError(null);
+    const openedBefore = opened.current;
+    /** Whether the editor still shows what is being saved: an answer that comes later changes nothing in it (#1373). */
+    const stillOpen = () => !left.current && opened.current === openedBefore;
     try {
       const irId = loaded?.ir_id || newStrategyIrId();
       const saved = await saveBacktestSpec({
@@ -704,29 +776,58 @@ export function V3StrategyPanel({
         expected_hash: loaded?.ir_id ? (baseRef.current?.hash ?? undefined) : undefined,
       });
       const savedId = saved.ir_id || irId;
-      // An edit made while saving isn't a never-saved draft: it belongs to the strategy just saved.
-      cancelDraftWrite();
-      if (!loaded?.ir_id) clearDraft(null);
       clearDraft(savedId);
+      if (!loaded?.ir_id) {
+        // An edit made while saving isn't a never-saved draft: it is kept under the strategy just saved.
+        // The open editor does that itself; one left before the save finished has it done here.
+        const mine = opened.current === openedBefore ? unsavedNewRef.current : null;
+        const later = left.current && mine && canonical(mine) !== canonical(savedDoc) ? mine : null;
+        if (later) {
+          const savedAt = unsavedNewAt.current ?? new Date().toISOString();
+          writeDraft(savedId, { doc: later, base: savedDoc, baseHash: saved.ir_content_hash ?? null, savedAt });
+        }
+        // What is stored may be another new strategy begun since, or the only copy of the later edit.
+        const stored = readDraft(null);
+        const storedText = stored && canonical(stored.doc);
+        const done =
+          storedText === canonical(savedDoc) ||
+          stillOpen() ||
+          (later && storedText === canonical(later) && readDraft(savedId));
+        if (done) clearNewDraft(restoredNew.current);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+      if (!stillOpen()) {
+        // An editor that was left still opens what it saved, unless another new strategy is being written.
+        const now = editorOnPage.unsavedNew?.() ?? null;
+        const another = now && ![savedDoc, unsavedNewRef.current].some((doc) => doc && canonical(doc) === canonical(now));
+        if (left.current && opened.current === openedBefore && !another && savedId !== routeStrategyIrId) {
+          onNavigateStrategy?.(savedId);
+        }
+        return;
+      }
       setOtherTab(null);
       setLoaded({ ...saved, ir_id: savedId });
       setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
       setChanged(new Set());
       setRemoteNotice(null);
       setSaves((n) => n + 1);
-      if (savedId !== routeStrategyIrId) onNavigateStrategy?.(savedId);
-      void queryClient.invalidateQueries({ queryKey: ["strategy-specs-library"] });
+      if (savedId !== routeStrategyIrId) {
+        savedHere.current = savedId;
+        onNavigateStrategy?.(savedId);
+      }
     } catch (err) {
-      if (err instanceof ApiError && err.code === "conflict" && loaded?.ir_id) {
+      if (err instanceof ApiError && err.code === "conflict" && loaded?.ir_id && stillOpen()) {
         await pullRemote();
         setError("Someone else saved first. Their changes are merged in below; review them and save again.");
       } else {
         setError(err instanceof Error ? err.message : "Save failed");
       }
+      // The draft write cancelled when the save began is still wanted.
+      setStoredCleared((n) => n + 1);
     } finally {
       setSaving(false);
     }
-  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite]);
+  }, [savedDoc, loaded, routeStrategyIrId, onNavigateStrategy, queryClient, pullRemote, cancelDraftWrite, flushDraftWrite]);
 
   // Keep unsaved edits in the browser so a reload or sign-in does not lose them (issue #419).
   // While an earlier draft is on offer the editor is hidden and the draft left alone, so
@@ -734,7 +835,12 @@ export function V3StrategyPanel({
   const draftId = loaded?.ir_id ?? null;
   useEffect(() => {
     cancelDraftWrite();
+    if (draftId || draftOffer || !dirty) setKeptElsewhere(null);
     if (draftOffer || !savedDoc || !base) return;
+    if (!dirty && !draftId) {
+      clearNewDraft(restoredNew.current);
+      return;
+    }
     if (!dirty) {
       // Another tab's unsaved edits may be stored under the same key: leave those (issue #476),
       // unless this tab took that draft as its own. Should that tab still be open, it writes its
@@ -757,10 +863,15 @@ export function V3StrategyPanel({
     // them again would only tell the other tab, which would answer in kind, over and over, and each
     // write there would cancel a newer edit waiting here to be written (issue #533).
     // This tab takes that draft as its own, so reverting here clears it even if the tab that
-    // wrote it (or an earlier load of this page) is gone. Only for a saved strategy, whose key
-    // this tab hears cleared.
-    const stored = draftId ? readDraft(draftId) : null;
-    if (!otherTab && stored && draftContent(stored) === draftContent(draft)) {
+    // wrote it (or an earlier load of this page) is gone.
+    // The same goes for a never-saved draft restored here and in the tab that wrote it: the first of
+    // them to edit it goes on being kept (#1366).
+    const stored = readDraft(draftId);
+    if (!draftId && stored && stored.tab !== TAB_ID && canonical(stored.doc) === canonical(savedDoc)) {
+      setKeptElsewhere(null);
+      return;
+    }
+    if (draftId && !otherTab && stored && draftContent(stored) === draftContent(draft)) {
       adoptedDraft.current = draftContent(stored);
       return;
     }
@@ -769,6 +880,12 @@ export function V3StrategyPanel({
       // While another tab's edits are on offer, this tab's are held, not written over theirs;
       // they are still written if this page goes away before the author chooses (issue #476).
       pendingDraft.current = { id: draftId, draft, timer: 0 };
+      return;
+    }
+    if (!draftId && !ownsNewDraft(restoredNew.current)) {
+      // Another tab's strategy has the place: say so at once and hold these edits (#1366).
+      pendingDraft.current = { id: draftId, draft, timer: 0 };
+      flushDraftWrite();
       return;
     }
     const timer = window.setTimeout(flushDraftWrite, DRAFT_WRITE_MS);
@@ -780,6 +897,7 @@ export function V3StrategyPanel({
     const currentBase = baseRef.current;
     setDraftOffer(null);
     if (!draft || !currentBase) return;
+    if (!draft.base) restoredNew.current = canonical(draft.doc);
     if (!draft.base || draft.baseHash === currentBase.hash) {
       setDoc(documentForEditing(draft.doc));
       setRemoteNotice(`Restored your unsaved changes from ${formatTime(draft.savedAt)}.`);
@@ -832,6 +950,24 @@ export function V3StrategyPanel({
     return () => window.removeEventListener("storage", onStorage);
   }, [draftId, queryClient]);
   useEffect(() => setOtherTab(null), [draftId]);
+
+  // The one place for a never-saved draft, written or cleared in another tab (#1366).
+  useEffect(() => {
+    if (draftId) return;
+    const onStorage = (event: StorageEvent) => {
+      // A null key: the whole of the browser's storage was cleared.
+      if (event.key !== null && event.key !== draftKey(null)) return;
+      const draft = parseDraft(event.newValue);
+      // Written differently or cleared there: what is stored next isn't the draft restored here.
+      if (!draft || canonical(draft.doc) !== restoredNew.current) restoredNew.current = null;
+      if (draft && draftOfferRef.current) setDraftOffer(draft);
+      // Edits held here are kept as soon as the place is free; until then the notice names what is in it.
+      // Without any, this tab waits for its next edit, so a draft discarded elsewhere doesn't come back.
+      if (pendingDraft.current?.timer === 0) flushDraftWrite();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [draftId, flushDraftWrite]);
 
   /** Merge the other tab's edits into this tab's, item by item (ADR 0026). */
   const loadOtherTab = useCallback(() => {
@@ -889,9 +1025,10 @@ export function V3StrategyPanel({
   }, [draftId, cancelDraftWrite]);
 
   const discardDraft = useCallback(() => {
-    clearDraft(draftId);
+    if (draftId) clearDraft(draftId);
+    else if (draftOffer) clearNewDraft(canonical(draftOffer.doc));
     setDraftOffer(null);
-  }, [draftId]);
+  }, [draftId, draftOffer]);
 
   const commitName = useCallback((name: string) => {
     setDoc((current) => (current && current.name !== name ? { ...current, name } : current));
@@ -907,8 +1044,12 @@ export function V3StrategyPanel({
     if (!screenHandoff || takenHandoff.current === screenHandoff.id) return;
     takenHandoff.current = screenHandoff.id;
     const { name, query, draft } = screenHandoff;
-    setPendingScreen({ name, query, mode: draft ? HANDOFF_MODE[draft] : "auto" });
-  }, [screenHandoff]);
+    // Asked in Screens, the question named the stored draft.
+    const stored = readDraft(null);
+    const named = discardForScreen?.current ?? (stored ? canonical(stored.doc) : null);
+    if (discardForScreen) discardForScreen.current = null;
+    setPendingScreen({ name, query, mode: draft ? HANDOFF_MODE[draft] : "auto", named });
+  }, [screenHandoff, discardForScreen]);
 
   const navigatedForScreen = useRef(false);
   useEffect(() => {
@@ -969,7 +1110,7 @@ export function V3StrategyPanel({
             onScreenHandoffDone?.();
           },
           onUseScreen: () => setPendingScreen({ ...pendingScreen, mode: "useDraft" }),
-          onDiscard: () => setPendingScreen({ ...pendingScreen, mode: "discardDraft" }),
+          onDiscard: () => setPendingScreen({ ...pendingScreen, mode: "discardDraft", named: canonical(draft.doc) }),
         });
         return;
       }
@@ -996,7 +1137,9 @@ export function V3StrategyPanel({
       return;
     }
     flushDraftWrite();
-    if (mode === "discardDraft") clearDraft(null);
+    if (mode === "discardDraft") clearNewDraft(restoredNew.current, pendingScreen.named ?? null);
+    opened.current += 1;
+    restoredNew.current = null;
     setDraftOffer(null);
     setPending(null);
     setLoaded(null);
@@ -1067,7 +1210,7 @@ export function V3StrategyPanel({
   };
   const startNew = () =>
     startOver("blank", (discarded) => {
-      if (discarded) clearDraft(null);
+      if (discarded) clearNewDraft(restoredNew.current, canonical(discarded.doc));
       onNavigateStrategy?.(null);
       applyDetail(null);
       // A fresh editor: the Universe counts and rows of the strategy left behind don't carry over
@@ -1095,9 +1238,9 @@ export function V3StrategyPanel({
   // to them, Check hasn't answered while it runs, and a Check that failed reports nothing.
   const queryChecked = Boolean(savedDoc && describedDoc && resultsKey(describedDoc) === resultsKey(savedDoc));
   let queryCheck: QueryCheck = validating ? "pending" : "none";
-  if (queryChecked) queryCheck = diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack) ? "look-back" : "none";
+  if (queryChecked && !validateError) queryCheck = diagnosticsUnder(shownDiagnostics, "universe.query").some(isLookBack) ? "look-back" : "none";
   // Served groups count once: a blank strategy's five missing limits are one thing to do (#863).
-  const problems = diagnostics ? problemCount(diagnostics, authoringQuery.data?.problem_groups) : 0;
+  const problems = foundProblems ? problemCount(foundProblems, authoringQuery.data?.problem_groups) : 0;
   const canRun = Boolean(loaded?.ir_id && !dirty && diagnostics && checkedIsCurrent && !validating && !validateError && problems === 0);
   const runBlockedReason = !loaded?.ir_id
     ? "Save the strategy to run it."
@@ -1110,7 +1253,7 @@ export function V3StrategyPanel({
           : problems
             ? `Fix ${problems === 1 ? "the one thing left" : `the ${problems} things left`} to run it.`
             : undefined;
-  const problemTab = diagnostics ? firstProblemTab(diagnostics) : null;
+  const problemTab = foundProblems ? firstProblemTab(foundProblems) : null;
 
   // The strategy's last run, any revision: its dates and costs fill the dialog and "Re-run" (#436).
   // Keyed under "backtest-runs" so queuing a run anywhere refreshes it.
@@ -1413,6 +1556,18 @@ export function V3StrategyPanel({
               <Button type="button" size="sm" variant="ghost" onClick={keepThisTab}>
                 Keep mine
               </Button>
+            </span>
+          </div>
+        ) : null}
+        {keptElsewhere !== null && !draftOffer && doc && showBody ? (
+          <div
+            role="status"
+            data-testid="new-draft-elsewhere"
+            className="flex flex-wrap items-center justify-between gap-2 rounded border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] text-ink"
+          >
+            <span>
+              This browser is already keeping another unsaved new strategy, “{keptElsewhere}”, and it can keep only one.
+              Your edits here will be lost if you reload or close this tab. Save this strategy to keep them.
             </span>
           </div>
         ) : null}

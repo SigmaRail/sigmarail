@@ -5,6 +5,7 @@
 - **Date:** 2026-12-02
 - **Context doc:** [slot-authoring.md](../architecture/slot-authoring.md) covers the UI and delivery. Builds on 0003, 0006, 0026, 0027 and 0040. Refines 0038 rule 1: Validate's result gains `requirements`. Refines [strategy-editing.md §3.3](../architecture/strategy-editing.md#33-rule-descriptions). Issue #259.
 - **Amended:** 2026-12-14 (#1214), accepted by the owner 2026-12-14 ("Accept them"); rule 2, for Learn siblings; the owner, 2026-12-14: "when showing the Learning section for a field or a operator or condiftion ... they should be in context of sibling learn topics such that if you mousing over fields or operators, the learn topic gets context for the field or operator". `FieldSpec.group` is built as rule 2 says, on every catalog (about 335 fields), from one served table `{id, title, meaning}` of about 12 groups (trend, strength, range position, liquidity, volatility, fundamentals, classification, …, `other`). `v3_authoring()` serves each field's `group` and the table, and MCP's authoring answer carries them. A Learn field topic shows its siblings: the fields of the same group and unit, in catalog order (for `px.high`: open, low, close and their dividend-adjusted forms; for `px.sma50d`: the other averages, not the 30-day high). Unit splits the group so a sibling list stays short; a Spec test fails when a field has no group or a group and unit pair holds more than 15 fields. Group and namespace are Learn topics too (`group:<id>`, `namespace:<ns>`, with `row` split by its source prefix). Additions only: no document, hash or behaviour change.
+- **Amended:** 2026-12-24 (#683), rule 5, accepted by the Lead 2026-12-24 (ADR 0065 rule 8): the edit operation `insert_method` inserts a method. Need: #267 deliverable 2, the reusable rule modules, kept by 0064; and the owner's request of 2026-12-24 for better slot filling through an assistant (#683). Cost: Spec, backend and MCP files only; no table, rows or backfill.
 
 ## Decision
 
@@ -48,6 +49,12 @@
    - the 0026 operations that insert it.
 
    The file writes rule ids and param names already prefixed with the method id, so nothing is rewritten when it is inserted. Inserting applies the operations against a base hash, like any edit. Nothing is applied implicitly, and a name collision is refused. Before a method enters the catalog, its builder verifies each cited source. A method with no verified source ships without a citation and is marked `unverified`. The catalog replaces the schema 2 setup recipes.
+
+   **`insert_method`** (amended 2026-12-24, #683) is the 0026 operation that inserts a method: `{op: "insert_method", method: "<id>"}`, sent through `EditSigmaRailStrategy` with the base hash. It acts on the document as it stands at that point in the batch, and a failure applies nothing.
+   - It never replaces a named part. It is refused when a rule id, param or def the method writes is already there, or when the document already has the query, regime or allocation field the method sets.
+   - It is refused when the method is unknown, or when a method it requires isn't inserted. Any declared regime, the author's own included, meets a requirement for `regime_gate`.
+   - A missing `reads_fields` field is not refused: diagnostics report it, and they block the run.
+   - The `set_*` operations are unchanged. They are the author's explicit edits and may replace a value.
 6. **Agent proposals are operations shown as a diff.** This record adds no agent runtime. A plain-language request goes to the person's own Claude through SigmaRail MCP. The agent's 0026 operations appear in Studio as a diff on the shared document, and Studio applies them only when the person accepts. An in-app chat panel would need its own record.
 
 ## Why

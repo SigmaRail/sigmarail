@@ -15,6 +15,7 @@ from django.utils import timezone
 from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
 from rest_framework.exceptions import ValidationError
+from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
@@ -56,22 +57,23 @@ def _first_saved_by_run(tenant, rows) -> dict:
     return {pk: saved.get((s.pk, h)) if s is not None else None for pk, (s, h) in versions.items()}
 
 
+def tenant_key(tenant_id):
+    """The tenant's own ID, from its global ID or the bare ID; both are accepted as ``tenantId``."""
+    try:
+        type_name, decoded_id = from_global_id(tenant_id)
+    except (TypeError, ValueError):
+        return tenant_id
+    return decoded_id if type_name == "TenantType" else tenant_id
+
+
 def _authorize_tenant(info, tenant_id):
     """Require an authenticated user with accepted membership in tenant_id."""
     user = getattr(info.context, "user", None)
     if user is None or not user.is_authenticated:
         raise ValidationError("Authentication is required.")
 
-    raw_tenant_id = tenant_id
-    try:
-        type_name, decoded_id = from_global_id(tenant_id)
-        if type_name == "TenantType":
-            raw_tenant_id = decoded_id
-    except (TypeError, ValueError):
-        pass
-
     tenant = get_current_tenant_with_membership_check(
-        raw_tenant_id, user, getattr(info.context, "_request", info.context)
+        tenant_key(tenant_id), user, getattr(info.context, "_request", info.context)
     )
     if tenant is None:
         raise ValidationError("You are not a member of this tenant.")
@@ -1535,7 +1537,7 @@ class Query(graphene.ObjectType):
                 "error_message": row.error_message,
                 "failure": failure_reason(row.status, row.error_message),
                 "schedule": run_schedule(row.strategy_snapshot),
-                "result_summary": row.result_summary,
+                "result_summary": unknown_alpha_beta(row.result_summary),
                 "evidence": run_evidence(row),
             })
         return {"jobs": jobs, "count": len(jobs)}
@@ -1564,7 +1566,7 @@ class Query(graphene.ObjectType):
             "strategy_content_hash": row.strategy_content_hash,
             "strategy_content_saved_at": saved_at.get(row.pk),
             "schedule": run_schedule(row.strategy_snapshot),
-            "result_summary": row.result_summary,
+            "result_summary": unknown_alpha_beta(row.result_summary),
             "evidence": run_evidence(row),
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
@@ -1594,7 +1596,7 @@ class Query(graphene.ObjectType):
                 "status": row.status,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "configuration": row.configuration if isinstance(row.configuration, dict) else {},
-                "result_summary": row.result_summary,
+                "result_summary": unknown_alpha_beta(row.result_summary),
                 "strategy_content_hash": row.strategy_content_hash,
                 "strategy_content_saved_at": saved_at.get(row.pk),
                 "schedule": run_schedule(row.strategy_snapshot),

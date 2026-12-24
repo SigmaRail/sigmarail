@@ -6,7 +6,24 @@ from rest_framework_simplejwt import authentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 
 
-class JSONWebTokenCookieAuthentication(authentication.JWTAuthentication):
+class PersonJWTAuthentication(authentication.JWTAuthentication):
+    """
+    Accepts a person's own token and refuses a connected app's (ADR 0146).
+
+    Only the GraphQL endpoint checks what an app may do, so an app's token is
+    good for nothing anywhere else.
+    """
+
+    def get_validated_token(self, raw_token):
+        from apps.integrations.ai_assistant.app_access import APP_CLAIM
+
+        token = super().get_validated_token(raw_token)
+        if APP_CLAIM in token:
+            raise InvalidToken("A connected app's token is accepted only by the GraphQL endpoint.")
+        return token
+
+
+class JSONWebTokenCookieAuthentication(PersonJWTAuthentication):
     """
     Custom JWT authentication that reads the token from cookies.
 
@@ -53,7 +70,7 @@ class JSONWebTokenCookieAuthentication(authentication.JWTAuthentication):
             return None
 
 
-class JSONWebTokenChannelsAuthentication(authentication.JWTAuthentication):
+class JSONWebTokenChannelsAuthentication(PersonJWTAuthentication):
     """
     JWT authentication for Django Channels WebSocket connections.
     Reads the token from cookies in the WebSocket connection scope.

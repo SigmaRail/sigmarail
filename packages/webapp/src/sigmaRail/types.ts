@@ -429,6 +429,8 @@ export type EquityCurvePoint = {
 };
 
 export type EquityCurveResponse = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   source?: string | null;
   points: EquityCurvePoint[];
@@ -1007,7 +1009,8 @@ export type AppliedFilterGroup = {
   children?: AppliedFilterGroup[];
 };
 
-export type MonthlyReturnsMatrix = Record<string, Record<string, number>>;
+/** By year, then month ("1" to "12") or "YTD". A month with no known return is missing, and then so is its year's "YTD". */
+export type MonthlyReturnsMatrix = Record<string, Partial<Record<string, number>>>;
 
 export type MonthlyReturnsResponse = {
   run_id: string;
@@ -1015,7 +1018,8 @@ export type MonthlyReturnsResponse = {
   matrix: MonthlyReturnsMatrix;
   total_months: number;
   win_months: number;
-  win_rate_months: number;
+  /** Null when the run recorded no month. */
+  win_rate_months: number | null;
   error?: string | null;
 };
 
@@ -1119,6 +1123,8 @@ export type MultiRunComparePoint = {
 };
 
 export type MultiRunCompareRunItem = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   ir_id?: string | null;
   period_start?: string | null;
@@ -1250,10 +1256,9 @@ export type OptimizerRunPoint = {
   score: number;
   parameters: Record<string, unknown>;
   euler_generation?: number;
-  stability_score?: number;
+  /** How alike the nearby runs' Sharpe ratios are, scaled by this run's own; null when it can't be worked out. */
+  stability_score?: number | null;
   passes_constraints?: boolean;
-  oos_sharpe_ratio?: number | null;
-  oos_efficiency?: number | null;
 };
 
 export type OptimizerHeatmapData = {
@@ -1483,7 +1488,7 @@ export interface ForecastCalibrationData {
   has_realized_history: boolean;
   forward_sessions_evaluated: number;
   origin_date: string;
-  origin_price: number;
+  origin_price: number | null;
   projected_eps_1y: number;
   actual_eps_1y: number | null;
   eps_beat_1y_pct: number | null;
@@ -1516,6 +1521,16 @@ export interface IndustryPeerComp {
   valuation_status: string;
 }
 
+type BarPrice = "open" | "high" | "low" | "close" | "volume";
+
+/** A stock review day: a price or volume that isn't stored is null, never 0 (#1102). */
+export type StockReviewBar = Omit<ChartCandlePoint, BarPrice> & Record<BarPrice, number | null>;
+
+/** Whether the day has a close to draw or measure from. */
+export function hasClose<T extends { close: number | null }>(bar: T): bar is T & { close: number } {
+  return bar.close !== null && Number.isFinite(bar.close) && bar.close > 0;
+}
+
 export interface StockIntrospectionData {
   ticker: string;
   as_of: string;
@@ -1526,14 +1541,15 @@ export interface StockIntrospectionData {
   historical_median_pe?: number;
   valuation_forecast?: ValuationForecastSummary;
   as_of_kpis: Record<string, any>;
-  trend_template: TrendTemplateChecklist;
+  /** null when the day has no close to compare. */
+  trend_template: TrendTemplateChecklist | null;
   forward_stats: ForwardOutcomeStats;
   forecast_calibration?: ForecastCalibrationData;
   quarterly_growth: QuarterlyGrowthPoint[];
   annual_growth?: AnnualGrowthPoint[];
   earnings_events?: EarningsReportEvent[];
   industry_peers?: IndustryPeerComp[];
-  chart_series: ChartCandlePoint[];
+  chart_series: StockReviewBar[];
 }
 
 export type StrategyDecisionStage = "universe" | "alpha" | "portfolio" | "risk" | "execution";
@@ -1573,11 +1589,14 @@ export interface DrawdownEpisode {
 }
 
 export interface DrawdownAnalyticsResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   series: DrawdownPoint[];
   episodes: DrawdownEpisode[];
-  max_drawdown: number;
-  current_drawdown: number;
+  /** Both null when the run's equity isn't available. */
+  max_drawdown: number | null;
+  current_drawdown: number | null;
   count: number;
   error?: string | null;
 }
@@ -1615,11 +1634,17 @@ export interface ActiveRiskMetrics {
   definitions?: Record<string, string>;
 }
 
+/** Why a comparison with a benchmark has no figures; null when it has them. */
+export type BenchmarkMissingReason = "no_run_equity" | "no_benchmark_prices" | "benchmark_read_failed";
+
 export interface BenchmarkComparisonResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   benchmark: string;
   series: BenchmarkDataPoint[];
-  metrics: ActiveRiskMetrics;
+  metrics: ActiveRiskMetrics | null;
+  reason: BenchmarkMissingReason | null;
   count: number;
   error?: string | null;
 }
@@ -1652,16 +1677,17 @@ export interface PortfolioExposurePoint {
   cash_value: number;
   long_pct: number;
   cash_pct: number;
-  holdings_count: number;
+  /** Null when the session's positions weren't recorded. */
+  holdings_count: number | null;
 }
 
 export interface PortfolioExposureResponse {
   run_id: string;
   series: PortfolioExposurePoint[];
   count: number;
-  max_holdings: number;
-  avg_long_pct: number;
-  estimated_capacity_m: number;
+  /** Both null when the run recorded no daily exposure. */
+  max_holdings: number | null;
+  avg_long_pct: number | null;
   error?: string | null;
 }
 
@@ -1681,6 +1707,7 @@ export interface RollingStatsResponse {
   run_id: string;
   summary_matrix?: RollingStatsSummaryMatrix;
   rolling_series: RollingStatsPoint[];
+  reason: BenchmarkMissingReason | "too_few_sessions" | null;
   count: number;
   error?: string | null;
 }

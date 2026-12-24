@@ -76,10 +76,13 @@ ATR, stage and moving averages. `GetSigmaRailStockSummary` returns the same kind
 daily facts with ratings, valuation, growth, profitability, institutional holders, filed
 quarters and years, and price bars, for reviewing one stock. Each is a read-only ClickHouse
 query. `tenantContext` is a proxy-only selector; the backend resolves
-it only against the signed-in user's accepted tenant memberships. Apollo is configured
-with `explicit` mode and an allowlist for screen creation, strategy saving, asynchronous
-backtest submission, and completed-run decision recording. Generic CRUD demo mutations and
-broker/live operations remain excluded.
+it only against the signed-in user's accepted tenant memberships.
+
+The named tools come from the operation files; `mutation-allowlist.txt` lists the writes among
+them. An app may also send its own GraphQL through `execute`. Either way, the backend checks every
+field against what the person lets that app do, in their profile under Connected apps
+([ADR 0146](adr/0146-connected-app-permissions.md)). A field that no permission covers is refused.
+The token the backend gives Apollo for an app works only on the GraphQL endpoint.
 
 For an as-of request, inspect `requestedAsOfDate`, `asOfDate`, `availabilityStatus`, and
 `latestAvailableDate`. `prior_available` means the requested session was missing and the

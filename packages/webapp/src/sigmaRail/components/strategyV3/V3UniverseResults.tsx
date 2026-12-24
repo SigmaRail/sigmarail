@@ -53,7 +53,7 @@ import {
 } from "./V3UniverseFunnel";
 import type { V3Authoring, V3Document } from "./v3Document";
 import { fallbackDescription, useExprView } from "./V3ExprView";
-import { hasEmptySortKey, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
+import { hasEmptySortKey, isLookBack, placeShows, withoutEmptySortKeys, type PlaceShows, type QueryPlace } from "./LookBackProblems";
 import { useQueryColumns, type QueryFields } from "./V3QueryColumns";
 import { useMatchingRun, useRunMemberCounts, useRunUniverseSession, type RowVerdict, type SavedRevision } from "./v3UniverseRun";
 
@@ -193,7 +193,7 @@ export function V3UniverseResults({
   const rowsShow = shows("rows", membersQuery.isError ? membersQuery.error : null);
   let membersStatus: PanelStatus;
   if (!hasQuery || !asOf) membersStatus = { kind: "ready" };
-  else if (rowsShow.kind === "waits") membersStatus = { kind: "refused", message: rowsShow.message };
+  else if (rowsShow.kind === "waits") membersStatus = rowsShow;
   else if (rowsShow.kind === "loading") membersStatus = { kind: "loading", what: "the query's rows" };
   else membersStatus = panelStatus(membersQuery.isError ? { ...membersQuery, data: undefined } : membersQuery, { what: "the query's rows" });
   // The rows, and all that is drawn from them below: the sectors, the session they are for, the
@@ -247,6 +247,8 @@ export function V3UniverseResults({
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const previewDoc = useMemo(() => doc, [previewKey]);
+  // In the query now, or still in the one the preview is about to ask for.
+  const emptySortKey = hasEmptySortKey(query) || hasEmptySortKey(previewDoc.universe.query);
   const [chartWindow, setChartWindow] = useState<{ start_date: string; end_date: string } | null>(null);
   // The rows' outcomes are asked for on the shown session only when it is inside the chart's
   // window, which the preview requires; otherwise the chart's line still shows.
@@ -257,7 +259,7 @@ export function V3UniverseResults({
     queryKey: ["v3-universe-after-rules", previewKey, chartWindow?.start_date, chartWindow?.end_date, previewAsOf],
     queryFn: () => fetchUniverseAfterRules(previewDoc, chartWindow!, previewAsOf),
     // An empty sort key is refused whole, so the preview isn't asked while the query has one.
-    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !hasEmptySortKey(previewDoc.universe.query) && !hasEmptySortKey(query),
+    enabled: showAfterRules && hasQuery && Boolean(chartWindow) && !emptySortKey,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
@@ -431,7 +433,8 @@ export function V3UniverseResults({
           <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
             <h3 className="text-xs font-semibold">Membership over time</h3>
             {chart}
-            {showAfterRules ? (
+            {/* With an empty sort key no preview is asked for, so an earlier one's note is not about this query (#1436). */}
+            {showAfterRules && !emptySortKey ? (
               <AfterRulesNote
                 preview={preview}
                 refusal={refusal}
@@ -681,7 +684,9 @@ function AfterRulesNote({
     );
   }
   if (refusal) {
-    const problems = (refusal.problems ?? []).map((p) => p.message).filter(Boolean) as string[];
+    // A look-back problem already stands at each field it is about, so it isn't said again here (#1385).
+    const others = (refusal.problems ?? []).filter((p) => !isLookBack(p)).map((p) => p.message);
+    const problems = [...new Set(others.filter(Boolean))];
     return (
       <div data-testid="v3-universe-after-rules-note" role="note" className="space-y-0.5 text-[11px] text-ink-muted">
         <p data-testid="v3-universe-after-rules-refused">

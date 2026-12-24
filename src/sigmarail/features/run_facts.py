@@ -34,7 +34,7 @@ from typing import Any
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 
 from .artifact_redaction import safe_artifact_output
-from .backtest_report import _read_v3_sessions, _record_sessions
+from .backtest_report import _read_v3_sessions, _record_sessions, account_exposure
 
 #: The slot views, in pipeline order (five fixed slots).
 SLOT_VIEWS = ("universe", "alpha", "portfolio", "risk", "execution")
@@ -97,11 +97,8 @@ def _account(session: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if not session:
         return None
     equity, cash = session.get("equity"), session.get("cash")
-    exposure = None
-    if isinstance(equity, (int, float)) and isinstance(cash, (int, float)) and equity > 0:
-        exposure = (equity - cash) / equity
-    return {"cash": cash, "equity": equity, "exposure": exposure, "total_fees": session.get("total_fees"),
-            "positions": len(session.get("positions") or {})}
+    return {"cash": cash, "equity": equity, "exposure": account_exposure(equity, cash),
+            "total_fees": session.get("total_fees"), "positions": len(session.get("positions") or {})}
 
 
 def _overview_row(day: str, record: Mapping[str, Any] | None, decision: Mapping[str, Any] | None,
