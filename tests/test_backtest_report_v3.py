@@ -406,6 +406,18 @@ def _captured_run(closes, actions):
     return _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "benchmark": captured})}, benchmark_closes={})
 
 
+def test_an_unusable_captured_benchmark_is_served_as_no_benchmark_prices():
+    """#1450: Studio reads ``reason``; it no longer prints the server's own message."""
+    from screens.run_artifacts import get_run_benchmark_comparison, get_run_rolling_statistics
+
+    client = _benchmark_statistics_client(
+        ["2025-06-02", "2025-06-03", "2025-06-04"], [100000.0, 110000.0, 99000.0], [100.0, None, 99.75])
+
+    panel = get_run_benchmark_comparison(client, RUN_ID, benchmark="SPY")
+    assert (panel["reason"], panel["series"], panel["metrics"]) == ("no_benchmark_prices", [], None)
+    assert get_run_rolling_statistics(client, RUN_ID)["reason"] == "no_benchmark_prices"
+
+
 def test_a_captured_benchmark_action_on_a_day_without_a_session_record_is_applied():
     # SPY traded on 2025-06-13, but no strategy symbol had a bar, so there is no session record.
     # Its split and dividend that day still count.
