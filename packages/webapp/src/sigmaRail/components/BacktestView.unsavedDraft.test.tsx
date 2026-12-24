@@ -463,7 +463,7 @@ describe("typing while a new strategy is being saved (#1373)", () => {
   let irId = "";
 
   /** The server keeps what is saved, and gives it back when it is opened. */
-  async function saveWhileOpen(typedDuringSave: string | null, wait = false) {
+  async function saveWhileOpen(typedDuringSave: string | null, wait = false, beforeAnswer?: () => Promise<void>) {
     let answer!: () => void;
     let hash = 1;
     let kept: unknown = null;
@@ -487,6 +487,7 @@ describe("typing while a new strategy is being saved (#1373)", () => {
     field.focus();
     if (typedDuringSave) fireEvent.change(field, { target: { value: typedDuringSave } });
     if (wait) await settleDraft();
+    await beforeAnswer?.();
     await act(async () => answer());
     await waitFor(() => expect(address()).toBe(`/en/strategies/${irId}`));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -523,6 +524,35 @@ describe("typing while a new strategy is being saved (#1373)", () => {
     expect((await nameField()).value).toBe("Typed meanwhile");
     expect(screen.queryByTestId("draft-offer")).toBeNull();
   }, 15_000);
+
+  /** Leaves the editor for Runs while the save is under way. */
+  const openRuns = async () => {
+    go("/en/backtests");
+    await waitFor(() => expect(screen.queryByTestId("strategy-header")).toBeNull());
+  };
+
+  it("the later edit is kept under the saved strategy when the editor was left before the answer", async () => {
+    await saveWhileOpen("Typed meanwhile", false, async () => {
+      await openRuns();
+      expect(readDraft(null)?.doc.name).toBe("Typed meanwhile");
+    });
+    expect(readDraft(irId)).toMatchObject({ doc: { name: "Typed meanwhile" }, base: { name: "Being saved" }, baseHash: "h2" });
+    expect(stored()).toBeNull();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameField()).value).toBe("Typed meanwhile");
+    badge("Unsaved changes");
+  });
+
+  it("another new strategy begun after leaving stays kept as its own when the answer comes", async () => {
+    let begun: string | null = null;
+    await saveWhileOpen("Typed meanwhile", false, async () => {
+      await openRuns();
+      writeDraft(null, { doc: documentForSave(blankV3Document("Begun since")), base: null, baseHash: null, savedAt: "2026-12-07T10:05:00.000Z" });
+      begun = stored();
+    });
+    expect(stored()).toBe(begun);
+    expect(readDraft(irId)?.doc.name).toBe("Typed meanwhile");
+  });
 
   it("with nothing typed meanwhile it reads Saved and keeps no draft", async () => {
     await saveWhileOpen(null);

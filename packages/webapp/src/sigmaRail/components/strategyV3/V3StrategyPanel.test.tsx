@@ -1328,6 +1328,39 @@ describe("V3StrategyPanel: a new strategy in each of two tabs (#1366)", () => {
     expect(raw()).toBe(edited);
   });
 
+  it.each([
+    ["told of each edit", true],
+    ["told only of the last", false],
+  ])("the same draft restored in both tabs: changed back in the other tab, it is still that tab's (%s)", async (_how, tell) => {
+    otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await settle();
+    otherTab("Shared, edited there", tell);
+    await rename("Shared, edited here");
+    await waitFor(() => expect(notice()).toBe(NOTICE("Shared, edited there")));
+    const back = otherTab("Shared");
+    await settle();
+    expect(raw()).toBe(back);
+    expect(notice()).toBe(NOTICE("Shared"));
+    await rename("Shared, edited here again");
+    await settle();
+    expect(raw()).toBe(back);
+  });
+
+  it("the same draft restored in both tabs: changed and changed back there before an edit here, it is still that tab's", async () => {
+    otherTab("Shared", false);
+    renderPanel();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    await settle();
+    otherTab("Shared, edited there");
+    const back = otherTab("Shared");
+    await rename("Shared, edited here");
+    await settle();
+    expect(raw()).toBe(back);
+    expect(notice()).toBe(NOTICE("Shared"));
+  });
+
   it("the same draft restored in both tabs: edited here first, it is this tab's to keep", async () => {
     otherTab("Shared", false);
     renderPanel();

@@ -310,7 +310,9 @@ export function V3StrategyPanel({
     window.clearTimeout(pendingWrite.timer);
     if (!pendingWrite.id) {
       if (!ownsNewDraft(restoredNew.current)) {
-        // Held, not written over the other tab's, until its place is free (#1366).
+        // Held, not written over the other tab's, until its place is free (#1366). The draft restored
+        // here has gone on there, and stays that tab's even if it is changed back.
+        restoredNew.current = null;
         pendingDraft.current = { ...pendingWrite, timer: 0 };
         setKeptElsewhere(readDraft(null)?.doc.name.trim() || "Untitled strategy");
         return;
@@ -763,9 +765,25 @@ export function V3StrategyPanel({
         expected_hash: loaded?.ir_id ? (baseRef.current?.hash ?? undefined) : undefined,
       });
       const savedId = saved.ir_id || irId;
-      // An edit made while saving isn't a never-saved draft: it is kept under the strategy just saved.
-      if (!loaded?.ir_id) clearNewDraft(restoredNew.current);
       clearDraft(savedId);
+      if (!loaded?.ir_id) {
+        // An edit made while saving isn't a never-saved draft: it is kept under the strategy just saved.
+        // The open editor does that itself; one left before the save finished has it done here.
+        const mine = opened.current === openedBefore ? unsavedNewRef.current : null;
+        const later = left.current && mine && canonical(mine) !== canonical(savedDoc) ? mine : null;
+        if (later) {
+          const savedAt = unsavedNewAt.current ?? new Date().toISOString();
+          writeDraft(savedId, { doc: later, base: savedDoc, baseHash: saved.ir_content_hash ?? null, savedAt });
+        }
+        // What is stored may be another new strategy begun since, or the only copy of the later edit.
+        const stored = readDraft(null);
+        const storedText = stored && canonical(stored.doc);
+        const done =
+          storedText === canonical(savedDoc) ||
+          (mine && !left.current) ||
+          (later && storedText === canonical(later) && readDraft(savedId));
+        if (done) clearNewDraft(restoredNew.current);
+      }
       setOtherTab(null);
       setLoaded({ ...saved, ir_id: savedId });
       setBase({ doc: savedDoc, hash: saved.ir_content_hash ?? null });
@@ -918,6 +936,8 @@ export function V3StrategyPanel({
       // A null key: the whole of the browser's storage was cleared.
       if (event.key !== null && event.key !== draftKey(null)) return;
       const draft = parseDraft(event.newValue);
+      // Written differently or cleared there: what is stored next isn't the draft restored here.
+      if (!draft || canonical(draft.doc) !== restoredNew.current) restoredNew.current = null;
       if (draft && draftOfferRef.current) setDraftOffer(draft);
       // Edits held here are kept as soon as the place is free; until then the notice names what is in it.
       // Without any, this tab waits for its next edit, so a draft discarded elsewhere doesn't come back.
