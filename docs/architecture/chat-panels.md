@@ -1,0 +1,81 @@
+# Panels in the chat: where they help and in what order
+
+Status: **Proposed**, 2026-12-24. This is a strategy, not a decision. Only the first panel has a record, [0144](../adr/0144-strategy-change-panel.md). Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
+
+A chat app that supports MCP Apps can draw a small interactive panel from an MCP tool's answer. Today every SigmaRail tool answers in text, so the person reads Claude's retelling of a table, a chart or a change.
+
+## The recommendation
+
+1. Run the small test in 0144 rule 8. Everything else depends on it.
+2. If it passes, build the strategy change panel.
+3. Build it so it can grow. The same view can later open beside the chat as a slot editor that the person and Claude both work in (see "How far to go").
+4. Leave the other panels until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
+
+## How far to go: panels, or Studio itself
+
+Claude [can now open an app beside the chat or full screen, and work inside it](https://claude.com/resources/articles/interactive-connectors-full-tool). This is a public preview (November 2026), and some parts are limited to certain organizations. So small panels are a choice, not a limit. There are three routes:
+
+| Route | What the person gets | What stands in the way |
+|---|---|---|
+| **A. Small panels** | one job at a time, inside the conversation | the test in 0144 rule 8 |
+| **B. Studio views beside the chat** | a slot editor or a full backtest report at half width or full screen. Claude changes the draft on screen and the person sees it | every figure must come through a named MCP tool, because the view can't call Studio's own server. Side panels are for web and desktop only |
+| **C. The Studio site inside Claude** | all of Studio, unchanged | Claude refuses private-network addresses, so Studio would need a public address and its own sign-in inside the frame. For a private connector this is open to some organizations only |
+
+**Choose A, built as the first piece of B.** B answers the original question best: the person and Claude working on the same loaded draft. It also makes "which strategy is open?" disappear, because Claude can see the view it is working in. But it is a much larger build, and A proves the parts it depends on. Its first view would be the slot editor, and it needs its own record. **Don't pursue C:** putting Studio on the public internet is a security cost that B avoids.
+
+Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigmaRail/lib/studioAgentBridge.ts). It may supply some of B's actions; whether it fits version 3 strategies has not been checked.
+
+## When a panel is worth building
+
+A panel earns its place when the person has to **look, compare, choose or adjust**. If Claude only needs the answer to carry on, text is better: it is cheaper and Claude can reason over it.
+
+One panel serves a job, not a tool. Six panels cover the product, from about 60 tools.
+
+| Panel | What the person does in it | Tools behind it today | What has to come first |
+|---|---|---|---|
+| **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | edit, validate | the trial edit (0144) |
+| **2. Backtest** | watch a run, read its verdict and equity curve, compare a few runs | job, report, run facts, compare | wrong figures fixed: [#1238](https://github.com/SigmaRail/sigmarail/issues/1238), [#1394](https://github.com/SigmaRail/sigmarail/issues/1394), [#1450](https://github.com/SigmaRail/sigmarail/issues/1450) |
+| **3. Screen results** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts, stock snapshot and summary | nothing known |
+| **4. Paper trading** | check state, positions, today's orders and which rule made them | deployment, performance | a deployment to watch (M3) |
+| **5. Evidence** | read what supports a version, then record a decision | evidence, risk sign-off, Validator decision | a rule on who may click: roles are declared, not proven ([0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md)) |
+| **6. Market** | see trend, breadth and regime, and what they mean for new entries | market regime, entry gate, allocation | those tools fail today: [#1203](https://github.com/SigmaRail/sigmarail/issues/1203), [#1204](https://github.com/SigmaRail/sigmarail/issues/1204) |
+
+Two ideas join panel 1 rather than becoming panels: choosing a method to fill a slot ([#683](https://github.com/SigmaRail/sigmarail/issues/683)), and showing what a rule would admit over time ([0123](../adr/0123-alpha-portfolio-rule-results-over-time.md)).
+
+## How they work together
+
+The gain is in the chain, not in any one panel. Each panel tells Claude what the person picked, so the next request can be short.
+
+- **Building a strategy.** Screen results → "use this as my universe" → strategy change → "backtest it" → backtest → "the drawdown is too deep, tighten the exits" → strategy change again.
+- **Evening review.** Market → paper trading → tomorrow's plan. The plan is a product goal with no tool yet.
+- **Away from the desk.** Paper trading and backtest are the two worth reading on a phone. Alerts stay with the phone alerts already planned; a panel only appears when the person asks.
+
+## Rules for every panel
+
+- **Text first.** The tool's text answer is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
+- **Same numbers as Studio.** A panel reads the same operations and shares Studio's components. It calculates nothing, and an unknown value reads unknown.
+- **The person clicks to write.** A panel writes only through the existing named tools, and only on a click. The button says exactly what it will do, because Claude shows no prompt of its own for it. Claude may adjust what a panel shows, never press its write button. Generic GraphQL execution stays off.
+- **High-stakes actions stay in Studio:** starting a deployment, liquidating, and overriding a rejection. A panel links there.
+- **Small in the conversation.** At most two buttons and about five facts before "more", readable at 320 points wide, in light and dark.
+- **Learnable.** Terms open the served glossary, as in Studio ([0083](../adr/0083-served-glossary.md)).
+
+## What stays as it is
+
+- **Text only:** schemas, the data catalog, expression parsing, tenants, permissions and readiness.
+- **Studio only, unless route B is built:** editing a whole strategy, large charts and long tables. The high-stakes actions named above stay in Studio either way.
+- **Files:** a large result is a download ([0143](../adr/0143-bulk-downloads-by-signed-link.md)); a panel can show its link.
+
+## What it costs and what could go wrong
+
+- Each panel is one more view to keep in step with Studio. Sharing components limits that but doesn't remove it. This is the main reason for six panels and not one per tool.
+- Chat apps differ and are changing. A panel that fails to draw must leave the text answer usable.
+- Panel code runs in the chat app and its data passes through it, as every tool's text answer already does.
+- A panel keeps nothing when it is reopened. Anything worth keeping is saved on our server.
+
+## Known and not known
+
+**Known.** The MCP server version we run contains panel support, but it is not configured. Our gateway passes MCP messages through, but drops query parameters from the address; that matters only if we ship separate builds for different chat apps.
+
+**Documented by Claude, not tried by us:** a panel's button can call its own server's tools without a prompt; Claude asks before it uses an action inside a panel; and an action fails once the panel is closed.
+
+**Not known until the test:** whether Claude lets a panel button call a tool that writes; whether our server allows it with generic execution off, or needs a newer version ([#1159](https://github.com/SigmaRail/sigmarail/issues/1159)); whether this account has the preview features; and how reliably panels draw on each device.
