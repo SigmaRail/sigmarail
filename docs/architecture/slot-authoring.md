@@ -68,7 +68,9 @@ The evaluation is read-only and lives in SigmaRail core next to `universe_v3_res
 
 ## 4. Requirements (ADR 0054 rule 4)
 
-Initial list. `run` requirements are the diagnostics `edits.diagnose` already emits. This list adds none. A coverage item names the record where its feature is defined. That record does not require the feature.
+Initial list. `run` requirements are the diagnostics `edits.diagnose` already emits. This list adds none; [ADR 0072](../adr/0072-execution-covers-every-side.md) added Execution's `uncovered_side` and `multiple_orders`. A coverage item names the record where its feature is defined. That record does not require the feature.
+
+The coverage items built so far are the table in [ADR 0086](../adr/0086-coverage-requirements-served.md) rule 4, with the two that [ADR 0137](../adr/0137-two-more-coverage-items.md) adds; they ship in `sigmarail_spec.requirements`. The coverage column and the machine checks below are not built, except the order-side check. "Exit for a setup" asks a different question from `exit_exists`: whether each setup has an exit, not whether the strategy has one.
 
 | Slot | `run` (blocks; existing diagnostic) | `coverage` (fact only; feature defined in) |
 |---|---|---|
@@ -76,14 +78,14 @@ Initial list. `run` requirements are the diagnostics `edits.diagnose` already em
 | Alpha | `empty_slot`; setup names that no insight produces (0040 rule 5) | at least one rule with an `insight` (0005); each insight names its setup (0040) |
 | Portfolio | `empty_slot`; `missing_value` for each allocation field: `order_by`, `max_positions`, `max_weight`, `max_exposure`, `cash_buffer`, `overflow` (0013) | a sizing rule, `target_weight` or `target_quantity` (0034) |
 | Risk | none (`risk.mode: none` is valid) | for each setup, an initial stop and at least one other exit (0012, 0044, 0033) |
-| Execution | `empty_slot` | an Execution rule for each order side the other slots can produce (0006, 0050) |
+| Execution | `empty_slot`; `uncovered_side` for each order side the other slots can produce that no rule is sure to match; `multiple_orders` for a rule with more than one order (0072) | none |
 
 Machine checks:
 - **Exit for a setup:** a Risk or Portfolio rule with an exit effect (`exit`, `exit_fraction`, or `target_weight` 0) whose `when` either doesn't read `pos.entry_setup` or compares it with that setup.
 - **Initial stop:** a rule of that kind with a `set_stop` action.
-- **Order side:** a buy can come from any entry effect, and a sell from any exit effect. The check passes when some Execution rule's `when` doesn't test `order.side`, or tests it for that side.
+- **Order side:** built as `uncovered_side`, by [ADR 0072](../adr/0072-execution-covers-every-side.md) rules 1–3 (`rules/order_sides.py`). A side is covered only by a rule without `once` whose `when` is true for that side whatever else it reads.
 
-The runtime still fails a target that no Execution rule matches (`NotRunnable`, 0006). A static diagnostic for it is designed in #262.
+The runtime still fails a target that no Execution rule matches (`NotRunnable`, 0006), as an invariant check: `uncovered_side` refuses such a document before the run (0072 rule 5).
 
 Candidate coverage items that need a machine definition first are left out for now. One example is "a buy stop for a pivot setup", which needs the pivot as a declared fact.
 

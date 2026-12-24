@@ -17,6 +17,11 @@ const config: StorybookConfig = {
   staticDirs: ['../public'],
   core: {},
   async viteFinal(config, options) {
+    // Studio's dev server ignores story edits; here a story edit must reload the story.
+    const watch = config.server?.watch;
+    if (watch && Array.isArray(watch.ignored)) {
+      watch.ignored = watch.ignored.filter((pattern) => pattern !== '**/*.stories.*');
+    }
     return mergeConfig(config, {
       // vite.config.mts defines process.env.<KEY> only for keys a .env file sets; any other key
       // (and PUBLIC_URL, which has no VITE_ prefix) would stay a bare `process` reference and

@@ -850,7 +850,9 @@ def compare_runs(client: Any, run_ids: list[str]) -> dict[str, Any]:
                 "sortino_ratio": meta.get("sortino_ratio"),
                 "max_drawdown": meta.get("max_drawdown"),
                 "win_rate": meta.get("win_rate"),
-                "profit_factor": meta.get("profit_factor") or (tstats.get("profit_factor") if tstats else None),
+                # The stored value is gross profit over gross loss on closed trades, as the run report
+                # shows it. The trade panel's figure under this name is another measure (#1379).
+                "profit_factor": meta.get("profit_factor"),
                 "expectancy": tstats.get("expectancy") if tstats else None,
                 "total_orders": meta.get("total_orders"),
                 "total_trades": tstats.get("total_trades") if tstats else None,
@@ -1288,9 +1290,20 @@ def get_run_benchmark_comparison(
     if not run_id:
         raise ValueError("run_id is required")
 
-    eq_curve = get_run_equity_curve(client, run_id)
-    points = eq_curve.get("points", [])
-    if not points:
+    from datetime import datetime, timezone
+
+    from sigmarail.features.backtest_report import v3_captured_benchmark, v3_session_equity
+
+    # The equity the run recorded at each session: what the run report reads (#1379).
+    strat_map = dict(v3_session_equity(client, run_id))
+    recorded_daily = bool(strat_map)
+    if not recorded_daily:
+        # No such record: the chart is still drawn from LEAN's Strategy Equity points, which on a
+        # long run span more than a day, so no daily measure is calculated from them.
+        for p in get_run_equity_curve(client, run_id).get("points", []):
+            ms = p["t"] if p["t"] > 1e12 else p["t"] * 1000
+            strat_map[datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")] = float(p["equity"])
+    if not strat_map:
         return {
             "run_id": run_id,
             "benchmark": benchmark,
@@ -1299,23 +1312,16 @@ def get_run_benchmark_comparison(
             "error": "strategy equity series not available",
         }
 
-    from datetime import datetime, timezone
-
-    # Map daily strategy equity by date
-    strat_map: dict[str, float] = {}
-    for p in points:
-        t = p["t"]
-        ms = t if t > 1e12 else t * 1000
-        dt_str = datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
-        strat_map[dt_str] = float(p["equity"])
-
     sorted_dates = sorted(strat_map.keys())
     start_date = sorted_dates[0]
     end_date = sorted_dates[-1]
 
     # A version 3 run captured its benchmark with the run (ADR 0014). Chart and total return come
     # from the reader the run report uses, so the two show one number for one period and basis.
-    from sigmarail.features.backtest_report import v3_captured_benchmark
+    from sigmarail.features.benchmark_statistics import (
+        DEFINITIONS as BENCHMARK_STATISTIC_DEFINITIONS, REASONS as BENCHMARK_STATISTIC_REASONS,
+        benchmark_statistics, reason_text, unknown_statistics,
+    )
 
     captured = v3_captured_benchmark(client, run_id)
     captured_metrics: dict[str, Any] | None = None
@@ -1393,38 +1399,43 @@ def get_run_benchmark_comparison(
         if b_start > 0:
             bench_tot_ret = round((b_end - b_start) / b_start, 4)
 
+    # One calculation serves this panel and the run report (#1379). A value that can't be
+    # calculated is None, with its reason in "unknown"; it is never a stand-in number.
+    if not recorded_daily:
+        statistics = unknown_statistics("no_daily_equity")
+    else:
+        statistics = benchmark_statistics(
+            {row["date"]: strat_map[row["date"]] for row in aligned},
+            {row["date"]: level for row, level in zip(aligned, aligned_levels)},
+        )
     metrics: dict[str, Any] = {
         "strategy_total_return": round((strat_map[sorted_dates[-1]] - strat_start_eq) / strat_start_eq, 4),
         "benchmark_total_return": bench_tot_ret,
-        "beta": 1.0,
-        "alpha_annualized": 0.0,
-        "correlation": 1.0,
-        "up_market_capture": 100.0,
-        "down_market_capture": 100.0,
-        "tracking_error": 0.0,
-        "information_ratio": 0.0,
-        "var_95": 0.0,
-        "cvar_95": 0.0,
+        "alpha": statistics["alpha"],
+        "beta": statistics["beta"],
+        "annualized_excess_return": statistics["annualized_excess_return"],
+        "correlation": statistics["correlation"],
+        "up_market_capture": None,
+        "down_market_capture": None,
+        "tracking_error": statistics["tracking_error"],
+        "information_ratio": statistics["information_ratio"],
+        "var_95": None,
+        "cvar_95": None,
+        "unknown": reason_text(statistics),
+        "definitions": BENCHMARK_STATISTIC_DEFINITIONS,
     }
-
-    if len(aligned) >= 3:
+    if statistics["reasons"].get("beta") in ("too_few_sessions", "no_daily_equity"):
+        reason = BENCHMARK_STATISTIC_REASONS[statistics["reasons"]["beta"]]
+        metrics["unknown"].update({name: reason for name in (
+            "up_market_capture", "down_market_capture", "var_95", "cvar_95")})
+    else:
         strat_rets = []
         bench_rets = []
         for i in range(1, len(aligned)):
-            s_r = (aligned[i]["strategy_equity"] - aligned[i - 1]["strategy_equity"]) / aligned[i - 1]["strategy_equity"]
+            s_r = strat_map[aligned[i]["date"]] / strat_map[aligned[i - 1]["date"]] - 1.0
             b_r = (aligned_levels[i] - aligned_levels[i - 1]) / aligned_levels[i - 1]
             strat_rets.append(s_r)
             bench_rets.append(b_r)
-
-        mean_s = sum(strat_rets) / len(strat_rets)
-        mean_b = sum(bench_rets) / len(bench_rets)
-
-        cov = sum((strat_rets[i] - mean_s) * (bench_rets[i] - mean_b) for i in range(len(strat_rets)))
-        var_b = sum((bench_rets[i] - mean_b) ** 2 for i in range(len(bench_rets)))
-        var_s = sum((strat_rets[i] - mean_s) ** 2 for i in range(len(strat_rets)))
-
-        beta = (cov / var_b) if var_b > 0 else 0.0
-        corr = (cov / (math.sqrt(var_s * var_b))) if (var_s > 0 and var_b > 0) else 0.0
 
         # Up / Down Capture Ratios
         up_s = [strat_rets[i] for i in range(len(bench_rets)) if bench_rets[i] > 0]
@@ -1432,14 +1443,13 @@ def get_run_benchmark_comparison(
         down_s = [strat_rets[i] for i in range(len(bench_rets)) if bench_rets[i] < 0]
         down_b = [bench_rets[i] for i in range(len(bench_rets)) if bench_rets[i] < 0]
 
-        up_cap = ((sum(up_s) / len(up_s)) / (sum(up_b) / len(up_b)) * 100.0) if (up_b and sum(up_b) != 0) else 0.0
-        down_cap = ((sum(down_s) / len(down_s)) / (sum(down_b) / len(down_b)) * 100.0) if (down_b and sum(down_b) != 0) else 0.0
-
-        # Tracking Error & Information Ratio
-        diffs = [strat_rets[i] - bench_rets[i] for i in range(len(strat_rets))]
-        te = math.sqrt(sum(d ** 2 for d in diffs) / len(diffs)) * math.sqrt(252) if diffs else 0.0
-        ann_excess = (mean_s - mean_b) * 252
-        ir = (ann_excess / te) if te > 0 else 0.0
+        # A benchmark that never rose (or never fell) has no such capture: unknown, never 0.
+        up_cap = round(sum(up_s) / sum(up_b) * 100.0, 1) if up_b else None
+        down_cap = round(sum(down_s) / sum(down_b) * 100.0, 1) if down_b else None
+        if up_cap is None:
+            metrics["unknown"]["up_market_capture"] = BENCHMARK_STATISTIC_REASONS["no_rising_sessions"]
+        if down_cap is None:
+            metrics["unknown"]["down_market_capture"] = BENCHMARK_STATISTIC_REASONS["no_falling_sessions"]
 
         # Value at Risk & CVaR (95%)
         sorted_rets = sorted(strat_rets)
@@ -1449,13 +1459,8 @@ def get_run_benchmark_comparison(
         cvar_95 = (sum(tail_losses) / len(tail_losses)) if tail_losses else var_95
 
         metrics.update({
-            "beta": round(beta, 2),
-            "alpha_annualized": round(ann_excess, 4),
-            "correlation": round(corr, 2),
-            "up_market_capture": round(up_cap, 1),
-            "down_market_capture": round(down_cap, 1),
-            "tracking_error": round(te, 4),
-            "information_ratio": round(ir, 2),
+            "up_market_capture": up_cap,
+            "down_market_capture": down_cap,
             "var_95": round(var_95, 4),
             "cvar_95": round(cvar_95, 4),
         })

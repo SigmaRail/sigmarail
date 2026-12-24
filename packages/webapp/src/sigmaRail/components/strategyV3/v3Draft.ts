@@ -23,6 +23,9 @@ export type V3Draft = {
   tab?: string;
 };
 
+/** A never-saved draft to open in the editor; `savedAt` is null when the browser couldn't store it. */
+export type KeptDraft = { doc: V3Document; savedAt: string | null; /** The button that asked is gone. */ focusName?: boolean };
+
 /** This tab's id: drafts it writes carry it, so another tab's edits can be told from its own. */
 export const TAB_ID: string =
   typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -67,6 +70,18 @@ export function parseDraft(raw: string | null): V3Draft | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The never-saved draft to offer: `held`, the one this tab couldn't store, or the stored one.
+ * The held one is this tab's newest work, so it wins over an older stored draft and over another
+ * tab's. It loses only to a draft this tab stored after it, which makes it out of date.
+ */
+export function neverSavedDraftInHand(held: KeptDraft | null): KeptDraft | null {
+  const stored = readDraft(null);
+  if (!held) return stored;
+  const storedSince = stored?.tab === TAB_ID && held.savedAt !== null && stored.savedAt > held.savedAt;
+  return storedSince ? stored : held;
 }
 
 export function writeDraft(irId: string | null | undefined, draft: V3Draft): void {

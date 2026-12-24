@@ -88,6 +88,16 @@ const COMPACT_UNITS = [
   { at: 1e12, suffix: "T", digits: 2 },
 ] as const;
 
+/** Shares traded: "2.5M", "30k", "812". An average under one share keeps a digit ("0.4"), so only zero reads "0". */
+export function formatVolume(shares: number | null | undefined): string {
+  if (!finite(shares)) return MISSING;
+  // The unit is chosen after rounding: 999,500 is "1.0M", never "1000k".
+  if (Math.round(shares / 1e3) >= 1000) return `${formatNumber(shares / 1e6, { digits: 1 })}M`;
+  if (Math.round(shares) >= 1000) return `${formatNumber(shares / 1e3)}k`;
+  if (shares > 0 && Math.round(shares) === 0) return shares.toLocaleString("en-US", { maximumSignificantDigits: 1 });
+  return formatNumber(shares);
+}
+
 const roundTo = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 ** digits;
 
 export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {

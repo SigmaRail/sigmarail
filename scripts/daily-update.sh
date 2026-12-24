@@ -78,7 +78,17 @@ cd "$PROJECT_ROOT" || {
   exit 1
 }
 
+# sigmarail-populate exits 75 when another populate holds its lock: a skip, not a failure.
+POPULATE_LOCK_HELD=75
+
+# run_step [--lock-held-skips] LABEL COMMAND...: with --lock-held-skips (the populate step only),
+# exit 75 is logged as a skip; for any other step it is a failure like any other exit code.
 run_step() {
+  local skips_on_lock=0
+  if [[ "$1" == "--lock-held-skips" ]]; then
+    skips_on_lock=1
+    shift
+  fi
   local label="$1"
   shift
   log "Starting: $label"
@@ -90,6 +100,10 @@ run_step() {
     log "Completed: $label"
     return 0
   fi
+  if [[ $skips_on_lock -eq 1 && $status -eq $POPULATE_LOCK_HELD ]]; then
+    log "Skipped: $label, because another populate holds the lock."
+    return "$status"
+  fi
   log_error "Failed: $label (exit $status)"
   return "$status"
 }
@@ -100,20 +114,22 @@ log "Configured environment: $VENV_PATH"
 log "Production database target is resolved from SigmaRail configuration."
 
 # Stop on partial load failure so populate never republishes stale inputs as success.
-if ! run_step "Sharadar download and load" "${LOAD_COMMAND[@]}" --download --backup --mode prod; then
+if ! run_step "Sharadar download and load" "${LOAD_COMMAND[@]}" --download --backup --mode prod --apply-renames; then
   notify "SigmaRail update failed" "Sharadar load failed; populate was not started"
   exit 1
 fi
 
-if ! run_step "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics all --mode prod; then
-  notify "SigmaRail update failed" "Derived metrics population failed"
-  exit 1
-fi
+# A populate that fails or is skipped does not stop the steps below, which read only loaded
+# data: the script reports it at the end (exit 2 failed, exit 3 skipped).
+run_step --lock-held-skips "Derived metrics population" "${POPULATE_COMMAND[@]}" --metrics all --mode prod
+populate_status=$?
 
 # Weekly lineage audit (ADR 0068 rule 10). Off until its production cost is measured and
 # reported on #411; set SIGMARAIL_LINEAGE_AUDIT_WEEKDAY to an ISO weekday (1 = Monday) to enable.
 # Exit 3 means pieces failed and their state rows were deleted; the next populate rebuilds them.
-if [[ -n "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY:-}" && "$(date +%u)" == "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY}" ]]; then
+# It runs only after a populate that finished: it would check pieces another run is writing.
+if [[ $populate_status -eq 0 && -n "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY:-}" \
+    && "$(date +%u)" == "${SIGMARAIL_LINEAGE_AUDIT_WEEKDAY}" ]]; then
   run_step "Lineage audit" "${POPULATE_COMMAND[@]}" --audit --mode prod
   audit_status=$?
   if [[ $audit_status -eq 3 ]]; then
@@ -137,6 +153,17 @@ if [[ -s "${SIGMARAIL_ALPACA_CREDENTIALS_FILE:-}" ]]; then
       --mode prod --recent-days 7 --skip-if-unconfigured --write; then
     notify "SigmaRail update warning" "Alpaca five-minute bars failed; Sharadar data is updated"
   fi
+fi
+
+if [[ $populate_status -eq $POPULATE_LOCK_HELD ]]; then
+  log "=== SigmaRail daily update finished; metrics population was skipped because another populate is running ==="
+  notify "SigmaRail update skipped" "Metrics population skipped: another populate is running."
+  exit 3
+fi
+if [[ $populate_status -ne 0 ]]; then
+  log_error "=== SigmaRail daily update finished; metrics population failed (exit $populate_status) ==="
+  notify "SigmaRail update failed" "Metrics population failed. Rates and five-minute bars still ran; the log names the cause."
+  exit 2
 fi
 
 log "=== SigmaRail daily update completed successfully ==="

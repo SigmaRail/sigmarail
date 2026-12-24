@@ -1,4 +1,7 @@
 #!/bin/bash
+# PAUSED: nothing runs this script. The Lead rebuilds staging by hand, and this script moves the
+# work folder to main, which the work folder rule (ADR 0133) does not allow. Do not start it.
+#
 # Deploy what merged: rebuild only the live services whose source changed since the revision
 # they run, verify each one, roll back a failed one, and log the result on the Operator issue.
 #

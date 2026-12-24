@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { READ_REFUSAL_FALLBACK, refusalOf, type Refusal } from "../api/httpErrors";
 import { errorText, SLOW_REQUEST_MS } from "./RequestState";
+import { TryAgainButton } from "./TryAgainButton";
 
 /**
  * One way to show a panel's first load (#1000): loading, failed, empty or refused, at three
@@ -10,8 +11,9 @@ import { errorText, SLOW_REQUEST_MS } from "./RequestState";
  * served (ADR 0103). A refetch with data already on screen is the `UpdatingBadge`'s, not this.
  */
 
-/** After this long a load says it is taking longer than usual, and offers Retry. */
+/** After this long a load says it is taking longer than usual, and offers Try again. */
 export const LONG_WAIT_MS = 30_000;
+const LONG_WAIT = "This is taking longer than usual.";
 
 /** A step Studio offers from an empty panel: a button, or a link when it has an address. */
 export type NextStep = { label: string; onClick?: () => void; to?: string };
@@ -22,6 +24,8 @@ export type LoadingStatus = {
   what: string;
   /** What the load waits on, said from 3 s: "the server to read the run's trades". */
   waitingOn?: string;
+  /** False leaves out the seconds counted from 3 s; the 30 s text and Try again stay. */
+  elapsed?: boolean;
   /** Offered from 30 s. */
   onRetry?: () => void;
 };
@@ -91,9 +95,7 @@ export function PanelState({ status, size = "panel", testId, className = "", chi
           <span className="min-w-0 [overflow-wrap:anywhere]">
             Couldn&apos;t {status.verb ?? "load"} {status.what}.{detail ? ` ${detail}` : ""}
           </span>
-          <Button type="button" size="sm" variant="outline" onClick={status.onRetry} disabled={status.retrying}>
-            {status.retrying ? "Retrying…" : "Retry"}
-          </Button>
+          <TryAgainButton onClick={status.onRetry} retrying={status.retrying} />
         </div>
       );
     }
@@ -126,7 +128,7 @@ function Loading({
   common: Record<string, string | undefined>;
 }) {
   const seconds = useSecondsSince();
-  const slow = seconds * 1_000 >= SLOW_REQUEST_MS;
+  const slow = status.elapsed !== false && seconds * 1_000 >= SLOW_REQUEST_MS;
   const long = seconds * 1_000 >= LONG_WAIT_MS;
   return (
     <div role="status" aria-live="polite" {...common} className={`${place} text-ink-muted`}>
@@ -137,15 +139,13 @@ function Loading({
           <span className="block text-[11px] text-ink-muted">
             {status.waitingOn ? `Waiting for ${status.waitingOn}. ` : ""}
             <span className="tabular-nums">{formatElapsed(seconds)}</span>
-            {long ? " This is taking longer than usual." : ""}
+            {long ? ` ${LONG_WAIT}` : ""}
           </span>
+        ) : long ? (
+          <span className="block text-[11px] text-ink-muted">{LONG_WAIT}</span>
         ) : null}
       </span>
-      {long && status.onRetry ? (
-        <Button type="button" size="sm" variant="outline" onClick={status.onRetry}>
-          Retry
-        </Button>
-      ) : null}
+      {long && status.onRetry ? <TryAgainButton onClick={status.onRetry} /> : null}
     </div>
   );
 }

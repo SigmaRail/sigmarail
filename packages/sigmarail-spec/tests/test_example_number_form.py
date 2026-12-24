@@ -15,7 +15,9 @@ import pytest
 
 from sigmarail_spec.document import document_hash
 
-EXAMPLES = sorted((Path(__file__).resolve().parents[1] / "examples" / "v3").glob("*.json"))
+EXAMPLES = sorted(
+    path for path in (Path(__file__).resolve().parents[1] / "examples" / "v3").glob("*.json") if path.stem != "manifest"
+)
 
 
 def _whole_floats(value: Any, path: str = "") -> Iterator[str]:

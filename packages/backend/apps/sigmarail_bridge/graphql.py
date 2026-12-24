@@ -12,6 +12,7 @@ import graphene
 from graphene.types.generic import GenericScalar
 from django.conf import settings
 from django.utils import timezone
+from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
 from rest_framework.exceptions import ValidationError
 from sigmarail_lab.run_failure import failure_reason
@@ -21,6 +22,8 @@ from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
+from .stock_summary import StockSummaryUnavailable, checked_as_of_date, checked_ticker, stock_summary
+from .stock_summary_graphql import STOCK_SUMMARY_FIELD, requested_parts
 
 logger = logging.getLogger(__name__)
 
@@ -400,8 +403,11 @@ class Query(graphene.ObjectType):
             "SigmaRail does in it on its own. decision_timeline gives, for each schedule.decide value, one "
             "decision session step by step: the data read and when it is cut, the decision, when orders are sent, "
             "when each order type fills and where stops are checked, for backtest, paper and live, with every way "
-            "paper differs from the backtest and the record that allows it. Then validate, save or edit, submit a "
-            "backtest, read its job, report and run facts, and compare runs."
+            "paper differs from the backtest and the record that allows it. "
+            "requirements lists each requirement's id, slot, text and records: what a strategy may leave out or "
+            "leave unused, and what happens then. Validate, save and edit say which ones a strategy meets. They are "
+            "notes, not errors, and never block. Then validate, save or edit, submit a backtest, read its job, "
+            "report and run facts, and compare runs."
         ),
     )
     sigmarail_glossary = GenericScalar(
@@ -410,6 +416,13 @@ class Query(graphene.ObjectType):
             "The glossary of strategy concepts (ADR 0083): {entries: [{id, term, definition, records, fields, see_also, example?}]}. "
             "Each entry defines one concept, such as insight, target, R, data date or a run-result word, in plain sentences, "
             "with the accepted records that decide it, the fields and actions that express it, and related entry ids."
+        ),
+    )
+    sigmarail_strategy_examples = GenericScalar(
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "The worked version 3 strategy examples, in display order. "
+            "Each has its id, name, a one-sentence description and its complete document, to copy into a new strategy. Read-only."
         ),
     )
     sigmarail_strategy_evidence = GenericScalar(
@@ -434,7 +447,12 @@ class Query(graphene.ObjectType):
         description=(
             "Validate a version 3 strategy document without saving it. Returns the diagnostics Save would "
             "return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId "
-            "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version."
+            "or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. "
+            "Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, "
+            "with the rules or actions each is about. A requirement that isn't met never changes runnable and never "
+            "blocks a save or a run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the "
+            "user what it says before changing the strategy for it: it may be what they want. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_expression_parse = GenericScalar(
@@ -662,6 +680,7 @@ class Query(graphene.ObjectType):
         description="Rank a supplied list of already-passing tickers using SigmaRail regime and alpha context.",
     )
 
+    sigmarail_stock_summary = STOCK_SUMMARY_FIELD
     sigmarail_stock_snapshot = graphene.Field(
         SigmaRailStockSnapshot,
         ticker=graphene.String(required=True),
@@ -1348,6 +1367,13 @@ class Query(graphene.ObjectType):
         return {"entries": entries()}
 
     @staticmethod
+    def resolve_sigmarail_strategy_examples(root, info, tenant_id):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail_spec.examples import list_v3_examples
+
+        return {"examples": list_v3_examples()}
+
+    @staticmethod
     def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):
         _authorize_tenant(info, tenant_id)
         from . import strategy_store
@@ -1941,23 +1967,24 @@ class Query(graphene.ObjectType):
             client.close()
 
     @staticmethod
+    def resolve_sigmarail_stock_summary(root, info, ticker, tenant_id, as_of_date=None):
+        _authorize_tenant(info, tenant_id)
+
+        parts, sessions = requested_parts(info)
+        try:
+            return stock_summary(ticker, as_of_date, parts=parts, sessions=sessions)
+        except StockSummaryUnavailable as exc:
+            raise GraphQLError(str(exc)) from exc
+
+    @staticmethod
     def resolve_sigmarail_stock_snapshot(root, info, ticker, tenant_id, as_of_date=None):
         _authorize_tenant(info, tenant_id)
 
-        normalized_ticker = ticker.strip().upper()
-        if not normalized_ticker or len(normalized_ticker) > 24:
-            raise ValidationError("ticker must contain 1 to 24 characters.")
-        if any(not (char.isalnum() or char in ".-_") for char in normalized_ticker):
-            raise ValidationError("ticker contains unsupported characters.")
-
-        where_date = "AND date <= {as_of:Date}" if as_of_date else ""
+        normalized_ticker = checked_ticker(ticker)
+        parsed_as_of = checked_as_of_date(as_of_date)
+        where_date = "AND date <= {as_of:Date}" if parsed_as_of else ""
         params = {"ticker": normalized_ticker}
-        parsed_as_of = None
-        if as_of_date:
-            try:
-                parsed_as_of = date.fromisoformat(str(as_of_date))
-            except ValueError as exc:
-                raise ValidationError("asOfDate must be an ISO date (YYYY-MM-DD).") from exc
+        if parsed_as_of:
             params["as_of"] = parsed_as_of.isoformat()
         client = _clickhouse_client()
         try:
@@ -2084,6 +2111,7 @@ def _store_success(result) -> dict:
         "diagnostics": out["diagnostics"],
         "runnable": out["runnable"],
         "rules": out["rules"],
+        "requirements": out["requirements"],
         "lastSaved": out["last_saved"],
     }
     if "touched" in out:
@@ -2129,7 +2157,10 @@ class Mutation(graphene.ObjectType):
             "its diagnostics and runnable: false; only a broken outline is refused. Writes AppTension "
             "PostgreSQL; never launches a backtest or trades. Prefer sigmarailEditStrategy for changes. irId is "
             "your choice: 1 to 255 characters after trimming, no slash, naming one strategy across all tenants; "
-            "keep it for every revision."
+            "keep it for every revision. "
+            "The result also lists requirements: [{id, met, paths}], as ValidateSigmaRailStrategy does. They never "
+            "block a save or a run; their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_edit_strategy = GenericScalar(
@@ -2140,7 +2171,10 @@ class Mutation(graphene.ObjectType):
         description=(
             "Apply edit operations, addressed by rule ID, to a saved version 3 strategy in one step. "
             "expectedHash is the irContentHash you read; on code conflict, re-read the strategy and retry. "
-            "Returns the new irContentHash, the touched items, diagnostics, runnable and rule descriptions."
+            "Returns the new irContentHash, the touched items, diagnostics, runnable, requirements and rule "
+            "descriptions. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block "
+            "an edit or a run, and their texts are in GetSigmaRailStrategyAuthoring. "
+            "An empty requirements list means the strategy was not checked for them, never that it meets them all."
         ),
     )
     sigmarail_submit_backtest = GenericScalar(

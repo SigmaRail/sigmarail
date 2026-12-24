@@ -101,6 +101,68 @@ def test_validate_returns_the_same_diagnostics_as_save(user, tenant, tenant_memb
         assert validated["runnable"] is False
 
 
+# ADR 0086 rule 2: what the unchanged example leaves out, as every client reads it.
+BUY_AND_HOLD_REQUIREMENTS = [
+    {"id": "stop_acted_on", "met": True, "paths": []},
+    {"id": "cooldown_read", "met": True, "paths": []},
+    {"id": "holdings_sizing_read", "met": True, "paths": ["portfolio.rules[id=p1]"]},
+    {"id": "exit_exists", "met": False, "paths": ["risk"]},
+    {"id": "candidate_order_set", "met": True, "paths": ["portfolio.allocation.order_by"]},
+]
+
+
+def _check_in_studio(user, tenant, document) -> dict:
+    client = APIClient()
+    client.force_authenticate(user=user)
+    response = client.post("/api/strategy/v3/validate", {"document": document}, format="json",
+                           HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+def test_the_mcp_and_studio_return_the_same_requirements(user, tenant, tenant_membership_factory):
+    document = _document(_complete)
+    validated = _validate(user, tenant, tenant_membership_factory, copy.deepcopy(document))
+    checked = _check_in_studio(user, tenant, document)
+    assert validated["requirements"] == checked["requirements"] == BUY_AND_HOLD_REQUIREMENTS
+
+
+def test_a_requirement_that_is_not_met_does_not_block(user, tenant, tenant_membership_factory):
+    """ADR 0086 rule 3: a strategy with no exit still has no diagnostics and can run."""
+    validated = _validate(user, tenant, tenant_membership_factory, _document(_complete))
+    assert [r["id"] for r in validated["requirements"] if not r["met"]] == ["exit_exists"]
+    assert validated["diagnostics"] == [] and validated["runnable"] is True
+
+
+def _empty_sort_key(d):
+    d["universe"]["query"]["order_by"] = [{"expr": None, "direction": "desc"}]
+
+
+def test_the_mcp_and_studio_say_an_empty_sort_key_in_the_same_words(user, tenant, tenant_membership_factory):
+    """#1402 decision 5: the Spec serves the sentence, so both clients return it, with the code `schema`."""
+    document = _document(_empty_sort_key)
+    expected = [{"code": "schema", "path": "universe.query.order_by[0].expr",
+                 "message": "This sort key is empty. Choose a field or a formula, or remove it."}]
+    validated = _validate(user, tenant, tenant_membership_factory, copy.deepcopy(document))
+    checked = _check_in_studio(user, tenant, document)
+    assert validated["diagnostics"] == checked["diagnostics"] == expected
+    assert validated["runnable"] is False
+
+
+def test_an_incomplete_document_still_has_its_requirements():
+    from apps.sigmarail_bridge import strategy_store
+
+    result = strategy_store.validate_document(_document(_empty_alpha))
+    assert result["runnable"] is False and result["requirements"] == BUY_AND_HOLD_REQUIREMENTS
+
+
+@pytest.mark.parametrize("mutate", [_no_execution, _schema_2], ids=["broken outline", "schema 2"])
+def test_a_document_that_cannot_be_read_has_no_requirement_results(mutate):
+    from apps.sigmarail_bridge import strategy_store
+
+    assert strategy_store.validate_document(_document(mutate))["requirements"] == []
+
+
 def test_validate_covers_each_outcome():
     """The parity cases include a runnable, an incomplete, a broken-outline and a schema 2 document."""
     from apps.sigmarail_bridge import strategy_store

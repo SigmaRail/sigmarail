@@ -33,12 +33,13 @@ from sigmarail.refresh_scope import (
     transform_lookahead_sessions,
 )
 from sigmarail.transform_sql import _param_literal, discover_transform_specs, parse_transform
+from tests.support.ticker_gate import gate_sql, gate_write_sql
 
 
 @pytest.fixture(autouse=True)
 def _no_source_fingerprints(monkeypatch):
     """These populators use fake clients; the source step (#409) is tested in test_fingerprints."""
-    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None: [])
+    monkeypatch.setattr(DataPopulator, "fingerprint_sources", lambda self, today=None, write_gate=False: [])
 
 
 # --- metadata ----------------------------------------------------------------
@@ -261,12 +262,14 @@ def test_every_price_derived_transform_declares_grain():
     assert not missing, f"price-derived transforms without grain: {missing}"
 
 
-def test_per_ticker_transforms_take_a_ticker_list():
+def test_per_ticker_transforms_read_their_tickers_from_lineage_work():
+    # ADR 0127 rule 3: a chunk's tickers come from lineage_work by number, never as a list.
     for spec in _core_specs():
         if transform_grain(spec.config) != "ticker" or spec.config.get("on_hold"):
             continue
-        assert spec.param_types.get("scope_tickers") == "Array(String)", spec.target
-        assert spec.param_types.get("scope_all") == "UInt8", spec.target
+        assert "lineage_chunk(" in spec.body, spec.target
+        assert spec.param_types.get("work_chunk") == "UInt32", spec.target
+        assert "scope_tickers" not in spec.param_types, spec.target
 
 
 def test_membership_floors_compare_traded_prices():
@@ -283,24 +286,51 @@ def test_membership_floors_compare_traded_prices():
 def _populator(latest="2026-11-27"):
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = None
-    pop._chunk_scope = None
+    pop._work = None
+    pop.scope = None  # the tickers of the running chunk, None for every ticker
     pop.chunk_size_mappings = {"1w": 7, "1m": 30, "3m": 90, "12m": 365}
     pop.calls = []
     pop._latest_target_start = lambda target: latest
     pop._get_freshness_start_date_for_source = lambda *a, **k: None
     pop._stale_in_target = lambda target: {}  # no client: nothing stale (see _target_populator)
-    pop._source_tickers = lambda start, end: ["AAA", "BBB", "SPY"]  # no client (see _Target)
+    pop.source_tickers = ["AAA", "BBB", "SPY"]  # every SEP/SFP ticker (no client)
+    pop._run_work_chunks = _work_chunks(pop)
     pop._screen_store = lambda: None  # stored screens are tested in tests/test_screen_store.py
     pop.unfinished = []  # the unfinished-plan file, in memory (#404)
     pop._read_pending_plans = lambda: [PendingPlan.from_json(e) for e in pop.unfinished]
     pop._write_pending_plans = lambda pending: setattr(pop, "unfinished", [e.to_json() for e in pending])
 
-    def run(spec, start, end, size, merge_table=None, force_refresh=False):
-        pop.calls.append((start, end, None if pop._chunk_scope is None else list(pop._chunk_scope), force_refresh))
+    def run(spec, start, end, size, merge_table=None):
+        pop.calls.append((start, end, None if pop.scope is None else list(pop.scope)))
         return True
 
     pop._execute_transform_for_chunk_with_recovery = run
     return pop
+
+
+def _work_chunks(pop):
+    """What ``_run_work_chunks`` runs, without lineage_work: each date chunk, then each batch.
+
+    The pieces are planned in SQL against lineage_work; tests/test_lineage_work_planning_clickhouse.py
+    and the driver tests run that. Here a piece's tickers are ``pop.scope``.
+    """
+    def run_work(spec, label, chunks, days, merge_table, *, tickers=None, batch=None, cause="plain"):
+        if not pop._ticker_separable(spec) or (tickers is None and batch is None):
+            groups = [None]
+        else:
+            names = sorted(set(pop.source_tickers if tickers is None else tickers))
+            per = batch or len(names) or 1
+            groups = [names[i:i + per] for i in range(0, len(names), per)]
+        for start, end in chunks:
+            for group in groups:
+                pop.scope = group
+                try:
+                    ok = pop._execute_transform_for_chunk_with_recovery(spec, start, end, days, merge_table=merge_table)
+                finally:
+                    pop.scope = None
+                if not ok:
+                    raise Exception(f"Failed to execute {label} for chunk {start} to {end}")
+    return run_work
 
 
 def _spec(target, grain, **extra):
@@ -311,8 +341,12 @@ def _spec(target, grain, **extra):
     ddl = (
         f"CREATE VIEW xform_{target} (ticker, date) COMMENT '{json.dumps(config)}' AS "
         "SELECT ticker, date FROM daily_metrics WHERE date BETWEEN {chunk_start_date:String} "
-        "AND {chunk_end_date:String} AND ({scope_all:UInt8} = 1 OR has({scope_tickers:Array(String)}, ticker))"
+        "AND {chunk_end_date:String}"
     )
+    if grain == "ticker":
+        ddl += (" AND ticker IN (SELECT ticker FROM lineage_chunk(build_id = {work_build:String}, "
+                "target = {work_target:String}, round = {work_round:UInt32}, chunk_no = {work_chunk:UInt32}, "
+                "parts = {work_parts:UInt32}, part = {work_part:UInt32}))")
     return parse_transform(ddl, name=target)
 
 
@@ -333,7 +367,6 @@ def test_per_ticker_transform_refreshes_restated_history_and_other_tickers_from_
     assert scoped[0][0] == "1998-01-02" and scoped[-1][1] == "2026-11-30", "restated tickers run to the end date"
     assert all(c[2] == ["AAA", "SPY"] for c in scoped)
     assert unscoped[0][0] == "2026-11-27" and unscoped[-1][1] == "2026-11-30", "the target's latest stored date"
-    assert all(c[3] for c in pop.calls), "planned chunks bypass internal freshness"
 
 
 def test_date_transform_refreshes_every_ticker_from_action_date_only():
@@ -346,7 +379,7 @@ def test_date_transform_refreshes_every_ticker_from_action_date_only():
 def test_new_sessions_only_when_nothing_restated():
     pop = _populator(latest="2026-11-27")
     pop._run_planned_transform(_spec("daily_metrics", "ticker"), RefreshPlan(), {"daily_metrics"}, "2026-11-30")
-    assert pop.calls == [("2026-11-27", "2026-11-30", None, True)]
+    assert pop.calls == [("2026-11-27", "2026-11-30", None)]
 
 
 def test_forward_window_moves_the_date_refresh_earlier():
@@ -463,17 +496,17 @@ def _stale_world(**kw):
 def _target_populator(target, *, fail_chunks=0, latest="2026-11-20"):
     pop = _populator(latest=latest)
     del pop._stale_in_target  # the real per-target check, against the simulated target
-    del pop._source_tickers  # the real SEP/SFP ticker read, against the simulated source
+    pop.source_tickers = sorted({t for t, _ in target.source})
     pop.client = target
     pop._populate_query_settings = lambda *a, **k: {}
     failures = {"left": fail_chunks}
 
-    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+    def run(spec, start, end, size, merge_table=None):
         if failures["left"]:
             failures["left"] -= 1
             return False
-        scope = None if pop._chunk_scope is None else list(pop._chunk_scope)
-        pop.calls.append((start, end, scope, force_refresh))
+        scope = None if pop.scope is None else list(pop.scope)
+        pop.calls.append((start, end, scope))
         target.refresh(start, end, scope)
         return True
 
@@ -595,25 +628,31 @@ def test_plan_only_neither_checks_nor_deletes():
         _spec("daily_prices", "ticker"), RefreshPlan(), {"daily_prices"}, "2026-11-20", plan_only=True)
 
 
-def test_chunk_params_carry_the_ticker_scope():
+def test_chunk_params_name_the_chunks_lineage_work_rows():
+    from sigmarail.lineage import Work
     pop = _populator()
     spec = _spec("daily_metrics", "ticker")
-    assert pop._chunk_sql_params(spec, "2026-01-01", "2026-01-31")["scope_all"] == 1
-    pop._chunk_scope = ["AAA"]
+    with pytest.raises(ValueError, match="lineage_work"):
+        pop._chunk_sql_params(spec, "2026-01-01", "2026-01-31")
+    pop._work = Work("7", "daily_metrics", 2, 3).params()
     params = pop._chunk_sql_params(spec, "2026-01-01", "2026-01-31")
-    assert params["scope_all"] == 0 and params["scope_tickers"] == ["AAA"]
+    assert {k: params[k] for k in ("work_build", "work_target", "work_round", "work_chunk")} == {
+        "work_build": "7", "work_target": "daily_metrics", "work_round": 2, "work_chunk": 3}
+    assert not any(isinstance(v, (list, tuple)) for v in params.values()), "no ticker list is sent"
 
 
 # --- the restatement query on synthetic rows ---------------------------------
 
 _SYNTHETIC = """
-CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime) ENGINE=ReplacingMergeTree(lastupdated) ORDER BY ticker;
+CREATE TABLE tickers (ticker String, `table` String, lastupdated DateTime, category String DEFAULT '',
+  siccode String DEFAULT '') ENGINE=ReplacingMergeTree(lastupdated) ORDER BY ticker;
+""" + gate_sql(admit_all=True) + """
 CREATE TABLE sep (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
   close Nullable(Float64), volume Nullable(Float64), closeadj Nullable(Float64), lastupdated DateTime)
   ENGINE=ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
 CREATE TABLE sfp AS sep;
 CREATE TABLE daily_metrics AS sep;
-INSERT INTO tickers VALUES ('AAA','SEP',now()),('BBB','SEP',now()),('CCC','SEP',now()),('DDD','SEP',now()),('EEE','SEP',now()),('FFF','SFP',now());
+INSERT INTO tickers (ticker, `table`, lastupdated) VALUES ('AAA','SEP',now()),('BBB','SEP',now()),('CCC','SEP',now()),('DDD','SEP',now()),('EEE','SEP',now()),('FFF','SFP',now());
 CREATE TABLE days ENGINE=Memory AS
   SELECT d, toUInt32(row_number() OVER (ORDER BY d) - 1) AS i
   FROM (SELECT toDate('2024-01-01') + number AS d FROM numbers(430) WHERE toDayOfWeek(toDate('2024-01-01') + number) <= 5)
@@ -631,12 +670,12 @@ INSERT INTO sep SELECT t, d, p, p*1.01, p*0.99, if(t='DDD' AND i=150, p+1, p), 1
 FROM base WHERE t != 'FFF';
 INSERT INTO sfp SELECT t, d, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'FFF';
 -- GGG: a rename moved sessions 0-199 to it; daily_metrics holds 200 onward.
-INSERT INTO tickers VALUES ('GGG','SEP',now());
+INSERT INTO tickers (ticker, `table`, lastupdated) VALUES ('GGG','SEP',now());
 INSERT INTO sep SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB';
 INSERT INTO daily_metrics SELECT 'GGG', d, p, p, p, p, 1000, p, now() FROM base WHERE t = 'BBB' AND i >= 200;
 -- BBB: a new session after daily_metrics' latest date is not a restatement.
 INSERT INTO sep SELECT 'BBB', d + 7, p, p*1.01, p*0.99, p, 1000, round(p, 3), now() FROM base WHERE t = 'BBB' AND i = 299;
-"""
+""" + gate_write_sql()  # the stored gate, written as a run writes it (ADR 0135 rule 12)
 
 
 def _run_local(script: str, query: str) -> dict:
@@ -859,6 +898,7 @@ def _scoped_populator(target, tickers):
     pop.coverage_checks = []
     pop._verify_screener_price_tech_coverage = lambda end, tickers=None: pop.coverage_checks.append((end, tickers))
     pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     return pop
 
 
@@ -962,7 +1002,7 @@ def test_main_rejects_tickers_with_rebuild_and_a_bad_file_before_dropping_anythi
 def test_a_long_all_ticker_range_runs_in_ticker_batches_over_long_chunks(monkeypatch):
     pop = _populator()
     tickers = [f"T{i:04d}" for i in range(600)]
-    pop._source_tickers = lambda start, end: tickers
+    pop.source_tickers = tickers
     pop._run_planned_transform(_spec("daily_metrics_derived", "ticker"), _plan_from("1998-05-01"),
                                {"daily_metrics_derived"}, "2026-12-02")
     batches = [c[2] for c in pop.calls if c[0] == "1998-05-01"]
@@ -989,7 +1029,7 @@ def test_a_transform_can_set_a_shorter_scoped_chunk(monkeypatch):
     pop = _populator()
     pop.chunk_size_mappings = dict(pop.chunk_size_mappings, **{"6m": 180})
     tickers = [f"T{i:04d}" for i in range(300)]
-    pop._source_tickers = lambda start, end: tickers
+    pop.source_tickers = tickers
     pop._run_planned_transform(_spec("daily_metrics_derived", "ticker", scoped_chunk_size="6m"),
                                _plan_from("1998-05-01"), {"daily_metrics_derived"}, "2026-12-02")
     spans = sorted({(c[0], c[1]) for c in pop.calls})
@@ -1049,8 +1089,12 @@ class _MemoryClient:
         self.all_tickers = all_tickers
         self.done: List[tuple] = []
 
+    def part(self, work):
+        """The chunk's tickers in hash part ``work_part`` of ``work_parts`` (position stands in for the hash)."""
+        return [t for i, t in enumerate(self.all_tickers) if i % work["work_parts"] == work["work_part"]]
+
     def command(self, params, parameters=None, settings=None):
-        scope = self.all_tickers if params.get("scope_all") else params["scope_tickers"]
+        scope = self.part(params)
         if len(scope) > self.fits:
             raise RuntimeError(OOM)
         self.done.append((params["chunk_start_date"], params["chunk_end_date"], tuple(scope)))
@@ -1059,13 +1103,13 @@ class _MemoryClient:
 def _recovering_populator(client):
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = client
-    pop._chunk_scope = None
+    pop._work = None
     pop._transform_run_sql = lambda spec, params: params
     pop._populate_query_settings = lambda *a, **k: {}
     pop._pause_between_chunks = lambda merge_table=None: None
     pop._release_memory = lambda: None
     pop._server_is_darwin = lambda: False
-    pop._source_tickers = lambda start, end: list(client.all_tickers)
+    pop._work_part_tickers = lambda: len(client.part(pop._work))
     return pop
 
 
@@ -1074,11 +1118,13 @@ def test_a_memory_error_halves_the_tickers_and_keeps_the_dates(monkeypatch):
     tickers = [f"T{i}" for i in range(8)]
     client = _MemoryClient(fits=3, all_tickers=tickers)
     pop = _recovering_populator(client)
+    from sigmarail.lineage import Work
+    outer = pop._work = Work("7", "daily_metrics_derived", 1, 1).params()
     assert pop._execute_transform_for_chunk_with_recovery(_spec("daily_metrics_derived", "ticker"), "2023-12-15", "2024-01-13", 30)
     assert {(lo, hi) for lo, hi, _ in client.done} == {("2023-12-15", "2024-01-13")}, "the dates never split"
     assert sorted(t for _, _, scope in client.done for t in scope) == tickers, "each ticker written once"
     assert [len(scope) for _, _, scope in client.done] == [2, 2, 2, 2]
-    assert pop._chunk_scope is None, "the outer scope is restored"
+    assert pop._work == outer, "the outer chunk is restored"
 
 
 def test_a_single_ticker_that_still_fails_falls_back_to_date_halving(monkeypatch):
@@ -1092,6 +1138,8 @@ def test_a_single_ticker_that_still_fails_falls_back_to_date_halving(monkeypatch
 
     client = _OneDay(fits=1, all_tickers=["AAA"])
     pop = _recovering_populator(client)
+    from sigmarail.lineage import Work
+    pop._work = Work("7", "daily_metrics_derived", 1, 1).params()
     assert pop._execute_transform_for_chunk_with_recovery(_spec("daily_metrics_derived", "ticker"), "2024-01-01", "2024-01-03", 3)
     assert [c[0] for c in client.done] == ["2024-01-01", "2024-01-02", "2024-01-03"]
 
@@ -1107,7 +1155,7 @@ def test_a_date_grain_memory_error_still_halves_the_dates(monkeypatch):
 
     client = _Week(fits=0, all_tickers=[])
     pop = _recovering_populator(client)
-    pop._source_tickers = lambda *a: pytest.fail("a date-grain transform is never split by ticker")
+    pop._work_part_tickers = lambda: pytest.fail("a date-grain transform is never split by ticker")
     assert pop._execute_transform_for_chunk_with_recovery(_spec("relative_strength_ranks", "date"), "2024-01-01", "2024-01-07", 7)
     assert client.done[0][0] == "2024-01-01" and client.done[-1][1] == "2024-01-07"
 
@@ -1219,7 +1267,7 @@ def test_one_ticker_restated_to_1998_among_1000_that_only_gain_a_session():
     # daily_metrics_derived rewrote all 33,015 tickers over 28 years (#402).
     pop = _own_prices_populator(latest="2026-12-04")
     others = [f"T{i:04d}" for i in range(1000)]
-    pop._source_tickers = lambda start, end: ["OLD"] + others
+    pop.source_tickers = ["OLD"] + others
     plan = RefreshPlan({"OLD": _ticker("OLD", "1998-06-01", "2026-12-01", ratio_break="1998-06-01")})
     for target in ("daily_metrics", "daily_metrics_derived"):
         pop.calls = []
@@ -1302,12 +1350,13 @@ def _two_target_run(pop, plan, fail_target=None):
     pop._get_transform_specs = lambda metrics: specs
     pop._populate_query_settings = lambda *a, **k: {}
     pop._warn_on_empty_targets = lambda specs: None
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     real = pop._execute_transform_for_chunk_with_recovery
 
-    def run(spec, start, end, size, merge_table=None, force_refresh=False):
+    def run(spec, start, end, size, merge_table=None):
         if merge_table == fail_target:
             raise RuntimeError("stopped (test)")
-        return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+        return real(spec, start, end, size, merge_table=merge_table)
 
     pop._execute_transform_for_chunk_with_recovery = run
     pop._transform_target_table = lambda spec: spec.target

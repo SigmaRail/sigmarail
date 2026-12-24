@@ -1,6 +1,15 @@
 version: 1
 source: 54-schema-broad_market_breadth.sql
 entities:
+- id: sigmarail.mart.broad_market_breadth.universe
+  kind: concept
+  title: Universe
+  unit: text
+  definition: 'The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.'
+  binds:
+    column: universe
+    table: broad_market_breadth
+  computability: sigmarail_native
 - id: sigmarail.mart.broad_market_breadth.date
   kind: concept
   title: date
@@ -95,5 +104,95 @@ entities:
   definition: Timestamp when this record was calculated and inserted
   binds:
     column: last_populated
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.advancers
+  kind: concept
+  title: Advancing stocks
+  unit: count
+  definition: How many stocks in the universe closed above the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.
+  binds:
+    column: advancers
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.decliners
+  kind: concept
+  title: Declining stocks
+  unit: count
+  definition: How many stocks in the universe closed below the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.
+  binds:
+    column: decliners
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.unchanged
+  kind: concept
+  title: Unchanged stocks
+  unit: count
+  definition: How many stocks in the universe closed level with the session before, on the close adjusted for splits and dividends. A stock without a close on both sessions is not counted.
+  binds:
+    column: unchanged
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.up_volume
+  kind: concept
+  title: Advancing volume
+  unit: shares
+  definition: Shares traded by the advancing stocks on the session, summed, adjusted for splits.
+  binds:
+    column: up_volume
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.down_volume
+  kind: concept
+  title: Declining volume
+  unit: shares
+  definition: Shares traded by the declining stocks on the session, summed, adjusted for splits.
+  binds:
+    column: down_volume
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.new_highs_52w
+  kind: concept
+  title: Stocks at a 52-week high
+  unit: count
+  definition: How many stocks in the universe traded at or above their highest high, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.
+  binds:
+    column: new_highs_52w
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.new_lows_52w
+  kind: concept
+  title: Stocks at a 52-week low
+  unit: count
+  definition: How many stocks in the universe traded at or below their lowest low, adjusted for splits, of their last 252 trading days with a price, the session included. A stock with a shorter history is compared with all of it.
+  binds:
+    column: new_lows_52w
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.up4
+  kind: concept
+  title: Stocks up 4% or more
+  unit: count
+  definition: How many stocks in the universe gained 4% or more on the session, dividends included.
+  binds:
+    column: up4
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.down4
+  kind: concept
+  title: Stocks down 4% or more
+  unit: count
+  definition: How many stocks in the universe lost 4% or more on the session, dividends included.
+  binds:
+    column: down4
+    table: broad_market_breadth
+  computability: sigmarail_native
+- id: sigmarail.mart.broad_market_breadth.net_advances
+  kind: concept
+  title: Net advancing stocks
+  unit: count
+  definition: Advancing stocks minus declining stocks. The broad market holds more or fewer stocks over the years, so its count is not comparable across decades; the S&P 500 holds about 500.
+  binds:
+    column: net_advances
     table: broad_market_breadth
   computability: sigmarail_native

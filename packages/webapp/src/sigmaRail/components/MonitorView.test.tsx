@@ -134,13 +134,13 @@ describe("Monitor's deployments in the shared states (#1000 step 7)", () => {
     expect(await screen.findByTestId("monitor-deployments-state")).toHaveTextContent(/^Loading your paper deployments…$/);
   });
 
-  it("a failed load says Couldn't load with Retry", async () => {
+  it("a failed load says Couldn't load with Try again", async () => {
     let calls = 0;
     renderMonitor(() => (++calls === 1 ? Promise.reject(TIMEOUT) : Promise.resolve([running] as never)));
     await screen.findByText(/^Couldn't load your paper deployments\./);
     const failed = screen.getByTestId("monitor-deployments-state");
-    expect(failed).toHaveTextContent(/^Couldn't load your paper deployments\. The server took too long to answer\.Retry$/);
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(failed).toHaveTextContent(/^Couldn't load your paper deployments\. The server took too long to answer\.Try again$/);
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("monitor-paper-deployments")).toBeInTheDocument();
   });
 

@@ -551,16 +551,16 @@ entities:
   computability: sigmarail_native
 - id: sigmarail.mart.daily_metrics_derived.stage_code
   kind: concept
-  title: daily stage code
-  definition: 'Exact daily stage token from the clean-room replay of the observed chart transition rules using daily close and SMA(50/150/200): 1A, 1B, 2A, 2B, 3A, 3B, 4A, or 4B. The 3A weekly-close criterion uses the session close available as of this daily observation; earlier rows are not rewritten with a later week close. Values are NULL until all three daily averages are available. Evidence and limitations: SigmaRail stage-calculation documentation and SigmaRail stage-calculation documentation.'
+  title: "Daily position code, such as 2A (code)"
+  definition: "Where the daily close sits against its 50-, 150- and 200-session averages, written 1A to 4B. This is a daily position code, not the market stage. The codes look the same, but the market stage is weekly and comes from the 30-week average and its direction. This code doesn't test the slope of an average. Unknown until all three averages are available and a code's rule first matches."
   binds:
     column: stage_code
     table: daily_metrics_derived
   computability: sigmarail_native
 - id: sigmarail.mart.daily_metrics_derived.stage_duration
   kind: concept
-  title: daily stage duration
-  definition: Consecutive valid daily observations in the current detailed stage_code, counted from the full symbol history so populate chunk boundaries do not reset the duration.
+  title: "Sessions in the current daily position code (sessions)"
+  definition: "How many sessions in a row the stock has held its current daily position code, counting this one. It isn't the weeks in the market stage. Unknown when the code is unknown."
   binds:
     column: stage_duration
     table: daily_metrics_derived

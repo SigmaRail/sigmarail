@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import time
 import argparse
-from typing import Dict, Any, Optional, List, Tuple, Union
+from typing import Dict, Any, Iterable, Optional, List, Tuple, Union
 from pathlib import Path
 import clickhouse_connect
 from sigmarail.config import (
@@ -429,6 +429,7 @@ def optimize_tables(
 def get_client(
     db_config: Optional[DatabaseConfig] = None,
     database: Optional[str] = None,
+    autogenerate_session_id: Optional[bool] = None,
 ) -> clickhouse_connect.driver.Client:
     """Get a configured ClickHouse client instance.
 
@@ -436,6 +437,9 @@ def get_client(
         db_config: Optional DatabaseConfig. If None, uses get_database_config().
         database: Optional database override, used to connect to a control database
             while the configured application database does not exist.
+        autogenerate_session_id: False gives a client with no session id, which can run
+            queries at the same time from several threads. None keeps clickhouse_connect's
+            default, a session id, with which the server refuses simultaneous queries.
 
     Returns:
         Configured ClickHouse client instance.
@@ -470,6 +474,7 @@ def get_client(
         database=database_name,
         connect_timeout=db_config.connect_timeout,
         send_receive_timeout=db_config.send_receive_timeout or 3600,
+        autogenerate_session_id=autogenerate_session_id,
     )
 
 def adjust_clickhouse_settings_for_large_imports() -> bool:
@@ -1031,10 +1036,25 @@ def _schema_object_name(statement: str, kind: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+#: A table created from a view's columns (``CREATE TABLE ... EMPTY AS SELECT``): it stores that
+#: view's result, so it is created after the view, in the views' order (ADR 0135 rule 12).
+_STORED_RESULT_TABLE = re.compile(r"(?is)\bEMPTY\s+AS\s+SELECT\b")
+
+
+def declared_create_table(table: str, modules: Optional[List[str]] = None) -> Optional[str]:
+    """The schema's ``CREATE TABLE`` statement for ``table``, or None when no schema file declares it."""
+    for sql_file in get_schema_files(modules):
+        for statement in _split_sql_statements(sql_file.read_text(encoding="utf-8")):
+            if _schema_object_name(statement, r"CREATE\s+TABLE") == table:
+                return statement
+    return None
+
+
 def load_schema(
     drop_extra_columns: bool = False,
     apply: bool = True,
     modules: Optional[List[str]] = None,
+    rebuilding: Iterable[str] = (),
 ) -> bool:
     """Plan or apply creation, reconciliation, and refresh of core plus selected modules.
 
@@ -1042,6 +1062,10 @@ def load_schema(
     the generated lineage manifest; extension data belongs in separate tables.
     Internal callers apply by default. The ``sigmarail-schema`` CLI opts into apply
     explicitly; its normal mode is a read-only plan.
+
+    ``rebuilding`` names tables that ``sigmarail-populate --rebuild`` is about to replace with
+    a table created from the schema: their drift does not stop the load (#1066, #1309). Columns
+    they lack are still added, so views that read them can be created.
     """
     try:
         db_config = get_database_config()
@@ -1058,6 +1082,7 @@ def load_schema(
         tables: List[str] = []
         drops: List[Tuple[str, str]] = []
         views: List[Tuple[str, str]] = []
+        stored: set = set()
         other: List[str] = []
         for sql_file in sql_files:
             for statement in _split_sql_statements(sql_file.read_text(encoding="utf-8")):
@@ -1065,7 +1090,10 @@ def load_schema(
                 table_name = _schema_object_name(head, r"CREATE\s+TABLE")
                 view_name = _schema_object_name(head, r"CREATE\s+VIEW")
                 drop_name = _schema_object_name(head, r"DROP\s+VIEW")
-                if table_name:
+                if table_name and _STORED_RESULT_TABLE.search(statement):
+                    stored.add(table_name)
+                    views.append((table_name, statement))
+                elif table_name:
                     tables.append(statement)
                 elif view_name:
                     views.append((view_name, statement))
@@ -1122,9 +1150,17 @@ def load_schema(
             f"WHERE database = {_quote_ch_string(db_config.database)} AND table IN ({escaped_names})"
         )
         expected_present = [table for table in expected_tables if table["name"] in existing_tables]
+        replaced = set(rebuilding)
         alter_statements, issues = _schema_reconciliation_statements(
-            expected_present, list(result.result_rows), drop_extra_columns=drop_extra_columns
+            [table for table in expected_present if table["name"] not in replaced],
+            list(result.result_rows), drop_extra_columns=drop_extra_columns,
         )
+        # A table being rebuilt keeps its drift until the rebuilt table replaces it.
+        rebuilt_alters, _ = _schema_reconciliation_statements(
+            [table for table in expected_present if table["name"] in replaced],
+            list(result.result_rows), drop_extra_columns=False,
+        )
+        alter_statements += [s for s in rebuilt_alters if " ADD COLUMN " in s]
         _print_schema_plan(
             db_config.database, create_database, create_statements, other, alter_statements,
             issues, drops, views, apply,
@@ -1143,9 +1179,18 @@ def load_schema(
         for name, statement in drops:
             drops_by_name.setdefault(name, []).append(statement)
         consumed_drops = set()
+        # A stored result table once was a view under its name: its DROP VIEW runs only while
+        # the name is still a view, and never touches the table's rows (ADR 0135 rule 12).
+        still_views = {
+            row[0] for row in client.query(
+                "SELECT name FROM system.tables "
+                f"WHERE database = {_quote_ch_string(db_config.database)} AND engine = 'View'"
+            ).result_rows
+        } if stored else set()
         for view_name, _ in reversed(views):
             for statement in drops_by_name.get(view_name, []):
-                client.command(statement)
+                if view_name not in stored or view_name in still_views:
+                    client.command(statement)
                 consumed_drops.add(id(statement))
         # Preserve executable SQL even for a DROP VIEW that has no matching
         # CREATE VIEW in this release's manifest.

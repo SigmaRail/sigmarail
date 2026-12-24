@@ -1,0 +1,83 @@
+version: 1
+source: 58-schema-breadth_mcclellan_daily.sql
+entities:
+- id: sigmarail.mart.breadth_mcclellan_daily.universe
+  kind: concept
+  title: Universe
+  unit: text
+  definition: 'The group of stocks the row counts: the broad market, or the S&P 500 as its members stood on that date.'
+  binds:
+    column: universe
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.date
+  kind: concept
+  title: Date
+  unit: date
+  definition: Trading date the series are calculated for
+  binds:
+    column: date
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mco
+  kind: concept
+  title: McClellan oscillator
+  unit: ratio
+  definition: The 19-session minus the 39-session exponential average of (advancing − declining) ÷ (advancing + declining). It is a ratio, not multiplied by 1,000, so it will not match charts that use that scale. Unknown until the 39th session with an advancing or declining stock.
+  binds:
+    column: mco
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mco_net
+  kind: concept
+  title: McClellan oscillator on net counts
+  unit: count
+  definition: The 19-session minus the 39-session exponential average of advancing minus declining stocks, in stocks. Unknown until the 39th session with counts.
+  binds:
+    column: mco_net
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mcsi
+  kind: concept
+  title: McClellan summation index
+  unit: ratio
+  definition: The running sum of the McClellan oscillator since its first value. Its level depends on the date the sum starts, so compare its direction, its 10-session average or its z-score, not its level.
+  binds:
+    column: mcsi
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mcsi_sma10
+  kind: concept
+  title: Summation index 10-session average
+  unit: ratio
+  definition: The mean of the last 10 summation index values. Unknown until there are 10.
+  binds:
+    column: mcsi_sma10
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mco_z
+  kind: concept
+  title: McClellan oscillator z-score
+  unit: ratio
+  definition: How many standard deviations the oscillator is from its mean over its last 2,520 values, this session included. Unknown until there are 504 values, or when the values do not vary.
+  binds:
+    column: mco_z
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.mcsi_z
+  kind: concept
+  title: Summation index z-score
+  unit: ratio
+  definition: How many standard deviations the summation index is from its mean over its last 2,520 values, this session included. A different start date shifts every value alike, which this score does not see. Unknown until there are 504 values, or when the values do not vary.
+  binds:
+    column: mcsi_z
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.breadth_mcclellan_daily.last_populated
+  kind: concept
+  title: last populated
+  definition: Timestamp when this record was calculated and inserted
+  binds:
+    column: last_populated
+    table: breadth_mcclellan_daily
+  computability: sigmarail_native

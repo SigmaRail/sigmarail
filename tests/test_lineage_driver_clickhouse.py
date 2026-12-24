@@ -11,13 +11,20 @@ weekly audit passes. Periods are cut as on ``TODAY``.
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, timedelta
+from time import monotonic
+from time import sleep as real_sleep  # bound before the no_waits fixture replaces time.sleep
 
 import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
+from sigmarail import ticker_gate
 from sigmarail.lineage_audit import audit
+from sigmarail.populate import CHUNK_SIZE_LADDER as LADDER
+from tests.support.query_size import SizeGuard
+from tests.support.ticker_gate import install_gate
 
 pytestmark = pytest.mark.integration
 
@@ -25,7 +32,8 @@ SOURCE_DB = "sigmarail_test"
 DB = "t412_lineage"
 BASE_DB = "t412_lineage_base"
 FRESH_DB = "t412_lineage_fresh"
-SOURCES = ("sep", "sfp", "tickers")
+#: sp500_membership_periods: breadth's S&P 500 members (ADR 0130), copied as built in the source database.
+SOURCES = ("sep", "sfp", "tickers", "sp500_membership_periods")
 TARGETS = (
     "broad_market_constituents", "daily_price_sequence", "daily_prices", "daily_metrics",
     "weekly_metrics", "daily_metrics_derived", "broad_market_breadth",
@@ -57,7 +65,7 @@ def _view_specs():
 
 
 def _create_database(admin, database, views):
-    """An empty database with the sources' and targets' tables, build_state and the views."""
+    """An empty database with the sources' and targets' tables, build_state, the gate and the views."""
     from sigmarail.config import get_schema_files
     from sigmarail.sql_script import split_sql_statements
 
@@ -66,9 +74,11 @@ def _create_database(admin, database, views):
     for table in SOURCES + TARGETS:
         admin.command(f"CREATE TABLE {database}.{table} AS {SOURCE_DB}.{table}")
     client = _connect(database)
-    schema = next(path for path in get_schema_files() if path.name == "211-schema-build_state.sql")
-    for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
-        client.command(statement)
+    for name in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
+        schema = next(path for path in get_schema_files() if path.name == name)
+        for statement in split_sql_statements(schema.read_text(encoding="utf-8")):
+            client.command(statement)
+    install_gate(client, actions_from=SOURCE_DB)  # every target takes its tickers from the gate (ADR 0135)
     for name, ddl in views.items():
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
@@ -107,9 +117,10 @@ def _populator(client, today=TODAY, hook=None, bodies=None):
     from sigmarail.populate import DataPopulator
 
     pop = DataPopulator()
-    pop.client = client
+    pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None  # keep the isolated client
     pop._refresh_screens = lambda: None  # no stored screens in this database
+    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
     pop._lineage_today = today
     if hook is not None:
         pop._lineage_hook = hook
@@ -130,14 +141,9 @@ def _run(client, *, today=TODAY, stop=None, bodies=None, **options):
 #: A load stamp under another name: compared like lastupdated, it would differ on every write.
 STAMPS = {"last_populated"}
 
-#: Columns whose values depend on where a chunk starts: a view bug, not the driver's (#467).
-CHUNK_DEPENDENT = {
-    "broad_market_breadth": {"pct_above_sma20d_sma5", "pct_above_sma50d_sma5", "pct_above_sma200d_sma5"},
-}
-
 
 def _shape(client, table):
-    skip = STAMPS | CHUNK_DEPENDENT.get(table, set())
+    skip = STAMPS
     columns = [c for c in fpm.table_columns(client, table) if c.name not in skip]
     keys, final = fpm.table_shape(client, table)
     return columns, keys, final
@@ -196,6 +202,8 @@ def db(chain):
         client.command(f"DROP VIEW IF EXISTS {name}")
         client.command(ddl)
     _copy(admin, BASE_DB, DB, SOURCES + TARGETS + ("build_state",))
+    _copy(admin, SOURCE_DB, DB, ("actions",))  # the gate's actions, as the baseline was built on
+    ticker_gate.write_gate(client)  # the stored gate, as the baseline's run wrote it (ADR 0135 rule 12)
     return chain
 
 
@@ -221,13 +229,13 @@ def _date_diff(client, table):
 def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     """Every target equals a full rebuild of the same sources, and the audit passes.
 
-    A full rebuild depends only on the sources and the views, so tests that end on the same
-    sources share its fingerprints.
+    A full rebuild depends only on the sources, the gate's actions and the views, so tests that
+    end on the same rows share its fingerprints.
     """
     admin, client = chain["admin"], chain["client"]
     views = views or chain["views"]
     sources = []
-    for table in SOURCES:
+    for table in SOURCES + ("actions",):
         rows = fpm.piece_fingerprints(client, fpm.table_fingerprint_query(client, table, "table"))
         sources.append(next(iter(rows.values()))[0] if rows else None)
     key = (tuple(sources), tuple(sorted(views.items())))
@@ -236,7 +244,7 @@ def _assert_matches_fresh(chain, views=None, bodies=None, today=TODAY):
     if _FRESH["key"] != key:
         fresh = _create_database(admin, FRESH_DB, views)
         try:
-            _copy(admin, DB, FRESH_DB, SOURCES)
+            _copy(admin, DB, FRESH_DB, SOURCES + ("actions",))
             _run(fresh, bodies=bodies, today=today)
             _FRESH.update(key=key, fingerprints=_fingerprints(fresh))
             differ = {t: _date_diff(client, t) for t in TARGETS if ours[t] != _FRESH["fingerprints"][t]}
@@ -283,6 +291,14 @@ def _correct_close(client, ticker, since):
     )
 
 
+def _drop_day(client, ticker, before):
+    """The vendor withdraws the ticker's last trading day before ``before``; returns that day."""
+    day = _one(client, "SELECT max(date) FROM sep FINAL WHERE ticker = {t:String} AND date < {d:Date}",
+               t=ticker, d=before)
+    client.command("DELETE FROM sep WHERE ticker = {t:String} AND date = {d:Date}", parameters={"t": ticker, "d": day})
+    return day
+
+
 # --- split, restamp ----------------------------------------------------------------------------
 
 
@@ -300,7 +316,7 @@ def test_split_rebuilds_only_the_split_ticker_and_the_dates_it_moves(db):
     recorder = _run(client)
     for target in TICKER_TARGETS:
         chunks = recorder.of(target)
-        assert chunks and all(c.tickers == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
     assert "daily_price_sequence" not in recorder.targets(), "it reads only sep's keys"
     breadth = recorder.of("broad_market_breadth")
     assert breadth, "breadth reads the split ticker's prices across tickers"
@@ -338,14 +354,14 @@ def _stopping_populator(client, step, target):
     if step == "partial_insert":
         real = DataPopulator._execute_transform_for_chunk_with_recovery.__get__(pop)
 
-        def partial(spec, start, end, size, merge_table=None, force_refresh=False):
+        def partial(spec, start, end, size, merge_table=None):
             if merge_table == target:
                 first, last = date.fromisoformat(start), date.fromisoformat(end)
                 real(spec, start, (first + (last - first) / 2).isoformat(), size,
-                     merge_table=merge_table, force_refresh=force_refresh)
+                     merge_table=merge_table)
                 recorder.stopped = True
                 raise RuntimeError(f"stopped part way through {target} (test)")
-            return real(spec, start, end, size, merge_table=merge_table, force_refresh=force_refresh)
+            return real(spec, start, end, size, merge_table=merge_table)
 
         pop._execute_transform_for_chunk_with_recovery = partial
     return pop, recorder
@@ -381,14 +397,14 @@ def test_a_manual_run_leaves_its_downstream_stale_for_the_next_run(db):
     ticker, first, last = _restated_ticker(client)
     _split(client, ticker, first + (last - first) / 2)
     manual = _run(client, metrics_to_process=["daily_metrics"], force_refresh=True, tickers=[ticker])
-    assert manual.targets() == {"daily_metrics"} and all(c.tickers == (ticker,) for c in manual.of("daily_metrics"))
+    assert manual.targets() == {"daily_metrics"} and all(_tickers(client, c) == (ticker,) for c in manual.of("daily_metrics"))
 
     stale = _stale(client)
     assert "daily_metrics" not in stale, "the manual run recorded its pieces"
     assert stale.get("daily_metrics_derived"), "what reads it is stale"
     nightly = _run(client)
     assert "daily_metrics" not in nightly.targets()
-    assert all(c.tickers == (ticker,) for c in nightly.of("daily_metrics_derived"))
+    assert all(_tickers(client, c) == (ticker,) for c in nightly.of("daily_metrics_derived"))
     _assert_matches_fresh(db)
 
 
@@ -404,8 +420,8 @@ def test_a_closeadj_change_stops_at_readers_that_do_not_read_it(db):
         parameters={"t": ticker, "d": last - timedelta(days=90)},
     )
     recorder = _run(client)
-    assert recorder.of("daily_metrics") and all(c.tickers == (ticker,) for c in recorder.of("daily_metrics"))
-    assert "broad_market_breadth" not in recorder.targets(), "breadth reads close and its averages, not closeadj"
+    assert recorder.of("daily_metrics") and all(_tickers(client, c) == (ticker,) for c in recorder.of("daily_metrics"))
+    assert recorder.of("broad_market_breadth"), "breadth counts its moves on closeadj (ADR 0023 rule 2)"
     assert "broad_market_constituents" not in recorder.targets()
     _assert_matches_fresh(db)
 
@@ -454,7 +470,16 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     client = db["client"]
     ticker, _, _ = _restated_ticker(client)
     renamed = f"{ticker}NEW"
-    for table in ("sep", "tickers"):
+    # The membership table is a source here: its rows carry the ticker the company's prices carry
+    # (ADR 0130 decision 1), so a rename moves them with sep and tickers. Its actions stay under
+    # the old symbol: nothing rewrites them (the load and the rename detection only read actions,
+    # whose key includes the ticker).
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    actions = _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker)
+    assert actions > 0, "the ticker has actions"
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
+    for table in ("sep", "tickers", "sp500_membership_periods"):
         client.command(
             # Filter in a subquery: in the outer WHERE, `ticker` would mean the REPLACE alias.
             f"INSERT INTO {table} SELECT * REPLACE ({{n:String}} AS ticker) "
@@ -467,7 +492,388 @@ def test_a_renamed_ticker_leaves_no_rows_under_its_old_symbol(db):
     for table in TICKER_TARGETS + ("broad_market_constituents",):
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
         assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=renamed) > 0, table
-    assert _one(client, "SELECT count() FROM build_state FINAL WHERE ticker = {t:String}", t=ticker) == 0
+    assert _one(client, "SELECT count() FROM actions FINAL WHERE ticker = {t:String}", t=ticker) == actions
+    assert _one(client, "SELECT count() FROM actions WHERE ticker = {t:String}", t=renamed) == 0
+    # The old symbol's actions keep its pieces expected, so they are not orphans: each target
+    # piece is written again with no rows and keeps its state row. Only the state of the moved
+    # sources goes.
+    recorded = _one(client, "SELECT arraySort(groupUniqArray(`table`)) FROM build_state FINAL WHERE ticker = {t:String}",
+                    t=ticker)
+    assert recorded == sorted(("actions",) + TICKER_TARGETS)
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the ticker gate (ADR 0135 rule 11) --------------------------------------------------------
+
+
+def _action(client, ticker, day, action):
+    client.command(
+        "INSERT INTO actions (date, action, ticker, name) SELECT {d:Date}, {a:String}, {t:String}, 'synthetic'",
+        parameters={"d": day, "a": action, "t": ticker},
+    )
+
+
+def _window(client, ticker):
+    """The ticker's shell windows in the gate, as (shell_from, admitted_from) rows."""
+    rows = client.query(
+        "SELECT DISTINCT shell_from, admitted_from FROM admitted_tickers "
+        "WHERE ticker = {t:String} AND shell_from IS NOT NULL", parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _shell_pieces(client, kind):
+    """The stored shell-day pieces of one kind, as (ticker, period_start, period_end, fp) rows."""
+    rows = client.query(
+        "SELECT ticker, period_start, period_end, fp FROM build_state FINAL "
+        "WHERE `table` = 'admitted_tickers' AND kind = {k:String} ORDER BY ticker, period_start",
+        parameters={"k": kind},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+GATED = TICKER_TARGETS + ("broad_market_constituents",)
+
+
+def _rows_in(client, table, ticker, start, end):
+    """The ticker's rows of a gated table dated in [start, end), as a reader sees them."""
+    final = "" if table == "broad_market_constituents" else " FINAL"  # a plain MergeTree has no FINAL
+    return _one(
+        client,
+        f"SELECT count() FROM {table}{final} WHERE ticker = {{t:String}} AND date >= {{a:Date}} AND date < {{b:Date}}",
+        t=ticker, a=start, b=end,
+    )
+
+
+def _shell_end(table, merger):
+    """The first date a table may carry once the window ends at ``merger``.
+
+    A weekly row is dated its week's Monday, so the merger's week keeps one row, built from the
+    days from the merger on; every other table starts on the merger's day.
+    """
+    return merger - timedelta(days=merger.weekday()) if table == "weekly_metrics" else merger
+
+
+def _assert_no_shell_rows(client, ticker, first, merger, last):
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, _shell_end(table, merger)) == 0, (table, "shell rows")
+        assert _rows_in(client, table, ticker, merger, last + timedelta(days=1)) > 0, table
+    monday = _shell_end("weekly_metrics", merger)
+    assert monday < merger and _rows_in(client, "weekly_metrics", ticker, monday, merger) == 1, "the merger's week"
+
+
+def _listed_then_merged(client):
+    """A ticker listed on its first day, built, whose merger row then loads in the next year piece.
+
+    Returns (ticker, first, merger, last, the merger run's recorder).
+    """
+    ticker, first, last = _restated_ticker(client)
+    merger = date(first.year + 1, 6, 15)
+    year = lambda y: (date(y, 1, 1), date(y, 12, 31))  # noqa: E731
+    assert fpm.piece_period(first, TODAY) == year(first.year), "the first day is in a year piece"
+    assert fpm.piece_period(merger, TODAY) == year(first.year + 1), "the merger is in the next year piece"
+    assert _window(client, ticker) == [], "the baseline has no shell window for the ticker"
+
+    _action(client, ticker, first, "listed")
+    _run(client)
+    assert _window(client, ticker) == [], "a listing alone opens no window"
+    for table in GATED:
+        assert _rows_in(client, table, ticker, first, merger) > 0, (table, "built")
+
+    _action(client, ticker, merger, "spacmerger")
+    _populator(client).fingerprint_sources(today=TODAY)
+    recorder = _run(client)
+    assert _window(client, ticker) == [(first, merger)]
+    return ticker, first, merger, last, recorder
+
+
+def test_a_merger_action_loaded_later_removes_the_earlier_shell_months(db):
+    """The merger row lands in a later piece than the listing: the months between them, built
+    while the ticker had no window, are rebuilt without their rows (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    assert min(c.start for c in recorder.of("daily_prices")) == date(first.year, 1, 1), "from the listing's piece"
+    # The shell days are recorded as pieces: the ticker's two years, and one piece per day.
+    periods = [(ticker, date(y, 1, 1), date(y, 12, 31)) for y in (first.year, merger.year)]
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+    days = [first + timedelta(days=n) for n in range((merger - first).days)]
+    assert [row[:3] for row in _shell_pieces(client, "date")] == [("", day, day) for day in days]
+    _assert_matches_fresh(db)
+    # The audit, which that check ran, leaves the shell-day pieces: no run built them.
+    assert [row[:3] for row in _shell_pieces(client, "ticker_period")] == periods
+
+
+def test_a_piece_recorded_before_the_input_reads_as_having_no_shell_days(db):
+    """State written before rule 11 has no shell-day entry: nothing is stale for that, and a
+    window set later still rebuilds the pieces it covers (ADR 0135 rule 11)."""
+    client = db["client"]
+    with_entry = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+                  "AND mapContains(input_fp, 'admitted_tickers')")
+    readers = ["broad_market_constituents", "daily_metrics", "daily_prices", "weekly_metrics"]
+    others = ["broad_market_breadth", "daily_metrics_derived", "daily_price_sequence"]
+    assert sorted(readers + others) == sorted(TARGETS)
+    built = ("SELECT count() FROM build_state FINAL WHERE `table` IN {tables:Array(String)} "
+             "AND notEmpty(mapKeys(input_fp))")  # a target's pieces as a run wrote them, not as a source
+    assert _one(client, with_entry, tables=readers) == _one(client, built, tables=readers) > 0, (
+        "every piece of a gate reader records the input"
+    )
+    assert _one(client, with_entry, tables=others) == 0, "a view that does not read the gate has no such input"
+    client.command(
+        "INSERT INTO build_state (`table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "input_fp, build_id) SELECT `table`, kind, ticker, period_start, period_end, fp, fp_cols, code_fp, "
+        "mapFilter((k, v) -> k != 'admitted_tickers', input_fp), build_id FROM build_state FINAL "
+        "WHERE mapContains(input_fp, 'admitted_tickers')"
+    )
+    assert _one(client, with_entry, tables=readers) == 0
+    assert _stale(client) == {}, "no shell days, so no piece is stale for the missing entry"
+
+    ticker, first, merger, last, recorder = _listed_then_merged(client)
+    _assert_no_shell_rows(client, ticker, first, merger, last)
+    for target in TICKER_TARGETS:
+        chunks = recorder.of(target)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{target} rebuilds only {ticker}"
+    _assert_matches_fresh(db)
+
+
+def test_an_ordinary_action_changes_no_shell_day(db):
+    """A dividend inside and after the window leaves the shell-day pieces as they were, so
+    nothing is rebuilt through them (ADR 0135 rule 11)."""
+    client = db["client"]
+    ticker, first, merger, last, _ = _listed_then_merged(client)
+    by_ticker, by_date = _shell_pieces(client, "ticker_period"), _shell_pieces(client, "date")
+    assert len(by_ticker) == 2 and len(by_date) == (merger - first).days
+
+    _action(client, ticker, first + timedelta(days=40), "dividend")
+    _action(client, ticker, merger + timedelta(days=40), "dividend")
+    _populator(client).fingerprint_sources(today=TODAY)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _shell_pieces(client, "date") == by_date
+    causes = {cause for counts in _stale(client).values() for cause in counts}
+    assert "input:admitted_tickers" not in causes, causes
+    _run(client)
+    assert _shell_pieces(client, "ticker_period") == by_ticker
+    assert _window(client, ticker) == [(first, merger)]
+    _assert_matches_fresh(db)
+
+
+def test_a_category_change_to_a_held_out_kind_empties_the_tickers_whole_history(db):
+    """The ticker list has one piece per ticker, read without a window (ADR 0068 rule 4): a
+    category the gate holds out rebuilds every piece of the ticker, written empty."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    pieces = ("SELECT groupArray((period_start, period_end, fp)) FROM (SELECT period_start, period_end, fp "
+              "FROM build_state FINAL WHERE `table` = {s:String} AND ticker = {t:String} ORDER BY period_start)")
+    built = {table: _one(client, pieces, s=table, t=ticker) for table in TICKER_TARGETS}
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 1
+    _to_warrant(client, ticker)
+    held_out = "SELECT count() FROM admitted_tickers_definition WHERE ticker = {t:String}"
+    assert _one(client, held_out, t=ticker) == 0, "held out"
+
+    recorder = _run(client)
+    assert _one(client, "SELECT count() FROM admitted_tickers WHERE ticker = {t:String}", t=ticker) == 0, "held out"
+    for table in GATED:
+        assert _one(client, f"SELECT count() FROM {table} WHERE ticker = {{t:String}}", t=ticker) == 0, table
+    empty = lineage.empty_fingerprint(client)
+    for table in TICKER_TARGETS:
+        chunks = recorder.of(table)
+        assert chunks and all(_tickers(client, c) == (ticker,) for c in chunks), f"{table} rebuilds only {ticker}"
+        before, after = built[table], _one(client, pieces, s=table, t=ticker)
+        assert len(before) == 26, (table, "two years and 24 months, as cut on TODAY")
+        assert all(fp != empty for _, _, fp in before), (table, "the baseline's pieces had rows")
+        assert after == [(start, end, empty) for start, end, _ in before], table
+    _assert_matches_fresh(db)
+
+
+# --- the stored gate (ADR 0135 rule 12) -----------------------------------------------------------
+
+#: Rows stored, rows the definition gives now, rows only stored, rows only defined.
+_GATE_ROWS = (
+    "SELECT (SELECT count() FROM admitted_tickers), (SELECT count() FROM admitted_tickers_definition), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers EXCEPT SELECT * FROM admitted_tickers_definition)), "
+    "(SELECT count() FROM (SELECT * FROM admitted_tickers_definition EXCEPT SELECT * FROM admitted_tickers))"
+)
+
+
+def _gate_rows(client):
+    return tuple(client.query(_GATE_ROWS).result_rows[0])
+
+
+def _stored(client, ticker):
+    """The ticker's stored gate rows, as (security_type, shell_from, admitted_from)."""
+    rows = client.query(
+        "SELECT security_type, shell_from, admitted_from FROM admitted_tickers WHERE ticker = {t:String}",
+        parameters={"t": ticker},
+    ).result_rows
+    return [tuple(row) for row in rows]
+
+
+def _category(client, ticker):
+    return _one(client, "SELECT category FROM tickers FINAL WHERE ticker = {t:String} "
+                        "AND `table` IN ('SEP', 'stocks')", t=ticker)
+
+
+def _to_warrant(client, ticker):
+    client.command(
+        "INSERT INTO tickers SELECT * REPLACE ('Domestic Common Stock Warrant' AS category, lastupdated + INTERVAL 1 DAY AS lastupdated) "
+        "FROM (SELECT * FROM tickers FINAL WHERE ticker = {t:String})", parameters={"t": ticker},
+    )
+
+
+def _change_category(client, ticker, first):
+    """The ticker's category becomes a warrant's: one row leaves the gate."""
+    _to_warrant(client, ticker)
+    return 1, []
+
+
+def _add_spacmerger(client, ticker, first):
+    """A listing and, a year and a half later, a merger: the ticker stays, with a shell window."""
+    merger = date(first.year + 1, 6, 15)
+    _action(client, ticker, first, "listed")
+    _action(client, ticker, merger, "spacmerger")
+    return 0, [("common_stock", first, merger)]
+
+
+def _add_mapping_version(client, ticker, first):
+    """Version 3: version 2, with the ticker's category held out. Every ticker of it leaves."""
+    category = _category(client, ticker)
+    client.command(
+        "INSERT INTO security_type_map (mapping_version, match_on, value, security_type, admitted) "
+        "SELECT 3, match_on, value, security_type, if(match_on = 'category' AND value = {c:String}, 0, admitted) "
+        "FROM security_type_map FINAL WHERE mapping_version = 2", parameters={"c": category},
+    )
+    held_out = _one(
+        client,
+        "SELECT count() FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds') "
+        "AND category = {c:String} AND toFloat64OrZero(siccode) != 6770", c=category,
+    )
+    return held_out, []
+
+
+@pytest.fixture
+def mapping_version_2(chain):
+    """Removes a mapping version a test added, so the next test's gate is version 2's again:
+    ``db`` does not load the mapping table again."""
+    yield
+    chain["client"].command(
+        "ALTER TABLE security_type_map DELETE WHERE mapping_version > 2 "
+        "SETTINGS mutations_sync = 2")
+    ticker_gate.write_gate(chain["client"])
+
+
+@pytest.mark.parametrize("change", [_change_category, _add_spacmerger, _add_mapping_version],
+                         ids=["category", "spacmerger", "mapping_version"])
+def test_a_run_writes_the_gate_from_its_sources_before_it_reads_it(db, mapping_version_2, change):
+    """Rule 12 (b): the stored rows are built, a source of the gate changes, and the next run's
+    rows follow the change. A run that read the rows stored before it would leave them here."""
+    client = db["client"]
+    ticker, first, last = _restated_ticker(client)
+    built = _gate_rows(client)
+    admitted = built[0]
+    assert built == (admitted, admitted, 0, 0) and admitted > 1, "the baseline's stored gate is its definition"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert _one(client, "SELECT engine FROM system.tables WHERE database = currentDatabase() "
+                        "AND name = 'admitted_tickers'") == "MergeTree"
+    assert all(_rows_in(client, t, ticker, first, last + timedelta(days=1)) > 0 for t in GATED), "built with rows"
+
+    leaving, after = change(client, ticker, first)
+    assert leaving >= 1 or after, "the change moves the gate"
+    assert _stored(client, ticker) == [("common_stock", None, None)], "stored rows wait for a run"
+    stale = _gate_rows(client)
+    assert stale[:2] == (admitted, admitted - leaving) and stale[2] >= 1, "the definition moved, the stored rows did not"
+
+    recorder = _run(client)
+    assert _gate_rows(client) == (admitted - leaving, admitted - leaving, 0, 0)
+    assert _stored(client, ticker) == after
+    assert set(TICKER_TARGETS) <= recorder.targets(), "the change reaches every per-ticker gated table"
+    if after:
+        _assert_no_shell_rows(client, ticker, first, after[0][2], last)
+    else:
+        for table in GATED:
+            assert _rows_in(client, table, ticker, first, last + timedelta(days=1)) == 0, table
+    assert _stale(client) == {}
+
+
+def test_a_failed_gate_write_stops_the_run_before_any_transform_and_records_no_piece(db):
+    """Rule 12 (c). The write fails on the server: its definition is not there to read."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _to_warrant(client, ticker)  # work for the run: every piece of the ticker
+    pieces = ("SELECT `table`, kind, ticker, period_start, period_end, fp, build_id FROM build_state FINAL "
+              "WHERE `table` IN {tables:Array(String)} ORDER BY ALL")
+    recorded = lambda tables: client.query(pieces, parameters={"tables": list(tables)}).result_rows  # noqa: E731
+    targets_before = recorded(TARGETS + ("admitted_tickers",))
+    sources_before = recorded(("tickers",))
+    stored = _gate_rows(client)[0]
+    rows_before = _fingerprints(client)
+
+    client.command("RENAME TABLE admitted_tickers_definition TO admitted_tickers_definition_away")
+    try:
+        recorder = Recorder()
+        pop = _populator(client, hook=recorder)
+        with pytest.raises(Exception, match="admitted_tickers_definition"):
+            pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+    finally:
+        client.command("RENAME TABLE admitted_tickers_definition_away TO admitted_tickers_definition")
+
+    assert recorder.chunks == [], "no transform ran"
+    assert recorded(TARGETS + ("admitted_tickers",)) == targets_before, "no piece recorded"
+    assert _fingerprints(client) == rows_before, "no target row written"
+    assert _one(client, "SELECT count() FROM admitted_tickers") == stored, "the stored rows of before are still read"
+    assert _stored(client, ticker) == [("common_stock", None, None)]
+    assert recorded(("tickers",)) != sources_before, "the source fingerprints already written stay"
+
+    rerun = _run(client)
+    assert rerun.of("daily_prices") and _stored(client, ticker) == []
+    _assert_matches_fresh(db)
+
+
+def test_a_corrected_row_is_left_for_the_merge_and_only_a_withdrawn_day_is_deleted(db):
+    """A rewritten key needs no delete: the insert replaces the earlier row when ClickHouse
+    merges the parts. Only the day the vendor withdrew, which nothing replaces, is deleted."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    month = date(last.year, last.month - 1, 1)
+    _correct_close(client, ticker, month)
+    sent = FailingClient(client, _starts("DELETE FROM daily_prices"), times=0)
+    _failing_run(client, sent)
+    assert sent.sent == [], "every corrected key was written again"
+    _assert_matches_fresh(db)
+
+    day = _drop_day(client, ticker, date(last.year, last.month, 1))
+    sent = FailingClient(client, _starts("DELETE FROM daily_prices"), times=0)
+    _failing_run(client, sent)
+    assert len(sent.sent) == 1, sent.sent
+    # Read without FINAL: the withdrawn day is gone at once, not at the next merge.
+    assert _one(client, "SELECT count() FROM daily_prices WHERE ticker = {t:String} AND date = {d:Date}",
+                t=ticker, d=day) == 0
+    _assert_matches_fresh(db)
+
+
+def test_a_row_that_would_outrank_the_rewrite_is_deleted(db):
+    """A row the run did not write, with a later lastupdated than the row it writes for the
+    same key, would win the merge: the driver deletes it rather than leave it to ClickHouse."""
+    client = db["client"]
+    ticker, _, _ = _restated_ticker(client)
+    day = _one(client, "SELECT max(date) FROM daily_prices FINAL WHERE ticker = {t:String}", t=ticker)
+    client.command(
+        "INSERT INTO daily_prices SELECT * REPLACE (close * 2 AS close, lastupdated + INTERVAL 1 YEAR AS lastupdated, "
+        "toUInt64(1) AS build_id) FROM (SELECT * FROM daily_prices FINAL WHERE ticker = {t:String} AND date = {d:Date})",
+        parameters={"t": ticker, "d": day},
+    )
+    _correct_close(client, ticker, day)  # the run writes the key again
+    _run(client)
+    assert _one(client, "SELECT count() FROM daily_prices WHERE build_id = 1") == 0
     _assert_matches_fresh(db)
 
 
@@ -550,3 +956,376 @@ def test_plan_prints_stale_counts_and_writes_nothing(db, capsys):
     assert any(line.strip().startswith("🧭   daily_price_sequence: current") for line in out.splitlines())
     assert client.query(state).result_rows[0] == before
     assert _fingerprints(client) == targets_before
+
+
+# --- memory failures (#1256) -------------------------------------------------------------------
+
+#: The first line of ClickHouse's Code 241, as the server-wide memory cap returns it.
+MEMORY_241 = ("Code: 241. DB::Exception: Memory limit (total) exceeded: would use 9.50 GiB, "
+              "maximum: 9.50 GiB. OvercommitTracker decision: Query was selected to stop by "
+              "OvercommitTracker. (MEMORY_LIMIT_EXCEEDED) (test)")
+#: A key delete whose mutation failed on memory (Code 341).
+MEMORY_341 = ("Code: 341. DB::Exception: Exception happened during execution of mutation "
+              "'mutation_9.txt' with part 'all_1_1_0' reason: 'Code: 241. DB::Exception: Memory limit "
+              "(total) exceeded. (MEMORY_LIMIT_EXCEEDED)'. (UNFINISHED) (test)")
+
+
+class FailingClient:
+    """The real client, except that a statement ``match`` accepts fails on memory ``times`` times.
+
+    With ``send_first`` the failing statement reaches the server before the error is raised, as
+    an insert that wrote some of its rows before the cap stopped it. ``sent`` lists every
+    statement ``match`` accepts that was handed to the server, whether or not the server then
+    raised (a failed mutation raises Code 341 from the server itself).
+    """
+
+    def __init__(self, client, match, *, error=MEMORY_241, times=1, send_first=False):
+        self.inner = client
+        self.match = match
+        self.error = error
+        self.left = times
+        self.send_first = send_first
+        self.failed = []
+        self.sent = []
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    def command(self, sql, *args, **kwargs):
+        return self._call("command", sql, args, kwargs)
+
+    def query(self, sql, *args, **kwargs):
+        return self._call("query", sql, args, kwargs)
+
+    def insert(self, table, *args, **kwargs):
+        return self._call("insert", table, args, kwargs, text=f"INSERT INTO {table}")
+
+    def _call(self, method, sql, args, kwargs, text=None):
+        from clickhouse_connect.driver.exceptions import DatabaseError
+
+        text = text or sql
+        matched = isinstance(text, str) and self.match(text)
+        if matched and self.left and not self.send_first:
+            self.left -= 1
+            self.failed.append(text)
+            raise DatabaseError(self.error)
+        if matched:
+            self.sent.append(text)
+        result = getattr(self.inner, method)(sql, *args, **kwargs)
+        if matched:
+            if self.left:
+                self.left -= 1
+                self.failed.append(text)
+                raise DatabaseError(self.error)
+        return result
+
+
+def _starts(prefix):
+    """A ``match`` for statements that start with ``prefix`` as whole words, each word with or
+    without backticks: ``DELETE FROM daily_metrics`` matches the driver's ``DELETE FROM
+    `daily_metrics` WHERE``, and ``INSERT INTO daily_metrics`` does not match an insert into
+    daily_metrics_derived."""
+    words = [r"`?" + re.escape(word) + r"`?(?![\w`])" for word in prefix.split()]
+    pattern = re.compile(r"\s*" + r"\s+".join(words), re.IGNORECASE)
+    return lambda sql: bool(pattern.match(sql))
+
+
+@pytest.fixture
+def no_waits(monkeypatch):
+    """The clock's waits, recorded instead of slept; no pause or merge wait between chunks."""
+    import time
+
+    monkeypatch.setenv("SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC", "0")
+    monkeypatch.setenv("SIGMARAIL_POPULATE_MERGE_WAIT_SEC", "0")
+    waits = []
+    monkeypatch.setattr(time, "sleep", waits.append)
+    return waits
+
+
+def _failing_run(client, failing, *, today=TODAY):
+    """A full lineage run whose populator talks to ``failing``; returns the populator."""
+    pop = _populator(failing, today, Recorder())
+    pop.populate_metrics(end_date=str(today), metrics_to_process=list(TARGETS), lineage=True)
+    return pop
+
+
+def _record(pop, target):
+    return next(r for r in pop.run_transforms if r["target"] == target)
+
+
+def _smaller(days):
+    """The next chunk size below a chunk of ``days`` days: the next rung, or the largest below it."""
+    return LADDER[LADDER.index(days) + 1] if days in LADDER[:-1] else next((n for n in LADDER if n < days), None)
+
+
+def _ladder_waits(waits):
+    """The populate's own waits, without the 5-second polls for deletes still running."""
+    from sigmarail.ch_deletes import DELETE_POLL_SECONDS
+
+    return [w for w in waits if w != DELETE_POLL_SECONDS]
+
+
+def _tickers(client, chunk):
+    """The tickers a chunk rebuilds, read from its rows in lineage_work; None for every ticker."""
+    if not chunk.scoped:
+        return None
+    rows = client.query(f"SELECT DISTINCT ticker FROM lineage_work WHERE {chunk.work.where()} ORDER BY ticker")
+    return tuple(row[0] for row in rows.result_rows)
+
+
+def _first_chunk(pop, target):
+    return next(chunk for name, chunk in pop._lineage_hook.chunks if name == target)
+
+
+@pytest.mark.parametrize("target, one_ticker", [
+    # A scoped per-ticker view: the chunk holds the one restated ticker, so there are no ticker
+    # halves to try and the dates are split.
+    ("daily_metrics", True),
+    # A date-grain view: the chunk holds every ticker and is not split by ticker.
+    ("broad_market_breadth", False),
+])
+def test_a_memory_failure_on_a_chunk_is_retried_and_the_run_completes(db, no_waits, capsys, target, one_ticker):
+    """A month of one ticker's closes is corrected, so each target rebuilds about a month. Its
+    first chunk fails once on memory and runs again in the next smaller chunk size."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts(f"INSERT INTO {target}"))
+    pop = _failing_run(client, failing)
+
+    chunk = _first_chunk(pop, target)
+    assert chunk.scoped is one_ticker
+    days = (chunk.end - chunk.start).days + 1
+    assert _smaller(days) is not None, f"a {days}-day chunk is split, not waited on"
+    assert len(failing.failed) == 1
+    record = _record(pop, target)
+    assert (record["retries"], record["failed"]) == (1, False)
+    assert all(r["retries"] == 0 for r in pop.run_transforms if r["target"] != target)
+    assert _ladder_waits(no_waits) == [3]
+    out = capsys.readouterr().out
+    assert f"⚠️  Chunk failed: {target}, " in out
+    assert "ClickHouse said: Code: 241. DB::Exception: Memory limit (total) exceeded" in out
+    assert (f"🔄 Retrying {target} {chunk.start} to {chunk.end} in {_smaller(days)}-day chunks "
+            f"instead of {days}-day chunks.") in out
+    assert "two halves" not in out
+    assert "already one day long" not in out
+    _assert_matches_fresh(db)
+
+
+def test_a_key_delete_that_fails_on_memory_is_sent_again_when_no_change_is_left_running(db, no_waits, capsys):
+    """The 341 comes back before any mutation starts: nothing waits in system.mutations, so the
+    delete is sent again after the first wait."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    _drop_day(client, ticker, date(last.year, last.month, 1))  # a key to delete: a rewrite needs none
+    failing = FailingClient(client, _starts("DELETE FROM daily_metrics IN PARTITION"), error=MEMORY_341)
+    pop = _failing_run(client, failing)
+
+    assert len(failing.failed) == 1
+    assert failing.failed[0].startswith("DELETE FROM `daily_metrics` IN PARTITION ID '")
+    assert failing.sent.count(failing.failed[0]) == 1, "the delete reached the server once, after the wait"
+    assert no_waits.count(30) == 1
+    assert _record(pop, "daily_metrics")["retries"] == 1
+    assert "Waiting 30 seconds, then running the same statement again (1 of 3)." in capsys.readouterr().out
+    _assert_matches_fresh(db)
+
+
+def test_an_unfinished_change_is_waited_for_then_stopped_and_never_sent_twice(db, no_waits):
+    """A real update that fails on one row stays unfinished in system.mutations, its failure
+    reason set. With mutations_sync=2 ClickHouse waits for it and reports the failure as Code 341
+    with that reason. The wrapper waits instead of queueing a copy; when the reason has lasted
+    180 seconds of its waits (the third), it stops the update and reports ClickHouse's reason.
+    The waits are recorded, not slept, so the test cannot hang."""
+    from sigmarail.populate_retry import RetryFailed, RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_mutation")
+    client.command("CREATE TABLE t1256_mutation (x UInt8, y UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_mutation VALUES (1, 0), (2, 0)")
+        update = "ALTER TABLE t1256_mutation UPDATE y = throwIf(x = 1, 'MEMORY_LIMIT_EXCEEDED (test)') WHERE 1"
+        sent = FailingClient(client, _starts("ALTER TABLE t1256_mutation"), times=0)
+        lines, retries = [], []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append,
+                                  on_retry=lambda: retries.append(1))
+        with pytest.raises(RetryFailed, match="The unfinished change to t1256_mutation was stopped; "
+                                              "ClickHouse's reason: .*MEMORY_LIMIT_EXCEEDED \\(test\\)"):
+            retrying.command(update, settings={"mutations_sync": 2})
+        assert len(sent.sent) == 1, "the update reached the server once"
+        assert lines[0].startswith("Statement failed on memory: ALTER TABLE t1256_mutation UPDATE "
+                                   "y = throwIf(x = 1, 'MEMORY_LIMIT_EXCEEDED (test)') WHERE 1. "
+                                   "ClickHouse said: ")
+        assert "341" in lines[0], "ClickHouse reports the failed update as Code 341"
+        assert no_waits == [30, 60, 120]
+        assert len(retries) == 3
+        assert lines.count("The change to t1256_mutation that failed is still running in ClickHouse; "
+                           "waiting for it instead of sending the statement again.") == 2
+        assert _one(client, "SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                            "AND table = 't1256_mutation' AND NOT is_done") == 0
+        assert client.query("SELECT x, y FROM t1256_mutation ORDER BY x").result_rows == [(1, 0), (2, 0)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_mutation")
+
+
+def _wait_for_mutations(client, table, seconds=60):
+    """Really wait, up to ``seconds``, until ``table`` has no unfinished mutation."""
+    deadline = monotonic() + seconds
+    while _one(client, "SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                       "AND table = {t:String} AND NOT is_done", t=table):
+        assert monotonic() < deadline, f"{table}: a mutation was still running after {seconds} s"
+        real_sleep(0.2)
+
+
+def test_a_change_still_running_is_waited_for_and_the_statement_sent_again_after_it(db, no_waits):
+    """The update reached the server and its mutation runs for about two seconds, with no
+    failure reason. The wrapper waits for it through its three waits and then in 5-second polls,
+    stops nothing, and sends the update again once it is done."""
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_running")
+    client.command("CREATE TABLE t1256_running (x UInt8, y UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_running VALUES (1, 0), (2, 0)")
+        update = "ALTER TABLE t1256_running UPDATE y = y + 1 + sleepEachRow(1) WHERE 1"
+        sent = FailingClient(client, _starts("ALTER TABLE t1256_running"), send_first=True)
+        lines = []
+
+        def wait(seconds):  # recorded, and a short real wait so the mutation can finish
+            no_waits.append(seconds)
+            real_sleep(0.05)
+
+        retrying = RetryingClient(lambda: sent, sleep=wait, say=lines.append)
+        retrying.command(update, settings={"mutations_sync": 0})
+        _wait_for_mutations(client, "t1256_running")
+
+        assert len(sent.sent) == 2, "sent, then sent again after the first finished"
+        assert no_waits[:3] == [30, 60, 120]
+        assert len(no_waits) > 3 and set(no_waits[3:]) == {5.0}, "then polled until it finished"
+        assert lines.count("The change to t1256_running that failed is still running in ClickHouse; "
+                           "waiting for it instead of sending the statement again.") == 3
+        assert not any("stopped" in line or "Could not" in line for line in lines)
+        assert client.query("SELECT x, y FROM t1256_running ORDER BY x").result_rows == [(1, 2), (2, 2)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_running")
+
+
+def test_a_failed_clock_read_stops_nothing_and_sends_nothing_again(db, no_waits):
+    """Without the server's time before the delete, the wrapper cannot tell its own mutation
+    from others on the table: it reports that and neither stops nor resends anything."""
+    from sigmarail.populate_retry import RetryFailed, RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_clock")
+    client.command("CREATE TABLE t1256_clock (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_clock VALUES (1), (2)")
+        no_clock = FailingClient(client, _starts("SELECT toUnixTimestamp(now())"),
+                                 error="Code: 210. Connection refused (test)")
+        sent = FailingClient(no_clock, _starts("DELETE FROM t1256_clock"))
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lambda line: None)
+        with pytest.raises(RetryFailed, match="ClickHouse's clock could not be read before it was sent"):
+            retrying.command("DELETE FROM t1256_clock WHERE x = 1")
+        assert (len(no_clock.failed), sent.sent, no_waits) == (1, [], [])
+        assert client.query("SELECT x FROM t1256_clock ORDER BY x").result_rows == [(1,), (2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_clock")
+
+
+def test_a_failed_mutations_read_is_waited_on_then_the_delete_is_sent(db, no_waits):
+    """The first read of system.mutations fails: the wrapper does not send the delete, waits
+    again, reads nothing unfinished and then sends it."""
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_lookup")
+    client.command("CREATE TABLE t1256_lookup (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        client.command("INSERT INTO t1256_lookup VALUES (1), (2)")
+        no_lookup = FailingClient(client, _starts("SELECT mutation_id"),
+                                  error="Code: 210. Connection refused (test)")
+        sent = FailingClient(no_lookup, _starts("DELETE FROM t1256_lookup"))
+        lines, retries = [], []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append,
+                                  on_retry=lambda: retries.append(1))
+        retrying.command("DELETE FROM t1256_lookup WHERE x = 1", settings={"mutations_sync": 2})
+        assert no_waits == [30, 60]
+        assert len(retries) == 2
+        assert lines.count("Could not read the unfinished changes to t1256_lookup; waiting again "
+                           "instead of sending the statement.") == 1
+        assert (len(no_lookup.failed), sent.sent) == (1, ["DELETE FROM t1256_lookup WHERE x = 1"])
+        assert client.query("SELECT x FROM t1256_lookup ORDER BY x").result_rows == [(2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_lookup")
+
+
+def test_an_insert_that_fails_on_memory_is_named_by_its_table_and_written_once(db, no_waits):
+    from sigmarail.populate_retry import RetryingClient
+
+    client = db["client"]
+    client.command("DROP TABLE IF EXISTS t1256_insert")
+    client.command("CREATE TABLE t1256_insert (x UInt8) ENGINE = MergeTree ORDER BY x")
+    try:
+        sent = FailingClient(client, _starts("INSERT INTO t1256_insert"))
+        lines = []
+        retrying = RetryingClient(lambda: sent, sleep=no_waits.append, say=lines.append)
+        retrying.insert("t1256_insert", [[1], [2]], column_names=["x"])
+        assert no_waits == [30]
+        assert lines == [
+            "Statement failed on memory: INSERT INTO t1256_insert. ClickHouse said: " + MEMORY_241 + ".",
+            "Waiting 30 seconds, then running the same statement again (1 of 3).",
+        ]
+        assert (sent.failed, sent.sent) == (["INSERT INTO t1256_insert"], ["INSERT INTO t1256_insert"])
+        assert client.query("SELECT x FROM t1256_insert ORDER BY x").result_rows == [(1,), (2,)]
+    finally:
+        client.command("DROP TABLE IF EXISTS t1256_insert")
+
+
+def test_a_whole_table_insert_that_fails_on_memory_writes_each_row_once(db, no_waits, capsys):
+    """broad_market_constituents is written by one INSERT into a plain MergeTree. The failed
+    insert wrote its rows; the retry removes this run's rows first, so no (date, ticker) is doubled."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts("INSERT INTO broad_market_constituents"), send_first=True)
+    pop = _failing_run(client, failing)
+
+    assert len(failing.sent) == 2, "the insert ran, failed and ran again"
+    assert _record(pop, "broad_market_constituents")["retries"] == 1
+    assert _one(client, "SELECT count() FROM (SELECT date, ticker FROM broad_market_constituents "
+                        "GROUP BY date, ticker HAVING count() > 1)") == 0
+    out = capsys.readouterr().out
+    assert "🧹 Removing the rows this run wrote to broad_market_constituents before running the statement again." in out
+    _assert_matches_fresh(db)
+
+
+def test_a_chunk_that_still_fails_after_every_retry_writes_no_state_and_stays_stale(db, no_waits):
+    """Every insert into daily_metrics fails on memory. The one-ticker chunk is split down the
+    ladder to one day, each failure followed by a 3-second pause; the one-day chunk then waits
+    30, 60 and 120 seconds and fails. The run stops with no state for daily_metrics."""
+    client = db["client"]
+    ticker, _, last = _restated_ticker(client)
+    _correct_close(client, ticker, date(last.year, last.month - 1, 1))
+    failing = FailingClient(client, _starts("INSERT INTO daily_metrics"), times=10**6)
+    pop = _populator(failing, TODAY, Recorder())
+    with pytest.raises(RuntimeError, match="daily_metrics: chunk"):
+        pop.populate_metrics(end_date=str(TODAY), metrics_to_process=list(TARGETS), lineage=True)
+
+    chunk = _first_chunk(pop, "daily_metrics")
+    assert chunk.scoped
+    days = (chunk.end - chunk.start).days + 1
+    sizes = [days]
+    while _smaller(sizes[-1]) is not None:
+        sizes.append(_smaller(sizes[-1]))
+    # One failed send per size, the last a one-day chunk; then three more after the waits.
+    assert len(failing.failed) == len(sizes) + 3
+    assert _ladder_waits(no_waits) == [3] * len(sizes) + [30, 60, 120]
+    record = _record(pop, "daily_metrics")
+    assert record["failed"] is True
+    assert record["retries"] == len(sizes) - 1 + 3, "each smaller size and each wait is a retry"
+    from sigmarail.build_id import build_id_text
+
+    assert _one(client, "SELECT count() FROM build_state WHERE `table` = 'daily_metrics' "
+                        "AND build_id = {b:String}", b=build_id_text(pop.build_id)) == 0
+    assert "daily_metrics" in _stale(client)

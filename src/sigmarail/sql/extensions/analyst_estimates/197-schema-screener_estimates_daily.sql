@@ -149,7 +149,7 @@ CREATE VIEW IF NOT EXISTS xform_screener_estimates_daily (
     sales_last_surprise_pct,
     sales_beat_flag
 )
-COMMENT '{"order":130,"target":"ext_analyst_estimates_screener_estimates_daily","sources":["ext_analyst_estimates_analyst_consensus_asof","ext_analyst_estimates_analyst_actuals","screener_price_tech_daily"],"chunk_size":"1w","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"ext_analyst_estimates_analyst_consensus_asof":["period_end_date","mean","median","high","low","n_estimates","eps_basis"],"ext_analyst_estimates_analyst_actuals":["reported","estimate_at_print","surprise_pct","lastupdated"],"screener_price_tech_daily":[]}}'
+COMMENT '{"order":130,"target":"ext_analyst_estimates_screener_estimates_daily","sources":["ext_analyst_estimates_analyst_consensus_asof","ext_analyst_estimates_analyst_actuals","screener_price_tech_daily","tickers","security_type_map","actions"],"chunk_size":"1w","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"ext_analyst_estimates_analyst_consensus_asof":["period_end_date","mean","median","high","low","n_estimates","eps_basis"],"ext_analyst_estimates_analyst_actuals":["reported","estimate_at_print","surprise_pct","lastupdated"],"screener_price_tech_daily":[],"tickers":["ticker","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH snaps AS (
     SELECT
@@ -355,10 +355,12 @@ SELECT
     ifNull(ss.sales_last_surprise_pct, 0) AS sales_last_surprise_pct,
     ifNull(ss.sales_beat_flag, 0) AS sales_beat_flag
 FROM (
-    SELECT ticker, date
-    FROM screener_price_tech_daily FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-      AND ticker IN (SELECT ticker FROM ext_analyst_estimates_analyst_consensus_asof GROUP BY ticker)
+    SELECT p.ticker AS ticker, p.date AS date
+    FROM screener_price_tech_daily AS p FINAL
+    INNER JOIN (SELECT DISTINCT ticker AS gate_ticker, shell_from AS gate_from, admitted_from AS gate_to FROM admitted_tickers) AS g ON g.gate_ticker = p.ticker
+    WHERE p.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+      AND (g.gate_from IS NULL OR p.date < g.gate_from OR p.date >= g.gate_to)
+      AND p.ticker IN (SELECT ticker FROM ext_analyst_estimates_analyst_consensus_asof GROUP BY ticker)
 ) AS px
 ASOF LEFT JOIN pivoted AS e
     ON px.ticker = e.ticker

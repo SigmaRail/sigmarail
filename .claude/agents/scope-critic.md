@@ -2,7 +2,7 @@
 name: scope-critic
 description: Decide whether one SigmaRail issue or design record is needed now and worth its cost (ADR 0063). Give it the issue or PR number. Returns BUILD NOW, LATER or PARK with the need and cost it found. Read-only. Run before an issue is briefed to a builder and before a record is accepted, ahead of the spec-checker.
 tools: Bash, Read, Grep, Glob
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 ---
 

@@ -41,12 +41,23 @@ def _use_domain_api_when_native_data_is_disabled(request: Request):
     return DomainAPIRouteView()._dispatch(request)
 
 
-def _clickhouse_client(*, time_limit: int | None = None):
+def _clickhouse_client(
+    *,
+    time_limit: int | None = None,
+    max_memory: int | None = None,
+    max_threads: int | None = None,
+    autogenerate_session_id: bool | None = None,
+):
     """A ClickHouse client; with ``time_limit``, every query stops after that many seconds.
 
     ClickHouse itself stops a limited query (``max_execution_time``), so a
     heavy screen neither holds a request open past the frontend proxy's
     timeout nor keeps running on the warehouse after the caller has gone (#420).
+
+    ``max_memory`` (bytes) and ``max_threads`` limit each query too. A caller that
+    gives either never gets an unlimited client: an account that may not set a limit
+    raises ``ProgrammingError``. ``autogenerate_session_id=False`` opens a client
+    that can run several queries at once.
     """
     if not settings.SIGMARAIL_CLICKHOUSE_ENABLED:
         raise RuntimeError("The direct SigmaRail ClickHouse query path is disabled.")
@@ -62,7 +73,16 @@ def _clickhouse_client(*, time_limit: int | None = None):
         "secure": settings.SIGMARAIL_CLICKHOUSE_SECURE,
         "connect_timeout": 10,
     }
+    if autogenerate_session_id is not None:
+        connection["autogenerate_session_id"] = autogenerate_session_id
+    limits = {}
     if time_limit is not None:
+        limits |= {"max_execution_time": time_limit, "timeout_overflow_mode": "throw"}
+    if max_memory is not None:
+        limits["max_memory_usage"] = max_memory
+    if max_threads is not None:
+        limits["max_threads"] = max_threads
+    if limits:
         from clickhouse_connect.driver.exceptions import ProgrammingError
 
         try:
@@ -70,10 +90,12 @@ def _clickhouse_client(*, time_limit: int | None = None):
                 **connection,
                 # The socket waits a little longer than the server-side limit
                 # so the server's own TIMEOUT_EXCEEDED error arrives first.
-                send_receive_timeout=time_limit + 5,
-                settings={"max_execution_time": time_limit, "timeout_overflow_mode": "throw"},
+                send_receive_timeout=30 if time_limit is None else time_limit + 5,
+                settings=limits,
             )
         except ProgrammingError:
+            if max_memory is not None or max_threads is not None:
+                raise
             # A strictly read-only reader (readonly=1) may not change settings.
             # Serve the query unlimited rather than refuse it.
             logger.warning("ClickHouse reader may not set max_execution_time; screen queries run without a time limit")

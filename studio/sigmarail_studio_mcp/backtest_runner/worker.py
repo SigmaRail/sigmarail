@@ -97,9 +97,62 @@ ORPHAN_REASON = (
     "at {started}; the job's last update was {last}). Nothing follows a LEAN run after its worker restarts, "
     "so the run was stopped. Submit the backtest again."
 )
+#: ``sigmarail_lab.run_failure`` reads "reported an out-of-memory kill" as ``out_of_memory``.
+OUT_OF_MEMORY_REASON = (
+    "The run was stopped because the backtest worker ran out of memory (the system reported an "
+    "out-of-memory kill). The job's last update was {last}. Running it again unchanged may end the same way. "
+    "Shorten the date range or narrow the universe to use less memory, then submit the backtest again."
+)
 
 
-def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_slot: Any = None) -> list[str]:
+def _previous_process_killed_for_memory(
+    since: float, *, client: Any = None, container: str | None = None, now: float | None = None
+) -> bool:
+    """Whether Docker's events since ``since`` say a process of this container was killed for memory.
+
+    Any process counts, not only the last: one that was killed may be followed by one that stopped
+    before it could mark the job failed.
+
+    The new process can't read this from ``docker inspect``: Docker clears ``OOMKilled`` and the
+    exit code when it starts the container again (issue #1331). An ``oom`` event alone can be a
+    child process, so the container must also have ended with exit code 137. False when Docker
+    doesn't answer or no longer holds the events: the caller then says only that the worker
+    restarted. Docker keeps only its last 256 events, for all containers together, so a kill
+    followed by that many others is missed.
+    """
+    oom, exit_code, killed = False, None, False
+    try:
+        if client is None:
+            import docker
+
+            client = docker.from_env(timeout=10)
+        try:
+            for event in client.events(
+                decode=True, since=int(since), until=int(time.time() if now is None else now),
+                filters={"type": "container", "container": container or socket.gethostname(),
+                         "event": ["oom", "die", "start"]},
+            ):
+                action = event.get("Action") or event.get("status")
+                if action == "start":
+                    oom, exit_code = False, None
+                    continue
+                if action == "oom":
+                    oom = True
+                elif action == "die":
+                    exit_code = ((event.get("Actor") or {}).get("Attributes") or {}).get("exitCode")
+                if oom and str(exit_code) == "137":
+                    killed = True
+        finally:
+            client.close()
+    except Exception:
+        logger.warning("could not read why the previous worker process ended", exc_info=True)
+        return False
+    return killed
+
+
+def _fail_orphaned_jobs(
+    worker_id: str, *, stop_container: Any = None, release_slot: Any = None, killed_for_memory: Any = None
+) -> list[str]:
     """Fail the jobs a previous process of this worker left ``running`` (issue #195).
 
     A worker runs one job at a time under a fixed ``RUNNER_ID``. When it starts, it is running
@@ -107,7 +160,8 @@ def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_s
     (a crash, a restart, a recreate). Nothing follows its LEAN run any more, so each is marked
     failed with the reason, its LEAN container is stopped if it outlived the worker, and then its
     Docker slot is given back. If the stop fails, the slot stays held until the container is
-    gone. Returns their job IDs.
+    gone. ``killed_for_memory`` is asked, with the time of the job's last update, whether a
+    process was killed for memory since; the reason then says so (#1235). Returns their job IDs.
     """
     from django.db import transaction
     from django.utils import timezone as django_timezone
@@ -126,7 +180,10 @@ def _fail_orphaned_jobs(worker_id: str, *, stop_container: Any = None, release_s
             progress = reference.progress if isinstance(reference.progress, dict) else {}
             last = progress.get("last_heartbeat") or (reference.updated_at.isoformat() if reference.updated_at else "unknown")
             reference.status = "failed"
-            reference.error_message = ORPHAN_REASON.format(worker_id=worker_id, started=now.isoformat(), last=last)
+            if killed_for_memory is not None and killed_for_memory(reference.updated_at.timestamp()):
+                reference.error_message = OUT_OF_MEMORY_REASON.format(last=last)
+            else:
+                reference.error_message = ORPHAN_REASON.format(worker_id=worker_id, started=now.isoformat(), last=last)
             progress.update({"completed_at": now.isoformat(), "orphaned": True})
             reference.progress = progress
             reference.save(update_fields=["status", "error_message", "progress", "updated_at"])
@@ -310,7 +367,8 @@ def run_worker(*, poll_seconds: float = 5.0, once: bool = False) -> int:
     _touch_heartbeat()
     worker_id = os.environ.get("RUNNER_ID", socket.gethostname())
     try:
-        _fail_orphaned_jobs(worker_id, stop_container=_stop_orphan_container, release_slot=_release_orphan_slot)
+        _fail_orphaned_jobs(worker_id, stop_container=_stop_orphan_container, release_slot=_release_orphan_slot,
+                            killed_for_memory=_previous_process_killed_for_memory)
     except Exception:
         logger.exception("could not check for jobs a previous worker process left running")
     processed = False

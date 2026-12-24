@@ -24,12 +24,12 @@ function table(rows: Row[], status?: PanelStatus, loading = false) {
 }
 
 describe("DataTable status (#1000)", () => {
-  it("draws a failed load as a failure with Retry, never as the empty label", () => {
+  it("draws a failed load as a failure with Try again, never as the empty label", () => {
     const onRetry = jest.fn();
     table([], { kind: "failed", what: "backtests", error: new ApiError("The server took too long to answer.", 504, null), onRetry });
-    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load backtests\. The server took too long to answer\.Retry$/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Couldn't load backtests\. The server took too long to answer\.Try again$/);
     expect(screen.queryByText("No rows to display")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 

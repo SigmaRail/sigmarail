@@ -1,14 +1,17 @@
 import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import { fireEvent, render as renderBare, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement, ReactNode } from "react";
 import { printExpression } from "../../api/expressionText";
 import { V3ConflictPanel } from "./V3ConflictPanel";
-import { fieldChoices, nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
+import { nodeChoiceLabel, V3ExprEditor } from "./V3ExprEditor";
 import { V3StrategyEditor } from "./V3StrategyEditor";
 import { blankV3Document, documentForEditing, documentForSave, problemCount, type V3Authoring, type V3Document } from "./v3Document";
 import { V3DiagnosticList } from "./V3DiagnosticList";
+import { draftFromScreen } from "./startingRule";
+import { forgetStartingRuleNote } from "./V3RuleListEditor";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const EXAMPLES = join(SPEC, "examples/v3");
@@ -22,7 +25,7 @@ const exprDescriptions = read<Record<string, Record<string, string>>>(
   join(SPEC, "tests/fixtures/editing/describe-expressions.json"),
 );
 const exampleNames = readdirSync(EXAMPLES)
-  .filter((f) => f.endsWith(".json"))
+  .filter((f) => f.endsWith(".json") && f !== "manifest.json")
   .map((f) => f.replace(/\.json$/, ""));
 const example = (name: string) => read<V3Document>(join(EXAMPLES, `${name}.json`));
 /** Universe's condition charts read through React Query (#1143): each render gets its own client. */
@@ -84,6 +87,68 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     expect(within(card).getByTestId("rule-description").textContent).toBe(
       descriptions["liquid-rs-leaders"]!["portfolio.rule.p1"]!.replace("parameter exit_rs", "parameter exit_rs (70)"),
     );
+  });
+
+  it("labels a definition in a rule's sentence, and its formula can be read there (#671)", async () => {
+    renderEditor(example("trend-template-breakout"), {
+      activeTab: "risk",
+      ruleDescriptions: descriptions["trend-template-breakout"],
+      expressionDescriptions: exprDescriptions["trend-template-breakout"],
+    });
+    const sentence = within(screen.getByRole("article", { name: "Rule r1" })).getByTestId("rule-description");
+    expect(sentence.textContent).toBe("when not (Current stop is known): set the stop at Average entry price - definition stop_distance");
+    await userEvent.click(within(sentence).getByRole("button", { name: "definition stop_distance" }));
+    expect(sentence.textContent).toBe(
+      "when not (Current stop is known): set the stop at Average entry price - definition stop_distance (Average entry price × ((Average true range, 14 days, as a percent of close (percent) × parameter stop_atr (2)) / 100))",
+    );
+    // A rule that reads no definition has none labelled.
+    expect(within(screen.getByRole("article", { name: "Rule r2" })).queryByTestId("def-inline")).toBeNull();
+  });
+
+  describe("the starting sell rule (#431)", () => {
+    const started = () => draftFromScreen("New highs", example("liquid-rs-leaders").universe.query!).doc;
+    beforeEach(() => {
+      window.localStorage.clear();
+      forgetStartingRuleNote();
+    });
+
+    it("reads as the agreed sentence, with the note that it is a starting rule, and can be deleted", async () => {
+      const { onChange } = renderEditor(started(), {
+        activeTab: "portfolio",
+        // The served sentence, which the agreed one stands in for.
+        ruleDescriptions: { "portfolio.rule.p1": "when Position open and …: sell all of the position" },
+      });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).getByTestId("rule-description").textContent).toBe(
+        "Sell when the stock has left the Universe, or its RS rating is below 70. A day with no RS rating never sells it.",
+      );
+      expect(within(card).getByTestId("starting-rule-note").textContent).toBe("This is a starting rule. You can delete it or write your own.");
+      await userEvent.click(within(card).getByRole("button", { name: "Delete rule" }));
+      expect(lastChange(onChange).portfolio.rules).toEqual([]);
+    });
+
+    it("keeps the note behind a question mark once it has been shown in this browser", async () => {
+      window.localStorage.setItem("sigmarail.starting-rule-note-shown", "1");
+      forgetStartingRuleNote();
+      renderEditor(started(), { activeTab: "portfolio" });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).queryByTestId("starting-rule-note")).toBeNull();
+      const about = within(card).getByRole("button", { name: "About this starting rule" });
+      expect(about).toHaveTextContent("?");
+      expect(about).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(about);
+      expect(within(card).getByTestId("starting-rule-note").textContent).toBe("This is a starting rule. You can delete it or write your own.");
+    });
+
+    it("reads an edited rule by the served sentence, with no note", () => {
+      const doc = started();
+      doc.portfolio.rules[0]!.then = [{ type: "exit" }, { type: "cooldown", sessions: 5 }] as never;
+      renderEditor(doc, { activeTab: "portfolio", ruleDescriptions: { "portfolio.rule.p1": "the served sentence" } });
+      const card = screen.getByRole("article", { name: "Rule p1" });
+      expect(within(card).getByTestId("rule-description").textContent).toBe("the served sentence");
+      expect(within(card).queryByTestId("starting-rule-note")).toBeNull();
+      expect(within(card).queryByRole("button", { name: "About this starting rule" })).toBeNull();
+    });
   });
 
   it("shows diagnostics on the rule they name by id", () => {
@@ -230,70 +295,11 @@ describe("collapsed expressions (issue #152)", () => {
     fireEvent.click(toggle);
     expect(at(container, "universe.query.where:open")).toBeNull();
     expect(screen.getByTestId("query-summary").textContent).toBe(
-      "where liquid and Relative strength rating (percentile 0-100) is at least parameter min_rs; " +
-        "order by Relative strength rating (percentile 0-100) desc, Ticker (text) asc; limit 100",
+      "where liquid and Relative strength rating (percentile 0-100) is at least 50; " +
+        "order by Relative strength rating (percentile 0-100) desc, Ticker (text) asc",
     );
     // The Universe rules below the query stay on screen.
     expect(screen.getByRole("article", { name: "Rule u1" })).toBeTruthy();
-  });
-});
-
-describe("fieldChoices (design section 6.5)", () => {
-  const doc = example("liquid-rs-leaders");
-
-  it("offers only boolean fields where a condition is expected", () => {
-    const choices = fieldChoices("row", "bool", authoring, doc);
-    expect(choices.length).toBeGreaterThan(0);
-    const types = new Map(authoring.fields.filter((f) => f.ns === "row").map((f) => [f.name, f.type]));
-    expect(choices.every((c) => types.get(c.name) === "bool")).toBe(true);
-  });
-
-  it("offers only numbers where a number is expected, with description and basis", () => {
-    const choices = fieldChoices("row", "number", authoring, doc);
-    const close = choices.find((c) => c.name === "closeunadj");
-    expect(close).toMatchObject({ type: "number", basis: "raw" });
-    expect(close?.description).toBeTruthy();
-    expect(choices.some((c) => c.type !== "number")).toBe(false);
-  });
-
-  it("filters params by their declared type, and offers every field where anything fits", () => {
-    expect(fieldChoices("param", "number", authoring, doc).map((c) => c.name)).toEqual(
-      Object.entries(doc.params)
-        .filter(([, p]) => p.type === "number")
-        .map(([n]) => n)
-        .sort(),
-    );
-    expect(fieldChoices("row", "any", authoring, doc).length).toBe(authoring.fields.filter((f) => f.ns === "row").length);
-  });
-});
-
-describe("the caption under a field picker (#715 C4)", () => {
-  const doc = example("liquid-rs-leaders");
-  const renderRef = (field: string, fields = authoring.fields) =>
-    render(
-      <V3ExprEditor
-        value={{ type: "ref", ns: "row", field }}
-        onChange={() => undefined}
-        expect="number"
-        namespaces={["row"]}
-        authoring={{ ...authoring, fields }}
-        doc={doc}
-      />,
-    );
-
-  it("reads the field's title on one line, with its meaning on hover", () => {
-    renderRef("rs_rating");
-    const rs = authoring.fields.find((f) => f.ns === "row" && f.name === "rs_rating")!;
-    const caption = screen.getByTestId("field-description");
-    expect(caption.textContent).toBe(rs.title);
-    expect(caption.getAttribute("title")).toBe(rs.meaning);
-    expect(caption.className).toContain("truncate");
-  });
-
-  it("falls back to the basis and description from a server that sends no title", () => {
-    renderRef("closeunadj", authoring.fields.map(({ title: _t, meaning: _m, ...f }) => f));
-    const close = authoring.fields.find((f) => f.ns === "row" && f.name === "closeunadj")!;
-    expect(screen.getByTestId("field-description").textContent).toBe(`as traded · ${close.description}`); // the basis in words, never its code (#1004)
   });
 });
 
@@ -542,7 +548,7 @@ describe("served names, never raw identifiers (#1004)", () => {
     expect(optionTexts(add)).not.toContain("set_stop");
   });
 
-  it("lists nodes, namespaces and fields by their served words; two fields with one title read apart", () => {
+  it("lists nodes and fields by their served words; two fields with one title read apart", async () => {
     // The structured editor still edits rules, sort and limit; it reads a condition the same way.
     const doc = example("etf-momentum-rotation");
     const { container } = render(
@@ -560,12 +566,17 @@ describe("served names, never raw identifiers (#1004)", () => {
     expect(nodes).toContain("Is at least");
     expect(nodes).toContain("Value some sessions ago");
     expect(nodes).not.toContain("gte");
-    const ns = optionTexts(at(container, "universe.query.where.items[1].left:ns"));
-    expect(ns).toEqual(["ns…", "Row", "Parameter", "Definition"]);
-    const fields = optionTexts(at(container, "universe.query.where.items[1].left:field"));
-    expect(fields).toContain("Relative strength rating (percentile 0-100)");
-    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (sma50d_trend)");
-    expect(fields).toContain("Close distance from the 50-day moving average (fraction) (price_vs_sma50d)");
-    expect(fields).not.toContain("rs_rating");
+    const user = userEvent.setup();
+    await user.click(within(at(container, "universe.query.where.items[1].left:field") as HTMLElement).getByRole("button"));
+    const search = screen.getByRole("combobox", { name: "Find a field" });
+    const listed = () => screen.getAllByRole("option").filter((option) => option.tagName !== "OPTION").map((option) => option.textContent);
+    await user.type(search, "relative strength rating");
+    expect(listed()).toContain("Relative strength rating (percentile 0-100)");
+    await user.clear(search);
+    await user.type(search, "close distance from the 50-day moving average (fraction)");
+    expect(listed().slice(0, 2).sort()).toEqual([
+      "Close distance from the 50-day moving average (fraction)price_vs_sma50d",
+      "Close distance from the 50-day moving average (fraction)sma50d_trend",
+    ]);
   });
 });

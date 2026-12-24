@@ -86,7 +86,7 @@ entities:
   kind: concept
   title: Security type (category)
   unit: text
-  definition: "The kind of security, from the category on the data date: common_stock, adr, etf, etn, cef, index, preferred, warrant, unit, other, or unknown when there is no category."
+  definition: "The kind of security, from the category on the data date, or from the current category when that one is not carried: common_stock, adr, etf, etn, cef, index, unit, other (mutual funds only), or unknown when there is no category. Warrants, rights, preferred stock and blank-check companies are not carried."
   binds:
     column: security_type
     table: screener_price_tech_daily
@@ -269,24 +269,6 @@ entities:
   definition: "The 50-session exponential average of the split-adjusted close (weight 2/51), started from the 50-session simple average; unknown for a stock's first 49 sessions."
   binds:
     column: ema50d
-    table: screener_price_tech_daily
-  computability: sigmarail_native
-- id: sigmarail.mart.screener_price_tech_daily.ema30d
-  kind: concept
-  title: 30-day exponential moving average (price)
-  unit: price
-  definition: "Not built yet: always unknown."
-  binds:
-    column: ema30d
-    table: screener_price_tech_daily
-  computability: sigmarail_native
-- id: sigmarail.mart.screener_price_tech_daily.ema130d
-  kind: concept
-  title: 130-day exponential moving average (price)
-  unit: price
-  definition: "Not built yet: always unknown."
-  binds:
-    column: ema130d
     table: screener_price_tech_daily
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.high_5d
@@ -806,31 +788,31 @@ entities:
   kind: concept
   title: Market stage with substage, such as 2A (code)
   unit: text
-  definition: "The chart stage on the data date with its substage (1A-4B), read from where the close sits against its 50-, 150- and 200-session averages. A/B means a stage's start versus 10 or more sessions in, only for stages 1 and 2; 3B and 4B describe positions. There's no moving-average slope check, so it isn't Weinstein's stage analysis. Unknown until a stage's rule first matches."
+  definition: "The weekly market stage with a letter for how far along it is, read from completed weeks only. The number is the stage: 1 base, 2 advance, 3 top, 4 decline. \"Broad stage\" gives the rule for the number. Every stage starts at A: 2A is the early advance and 4A the start of the decline. 2B is an advance getting old: the 30-week average rises at less than half its fastest 8-week rate in the stage. 4B is late in the decline and too early to buy: the average falls at less than half its steepest rate. A new fastest or steepest rate returns either to A. 1B is late in the base: from the 5th week, the close is above the average and in the top third of the stage's range of weekly closes. 3B is a top more and more evident: from the 5th week, the close is at or below the average and in the bottom third of that range. 1B and 3B keep the B until the stage ends. The code is unknown when the average or its 8-week change is unknown, and it stays unknown until a week reads 2 or 4. The 30-week average, the four stages and the meaning of the letters are Stan Weinstein's. The meanings come from his newsletter's scale as others reproduce it: we haven't read his book, and we found no numeric test of his. The 8 weeks, the 1% that makes a rise or fall count, the half, the thirds, the 5th week and the return to A are our choices. His scale also has a plain number and a 4B-, which these codes leave out."
   binds:
     column: stage_code
     table: screener_price_tech_daily
   related:
-    - sigmarail.mart.daily_metrics_derived.stage_code
-  narrative: 'One row per ticker and trading date. This L7 field is a projection; daily_metrics_derived owns the calculation and its causal session-close/as-of semantics. The calculation is owned by daily_metrics_derived; this screener field is a projection.'
+    - sigmarail.mart.stage_analysis.stage_code
+  narrative: "One row per ticker and trading date. This field is a projection of stage_analysis, which reads the latest completed week from weekly_metrics_derived."
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.stage_duration
   kind: concept
-  title: Sessions in the current stage (sessions)
-  unit: sessions
-  definition: "How many sessions in a row the stock has been in its current stage code, including the data date. Unknown when the stage is unknown."
+  title: "Weeks in the current stage (weeks)"
+  unit: count
+  definition: "How many completed weeks the stock has been in its current stage, counting the first. A change of letter, such as 2A to 2B, doesn't restart the count. Unknown when the stage is unknown, or when the stock's history doesn't show the stage begin."
   binds:
     column: stage_duration
     table: screener_price_tech_daily
   related:
-    - sigmarail.mart.daily_metrics_derived.stage_duration
-    - sigmarail.mart.daily_metrics_derived.stage_code
+    - sigmarail.mart.stage_analysis.stage_duration
+    - sigmarail.mart.stage_analysis.stage_code
   computability: sigmarail_native
 - id: sigmarail.mart.screener_price_tech_daily.stage_slope30_atr
   kind: concept
   title: "150-day average 30-session change, scaled by ATR (ratio)"
   unit: ratio
-  definition: "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line, a slope check stage_code doesn't make."
+  definition: "Rise of the 150-day average over the last 30 sessions, divided by the 14-session ATR times the square root of 30. Positive is a rising long-term line. The market stage doesn't use it."
   binds:
     column: stage_slope30_atr
     table: screener_price_tech_daily

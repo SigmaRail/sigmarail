@@ -11,7 +11,10 @@ audit logs the piece with its cause:
   INSERT, the healer, or a run that stopped part way;
 * ``missing``: the state row names a piece that has no rows.
 
-A piece that has rows but no state row is already stale and is left to the populate. The audit
+A piece that has rows but no state row is already stale and is left to the populate. Pieces
+that no run built are not the audit's: a source's, and the ticker gate's shell days
+(``admitted_tickers``, ADR 0135 rule 11), carry no ``build_id`` and are read again at the start
+of every populate, so the audit neither checks nor deletes them. The audit
 only reads targets, and writes nothing but the ``DELETE`` of failing state rows; ``apply=False``
 writes nothing at all.
 """

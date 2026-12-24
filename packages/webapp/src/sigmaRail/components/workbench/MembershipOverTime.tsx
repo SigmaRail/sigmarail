@@ -17,6 +17,7 @@ import { ownChartHeight } from "../../lib/chartHeight";
 import { RANGE_PRESETS, clampWindow, membershipHistoryStart, presetWindow } from "../../lib/rangePresets";
 import type { UniverseQueryV1, UniverseRangeSummary } from "../../types";
 import { ProbeRangeChart } from "../ProbeRangeChart";
+import type { PlaceShows } from "../strategyV3/LookBackProblems";
 import { MembershipPriceChart, PRICE_CHART_HEIGHT_KEY } from "./MembershipPriceChart";
 import { SectorMembershipAreaChart } from "./SectorMembershipAreaChart";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -64,6 +65,11 @@ interface MembershipOverTimeProps {
    */
   window?: { from: string; to: string } | null;
   onWindowChoose?: (window: { from: string; to: string }) => void;
+  /**
+   * What this place shows, given its request's failure or null (the page's one rule, #1409).
+   * Anything but its own with no failure sends no request.
+   */
+  shows?: (error: unknown) => PlaceShows;
 }
 
 export function MembershipOverTime({
@@ -84,6 +90,7 @@ export function MembershipOverTime({
   onWindowChange,
   window: pageWindow = null,
   onWindowChoose,
+  shows,
 }: MembershipOverTimeProps) {
   // A caller may not have a strategy's evaluation start; default to the last year so the window
   // is always valid (and cheap — the full history is one click away via `Max`).
@@ -130,13 +137,16 @@ export function MembershipOverTime({
         : showSectorComposition
           ? fetchUniverseSectorRangeSummary({ spec: spec!, start_date: rangeFrom, end_date: rangeTo })
           : fetchUniverseRangeSummary({ spec: spec!, start_date: rangeFrom, end_date: rangeTo }),
-    enabled: Boolean((fetchRange || spec) && rangeFrom && rangeTo),
+    enabled: Boolean((fetchRange || spec) && rangeFrom && rangeTo) && (shows?.(null).kind ?? "own") === "own",
     staleTime: 0,
     placeholderData: (prev) => prev,
   });
 
   const dates = rangeQuery.data?.dates ?? [];
   const memberCounts = rangeQuery.data?.member_counts ?? [];
+  const failure = rangeQuery.data ? null : rangeQuery.error;
+  const place: PlaceShows = shows?.(failure) ?? { kind: failure ? "failed" : "own" };
+  const waiting = place.kind === "waits" ? place.message : null;
 
   return (
     <div className="space-y-2">
@@ -186,7 +196,9 @@ export function MembershipOverTime({
       </div>
 
       {!asOf && <PanelState size="inline" status={{ kind: "empty", text: "Pick a date to see the membership history." }} />}
-      {rangeQuery.error && !rangeQuery.data ? (
+      {waiting != null ? (
+        <PanelState size="inline" testId="membership-error" status={{ kind: "refused", message: waiting }} />
+      ) : place.kind === "failed" ? (
         <PanelState
           size="inline"
           testId="membership-error"
@@ -199,7 +211,7 @@ export function MembershipOverTime({
           }}
         />
       ) : null}
-      {asOf && !rangeQuery.data && !rangeQuery.error ? (
+      {asOf && (place.kind === "loading" || (place.kind === "own" && !rangeQuery.data)) ? (
         // Holds the chart's space while the history loads, so the results below don't move (#548).
         <div
           data-testid="membership-chart-reserve"
@@ -214,7 +226,7 @@ export function MembershipOverTime({
           <PanelState size="inline" testId="membership-loading" status={{ kind: "loading", what: "the membership history" }} />
         </div>
       ) : null}
-      {rangeQuery.data && (
+      {rangeQuery.data && place.kind === "own" && (
         <>
           <p data-testid="membership-summary" className="text-[10px] text-ink-muted">
             {/* Plain words, naming the line as its legend does (#810 review); values by the shared helper (#1003). */}

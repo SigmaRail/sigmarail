@@ -1,0 +1,28 @@
+{
+  "about": "Sort key expressions that the Spec's Check and Studio must read alike (#1402 decision 5, #1409). 'empty': nothing is chosen yet. 'not_empty': the key's own problem shows. Read by tests/test_edits.py and by Studio's LookBackProblems.test.ts.",
+  "empty": [
+    { "name": "+ add sort key", "expr": null },
+    { "name": "A field, none picked", "expr": { "type": "ref", "ns": null, "field": null } },
+    { "name": "a namespace, no field", "expr": { "type": "ref", "ns": "row", "field": null } },
+    { "name": "an empty field name", "expr": { "type": "ref", "ns": "row", "field": "" } },
+    { "name": "a formula, nothing typed", "expr": { "type": "add", "left": null, "right": null } },
+    { "name": "a formula over a list, nothing typed", "expr": { "type": "max", "args": [null, null] } },
+    {
+      "name": "a formula of unpicked fields",
+      "expr": { "type": "add", "left": { "type": "ref", "ns": null, "field": null }, "right": null }
+    },
+    { "name": "a rank, nothing chosen", "expr": { "type": "rank", "of": null, "direction": null, "within": null } }
+  ],
+  "not_empty": [
+    { "name": "a field", "expr": { "type": "ref", "ns": "row", "field": "ticker" } },
+    { "name": "a field chosen, its namespace missing", "expr": { "type": "ref", "field": "ticker" } },
+    { "name": "a field chosen, its namespace null", "expr": { "type": "ref", "ns": null, "field": "ticker" } },
+    {
+      "name": "a formula the author has begun",
+      "expr": { "type": "add", "left": { "type": "ref", "ns": "row", "field": "ticker" }, "right": null }
+    },
+    { "name": "a value typed, still blank", "expr": { "type": "lit", "value": "" } },
+    { "name": "an object with no type", "expr": {} },
+    { "name": "text, not an expression", "expr": "ticker" }
+  ]
+}

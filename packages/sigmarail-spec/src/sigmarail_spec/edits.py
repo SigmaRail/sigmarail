@@ -6,6 +6,7 @@ the shared contract for that:
 - :func:`check_outline`: the only check a save must pass (ADR 0027 rule 1).
 - :func:`diagnose`: every problem with a document, located by rule ID, however incomplete.
 - :func:`describe_rules`: a plain-language line per rule that parses.
+- :func:`requirements`: what the document leaves out or leaves unused; never blocks (ADR 0086).
 - :func:`items`: the document split into the smallest parts that change independently.
 - :func:`apply`: ID-addressed edit operations, applied all or nothing (ADR 0026 rule 5).
 - :func:`merge_documents`: the three-way merge Studio runs (design section 6.4). This is the
@@ -31,6 +32,7 @@ from .document import (
 from .lang import Diagnostic, parse_expr
 from .lang.nodes import FIELD_TITLES
 from .lang.query import Query
+from .requirements import REQUIREMENTS, WrittenParts, has_order_key, written_rule
 from .rules import Rule
 from .rules.slots import SLOTS
 
@@ -174,11 +176,50 @@ def _error_path(prefix: str, loc: Sequence[Any], raw: Any) -> str:
     return path or "$"
 
 
-def _schema_errors(exc: ValidationError, prefix: str, raw: Any, rule_id: str | None = None) -> list[Diagnostic]:
+EMPTY_SORT_KEY_MESSAGE = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
+def _blank(value: Any) -> bool:
+    """Nothing is chosen here yet: null, empty text, a list of blanks, or an expression of only blanks."""
+    if value is None or value == "":
+        return True
+    if isinstance(value, list):
+        return all(_blank(item) for item in value)
+    if not isinstance(value, dict) or not isinstance(value.get("type"), str) or value["type"] == "lit":
+        return False
+    if value["type"] == "ref":
+        # A field with no namespace is a mistake of its own, not a key with nothing chosen.
+        return _blank(value.get("field"))
+    return all(_blank(item) for name, item in value.items() if name != "type")
+
+
+def _empty_sort_keys(prefix: str, raw: Any) -> list[str]:
+    """The `expr` paths of the Universe sort keys with no field or formula chosen yet: what Studio's
+    "+ add sort key" writes, and each choice in it before a field is picked or anything is typed
+    (#1402 decision 5). Portfolio's own order is not covered (#434)."""
+    keys = raw.get("order_by") if prefix == "universe.query" and isinstance(raw, dict) else None
+    if not isinstance(keys, list):
+        return []
+    return [f"{prefix}.order_by[{i}].expr" for i, key in enumerate(keys) if isinstance(key, dict) and _blank(key.get("expr"))]
+
+
+# Schema problems that nothing being chosen can't cause: a property or a node type the schema doesn't have.
+_NOT_FROM_EMPTY = {"extra_forbidden", "union_tag_invalid"}
+
+
+def _schema_errors(exc: ValidationError, prefix: str, raw: Any, rule_id: str | None = None, written: Any = None) -> list[Diagnostic]:
+    """`raw` is what was validated, with definitions inlined; `written` is the same part as the author wrote it."""
     out, seen = [], set()
+    # Empty is read from what the author wrote: a key that reads a definition is not empty, whatever the definition holds.
+    empty = _empty_sort_keys(prefix, raw if written is None else written)
     for err in exc.errors(include_url=False):
         path = _error_path(prefix, err["loc"], raw)
         message = err["msg"].removeprefix("Value error, ")
+        # An empty sort key is said once, at the key, in place of each schema message that nothing
+        # being chosen causes beneath it. Any other problem of the key keeps its own message.
+        key = next((at for at in empty if path == at or path.startswith((at + ".", at + "["))), None)
+        if key and err["type"] not in _NOT_FROM_EMPTY:
+            path, message = key, EMPTY_SORT_KEY_MESSAGE
         if (path, message) in seen:
             continue
         seen.add((path, message))
@@ -201,7 +242,7 @@ def _validate(model: Any, part: Any, path: str, defs: dict[str, Any], rule_id: s
     try:
         model(resolved)
     except ValidationError as exc:
-        return _schema_errors(exc, path, resolved, rule_id)
+        return _schema_errors(exc, path, resolved, rule_id, written=part)
     return []
 
 
@@ -324,7 +365,8 @@ def _diagnose(document: Any) -> list[Diagnostic]:
         assembled[slot]["rules"] = valid_rules[slot]
     parsed = parse_document(assembled)
     for diag in validate_document(parsed):
-        if diag.code == "empty_slot" and diag.path.split(".")[0] in dropped:
+        # A rule left out for its own problem would make its slot look empty, or a side look uncovered.
+        if diag.code in ("empty_slot", "uncovered_side") and diag.path.split(".")[0] in dropped:
             continue
         if allocation_problems and diag.path.startswith("portfolio.allocation") and not (
                 kept_groups and diag.path.startswith("portfolio.allocation.groups")):
@@ -443,6 +485,27 @@ def _describe_expressions(document: dict[str, Any]) -> dict[str, str]:
             else:
                 put(f"portfolio.allocation.{key}", value)
     return out
+
+
+# ----- coverage requirements (ADR 0086) ----------------------------------------------------
+
+
+def requirements(document: Any) -> list[dict[str, Any]]:
+    """Whether the document meets each coverage requirement, read from the parts that parse.
+
+    Empty for a document with a broken outline: a missing result never means met.
+    """
+    if check_outline(document):
+        return []
+    defs, allocation = document["defs"], document["portfolio"]["allocation"]
+    parts = WrittenParts(
+        rules=tuple(written_rule(slot, rule, defs) for slot in SLOTS for rule in _slot_rules(document, slot)),
+        has_order_key=has_order_key(allocation["order_by"], defs))
+    results = []
+    for requirement in REQUIREMENTS:
+        met, paths = requirement.check(parts)
+        results.append({"id": requirement.id, "met": met, "paths": paths})
+    return results
 
 
 # ----- 2. items ----------------------------------------------------------------------------
@@ -800,4 +863,5 @@ __all__ = [
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
     "check_outline", "describe_expressions", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
+    "requirements",
 ]

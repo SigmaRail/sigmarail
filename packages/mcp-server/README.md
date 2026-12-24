@@ -4,7 +4,7 @@ This directory contains the configuration for the Apollo MCP Server, which expos
 
 ## Overview
 
-The MCP Server acts as a bridge between AI models (OpenAI, Claude, etc.) and your GraphQL API, allowing AI assistants to query your business data in a secure, tenant-scoped manner.
+This server is SigmaRail MCP. It connects AI agents (OpenAI, Claude, etc.) to SigmaRail's GraphQL API, so they can research stocks and write, backtest, and review strategies in the user's own workspace. Access is authenticated and scoped to the user's tenant.
 
 ## Directory Structure
 
@@ -106,7 +106,9 @@ persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrate
 user asks to save it. These write only tenant-owned AppTension PostgreSQL records. To change a saved
 strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations
 addressed by rule ID with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and
-retry. Saves and edits return the strategy's diagnostics and whether it is runnable. For backtests, use
+retry. Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
+edit also return `requirements`, which never block; their texts are in `GetSigmaRailStrategyAuthoring`.
+For backtests, use
 `SubmitSigmaRailBacktest` with an explicit date range and stable idempotency key; the strategy
 content hash is pinned at queue time, and retries with the same key/request return the same job.
 Every backtest states its costs in `costAssumptions` as

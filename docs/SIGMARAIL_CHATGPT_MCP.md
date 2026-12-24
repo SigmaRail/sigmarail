@@ -72,8 +72,10 @@ authorization before relying on long-lived access.
 ## SigmaRail read tool
 
 `get_sigmarail_stock_snapshot` returns latest or as-of daily price, sector, RS rating,
-ATR, stage and moving averages. It is a ClickHouse query through the
-SigmaRail query adapter. `tenantContext` is a proxy-only selector; the backend resolves
+ATR, stage and moving averages. `GetSigmaRailStockSummary` returns the same kind of
+daily facts with ratings, valuation, growth, profitability, institutional holders, filed
+quarters and years, and price bars, for reviewing one stock. Each is a read-only ClickHouse
+query. `tenantContext` is a proxy-only selector; the backend resolves
 it only against the signed-in user's accepted tenant memberships. Apollo is configured
 with `explicit` mode and an allowlist for screen creation, strategy saving, asynchronous
 backtest submission, and completed-run decision recording. Generic CRUD demo mutations and

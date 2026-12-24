@@ -99,6 +99,8 @@ class ActionResult:
     effects: tuple[fx.Effect, ...]
     unknown_inputs: tuple[str, ...] = ()
     """Numeric inputs that were unknown, which is why no effect was produced."""
+    dropped_reason: str | None = None
+    """Why the action was not run; set only for a second Portfolio target in one rule (ADR 0094)."""
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,8 @@ def unknown_parts(node: Node, ctx: EvalContext, path: str = "$") -> tuple[Unknow
 
 # --- executor -------------------------------------------------------------------------
 
+_SECOND_TARGET = "an earlier action in this rule already set the target"
+
 
 class RuleSet(BaseModel):
     """The rules of one slot. Validate with :func:`sigmarail_spec.rules.validate_rules`."""
@@ -228,6 +232,10 @@ class RuleSet(BaseModel):
             terminal = False
             rule_ctx = ctx.for_rule(rule.id)
             for index, action in enumerate(rule.then):
+                if terminal and self.slot == "portfolio":
+                    # ADR 0094 rule 1: one target per symbol, so the rule's first target stands.
+                    actions.append(ActionResult(index, action.type, (), dropped_reason=_SECOND_TARGET))
+                    continue
                 produced = tuple(action.effects(rule_ctx))
                 missing = () if produced else action.unknown_inputs(rule_ctx)
                 actions.append(ActionResult(index, action.type, produced, missing))

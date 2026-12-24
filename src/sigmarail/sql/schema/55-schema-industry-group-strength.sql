@@ -19,8 +19,6 @@ SETTINGS index_granularity = 8192;
 -- Populates industry_group_strength for a given date chunk.
 -- Expects parameters: chunk_start_date, chunk_end_date
 --
--- ENHANCED: Only processes dates where source data is newer than target data
--- This prevents unnecessary recalculation of industry strength for dates that haven't changed
 -- =============================================================================
 --
 DROP VIEW IF EXISTS xform_industry_group_strength;
@@ -31,39 +29,9 @@ CREATE VIEW IF NOT EXISTS xform_industry_group_strength (
     avg_rs_rating,
     industry_group_rank
 )
-COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength":["rs_rating","lastupdated"],"ticker_classification_daily":["sicindustry","lastupdated"],"industry_group_strength":["lastupdated"]}}'
+COMMENT '{"order":55,"target":"industry_group_strength","sources":["relative_strength","ticker_classification_daily"],"chunk_size":"12m","grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"relative_strength":["rs_rating"],"ticker_classification_daily":["sicindustry"]}}'
 AS
 WITH
--- Check freshness per date - only process dates where source data is newer
-date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as target_last_updated
-    FROM industry_group_strength FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY date
-),
--- Get source freshness per date
-source_date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) as source_last_updated
-    FROM relative_strength FINAL
-    WHERE date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
-    GROUP BY date
-),
--- Determine which dates need updating
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) as date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1  -- New date
-            WHEN s.source_last_updated > t.target_last_updated THEN 1  -- Source is newer
-            ELSE 0  -- Target is up-to-date
-        END as needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-),
 industry_daily_rs AS (
     SELECT
         c.sicindustry AS industry,
@@ -74,12 +42,9 @@ industry_daily_rs AS (
     -- from current-state tickers.
     ASOF LEFT JOIN ticker_classification_daily AS c FINAL
         ON c.ticker = rs.ticker AND rs.date >= c.date
-    -- NEW: Only process dates that need updating
-    INNER JOIN dates_needing_update dnu ON rs.date = dnu.date
     WHERE rs.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})
       AND c.sicindustry IS NOT NULL
       AND c.sicindustry != ''
-      AND dnu.needs_update = 1
     GROUP BY
         c.sicindustry,
         rs.date

@@ -14,18 +14,18 @@
       "min_rs": {
         "type": "number",
         "value": 80,
-        "min": 70,
+        "min": 75,
         "max": 95
       },
       "exit_rs": {
         "type": "number",
         "value": 70,
         "min": 50,
-        "max": 85
+        "max": 75
       },
       "min_dollar_volume": {
         "type": "number",
-        "value": 20000000,
+        "value": 50000000,
         "min": 5000000,
         "max": 100000000
       }
@@ -120,9 +120,8 @@
                 "field": "rs_rating"
               },
               "right": {
-                "type": "ref",
-                "ns": "param",
-                "field": "min_rs"
+                "type": "lit",
+                "value": 50
               }
             }
           ]
@@ -144,11 +143,7 @@
             },
             "direction": "asc"
           }
-        ],
-        "limit": {
-          "type": "lit",
-          "value": 100
-        }
+        ]
       },
       "rules": [
         {
@@ -170,11 +165,29 @@
       "rules": [
         {
           "id": "a1",
-          "label": "Long while above the 200-day average",
+          "label": "Long while rated high enough and above the 200-day average",
           "when": {
-            "type": "ref",
-            "ns": "row",
-            "field": "price_above_sma200d"
+            "type": "all",
+            "items": [
+              {
+                "type": "gte",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "min_rs"
+                }
+              },
+              {
+                "type": "ref",
+                "ns": "row",
+                "field": "price_above_sma200d"
+              }
+            ]
           },
           "then": [
             {
@@ -201,6 +214,14 @@
                 "type": "ref",
                 "ns": "pos",
                 "field": "is_open"
+              },
+              {
+                "type": "is_known",
+                "arg": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                }
               },
               {
                 "type": "any",
@@ -385,18 +406,18 @@
       "min_rs": {
         "type": "number",
         "value": 80,
-        "min": 70,
+        "min": 75,
         "max": 95
       },
       "exit_rs": {
         "type": "number",
         "value": 70,
         "min": 50,
-        "max": 85
+        "max": 75
       },
       "min_dollar_volume": {
         "type": "number",
-        "value": 20000000,
+        "value": 50000000,
         "min": 5000000,
         "max": 100000000
       }
@@ -491,9 +512,8 @@
                 "field": "rs_rating"
               },
               "right": {
-                "type": "ref",
-                "ns": "param",
-                "field": "min_rs"
+                "type": "lit",
+                "value": 50
               }
             }
           ]
@@ -515,11 +535,7 @@
             },
             "direction": "asc"
           }
-        ],
-        "limit": {
-          "type": "lit",
-          "value": 100
-        }
+        ]
       },
       "rules": [
         {
@@ -541,11 +557,29 @@
       "rules": [
         {
           "id": "a1",
-          "label": "Long while above the 200-day average",
+          "label": "Long while rated high enough and above the 200-day average",
           "when": {
-            "type": "ref",
-            "ns": "row",
-            "field": "price_above_sma200d"
+            "type": "all",
+            "items": [
+              {
+                "type": "gte",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "min_rs"
+                }
+              },
+              {
+                "type": "ref",
+                "ns": "row",
+                "field": "price_above_sma200d"
+              }
+            ]
           },
           "then": [
             {
@@ -572,6 +606,14 @@
                 "type": "ref",
                 "ns": "pos",
                 "field": "is_open"
+              },
+              {
+                "type": "is_known",
+                "arg": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                }
               },
               {
                 "type": "any",
@@ -741,18 +783,18 @@
       "min_rs": {
         "type": "number",
         "value": 80,
-        "min": 70,
+        "min": 75,
         "max": 95
       },
       "exit_rs": {
         "type": "number",
         "value": 70,
         "min": 50,
-        "max": 85
+        "max": 75
       },
       "min_dollar_volume": {
         "type": "number",
-        "value": 20000000,
+        "value": 50000000,
         "min": 5000000,
         "max": 100000000
       }
@@ -847,9 +889,8 @@
                 "field": "rs_rating"
               },
               "right": {
-                "type": "ref",
-                "ns": "param",
-                "field": "min_rs"
+                "type": "lit",
+                "value": 50
               }
             }
           ]
@@ -871,11 +912,7 @@
             },
             "direction": "asc"
           }
-        ],
-        "limit": {
-          "type": "lit",
-          "value": 100
-        }
+        ]
       },
       "rules": [
         {
@@ -897,11 +934,29 @@
       "rules": [
         {
           "id": "a1",
-          "label": "Long while above the 200-day average",
+          "label": "Long while rated high enough and above the 200-day average",
           "when": {
-            "type": "ref",
-            "ns": "row",
-            "field": "price_above_sma200d"
+            "type": "all",
+            "items": [
+              {
+                "type": "gte",
+                "left": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                },
+                "right": {
+                  "type": "ref",
+                  "ns": "param",
+                  "field": "min_rs"
+                }
+              },
+              {
+                "type": "ref",
+                "ns": "row",
+                "field": "price_above_sma200d"
+              }
+            ]
           },
           "then": [
             {
@@ -928,6 +983,14 @@
                 "type": "ref",
                 "ns": "pos",
                 "field": "is_open"
+              },
+              {
+                "type": "is_known",
+                "arg": {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "rs_rating"
+                }
               },
               {
                 "type": "any",
@@ -1084,18 +1147,18 @@
         "min_rs": {
           "type": "number",
           "value": 80,
-          "min": 70,
+          "min": 75,
           "max": 95
         },
         "exit_rs": {
           "type": "number",
           "value": 70,
           "min": 50,
-          "max": 85
+          "max": 75
         },
         "min_dollar_volume": {
           "type": "number",
-          "value": 20000000,
+          "value": 50000000,
           "min": 5000000,
           "max": 100000000
         }
@@ -1190,9 +1253,8 @@
                   "field": "rs_rating"
                 },
                 "right": {
-                  "type": "ref",
-                  "ns": "param",
-                  "field": "min_rs"
+                  "type": "lit",
+                  "value": 50
                 }
               }
             ]
@@ -1214,11 +1276,7 @@
               },
               "direction": "asc"
             }
-          ],
-          "limit": {
-            "type": "lit",
-            "value": 100
-          }
+          ]
         },
         "rules": [
           {
@@ -1240,11 +1298,29 @@
         "rules": [
           {
             "id": "a1",
-            "label": "Long while above the 200-day average",
+            "label": "Long while rated high enough and above the 200-day average",
             "when": {
-              "type": "ref",
-              "ns": "row",
-              "field": "price_above_sma200d"
+              "type": "all",
+              "items": [
+                {
+                  "type": "gte",
+                  "left": {
+                    "type": "ref",
+                    "ns": "row",
+                    "field": "rs_rating"
+                  },
+                  "right": {
+                    "type": "ref",
+                    "ns": "param",
+                    "field": "min_rs"
+                  }
+                },
+                {
+                  "type": "ref",
+                  "ns": "row",
+                  "field": "price_above_sma200d"
+                }
+              ]
             },
             "then": [
               {
@@ -1271,6 +1347,14 @@
                   "type": "ref",
                   "ns": "pos",
                   "field": "is_open"
+                },
+                {
+                  "type": "is_known",
+                  "arg": {
+                    "type": "ref",
+                    "ns": "row",
+                    "field": "rs_rating"
+                  }
                 },
                 {
                   "type": "any",

@@ -165,7 +165,7 @@ CREATE VIEW IF NOT EXISTS xform_market_regime_signals_daily (
     clamp_release_eligible,
     tuning_bands
 )
-COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m","grain":"date","benchmarks":["SPY","^VIX"],"lookback":"all","lookahead_sessions":0,"reads":{"daily_metrics":["lastupdated","close","volume","sma50d","sma200d"],"broad_market_breadth":["pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5","last_populated"],"market_regime_signals":["allocation_fraction","allocation_tier"],"daily_price_sequence":[],"market_regime_signals_daily":["lastupdated"]}}'
+COMMENT '{"order":81,"target":"market_regime_signals_daily","sources":["daily_metrics","broad_market_breadth","market_regime_signals","daily_price_sequence"],"chunk_size":"6m","grain":"date","benchmarks":["SPY","^VIX"],"lookback":"all","lookahead_sessions":0,"reads":{"daily_metrics":["close","volume","sma50d","sma200d"],"broad_market_breadth":["universe","pct_above_sma50d","pct_above_sma200d","pct_above_sma50d_sma5","pct_above_sma200d_sma5"],"market_regime_signals":["allocation_fraction","allocation_tier"],"daily_price_sequence":[]}}'
 AS
 WITH
 -- -----------------------------------------------------------------------------
@@ -178,49 +178,6 @@ WITH
 -- clamp_release_persistence_days : consecutive quiet days required to release
 --                                  a latched clamp
 -- risk_off_fast_flags_threshold  : risk_off_fast_flags arm threshold (>=)
-date_freshness_check AS (
-    SELECT
-        date,
-        max(lastupdated) AS target_last_updated
-    FROM market_regime_signals_daily FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
-source_spy AS (
-    SELECT
-        date,
-        max(lastupdated) AS spy_last_updated
-    FROM daily_metrics FINAL
-    WHERE ticker = 'SPY'
-      AND date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
-source_breadth AS (
-    SELECT
-        date,
-        max(last_populated) AS breadth_last_updated
-    FROM broad_market_breadth FINAL
-    WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    GROUP BY date
-),
-source_date_freshness_check AS (
-    SELECT
-        s.date,
-        greatest(s.spy_last_updated, coalesce(b.breadth_last_updated, toDateTime(0))) AS source_last_updated
-    FROM source_spy s
-    LEFT JOIN source_breadth b ON b.date = s.date
-),
-dates_needing_update AS (
-    SELECT
-        COALESCE(s.date, t.date) AS date,
-        CASE
-            WHEN t.target_last_updated IS NULL THEN 1
-            WHEN s.source_last_updated > t.target_last_updated THEN 1
-            ELSE 0
-        END AS needs_update
-    FROM source_date_freshness_check s
-    FULL OUTER JOIN date_freshness_check t ON s.date = t.date
-),
 days_all AS (
   SELECT date
   FROM daily_metrics
@@ -237,12 +194,12 @@ policy_spine_dates AS (
   GROUP BY date
   ORDER BY date
 ),
+-- Emitted dates: those with an SPY row, which the signals need.
 days AS (
   SELECT date
   FROM daily_metrics
-  INNER JOIN dates_needing_update dnu ON daily_metrics.date = dnu.date
-  WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
-    AND (dnu.needs_update = 1 OR {force_refresh:UInt8} = 1)
+  WHERE ticker = 'SPY'
+    AND date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
   GROUP BY date
   ORDER BY date
 ),
@@ -279,6 +236,7 @@ br_spine AS (
       pct_above_sma50d_sma5,
       pct_above_sma200d_sma5
     FROM broad_market_breadth FINAL
+    WHERE universe = 'broad_market'
   ) AS bmb ON bmb.date = dps.date
 ),
 br_guarded AS (

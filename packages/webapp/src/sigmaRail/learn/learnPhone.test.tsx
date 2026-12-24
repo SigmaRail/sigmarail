@@ -134,6 +134,15 @@ describe("Learn below 900px (#849)", () => {
     expect(modal()).toBeNull();
   });
 
+  it("the bar starts where the left menu ends, and at the screen's edge on a phone, which has no menu (#1402)", () => {
+    render(<Harness />);
+    fireEvent.click(learnButton());
+    const bar = screen.getByTestId("learn-bar");
+    // The menu is 4.5rem wide from 768 px up.
+    expect(bar).toHaveClass("fixed", "left-0", "right-0", "md:left-[4.5rem]");
+    expect(bar).not.toHaveClass("inset-x-0");
+  });
+
   it("a tap on a target opens its topic in a dialog labelled by the title, focused", () => {
     render(<Harness />);
     fireEvent.click(learnButton());
@@ -269,6 +278,10 @@ describe("Learn below 900px (#849)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save 0" }));
     expect(screen.getByRole("button", { name: "Save 0" })).toBeInTheDocument();
     expect(screen.getByTestId("learn-bar")).toHaveTextContent("“Save 0” is paused. Tap Done to use it.");
+    // The whole hint reads, on as many lines as it needs, and Done keeps its size beside it (#1402).
+    expect(screen.getByTestId("learn-held")).not.toHaveClass("truncate");
+    expect(screen.getByTestId("learn-held")).toHaveClass("[overflow-wrap:anywhere]");
+    expect(screen.getByRole("button", { name: "Done" })).toHaveClass("shrink-0");
   });
 
   it("with Learn off a tap edits, and an explain control opens the modal without turning Learn on", () => {

@@ -120,8 +120,8 @@ The same script mounts the archive folder read-only at `/mnt/marketparquet`. The
 to `<workspace>/data/marketparquet`; set `SIGMARAIL_MARKETPARQUET_DIR` to use another.
 
 When credentials are configured, the scheduled daily update loads the last seven days of Alpaca
-sessions after the Sharadar load and the metric population. A failure in that step is reported
-and does not fail the Sharadar update.
+sessions after the Sharadar load and the metric population. It runs even when the metric
+population fails. A failure in that step is reported and does not fail the Sharadar update.
 
 ## What is not here
 

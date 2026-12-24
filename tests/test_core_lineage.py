@@ -29,9 +29,12 @@ def test_all_included_tables_and_columns_resolve_only_to_sharadar_roots():
         "actions", "daily", "events", "metrics", "sep", "sf1", "sf2", "sf3",
         "sf3a", "sf3b", "sfp", "sp500", "tickers",
     }
+    # The security-type mapping is the one source beside the provider tables (ADR 0135 rule 1).
+    reference = set(LINEAGE["reference_tables"])
+    assert reference == {"security_type_map"}
     for table in LINEAGE["tables"]:
         roots = set(table["sharadar_roots"])
-        assert roots and roots <= raw, table["name"]
+        assert roots and roots <= raw | reference, table["name"]
         assert table["columns"], table["name"]
         for column in table["columns"]:
             if column["classification"] == "operational_metadata":

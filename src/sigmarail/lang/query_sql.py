@@ -33,6 +33,7 @@ from sigmarail_spec.lang import (
     param_specs,
     screener_catalog,
 )
+from sigmarail_spec.lang.query import unsupported_look_back_reads
 from sigmarail_spec.lang.screener import screener_field_tables
 from sqlglot import exp
 
@@ -272,9 +273,11 @@ def with_join_nulls(select: exp.Select) -> exp.Select:
     return select
 
 
-def _refuse_history_siblings(history: "_History", reads: dict[str, list[str]]) -> None:
-    if history.nodes and reads:
-        fields = ", ".join(f for fs in reads.values() for f in fs)
+def _refuse_history_siblings(query: Query) -> None:
+    """Raise where Check reports ``unsupported_look_back``: one Spec function decides both (ADR 0080 rule 5)."""
+    refused = unsupported_look_back_reads(query)
+    if refused:
+        fields = ", ".join(dict.fromkeys(field for _, field in refused))
         raise SqlLoweringError(f"a query with history nodes can't read sibling-table fields yet ({fields}); "
                                "ADR 0071 rule 2 defers it with the history range lowering (#623)")
 
@@ -315,7 +318,7 @@ def query_to_sql(
     bag = SqlParams()
     history = _History(query, params)
     reads = sibling_reads(query)
-    _refuse_history_siblings(history, reads)
+    _refuse_history_siblings(query)
     basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:
@@ -385,7 +388,7 @@ def held_rows_to_sql(
     bag = SqlParams()
     history = _History(query, params)
     reads = sibling_reads(query)
-    _refuse_history_siblings(history, reads)
+    _refuse_history_siblings(query)
     basis = _basis_resolver(params)
 
     def column(ref: Ref) -> exp.Expression:

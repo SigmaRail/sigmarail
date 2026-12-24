@@ -1,5 +1,5 @@
 import { formatDate, formatMoney, formatNumber, formatPercent, MISSING } from "../../lib/format";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo, type KeyboardEvent, type ReactNode, type SyntheticEvent } from "react";
 import {
   createChart,
   ColorType,
@@ -98,6 +98,20 @@ interface StockChartEngineProps {
    * screen-date marker is short, and the TradingView logo is left to the caller's attribution.
    */
   compact?: boolean;
+  /**
+   * Whether the chart reads and saves the signed-in account's chart settings. When false it
+   * starts from the default settings, keeps changes for this view only and makes no request.
+   */
+  accountSettings?: boolean;
+  /**
+   * The page around the chart owns its height, title and date (#1344). The toolbar keeps the
+   * bar size, range and indicators, with `action` in its right corner; the day's prices show
+   * over the chart only while the pointer is on it. Forecast, valuation and earnings overlays
+   * and the log scale are off, whatever the account's saved settings say. `tight` keeps the toolbar to one row on a phone.
+   * `notice` lies over the chart's top left corner, so nothing moves. `onRange` hears the range once the
+   * account's settings are in, and again each time the reader chooses one, the same one included.
+   */
+  frame?: { height: number; tight?: boolean; action?: ReactNode; notice?: ReactNode; onRange?: (range: ChartRangePreset) => void };
   candles: ChartCandlePoint[];
   screenAsOfDate: string;
   inspectedDate: string;
@@ -110,9 +124,6 @@ interface StockChartEngineProps {
   revealFuture: boolean;
   onToggleRevealFuture?: (reveal: boolean) => void;
   customGrowthRate?: number | null;
-  hasMoreHistory?: boolean;
-  isLoadingMoreHistory?: boolean;
-  onLoadMoreHistory?: () => Promise<void> | void;
   className?: string;
 }
 
@@ -124,6 +135,19 @@ type IndicatorOption = {
   description: string;
   weeklyOnly?: boolean;
 };
+
+/** The indicators a framed chart offers: all are drawn from the bars alone. Daily bars bring no 10 EMA; weekly ones work it out. */
+const FRAMED_INDICATORS: Record<ChartTimeframe, readonly ChartIndicatorKey[]> = {
+  "1D": ["rsLine", "ema21", "sma50", "sma200", "spxOverlay"],
+  "1W": ["rsLine", "ema10", "ema21", "sma50", "sma200", "spxOverlay"],
+};
+const READOUT_LABELS = { open: "Open", high: "High", low: "Low", close: "Close" } as const;
+const RANGES: readonly ChartRangePreset[] = ["3M", "6M", "1Y", "2Y", "6Y", "ALL"];
+/**
+ * Without the forecast, "6Y" (four years back, two ahead) has no meaning, so five years takes its place. Both charts
+ * share one saved range, so each shows the other's long one as its own.
+ */
+const FRAMED_RANGES: readonly ChartRangePreset[] = ["3M", "6M", "1Y", "2Y", "5Y", "ALL"];
 
 /** Price, relative strength and volume use separate panes and scales. */
 const PRICE_PANE_MARGINS = { top: 0.05, bottom: 0.04 } as const;
@@ -309,6 +333,8 @@ export function StockChartEngine({
   heightStorageKey,
   onHoverDate,
   compact = false,
+  accountSettings = true,
+  frame,
   candles,
   screenAsOfDate,
   inspectedDate,
@@ -319,9 +345,6 @@ export function StockChartEngine({
   revealFuture,
   onToggleRevealFuture,
   customGrowthRate,
-  hasMoreHistory = false,
-  isLoadingMoreHistory = false,
-  onLoadMoreHistory,
   className,
 }: StockChartEngineProps) {
   const { theme } = useTheme();
@@ -343,7 +366,12 @@ export function StockChartEngine({
   }, [isDarkTheme]);
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartApiRef = useRef<IChartApi | null>(null);
+  /** The view to keep when the chart is drawn again. In a page's frame, only a view the reader set by hand. */
   const lastLogicalRangeRef = useRef<LogicalRange | null>(null);
+  /** The reader has used the wheel or pressed on the bars or dates since the chart last set its own range. */
+  const handledRef = useRef(false);
+  /** The first bar last drawn, to find how many came before it when earlier prices arrive. */
+  const firstBarRef = useRef<string | null>(null);
   const extraPaneStretchRef = useRef<Record<string, number>>({});
   const visibleRangeRef = useRef(visibleRange);
   visibleRangeRef.current = visibleRange;
@@ -357,14 +385,32 @@ export function StockChartEngine({
   const [settings, setSettings] = useState<ChartSettingsV2>(DEFAULT_CHART_SETTINGS);
   const paneLayoutRef = useRef(settings.paneLayout);
   paneLayoutRef.current = settings.paneLayout;
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsLoaded, setSettingsLoaded] = useState(!accountSettings);
   const timeframe = settings.lastTimeframe;
   const prevTimeframeRef = useRef<ChartTimeframe>(timeframe);
   const bag = getTfBag(settings, timeframe);
-  const indicatorConfig = bag.indicators;
-  const activeRange = bag.range;
+  const framed = frame !== undefined;
+  const indicatorOptions = framed
+    ? INDICATOR_OPTIONS.filter((option) => FRAMED_INDICATORS[timeframe].includes(option.key))
+    : INDICATOR_OPTIONS;
+  const indicatorConfig = framed
+    ? (Object.fromEntries(
+        Object.entries(bag.indicators).map(([key, on]) => [
+          key,
+          on && FRAMED_INDICATORS[timeframe].includes(key as ChartIndicatorKey),
+        ]),
+      ) as typeof bag.indicators)
+    : bag.indicators;
+  const longRange = framed ? "5Y" : "6Y";
+  const activeRange = bag.range === "5Y" || bag.range === "6Y" ? longRange : bag.range;
+  const onRangeRef = useRef(frame?.onRange);
+  onRangeRef.current = frame?.onRange;
+  useEffect(() => {
+    if (settingsLoaded) onRangeRef.current?.(activeRange);
+  }, [settingsLoaded, activeRange]);
 
   useEffect(() => {
+    if (!accountSettings) return;
     let active = true;
     void fetchChartPreferences()
       .then(({ userId, settings: serverSettings, configured }) => {
@@ -376,9 +422,9 @@ export function StockChartEngine({
           setSettings(persistSettings(withLegacyChartSettings(serverSettings), userId));
         } else {
           // First-run migration: import this user's scoped browser preferences into the profile.
-          const accountSettings = withLegacyChartSettings(loadAccountChartSettings(userId));
-          setSettings(persistSettings(accountSettings, userId));
-          void saveChartPreferences(accountSettings).catch(() => {});
+          const imported = withLegacyChartSettings(loadAccountChartSettings(userId));
+          setSettings(persistSettings(imported, userId));
+          void saveChartPreferences(imported).catch(() => {});
         }
       })
       .catch(() => {
@@ -391,7 +437,7 @@ export function StockChartEngine({
     return () => {
       active = false;
     };
-  }, []);
+  }, [accountSettings]);
 
   useEffect(() => {
     if (!settingsLoaded) return;
@@ -419,7 +465,12 @@ export function StockChartEngine({
     }
   }, [timeframe]);
 
-  const isLogScale = settings.isLogScale;
+  // A framed chart shows the whole chosen range for another date. The other pages keep the reader's place.
+  useEffect(() => {
+    if (framed) lastLogicalRangeRef.current = null;
+  }, [framed, screenAsOfDate]);
+
+  const isLogScale = framed ? false : settings.isLogScale;
   const [indicatorMenuOpen, setIndicatorMenuOpen] = useState(false);
   const [indicatorSearch, setIndicatorSearch] = useState("");
   const indicatorMenuRef = useRef<HTMLDivElement | null>(null);
@@ -495,7 +546,7 @@ export function StockChartEngine({
     if (key === "earningsLine") return false;
     return true;
   }).length;
-  const filteredIndicators = INDICATOR_OPTIONS.filter((option) => {
+  const filteredIndicators = indicatorOptions.filter((option) => {
     const query = indicatorSearch.trim().toLowerCase();
     if (!query) return true;
     const label = timeframe === "1W" ? (option.weeklyLabel ?? option.label) : option.label;
@@ -522,11 +573,10 @@ export function StockChartEngine({
     isCompactViewport ? 280 : 340,
     viewportHeight - (isCompactViewport ? 220 : 160),
   );
-  const renderedChartHeight = Math.min(
-    chartHeight,
-    availableChartHeight,
-    isCompactViewport ? 420 : Number.MAX_SAFE_INTEGER,
-  );
+  const renderedChartHeight = frame
+    ? frame.height
+    : Math.min(chartHeight, availableChartHeight, isCompactViewport ? 420 : Number.MAX_SAFE_INTEGER);
+  const controlHeight = framed ? "h-11" : "h-7";
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -769,6 +819,7 @@ export function StockChartEngine({
   // Apply range presets to observed bars. Forecast dates must not move the
   // latest actual session away from the right edge on initial load.
   const applyRangeToChart = (chart: IChartApi, range: ChartRangePreset, candlesList: ChartCandlePoint[]) => {
+    handledRef.current = false;
     if (candlesList.length === 0) return;
     const visibleBars = candlesList.filter((c) => !c.is_forecast && c.close !== null && c.close !== undefined);
     if (visibleBars.length === 0) return;
@@ -829,7 +880,8 @@ export function StockChartEngine({
 
     const bars = dedupeByTime(processedCandles);
     const container = chartContainerRef.current;
-    const width = Math.max(container.clientWidth || 0, 400);
+    // A framed chart starts at its true width, so the range it opens on isn't cut short on a phone.
+    const width = (framed && container.clientWidth) || Math.max(container.clientWidth || 0, 400);
     const height = Math.max(container.clientHeight || renderedChartHeight, 260);
 
     const chart = createChart(container, {
@@ -860,6 +912,9 @@ export function StockChartEngine({
         secondsVisible: false,
         rightOffset: 0,
         barSpacing: 8,
+        // The library stops at half a pixel a bar, about 5 years on this page. A framed chart's ALL
+        // is every bar, so it goes as close as fits them all in 150 pixels, less than a phone's chart.
+        minBarSpacing: framed ? Math.min(0.5, 150 / bars.length) : 0.5,
         // When the caller sets the dates, a resize (a phone's width settling) keeps them.
         lockVisibleTimeRangeOnResize: Boolean(visibleRangeRef.current),
       },
@@ -1302,7 +1357,7 @@ export function StockChartEngine({
     const validCandles = bars.filter((c) => !c.is_forecast && c.close !== null && c.close !== undefined);
     const screenCandle = validCandles.find((c) => c.time === screenDateFormatted) ||
       validCandles.filter((c) => c.time <= screenDateFormatted).pop();
-    if (screenCandle) {
+    if (screenCandle && !framed) {
       markers.push({
         time: screenCandle.time as Time,
         position: "aboveBar",
@@ -1468,17 +1523,19 @@ export function StockChartEngine({
       }
     });
 
-    // 10. Load more only after the user pans past the left edge (from < 0).
-    // from <= 10 fired on ALL/6Y fit, which requested unbounded 10k-day history
-    // and blocked Django's single-threaded runserver so the page looked hung.
     // 10. Track visible logical range so user's zoom & pan position are preserved across data updates
     chart.timeScale().subscribeVisibleLogicalRangeChange((logicalRange) => {
       if (!logicalRange) return;
-      lastLogicalRangeRef.current = logicalRange;
-      if (logicalRange.from < 0 && hasMoreHistory && !isLoadingMoreHistory) {
-        onLoadMoreHistory?.();
-      }
+      // The library also reports the ranges the chart sets itself, and those a new width leaves.
+      if (!framed || handledRef.current) lastLogicalRangeRef.current = logicalRange;
     });
+
+    const barsBefore = framed ? bars.findIndex((bar) => bar.time === firstBarRef.current) : 0;
+    firstBarRef.current = bars[0]?.time ?? null;
+    if (barsBefore > 0 && lastLogicalRangeRef.current) {
+      const { from, to } = lastLogicalRangeRef.current;
+      lastLogicalRangeRef.current = { from: from + barsBefore, to: to + barsBefore } as LogicalRange;
+    }
 
     // Apply active range
     applyRangeToChart(chart, activeRange, bars);
@@ -1503,11 +1560,33 @@ export function StockChartEngine({
       if (range && visibleRangeRef.current) visibleTimeRef.current = { from: String(range.from), to: String(range.to) };
     });
 
+    const handled = () => {
+      handledRef.current = true;
+    };
+    // Captured, because the library's own elements handle these too.
+    container.addEventListener("wheel", handled, { capture: true, passive: true });
+    const pressed = (event: PointerEvent) => {
+      // A drag on the price axis sets no dates, but wider price labels leave fewer bars in view.
+      const onPriceAxis = event.clientX - container.getBoundingClientRect().left >= chart.timeScale().width();
+      handledRef.current = !onPriceAxis;
+    };
+    container.addEventListener("pointerdown", pressed, { capture: true });
+
     // Resize observer
+    let fittedWidth = Math.round(width);
     const resizeObserver = new ResizeObserver((entries) => {
       if (entries.length === 0 || !entries[0].contentRect) return;
       const { width, height } = entries[0].contentRect;
       chart.applyOptions({ width, height });
+      // At a new width a chart in a page's frame keeps the view the reader set by hand, or else shows
+      // the whole chosen range. The library keeps the bars' spacing instead, which would change the dates.
+      // `clientWidth` is a whole number and this width isn't, so whole pixels are compared.
+      if (framed && !visibleRangeRef.current && Math.round(width) !== fittedWidth) {
+        const setByHand = lastLogicalRangeRef.current;
+        applyRangeToChart(chart, activeRange, bars);
+        if (setByHand) chart.timeScale().setVisibleLogicalRange(setByHand);
+      }
+      fittedWidth = Math.round(width);
     });
     resizeObserver.observe(container);
 
@@ -1555,6 +1634,8 @@ export function StockChartEngine({
     });
 
     return () => {
+      container.removeEventListener("wheel", handled, { capture: true });
+      container.removeEventListener("pointerdown", pressed, { capture: true });
       resizeObserver.disconnect();
       paneObserver.disconnect();
       if (paneLayoutTimer !== null) window.clearTimeout(paneLayoutTimer);
@@ -1598,18 +1679,29 @@ export function StockChartEngine({
     if (chartApiRef.current) applyVisibleRange(chartApiRef.current, visibleRange);
   }, [visibleRange?.from, visibleRange?.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Handle range preset selection with on-demand historical loading
-  const handleRangePreset = async (r: ChartRangePreset) => {
+  const handleRangePreset = (r: ChartRangePreset) => {
     patchActiveBag({ range: r });
     lastLogicalRangeRef.current = null; // Clear preserved zoom so requested preset takes effect
-    if ((r === "ALL" || r === "5Y") && hasMoreHistory && !isLoadingMoreHistory) {
-      if (onLoadMoreHistory) {
-        await onLoadMoreHistory();
-      }
-    }
     if (chartApiRef.current) {
       applyRangeToChart(chartApiRef.current, r, processedCandles);
     }
+  };
+
+  /** The select says nothing when the reader chooses the range it already shows, so a framed chart listens for it. */
+  const choosesAgain = (range: ChartRangePreset) => {
+    if (!framed || range !== activeRange) return {};
+    const choose = (event: SyntheticEvent) => {
+      if (event.defaultPrevented) return;
+      handleRangePreset(range);
+      frame?.onRange?.(range);
+    };
+    return {
+      onPointerUp: choose,
+      onClick: choose,
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === "Enter" || event.key === " ") choose(event);
+      },
+    };
   };
 
   const isAtScreenDate = inspectedDate === screenAsOfDate;
@@ -1619,9 +1711,9 @@ export function StockChartEngine({
   return (
     <div data-testid="stock-chart-engine" className={cn("flex flex-col h-full w-full rounded-lg border border-line bg-surface overflow-hidden", className)}>
       {/* Chart Top Toolbar */}
-      <div data-testid="stock-chart-toolbar" className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-2 py-2 text-[11px] sm:px-3">
+      <div data-testid="stock-chart-toolbar" className={cn("flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-2 py-2 text-[11px] sm:px-3", framed && "relative")}>
         {/* Active Stats */}
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        {framed ? null : <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {/* #255: which ticker is charted, first. */}
           {ticker ? (
             <span data-testid="chart-ticker" className="shrink-0 font-mono text-[11px] font-bold text-ink">{ticker}</span>
@@ -1665,18 +1757,18 @@ export function StockChartEngine({
               )}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Controls Strip: Timeframe & Indicators & Blind Mode */}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className={cn("flex min-w-0 flex-wrap items-center", frame?.tight ? "gap-1" : "gap-1.5")}>
           {/* Timeframe Switcher */}
-          <div className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5">
+          <div className={cn("inline-flex items-center rounded-md border border-border bg-muted/40", !framed && "p-0.5")}>
             <Button
               type="button"
               size="sm"
               variant={timeframe === "1D" ? "secondary" : "ghost"}
               onClick={() => setTimeframe("1D")}
-              className="h-7 px-2.5 text-xs"
+              className={cn(controlHeight, "px-2.5 text-xs", framed && "min-w-11")}
               aria-pressed={timeframe === "1D"}
             >
               1D
@@ -1686,7 +1778,7 @@ export function StockChartEngine({
               size="sm"
               variant={timeframe === "1W" ? "secondary" : "ghost"}
               onClick={() => setTimeframe("1W")}
-              className="h-7 px-2.5 text-xs"
+              className={cn(controlHeight, "px-2.5 text-xs", framed && "min-w-11")}
               aria-pressed={timeframe === "1W"}
             >
               1W
@@ -1694,7 +1786,7 @@ export function StockChartEngine({
           </div>
 
           {/* Logarithmic / Linear Scale Toggle */}
-          <Button
+          {framed ? null : <Button
             type="button"
               onClick={() => handleScaleChange(!isLogScale)}
             size="sm"
@@ -1704,28 +1796,25 @@ export function StockChartEngine({
             title={isLogScale ? "Switch to Linear Scale (LIN)" : "Switch to Logarithmic Scale (LOG)"}
           >
             {isLogScale ? "LOG" : "LIN"}
-          </Button>
+          </Button>}
 
-          {/* Range Jump Selector & Lazy Loading Indicator */}
+          {/* Range Jump Selector */}
           <div className="flex items-center gap-2">
-            {isLoadingMoreHistory && (
-              <span role="status" className="font-mono text-[10px] text-ink-muted">Loading earlier prices…</span>
-            )}
             {visibleRange ? null : (
             <Select value={activeRange} onValueChange={(value) => handleRangePreset(value as ChartRangePreset)}>
-              <SelectTrigger aria-label="Chart range" className="h-7 w-[5.5rem] px-2 text-xs">
+              <SelectTrigger aria-label="Chart range" className={cn(controlHeight, frame?.tight ? "w-14 px-1.5 [&>svg]:ml-0.5" : "w-[5.5rem] px-2", "text-xs")}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(["3M", "6M", "1Y", "2Y", "6Y", "ALL"] as ChartRangePreset[]).map((range) => (
-                  <SelectItem key={range} value={range}>
+                {(framed ? FRAMED_RANGES : RANGES).map((range) => (
+                  <SelectItem key={range} value={range} {...choosesAgain(range)}>
                     {range === "6Y" ? "6Y · 4+2" : range}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             )}
-            <Button
+            {framed ? null : <><Button
               type="button"
               onClick={handleResetView}
               variant="ghost"
@@ -1749,19 +1838,19 @@ export function StockChartEngine({
                 aria-label="Chart height"
               />
               <span className="w-8 text-right font-bold text-ink">{chartHeight}px</span>
-            </div>
+            </div></>}
           </div>
 
-          <div className="relative">
+          <div className={framed ? undefined : "relative"}>
             <Button
               ref={indicatorButtonRef}
               type="button"
               onClick={() => setIndicatorMenuOpen((open) => !open)}
               variant={indicatorMenuOpen ? "secondary" : "outline"}
               size="sm"
-              className="h-7 gap-1.5 px-2 text-xs"
+              className={cn(controlHeight, frame?.tight ? "gap-1 px-1.5" : "gap-1.5 px-2", "text-xs")}
               aria-expanded={indicatorMenuOpen}
-              title="Indicator settings"
+              title={framed ? undefined : "Indicator settings"}
             >
               <span>Indicators</span>
               <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1 text-[10px] font-semibold text-muted-foreground">{activeIndicatorCount}</span>
@@ -1770,7 +1859,12 @@ export function StockChartEngine({
             {indicatorMenuOpen && (
               <div
                 ref={indicatorMenuRef}
-                className="absolute right-0 z-50 mt-2 w-[min(360px,calc(100vw-1rem))] overflow-hidden rounded-xl border border-line bg-surface shadow-2xl shadow-slate-950/25"
+                className={cn(
+                  "absolute z-50 mt-2",
+                  // Framed: under its button, moved left as far as the frame needs.
+                  framed ? "left-[max(0.5rem,min(13rem,calc(100%-23rem)))] w-[min(22.5rem,calc(100%-1rem))]" : "right-0 w-[min(360px,calc(100vw-1rem))]",
+                  "overflow-hidden rounded-xl border border-line bg-surface shadow-2xl shadow-slate-950/25",
+                )}
               >
                 <div className="border-b border-line bg-surface-raised px-2.5 py-2">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -1789,7 +1883,7 @@ export function StockChartEngine({
                   />
                 </div>
 
-                <div className="max-h-[320px] overflow-y-auto p-2">
+                <div className={cn("overflow-y-auto p-2", framed ? "max-h-[224px]" : "max-h-[320px]")}>
                   <div className="space-y-1">
                     {filteredIndicators.length === 0 ? (
                       <div className="px-2 py-3 text-[11px] text-ink-muted">No indicators match this search.</div>
@@ -1812,6 +1906,7 @@ export function StockChartEngine({
                             }}
                             className={cn(
                               "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                              framed && "h-auto min-h-11 py-1",
                               weeklyOnlyDisabled
                                 ? "cursor-not-allowed border-transparent bg-surface-sunk text-ink-muted opacity-70"
                                 : enabled
@@ -1854,7 +1949,7 @@ export function StockChartEngine({
           </div>
 
           {/* Reveal Future / Blind Mode Toggle */}
-          {onToggleRevealFuture && (
+          {onToggleRevealFuture && !framed && (
             <Button
               type="button"
               onClick={() => onToggleRevealFuture(!revealFuture)}
@@ -1869,12 +1964,33 @@ export function StockChartEngine({
             </Button>
           )}
         </div>
+        {frame?.action}
       </div>
 
       {/* Chart Canvas Area */}
+      <div className="relative w-full">
+      {framed ? (
+        <div className="pointer-events-none absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] flex-col items-start gap-1">
+          {frame.notice ? <div className="pointer-events-auto rounded border border-line bg-surface/95 px-2 py-1 text-xs text-ink">{frame.notice}</div> : null}
+          {hoveredCandle ? (
+            <div data-testid="chart-readout" className="flex flex-wrap gap-x-3 rounded border border-line bg-surface/95 px-2 py-1 text-xs tabular-nums text-ink">
+              <span>{formatDate(hoveredCandle.time)}</span>
+              {(["open", "high", "low", "close"] as const).map((key) => (
+                <span key={key}>
+                  <span className="text-ink-muted">{READOUT_LABELS[key]} </span>
+                  {formatMoney(hoveredCandle[key], { digits: 2 })}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div
         className="relative w-full"
-        style={{ height: `${renderedChartHeight}px`, minHeight: isCompactViewport ? "280px" : "340px" }}
+        style={{
+          height: `${renderedChartHeight}px`,
+          minHeight: framed ? undefined : isCompactViewport ? "280px" : "340px",
+        }}
         ref={chartContainerRef}
         onMouseLeave={() => setHoveredCandle(null)}
         onContextMenu={(e) => {
@@ -1882,8 +1998,9 @@ export function StockChartEngine({
           handleResetView();
         }}
         onDoubleClick={handleResetView}
-        title={`Double-click or right-click to reset view to ${timeframe === "1D" ? "1Y" : "2Y"}`}
+        title={framed ? undefined : `Double-click or right-click to reset view to ${timeframe === "1D" ? "1Y" : "2Y"}`}
       />
+      </div>
 
     </div>
   );

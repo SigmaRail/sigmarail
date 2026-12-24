@@ -10,7 +10,8 @@ import pytest
 
 from sigmarail import fingerprints as fpm
 from sigmarail import lineage
-from sigmarail.lineage import Chunk, Node, Staleness, plan_chunks, split_range, staleness_sql, summarise
+from sigmarail import populate_retry
+from sigmarail.lineage import Chunk, Node, Work, split_range, staleness_sql, summarise
 from sigmarail.refresh_scope import Lookback, SourceRead, TransformLineage
 
 TODAY = date(2024, 12, 31)  # months from 2023, years before
@@ -59,52 +60,23 @@ def test_split_range_ends_per_ticker_ranges_on_piece_ends():
     ]
 
 
-def test_a_scoped_view_runs_one_ticker_batch_per_stale_span():
-    keys = [_year("AAA", 2021), _year("AAA", 2022), _month("AAA", 2024, 12),
-            _month("BBB", 2024, 12), _month("CCC", 2024, 12), _month("DDD", 2024, 11), _month("DDD", 2024, 12)]
-    chunks = plan_chunks(_node(), keys, TODAY, chunk_days=365, scoped_days=2920, ticker_batch=1)
-    assert chunks == [
-        Chunk(date(2021, 1, 1), date(2024, 12, 31), ("AAA",)),
-        Chunk(date(2024, 11, 1), date(2024, 12, 31), ("DDD",)),
-        Chunk(date(2024, 12, 1), date(2024, 12, 31), ("BBB",)),
-        Chunk(date(2024, 12, 1), date(2024, 12, 31), ("CCC",)),
-    ]
-    batched = plan_chunks(_node(), keys[3:5], TODAY, chunk_days=365, scoped_days=2920, ticker_batch=250)
-    assert batched == [Chunk(date(2024, 12, 1), date(2024, 12, 31), ("BBB", "CCC"))]
+WORK = Work("7", "daily_metrics", 2, 3)
+WORK_TICKERS = ("SELECT ticker FROM lineage_work WHERE build_id = '7' AND target = 'daily_metrics' "
+                "AND round = 2 AND chunk_no = 3")
 
 
-def test_an_unscoped_per_ticker_view_runs_every_ticker_over_the_merged_spans():
-    keys = [_month("AAA", 2024, 11), _month("BBB", 2024, 12), _year("CCC", 2021)]
-    assert plan_chunks(_node(scoped=False), keys, TODAY, chunk_days=None) == [
-        Chunk(date(2021, 1, 1), date(2021, 12, 31)),
-        Chunk(date(2024, 11, 1), date(2024, 12, 31)),
-    ]
-
-
-def test_a_date_grain_view_runs_stale_dates_merged_across_a_week():
-    days = [date(2024, 12, d) for d in (2, 3, 9, 30)] + [date(2024, 6, 3)]
-    keys = [("", d, d) for d in days]
-    assert plan_chunks(_node(kind="date"), keys, TODAY, chunk_days=None) == [
-        Chunk(date(2024, 6, 3), date(2024, 6, 3)),
-        Chunk(date(2024, 12, 2), date(2024, 12, 9)),
-        Chunk(date(2024, 12, 30), date(2024, 12, 30)),
-    ]
-
-
-def test_a_view_without_date_parameters_rewrites_its_whole_target():
-    keys = [("", date(2024, 12, 2), date(2024, 12, 2))]
-    assert plan_chunks(_node(kind="date", ranged=False), keys, TODAY, chunk_days=None) == [Chunk(*lineage.WHOLE_RANGE)]
-    assert plan_chunks(_node(), [], TODAY, chunk_days=30) == []
-
-
-def test_chunk_conditions_keep_whole_pieces_and_scope_tickers():
-    chunk = Chunk(date(2024, 11, 1), date(2024, 12, 31), ("AAA", "B'B"))
+def test_chunk_conditions_keep_whole_pieces_and_read_a_scoped_chunks_tickers_from_the_work_table():
+    chunk = Chunk(date(2024, 11, 1), date(2024, 12, 31), WORK, scoped=True)
     assert lineage.chunk_restrict(chunk) == (
-        "period_start >= toDate('2024-11-01') AND period_end <= toDate('2024-12-31') AND ticker IN ('AAA', 'B\\'B')"
+        f"period_start >= toDate('2024-11-01') AND period_end <= toDate('2024-12-31') AND ticker IN ({WORK_TICKERS})"
     )
     assert lineage.chunk_rows(_node(), chunk) == (
-        "`date` BETWEEN toDate('2024-11-01') AND toDate('2024-12-31') AND toString(`ticker`) IN ('AAA', 'B\\'B')"
+        f"`date` BETWEEN toDate('2024-11-01') AND toDate('2024-12-31') AND toString(`ticker`) IN ({WORK_TICKERS})"
     )
+    # An unscoped chunk runs every ticker: no ticker condition.
+    assert "ticker" not in lineage.chunk_restrict(Chunk(chunk.start, chunk.end, WORK))
+    assert WORK.params() == {"work_build": "7", "work_target": "daily_metrics", "work_round": 2,
+                             "work_chunk": 3, "work_parts": 1, "work_part": 0}
 
 
 # --- the staleness query -----------------------------------------------------------------------
@@ -126,7 +98,10 @@ def test_the_staleness_query_reads_only_build_state_and_names_each_cause():
     for cause in ("'new'", "'code'", "'input:'", "'orphan'"):
         assert cause in sql
     assert "rcode != 12345" in sql
-    assert "arrayDistinct([ticker, 'SPY'])" in sql, "benchmarks' pieces are inputs"
+    # The benchmark's pieces are read by its key and added, except on its own pieces.
+    assert "`table` = 'sep' AND kind = 'ticker_period' AND ticker = 'SPY'" in sql
+    assert "a0_v + if(e.ticker = 'SPY', toUInt64(0), ma0_0_v)" in sql
+    assert "t2_v + if(e.ticker = 'SPY', toUInt64(0), (SELECT sum(h) FROM m2_0))" in sql
     assert "fp_cols[7]" in sql and "fp_cols[9]" in sql, "readers compare the columns they read"
     assert "toDate32('1900-01-01') AS lo" in sql, "lookback all"
     assert "'gone', toUInt64(0)" in sql
@@ -142,12 +117,77 @@ def test_windows_follow_lookback_and_lookahead():
     assert lineage.sessions_to_days(252) >= 365, "a year of sessions covers a calendar year"
 
 
-def test_a_chunk_or_key_query_reports_no_orphans():
+def test_inputs_are_running_totals_looked_up_at_the_window_bounds():
+    """ADR 0141 rule 1: the total up to the window's end, less the total before its start."""
+    node = _node(lookback=Lookback("days", 400), benchmarks=("SPY",))
+    sql = staleness_sql(node, _inputs()[:2])
+    assert "sum(sum(h)) OVER (PARTITION BY s_ticker ORDER BY s_start) AS a0_v FROM s0 GROUP BY s_ticker, s_start" in sql
+    assert "sum(sum(h)) OVER (PARTITION BY s_ticker ORDER BY s_end) AS b0_v FROM s0 GROUP BY s_ticker, s_end" in sql
+    assert "ASOF LEFT JOIN a0 ON a0.a0_t = e.ticker AND a0.a0_k <= e.hi" in sql
+    assert "ASOF LEFT JOIN b0 ON b0.b0_t = e.ticker AND b0.b0_k < e.lo" in sql
+    assert "'sep', toUInt64(a0_v - b0_v) + if(e.ticker = 'SPY', toUInt64(0), toUInt64(ma0_0_v - mb0_0_v))" in sql
+    # A date source is one series: both totals run on the date, and no benchmark is added.
+    assert "sum(sum(h)) OVER (ORDER BY s_start) AS b1_v FROM s1 GROUP BY s_start" in sql
+    assert "ASOF LEFT JOIN b1 ON b1.b1_t = e.one AND b1.b1_k < e.lo" in sql
+    assert "'daily_price_sequence', toUInt64(a1_v - b1_v))" in sql
+    # No piece is joined to its ticker's source pieces any more.
+    assert "arrayJoin" not in sql and "INNER JOIN" not in sql
+    # An unbounded lookback has nothing before the window to take away.
+    unbounded = staleness_sql(_node(), _inputs()[:1])
+    assert "b0" not in unbounded and "'sep', a0_v)" in unbounded
+
+
+def test_a_slice_and_a_chunks_tickers_narrow_every_per_ticker_read():
+    node, inputs = _node(benchmarks=("SPY",)), _inputs()
+    assert lineage.ticker_condition(node, (16, 3)) == "cityHash64(ticker) % 16 = 3"
+    assert lineage.ticker_condition(node, (1, 0)) == ""
+    assert lineage.ticker_condition(node, (4, 1), "SELECT 'A'") == "cityHash64(ticker) % 4 = 1 AND ticker IN (SELECT 'A')"
+    assert lineage.ticker_condition(_node("market_breadth", "date"), (16, 3), "SELECT 'A'") == ""
+    assert staleness_sql(node, inputs, part=(1, 0)) == staleness_sql(node, inputs)
+    sql = staleness_sql(node, inputs, part=(16, 3))
+    state = "FROM build_state FINAL WHERE `table` = '{}' AND kind = '{}'"
+    only = " AND cityHash64(ticker) % 16 = 3"
+    # The pieces expected and the target's recorded state, then each per-ticker source.
+    assert sql.count(state.format("daily_metrics", "ticker_period") + only) == 2
+    assert sql.count(state.format("sep", "ticker_period") + only) == 1
+    assert sql.count(state.format("tickers", "ticker") + only) == 1
+    # The benchmark is read by its key in every slice, and the date source whole.
+    assert sql.count(state.format("sep", "ticker_period") + " AND ticker = 'SPY'") == 1
+    assert state.format("daily_price_sequence", "date") + ")" in sql
+    assert sql.count("cityHash64(ticker) % 16 = 3") == 5  # those four, and the expected pieces kept
+    chunk = staleness_sql(node, inputs, tickers="SELECT ticker FROM lineage_work WHERE chunk_no = 2")
+    assert chunk.count("AND ticker IN (SELECT ticker FROM lineage_work WHERE chunk_no = 2)") == 4
+    assert chunk.count("ticker IN (SELECT ticker FROM lineage_work WHERE chunk_no = 2)") == 5
+
+
+def test_the_query_before_adr_0141_is_kept_for_the_agreement_test_only():
+    import inspect
+
+    old = lineage.staleness_sql_by_join(_node(benchmarks=("SPY",)), _inputs())
+    assert "arrayDistinct([ticker, 'SPY'])" in old and "ASOF" not in old
+    source = inspect.getsource(lineage)
+    assert source.count("staleness_sql_by_join(") == 1, "the populate does not call it"
+
+
+def test_a_chunk_query_reports_no_orphans():
     node = _node()
-    assert "'orphan'" not in staleness_sql(node, _inputs()[:1], restrict="ticker IN ('A')", all_rows=True)
-    keyed = staleness_sql(node, _inputs()[:1], keys=[("A", date(2024, 1, 1), date(2024, 1, 31))], all_rows=True)
-    assert "'orphan'" not in keyed and "('A', toDate('2024-01-01'), toDate('2024-01-31'))" in keyed
-    assert "WHERE cause != ''" not in keyed
+    chunk = staleness_sql(node, _inputs()[:1], restrict="ticker IN ('A')", all_rows=True)
+    assert "'orphan'" not in chunk and "WHERE cause != ''" not in chunk
+    assert "'orphan'" not in staleness_sql(node, _inputs()[:1], orphans=False)
+
+
+def test_a_manual_run_lists_its_pieces_without_joining_their_sources():
+    """A manual run builds every piece in its range, so its survey reads the expected pieces
+    only. The staleness query joins each piece to all its sources' pieces, which on a whole
+    per-ticker table failed on memory during a rebuild."""
+    node, inputs = _node(), _inputs()[:1]
+    sql = lineage.manual_pieces_sql(node, inputs, "period_end >= toDate('2020-01-01')")
+    assert sql.startswith("SELECT ticker, period_start, period_end, 'manual' AS cause FROM (")
+    assert lineage.expected_sql(node, inputs) in sql
+    assert sql.endswith(") WHERE period_end >= toDate('2020-01-01')")
+    assert " JOIN " not in sql.replace(lineage.expected_sql(node, inputs), "")
+    survey = lineage.survey_sql(sql, "b1", node.target, 3)
+    assert "'b1', 'daily_metrics', 3, 0, ticker, period_start, period_end, cause" in survey
 
 
 def test_the_driver_reads_a_key_condition_as_prewhere_only_on_key_columns():
@@ -169,7 +209,7 @@ def _stamp_sql(node):
 
     driver = object.__new__(lineage.Driver)
     driver.client, driver.settings, driver.effective = Client(), {}, TODAY
-    where = lineage.chunk_rows(node, Chunk(date(1998, 1, 1), date(2005, 12, 31), ("BRCM", "GAI")))
+    where = lineage.chunk_rows(node, Chunk(date(1998, 1, 1), date(2005, 12, 31), WORK, scoped=True))
     assert driver._fingerprint(node, where) == {}
     assert len(sent) == 1
     return sent[0], where
@@ -180,13 +220,62 @@ def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
     columns = [fpm.Column("ticker", "String"), fpm.Column("date", "Date"), fpm.Column("close", "Float64")]
     sql, where = _stamp_sql(replace(_node(), columns=columns))
     assert where == (
-        "`date` BETWEEN toDate('1998-01-01') AND toDate('2005-12-31') AND toString(`ticker`) IN ('BRCM', 'GAI')"
+        f"`date` BETWEEN toDate('1998-01-01') AND toDate('2005-12-31') AND toString(`ticker`) IN ({WORK_TICKERS})"
     )
     assert f"FROM `daily_metrics` FINAL PREWHERE {where}) GROUP BY" in sql
     # ticker is not in this key: the condition stays a WHERE, applied after the merge.
     off_key = replace(_node(), columns=columns + [fpm.Column("sector", "String")], keys=["date", "sector"])
     sql, where = _stamp_sql(off_key)
     assert f"FROM `daily_metrics` FINAL WHERE {where}) GROUP BY" in sql
+
+
+def _leftovers(node):
+    """The rows a chunk's delete removes, and the statements sent: the partitions holding a
+    matching row, then the delete; with no partition found, then one, then two."""
+    sent = []
+
+    class Client:
+        def __init__(self, partitions):
+            self.partitions = partitions
+
+        def query(self, sql, settings=None):
+            sent.append(sql)
+            return SimpleNamespace(result_rows=[(p,) for p in self.partitions])
+
+        def command(self, sql):
+            sent.append(sql)
+
+    driver = object.__new__(lineage.Driver)
+    driver.settings, driver.build_id = {}, "7"
+    rows = driver._not_rewritten(node, "W")
+    for partitions in ((), ("202401",), ("202401", "202402")):
+        driver.client = Client(partitions)
+        driver._delete_rows(node, rows)
+    return rows, sent
+
+
+def test_a_plain_merge_tree_deletes_every_row_an_earlier_build_wrote():
+    rows, sent = _leftovers(_node())
+    assert rows == "W AND build_id != 7"
+    find = f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} LIMIT 2"
+    # No partition holds a row: no delete is sent. One: the delete names it. Two: one delete
+    # over the table, never one a partition, each a mutation the server waits for (#1308).
+    assert sent == [find, find, f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
+                    find, f"DELETE FROM `daily_metrics` WHERE {rows}"]
+
+
+def test_a_replacing_target_deletes_only_keys_this_run_did_not_write():
+    # The insert replaces a rewritten key when ClickHouse merges the parts: no mutation for it.
+    rows, _ = _leftovers(replace(_node(), replacing=True))
+    assert rows == ("W AND build_id != 7 AND (`ticker`, `date`) NOT IN "
+                    "(SELECT `ticker`, `date` FROM `daily_metrics` WHERE W AND build_id = 7)")
+
+
+def test_a_versioned_target_also_deletes_a_row_that_would_outrank_the_rewrite():
+    rows, _ = _leftovers(replace(_node(), replacing=True, version="lastupdated"))
+    assert rows.startswith("W AND build_id != 7 AND (`ticker`, `date`, `lastupdated`) NOT IN (")
+    assert "max(`lastupdated`) AS v FROM `daily_metrics` WHERE W AND build_id = 7 GROUP BY `ticker`, `date`" in rows
+    assert rows.endswith("WHERE old.v <= new.v)"), "kept only where the rewrite wins the merge"
 
 
 def test_the_code_fingerprint_ignores_layout_and_comments():
@@ -209,10 +298,9 @@ def test_summarise_counts_causes_and_sources():
 def test_plan_prints_counts_by_cause_and_writes_nothing(monkeypatch):
     nodes = [_node("daily_prices"), _node("daily_metrics"), _node("broad_market_breadth", kind="date")]
     found = {
-        "daily_prices": Staleness(nodes[0], {_month("A", 2024, 12): "input:sep"}, []),
-        "daily_metrics": Staleness(nodes[1], {_month("A", 2024, 12): "new", _month("B", 2024, 12): "code"},
-                                   [_month("OLD", 2024, 12)]),
-        "broad_market_breadth": Staleness(nodes[2], {}, []),
+        "daily_prices": {"input:sep": 1},
+        "daily_metrics": {"new": 1, "code": 1, "orphan": 1},
+        "broad_market_breadth": {},
     }
 
     class NoWrites:
@@ -226,7 +314,7 @@ def test_plan_prints_counts_by_cause_and_writes_nothing(monkeypatch):
     lines = []
     driver.log = lines.append
     monkeypatch.setattr(lineage.Driver, "_inputs", lambda self, node: [])
-    monkeypatch.setattr(lineage, "find_stale", lambda client, node, inputs, settings=None: found[node.target])
+    monkeypatch.setattr(lineage, "stale_counts", lambda client, node, inputs, settings=None: found[node.target])
     results = driver.plan()
     assert lines[0] == "🧭 Lineage plan (periods as of 2024-12-31):"
     assert lines[1:4] == [
@@ -278,6 +366,49 @@ def test_a_per_ticker_transform_reading_its_only_source_by_date_expects_that_sou
     )
 
 
+# --- the gate's shell days (ADR 0135 rule 11) --------------------------------------------------
+
+GATE = "admitted_tickers"
+
+
+def test_a_gate_reader_takes_the_shell_days_as_one_more_input_in_its_own_grain():
+    def gate_input(kind, gated=True):
+        node = replace(_node(kind=kind, sources=()), gated=gated)
+        return lineage.source_inputs(None, node, {})
+
+    assert gate_input("ticker_period") == [
+        lineage.SourceInput(GATE, "ticker", "ticker_period", 0, ticker_pieces=False, input_only=True)]
+    assert gate_input("date") == [lineage.SourceInput(GATE, "date", "date", 0, input_only=True)]
+    assert gate_input("table") == [lineage.SourceInput(GATE, "all", "date", 0, input_only=True)]
+    assert gate_input("ticker_period", gated=False) == []
+
+
+def test_the_shell_days_make_no_piece_expected():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sep = lineage.SourceInput("sep", "ticker", "ticker_period", 7, ticker_pieces=True)
+    assert "`table` IN ('sep') AND kind = 'ticker_period'" in lineage.expected_sql(_node(), [sep, shell])
+    assert GATE not in lineage.expected_sql(_node(), [shell])
+
+    by_date = _node("broad_market_constituents", "date")
+    dates = lineage.SourceInput("sep", "date", "date", 7)
+    shell_dates = lineage.SourceInput(GATE, "date", "date", input_only=True)
+    assert "`table` IN ('sep') AND kind = 'date'" in lineage.expected_sql(by_date, [dates, shell_dates])
+    assert GATE not in lineage.expected_sql(by_date, [shell_dates])
+
+    whole = _node("t", "table")
+    all_days = lineage.SourceInput(GATE, "all", "date", input_only=True)
+    assert lineage.expected_sql(whole, [all_days]) == lineage.expected_sql(whole, [])
+
+
+def test_only_the_shell_day_input_may_be_missing_from_a_recorded_piece():
+    shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
+    sql = staleness_sql(_node(), [_inputs()[0], shell])
+    assert ("arrayFirst(x -> (NOT mapContains(rin, x) AND x NOT IN ('admitted_tickers')) "
+            "OR rin[x] != inputs[x], ['admitted_tickers', 'sep'])") in sql
+    plain = staleness_sql(_node(), _inputs()[:1])
+    assert "arrayFirst(x -> (NOT mapContains(rin, x)) OR rin[x] != inputs[x], ['sep'])" in plain
+
+
 # --- snapshots are never deleted (#996) --------------------------------------------------------
 
 
@@ -305,9 +436,12 @@ class SnapshotTable:
     def query(self, sql, **kwargs):
         self.queries = getattr(self, "queries", []) + [sql]
         have = sum(1 for d, _ in self.rows if d == self.newest)
+        found = [(self.newest, have, self.tickers)]
+        if "_partition_id" in sql:  # the delete's partitions: one, while rows of another build remain
+            found = [("202612",)] if any(b != 2 for _, b in self.rows) else []
 
         class Result:
-            result_rows = [(self.newest, have, self.tickers)]
+            result_rows = found
 
         return Result()
 
@@ -324,7 +458,7 @@ def _snapshot_driver(monkeypatch, table, snapshot):
     driver.log = lambda *a: None
 
     class Pop:
-        _chunk_scope = None
+        _work = None
 
         @staticmethod
         def _execute_transform_for_chunk_with_recovery(*a, **k):
@@ -396,9 +530,45 @@ def test_a_snapshot_orphan_keeps_its_rows_and_says_so(monkeypatch):
     driver, node = _snapshot_driver(monkeypatch, table, snapshot=True)
     lines = []
     driver.log = lines.append
-    deleted = []
-    monkeypatch.setattr(lineage, "delete_where", lambda client, target, conds: deleted.append(target))
-    driver._delete_orphans(node, [("", date(2026, 12, 8), date(2026, 12, 8))])
-    assert deleted == ["build_state"]
+    driver._delete_orphans(node, 1, 1)
+    assert [c.split(" WHERE")[0] for c in table.commands] == ["DELETE FROM build_state"]
+    assert "SELECT ticker, period_start, period_end FROM lineage_work WHERE" in table.commands[0]
+    assert table.rows == NIGHTLY
     assert lines == ["🧹 ticker_classification_daily: deleted the build state of 1 orphan piece(s); "
                      "its rows are kept (snapshot)"]
+
+
+def test_a_query_carrying_the_work_set_fails_the_size_guard():
+    # ADR 0127 rule 9: the 0126 rebuild sent about 7,000 pieces as query text.
+    from types import SimpleNamespace
+
+    from tests.support.query_size import MAX_QUERY_BYTES, SizeGuard
+
+    sent = []
+    guard = SizeGuard(SimpleNamespace(query=lambda *a, **k: sent.append(a), command=lambda *a, **k: sent.append(a)))
+    guard.query(f"SELECT ticker FROM lineage_work WHERE {WORK.where()}")
+    keys = ", ".join(f"('T{i:04d}', toDate('2024-01-01'))" for i in range(7000))
+    with pytest.raises(AssertionError, match=f"over {MAX_QUERY_BYTES}"):
+        guard.command(f"DELETE FROM build_state WHERE (ticker, period_start) IN ({keys})")
+    with pytest.raises(AssertionError):
+        guard.query("SELECT 1 WHERE has({t:Array(String)}, 'A')", {"t": [f"T{i:04d}" for i in range(7000)]})
+    assert len(sent) == 1, "an oversized query never reaches ClickHouse"
+
+
+def test_only_a_querys_own_memory_limit_reads_as_one():
+    """The texts ClickHouse 26.5 and 26.6 sent on 2026-12-23, the first as the client reports it."""
+    own = ("Received ClickHouse exception, code: 241, server response: Code: 241. DB::Exception: Query memory "
+           "limit exceeded: would use 9.64 MiB (attempt to allocate chunk of 5.00 MiB), maximum: 4.77 MiB: "
+           "While executing AggregatingTransform. (MEMORY_LIMIT_EXCEEDED)")
+    server = ("Code: 241. DB::Exception: (total) memory limit exceeded: would use 988.97 MiB (attempt to allocate "
+              "chunk of 512.00 MiB), current RSS: 495.48 MiB, maximum: 667.57 MiB. OvercommitTracker decision: "
+              "Query was selected to stop by OvercommitTracker: While executing AggregatingTransform.")
+    injected = "Code: 241. DB::Exception: Query memory tracker: fault injected. Would use 9.19 MiB, maximum: 0.00 B"
+    assert lineage.is_query_memory_limit(RuntimeError(own)) is True
+    assert [lineage.is_query_memory_limit(RuntimeError(text)) for text in (server, injected)] == [False] * 2
+    assert lineage.is_query_memory_limit(RuntimeError("Code: 62. DB::Exception: Syntax error")) is False
+    # Each of the three is a memory error to the client that waits.
+    assert [populate_retry.is_memory_error(RuntimeError(text)) for text in (own, server, injected)] == [True] * 3
+    # The retrying client's last word keeps ClickHouse's, so a slice it gave up on can still be cut.
+    assert lineage.is_query_memory_limit(populate_retry.RetryFailed(
+        f"SELECT still failed on memory after 3 waits. ClickHouse said: {own}")) is True

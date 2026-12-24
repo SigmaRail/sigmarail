@@ -29,7 +29,7 @@ CREATE VIEW IF NOT EXISTS xform_broad_market_constituents (
     date,
     ticker
 )
-COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400,"grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","volume","closeunadj"],"tickers":["ticker","exchange","category","relatedtickers","currency","firstpricedate","lastpricedate"]}}'
+COMMENT '{"order":0,"target":"broad_market_constituents","sources":["sep","tickers","security_type_map","actions"],"source_timestamp_column":"lastupdated","target_timestamp_column":"none","max_partitions_per_insert_block":400,"grain":"date","lookback":"all","lookahead_sessions":0,"benchmarks":[],"reads":{"sep":["close","volume","closeunadj"],"tickers":["ticker","exchange","category","relatedtickers","currency","firstpricedate","lastpricedate","siccode"],"security_type_map":["security_type","admitted"],"actions":[]}}'
 AS
 WITH volume_20d AS (
     SELECT
@@ -45,7 +45,7 @@ SELECT
     v.date,
     v.ticker
 FROM volume_20d AS v
-JOIN (SELECT * FROM tickers FINAL WHERE `table` IN ('SEP', 'stocks', 'SFP', 'funds')) AS t ON v.ticker = t.ticker
+INNER JOIN admitted_tickers AS t ON v.ticker = t.ticker
 WHERE
     v.closeunadj >= 10.0
     AND v.avg_vol_20d >= 400000
@@ -53,6 +53,7 @@ WHERE
     AND t.exchange IN ('NASDAQ', 'NYSE', 'NYSE ARCA', 'NYSE MKT', 'BATS')
     AND t.currency = 'USD'
     AND NOT startsWith(v.ticker, '^')
+    AND (t.shell_from IS NULL OR v.date < t.shell_from OR v.date >= t.admitted_from)
     AND lowerUTF8(t.category) LIKE '%domestic%'  -- IBD: Exclude Canadian stocks, focus on US market
     AND lowerUTF8(t.relatedtickers) NOT LIKE '%etf%'
     AND toDateOrNull(t.firstpricedate) > CAST('1000-01-01' AS Date) AND v.date >= toDateOrNull(t.firstpricedate)

@@ -42,13 +42,25 @@ async function openExpr(page: Page, path: string): Promise<void> {
   if ((await collapsed.count()) > 0) await collapsed.click();
 }
 
+/** Choose the field a reference reads: open its list, search for the exact name, choose that field. */
+async function pickField(page: Page, path: string, ns: string, field: string): Promise<void> {
+  await at(page, `${path}:field`).getByRole('button').click();
+  const search = page.getByRole('combobox', { name: 'Find a field' });
+  await search.fill(field);
+  // A choice shows the field's title; its id ends with the exact reference, so `pos.x` is never `row.x`.
+  const choice = page.locator(`[role="option"][id$=":${ns}.${field}"]`);
+  // Highlighting a choice shows its meaning below, which can move the list: hover, then click.
+  await choice.hover();
+  await choice.click();
+  await expect(search).toHaveCount(0);
+}
+
 /** Choose the node type, then fill its children depth first. */
 export async function fillExpr(page: Page, path: string, expr: Expr): Promise<void> {
   await openExpr(page, path);
   await at(page, path).selectOption(expr.type);
   if (expr.type === 'ref') {
-    await at(page, `${path}:ns`).selectOption(String(expr.ns));
-    await at(page, `${path}:field`).selectOption(String(expr.field));
+    await pickField(page, path, String(expr.ns), String(expr.field));
     return;
   }
   if (expr.type === 'lit') {

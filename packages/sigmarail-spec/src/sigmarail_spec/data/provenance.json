@@ -2,7 +2,7 @@
   "annotations_sha256": "29d587166db2966d61bbd085e2af48fed12c0534f1b0531a248275a045a301a4",
   "generator": {
     "path": "tools/build.py",
-    "sha256": "9deb61ed1cff3403025957d26ef2a1bdaa9fbc7cb2668d7dd255b9defd8a1e32"
+    "sha256": "367034c8fb767f1f27609310960cee226d0780821325b19f1e3da76f38b2be8e"
   },
   "runtime_provenance": {
     "bootstrapped_from": {
@@ -20,7 +20,7 @@
   },
   "sources": {
     "sigmarail": {
-      "content_sha256": "e7351f3bd84bde5804e9edf729cad3c30cfbb2204d6326178d6c8fb77fe0c848",
+      "content_sha256": "2f00eebcaedccaf7130c2b9d6f7a445ba966cf9d3625cc98e2532b8847b8bdd0",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",

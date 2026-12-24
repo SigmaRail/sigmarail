@@ -21,13 +21,13 @@ Notation: `O H L C V` are a ticker's split-adjusted open, high, low, close and v
 | 144 | `tech_pivots_daily` | fold | ticker | `daily_metrics`, `tech_trend_state_daily` (`stage8_code`) | ticker batch (new mode, 0060 rule 4) |
 | 145 | `tech_gaps_daily` | fold | ticker | `daily_metrics` | ticker batch (new mode, 0060 rule 4) |
 | 146 | `tech_bases_daily` | fold | ticker | `daily_metrics`, `weekly_metrics` | ticker batch (new mode, 0060 rule 4) |
-| (existing) | `broad_market_breadth` | cross-section by `universe` (0023; the key isn't built yet, #77) | date | as 0023, plus `daily_metrics_derived.stage_code` and `ticker_classification_daily.exchange` | as today |
+| (existing) | `broad_market_breadth` | cross-section by `universe` (0023; the key isn't built yet, #77) | date | as 0023, plus `stage_analysis.stage_code` (0138) and `ticker_classification_daily.exchange` | as today |
 
 All tables are `ReplacingMergeTree(lastupdated)`, `ORDER BY (ticker, date)`, `PARTITION BY toYYYYMM(date)`; `broad_market_breadth` keeps 0023's key. Fold tables also store their state columns, tagged `internal` (0060 rule 2).
 
 `monthly_metrics` mirrors `weekly_metrics`: one row per ticker and month labelled `toStartOfMonth(date)`, with the month's first open, max high, min low, last close and summed volume on the `split_adjusted` basis, and the partial current month. Readers use months completed through D−1; a fact confirmed by a month's end appears from the first session after it.
 
-Facts that read `ema21d` wait for #77, which populates it (today it is NULL).
+`ema21d` and `ema50d` are stored in `ema_daily`, and the weekly EMAs in `ema_weekly` ([ADR 0126](../adr/0126-emas-leave-daily-and-weekly-metrics.md)); `daily_metrics` and `weekly_metrics` no longer carry them. Facts that read `ema21d` join `ema_daily` or read it from `screener_price_tech_daily`.
 
 ## 2. Seeded averages (0060 rule 3)
 
@@ -58,7 +58,7 @@ Facts that read `ema21d` wait for #77, which populates it (today it is NULL).
 | Open gap zones | `gap_up_zone_top`, `gap_up_zone_bottom`, `gap_up_zone_date`, `gap_down_zone_top`, `gap_down_zone_bottom`, `gap_down_zone_date`, `gap_up_open_252`, `gap_down_open_252`; lists `gap_zones_kind`, `_top`, `_bottom`, `_original_top`, `_date`, `_tagged` | gaps | a gap up opens when L > C₁: zone [bottom C₁, top L]. On each later session, in this order: if C ≤ bottom the zone is filled and removed; else if C < top, top = C. The zone is tagged (has become support) the first session L ≤ its original top. Gap downs mirror (zone [H, C₁]; C ≥ top fills, C > bottom raises the bottom to C; tagged when H ≥ the original bottom). Zones expire after 252 sessions; at most 50 stay open (oldest dropped). The list holds every open zone; the scalars hold the gap-up zone with the highest top, the gap-down zone with the lowest bottom, and the open counts |
 | Base count | `in_base`, `base_start_date`, `base_left_high`, `base_low`, `base_depth_pct`, `base_weeks`, `base_buy_point`, `base_number`, `base_on_base`, `base_breakout_date`; the same with prefix `wbase_` | bases | the base machine in section 5, on daily sessions; the `wbase_` set runs the same machine on completed weekly bars from `weekly_metrics` |
 | Breadth above 5-day | `pct_above_sma5d` | cross-section | share of the universe with C > mean(C,5), per 0023, for every universe including the exchange universes (0059 rule 4) |
-| Stage distribution | `stage_count_<k>`, `stage_pct_<k>` | cross-section | counts and shares of the universe by `stage_code` |
+| Stage distribution | `stage_count_<k>`, `stage_pct_<k>` | cross-section | counts and shares of the universe by `stage_analysis.stage_code` (0138) |
 | Breadth by exchange | 0023's components (`new_highs_52w`, `new_lows_52w`, `advancers`, `decliners`, …) and `pct_above_sma5d` | cross-section | the same columns for universes `nyse`, `nasdaq`, `nysemkt`, `us_listed`; net new highs is a recipe |
 
 ## 4. Recipes (method catalog, #274)
@@ -103,11 +103,9 @@ Point-in-time change: rule 5 reads the last completed week's close, not the deve
 
 ## 6. Existing fields to audit, not rebuild
 
-- `stage_code` and the existing Darvas fields keep their meaning (0021). `stage8_*` and `darvas8_*` are the exact machines beside them; compare the distributions and decide later whether the old ones retire.
+- The existing Darvas fields and `daily_metrics_derived.stage_code` keep their meaning (0021). [0138](../adr/0138-weekly-market-stage.md) redefines the weekly and served `stage_code`. `stage8_*` and `darvas8_*` are the exact machines beside them; compare the distributions and decide later whether the old ones retire.
 - `high_52w`: 252 sessions, not 364 calendar days.
 - ADR, extension in ATR and breadth components are already decided in 0022 and 0023 (#77, #250).
-- The weekly EMAs in `04-schema-weekly-metrics.sql` pass 2/(n+1) to `exponentialMovingAverage`, which takes a half-life (0022 already asks for this re-check).
-- `02-schema-daily_metrics.entities.yaml` calls `ema21d` an EMA of `closeadj`; 0022 and 0057 say `split_adjusted`. Reconcile when #77 builds it.
 - `daily_metrics.true_range` on a ticker's first row (lag without a default).
 
 ## 7. Not adopted now

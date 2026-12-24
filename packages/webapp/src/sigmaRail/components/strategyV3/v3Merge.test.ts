@@ -9,7 +9,7 @@ const EXAMPLES = join(SPEC, "examples/v3");
 
 const read = <T>(path: string): T => JSON.parse(readFileSync(path, "utf-8")) as T;
 const exampleNames = readdirSync(EXAMPLES)
-  .filter((f) => f.endsWith(".json"))
+  .filter((f) => f.endsWith(".json") && f !== "manifest.json")
   .map((f) => f.replace(/\.json$/, ""));
 
 type MergeFixture = {

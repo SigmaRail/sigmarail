@@ -1,0 +1,93 @@
+# Read one stock's facts for one daily session: name and industry, price, returns, ratings, valuation, growth, profitability, institutional holders, its latest 8 filed quarters and 6 filed years, and its price bars. Use it to review a single stock. To find or compare many stocks, use a screen. Leave asOfDate out for the stock's own latest session. With a date, the answer is for the latest session on or before it. Always read asOfDate and availabilityStatus before using a figure, and compare asOfDate with latestLoadedDate: if it is earlier, the figures are not current, even when the status is latest_available. sessions sets how many price sessions bars covers: 252 is about one year and 1260 about five. Ask for 1 when you only need the facts. A null value is unknown, not zero. A part that couldn't be loaded is null and has its own entry in errors. This is daily research data, not a live broker price. Tenant membership is required; use tenantContext from GetUserTenants only when multiple tenants are available.
+query GetSigmaRailStockSummary($tenantId: ID!, $ticker: String!, $asOfDate: String, $sessions: Int!) {
+  sigmarailStockSummary(tenantId: $tenantId, ticker: $ticker, asOfDate: $asOfDate) {
+    ticker
+    asOfDate
+    requestedAsOfDate
+    latestAvailableDate
+    latestLoadedDate
+    availabilityStatus
+    hasEarlierBars
+    names {
+      companyName
+      exchange
+      sector
+      industry
+      classificationPit
+    }
+    price {
+      close
+      sma50d
+      sma200d
+      high52w
+      low52w
+      avgVol50d
+      atr14Pct
+      priceVs52wHigh
+    }
+    strength {
+      perf5d
+      perf1m
+      perf3m
+      perf6m
+      perf1y
+      rsRating
+      industryGroupRank
+    }
+    ratings {
+      technicalRating
+      setupQualityRating
+      growthRating
+      overallScore
+    }
+    valuation {
+      marketcap
+      pe
+      ps
+    }
+    growth {
+      arqRevenueGrowthYoy
+      arqEpsGrowthYoy
+      aryRevenueYoyGrowth
+      aryEpsGrowthYoy
+    }
+    restated {
+      mrtGrossmargin
+      mrtNetmargin
+      mrtRoe
+      mrtRoic
+      mrqDe
+    }
+    ownership {
+      instShrholders
+      instShrholdersQoqPct
+      instCalendardate
+    }
+    quarters {
+      reportperiod
+      datekey
+      revenueusd
+      epsdilUsd
+      grossmargin
+      netmargin
+    }
+    years {
+      reportperiod
+      datekey
+      revenueusd
+      epsdilUsd
+    }
+    bars(sessions: $sessions) {
+      date
+      open
+      high
+      low
+      close
+      volume
+      sma50d
+      sma200d
+      ema21d
+      spyClose
+    }
+  }
+}
