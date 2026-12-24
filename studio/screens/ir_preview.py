@@ -233,7 +233,7 @@ _FIELD_DESCRIPTIONS: dict[str, str] = {
     "oneil_score": "William O'Neil CANSLIM composite rating blending earnings acceleration, relative strength, and group rank.",
     "industry_group_rank": "Industry group relative strength rank (1 to 197). Lower number indicates top-performing leading industry.",
     "is_leading_industry": "Boolean flag indicating stock belongs to a top quartile (leading) industry group.",
-    "is_stage_2_advancing": "Stan Weinstein Stage 2 confirmation flag indicating sustained uptrend above rising 30-week / 200-day moving average.",
+    "is_stage_2_advancing": "True when the weekly market stage is 2, with either letter. Reads completed weeks only. Unknown when the stage is unknown.",
     "has_vcp_setup": "Volatility Contraction Pattern flag indicating progressive compression of price swings with drying volume.",
     "breakout_signal": "Binary trigger indicating price cleared resistance on above-average expansion volume.",
     "is_bull_market": "Market regime filter flag indicating benchmark index is in a confirmed market uptrend.",
@@ -257,8 +257,8 @@ _FIELD_DESCRIPTIONS: dict[str, str] = {
     "dividend_rating": "Dividend safety and yield percentile rating.",
     "growth_rating": "Quarterly EPS & sales growth rate acceleration percentile.",
     "health_rating": "Balance sheet leverage and liquidity health score.",
-    "stage_code": "Detailed daily market stage token, including substages when available (for example 2A or 2B).",
-    "stage_duration": "Consecutive valid daily observations in the current detailed stage.",
+    "stage_code": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
+    "stage_duration": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
 }
 
 

@@ -122,7 +122,7 @@ entities:
   kind: concept
   title: Weinstein stage analysis score (score 0-100)
   unit: ratio
-  definition: "The stock's stage quality from its weekly stage analysis, scaled so 90 or more scores 100. Unknown without a stage analysis for the session."
+  definition: "\"Stage quality\" rescaled so that 90 reads 100. The stage it scores is weekly and reads completed weeks only. The scale is ours, not Weinstein's. Unknown when the stage is unknown."
   binds:
     column: weinstein_score
     table: screener_ratings_daily
@@ -266,7 +266,7 @@ entities:
   kind: concept
   title: Stage 2 advancing (yes/no)
   unit: bool
-  definition: "True when the stock's weekly stage analysis puts it in stage 2 for the session."
+  definition: "True when the stock's weekly market stage is 2, with either letter, in the latest completed week. It can stay true while the price is below a 30-week average that is still rising. Unknown when the stage is unknown."
   binds:
     column: is_stage_2_advancing
     table: screener_ratings_daily

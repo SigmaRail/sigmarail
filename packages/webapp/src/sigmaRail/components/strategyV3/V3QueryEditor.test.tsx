@@ -183,12 +183,12 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
     expect(rows().map(problemsIn)).toEqual([[], [problemOf(DEBT)]]);
   });
 
-  // Two fields are both titled "Sessions in the current stage (sessions)".
+  // Two fields are both titled "Close distance from the 50-day moving average (fraction)".
   test.each([
-    ["days_in_stage", "stage_duration"],
-    ["stage_duration", "days_in_stage"],
+    ["price_vs_sma50d", "sma50d_trend"],
+    ["sma50d_trend", "price_vs_sma50d"],
   ])("in the filter, a title two of its fields share (%s, then %s): in the list below, under neither", (...fields) => {
-    const title = "Sessions in the current stage (sessions)";
+    const title = "Close distance from the 50-day moving average (fraction)";
     const items = fields.map((field): V3Expr => ({ ...LOW_DEBT, left: { type: "ref", ns: "row", field } }));
     renderEditor({ query: { ...QUERY, where: { type: "all", items } }, diagnostics: [problem("where", title)] });
     expect(rows().map(problemsIn)).toEqual([[], []]);

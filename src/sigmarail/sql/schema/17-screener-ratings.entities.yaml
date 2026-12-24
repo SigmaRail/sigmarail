@@ -79,7 +79,7 @@ entities:
 - id: sigmarail.mart.screener_ratings.weinstein_score
   kind: concept
   title: weinstein score
-  definition: Weinstein Stage Analysis quality (0-100) - Stage 2 advancing strength [Stan Weinstein 1988]
+  definition: "\"Stage quality\" rescaled so that 90 reads 100. The stage it scores is weekly and reads completed weeks only. The scale is ours, not Weinstein's. Unknown when the stage is unknown."
   binds:
     column: weinstein_score
     table: screener_ratings
@@ -199,7 +199,7 @@ entities:
 - id: sigmarail.mart.screener_ratings.is_stage_2_advancing
   kind: concept
   title: is stage 2 advancing
-  definition: In Weinstein Stage 2 [Stan Weinstein]
+  definition: "True when the stock's weekly market stage is 2, with either letter, in the latest completed week. It can stay true while the price is below a 30-week average that is still rising. Unknown when the stage is unknown."
   binds:
     column: is_stage_2_advancing
     table: screener_ratings

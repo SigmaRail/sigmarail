@@ -693,7 +693,6 @@
           "sma10w",
           "sma20w",
           "sma30w",
-          "sma40w",
           "sma50w",
           "weekly_tr"
         ],
@@ -704,7 +703,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/05-schema-weekly-metrics-derived.sql",
-      "sql_sha256": "5575ef2b52ed534d48a52c87b994ebc11167c0ac80c658f96d91e873a6546c78",
+      "sql_sha256": "5c873d5cf601e207302d6e9e22dc3dab118e38acb32acecdf9161c9b116ddcac",
       "target": "weekly_metrics_derived",
       "view": "xform_weekly_metrics_derived"
     },
@@ -837,7 +836,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/03-schema-daily_metrics_derived.sql",
-      "sql_sha256": "dfbc270d58089bba5a27e32710cc5e0403380c92b1f81607060026eb7a399e4e",
+      "sql_sha256": "f79c27a4d1f3781fd60473fae19405bbf0730c4fc57f322d6b7da7339afebe4b",
       "target": "daily_metrics_derived",
       "view": "xform_daily_metrics_derived"
     },
@@ -1103,28 +1102,41 @@
           "security_type"
         ],
         "sf1": [
+          "assets",
           "assetsavg",
           "calendardate",
           "capex",
+          "cor",
           "currentratio",
           "de",
           "depamor",
           "ebit",
           "ebitda",
+          "ebitdausd",
+          "ebitusd",
           "epsdil",
+          "equity",
           "equityavg",
+          "equityusd",
           "fcf",
           "fxusd",
           "gp",
           "grossmargin",
           "invcapavg",
+          "ncff",
+          "ncfi",
           "ncfo",
           "netinccmn",
+          "netinccmnusd",
           "netmargin",
           "revenue",
+          "revenueusd",
           "roa",
           "roe",
-          "roic"
+          "roic",
+          "sharefactor",
+          "shareswa",
+          "shareswadil"
         ],
         "tickers": [
           "category",
@@ -1134,7 +1146,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/13-schema-mrt.sql",
-      "sql_sha256": "78bed753eec8514a05fadf38336c91649291dfafc48fd71ae831e291ef13bdfa",
+      "sql_sha256": "7f8e87599f1e35a386113fa381eff6f030f1836ab2a3d5523c644fd1fb83f735",
       "target": "mrt",
       "view": "xform_mrt"
     },
@@ -1256,30 +1268,43 @@
           "security_type"
         ],
         "sf1": [
+          "assets",
           "assetsavg",
           "calendardate",
           "capex",
+          "cor",
           "currentratio",
           "date",
           "de",
           "depamor",
           "ebit",
           "ebitda",
+          "ebitdausd",
+          "ebitusd",
           "epsdil",
+          "equity",
           "equityavg",
+          "equityusd",
           "fcf",
           "fxusd",
           "gp",
           "grossmargin",
           "invcapavg",
+          "ncff",
+          "ncfi",
           "ncfo",
           "netinccmn",
+          "netinccmnusd",
           "netmargin",
           "reportperiod",
           "revenue",
+          "revenueusd",
           "roa",
           "roe",
-          "roic"
+          "roic",
+          "sharefactor",
+          "shareswa",
+          "shareswadil"
         ],
         "tickers": [
           "category",
@@ -1289,7 +1314,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/174-schema-art.sql",
-      "sql_sha256": "95759f261b2a41afca07174169db475bf0ccc6af1e3dbbec8063a774b87438cc",
+      "sql_sha256": "8dbf5d5455df5457db39ea9f80e36023221d457b84bc5a0e45de322418dce9a7",
       "target": "art",
       "view": "xform_art"
     },
@@ -1539,7 +1564,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "ce572deab302d08c985c55fa00d189687c18666efa74f627e8e81717bbadd438",
+      "sql_sha256": "f8f3f2186e5f789e5f543e4653158a36a1cd2007f962a619a1e96a617463959a",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },
@@ -1767,7 +1792,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/173-schema-art_derived_restated.sql",
-      "sql_sha256": "57c3d2129c4687d10e8260452a097ea66712bc2d342ed2934ff8f0da47f33dae",
+      "sql_sha256": "c8bae1ffb3a5a87776f6e3687abce75f9806357bbbd54e87ab9b863fb2ff41e8",
       "target": "art_derived_restated",
       "view": "xform_art_derived_restated"
     },
@@ -1971,7 +1996,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals.sql",
-      "sql_sha256": "6e61b57ec98a5019a6d4cdc92c18a322b8f7e2df9f053a0679e54950a14f9450",
+      "sql_sha256": "fc1bda5fb8d918ed8ba85d9e61c63e6a8ebbf576a700200b276f675af8608471",
       "target": "daily_fundamentals",
       "view": "xform_daily_fundamentals"
     },
@@ -2218,7 +2243,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/15-schema-daily_fundamentals_restated.sql",
-      "sql_sha256": "a0cee4e44efc6bb0ac05225640586fd5833d88a3e666327e40e28614a01383e3",
+      "sql_sha256": "172c96472b3522b468a564e1bac3d2c3b8afbb1f393966bff1fe64f181c89547",
       "target": "daily_fundamentals_restated",
       "view": "xform_daily_fundamentals_restated"
     },
@@ -2699,9 +2724,7 @@
           "perf_3m",
           "perf_6m",
           "sma200d_trend",
-          "sma50d_slope_20d",
-          "stage_code",
-          "stage_duration"
+          "sma50d_slope_20d"
         ],
         "relative_strength": [
           "performance_3m",
@@ -2718,12 +2741,14 @@
         "weekly_metrics_derived": [
           "sma30w_slope",
           "sma50w_slope",
-          "stage_code"
+          "stage_code",
+          "stage_duration",
+          "stage_transition_state"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/83-schema-stage_analysis.sql",
-      "sql_sha256": "2a69dd6c82eca6ea27e85edf116091222486a6b8d82a07c099e6f318d26e2796",
+      "sql_sha256": "8018e33d86d539003ed4346d705d9a33f9d0e2c9b87cdaa478500b02ed6be7c3",
       "target": "stage_analysis",
       "view": "xform_stage_analysis"
     },
@@ -3189,7 +3214,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/17-screener-ratings.sql",
-      "sql_sha256": "15a46a7e2d0d0d331264c00951be1eb3a278838b2fe0a2d725d99e007497b963",
+      "sql_sha256": "ccb5c3e3e04920b33ea0a3f565a0532d788b200d654d0e824fe2e3f9eaded31e",
       "target": "screener_ratings",
       "view": "xform_screener_ratings"
     },
@@ -3391,7 +3416,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/100-schema-regime_signals_canonical.sql",
-      "sql_sha256": "45fb0d5bd585addcc9586b181bfb01bcff201da33cc3087024ce09ff32dbb339",
+      "sql_sha256": "9fca9d5ac764c5e650facbfc79b64f2ca8565b9b8ca3fb5007b5d022b61963c0",
       "target": "regime_signals_canonical",
       "view": "xform_regime_signals_canonical"
     },
@@ -3695,6 +3720,7 @@
         "minervini_trend_template",
         "relative_strength",
         "security_type_map",
+        "stage_analysis",
         "ticker_classification_daily",
         "tickers"
       ],
@@ -3903,8 +3929,6 @@
           "sma50d_above_sma200d",
           "sma50d_slope_20d",
           "sma50d_trend",
-          "stage_code",
-          "stage_duration",
           "stage_slope30_atr",
           "total_return_10d",
           "total_return_1m",
@@ -3953,6 +3977,10 @@
           "admitted",
           "security_type"
         ],
+        "stage_analysis": [
+          "stage_code",
+          "stage_duration"
+        ],
         "ticker_classification_daily": [
           "category",
           "exchange",
@@ -3974,7 +4002,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/176-schema-screener_price_tech_daily.sql",
-      "sql_sha256": "2f039c8753e1a014f568adc8f038e2e445816332cc65f9e10eae2018bbbdd6b7",
+      "sql_sha256": "e380672d005cdd8b5756eca52c0d0f3fa24a72e22577035fdcbd51e38ec0327c",
       "target": "screener_price_tech_daily",
       "view": "xform_screener_price_tech_daily"
     },
@@ -4324,7 +4352,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "a379aecd792389bf8cd397ad44ee69eb95f66ad07d4406fd1a90a58882cf2a5f",
+      "sql_sha256": "9839c554d56a51fcb0ee2df64b38ed7e862156683429d408945968737d239da4",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },
@@ -4520,7 +4548,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/179-schema-screener_stage_weekly_daily.sql",
-      "sql_sha256": "975d7227bcafd5de7c13e9f3c1f0d3ea870be616aeadf8b0e29b1cdd540c4246",
+      "sql_sha256": "09c617f19fb68d5789ca014344d6400c873bbf6e22dd887353d780cdaeb581ba",
       "target": "screener_stage_weekly_daily",
       "view": "xform_screener_stage_weekly_daily"
     },
