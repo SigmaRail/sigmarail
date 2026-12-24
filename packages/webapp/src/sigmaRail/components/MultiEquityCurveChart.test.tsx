@@ -26,8 +26,9 @@ describe("the compare chart writes its numbers by the shared rule (#1003 step 7)
     expect(screen.getByText("(+10.8%)")).toBeInTheDocument();
   });
 
-  it("says once where the points come from when any run's come from LEAN's chart (#1394)", () => {
-    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+  it("shows the summary note once when any run's curve comes from its summary (#1394)", () => {
+    const note =
+      "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, so a short rise or fall may not show.";
     const run = (id: string, points_note: string | null) => ({
       run_id: id,
       metrics: { total_return: 0.1 },

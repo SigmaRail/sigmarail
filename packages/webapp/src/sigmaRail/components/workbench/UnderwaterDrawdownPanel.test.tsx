@@ -68,9 +68,10 @@ describe("the drawdown panel writes values with the shared helper (#1003 step 4)
   });
 });
 
-describe("the drawdown panel says where its points come from (#1394)", () => {
+describe("the drawdown panel shows the summary note (#1394)", () => {
   it("shows the served note under the chart, and nothing without one", async () => {
-    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+    const note =
+      "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, so a short rise or fall may not show.";
     mockFetchRunDrawdowns.mockResolvedValue({ ...DATA, points_note: note });
     const { unmount } = renderPanel();
     expect(await screen.findByTestId("points-note")).toHaveTextContent(note);

@@ -44,8 +44,12 @@ def _extract_orders_from_payload(payload: Any) -> list[Any]:
     return []
 
 
-#: Shown under a curve drawn from LEAN's equity chart (#1394).
-LEAN_POINTS_NOTE = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day."
+#: Shown under a curve drawn from a run's ``summary``, which LEAN thins to as little as one point a week
+#: (#1394). ``backtest_results`` has a point every midnight, so its curve needs no note.
+SUMMARY_POINTS_NOTE = (
+    "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, "
+    "so a short rise or fall may not show."
+)
 
 
 def _extract_chart_series(
@@ -182,7 +186,7 @@ def get_run_equity_curve(client: Any, run_id: str) -> dict[str, Any]:
     return {
         "run_id": run_id,
         "source": source,
-        "points_note": LEAN_POINTS_NOTE if source in ("backtest_results", "summary") else None,
+        "points_note": SUMMARY_POINTS_NOTE if source == "summary" else None,
         "points": points,
         "count": len(points),
         "error": None if points else "equity series not found in artifacts",
@@ -1308,8 +1312,9 @@ def get_run_benchmark_comparison(
     recorded_daily = bool(strat_map)
     points_note = None
     if not recorded_daily:
-        # No such record: the chart is still drawn from LEAN's Strategy Equity points, which on a
-        # long run span more than a day, so no daily measure is calculated from them.
+        # No such record: the chart is still drawn from LEAN's Strategy Equity points. They aren't one
+        # per session (backtest_results also has midnights; a summary's can be a week apart), so no
+        # daily measure is calculated from them.
         curve = get_run_equity_curve(client, run_id)
         points_note = curve.get("points_note")
         for p in curve.get("points", []):

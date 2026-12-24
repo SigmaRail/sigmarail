@@ -566,11 +566,15 @@ def test_benchmark_strip_without_a_captured_series_reads_the_price_return() -> N
     assert client.price_reads == ["QQQ"]
 
 
-LEAN_POINTS_NOTE = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day."
+SUMMARY_POINTS_NOTE = (
+    "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, "
+    "so a short rise or fall may not show."
+)
 
 
-def _candle_run():
-    """A run with no recorded daily equity: LEAN's candles [time, open, high, low, close] only.
+def _candle_run(stored_in="backtest_results"):
+    """A run with no recorded daily equity: LEAN's candles [time, open, high, low, close] only,
+    in the artifact ``stored_in``.
 
     By close the run goes 100,000 → 110,000 → 99,000 (−1%, 10% below its peak); by open it would go
     100,000 → 100,000 → 110,000 (+10%, no drawdown).
@@ -593,7 +597,7 @@ def _candle_run():
             if "FROM strategy_runs" in sql:
                 result.result_rows = [("run-1",)]
             elif "strategy_run_artifacts" in sql and "'v3_sessions'" not in sql:
-                if (parameters or {}).get("atype", "backtest_results") == "backtest_results":
+                if (parameters or {}).get("atype", "backtest_results") == stored_in:
                     result.result_rows = [(json.dumps(payload),)]
             elif "screener_price_tech_daily" in sql:
                 result.result_rows = [(day, 100.0) for day in days]
@@ -633,19 +637,24 @@ def test_returns_and_drawdown_without_recorded_daily_equity_use_the_closes() -> 
     assert normalized == [100.0, 110.0, 99.0]
 
 
-def test_each_curve_says_when_its_points_come_from_leans_chart() -> None:
+@pytest.mark.parametrize("stored_in, note", [("summary", SUMMARY_POINTS_NOTE), ("backtest_results", None)])
+def test_only_a_curve_from_the_summary_carries_the_note(stored_in, note) -> None:
     from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
 
-    client, _ = _candle_run()
-    assert get_run_equity_curve(client, "run-1")["points_note"] == LEAN_POINTS_NOTE
-    assert get_run_drawdown_analytics(client, "run-1")["points_note"] == LEAN_POINTS_NOTE
-    assert get_run_benchmark_comparison(client, "run-1")["points_note"] == LEAN_POINTS_NOTE
-    assert compare_runs(client, ["run-1"])["runs"][0]["points_note"] == LEAN_POINTS_NOTE
+    client, _ = _candle_run(stored_in)
+    curve = get_run_equity_curve(client, "run-1")
+    assert (curve["source"], curve["count"], curve["points_note"]) == (stored_in, 3, note)
+    assert get_run_drawdown_analytics(client, "run-1")["points_note"] == note
+    assert get_run_benchmark_comparison(client, "run-1")["points_note"] == note
+    assert compare_runs(client, ["run-1"])["runs"][0]["points_note"] == note
 
-    # A run that recorded its equity at each session draws those, not LEAN's chart.
+
+def test_a_curve_from_neither_artifact_carries_no_note() -> None:
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    # A run that recorded its equity at each session draws those.
     recorded, _ = _v3_benchmark_run()
     assert get_run_benchmark_comparison(recorded, "run-1")["points_note"] is None
-    # Without LEAN's chart there is nothing to say about it.
     empty = MagicMock()
     empty.query.return_value = MagicMock(result_rows=[])
     assert get_run_equity_curve(empty, "run-1")["points_note"] is None

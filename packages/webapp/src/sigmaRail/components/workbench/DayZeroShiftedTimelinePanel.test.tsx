@@ -97,10 +97,13 @@ describe("DayZeroShiftedTimelinePanel (issue #444)", () => {
     expect(screen.queryByText(/Time-Stop/)).toBeNull();
   });
 
-  it("shows the served note on where the equity points come from (#1394)", async () => {
-    const note = "These points come from LEAN's equity chart. On a long run, one point can cover more than one day.";
+  it("leaves the summary note to the drawdown chart on the same page (#1394)", async () => {
+    const note =
+      "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, so a short rise or fall may not show.";
     renderPanel({ isV3: true, pointsNote: note });
-    expect(await screen.findByTestId("points-note")).toHaveTextContent(note);
+    await waitFor(() => expect(dayRows().length).toBeGreaterThan(0));
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.queryByTestId("points-note")).toBeNull();
   });
 
   it("starts Day 0 at the next session when the first buy's date isn't one", async () => {
