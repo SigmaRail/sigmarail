@@ -205,6 +205,7 @@ def test_apply_without_an_approved_list_it_can_read_does_nothing(monkeypatch, tm
         "printed.txt": (report([], applied=False), "line 1, is not a line"),
         "cut.jsonl": (good + good[:40], "line 2, is not a line"),
         "older.jsonl": (good.replace('"not_resent"', '"other"'), "line 1, is not a line"),
+        "nocontents.jsonl": (good.replace('"contents"', '"other"'), "line 1, is not a line"),
         "twice.jsonl": (good * 2, "twice"),
     }
     for name, (text, said) in cases.items():
@@ -298,6 +299,13 @@ class _World:
         self.client.command(
             f"INSERT INTO daily (ticker, date, marketcap, lastupdated) VALUES ('{ticker}', '{day}', {marketcap}, "
             f"'{updated}')")
+
+    def caps(self, ticker, first, last, updated=STORED):
+        """A ``daily`` row on every day from ``first`` to ``last``."""
+        self.client.command(
+            f"INSERT INTO daily (ticker, date, marketcap, lastupdated) SELECT '{ticker}', toDate('{first}') + number, "
+            f"1.0, '{updated}' FROM numbers(dateDiff('day', toDate('{first}'), toDate('{last}')) + 1) "
+            "SETTINGS max_partitions_per_insert_block = 0")
 
     def rows(self, sql):
         return [tuple(str(v) for v in row) for row in self.client.query(sql).result_rows]
@@ -905,6 +913,54 @@ def test_only_renames_with_the_approved_rows_move(world, tmp_path):
 
 
 @needs_local
+def test_a_row_with_another_value_than_the_approved_one_stays(world, tmp_path):
+    day = "2023-05-01"
+    _agreeing(world, *((day, name, f"{name}2") for name in ("SAME", "MOVED", "REMOVED")))
+    for name in ("SAME", "MOVED", "REMOVED"):
+        world.cap(name, "2020-06-01")
+        world.cap(name, "2020-06-02")
+        world.cap(f"{name}2", "2020-06-02", 5.0, LATER)  # the later version, so the old one is removed
+    approved = _approve(world, tmp_path)
+    assert all(entry.contents["daily"].keys() == {"moved", "removed"} for entry in approved.values())
+    world.cap("MOVED", "2020-06-01", 7.0, LATER)
+    world.cap("REMOVED", "2020-06-02", 7.0)
+    before = world.daily("MOVED", "MOVED2", "REMOVED", "REMOVED2")
+    results = world.run(apply=True, approved=approved)
+    assert {old: (r.check, r.left) for old, r in results.items()} == {
+        "SAME": ("", ""),
+        **{name: (CHANGED_SINCE_APPROVAL, "daily has rows to move or remove with other values than the approved ones")
+           for name in ("MOVED", "REMOVED")}}
+    assert world.daily("MOVED", "MOVED2", "REMOVED", "REMOVED2") == before
+    assert world.daily("SAME", "SAME2") == [("SAME2", "2020-06-01", 1.0), ("SAME2", "2020-06-02", 5.0)]
+
+
+@needs_local
+def test_along_an_approved_chain_a_changed_value_is_seen_after_an_earlier_step_moved(world, monkeypatch, tmp_path):
+    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    world.cap("A", "2010-01-04")
+    world.cap("B", "2018-01-02")
+    approved = _approve(world, tmp_path)
+    write = FundamentalsRenamer._write
+
+    def write_once(self, batch, checked):
+        write(self, batch, checked)
+        if [c.rename.old for c in batch] == ["A"]:
+            raise RuntimeError("stopped")
+
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_write", write_once)
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, approved=approved)
+    assert world.daily("A", "B") == [("B", "2010-01-04", 1.0), ("B", "2018-01-02", 1.0)]
+    world.cap("B", "2018-01-02", 7.0, LATER)
+    assert world.run(apply=True, approved=approved)["B"].check == CHANGED_SINCE_APPROVAL
+    world.cap("B", "2018-01-02", 1.0)
+    world.client.command("DELETE FROM daily WHERE ticker = 'B' AND marketcap = 7")
+    assert world.run(apply=True, approved=approved)["B"].status == APPLIED
+    assert world.daily("A", "B", "C") == [("C", "2010-01-04", 1.0), ("C", "2018-01-02", 1.0)]
+
+
+@needs_local
 def test_approved_dates_are_compared_when_only_some_tables_have_rows(world, tmp_path):
     _agreeing(world, ("2023-05-01", "OTHER", "OTHER2"))
     world.cap("OTHER", "2020-06-01")
@@ -1104,7 +1160,7 @@ def test_holdings_left_out_since_the_approval_are_kept(world, tmp_path):
 
 
 def test_a_started_rename_removes_no_more_holdings_than_approved():
-    approved = fr.Approved({"sf3": 2}, {}, {"sf3": 1}, {}, {}, ())
+    approved = fr.Approved({"sf3": 2}, {}, {"sf3": 1}, {}, {}, {}, ())
     gap = partial(fr.approval_gap, approved=approved, tables=["sf3"], started=["sf3"])
     assert not gap(FundamentalsResult(AB, APPLIED, moved={"sf3": 1}, superseded={"sf3": 1}, not_resent={"sf3": 1}))
     assert gap(FundamentalsResult(AB, APPLIED, moved={"sf3": 1}, not_resent={"sf3": 2})) == (
@@ -1277,30 +1333,45 @@ def _another_value_at(world, table, old, new, day):
     return column
 
 
-# The first ``daily`` day sent again, the day of the row, and the tables where its new copy counts as sent again.
+# The first and last ``daily`` days sent again, the day of the row, and the tables where its new copy counts as sent
+# again.
 QUARTER_EARLIER = {
-    "QUARTER": ("2011-08-15", "2011-06-30", ("sf2", "sf3a")),
-    "ATQUARTEREND": ("2011-06-30", "2011-03-31", ("sf2", "sf3a")),
-    "TOOEARLY": ("2011-08-15", "2011-06-29", ()),
-    "NOWINDOW": (None, "2011-06-30", ()),
-    "ONEDAY": ("2023-05-01", "2023-03-31", ()),
+    "QUARTER": ("2011-08-15", "2023-05-01", "2011-06-30", ("sf2", "sf3a")),
+    "ATQUARTEREND": ("2011-06-30", "2023-05-01", "2011-03-31", ("sf2", "sf3a")),
+    "TOOEARLY": ("2011-08-15", "2023-05-01", "2011-06-29", ()),
+    "NOWINDOW": (None, None, "2011-06-30", ()),
+    "ONEDAY": ("2023-05-01", "2023-05-01", "2023-03-31", ()),
+    "TWODAYS": ("2023-04-30", "2023-05-01", "2023-03-31", ()),  # the day before, corrected the day after
+    "ONEOLDDAY": ("2011-08-15", "2011-08-15", "2011-06-30", ()),
 }
+
+
+@pytest.mark.parametrize("first, renamed, days, start", [
+    ("2023-01-01", "2023-05-01", 60, "2022-12-31"),
+    ("2023-01-01", "2023-05-01", 59, "2023-01-01"),  # under half of the 120 days
+    ("2023-01-02", "2023-05-01", 80, "2023-01-02"),  # no whole quarter
+    ("2023-06-30", "2023-07-01", 2, "2023-06-30"),  # a quarter end, corrected the day after the rename
+])
+def test_the_window_reaches_back_a_quarter_only_when_a_history_was_sent_again(first, renamed, days, start):
+    table = next(t for t in COVERED_TABLES if t.name == "sf2")
+    dates = map(date.fromisoformat, (first, renamed))
+    assert table.window_start(*dates, days) == date.fromisoformat(start)
 
 
 @needs_local
 def test_ownership_rows_are_sent_again_from_a_quarter_before_the_daily_window(world):
     cases = {
-        f"{name}{table}": (table, first, day, table in tables)
-        for name, (first, day, tables) in QUARTER_EARLIER.items() for table in UNDATED
+        f"{name}{table}": (table, first, last, day, table in tables)
+        for name, (first, last, day, tables) in QUARTER_EARLIER.items() for table in UNDATED
     }
     _agreeing(world, *(("2023-05-01", old, f"{old}2") for old in cases))
     columns = {}
-    for old, (table, first, day, _) in cases.items():
+    for old, (table, first, last, day, _) in cases.items():
         if first:
-            world.cap(f"{old}2", first)
+            world.caps(f"{old}2", first, last)
         columns[table] = _another_value_at(world, table, old, f"{old}2", day)
     results = world.run(apply=True, tables=COVERED_TABLES)
-    for old, (table, _, _, removed) in cases.items():
+    for old, (table, _, _, _, removed) in cases.items():
         result, column = results[old], columns[table]
         stored = world.rows(f"SELECT ticker, {column} FROM {table} WHERE ticker IN ('{old}', '{old}2') ORDER BY ticker")
         backup = world.rows(f"SELECT {column}, reason FROM {table}_rename_backup WHERE ticker = '{old}'")
@@ -1326,7 +1397,7 @@ def test_a_former_holders_undated_row_from_before_the_window_refuses_the_rename(
         world.listed(new, f"Y{case}", "2005-01-03")
         for symbol in (old, new):
             world.filing(symbol, "2014-09-30", "2014-11-03")
-        world.cap(new, first)
+        world.caps(new, first, "2015-01-02")
         _another_value_at(world, table, old, new, day)
     results = world.run(apply=True, tables=COVERED_TABLES)
     for case, (table, first, day) in cases.items():
@@ -1336,6 +1407,32 @@ def test_a_former_holders_undated_row_from_before_the_window_refuses_the_rename(
         else:
             assert (result.check, result.shared) == (NEW_SYMBOL_SHARED, {table: 1}), case
             assert world.rows(f"SELECT count() FROM {table} WHERE ticker = 'A{case}'") == [("1",)], case
+
+
+@needs_local
+def test_a_stopped_run_keeps_the_old_row_when_another_company_may_own_the_new_one(world, monkeypatch):
+    _agreeing(world, *(("2023-05-01", old, f"{old}2") for old in ("SAME", "OTHER")))
+    for old in ("SAME", "OTHER"):
+        world.caps(f"{old}2", "2011-08-15", "2023-05-01")
+        column = _another_value_at(world, "sf3a", old, f"{old}2", "2011-06-30")
+    delete = FundamentalsRenamer._delete
+
+    def stop(self, table, params):
+        if table.name == "sf3a":
+            raise RuntimeError("stopped")
+        delete(self, table, params)
+
+    with monkeypatch.context() as m:
+        m.setattr(FundamentalsRenamer, "_delete", stop)
+        with pytest.raises(RuntimeError, match="stopped"):
+            world.run(apply=True, tables=COVERED_TABLES)
+    # Since then, the vendor says that another company took the symbol in 2012, so it may own the row of 2011.
+    world.renames(("2012-01-04", "FIRST", "OTHER2"))
+    results = world.results(apply=True, tables=COVERED_TABLES)
+    assert [(r.rename.old, r.check, r.superseded) for r in results if r.status == REFUSED] == [
+        ("OTHER", fr.NEW_ROWS_DIFFER, {"sf3a": 1})]
+    assert world.rows(f"SELECT ticker, {column} FROM sf3a FINAL ORDER BY ticker") == [
+        ("OTHER", "1.0"), ("OTHER2", "5.0"), ("SAME2", "5.0")]
 
 
 @needs_local
@@ -1351,7 +1448,7 @@ def test_a_holder_not_known_is_the_same_company_a_quarter_before_the_window_only
         world.listed(f"N{case}", f"X{case}")
         for symbol in (f"O{case}", f"N{case}"):
             world.filing(symbol, "2014-09-30", "2014-11-03")
-        world.cap(f"N{case}", "2011-08-15")
+        world.caps(f"N{case}", "2011-08-15", "2023-05-01")
         _another_value_at(world, "sf3a", f"O{case}", f"N{case}", day)
     results = world.run(tables=COVERED_TABLES)
     assert {case: results[f"O{case}"].check for case in cases} == {
