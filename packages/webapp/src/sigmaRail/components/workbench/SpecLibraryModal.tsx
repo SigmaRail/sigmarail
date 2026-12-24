@@ -229,6 +229,8 @@ export function SpecLibraryModal({
           event.preventDefault();
           openedCopy.current = false;
           focusReturn.onOpenAutoFocus();
+          // The dialog itself, so a screen reader says its title and the next Tab is its first control (#1412).
+          (event.currentTarget as HTMLElement).focus();
         }}
         onCloseAutoFocus={(event) => {
           if (!openedCopy.current) return focusReturn.onCloseAutoFocus(event);
