@@ -5,7 +5,7 @@
 # (field label|when|then|priority|once), set_name, set_schedule, set_query, set_allocation (field),
 # set_param, set_def (value null removes), set_regime (value null removes), set_risk_mode (mode
 # none|rules).
-# insert_method (method) adds a method from GetSigmaRailStrategyMethods. It is refused if it would replace anything the strategy already has, or if a method it requires is missing. Its rules go first in their slot. In Alpha, Portfolio and Execution the first rule that applies wins, so check the order afterwards and use move_rule if a new rule hides one you want. To change a starting value, add a set_param after it in the same call.
+# insert_method (method) adds a method from GetSigmaRailStrategyMethods. It is refused if it would replace a rule, setting or definition of the same name, a Universe query, a market regime or an allocation setting the strategy already has, or if a method it requires is not inserted yet. If the strategy's Risk is none, a method that adds Risk rules switches it to Risk rules; no rule or setting is lost. Its rules go first in their slot. In Alpha, Portfolio and Execution the first rule that applies wins, so check the order afterwards and use move_rule if a new rule hides one you want. To change a starting value, add a set_param after it in the same call.
 # The result has the new irContentHash, the touched items, diagnostics, runnable, requirements and each rule's
 # readable description. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block an
 # edit or a run, and their texts are in GetSigmaRailStrategyAuthoring.

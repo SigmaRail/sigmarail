@@ -107,9 +107,7 @@ user asks to save it. These write only tenant-owned AppTension PostgreSQL record
 strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations
 addressed by rule ID with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and
 retry. To fill a slot from a ready-made method, read `GetSigmaRailStrategyMethods` and send an
-`insert_method` operation with `EditSigmaRailStrategy`: it only adds, and is refused when it would
-replace anything the strategy has or when a method it requires is missing
-([ADR 0054](../../docs/adr/0054-slot-authoring-facts.md) rule 5). Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
+`insert_method` operation with `EditSigmaRailStrategy`: it is refused when it would replace a rule, setting or definition of the same name, a Universe query, a market regime or an allocation setting the strategy already has, or when a method it requires is not inserted yet. If the strategy's Risk is none, a method that adds Risk rules switches it to Risk rules; no rule or setting is lost ([ADR 0054](../../docs/adr/0054-slot-authoring-facts.md) rule 5). Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
 edit also return `requirements`, which never block; their texts are in `GetSigmaRailStrategyAuthoring`.
 For backtests, use
 `SubmitSigmaRailBacktest` with an explicit date range and stable idempotency key; the strategy
