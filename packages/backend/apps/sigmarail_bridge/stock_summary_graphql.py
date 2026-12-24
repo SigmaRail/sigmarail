@@ -437,7 +437,7 @@ class SigmaRailStockSummary(graphene.ObjectType):
             "for. prior_available: the stock has no session on the date asked for, so this is the latest one "
             "before it. no_data: no date was given and no prices are stored for the ticker. "
             "no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the "
-            "last two, every part is null."
+            "last two, every part except listing is null."
         ),
     )
     has_earlier_bars = graphene.Boolean(

@@ -146,9 +146,12 @@ def test_a_stopped_ticker_gives_its_last_session(store):
     assert dates(store.read(as_of=FRI)) == ("prior_available", date(2024, 3, 1), FRI, date(2024, 3, 1), FRI)
 
 
+UNKNOWN_LISTING = {"isdelisted": None, "companysite": None, "secfilings": None}
+
+
 def assert_no_session(answer: dict) -> None:
     assert answer["asOfDate"] is None and answer["hasEarlierBars"] is None
-    assert {part: answer[part] for part in PARTS} == dict.fromkeys(PARTS)
+    assert {part: answer[part] for part in PARTS} == {**dict.fromkeys(PARTS), "listing": UNKNOWN_LISTING}
     assert answer["errors"] == {}
 
 
@@ -210,6 +213,35 @@ def test_the_listing_is_todays_whichever_session_is_asked_for(store):
     today = {"isdelisted": True, "companysite": "http://a.example", "secfilings": "https://www.sec.gov/a"}
     assert store.part("listing") == today
     assert store.part("listing", as_of=THU) == today
+
+
+@pytest.mark.parametrize(("ticker", "as_of", "status"), [
+    ("AAA", date(2024, 6, 26), "no_data_on_or_before_as_of"),
+    ("NEW", None, "no_data"),
+])
+def test_the_listing_is_returned_when_there_is_no_session(store, ticker, as_of, status):
+    store.prices("AAA", [THU, FRI])
+    store.add("tickers", listed("stocks", ticker=ticker, companysite="http://a.example"))
+    answer = store.read(ticker, as_of)
+    assert (answer["availabilityStatus"], answer["asOfDate"], answer["errors"]) == (status, None, {})
+    assert {part: value for part in PARTS if (value := answer[part]) is not None} == {
+        "listing": {"isdelisted": False, "companysite": "http://a.example", "secfilings": None}}
+
+
+def test_a_failed_listing_is_an_error_when_there_is_no_session(store):
+    store.client.command("DROP TABLE tickers")
+    answer = store.read()
+    assert answer["listing"] is None and set(answer["errors"]) == {"listing"}
+
+
+@pytest.mark.parametrize("newer", ["1", "2"])
+def test_of_two_stocks_rows_the_one_updated_last_is_used(store, newer):
+    store.prices("AAA", [FRI])
+    store.add("tickers", *(listed("stocks", permaticker=n, companysite=f"https://{n}.example",
+                                  lastupdated=NEW if n == newer else OLD) for n in ("1", "2")),
+              listed("funds", permaticker="3", companysite="https://3.example",
+                     lastupdated=datetime(2099, 1, 1, tzinfo=timezone.utc)))
+    assert store.part("listing")["companysite"] == f"https://{newer}.example"
 
 
 @pytest.mark.parametrize(("stored", "expected"), [("Y", True), ("N", False), ("", None)])
@@ -766,7 +798,7 @@ class Recorded:
     ("AAA", ("valuation",), {"daily_valuation", FUNDAMENTALS}, 2),
     ("AAA", ("ratings", "ownership"), {RATINGS, OWNERSHIP}, 2),
     ("AAA", ("quarters",), {"arq", "sf1"}, 1),
-    ("NOPE", PARTS, set(), 0),
+    ("NOPE", PARTS, {"tickers"}, 1),
 ])
 def test_only_the_parts_asked_for_are_read(store, ticker, parts, tables, reads):
     store.prices("AAA", [FRI])

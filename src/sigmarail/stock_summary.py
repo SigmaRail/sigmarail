@@ -140,7 +140,7 @@ _LISTING_SQL = f"""
 SELECT {', '.join(_LISTING.values())}
 FROM tickers FINAL
 WHERE ticker = {{ticker:String}} AND `table` IN ('stocks', 'funds')
-ORDER BY `table` = 'stocks' DESC
+ORDER BY `table` = 'stocks' DESC, lastupdated DESC
 LIMIT 1
 """
 
@@ -227,6 +227,8 @@ _PART_READS: dict[str, tuple[str, ...]] = {
     "quarters": ("quarters",), "years": ("years",), "bars": ("bars",),
 }
 PARTS = tuple(_PART_READS)
+#: Reads with no date in them, so they run whether or not the ticker has a session.
+_UNDATED_READS = frozenset({"listing"})
 
 
 def _read(name: str, client: Any, params: dict[str, Any]) -> dict[str, Any]:
@@ -280,7 +282,7 @@ def stock_summary(
     Returns ``ticker``, ``asOfDate`` (the session), ``requestedAsOfDate``, ``latestAvailableDate``
     (the ticker's), ``latestLoadedDate`` (any ticker's), ``availabilityStatus``, ``hasEarlierBars``
     (``None`` unless ``bars`` is asked for), each part asked for, and ``errors``: the exception of
-    each part whose read failed. With no session every part is ``None``.
+    each part whose read failed. With no session every part but ``listing`` is ``None``.
     """
     wanted = tuple(dict.fromkeys(parts))
     if unknown := [part for part in wanted if part not in _PART_READS]:
@@ -300,12 +302,13 @@ def stock_summary(
     # A thread for each read and one for the newest loaded date, which no read waits for.
     with opened as shared, ThreadPoolExecutor(max_workers=1 + len(reads)) as pool:
         loaded = pool.submit(shared.query, _LOADED_SQL)
+        running = {name: pool.submit(_read, name, shared, {"ticker": ticker})
+                   for name in reads if name in _UNDATED_READS}
         latest_available, count, session, first = shared.query(_SESSION_SQL, parameters=lookup).result_rows[0]
-        running = {}
         if session is not None:
             params = {"ticker": ticker, "session": session, "count": count, "first": first,
                       "before": max(0, count - sessions) if sessions else 0}
-            running = {name: pool.submit(_read, name, shared, params) for name in reads}
+            running |= {name: pool.submit(_read, name, shared, params) for name in reads if name not in running}
         latest_loaded = loaded.result().result_rows[0][0]
         answer: dict[str, Any] = {
             "ticker": ticker,
@@ -318,11 +321,11 @@ def stock_summary(
             **dict.fromkeys(wanted),
             "errors": {},
         }
-        if session is None:
-            return answer
-        if "bars" in wanted:
+        if session is not None and "bars" in wanted:
             answer["hasEarlierBars"] = sessions is not None and count > sessions
         for part in wanted:
+            if not running.keys() >= set(_PART_READS[part]):  # no session to read it for
+                continue
             failure = next((error for read in _PART_READS[part]
                             if (error := running[read].exception()) is not None), None)
             if failure is not None:

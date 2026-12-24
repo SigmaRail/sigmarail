@@ -453,7 +453,7 @@ def test_the_mcp_operation_needs_a_number_of_bars(post, sessions):
     client.assert_not_called()
 
 
-def test_no_session_gives_null_parts_and_no_error(store, post):
+def test_no_session_gives_null_parts_but_the_listing_and_no_error(store, post):
     store.prices("AAPL", [FRI])
     store.prices("SPY", [THU])
     answer = post(OPERATION.read_text(), sessions=5, asOfDate="2024-06-27")
@@ -468,6 +468,7 @@ def test_no_session_gives_null_parts_and_no_error(store, post):
                 "availabilityStatus": "no_data_on_or_before_as_of",
                 "hasEarlierBars": None,
                 **dict.fromkeys(PARTS),
+                "listing": {"isdelisted": None, "companysite": None, "secfilings": None},
             }
         }
     }

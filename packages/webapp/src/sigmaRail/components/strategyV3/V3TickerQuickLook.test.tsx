@@ -244,6 +244,13 @@ describe("links to other sites (#1441)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("don't say a stock with no prices and no stored listing failed to load", async () => {
+    links.mockResolvedValue({ names: null, listing: { isdelisted: null, companysite: null, secfilings: null } });
+    renderQuickLook();
+    const row = await screen.findByRole("navigation", { name: "Links to other sites" });
+    expect(row.textContent).toBe("Yahoo FinanceTradingViewFinvizStockAnalysis");
+  });
+
   it.each([
     ["the listing fails", () => links.mockResolvedValue({ names: { exchange: "NYSE" }, listing: null }), MARKET_LINKS],
     ["the whole request fails", () => links.mockRejectedValue(new Error("no")), MARKET_LINKS.map((link) => (link[0] === "TradingView" ? ["TradingView", "https://www.tradingview.com/chart/?symbol=BBB"] : link))],

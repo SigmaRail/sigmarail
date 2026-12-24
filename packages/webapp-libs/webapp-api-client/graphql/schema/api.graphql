@@ -260,7 +260,7 @@ type SigmaRailStockSummary {
   latestAvailableDate: String
   "The latest session stored for any stock. When asOfDate is earlier than this, the figures are not current. Null only when no prices are stored at all."
   latestLoadedDate: String
-  "How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null."
+  "How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part except listing is null."
   availabilityStatus: String!
   "True when the stock has sessions earlier than the ones asked for in bars. False when it has none, or when the whole history was asked for. Null when there is no session or bars wasn't requested. Use this, not the number of bars, to tell whether the history is complete."
   hasEarlierBars: Boolean

@@ -4349,7 +4349,7 @@ export type SigmaRailStockSummary = {
   __typename?: 'SigmaRailStockSummary';
   /** The session the figures are for. Null when the stock has no session on or before the date asked for. */
   asOfDate?: Maybe<Scalars['String']['output']>;
-  /** How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null. */
+  /** How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part except listing is null. */
   availabilityStatus: Scalars['String']['output'];
   /** Daily price bars, oldest first, ending at asOfDate. Prices and volumes are adjusted for splits up to the last data load, and not for dividends. A session without a complete price has no bar, but still counts toward the sessions asked for and the averages. So fewer bars than you asked for doesn't mean the history is complete: read hasEarlierBars. Null when there is no session. */
   bars?: Maybe<Array<SigmaRailStockSummaryBar>>;
