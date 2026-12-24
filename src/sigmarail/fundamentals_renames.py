@@ -9,11 +9,12 @@ One check per rename decides all seven tables: on every ``sf1`` period both
 symbols hold, revenue, assets and net income must agree, and ACTIONS and TICKERS
 must show the renamed company as the only one the old symbol's rows can belong
 to (``candidates_sql``). Where the new symbol already holds a row's key, it must
-hold the same values, on a date no other holder of that symbol can own
-(``conflicts_sql``). An accepted rename's rows are backed up unchanged, moved
-where the new symbol lacks the key, logged, and then removed from the old symbol,
-only while they still equal their backup and the new symbol's rows. ClickHouse
-selects and copies the rows; Python only holds the list of renames.
+hold the same values or a row with a later ``lastupdated`` (``differing_sql``), on
+a date no other holder of that symbol can own (``shared_sql``). An accepted
+rename's rows are backed up unchanged, moved where the new symbol lacks the key,
+logged, and then removed from the old symbol, only while they still equal their
+backup and the new symbol's row is the same or later. ClickHouse selects and
+copies the rows; Python only holds the list of renames.
 
 Without ``--apply`` nothing is written. ``--apply`` moves only what an approved
 report lists (``read_approved``). Rule 6 (numbered keys) is not here.
@@ -153,7 +154,9 @@ class FundamentalsResult:
     superseded: Dict[str, int] = field(default_factory=dict)
     # table -> keys counted above that an earlier step of the company brought to the old symbol
     arrived: Dict[str, int] = field(default_factory=dict)
-    # table -> keys the new symbol holds with other values, or that may be another holder's there
+    # table -> superseded keys whose old copy has other values and is removed: the new symbol's row is later
+    outdated: Dict[str, int] = field(default_factory=dict)
+    # table -> keys the new symbol holds with other values and no later row, or that may be another holder's there
     differing: Dict[str, int] = field(default_factory=dict)
     # table -> each value column that differs, with its number of keys
     differing_columns: Dict[str, Dict[str, int]] = field(default_factory=dict)
@@ -189,6 +192,7 @@ class FundamentalsResult:
             "moved": self.moved,
             "superseded": self.superseded,
             "arrived": self.arrived,
+            "outdated": self.outdated,
             "differing": self.differing,
             "differing_columns": self.differing_columns,
             "shared": self.shared,
@@ -212,6 +216,7 @@ class Approved:
     moved: Mapping[str, int]
     superseded: Mapping[str, int]
     arrived: Mapping[str, int]
+    outdated: Mapping[str, int]
     # The rename's own dates, start margin and current symbol, as the report writes them.
     span: Tuple[Any, ...]
 
@@ -233,7 +238,7 @@ def read_approved(path: Path) -> Dict[Key, Approved]:
             key = (date.fromisoformat(line["rename_date"]), str(line["old_ticker"]), str(line["new_ticker"]))
             counts = [
                 {str(table): int(count) for table, count in line[name].items()}
-                for name in ("moved", "superseded", "arrived")
+                for name in ("moved", "superseded", "arrived", "outdated")
             ]
             entry, status = Approved(*counts, _span(line)), line["status"]
         except (ValueError, KeyError, TypeError, AttributeError) as error:
@@ -257,9 +262,10 @@ def approval_gap(
     ``tables`` are the ones not yet logged for the rename. Where a stopped run has
     already copied rows (``started``), an earlier step of the company has brought
     some, or this run is ``moving`` them, only the number of the old symbol's own
-    rows can be compared.
+    rows can be compared. Rows an earlier step brought can be older copies too, so
+    their number is allowed on top of the approved older copies.
     """
-    then = approved or Approved({}, {}, {}, ())
+    then = approved or Approved({}, {}, {}, {}, ())
     begun = set(started)
     # The approved dates cover every table the list has rows in, so all of those must still be to do.
     untouched = not moving and not begun and (then.moved.keys() | then.superseded.keys()) <= set(tables)
@@ -277,6 +283,9 @@ def approval_gap(
                 f"{table} has {now[0]} rows to move and {now[1]} already under the new symbol, "
                 f"approved {was[0]} and {was[1]}"
             )
+        older, allowed = result.outdated.get(table, 0), then.outdated.get(table, 0)
+        if older > allowed + max(brought - before, 0):
+            parts.append(f"{table} has {older} older copies with other values to remove, approved {allowed}")
     if untouched and approved and not parts and _span(result.summary()) != approved.span:
         parts.append("as many rows as approved, but other dates or another current symbol")
     return "; ".join(parts)
@@ -657,38 +666,45 @@ WHERE ticker IN {symbols} AND date >= {{first:Date}} AND date <= {{last:Date}}
                   AND date >= {{first:Date}} AND date <= {{last:Date}})"""
 
 
-def differing_sql(table: CoveredTable, columns: Sequence[str], backup: bool = False) -> str:
-    """Per rename and value column of ``columns``, the keys whose two rows hold another value there.
+def differing_sql(
+    table: CoveredTable, columns: Sequence[str], backup: bool = False, dated: bool = True,
+) -> str:
+    """Per rename and value column of ``columns``, the keys whose two rows hold another value there,
+    apart for the keys where the second row is the later one.
 
     One row is the old symbol's, stored or (``backup``) as backed up; the other is
     the row stored for the same key under the pair's symbol. ``columns`` can be any
-    part of the table's: the parts' answers together are the whole table's.
+    part of the table's: the parts' answers together are the whole table's. The
+    later row is the one with the later ``lastupdated``; without that column
+    (``dated``) there is none.
     """
     key = ", ".join(table.key)
     values = ", ".join(f"sipHash128(toString(tuple({c})))" for c in columns)
+    stamp = "lastupdated" if dated else "0"
     old = (
-        f"""SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, date AS day, ({key},) AS k, [{values}] AS v
+        f"""SELECT toString(ticker) AS o, new_ticker AS n, rename_date AS d, date AS day, ({key},) AS k,
+                 [{values}] AS v, {stamp} AS u
           FROM {table.backup} WHERE {IN_BATCH} AND date >= {{first:Date}} AND date <= {{last:Date}}""" if backup else
-        f"""SELECT toString(ticker) AS o, date AS day, ({key},) AS k, [{values}] AS v
+        f"""SELECT toString(ticker) AS o, date AS day, ({key},) AS k, [{values}] AS v, {stamp} AS u
           FROM {table.name} FINAL WHERE ticker IN {{o:Array(String)}} AND {IN_READS}"""
     )
     return f"""
-SELECT o, n, d, name, groupUniqArray(k)
+SELECT o, n, d, name, later, groupUniqArray(k)
 FROM (
-    SELECT a.o AS o, a.n AS n, a.d AS d, toString(a.k) AS k,
+    SELECT a.o AS o, a.n AS n, a.d AS d, toString(a.k) AS k, b.u > a.u AS later,
            arrayJoin(arrayFilter((c, x, y) -> x != y, {{columns:Array(String)}}, a.v, b.v)) AS name
     FROM (
-        SELECT r.o AS o, r.n AS n, r.d AS d, r.s AS s, t.k AS k, t.v AS v
+        SELECT r.o AS o, r.n AS n, r.d AS d, r.s AS s, t.k AS k, t.v AS v, t.u AS u
         FROM ({old}) AS t
         INNER JOIN ({PAIRS_SQL}) AS r ON t.o = r.o{" AND t.n = r.n AND t.d = r.d" if backup else ""}
         WHERE t.day >= r.f AND t.day <= r.d
     ) AS a
     INNER JOIN (
-        SELECT toString(ticker) AS s, ({key},) AS k, [{values}] AS v
+        SELECT toString(ticker) AS s, ({key},) AS k, [{values}] AS v, {stamp} AS u
         FROM {table.name} FINAL WHERE ticker IN {{s:Array(String)}} AND {IN_READS}
     ) AS b ON a.s = b.s AND a.k = b.k
 )
-GROUP BY o, n, d, name"""
+GROUP BY o, n, d, name, later"""
 
 
 def backup_ddl(table: CoveredTable) -> str:
@@ -777,6 +793,15 @@ def leftover_sql(table: CoveredTable) -> str:
         f"SELECT ticker, new_ticker, rename_date, count() FROM {table.backup} WHERE (toString(ticker), {key}) IN "
         f"(SELECT toString(ticker), {key} FROM {table.name} WHERE ticker IN "
         f"(SELECT DISTINCT ticker FROM {table.backup})) GROUP BY ticker, new_ticker, rename_date"
+    )
+
+
+def old_rows_sql(table: CoveredTable) -> str:
+    """Per rename (o, n, d), the keys stored under its old symbol and dated up to it."""
+    return (
+        f"SELECT r.1 AS o, r.2 AS n, toDate(r.3) AS d, uniqExact({', '.join(table.key)}) FROM {table.name} AS t "
+        "INNER JOIN (SELECT arrayJoin(arrayZip({o:Array(String)}, {n:Array(String)}, {d:Array(String)})) AS r) AS p "
+        "ON toString(t.ticker) = r.1 WHERE t.ticker IN {o:Array(String)} AND t.date <= toDate(r.3) GROUP BY o, n, d"
     )
 
 
@@ -1003,16 +1028,21 @@ class FundamentalsRenamer:
     def _unfinished(
         self, results: Mapping[Key, FundamentalsResult], tickers: Optional[Set[str]], wanted: Optional[Set[Key]],
     ) -> List[FundamentalsResult]:
-        """The renames a stopped run started that no longer pass.
+        """The renames a stopped run started that no longer pass, or that no record names any more.
 
         Their copied rows are under both symbols, or some tables have moved and others still hold old rows.
         """
         logged, filled = self.logged(), self._backed_up(filled_sql)
+        # A logged rename ACTIONS no longer has, or whose company has its old symbol back, was not checked.
+        waiting = self._old_rows({
+            key: [table for table in self.tables if table.name not in tables]
+            for key, tables in logged.items() if key not in results
+        })
         # One that only the approved list left still passes: a later list finishes it.
-        waiting = {
+        waiting.update({
             key: {table: count for table, count in r.waiting.items() if count}
             for key, r in results.items() if r.check not in (NOT_APPROVED, CHANGED_SINCE_APPROVAL, WAITS_FOR_STEP)
-        }
+        })
         found = []
         for key in sorted(filled.keys() | waiting.keys()):
             day, old, new = key
@@ -1024,6 +1054,19 @@ class FundamentalsRenamer:
             found.append(FundamentalsResult(
                 Rename(date=day, old=old, new=new), REFUSED, STARTED_UNFINISHED, moved=copied,
             ))
+        return found
+
+    def _old_rows(self, tables_of: Mapping[Key, Sequence[CoveredTable]]) -> Dict[Key, Dict[str, int]]:
+        """Per rename and table named, the old symbol's stored keys dated up to the rename."""
+        found: Dict[Key, Dict[str, int]] = defaultdict(dict)
+        for table in self.tables:
+            for batch in _batches(sorted(key for key, tables in tables_of.items() if table in tables)):
+                params = {
+                    "o": [old for _, old, _ in batch], "n": [new for _, _, new in batch],
+                    "d": [day.isoformat() for day, _, _ in batch],
+                }
+                for key, count in self._keys_per_rename(old_rows_sql(table), params).items():
+                    found[key][table.name] = count
         return found
 
     def _to_apply(
@@ -1113,7 +1156,8 @@ class FundamentalsRenamer:
         self, passed: Sequence[Candidate], results: Mapping[Key, FundamentalsResult],
         logged: Mapping[Key, Mapping[str, int]],
     ) -> None:
-        """Refuse a rename where a later symbol's row for the same key differs, or may be another company's.
+        """Refuse a rename where a later symbol's row for the same key may be another company's, or
+        differs without being the later one.
 
         The old symbol's row would be removed as a copy, and the other one kept as the company's history.
         """
@@ -1134,9 +1178,14 @@ class FundamentalsRenamer:
                         results[key].shared[table.name] = shared
             # Renames of about the same time read the same partitions.
             todo.sort(key=lambda c: (results[_key(c.rename)].first_date or EPOCH, _key(c.rename)))
-            for key, columns in self._differences(table, todo, lambda c: c.symbols).items():
-                results[key].differing[table.name] = len(set().union(*columns.values()))
-                results[key].differing_columns[table.name] = {name: len(columns[name]) for name in sorted(columns)}
+            for key, (columns, outdated) in self._differences(table, todo, lambda c: c.symbols).items():
+                if columns:
+                    results[key].differing[table.name] = len(set().union(*columns.values()))
+                    results[key].differing_columns[table.name] = {
+                        name: len(columns[name]) for name in sorted(columns)
+                    }
+                if outdated:
+                    results[key].outdated[table.name] = len(outdated)
         for c in passed:
             result = results[_key(c.rename)]
             if result.shared:
@@ -1147,15 +1196,17 @@ class FundamentalsRenamer:
     def _differences(
         self, table: CoveredTable, renames: Sequence[Candidate], symbols: Callable[[Candidate], Sequence[str]],
         backup: bool = False,
-    ) -> Dict[Key, Dict[str, Set[str]]]:
-        """Per rename with a difference, each value column that differs and the keys it differs on.
+    ) -> Dict[Key, Tuple[Dict[str, Set[str]], Set[str]]]:
+        """Per rename with a difference: each value column that differs with its keys, where the row of
+        ``symbols`` is not the later one, and all the keys that differ where it is.
 
         The old symbol's stored or backed-up rows are compared with those of ``symbols``,
         in pieces that each fit the memory limit of one query. Nothing here catches an
         error: a piece that could not be read stops the run, and never counts as equal.
         """
-        found: Dict[Key, Dict[str, Set[str]]] = defaultdict(lambda: defaultdict(set))
+        found: Dict[Key, Tuple[Dict[str, Set[str]], Set[str]]] = defaultdict(lambda: (defaultdict(set), set()))
         columns = [c for c in self._stored_columns(table.name) if c not in ("ticker", "lastupdated", *table.key)]
+        dated = "lastupdated" in self._stored_columns(table.name)
         for batch in _batches(renames, RENAMES_PER_READ):
             pairs = [(c, symbol) for c in batch for symbol in symbols(c)]
             params = {
@@ -1166,10 +1217,11 @@ class FundamentalsRenamer:
                 continue
             params.update(_reads(first, last, partitions))
             for part in _batches(columns, COLUMNS_PER_READ):
-                for o, n, d, name, keys in self._query(
-                    differing_sql(table, part, backup), {**params, "columns": list(part)},
+                for o, n, d, name, later, keys in self._query(
+                    differing_sql(table, part, backup, dated), {**params, "columns": list(part)},
                 ):
-                    found[(_as_date(d), str(o), str(n))][str(name)].update(map(str, keys))
+                    columns_of, outdated = found[(_as_date(d), str(o), str(n))]
+                    (outdated if later else columns_of[str(name)]).update(map(str, keys))
         return found
 
     # writes
@@ -1223,7 +1275,8 @@ class FundamentalsRenamer:
             for keys, problem in (
                 (self._missing(table, params), "backed-up rows are not under the new symbol"),
                 (self._changed(table, todo), "stored rows no longer equal their backup"),
-                (self._changed(table, todo, new=True), "the new symbol's rows differ from the backed-up ones"),
+                (self._changed(table, todo, new=True),
+                 "the new symbol's rows differ from the backed-up ones and are not later"),
             ):
                 if keys:
                     raise RuntimeError(f"{table.name}: {problem}, so nothing was removed: " + ", ".join(
@@ -1286,7 +1339,8 @@ class FundamentalsRenamer:
     ) -> Dict[Tuple[date, str, str], int]:
         """Per rename, how many stored rows do not hold the backup's values.
 
-        The rows are the old symbol's or, with ``new``, the new symbol's.
+        The rows are the old symbol's or, with ``new``, the new symbol's, where a later row
+        may hold other values: it is the one to keep.
 
         The symbol's next holder can store rows on the same dates, so a key in the
         backup does not prove that the stored row is the one that was copied.
@@ -1294,7 +1348,10 @@ class FundamentalsRenamer:
         found = self._differences(
             table, renames, lambda c: (c.rename.new if new else c.rename.old,), backup=True,
         )
-        return {key: len(set().union(*columns.values())) for key, columns in found.items()}
+        counts = {
+            key: len(set().union(*columns.values(), () if new else later)) for key, (columns, later) in found.items()
+        }
+        return {key: count for key, count in counts.items() if count}
 
     def _delete(self, table: CoveredTable, params: Mapping[str, Any]) -> None:
         delete_and_wait(
@@ -1375,7 +1432,7 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
         (OLD_ROWS_UNEXPLAINED, "some of the old symbol's rows cannot be matched to a company"),
         (LATER_STEP_REFUSED, "a later rename of the same company cannot be applied to these rows"),
         (LATER_RENAME_APPLIED, "the new symbol's own later rename is already applied"),
-        (ROWS_DIFFER, "the new symbol holds some of these rows with other values"),
+        (ROWS_DIFFER, "the new symbol holds some of these rows with other values and no later update"),
         (NEW_SYMBOL_SHARED, "another company under a later symbol may own some of the rows there"),
         (STARTED_UNFINISHED, (
             "started before and not finished: the new symbol has some of its rows and the old symbol still has rows, "
@@ -1383,7 +1440,7 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
         )),
         (OLD_ROWS_CHANGED, "applied before, and the old symbol's rows now differ from their backup"),
         (NEW_ROWS_MISSING, "applied before, and the new symbol no longer holds the rows"),
-        (NEW_ROWS_DIFFER, "applied before, and the new symbol's rows now differ from the backup"),
+        (NEW_ROWS_DIFFER, "applied before, and the new symbol's rows now differ from the backup and are not later"),
         (OLD_ROWS_HELD, "applied before, and the old symbol's rows may now be another company's"),
         (NOT_APPROVED, "not on the approved list"),
         (CHANGED_SINCE_APPROVAL, "the rows changed since the list was approved"),
@@ -1403,8 +1460,12 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
             lines.append(f"  {_named(r)}: {periods}{r.rows} rows stay{rows_differ}")
         if len(rows) > len(shown):
             lines.append(f"  and {len(rows) - len(shown)} more")
-    # These three are never cut short: a person decides on each one.
+    # These are never cut short: a person decides on each one.
     for title, rows, words in (
+        (f"Old copies with other values {'removed' if applied else 'to remove'}: "
+         "the new symbol's row was updated later",
+         [r for r in moving if r.outdated],
+         lambda r: ", ".join(f"{count} in {table}" for table, count in r.outdated.items())),
         ("Rows dated before the company's first quarter or price in TICKERS, within the two years allowed before it",
          [r for r in moving if r.in_start_margin], lambda r: f"{r.in_start_margin} of {r.rows} rows"),
         ("Nothing to move, and the old symbol has rows that cannot be matched to a company",

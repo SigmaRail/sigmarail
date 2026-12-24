@@ -201,7 +201,7 @@ def test_apply_without_an_approved_list_it_can_read_does_nothing(monkeypatch, tm
         "refused.jsonl": (refused, "lists no rename to move"),
         "printed.txt": (report([], applied=False), "line 1, is not a line"),
         "cut.jsonl": (good + good[:40], "line 2, is not a line"),
-        "older.jsonl": (good.replace('"arrived"', '"other"'), "line 1, is not a line"),
+        "older.jsonl": (good.replace('"outdated"', '"other"'), "line 1, is not a line"),
         "twice.jsonl": (good * 2, "twice"),
     }
     for name, (text, said) in cases.items():
@@ -261,6 +261,7 @@ class _Client:
 
 
 STORED = "2024-01-05 06:07:08"
+EARLIER, LATER = "2023-12-01 00:00:00", "2100-01-01 00:00:00"
 
 
 class _World:
@@ -284,14 +285,15 @@ class _World:
         """TICKERS lists the company under this symbol, with its first price."""
         self.put("tickers", {"table": table, "permaticker": company, "ticker": ticker, "firstpricedate": first})
 
-    def filing(self, ticker, period, filed, revenue=100.0, **more):
+    def filing(self, ticker, period, filed, revenue=100.0, *, updated=STORED, **more):
         self.put("sf1", {"ticker": ticker, "dimension": "ARQ", "calendardate": period, "date": filed,
-                         "reportperiod": period, "revenue": revenue, "assets": 5.0, "netinc": 1.0, **more})
+                         "reportperiod": period, "revenue": revenue, "assets": 5.0, "netinc": 1.0,
+                         "lastupdated": datetime.fromisoformat(updated), **more})
 
-    def cap(self, ticker, day, marketcap=1.0):
+    def cap(self, ticker, day, marketcap=1.0, updated=STORED):
         self.client.command(
             f"INSERT INTO daily (ticker, date, marketcap, lastupdated) VALUES ('{ticker}', '{day}', {marketcap}, "
-            f"'{STORED}')")
+            f"'{updated}')")
 
     def rows(self, sql):
         return [tuple(str(v) for v in row) for row in self.client.query(sql).result_rows]
@@ -815,6 +817,26 @@ def test_a_rename_that_no_longer_passes_after_one_table_moved_is_not_recorded(wo
 
 
 @needs_local
+def test_a_partly_moved_rename_that_is_no_longer_checked_is_reported(world, monkeypatch, tmp_path, capsys):
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("DROP", "BACK", "SAME")))
+    for symbol in ("DROP", "BACK", "SAME"):
+        world.cap(symbol, "2020-06-01")
+    tables = COVERED_TABLES[:2]
+    _stopped_before(world, monkeypatch, _command_on(world, monkeypatch, tmp_path, tables), "daily")
+    world.client.command("DELETE FROM actions WHERE ticker = 'DROP2'")  # ACTIONS no longer has this rename
+    world.renames(("2024-06-03", "BACK2", "BACK"))  # this company takes its old symbol back
+    assert not {("DROP", "DROP2"), ("BACK", "BACK2")} & set(world.candidates())
+    assert fr.main([*_command_on(world, monkeypatch, tmp_path, tables), "--limit", "0"]) == 0
+    assert world.daily("DROP", "DROP2", "BACK", "BACK2", "SAME", "SAME2") == [
+        ("BACK", "2020-06-01", 1.0), ("DROP", "2020-06-01", 1.0), ("SAME2", "2020-06-01", 1.0)]
+    assert not world.backfilled()
+    out = capsys.readouterr().out
+    assert "finish it or undo it from the backup: 2\n" in out
+    for old in ("DROP", "BACK"):
+        assert f"  2023-05-01 {old} -> {old}2: 1 rows" in out
+
+
+@needs_local
 def test_refused_renames_with_no_unfinished_table_do_not_keep_a_run_from_being_recorded(world, monkeypatch, tmp_path):
     _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("OLD", "LATE", "SAME")))
     for symbol in ("OLD", "LATE", "SAME"):
@@ -907,19 +929,66 @@ def test_an_approved_chain_moves_whole_or_not_at_all(world, tmp_path):
 
 
 @needs_local
-@pytest.mark.parametrize("stored", [1.0, 5.0])
-def test_a_row_the_new_symbol_holds_with_another_value_is_never_removed(world, stored):
+@pytest.mark.parametrize("stored, updated, removed", [
+    (1.0, STORED, True), (5.0, LATER, True), (5.0, STORED, False), (5.0, EARLIER, False)])
+def test_an_old_row_with_another_value_is_removed_only_when_the_new_symbols_row_is_later(
+        world, stored, updated, removed):
     _agreeing(world, ("2023-05-01", "OLD", "NEW"))
     world.cap("OLD", "2020-06-01", 1.0)
-    world.cap("NEW", "2020-06-01", stored)
+    world.cap("NEW", "2020-06-01", stored, updated)
     result = world.run(apply=True)["OLD"]
-    if stored == 1.0:
-        assert (result.status, result.superseded["daily"]) == (APPLIED, 1)
-        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 1.0)]
+    text = report([result], applied=True)
+    if removed:
+        assert (result.status, result.superseded["daily"], result.differing) == (APPLIED, 1, {})
+        assert result.outdated == ({"daily": 1} if stored != 1.0 else {})
+        assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", stored)]
+        assert world.rows("SELECT ticker, marketcap, reason FROM daily_rename_backup") == [("OLD", "1.0", "superseded")]
+        assert ("OLD -> NEW: 1 in daily" in text) == (stored != 1.0)
     else:
-        assert (result.status, result.check, result.differing) == (REFUSED, ROWS_DIFFER, {"daily": 1})
+        assert (result.status, result.check) == (REFUSED, ROWS_DIFFER)
+        assert (result.differing, result.outdated) == ({"daily": 1}, {})
         assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
-        assert "1 in daily differ" in report([result], applied=True)
+        assert "1 in daily differ" in text
+
+
+@needs_local
+def test_a_differing_row_in_a_table_without_lastupdated_refuses_the_rename(world):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    world.cap("OLD", "2020-06-01", 1.0)
+    world.cap("NEW", "2020-06-01", 5.0, LATER)
+    for symbol, codes in (("OLD", "22"), ("NEW", "22|34")):
+        world.put("events", {"ticker": symbol, "date": "2020-06-01", "eventcodes": codes})
+    result = world.run(apply=True, tables=COVERED_TABLES)["OLD"]
+    assert (result.check, result.differing, result.outdated) == (ROWS_DIFFER, {"events": 1}, {"daily": 1})
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
+
+
+@needs_local
+def test_along_a_chain_the_last_symbols_later_row_stays(world):
+    _agreeing(world, ("2015-01-02", "A", "B"), ("2023-05-01", "B", "C"))
+    for symbol, value, updated in (("A", 1.0, EARLIER), ("B", 2.0, STORED), ("C", 3.0, LATER)):
+        world.cap(symbol, "2010-01-04", value, updated)
+    results = world.run(apply=True)
+    assert {old: (r.status, r.outdated) for old, r in results.items()} == {
+        "A": (APPLIED, {"daily": 1}), "B": (APPLIED, {"daily": 1})}
+    assert world.daily("A", "B", "C") == [("C", "2010-01-04", 3.0)]
+    kept = world.rows("SELECT ticker, marketcap FROM daily_rename_backup ORDER BY ticker")
+    assert kept == [("A", "1.0"), ("B", "2.0")]
+
+
+@needs_local
+def test_older_copies_the_approved_list_does_not_count_are_kept(world, tmp_path):
+    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
+    for symbol in ("OLD", "NEW"):
+        world.cap(symbol, "2020-06-01", 1.0)
+    approved = _approve(world, tmp_path)
+    world.cap("NEW", "2020-06-01", 5.0, LATER)  # the download brings a later version of the same row
+    result = world.run(apply=True, approved=approved)["OLD"]
+    assert (result.check, result.left) == (
+        CHANGED_SINCE_APPROVAL, "daily has 1 older copies with other values to remove, approved 0")
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0), ("OLD", "2020-06-01", 1.0)]
+    assert world.run(apply=True, approved=_approve(world, tmp_path))["OLD"].status == APPLIED
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 5.0)]
 
 
 def _rows_that_differ(world):
@@ -982,20 +1051,21 @@ def test_a_piece_that_cannot_be_read_fails_the_run(world, monkeypatch, apply):
 @needs_local
 def test_the_newest_version_of_a_row_is_compared_when_its_quarter_changed(world):
     # The quarter is sf1's partition and not in its key, so one row's versions can be in two partitions.
-    _agreeing(world, ("2023-05-01", "OLD", "NEW"))
-    for symbol in ("OLD", "NEW"):
+    _agreeing(world, *(("2023-05-01", name, f"{name}2") for name in ("OLD", "NEW")))
+    for symbol in ("OLD", "OLD2", "NEW", "NEW2"):
         world.filing(symbol, "2022-03-31", "2022-05-02")
-    world.filing("NEW", "2022-03-31", "2022-05-02", calendardate="2022-06-30", lastupdated=datetime(2100, 1, 1))
-    result = world.run()["OLD"]
-    assert (result.check, result.differing_columns) == (ROWS_DIFFER, {"sf1": {"calendardate": 1}})
+    for symbol in ("OLD", "NEW2"):
+        world.filing(symbol, "2022-03-31", "2022-05-02", calendardate="2022-06-30", updated=LATER)
+    results = world.run()
+    assert (results["OLD"].check, results["OLD"].differing_columns) == (ROWS_DIFFER, {"sf1": {"calendardate": 1}})
+    assert (results["NEW"].status, results["NEW"].outdated) == (APPLIED, {"sf1": 1})
 
 
 @needs_local
 def test_the_newest_version_of_a_row_moves_when_its_quarter_changed(world):
     _agreeing(world, ("2023-05-01", "OLD", "NEW"))
     world.filing("OLD", "2022-03-31", "2022-05-02", sharesbas=1.0)
-    world.filing("OLD", "2022-03-31", "2022-05-02", sharesbas=2.0, calendardate="2022-06-30",
-                 lastupdated=datetime(2100, 1, 1))
+    world.filing("OLD", "2022-03-31", "2022-05-02", sharesbas=2.0, calendardate="2022-06-30", updated=LATER)
     assert world.run(apply=True)["OLD"].status == APPLIED
     row = "SELECT ticker, calendardate, toInt32(sharesbas) FROM {} WHERE date = '2022-05-02'"
     assert world.rows(row.format("sf1_rename_backup")) == [("OLD", "2022-06-30", "2")]
