@@ -1017,7 +1017,8 @@ export type MonthlyReturnsResponse = {
   matrix: MonthlyReturnsMatrix;
   total_months: number;
   win_months: number;
-  win_rate_months: number;
+  /** Null when the run recorded no month. */
+  win_rate_months: number | null;
   error?: string | null;
 };
 
@@ -1582,8 +1583,9 @@ export interface DrawdownAnalyticsResponse {
   run_id: string;
   series: DrawdownPoint[];
   episodes: DrawdownEpisode[];
-  max_drawdown: number;
-  current_drawdown: number;
+  /** Both null when the run's equity isn't available. */
+  max_drawdown: number | null;
+  current_drawdown: number | null;
   count: number;
   error?: string | null;
 }
@@ -1621,13 +1623,17 @@ export interface ActiveRiskMetrics {
   definitions?: Record<string, string>;
 }
 
+/** Why a comparison with a benchmark has no figures; null when it has them. */
+export type BenchmarkMissingReason = "no_run_equity" | "no_benchmark_prices" | "benchmark_read_failed";
+
 export interface BenchmarkComparisonResponse {
   /** Shown under the curve when its points come from the run's summary (#1394). */
   points_note?: string | null;
   run_id: string;
   benchmark: string;
   series: BenchmarkDataPoint[];
-  metrics: ActiveRiskMetrics;
+  metrics: ActiveRiskMetrics | null;
+  reason: BenchmarkMissingReason | null;
   count: number;
   error?: string | null;
 }
@@ -1660,16 +1666,17 @@ export interface PortfolioExposurePoint {
   cash_value: number;
   long_pct: number;
   cash_pct: number;
-  holdings_count: number;
+  /** Null when the session's positions weren't recorded. */
+  holdings_count: number | null;
 }
 
 export interface PortfolioExposureResponse {
   run_id: string;
   series: PortfolioExposurePoint[];
   count: number;
-  max_holdings: number;
-  avg_long_pct: number;
-  estimated_capacity_m: number;
+  /** Both null when the run recorded no daily exposure. */
+  max_holdings: number | null;
+  avg_long_pct: number | null;
   error?: string | null;
 }
 
@@ -1689,6 +1696,7 @@ export interface RollingStatsResponse {
   run_id: string;
   summary_matrix?: RollingStatsSummaryMatrix;
   rolling_series: RollingStatsPoint[];
+  reason: BenchmarkMissingReason | "too_few_sessions" | null;
   count: number;
   error?: string | null;
 }

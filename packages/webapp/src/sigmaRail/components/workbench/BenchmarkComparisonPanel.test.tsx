@@ -19,14 +19,15 @@ const renderPanel = () =>
   );
 
 describe("benchmark comparison right after a run finishes (#860)", () => {
-  it("says it isn't ready, with Try again, instead of blanking the page", async () => {
+  it("says its daily values may still be saving, with Try again, instead of blanking the page", async () => {
     jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
       series: [],
-      metrics: {},
+      metrics: null,
+      reason: "no_run_equity",
       error: "strategy equity series not available",
     } as never);
     renderPanel();
-    expect(await screen.findByTestId("benchmark-not-ready")).toHaveTextContent("isn't ready yet");
+    expect(await screen.findByText(/its daily values may still be saving\.$/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
