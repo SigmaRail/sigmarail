@@ -2,8 +2,8 @@
   "format": "apollo-ai-app-manifest",
   "version": "1",
   "name": "panel-test",
-  "description": "A test that SigmaRail panels draw in a chat and that their buttons reach SigmaRail. It runs on the person's own SigmaRail connection.",
-  "hash": "b57c55a9d358668d",
+  "description": "A test that SigmaRail panels draw in a chat, that their buttons reach SigmaRail, and whether a panel can post a message into the chat. It runs on the person's own SigmaRail connection.",
+  "hash": "a08a38ea09c23d7a",
   "resource": "index.html",
   "operations": [
     {
@@ -11,7 +11,7 @@
       "tools": [
         {
           "name": "ShowSigmaRailPanelTest",
-          "description": "Shows the SigmaRail panel test: a panel with a read button and a save button. Open it only when the person asks to test SigmaRail panels. Opening it reads and changes nothing. The save button asks to rename a strategy ID that should not exist, so a refusal there is the expected result."
+          "description": "Shows the SigmaRail panel test: a panel with a read button, a save button and a button that posts a message into the chat. Open it only when the person asks to test SigmaRail panels. Opening it reads and changes nothing. The save button asks to rename a strategy ID that should not exist, so a refusal there is the expected result. The message button asks the chat app to post a short message as the person's."
         }
       ]
     },

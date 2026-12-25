@@ -1,17 +1,25 @@
 /**
  * The panel test (ADR 0144 rule 7): it draws, one button calls a named read tool and one a named
- * write tool, and each answer or error is shown in full. Nothing is called on opening.
+ * write tool, and each answer or error is shown in full. A third button asks the chat app to post a
+ * message into the chat. Nothing is called on opening.
  */
 import type { ToolAnswer } from "../strategyChange/panelHost";
-import { THROWAWAY_NAME, THROWAWAY_STRATEGY, WORDS } from "./words";
+import { POSTED_MESSAGE, THROWAWAY_NAME, THROWAWAY_STRATEGY, WORDS } from "./words";
 
 export const READ_TOOL = "GetSigmaRailReadiness";
 export const WRITE_TOOL = "EditSigmaRailStrategy";
 
 export type PanelTestHost = {
   /** Resolves with what the chat app says of itself once connected. */
-  connect(): Promise<{ buttonsMayCall: boolean; display?: string | undefined; platform?: string | undefined }>;
+  connect(): Promise<{
+    buttonsMayCall: boolean;
+    mayPost: boolean;
+    display?: string | undefined;
+    platform?: string | undefined;
+  }>;
   callTool(name: string, args: Record<string, unknown>): Promise<ToolAnswer>;
+  /** Asks the chat app to post a message as the person's; `isError` is the app's refusal. */
+  postMessage(text: string): Promise<{ isError?: boolean | undefined }>;
   /** The tenant the assistant opened the panel for, when it named one. */
   tenantContext(): string | undefined;
 };
@@ -67,14 +75,15 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
   const connection = element(root, "p", WORDS.connecting);
   connection.setAttribute("role", "status");
 
-  const button = (
+  /** One test: `run` resolves with the sentence for the result and what is shown in full below it. */
+  const test = (
+    section: HTMLElement,
     label: string,
     hint: string,
-    name: string,
-    args: () => Record<string, unknown>,
-    result: (got: ToolAnswer) => string,
+    waiting: string,
+    run: () => Promise<[string, string]>,
+    failed: (reason: string) => string,
   ) => {
-    const section = element(root, "section");
     const pressed = element(section, "button", label);
     pressed.type = "button";
     element(section, "p", hint);
@@ -83,29 +92,54 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
     const answer = element(section, "pre");
     pressed.addEventListener("click", async () => {
       pressed.disabled = true;
-      state.textContent = WORDS.waiting;
+      state.textContent = waiting;
       answer.textContent = "";
       try {
-        const got = await host.callTool(name, args());
-        state.textContent = result(got);
-        answer.textContent = got.kind === "answer" ? shown(got.value) : got.message;
+        [state.textContent, answer.textContent] = await run();
       } catch (error) {
-        state.textContent = WORDS.noAnswer(reason(error));
+        state.textContent = failed(reason(error));
       }
       pressed.disabled = false;
     });
+  };
+  const button = (
+    label: string,
+    hint: string,
+    name: string,
+    args: () => Record<string, unknown>,
+    result: (got: ToolAnswer) => string,
+  ) => {
+    const run = async (): Promise<[string, string]> => {
+      const got = await host.callTool(name, args());
+      return [result(got), got.kind === "answer" ? shown(got.value) : got.message];
+    };
+    test(element(root, "section"), label, hint, WORDS.waiting, run, WORDS.noAnswer);
   };
   const tenant = () => host.tenantContext();
   button(WORDS.read, WORDS.readHint, READ_TOOL, () => (tenant() ? { tenantContext: tenant() } : {}), readResult);
   button(WORDS.write, WORDS.writeHint, WRITE_TOOL, () => writeArguments(tenant()), saveResult);
 
+  const post = element(root, "section");
+  element(post, "h2", WORDS.post.title);
+  const support = element(post, "p");
+  const postIt = async (): Promise<[string, string]> => {
+    const got = await host.postMessage(POSTED_MESSAGE);
+    return got.isError ? [WORDS.post.refused, shown(got)] : [WORDS.post.accepted, ""];
+  };
+  test(post, WORDS.post.button, WORDS.post.hint, WORDS.post.waiting, postIt, WORDS.post.failed);
+
   host.connect().then(
-    ({ buttonsMayCall, display, platform }) =>
-      (connection.textContent = WORDS.connected(
+    ({ buttonsMayCall, mayPost, display, platform }) => {
+      support.textContent = mayPost ? WORDS.post.supported : WORDS.post.supportNotSaid;
+      connection.textContent = WORDS.connected(
         buttonsMayCall ? WORDS.mayCall.yes : WORDS.mayCall.notSaid,
         display || WORDS.notSaid,
         platform || WORDS.notSaid,
-      )),
-    (error) => (connection.textContent = WORDS.notConnected(reason(error))),
+      );
+    },
+    (error) => {
+      support.textContent = WORDS.post.supportUnknown;
+      connection.textContent = WORDS.notConnected(reason(error));
+    },
   );
 }
