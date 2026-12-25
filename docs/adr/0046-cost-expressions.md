@@ -19,7 +19,7 @@
 2. **Results:** each must be a known number ≥ 0, and `slippage_bps` ≤ 1,000. Otherwise the run fails, naming the term and the symbol, because a cost can't be guessed. Authors handle missing inputs with `coalesce` (0003). Basis rules apply (0015).
 3. **`pow(base, exponent)`,** a new number node with Python and SQL backends (0018), allows impact models such as `a + b × pow(fill.ordered_quantity × fill.price ÷ row.adv20_dollar, 0.5)`. A negative base with a non-integer exponent gives unknown.
 4. **The fill model applies them** (0028 rule 4). The unfilled rest expires, and `order.last_status` becomes `partial`. Re-ordering is the strategy's rule.
-5. **Rates are stated, not built in.** For example, SEC fees: `if(fill.side = "sell", 0.0000278 × fill.notional, 0)`. The report echoes each expression and its totals.
+5. **Rates are stated, not built in.** For example, SEC fees: `if(fill.side = "sell", 0.0000278 × fill.notional, 0)`. The report echoes each expression and its totals. *(Amended 2026-12-24, accepted by the Lead (ADR 0065 rule 8).)* A sale the engine makes when a symbol delists is outside the fill model: no term is evaluated, it is charged 0, and totals count it as 0. Any other fill without recorded costs makes its terms unknown.
 6. **Version 1 cost objects stay valid.** They mean:
    - `commission = max(commission_minimum, commission_per_share × fill.quantity)`;
    - `slippage_bps` as stated;
