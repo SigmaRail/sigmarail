@@ -196,8 +196,8 @@ def _check_identity(ir_id: str, title: str | None) -> None:
         raise StoreError("invalid_request", "title is required", 400)
 
 
-def _locked(ir_id: str) -> WorkspaceStrategyReference | None:
-    return WorkspaceStrategyReference.objects.select_for_update().filter(ir_id=ir_id).first()
+def _locked(ir_id: str, **where: Any) -> WorkspaceStrategyReference | None:
+    return WorkspaceStrategyReference.objects.select_for_update().filter(ir_id=ir_id, **where).first()
 
 
 def _check_access(reference: WorkspaceStrategyReference, workspace, user) -> None:
@@ -367,7 +367,7 @@ def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operat
     _check_identity(ir_id, None)
     _check_operations(operations)
     with transaction.atomic():
-        reference = _locked(ir_id)
+        reference = _locked(ir_id, tenant=workspace)  # in the caller's workspace, as the trial looks it up
         result = _apply_checked(reference, workspace, user, expected_hash, operations)
         previous = (reference.spec, current_hash(reference))
         written, reference = _write(reference, created=False, workspace=workspace, user=user,

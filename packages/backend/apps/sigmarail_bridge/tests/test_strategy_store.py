@@ -175,7 +175,8 @@ def test_another_workspace_or_member_cannot_save_over_a_strategy(
     elsewhere = tenant_factory()
     stranger_client = _client(colleague, elsewhere, tenant_membership_factory)
     foreign = _save(stranger_client, elsewhere, example(LEADERS), expected_hash=first["ir_content_hash"])
-    assert foreign.status_code == 409 and "current_hash" not in foreign.json()
+    assert (foreign.status_code, foreign.json()) == (409, {
+        "code": "conflict", "detail": "This strategy ID is already owned by another workspace."})
     assert StrategyRevision.objects.count() == 1
 
 
@@ -1002,17 +1003,20 @@ def test_a_trial_is_refused_as_the_edit_is_and_writes_nothing(
     absent, _ = both(client, tenant, change, first, ir_id="no-such-strategy")
     assert absent == hidden
 
-    # In another workspace the trial answers as the read does, and as it does for no strategy at
-    # all, with or without the right hash. The edit's own answer is unchanged.
+    # In another workspace the trial and the edit answer as the read does, and as they do for no
+    # strategy at all, with or without the right hash.
     saved_query = "query($t: ID!) { sigmarailStrategySavedSpec(tenantId: $t, irId: \"leaders\") }"
     read = _graphql(stranger_client, saved_query, {"t": to_global_id("TenantType", elsewhere.id)}).json()
     assert read["data"]["sigmarailStrategySavedSpec"] == {"error": "Strategy spec not found.", "code": "not_found"}
     for expected_hash in (first, "1" * 64, None):
         assert _try(stranger_client, elsewhere, change, irId="leaders", expectedHash=expected_hash) == absent
     assert _try(stranger_client, elsewhere, change, irId="no-such-strategy", expectedHash=first) == absent
-    foreign = _edit(stranger_client, elsewhere, change, first)
-    assert foreign == {"ok": False, "code": "conflict",
-                       "message": "This strategy ID is already owned by another workspace."}
+    for expected_hash in (first, "1" * 64):
+        assert _edit(stranger_client, elsewhere, change, expected_hash) == absent
+    assert _edit(stranger_client, elsewhere, change, first, ir_id="no-such-strategy") == absent
+    rest = _post(stranger_client, elsewhere, "/api/backtests/specs/leaders/edit",
+                 {"expected_hash": first, "operations": change})
+    assert (rest.status_code, rest.json()) == (404, {"code": "not_found", "detail": "Strategy spec not found."})
 
     legacy, _ = both(client, tenant, change, "c" * 64, ir_id="old")
     assert legacy == {"ok": False, "code": "legacy_read_only", "message": (
