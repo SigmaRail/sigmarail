@@ -904,6 +904,73 @@ def test_closed_trades_not_recorded_have_no_count(payload: dict | None) -> None:
     assert [t["quantity"] for t in out["open_trades"]] == ([60.0] if payload else [])
 
 
+def _run_with_sessions(payload: dict, v3_sessions: dict | None) -> MagicMock:
+    """A ClickHouse client that returns the run's stored result, and its session record to the
+    query that asks for the ``v3_sessions`` artifact (no row when the run has none)."""
+    def query(sql: str, parameters: dict | None = None) -> MagicMock:
+        if "'v3_sessions'" in sql:
+            return MagicMock(result_rows=[] if v3_sessions is None else [(json.dumps(v3_sessions),)])
+        return MagicMock(result_rows=[(json.dumps(payload),)])
+
+    client = MagicMock()
+    client.query.side_effect = query
+    return client
+
+
+def _session_record(positions: dict, actions: list | None = None) -> dict:
+    return {"kind": "sigmarail.v3.sessions", "corporate_actions": actions or [],
+            "sessions": [{"session": "2026-01-05", "positions": {}}, {"session": "2026-03-31", "positions": positions}]}
+
+
+def test_an_open_lot_is_priced_at_the_final_sessions_close_not_its_last_order() -> None:
+    """#1494. 100 AAA bought at $10 on 5 Jan, 40 sold at $12 on 6 Jan; nothing after. The last
+    session, 31 Mar, closed at $14.50: the 60 left gain (14.50 - 10) x 60 = $270.00, 0.45.
+    The last order's $12 would have read $120.00 and 0.20."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 60, "close": 14.5, "close_session": "2026-03-31"}})
+    out = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")
+    assert out["open_trades"] == [{
+        "id": "open_o-1", "symbol": "AAA", "entry_time": "2026-01-05T21:00:00Z", "entry_price": 10.0, "quantity": 60.0,
+        "exit_time": None, "exit_price": None, "current_price": 14.5, "current_price_session": "2026-03-31",
+        "current_price_on_last_session": True, "current_price_reason": None, "direction": "buy",
+        "profit_loss": 270.0, "return_pct": 0.45, "duration": "Open (2026-01-05)", "is_win": True, "status": "OPEN",
+    }]
+
+
+@pytest.mark.parametrize(
+    "record, reason",
+    [
+        (None, "This run has no session records, so its open lots can't be priced."),
+        (_session_record({"AAA": {"quantity": 60, "close": None, "close_session": None}}),
+         "The run's last session recorded no close for this symbol."),
+        (_session_record({}), "The run's last session recorded no close for this symbol."),
+        (_session_record({"AAA": {"quantity": 120, "close": 7.0, "close_session": "2026-03-31"}},
+                         [{"session": "2026-02-02", "symbol": "AAA", "type": "split", "split_factor": 0.5}]),
+         "A split happened while this lot was held, so its entry price and the last close may not be on the same basis."),
+    ],
+)
+def test_an_open_lot_without_a_usable_close_is_unknown_with_the_reason(record: dict | None, reason: str) -> None:
+    """#1494: never a $0 gain, never the entry or last-order price, never a win."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    out = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")
+    (lot,) = out["open_trades"]
+    assert (lot["quantity"], lot["entry_price"]) == (60.0, 10.0)
+    assert [lot[key] for key in ("current_price", "exit_price", "profit_loss", "return_pct", "is_win")] == [None] * 5
+    assert lot["current_price_reason"] == reason
+    assert out["open_count"] == 1
+
+
+def test_the_session_record_is_not_read_when_no_lot_is_held() -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    sold_out = [_order("o-1", "AAA", 100, 10.0, "2026-01-05"), _order("o-2", "AAA", -100, 12.0, "2026-01-06")]
+    client = _run_with_sessions({"orders": sold_out}, _session_record({}))
+    assert get_run_closed_trades(client, "run-1")["open_trades"] == []
+    assert not [call for call in client.query.call_args_list if "'v3_sessions'" in call.args[0]]
+
+
 def test_a_filter_that_matches_nothing_is_not_an_unknown_count() -> None:
     from screens.run_artifacts import get_run_closed_trades
 
