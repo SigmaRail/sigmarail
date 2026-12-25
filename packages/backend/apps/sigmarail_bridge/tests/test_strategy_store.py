@@ -997,6 +997,44 @@ def test_a_param_named_order_can_be_edited_and_tried(user, tenant, tenant_member
     assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["order"] == number
 
 
+
+def test_a_trial_on_a_strategy_stored_with_a_whole_float_lists_only_what_the_operations_change(
+    user, tenant, tenant_membership_factory
+):
+    """A row stored before #828 can hold 80.0. An edit stores 80, which no operation asked for and
+    which reads the same, so the trial compares against the document as a save would store it."""
+    client = _client(user, tenant, tenant_membership_factory)
+    _save(client, tenant, example(LEADERS))
+    older = example(LEADERS)
+    older["params"]["min_rs"]["value"] = 80.0
+    stored_hash = strategy_store.content_hash(older)
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(spec=older, content_hash=stored_hash)
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["min_rs"]["value"] == 80.0
+    assert isinstance(WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["min_rs"]["value"], float)
+    before = _stored()
+
+    trial = _try(client, tenant, [_label("alpha", "a1", "agent")], irId="leaders", expectedHash=stored_hash)
+    assert [(c["item"], c["change"], c["operation_indexes"]) for c in trial["changes"]] == [
+        ("alpha.rule.a1", "changed", [0])]
+    assert all(c["operation_indexes"] for c in trial["changes"])
+    assert trial["base_hash"] == stored_hash  # the hash the edit checks against, not the hash of 80
+
+    # Operations that change nothing list nothing, yet the hash moves: the edit stores 80.
+    same = [{"op": "set_param", "name": "max_names", "value": {"type": "number", "value": 10, "min": 5, "max": 20}}]
+    nothing = _try(client, tenant, same, irId="leaders", expectedHash=stored_hash)
+    assert nothing["changes"] == []
+    assert nothing["base_hash"] == stored_hash
+    assert nothing["after_hash"] == strategy_store.content_hash(example(LEADERS)) != stored_hash
+    assert _stored() == before
+
+    edited = _edit(client, tenant, same, stored_hash)
+    assert (edited["ok"], edited["touched"], edited["irContentHash"]) == (True, [], nothing["after_hash"])
+    row = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert row.spec == example(LEADERS) and isinstance(row.spec["params"]["min_rs"]["value"], int)
+    assert [(r.content_hash, r.source) for r in StrategyRevision.objects.order_by("created_at")][1:] == [
+        (nothing["after_hash"], "mcp")]
+
+
 # --- migration 0012 ---------------------------------------------------------------------------
 
 @pytest.mark.django_db(transaction=True)

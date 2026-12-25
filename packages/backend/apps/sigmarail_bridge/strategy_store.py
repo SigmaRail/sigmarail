@@ -400,7 +400,9 @@ def try_edit(workspace, user, operations: Any, ir_id: str | None = None, expecte
             if exc.code in _TRIAL_TEXT:
                 raise StoreError(exc.code, _TRIAL_TEXT[exc.code], exc.status, **exc.extra) from exc
             raise
-        base, base_hash = reference.spec, current_hash(reference)
+        # Compared as a save would store it, so a stored 80.0 an edit would write as 80 is no change
+        # to list. The hash stays the stored one, because that is what the edit checks against.
+        base, base_hash = whole_numbers(reference.spec), current_hash(reference)
     else:
         if isinstance(document, dict) and not is_v3_document(document):
             raise StoreError("unsupported_version", "The trial was not run, because this document is not a version 3 "
