@@ -8,6 +8,8 @@ const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 /** Said once wherever an earlier save is not confirmed and no sentence on screen says so in its own words. */
 const STILL_NOT_KNOWN = "It is still not known whether your earlier save went through.";
 
+/** Above the list once the changes were tried on a newer version; said alone, or with what the list shows. */
+const STRATEGY_CHANGED = "The strategy has changed since these changes were first shown.";
 /** The label of the fold that holds a refusal's own message; a sentence names it. */
 const WHAT_SIGMARAIL_SAID = "What SigmaRail said";
 
@@ -139,8 +141,9 @@ export const WORDS = {
   stillNotKnown: STILL_NOT_KNOWN,
   /** After a refusal that replaces the list, where there is a strategy to show. */
   stillNotKnownFindOut: `${STILL_NOT_KNOWN} To find out, ask the assistant to show the strategy, or open it in SigmaRail Studio.`,
-  movedOn:
-    "The strategy has changed since these changes were first shown. This is what they do to the current version.",
+  movedOn: `${STRATEGY_CHANGED} This is what they do to the current version.`,
+  /** The same while a refusal shows the changes can't all be made on that version. */
+  movedOnRefused: STRATEGY_CHANGED,
   conflict:
     "Nothing was saved, because this strategy was changed after these changes were tried. Try them again on the new version.",
   /** The same refusal while it is not known whether an earlier save went through. */

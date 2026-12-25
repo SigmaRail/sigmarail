@@ -543,7 +543,7 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     const ownWords = problem?.kind === "conflict" || (problem?.kind === "lineRefused" && problem.cause === "movedUnknown");
     const refusedNow = problem?.kind === "lineRefused" || problem?.kind === "listRefused";
     const above =
-      !saveNeverRead(state) ? (state.movedOn ? WORDS.movedOn : null)
+      !saveNeverRead(state) ? (!state.movedOn || problem?.kind === "conflict" ? null : refusedNow ? WORDS.movedOnRefused : WORDS.movedOn)
       : ownWords ? null
       : state.movedOn && !refusedNow ? WORDS.movedOnUnknown
       : WORDS.stillNotKnown;

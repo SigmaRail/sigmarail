@@ -1068,6 +1068,55 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     saidOnce();
   });
 
+  describe("with no save unknown, after the changes were tried on a newer version", () => {
+    const CHANGED = "The strategy has changed since these changes were first shown.";
+    const FULL = `${CHANGED} This is what they do to the current version.`;
+    /** A save found the strategy changed, and the changes were tried on the newer version. */
+    async function onNewerVersion() {
+      const made = await scripted("saveConflict");
+      await press(SAVE_ALL);
+      await press((await screen.findByRole("button", { name: "Try again on the new version" })).textContent!);
+      expect(await screen.findByText(FULL)).toHaveAttribute("role", "status");
+      return made;
+    }
+
+    it("keeps the whole sentence while the changes can be made, through a tick and back", async () => {
+      await onNewerVersion();
+      await userEvent.click(box(REMOVED));
+      await screen.findByText("7 of 8 changes ticked");
+      expect(screen.getByText(FULL)).toBeInTheDocument();
+      await userEvent.click(box(REMOVED));
+      await screen.findByText("8 of 8 changes ticked");
+      expect(screen.getByText(FULL)).toBeInTheDocument();
+    });
+
+    it("shows nothing above the list when a save finds the strategy changed a second time", async () => {
+      const { next } = await onNewerVersion();
+      next.save = answers({ ok: false, code: "conflict", message: "Sample: changed again.", currentHash: "sample-hash-3" });
+      await press(SAVE_ALL);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Nothing was saved, because this strategy was changed after these changes were tried. Try them again on the new version.",
+      );
+      expect(text()).not.toContain(CHANGED);
+      expect(text()).not.toContain("This is what they do to the current version");
+    });
+
+    it.each([
+      ["beside a change", { ok: false, code: "invalid_edit", message: "Sample refusal: no.", index: 2 }, true],
+      ["naming no change", { ok: false, code: "invalid_edit", message: "Sample refusal: no operation named." }, false],
+    ])("says only that the strategy changed when the changes are refused, %s", async (_name, refusal, besideAChange) => {
+      const { next } = await onNewerVersion();
+      next.trial = answers(refusal);
+      await userEvent.click(box(REMOVED));
+      const alert = await screen.findByRole("alert");
+      expect(alert.closest("li") !== null).toBe(besideAChange);
+      if (!besideAChange) expect(alert).toHaveTextContent("Not checked, because SigmaRail refused the ticked changes.");
+      expect(screen.getByText(CHANGED)).toHaveAttribute("role", "status");
+      expect(text().split(CHANGED)).toHaveLength(2);
+      expect(text()).not.toContain("This is what they do to the current version");
+    });
+  });
+
   it("shows a refusal that names no change in the sample for it", async () => {
     const host = await showAll("refusalNamesNoChange");
     await userEvent.click(box(REMOVED));
