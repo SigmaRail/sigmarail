@@ -2,7 +2,8 @@ import { useLearn } from "../../learn/LearnProvider";
 import { Learnable } from "../../learn/Learnable";
 import type { V3Authoring, V3SlotKey } from "./v3Document";
 
-const SLOT_NAMES: Record<V3SlotKey, string> = {
+/** Studio's own names for the five slots, for any surface that has no served slot title. */
+export const SLOT_NAMES: Record<V3SlotKey, string> = {
   universe: "Universe",
   alpha: "Alpha",
   portfolio: "Portfolio",
