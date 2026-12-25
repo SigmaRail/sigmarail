@@ -1,5 +1,5 @@
 /**
- * The strategy change panel's host inside a real chat app (ADR 0144 rules 6 to 8): the adapter
+ * The strategy change panel's host inside a real chat app (ADR 0144 rules 5 and 6): the adapter
  * from `PanelHost` to the chat app's connection, and the reading of what the panel is opened with.
  */
 import { callChatTool, type ChatToolCaller } from "../chatTool";

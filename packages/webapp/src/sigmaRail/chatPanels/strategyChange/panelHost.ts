@@ -1,5 +1,5 @@
 /**
- * What the strategy change panel needs from the chat app that shows it (ADR 0144, rules 7 and 8).
+ * What the strategy change panel needs from the chat app that shows it (ADR 0144, rules 5 and 6).
  * The view and its tests know only this interface; the adapter for a real chat app lives with the
  * build that serves the panel, so no messaging library is imported here.
  */
@@ -18,7 +18,7 @@ export type ToolAnswer =
    */
   | { kind: "error"; message: string };
 
-/** What the assistant is told after each change of the panel (ADR 0144, rule 7). */
+/** What the assistant is told after each change of the panel (ADR 0144, rule 5). */
 export type PanelReport = {
   /**
    * `not_saved` and `discarded` are told only when the panel knows no save is unanswered.
@@ -50,7 +50,7 @@ export type PanelHost = {
 
 /**
  * Wraps a host so that nothing but the panel's two tools can be called through it, whatever the
- * caller passes (ADR 0144, rule 8).
+ * caller passes (ADR 0144, rule 6).
  */
 export function onlyPanelTools(host: PanelHost): PanelHost {
   return {

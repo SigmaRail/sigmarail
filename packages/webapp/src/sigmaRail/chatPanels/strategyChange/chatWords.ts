@@ -22,8 +22,8 @@ const THEIR_VALUE =
 const STILL_TYPING = "Where they are still typing, or typed a value the panel can't send, the list does not have what they typed.";
 
 /**
- * What the assistant is told after each change of the panel, complete as text (ADR 0144 rules 5
- * and 7). `laterProposal`: a proposal was sent to this page after the one it shows.
+ * What the assistant is told after each change of the panel, complete as text (ADR 0144 rule 5).
+ * `laterProposal`: a proposal was sent to this page after the one it shows.
  */
 export function reportText(report: PanelReport, laterProposal = false): string {
   const ticked = report.tickedOperations.length;
