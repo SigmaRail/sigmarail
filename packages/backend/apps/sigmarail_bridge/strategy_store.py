@@ -1,4 +1,4 @@
-"""Save and edit version 3 strategy documents (strategy-editing design, section 4.2).
+"""Save, edit and try edits on version 3 strategy documents (strategy-editing design, section 4.2).
 
 REST and GraphQL both call this module directly, so the save's source is an argument set by
 the caller's code path, never a header a client could set. Implements ADR 0025 (version 3
@@ -318,26 +318,43 @@ def save_document(workspace, user, ir_id: str, title: str, document: Any, expect
                        document_requirements(document))
 
 
+def _apply_checked(reference: WorkspaceStrategyReference | None, workspace, user, expected_hash: str,
+                   operations: Any):
+    """The edit's checks in the edit's order, then the operations applied to a copy. The edit and
+    the trial both call this and neither has its own copy, so a trial that passes is an edit that
+    would pass unless the strategy's document changes in between (#1480)."""
+    _check_operations(operations)
+    if reference is None:
+        raise StoreError("not_found", "Strategy spec not found.", 404)
+    _check_access(reference, workspace, user)
+    _check_hash(reference, expected_hash)
+    return _apply(reference.spec, operations)
+
+
+def _check_operations(operations: Any) -> None:
+    if not isinstance(operations, list) or not operations:
+        raise StoreError("invalid_edit", "operations must be a non-empty list", 400, index=None)
+
+
+def _apply(document: dict[str, Any], operations: list):
+    from sigmarail_spec.edits import EditError, apply
+
+    try:
+        return apply(document, operations)
+    except EditError as exc:
+        raise StoreError("invalid_edit", exc.message, 400, index=exc.index, reason=exc.code) from exc
+
+
 def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operations: Any,
                   source: str) -> StoreResult:
     """Apply edit operations to the stored document in one transaction (design section 4.2)."""
-    from sigmarail_spec.edits import EditError, apply
-
     _check_source(source)
     ir_id, expected_hash = str(ir_id or "").strip(), str(expected_hash or "").strip()
     _check_identity(ir_id, None)
-    if not isinstance(operations, list) or not operations:
-        raise StoreError("invalid_edit", "operations must be a non-empty list", 400, index=None)
+    _check_operations(operations)
     with transaction.atomic():
         reference = _locked(ir_id)
-        if reference is None:
-            raise StoreError("not_found", "Strategy spec not found.", 404)
-        _check_access(reference, workspace, user)
-        _check_hash(reference, expected_hash)
-        try:
-            result = apply(reference.spec, operations)
-        except EditError as exc:
-            raise StoreError("invalid_edit", exc.message, 400, index=exc.index, reason=exc.code) from exc
+        result = _apply_checked(reference, workspace, user, expected_hash, operations)
         previous = (reference.spec, current_hash(reference))
         written, reference = _write(reference, created=False, workspace=workspace, user=user, title=reference.title,
                                     document=result.document, source=source, operations=operations, metadata={})
@@ -346,6 +363,87 @@ def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operat
     document = reference.spec
     return StoreResult(reference, False, written, document_diagnostics(document), describe_rules(document),
                        document_requirements(document), touched=tuple(sorted(result.touched)))
+
+
+# The edit's refusals that speak of saving, said for a trial. The codes are the edit's.
+_TRIAL_TEXT = {
+    "hash_required": "The trial was not run, because trying operations on a saved strategy needs expectedHash. "
+                     "Send the ir_content_hash that GetSigmaRailSavedStrategy returns.",
+    "strategy_shared_read_only": "The trial was not run, because a shared strategy can't be edited. To try the "
+                                 "change, send the strategy's document as document; to keep the result, save it "
+                                 "under a new irId with SaveSigmaRailStrategy.",
+    "legacy_read_only": "The trial was not run, because this strategy is in the older format and only version 3 "
+                        "strategies can be tried. It can still be read with GetSigmaRailSavedStrategy.",
+}
+
+
+def try_edit(workspace, user, operations: Any, ir_id: str | None = None, expected_hash: str | None = None,
+             document: Any = None, include_document: bool = False) -> dict[str, Any]:
+    """Apply edit operations without saving and say what would change (#1480).
+
+    Reads only: no lock, no row, no history entry. The base is a saved strategy (``ir_id`` with
+    ``expected_hash``) or a ``document`` the caller holds, never both.
+    """
+    from sigmarail_spec.edits import check_outline, describe_changes
+
+    ir_id, expected_hash = str(ir_id or "").strip(), str(expected_hash or "").strip()
+    if (document is None) == (not ir_id) or (document is not None and expected_hash):
+        raise StoreError("invalid_request", "The trial was not run, because it needs exactly one strategy to start "
+                         "from. Send irId with expectedHash for a saved strategy, or document for one that isn't "
+                         "saved, and not both.", 400)
+    if document is None:
+        _check_identity(ir_id, None)
+        reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
+        try:
+            result = _apply_checked(reference, workspace, user, expected_hash, operations)
+        except StoreError as exc:
+            if exc.code in _TRIAL_TEXT:
+                raise StoreError(exc.code, _TRIAL_TEXT[exc.code], exc.status, **exc.extra) from exc
+            raise
+        base, base_hash = reference.spec, current_hash(reference)
+    else:
+        if isinstance(document, dict) and not is_v3_document(document):
+            raise StoreError("unsupported_version", "The trial was not run, because this document is not a version 3 "
+                             "strategy and only version 3 strategies can be tried. Send a document with kind "
+                             "sigmarail.strategy and version 3.", 400)
+        outline = check_outline(document)
+        if outline:
+            raise StoreError("invalid_outline", "The trial was not run, because the document can't be read as a "
+                             f"strategy: {outline[0].path}: {outline[0].message}. Correct the document and send it "
+                             "again.", 400, diagnostics=_diagnostic_dicts(outline))
+        _check_operations(operations)
+        result = _apply(document, operations)
+        base, base_hash = whole_numbers(document), None  # as a save would store it, so 4.0 to 4 is no change
+    after = whole_numbers(result.document)  # what a save would store (#828), so the hashes agree
+    changes = [{**change, "operation_indexes": list(result.changed_by.get(change["item"], ()))}
+               for change in describe_changes(base, after)]
+    out = {
+        "ok": True,
+        "saved": False,
+        "name": base.get("name"),
+        "base_hash": base_hash,
+        "after_hash": content_hash(after),
+        "operations": operations,
+        "changes": changes,
+        "checks_before": _checks(base),
+        "checks_after": _checks(after),
+    }
+    if include_document:
+        out["document"] = after
+    return out
+
+
+def _checks(document: dict[str, Any]) -> dict[str, Any]:
+    """What Validate returns for the document, each requirement with its served text beside it."""
+    from sigmarail_spec.requirements import REQUIREMENTS
+
+    text = {requirement.id: requirement.text for requirement in REQUIREMENTS}
+    checked = validate_document(document)
+    return {
+        "runnable": checked["runnable"],
+        "diagnostics": checked["diagnostics"],
+        "requirements": [{**requirement, "text": text[requirement["id"]]} for requirement in checked["requirements"]],
+    }
 
 
 def _register_revision(reference: WorkspaceStrategyReference, previous_document: Any, previous_hash: str) -> None:

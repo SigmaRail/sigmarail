@@ -64,6 +64,8 @@ Diagnostics use code `invalid_outline`. A non-empty result means the document ca
 
 `edits.describe_expressions(document) -> dict[str, str]` holds `describe()` for every expression Studio's editor shows, keyed by the editor's path (`universe.query.where`, `defs.<name>`, `<slot>.rules[id=<id>].when`, `<slot>.rules[id=<id>].then[<i>].<field>`, `portfolio.allocation.<field>`, ...). It omits expressions that do not parse. Studio shows each expression collapsed to this one line and opens the form on demand (issue #152).
 
+`edits.describe_changes(before, after) -> list[dict]` lists every item whose stored value differs between two documents, in document order (#1480). Each entry has `item`, `change` (`added`, `removed`, `changed`, or `moved` for a slot's rule order), `before`, `after`, `described` (`[{path, before, after}]` from the two functions above; a side that has no such part, or can't be described, is null), `title` (the Spec's title for the part, a rule's label or else its ID, or null), and `unit` and `display` from the Spec's setting where it has them. A rule order appears only when rules present on both sides are in a different order. An item it can't describe is still listed with both values.
+
 ### 3.4 Edit operations (ADR 0026 rule 5)
 
 Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by `slot` and `rule` (the rule ID), never by position.
@@ -130,6 +132,13 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 3. Save through steps 5–8 above, with the operations recorded.
 4. Return the same result plus `touched`.
 
+`edit_document` and `try_edit` share `_apply_checked(reference, workspace, user, expected_hash, operations)`: the ownership and shared read-only checks, the hash check and `apply`, in that order. Neither has its own copy of a check.
+
+`try_edit(workspace, user, operations, ir_id=None, expected_hash=None, document=None, include_document=False)` (#1480) applies operations and writes nothing: no row, no revision, no lock.
+1. Exactly one base: `ir_id` with `expected_hash` for a saved strategy, or `document`. Anything else gives `invalid_request` (400).
+2. A saved base goes through `_apply_checked`, so it is refused as an edit is, with the same code and extras. A document base is refused with `unsupported_version` or `invalid_outline` as a save is.
+3. Return `{ok, saved: false, name, base_hash, after_hash, operations, changes, checks_before, checks_after}`, and `document` when asked. `changes` is `describe_changes` with each entry's `operation_indexes`, from `EditResult.changed_by`. Each of the checks is `validate_document` reduced to `diagnostics`, `runnable` and `requirements`, with each requirement's `text`. `after_hash` is the hash an edit with the same operations stores.
+
 ### 4.3 REST
 
 | Endpoint | Change |
@@ -155,6 +164,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 | Tool | Change |
 |---|---|
 | `EditSigmaRailStrategy` | New mutation `sigmarailEditStrategy(tenantId, irId, expectedHash!, operations: GenericScalar!)`. Calls `edit_document` with source `mcp`. Added to `mutation-allowlist.txt`. Returns `ok`, `irContentHash`, `touched`, `diagnostics`, `runnable`, `rules`, or on failure `code`, `message` and `currentHash`. |
+| `TrySigmaRailStrategyEdit` | Query `sigmarailStrategyTryEdit(tenantId, operations, irId, expectedHash, document, includeDocument)` (#1480). Calls `try_edit`. A query, so not in `mutation-allowlist.txt`; it needs the `strategies.read` permission (ADR 0146). Returns `ok`, `saved` (always false), `name`, `base_hash`, `after_hash`, `operations`, `changes`, `checks_before`, `checks_after` and, when asked, `document`; or on failure `code`, `message` and, by code, `currentHash`, `index`, `reason` or `diagnostics`. |
 | `SaveSigmaRailStrategy` | Calls `save_document` with source `mcp`. `expectedHash` is required for an existing strategy. Version 3 only. Returns diagnostics instead of refusing an incomplete document. |
 | `GetSigmaRailSavedStrategy` | Includes `ir_content_hash` and `last_saved`. |
 | `GetSigmaRailStrategyAuthoring` | New query returning `v3_authoring()`: slots, actions, nodes, and fields with types and descriptions. It replaces `GetSigmaRailStrategyPositionFields` for version 3. |

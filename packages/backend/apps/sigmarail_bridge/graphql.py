@@ -454,6 +454,35 @@ class Query(graphene.ObjectType):
             "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
         ),
     )
+    sigmarail_strategy_try_edit = GenericScalar(
+        operations=GenericScalar(required=True),
+        ir_id=graphene.String(),
+        expected_hash=graphene.String(),
+        document=GenericScalar(),
+        include_document=graphene.Boolean(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Try edit operations on a version 3 strategy without saving anything. Give either irId with "
+            "expectedHash, to try them on a saved strategy, or document, to try them on a document you hold. "
+            "The operations and the checks are the ones sigmarailEditStrategy uses. saved is always false.\n\n"
+            "changes has one entry for each part of the strategy that differs between before and after: item names "
+            "the part, and title is its name as Studio shows it, or null when it has none; change is added, removed, "
+            "changed or moved; before and after are the part's value on each side, always as stored; unit says how to "
+            "read them, and display how to show them to a person (percent_of_equity: 0.08 is shown as 8% of equity), "
+            "each null when the part has none; and described gives the same in plain words. moved is used only when a "
+            "slot's rules are in a different order. A null description means that side has no such part, or the part "
+            "could not be described; the values are still given, and it never means the part is unchanged. An empty "
+            "changes list means the operations change nothing.\n\n"
+            "operation_indexes lists, for each entry, the positions in operations, counted from 0, of the operations "
+            "that changed that part. name is the strategy's name before the change.\n\n"
+            "checks_before and checks_after each hold the diagnostics, runnable and requirements that Validate "
+            "returns, for the strategy as it is and as it would be. Each requirement also has its text. An empty "
+            "requirements list means the strategy was not checked for them, never that it meets them all. base_hash "
+            "is the content hash of the saved version the operations were applied to, or null for a document; "
+            "after_hash is the content hash the result would have if saved. Set includeDocument to also get the "
+            "resulting document. Read-only."
+        ),
+    )
     sigmarail_strategy_validate = GenericScalar(
         document=GenericScalar(required=True),
         tenant_id=graphene.ID(required=True),
@@ -1395,6 +1424,19 @@ class Query(graphene.ObjectType):
             return {"methods": list_methods(slot=slot, ids=ids)}
         except CatalogError as exc:
             raise ValidationError(exc.message) from exc
+
+    @staticmethod
+    def resolve_sigmarail_strategy_try_edit(root, info, tenant_id, operations, ir_id=None, expected_hash=None,
+                                            document=None, include_document=False):
+        tenant = _authorize_tenant(info, tenant_id)
+        from . import strategy_store
+
+        try:
+            return strategy_store.try_edit(tenant, info.context.user, operations, ir_id=ir_id,
+                                           expected_hash=expected_hash, document=document,
+                                           include_document=bool(include_document))
+        except strategy_store.StoreError as exc:
+            return _store_failure(exc)
 
     @staticmethod
     def resolve_sigmarail_strategy_validate(root, info, tenant_id, document):
