@@ -679,7 +679,8 @@ def _schedule_text(value: Any) -> str | None:
 
 
 def _risk_mode_text(value: Any) -> str | None:
-    from .authoring_v3 import RISK_MODE_TEXT  # that module builds on this package's documents
+    # Imported here because that module builds on this package's documents.
+    from .authoring_v3 import RISK_MODE_TEXT
 
     return RISK_MODE_TEXT[value][0] if isinstance(value, str) and value in RISK_MODE_TEXT else None
 

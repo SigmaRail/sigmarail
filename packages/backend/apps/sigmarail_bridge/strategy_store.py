@@ -387,7 +387,11 @@ def try_edit(workspace, user, operations: Any, ir_id: str | None = None, expecte
     from sigmarail_spec.edits import check_outline, describe_changes
 
     ir_id, expected_hash = str(ir_id or "").strip(), str(expected_hash or "").strip()
-    if (document is None) == (not ir_id) or (document is not None and expected_hash):
+    if document is not None and expected_hash and not ir_id:
+        raise StoreError("invalid_request", "The trial was not run, because expectedHash was sent with document. A "
+                         "document is compared with no saved strategy, so there is no hash to check. Send document "
+                         "alone, or send irId with expectedHash to try a saved strategy.", 400)
+    if (document is None) == (not ir_id):
         raise StoreError("invalid_request", "The trial was not run, because it needs exactly one strategy to start "
                          "from. Send irId with expectedHash for a saved strategy, or document for one that isn't "
                          "saved, and not both.", 400)

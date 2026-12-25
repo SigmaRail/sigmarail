@@ -838,7 +838,7 @@ def test_a_trial_on_a_document_that_was_never_saved(user, tenant, tenant_members
     assert (trial["ok"], trial["saved"], trial["base_hash"]) == (True, False, None)
     assert trial["name"] == "Untitled strategy"
     assert trial["changes"] == [{"item": "name", "change": "changed", "before": "Untitled strategy", "after": "Mine",
-                                 "described": [], "title": None, "unit": None, "display": None,
+                                 "described": [], "title": "Strategy name", "unit": None, "display": None,
                                  "operation_indexes": [0]}]
     assert trial["document"] == {**blank_document(), "name": "Mine"}
     assert trial["after_hash"] == strategy_store.content_hash(trial["document"])
@@ -850,6 +850,43 @@ def test_a_trial_on_a_document_that_was_never_saved(user, tenant, tenant_members
     floated = {**blank_document(), "params": {"sessions": {"type": "number", "value": 4.0}}}
     assert _try(client, tenant, [{"op": "set_name", "value": "Untitled strategy"}], document=floated)["changes"] == []
     assert _stored() == ([], [])
+
+
+def test_a_trial_names_the_operations_that_add_and_move_rules_as_its_description_says(
+        user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = example(LEADERS)
+    exits, enters = (rule["label"] for rule in document["portfolio"]["rules"])
+    assert (exits, enters) == ("Exit leaders that lost leadership", "Enter at an equal weight")
+    trims = {**document["portfolio"]["rules"][0], "id": "p0", "label": "Trim"}
+    second = {**document["alpha"]["rules"][0], "id": "a2", "label": "Second"}
+
+    def add(slot, rule):
+        return {"op": "add_rule", "slot": slot, "after": None, "rule": rule}
+
+    def move(slot, rule, after):
+        return {"op": "move_rule", "slot": slot, "rule": rule, "after": after}
+
+    def answer(operations):
+        trial = _try(client, tenant, operations, document=document)
+        # A rule's first line is the rule itself, which other tests pin; the rest is what is checked here.
+        return {c["item"]: (c["operation_indexes"], c["described"][1:] if ".rule." in c["item"] else c["described"])
+                for c in trial["changes"]}
+
+    # On the rule's entry, if it has one, and on the rule order, if the rule is in the slot on both sides.
+    # The added rule's second line is the slot's order after the change.
+    assert answer([add("portfolio", trims), move("portfolio", "p0", "p2"), move("portfolio", "p2", None)]) == {
+        "portfolio.rule.p0": ([0, 1], [{"path": "portfolio.order", "before": None,
+                                        "after": f"{enters}, then {exits}, then Trim"}]),
+        "portfolio.order": ([2], [{"path": "portfolio.order", "before": f"{exits}, then {enters}",
+                                   "after": f"{enters}, then {exits}, then Trim"}])}
+    # If neither lists it, on every rule added to that slot: a1 is unchanged and no rule order is listed.
+    assert answer([add("alpha", second), move("alpha", "a1", "a2")]) == {
+        "alpha.rule.a2": ([0, 1], [{"path": "alpha.order", "before": None, "after": (
+            "Second, then Long while rated high enough and above the 200-day average")}])}
+    # No second line for a rule added to a slot that then holds no other rule.
+    assert answer([{"op": "remove_rule", "slot": "alpha", "rule": "a1"}, add("alpha", second)]) == {
+        "alpha.rule.a1": ([0], []), "alpha.rule.a2": ([1], [])}
 
 
 def test_a_trial_is_refused_as_the_edit_is_and_writes_nothing(
@@ -940,7 +977,12 @@ def test_a_trial_needs_exactly_one_base_and_a_readable_version_3_document(user, 
 
     assert _try(client, tenant, change) == one_base
     assert _try(client, tenant, change, irId="leaders", expectedHash=first, document=example(LEADERS)) == one_base
-    assert _try(client, tenant, change, expectedHash=first, document=example(LEADERS)) == one_base
+    assert _try(client, tenant, change, irId="leaders", document=example(LEADERS)) == one_base
+    # A hash with a document and no irId has its own sentence: there is no saved strategy to check it against.
+    assert _try(client, tenant, change, expectedHash=first, document=example(LEADERS)) == {
+        "ok": False, "code": "invalid_request", "message": (
+            NOT_RUN + "expectedHash was sent with document. A document is compared with no saved strategy, so there "
+            "is no hash to check. Send document alone, or send irId with expectedHash to try a saved strategy.")}
 
     assert _try(client, tenant, change, document={"SchemaVersion": 2}) == {
         "ok": False, "code": "unsupported_version", "message": (
