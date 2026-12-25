@@ -76,6 +76,8 @@ export type LostSave = {
    * save: it stays not known until the person saves or discards.
    */
   moved: boolean;
+  /** An earlier save that also got no answer and was never read: a later lost save doesn't forget it. */
+  earlier: LostSave | null;
 };
 
 /** A typed value, and whether it was typed as a percent: kept with it, so it is sent the same way later. */
@@ -245,25 +247,30 @@ export function noSave(state: PanelState): "nothingChanged" | "neverSaved" | "na
 /** A save got no answer, and a trial can still read what became of it. Save is not offered until one has. */
 export const saveUnread = (state: PanelState) => state.afterLostSave !== null && !state.afterLostSave.moved;
 
+/** A save got no answer and no trial can read what became of it any more. */
+export const saveNeverRead = (state: PanelState) =>
+  state.afterLostSave !== null && (state.afterLostSave.moved || state.afterLostSave.earlier !== null);
+
 export function canSave(state: PanelState): boolean {
   const blocking = state.problem && state.problem.kind !== "saveNotAllowed";
   return (
     state.phase === "ready" && !blocking && state.tried !== null && noSave(state) === null &&
     tickedLines(state) > 0 && state.tried.operations.length > 0 && emptied(state).length === 0 &&
-    // Save sends the list the last trial tried, so it waits for text still in a field to be tried,
-    // and for a save that got no answer to be read.
-    Object.keys(state.typing).length === 0 && !saveUnread(state)
+    // Save sends the list the last trial tried, so it waits for text still in a field to be tried.
+    // A save that got no answer and can still be read always leaves a problem or a trial in flight.
+    Object.keys(state.typing).length === 0
   );
 }
 
-export type SaveOff = "untried" | "notNumber" | "refused" | "trying" | "noneTicked";
+export type SaveOff = "untried" | "missing" | "notNumber" | "refused" | "trying" | "noneTicked";
 
 /** Why a Save that is shown is off: the first that applies, in the agreed order. */
 export function saveOff(state: PanelState): SaveOff | null {
   if (canSave(state)) return null;
   if (Object.keys(state.typing).length > 0) return "untried";
-  // An emptied field is no number either, and the field says which of the two it is.
-  if (emptied(state).length > 0) return "notNumber";
+  const faults = emptied(state).map((i) => fieldFault(state, i));
+  if (faults.includes("empty")) return "missing";
+  if (faults.length > 0) return "notNumber";
   if (state.problem?.kind === "lineRefused" || state.problem?.kind === "listRefused") return "refused";
   if (state.phase === "trying") return "trying";
   return tickedLines(state) === 0 ? "noneTicked" : null;
@@ -274,6 +281,8 @@ export function report(state: PanelState): PanelReport {
     status:
       state.phase === "saved" ? "saved"
       : state.phase === "held" || state.phase === "alreadyHeld" ? "holds_changes"
+      // A save that got no answer stays not known through Discard.
+      : state.afterLostSave !== null ? "save_not_confirmed"
       : state.phase === "discarded" ? "discarded"
       : "not_saved",
     tickedOperations:
@@ -282,7 +291,6 @@ export function report(state: PanelState): PanelReport {
       : operationsFor(state, positionsToSend(state)),
     proposedOperations: state.request.operations.length,
     savedHash: state.saved?.hash ?? null,
-    saveNotConfirmed: state.afterLostSave !== null,
   };
 }
 
@@ -489,7 +497,8 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
   const unread = lost !== null && !lost.moved;
   if (isTrialOk(value)) {
     // An answer on the hash a lost save was sent with: the strategy still has that hash, so the save did not land.
-    if (pending.why === "read") return { ...settled, afterLostSave: null, saveDidNotLand: true };
+    // A save lost before that one, and never read, stays not known.
+    if (pending.why === "read") return { ...settled, afterLostSave: lost?.earlier ?? null, saveDidNotLand: true };
     const tried = { sent: pending.sent, operations: pending.args.operations as EditOperation[], answer: value };
     // Every change tried on a newer version and none is listed: that version already holds them all.
     if (lost?.moved && value.changes.length === 0 && state.unticked.length === 0) {
@@ -498,7 +507,7 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
     const read = {
       ...settled,
       tried,
-      afterLostSave: unread ? null : lost,
+      afterLostSave: unread ? lost.earlier : lost,
       saveDidNotLand: unread,
       triedAgain: pending.why === "afterRefusedSave",
     };
@@ -512,7 +521,7 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
       // A current hash equal to what the lost save would have stored proves the strategy holds
       // exactly what that save sent, whatever was ticked or typed since.
       if (value.currentHash === lost.hash) {
-        const { hash, moved: _, ...sent } = lost;
+        const { hash, moved: _, earlier: __, ...sent } = lost;
         const changedAfter =
           !sameJson([...state.unticked].sort(), [...lost.unticked].sort()) ||
           !sameJson(state.altered, lost.altered) || Object.keys(state.typing).length > 0;
@@ -534,7 +543,7 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
   }
   if (value.code !== "invalid_edit") return refused(REFUSED[value.code] ?? "other", value.message);
   const inPlace = () =>
-    refused(lost?.moved ? "noLongerFitsUnknown" : state.movedOn ? "noLongerFits" : "firstTrial", value.message);
+    refused(lost ? "noLongerFitsUnknown" : state.movedOn ? "noLongerFits" : "firstTrial", value.message);
   if (state.units === null) return inPlace();
   // The refused operation, as a position in the proposal: the index counts in what this trial sent.
   const named = typeof value.index === "number" ? pending.sent[value.index] : undefined;
@@ -548,7 +557,7 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
   // The sentence names only what the person just did, never a cause worked out from older acts.
   if (state.lastAction === "alter" && shown(state.lastAltered)) return beside(state.lastAltered, "alter");
   if (shown(named)) {
-    const moved = lost?.moved ? "movedUnknown" : "moved";
+    const moved = lost ? "movedUnknown" : "moved";
     return beside(named, state.lastAction === "untick" ? "untick" : state.lastAction === "retry" ? moved : "other");
   }
   if (state.lastAction === "retry") return inPlace();
@@ -596,7 +605,11 @@ function lostSave(state: PanelState): PanelState {
     pending: null,
     phase: "ready",
     problem: { kind: "saveNoAnswer" },
-    afterLostSave: tried && { hash: tried.answer.after_hash, units, lines, unticked, altered, tried, moved: false },
+    afterLostSave: tried && {
+      hash: tried.answer.after_hash, units, lines, unticked, altered, tried, moved: false,
+      // A save lost before this one was never read, or this one could not have been pressed.
+      earlier: state.afterLostSave,
+    },
   };
 }
 

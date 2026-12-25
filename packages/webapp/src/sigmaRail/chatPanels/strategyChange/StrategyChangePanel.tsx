@@ -24,6 +24,7 @@ import {
   report,
   requirementsNotMet,
   saveOff,
+  saveNeverRead,
   saveUnread,
   step,
   strategyName,
@@ -475,12 +476,16 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
         aria-describedby={off ? offId : undefined}
         onClick={() => press({ type: "save" })}
       >
-        {WORDS.save(ticked, served ?? "")}
+        {ticked === 0 ? WORDS.saveNone : WORDS.save(ticked, served ?? "")}
       </Button>
     </>
   );
   const warn = `space-y-1 border border-line bg-warn-soft p-2 ${RING}`;
   const said = { ref: sentence as Ref<never>, tabIndex: -1 };
+  // While a save is not confirmed, no sentence says nothing was saved, and one sentence on screen
+  // says the save is not known: above the list, or in the message that replaces the list. A later
+  // save can only be pressed with that sentence above the list.
+  const still = <p>{WORDS.stillNotKnown}</p>;
 
   let body: ReactNode;
   if (state.phase === "discarded") {
@@ -491,8 +496,12 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     body = (
       <>
         <div role="alert" className={`space-y-1 ${RING}`} {...said}>
-          <p>{WORDS.trialRefused[problem.why]}</p>
-          {problem.why === "request" ? <p className="break-words">{problem.message}</p> : <Fold message={problem.message} />}
+          <p>{WORDS.trialRefused[lost && problem.why === "other" ? "otherUnknown" : problem.why]}</p>
+          {problem.why === "request" ? <p className="break-words">{problem.message}</p> : null}
+          {!lost || problem.why === "other" || problem.why === "noLongerFitsUnknown" ? null
+            : problem.why === "notFound" ? still
+            : <p>{WORDS.stillNotKnownFindOut}</p>}
+          {problem.why === "request" ? null : <Fold message={problem.message} />}
         </div>
         <div className="space-y-2">{problem.why === "request" ? tryAgain : null}{discard}</div>
       </>
@@ -500,12 +509,14 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
   } else if (problem?.kind === "trialNoAnswer") {
     body = (
       <>
-        <p role="alert" className={RING} {...said}>{WORDS.trialNoAnswer}</p>
+        <p role="alert" className={RING} {...said}>
+          {lost ? WORDS.trialNoAnswerUnknown(unread && !lost.earlier) : WORDS.trialNoAnswer}
+        </p>
         <div className="space-y-2">{tryAgain}{discard}</div>
       </>
     );
   } else if (without === "nothingChanged") {
-    body = <p role="status">{WORDS.nothingChanged}</p>;
+    body = <div role="status" className="space-y-1"><p>{WORDS.nothingChanged}</p>{lost ? still : null}</div>;
   } else if (!state.tried) {
     body = <p role="status" className={RING} ref={waiting as Ref<HTMLParagraphElement>} tabIndex={-1}>{WORDS.loading}</p>;
   } else {
@@ -525,15 +536,21 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     // The link is there only while it has something to fold.
     const folds = folded.length < ordered.length;
     const shown = showAll ? ordered : folded;
+    // Above the list: that the strategy changed, and whether an earlier save is still not known.
+    // "This is what the changes would do" is left out where a refusal shows they can't all be made.
+    const ownWords = problem?.kind === "conflict" || (problem?.kind === "lineRefused" && problem.cause === "movedUnknown");
+    const above =
+      !saveNeverRead(state) ? (state.movedOn ? WORDS.movedOn : null)
+      : state.movedOn && problem?.kind !== "lineRefused" ? WORDS.movedOnUnknown
+      : ownWords ? null
+      : WORDS.stillNotKnown;
     body = (
       <>
         <div aria-live="polite" className={`text-ink-muted ${RING}`} ref={waiting as Ref<HTMLDivElement>} tabIndex={-1}>
           <p>{WORDS.ticked(ticked, total)}</p>
           {state.phase === "trying" ? <p>{WORDS.trying}</p> : null}
         </div>
-        {state.movedOn && !(lost?.moved && problem?.kind === "lineRefused") ? (
-          <p role="status" className={warn} ref={moved} tabIndex={-1}>{lost?.moved ? WORDS.movedOnUnknown : WORDS.movedOn}</p>
-        ) : null}
+        {above ? <p role="status" className={warn} ref={moved} tabIndex={-1}>{above}</p> : null}
         <div className="space-y-2">
           {GROUPS.map((group) => {
             const inGroup = shown.filter((lines) => groupOf(lines[0]!.change.item) === group);
@@ -550,8 +567,9 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
             );
           })}
           {folds ? (
-            // The last checkbox's press area reaches 2 points below its row: the link starts under it.
-            <div className="pt-0.5">
+            // The last checkbox's press area reaches below its row: the link lies over it, so a press
+            // anywhere on the link is the link's.
+            <div className="relative">
               <button type="button" className={LINK} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
                 {showAll ? WORDS.showFewer : WORDS.showAll(total)}
               </button>
@@ -575,19 +593,20 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
           </div>
         ) : problem?.kind === "saveNotAllowed" ? (
           <div role="alert" className={warn} {...said}>
-            <p>{WORDS.nothingSaved}</p>
+            <p>{lost ? WORDS.thisSaveStoredNothing : WORDS.nothingSaved}</p>
             <p className="break-words">{problem.message}</p>
           </div>
         ) : problem?.kind === "saveRefused" ? (
           <div role="alert" className={warn} {...said}>
-            <p>{WORDS.saveRefused}</p>
+            <p>{lost ? WORDS.saveRefusedUnknown : WORDS.saveRefused}</p>
             <Fold message={problem.message} />
           </div>
         ) : unread ? (
           <p role="alert" className={warn} {...said}>{WORDS.saveNoAnswer}</p>
         ) : state.saveDidNotLand && state.phase === "ready" ? (
-          <p role="status" className={warn} {...said}>{WORDS.notSavedAfterAll}</p>
-        ) : state.triedAgain && state.phase === "ready" ? (
+          // A save before that one is still not known: the sentence above the list says so.
+          <p role="status" className={warn} {...said}>{lost ? WORDS.lastSaveStoredNothing : WORDS.notSavedAfterAll}</p>
+        ) : state.triedAgain && state.phase === "ready" && !lost ? (
           <p role="status" className={warn} {...said}>{WORDS.triedAgain}</p>
         ) : null}
         {state.phase === "held" && state.saved ? (

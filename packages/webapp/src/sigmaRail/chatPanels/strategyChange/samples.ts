@@ -163,6 +163,16 @@ export type SampleCase =
   | "saveLostAndNoLongerFits"
   /** The same, and the current version already holds everything the changes would do. */
   | "saveLostAndAlreadyIn"
+  /** The save got no answer, and neither does any trial after it. */
+  | "saveLostThenNoAnswer"
+  /** The save got no answer, and every trial after it is refused as an incomplete request. */
+  | "saveLostThenIncomplete"
+  /** The save got no answer and the strategy was changed by someone else; the next save is refused. */
+  | "saveLostThenRefused"
+  /** The same, and the next save gets no answer either: it was not stored. */
+  | "saveLostTwice"
+  /** A trial of fewer changes is refused without naming one of them. */
+  | "refusalNamesNoChange"
   | "longName"
   /** The save answers after a few seconds. */
   | "saveSlow";
@@ -183,6 +193,7 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
   const reports: PanelReport[] = [];
   let current =
     sample === "changedBeforeOpening" || sample === "changedAndNoLongerFits" ? SAMPLE_NEWER_HASH : SAMPLE_HASH;
+  let lostSaves = 0;
   const answer = (value: unknown): ToolAnswer => ({ kind: "answer", value });
   const conflict = () => answer({ ok: false, code: "conflict", message: SAMPLE_CONFLICT_MESSAGE, currentHash: current });
 
@@ -193,6 +204,13 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     if (sample === "trialNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_SEE_SENTENCE });
     if (REFUSALS[sample]) return Promise.resolve(answer({ ok: false, ...REFUSALS[sample] }));
     if (sample === "neverSaved") return Promise.resolve(answer(sampleTrial(sent, null)));
+    if (sample === "saveLostThenNoAnswer" && lostSaves > 0) return Promise.reject(new Error("sample: no answer"));
+    if (sample === "saveLostThenIncomplete" && lostSaves > 0) {
+      return Promise.resolve(answer({ ok: false, ...REFUSALS.incompleteRequest }));
+    }
+    if (sample === "refusalNamesNoChange" && sent.length < SAMPLE_OPERATIONS.length) {
+      return Promise.resolve(answer({ ok: false, code: "invalid_edit", message: SAMPLE_DEPENDENCY_MESSAGE }));
+    }
     if (args.expectedHash !== current) return Promise.resolve(conflict());
     if (sample === "changedAndNoLongerFits" || sample === "saveLostAndNoLongerFits") {
       if (current !== SAMPLE_NEWER_HASH) return Promise.resolve(answer(sampleTrial(sent, current)));
@@ -213,15 +231,22 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
 
   function save(args: Record<string, unknown>): Promise<ToolAnswer> {
     const stored = sampleTrial(args.operations as EditOperation[], current);
-    if (sample === "saveNoAnswer") return Promise.reject(new Error("sample: no answer"));
-    const changedToo = sample === "saveLostAndChanged" || sample === "saveLostAndNoLongerFits" || sample === "saveLostAndAlreadyIn";
+    if (sample === "saveNoAnswer" || sample === "saveLostThenNoAnswer" || sample === "saveLostThenIncomplete") {
+      lostSaves += 1;
+      return Promise.reject(new Error("sample: no answer"));
+    }
+    const changedToo =
+      sample === "saveLostAndChanged" || sample === "saveLostAndNoLongerFits" || sample === "saveLostAndAlreadyIn" ||
+      sample === "saveLostThenRefused" || sample === "saveLostTwice";
     // Only the first save is lost: one sent on the newer version is answered.
     if (sample === "saveLandedUnseen" || (changedToo && current === SAMPLE_HASH)) {
       current = sample === "saveLandedUnseen" && stored.ok ? stored.after_hash : SAMPLE_NEWER_HASH;
       return Promise.reject(new Error("sample: no answer"));
     }
     if (sample === "saveNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_PERMISSION_SENTENCE });
-    if (sample === "saveRefused") {
+    // The second save is lost too, and was not stored.
+    if (sample === "saveLostTwice" && ++lostSaves === 1) return Promise.reject(new Error("sample: no answer"));
+    if (sample === "saveRefused" || sample === "saveLostThenRefused") {
       return Promise.resolve(answer({ ok: false, code: "strategy_shared_read_only", message: REFUSALS.sharedStrategy!.message }));
     }
     if (sample === "saveConflict" && current === SAMPLE_HASH) current = SAMPLE_NEWER_HASH;

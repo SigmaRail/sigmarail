@@ -19,19 +19,22 @@ export type ToolAnswer =
 
 /** What the assistant is told after each change of the panel (ADR 0144, rule 7). */
 export type PanelReport = {
-  /** `holds_changes`: the strategy holds exactly these changes, though no save was seen to store them. */
-  status: "not_saved" | "saved" | "discarded" | "holds_changes";
+  /**
+   * `not_saved` and `discarded` are told only when the panel knows no save is unanswered.
+   *
+   * `save_not_confirmed`: a save was sent and no answer came back, so the strategy may or may not
+   * hold these changes. The assistant reads the strategy before it says what was saved, and before
+   * it sends any edit. After Discard the status stays, with no operations ticked.
+   *
+   * `holds_changes`: the strategy already holds these changes. Where `savedHash` is null, no save
+   * from this panel was seen to store them, so the assistant doesn't say who saved them.
+   */
+  status: "not_saved" | "saved" | "discarded" | "holds_changes" | "save_not_confirmed";
   /** The operations ticked now, as they would be sent. */
   tickedOperations: unknown[];
   proposedOperations: number;
   /** The hash the save returned, when it gave one. */
   savedHash: string | null;
-  /**
-   * A save got no answer, and nothing has shown whether it went through: the strategy may or may
-   * not hold what that save sent, whatever `status` says. With `holds_changes`, the strategy holds
-   * these changes and it is not known whether that save put them there.
-   */
-  saveNotConfirmed: boolean;
 };
 
 export type PanelHost = {

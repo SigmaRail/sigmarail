@@ -5,6 +5,9 @@
 
 const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 
+/** Said once wherever an earlier save is not confirmed and no sentence on screen says so in its own words. */
+const STILL_NOT_KNOWN = "It is still not known whether your earlier save went through.";
+
 export const WORDS = {
   /** The title before any answer has given a name. */
   proposedChanges: "Proposed changes",
@@ -65,6 +68,8 @@ export const WORDS = {
     "With these changes the strategy can be saved, but a backtest of it is refused until its problems are fixed.",
 
   save: (t: number, name: string) => `Save ${changes(t)} to ${name ? `“${name}”` : "Untitled strategy"}`,
+  /** The button when nothing is ticked: it is off, and says why above it. */
+  saveNone: "Save",
   discard: "Discard",
   saved: (t: number, name: string) =>
     `${changes(t)} ${t === 1 ? "was" : "were"} saved to ${name ? `“${name}”` : "Untitled strategy"}.`,
@@ -76,6 +81,7 @@ export const WORDS = {
   /** Why Save is off, directly above it: the first that applies. */
   saveOff: {
     untried: "Save is off until the value you typed has been tried. Press Enter in the field, or use Undo.",
+    missing: "Save is off, because a value is missing. Enter the value marked above.",
     notNumber: "Save is off, because a value is not a number. Correct the value marked above.",
     refused: "Save is off, because a ticked change can't be made. Read the message beside that change.",
     trying: "Save is off while the changes are tried.",
@@ -109,10 +115,23 @@ export const WORDS = {
       "The changes could not be tried, because SigmaRail found no strategy to apply them to. Ask the assistant which strategy it meant.",
     other:
       "The changes could not be tried, because the request was not complete. Nothing was saved. Ask the assistant to propose the changes again.",
+    /** The same, while it is not known whether an earlier save went through. */
+    otherUnknown: `The changes could not be tried, because the request was not complete. ${STILL_NOT_KNOWN} Before anything is proposed again, ask the assistant to show the strategy as it is now, or open it in SigmaRail Studio.`,
     /** A request error with no code: the server's own sentence follows, in full. */
     request: "The changes could not be tried.",
   },
   trialNoAnswer: "The changes could not be tried, because SigmaRail did not answer. Nothing was saved.",
+  /**
+   * The same, while it is not known whether an earlier save went through. `reads`: Try again can
+   * still read what became of that save.
+   */
+  trialNoAnswerUnknown: (reads: boolean) =>
+    `The changes could not be tried, because SigmaRail did not answer. ${STILL_NOT_KNOWN} ${
+      reads ? "Try again to find out." : "Try again to see what they would change now."
+    }`,
+  stillNotKnown: STILL_NOT_KNOWN,
+  /** After a refusal that replaces the list, where there is a strategy to show. */
+  stillNotKnownFindOut: `${STILL_NOT_KNOWN} To find out, ask the assistant to show the strategy, or open it in SigmaRail Studio.`,
   movedOn:
     "The strategy has changed since these changes were first shown. This is what they do to the current version.",
   conflict:
@@ -130,9 +149,14 @@ export const WORDS = {
   /** A request error with no code on Save: the server's own sentence follows, in full. */
   nothingSaved: "Nothing was saved.",
   saveRefused: "Nothing was saved, because SigmaRail refused the save.",
+  /** The same two, while it is not known whether an earlier save went through. */
+  thisSaveStoredNothing: "This save stored nothing.",
+  saveRefusedUnknown: "SigmaRail refused this save, so it stored nothing.",
   saveNoAnswer:
     "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.",
   notSavedAfterAll: "The changes were not saved. You can save them now.",
+  /** The same, while it is not known whether a save before that one went through. */
+  lastSaveStoredNothing: "Your last save stored nothing. You can save the changes now.",
   holdsChanges: "The strategy now holds these changes. There is nothing to save.",
   /** The same, when something was ticked, unticked or typed after Save was pressed. */
   holdsSaved: (t: number) =>
