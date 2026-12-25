@@ -1074,16 +1074,26 @@ export type ClosedTradeItem = {
   exit_time?: string | null;
   entry_price: number;
   exit_price?: number | null;
+  /** An open lot's last close: the close in the run's final session record for its symbol. Null when it has none. */
   current_price?: number | null;
+  /** The date of that close, when the run recorded it. */
+  current_price_session?: string | null;
+  /** False when the close is older than the run's last session: the run has no bar for the symbol after it. */
+  current_price_on_last_session?: boolean | null;
+  /** The served sentence that says why an open lot has no price. */
+  current_price_reason?: string | null;
   direction: string;
   quantity: number;
-  profit_loss: number;
-  return_pct: number;
+  /** Null, with return_pct and is_win, for an open lot that can't be priced: unknown, never 0 or a win. */
+  profit_loss: number | null;
+  /** The served sentence that says why an open lot has no gain or return: it has no price, or no entry price to compare. */
+  profit_loss_reason?: string | null;
+  return_pct: number | null;
   total_fees?: number;
   mae?: number;
   mfe?: number;
   duration?: string;
-  is_win: boolean;
+  is_win: boolean | null;
   status?: "CLOSED" | "OPEN";
 };
 

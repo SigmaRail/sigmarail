@@ -51,6 +51,7 @@ module.exports = {
       textColor: {
         danger: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
         warn: { DEFAULT: 'hsl(var(--warn-text) / <alpha-value>)' },
+        info: { DEFAULT: 'hsl(var(--info-text) / <alpha-value>)' },
         destructive: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
       },
       boxShadow: {

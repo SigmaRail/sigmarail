@@ -5,10 +5,12 @@ import type { ClosedTradeItem } from "../types";
 import { TradeCandlestickModal } from "./TradeCandlestickModal";
 
 const mockFetchRunOrders = jest.fn();
+const mockFetchRunClosedTrades = jest.fn();
 const mockFetchTickerCandles = jest.fn();
 
 jest.mock("../api/backtests", () => ({
   fetchRunOrders: (...args: unknown[]) => mockFetchRunOrders(...args),
+  fetchRunClosedTrades: (...args: unknown[]) => mockFetchRunClosedTrades(...args),
   fetchTickerCandles: (...args: unknown[]) => mockFetchTickerCandles(...args),
 }));
 
@@ -25,7 +27,7 @@ const ORDERS = [
   { symbolValue: "NVDA", time: day("2024-02-21"), status: "filled", direction: "sell", fillQuantity: -30, fillPrice: 70, quantity: -30 },
 ];
 
-// The chart's last close (120) is not the run's last price (90).
+// The chart's last close (120) is not the last close the run recorded (90).
 const CANDLES = ["2024-02-05", "2024-02-06", "2024-02-13", "2024-02-21", "2024-02-28"].map((date, i) => ({
   date,
   open: 50 + i,
@@ -42,6 +44,8 @@ const OPEN_LOT: ClosedTradeItem = {
   exit_time: null,
   entry_price: 60,
   current_price: 90,
+  current_price_session: "2024-02-28",
+  current_price_on_last_session: true,
   direction: "Long",
   quantity: 20,
   profit_loss: 600,
@@ -49,6 +53,25 @@ const OPEN_LOT: ClosedTradeItem = {
   is_win: true,
   status: "OPEN",
 };
+
+const SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it held at the end, so this lot can't be priced.";
+const NO_ENTRY_PRICE = "The run's orders show no entry price above $0 for this lot, so its gain and return are unknown.";
+const NOT_EVERY_LOT = "Not every open lot of NVDA can be priced, so this box doesn't show the campaign's shares left, average cost, gains or total. The Open lots table gives each lot's reason.";
+
+// The symbol's other open lot: 10 shares the run can't price.
+const UNKNOWN_SIBLING: ClosedTradeItem = {
+  ...OPEN_LOT, id: "sibling", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 10,
+  current_price: null, current_price_session: null, current_price_on_last_session: null,
+  current_price_reason: SHARES_NOT_MATCHED, profit_loss: null, profit_loss_reason: SHARES_NOT_MATCHED, return_pct: null, is_win: null,
+};
+
+/** What the run serves as its open lots: every one, whichever the chart was opened from. */
+function runHolds(lots: ClosedTradeItem[]) {
+  mockFetchRunClosedTrades.mockResolvedValue({ run_id: "run-abc", trades: [], open_trades: lots, count: 0, open_count: lots.length });
+}
+
+/** The gain-by-bar line of the campaign. The dialog is drawn outside the test's container. */
+const gainLine = () => document.querySelector("polyline");
 
 function renderModal(trade: ClosedTradeItem) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -62,6 +85,7 @@ function renderModal(trade: ClosedTradeItem) {
 beforeEach(() => {
   mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: ORDERS, count: ORDERS.length });
   mockFetchTickerCandles.mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles: CANDLES });
+  runHolds([OPEN_LOT]);
 });
 
 afterEach(() => jest.clearAllMocks());
@@ -75,7 +99,8 @@ it("headlines the clicked trade and labels the campaign total as secondary", asy
   expect(screen.getByText("+$600.00")).toBeInTheDocument();
   expect(screen.getByText("+50.0%")).toBeInTheDocument();
   // Campaign at the run's last price 90: realized 30×(70−53.33)=500, open 30×(90−53.33)=1100.
-  expect(total).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/);
+  await waitFor(() => expect(total).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/));
+  expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
   expect(screen.getByText("Part of a NVDA campaign")).toBeInTheDocument();
   const campaign = screen.getByTestId("campaign-details");
   expect(within(campaign).getByText(/Whole NVDA campaign/)).toBeInTheDocument();
@@ -89,10 +114,133 @@ it("values the open lot and the campaign mark at the same price, and names it", 
 
   const lot = screen.getByTestId("trade-details");
   expect(within(lot).getByText("$90.00")).toBeInTheDocument();
-  expect(within(lot).getByText("the run's last price")).toBeInTheDocument();
+  expect(within(lot).getByText("Last close")).toBeInTheDocument();
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
   expect(within(campaign).getByText("$90.00")).toBeInTheDocument();
-  expect(within(campaign).getByText("the run's last price; still open")).toBeInTheDocument();
+  expect(within(campaign).getByText("close on the run's last session; still open")).toBeInTheDocument();
+  expect(within(campaign).getByText("Still open, at the last close")).toBeInTheDocument();
   expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Mark|the run's last price/)).not.toBeInTheDocument();
+});
+
+it("names the date of a close older than the run's last session (#1494)", async () => {
+  renderModal({ ...OPEN_LOT, current_price_session: "2024-02-21", current_price_on_last_session: false });
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  const lot = screen.getByTestId("trade-details");
+  expect(within(lot).getByText("$90.00")).toBeInTheDocument();
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(/^close on 21 Feb 2024, the last the run recorded$/);
+  expect(within(campaign).getByText("close on 21 Feb 2024, the last the run recorded; still open")).toBeInTheDocument();
+});
+
+it.each([
+  "The run's last session recorded no close for this symbol.",
+  "This run has no session records, so its open lots can't be priced.",
+  "A split happened while this lot was held, so its entry price and the last close may not be on the same basis.",
+  "This run has no record of splits, so its open lots can't be priced.",
+  SHARES_NOT_MATCHED,
+])("shows an unpriced open lot as unknown, with the reason beneath Last close: %s (#1494)", async (reason) => {
+  renderModal({ ...OPEN_LOT, current_price: null, current_price_session: null, current_price_on_last_session: null, current_price_reason: reason, profit_loss: null, return_pct: null, is_win: null });
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  const lot = screen.getByTestId("trade-details");
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(reason);
+  // Neither the entry price (60) nor the chart's last close (120) stands in for the missing close.
+  expect(within(lot).getAllByText("$60.00")).toHaveLength(1);
+  expect(screen.queryByText(/no price yet|entry shown/)).not.toBeInTheDocument();
+  for (const id of ["trade-profit-loss", "trade-return"]) {
+    expect(screen.getByTestId(id)).toHaveTextContent(/^—$/);
+    expect(screen.getByTestId(id).className).toContain("text-ink-muted");
+  }
+  // The campaign's open part is unknown too: no total, and no $0 or chart-priced gain.
+  expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+  expect(within(campaign).getByTestId("campaign-last-close-note")).toHaveTextContent(reason);
+  expect(within(campaign).getByText("not priced")).toBeInTheDocument();
+  expect(screen.getByTestId("campaign-not-priced")).toHaveTextContent(NOT_EVERY_LOT);
+  expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
+  expect(within(campaign).getByText("Still open, at the last close").nextElementSibling).toHaveTextContent(/^—$/);
+});
+
+it("doesn't price the campaign of a priced lot whose symbol has an open lot that can't be priced (#1494)", async () => {
+  // The chart is opened from the priced lot; only the run's own list of open lots names the other.
+  runHolds([OPEN_LOT, UNKNOWN_SIBLING, { ...UNKNOWN_SIBLING, id: "other", symbol: "AMD", profit_loss: 5 }]);
+  renderModal(OPEN_LOT);
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByTestId("campaign-not-priced")).toHaveTextContent(NOT_EVERY_LOT));
+
+  // The opened lot is still priced: its gain, its close and the close's note.
+  expect(screen.getByTestId("trade-profit-loss")).toHaveTextContent(/^\+\$600\.00$/);
+  expect(within(screen.getByTestId("trade-details")).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
+  expect(within(campaign).getByText("$90.00")).toBeInTheDocument();
+  expect(within(campaign).getByTestId("campaign-last-close-note")).toHaveTextContent(/^close on the run's last session; still open$/);
+  // Shares left, average cost, realized, still open, total and return are unknown, in the neutral colour.
+  expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+  for (const id of ["campaign-avg-cost", "campaign-realized"]) {
+    expect(within(campaign).getByTestId(id)).toHaveTextContent(/^—$/);
+    expect(within(campaign).getByTestId(id).className).toContain("text-ink-muted");
+  }
+  const stillOpen = within(campaign).getByText("Still open, at the last close").nextElementSibling!;
+  expect(stillOpen).toHaveTextContent(/^—$/);
+  expect(stillOpen.nextElementSibling).toHaveTextContent(/^not priced$/);
+  // Money in, the fills and the dates stay: 40 × $50 + 20 × $60 = $3,200.
+  expect(within(campaign).getByText("60 in / 30 out")).toBeInTheDocument();
+  expect(within(campaign).getByText("— left · $3,200 in")).toBeInTheDocument();
+  expect(within(campaign).getByText("6 Feb 2024 → open")).toBeInTheDocument();
+  // The fills table counts what the orders bought and sold, and no shares left either.
+  const fillRows = within(screen.getByTestId("campaign-fills")).getAllByRole("row");
+  expect(fillRows).toHaveLength(5);
+  expect(fillRows[3]).toHaveTextContent(/−30\$70\.00—$/);
+  expect(fillRows[4]).toHaveTextContent(/^Bought 60 · sold 30Net —$/);
+  expect(gainLine()).toBeNull();
+  expect(screen.queryByText(/Gain:|Loss:/)).not.toBeInTheDocument();
+});
+
+it("prices the campaign and draws its gain by bar when only another symbol's lot is unknown", async () => {
+  runHolds([OPEN_LOT, { ...UNKNOWN_SIBLING, symbol: "AMD" }]);
+  renderModal(OPEN_LOT);
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/));
+  // Average cost (40 × 50 + 20 × 60) / 60 = $53.33; realized 30 × (70 − 53.33) = $500.00.
+  expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$53\.33$/);
+  expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$500\.00$/);
+  expect(within(campaign).getByText("30 left · $3,200 in")).toBeInTheDocument();
+  expect(within(campaign).getByText("not a stop — test ended")).toBeInTheDocument();
+  expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
+  expect(gainLine()).not.toBeNull();
+});
+
+it("leaves a closed trade's campaign as it was when the symbol has an open lot that can't be priced", async () => {
+  runHolds([UNKNOWN_SIBLING]);
+  renderModal({ ...OPEN_LOT, exit_time: "2024-02-21T15:00:00Z", exit_price: 70, current_price: null, profit_loss: 200, return_pct: 0.1667, status: "CLOSED" });
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  // At the chart's last close, 120: realized $500.00 and open 30 × (120 − 53.33) = $2,000.00.
+  await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$2,500\.00 \(\+/));
+  expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$500\.00$/);
+  expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
+  expect(gainLine()).not.toBeNull();
+});
+
+it("shows the last close of a lot with no entry price, and says beneath its gain why that is unknown (#1494)", async () => {
+  const lot = { ...OPEN_LOT, entry_price: 0, profit_loss: null, profit_loss_reason: NO_ENTRY_PRICE, return_pct: null, is_win: null };
+  runHolds([lot]);
+  renderModal(lot);
+  await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  const details = screen.getByTestId("trade-details");
+  expect(within(details).getByText("$90.00")).toBeInTheDocument();
+  expect(within(details).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
+  for (const id of ["trade-profit-loss", "trade-return"]) expect(screen.getByTestId(id)).toHaveTextContent(/^—$/);
+  expect(screen.getByTestId("trade-gain-reason")).toHaveTextContent(NO_ENTRY_PRICE);
+  // It counts as a lot that isn't priced, so the campaign box isn't either.
+  expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
 });
 
 it("keeps internal paths, table names and ids inside a closed Technical details fold", async () => {
