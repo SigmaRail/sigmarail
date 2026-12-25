@@ -58,23 +58,50 @@ function valueWords(value: unknown, change: Pick<TrialChange, "unit" | "display"
 }
 
 type Side = { kind: "words"; text: string } | { kind: "raw"; text: string } | null;
+type Which = "before" | "after";
+
+const blank = (text: string | null | undefined): text is null | undefined | "" => !text || text.trim() === "";
+const isRule = (item: string) => V3_SLOTS.some((slot) => item.startsWith(`${slot}.rule.`));
+
+/**
+ * The served words for one side of a change, or null when there are none. A rule is described by
+ * its own line only: an added rule's entry also carries the slot's rule order, which is read apart.
+ */
+function description(change: TrialChange, which: Which): string | null {
+  const lines = (change.described ?? []).filter((line) => !isRule(change.item) || line.path === change.item);
+  return lines.map((line) => line[which]).filter((text) => !blank(text)).join(" ") || null;
+}
+
+/** The slot's rule order after the change, as served on the entry of a rule the changes add. */
+function orderAfter(change: TrialChange): string | null {
+  if (change.change !== "added" || !isRule(change.item)) return null;
+  const slot = change.item.slice(0, change.item.indexOf("."));
+  const text = change.described?.find((line) => line.path === `${slot}.order`)?.after;
+  return blank(text) ? null : text;
+}
 
 /** One side of a change: its description, else its plain value with the unit, else the value as given. */
-function side(change: TrialChange, which: "before" | "after"): Side {
+function side(change: TrialChange, which: Which): Side {
   if ((which === "before" && change.change === "added") || (which === "after" && change.change === "removed")) return null;
-  const described = (change.described ?? []).map((part) => part[which]).filter((text): text is string => !!text);
-  if (change.described?.length) return { kind: "words", text: described.join(" ") || WORDS.unknown };
+  const text = description(change, which);
+  if (text !== null) return { kind: "words", text };
+  // Described on the other side only: this side has no words, and its stored value would not read beside them.
+  if (description(change, which === "before" ? "after" : "before") !== null) return { kind: "words", text: WORDS.unknown };
   const value = change[which];
   if (value === undefined) return { kind: "words", text: WORDS.unknown };
+  if (change.item === "name" && typeof value === "string" && blank(value)) return { kind: "words", text: WORDS.untitled };
   const words = valueWords(value, change);
   return words === null ? { kind: "raw", text: JSON.stringify(value) } : { kind: "words", text: words };
 }
 
+/** The description that stands in a line's first row: an added or removed part's own, when it has one. */
+const inHeadline = (change: TrialChange) =>
+  change.change === "added" ? description(change, "after") : change.change === "removed" ? description(change, "before") : null;
+
 /** A line's first row of words, which is also what its checkbox is named for. It always says what the line is. */
 function headline(change: TrialChange): string {
   const kind = change.change === "added" ? WORDS.added : change.change === "removed" ? WORDS.removed : WORDS.changed;
-  const only = change.change === "added" ? side(change, "after") : change.change === "removed" ? side(change, "before") : null;
-  const text = only?.kind === "words" && change.described?.length ? only.text : change.title;
+  const text = inHeadline(change) ?? (blank(change.title) ? null : change.title);
   return text ? `${kind} ${text}` : WORDS.partOf(kind, groupName(groupOf(change.item)));
 }
 
@@ -187,11 +214,11 @@ function LineBody({ state, line, dispatch }: { state: PanelState; line: Line; di
   const before = side(change, "before");
   const after = side(change, "after");
   const raw = before?.kind === "raw" || after?.kind === "raw";
-  const inHeadline = !!change.described?.length && (change.change === "added" || change.change === "removed");
+  const order = orderAfter(change);
   return (
     <>
       {raw ? <p className="text-ink-muted">{WORDS.noDescription}</p> : null}
-      {inHeadline ? null : (
+      {inHeadline(change) !== null ? null : (
         <>
           <SideRow label={WORDS.was} value={before} />
           <SideRow label={WORDS.now} value={after}>
@@ -201,6 +228,7 @@ function LineBody({ state, line, dispatch }: { state: PanelState; line: Line; di
           </SideRow>
         </>
       )}
+      {order ? <SideRow label={WORDS.ruleOrder(blank(change.title) ? null : change.title)} value={{ kind: "words", text: order }} /> : null}
       {fault ? (
         <div className="text-danger">
           <p id={faultId} role="alert">{fault === "empty" ? WORDS.emptied : WORDS.notANumber}</p>

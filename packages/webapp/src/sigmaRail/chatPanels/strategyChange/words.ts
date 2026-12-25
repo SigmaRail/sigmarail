@@ -35,6 +35,8 @@ export const WORDS = {
   unknown: "unknown",
   noDescription: "No description is available for this change.",
   showValue: "Show value",
+  /** Before a slot's rule order, on a rule the changes add: it names the rule, which the first row only describes. */
+  ruleOrder: (title: string | null) => (title ? `“${title}” in the rule order:` : "Rule order:"),
   /** A line with neither a title nor a description: `Added: a part of Risk`. */
   partOf: (kind: string, group: string) => `${kind} a part of ${group}`,
   showAll: (n: number) => `Show all ${n} changes`,

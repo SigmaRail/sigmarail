@@ -72,7 +72,7 @@ describe("opening the panel", () => {
     const both = box("Include these 2 changes, which are made together");
     const item = both.closest("li")!;
     expect(both).toHaveAccessibleDescription(
-      "Added: The 50-session average of the close. Risk Added: a part of Risk No description is available for this change. Now: Show value",
+      "Added: The 50-session average of the close. Risk Added: trend-stop No description is available for this change. Now: Show value",
     );
     // The line in another group carries that group's heading, under the checkbox.
     expect(within(item).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Risk"]);
@@ -82,7 +82,7 @@ describe("opening the panel", () => {
     await userEvent.click(within(item).getByRole("button", { name: "Show value" }));
     expect(within(item).getByText(/"id":\s*"trend-stop"/)).toBeInTheDocument();
     expect(screen.getByText("Changed: Rule order")).toBeInTheDocument();
-    expect(screen.getByText("Limit order, then market order.")).toBeInTheDocument();
+    expect(screen.getByText("limit-entry, then Market on open")).toBeInTheDocument();
   });
 
   it("reads a percent of equity as a percent in Was and in the field, with its words beside it", async () => {
@@ -92,7 +92,7 @@ describe("opening the panel", () => {
     const line = field.closest("li")!;
     expect(within(line).getByText("10% of equity")).toBeInTheDocument();
     expect(within(line).getByText("% of equity")).toBeInTheDocument();
-    expect(within(line).queryByText(/fraction of equity/)).toBeNull();
+    expect(within(line).queryByText(/share of equity/)).toBeNull();
   });
 });
 
