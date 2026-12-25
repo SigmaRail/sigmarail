@@ -318,12 +318,34 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
 CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
 
 
-def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+def _replay_filled_orders(
+    payload: Any, splits: dict[str, list[dict[str, Any]]] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], bool]:
     """The purchase lots still held after the stored fills, oldest shares sold first, and whether
     any filled sale reduced a held lot (so a trade closed). A symbol's last order is no price for
-    a lot still held (#1494)."""
+    a lot still held (#1494).
+
+    ``splits`` are the run's recorded splits (``open_lots.recorded_splits``). With them a sale is
+    taken off the held lots in the shares it was made in (#1499): each held lot is restated at
+    every split whose session is on or before the fill's day, and at the splits after the last
+    fill. A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now, or ``None``
+    when a split it was held through has no known size. Without ``splits`` nothing is restated.
+    """
     lots: dict[str, list[dict[str, Any]]] = {}
     sale_reduced_lot = False
+    pending: dict[str, list[dict[str, Any]]] = {}
+    size_unknown: set[str] = set()
+
+    def restate(sym: str, through: str | None) -> None:
+        """Apply the symbol's splits not yet applied, up to a day (``None``: all of them)."""
+        rows = pending.setdefault(sym, list((splits or {}).get(sym.upper(), ())))
+        while rows and (through is None or rows[0]["session"] <= through):
+            factor = rows.pop(0)["split_factor"]
+            if factor is None and lots.get(sym):
+                size_unknown.add(sym)
+            for lot in lots.get(sym, ()) if factor is not None else ():
+                lot["each"] /= factor
+
     orders = _extract_orders_from_payload(payload)
     for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
         if o.get("status") not in (3, "filled", "Filled", 2):
@@ -337,18 +359,24 @@ def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]]
         t = str(o.get("lastFillTime") or o.get("time") or "")
 
         held = lots.setdefault(sym, [])
+        restate(sym, t[:10])
         if qty > 0:  # Buy
-            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or "")})
+            # "each": the shares one share of this lot is now.
+            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or ""), "each": 1.0})
         elif qty < 0:  # Sell
             sell_qty = abs(qty)
             while sell_qty > 0 and held:
                 lot = held[0]
-                matched = min(sell_qty, lot["qty"])
-                lot["qty"] -= matched
+                matched = min(sell_qty, lot["qty"] * lot["each"])
+                lot["qty"] -= matched / lot["each"]
                 sell_qty -= matched
                 sale_reduced_lot = sale_reduced_lot or matched > 0
-                if lot["qty"] <= 0.0001:
+                if lot["qty"] * lot["each"] <= 0.0001:
                     held.pop(0)
+    for sym, held in lots.items():
+        restate(sym, None)
+        for lot in held:
+            lot["shares"] = None if sym in size_unknown else lot["qty"] * lot.pop("each")
     return lots, sale_reduced_lot
 
 
@@ -405,24 +433,28 @@ def get_run_closed_trades(
     # the run's last session stored for its symbol, or unknown with the reason (#1494).
     open_trades: list[dict[str, Any]] = []
     sale_reduced_lot = False
+    splits: dict[str, list[dict[str, Any]]] | None = None
     if payload is not None:
         from sigmarail.features.backtest_report import _read_v3_sessions
-        from sigmarail.features.open_lots import price_open_lots
+        from sigmarail.features.open_lots import price_open_lots, recorded_splits
 
-        lots, sale_reduced_lot = _replay_filled_orders(payload)
+        # The session record is read only when the caller wants the lots and the run has orders:
+        # its splits decide which lots are still held (#1499). Whether a sale reduced a lot
+        # doesn't depend on them.
+        wants_lots = with_open_lots and bool(_extract_orders_from_payload(payload))
+        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_lots else None
+        splits = recorded_splits(v3_sessions)
+        lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
         held = [
             {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
-             "entry_price": lot["price"], "quantity": lot["qty"]}
+             "entry_price": lot["price"], "quantity": lot["qty"], "shares": lot["shares"]}
             for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots if lot["qty"] > 0.0001
-        ]
-        # The session record is read only when a lot is still held and the caller wants the lots.
+        ] if with_open_lots else []
         # Every held lot is priced, before the filters below: a symbol's lots are checked together.
-        if not with_open_lots:
-            held = []
-        prices = price_open_lots(held, _read_v3_sessions(client, run_id, ["v3_sessions"])) if held else []
+        prices = price_open_lots(held, v3_sessions) if held else []
         for lot, priced in zip(held, prices):
             open_trades.append({
-                **lot,
+                **{key: value for key, value in lot.items() if key != "shares"},
                 "exit_time": None,
                 "exit_price": None,
                 "current_price": priced["last_close"],
@@ -460,6 +492,9 @@ def get_run_closed_trades(
         "open_trades": open_trades if with_open_lots else None,
         "count": len(normalized[:limit]),
         "open_count": len(open_trades) if with_open_lots else None,
+        # The splits the run recorded, by symbol, for the trade chart's campaign (#1499); None
+        # when the run has no record of splits, or the caller asked for no open lots.
+        "splits": splits,
         "truncated": truncated,
         # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
         "total": len(normalized) if recorded else None,

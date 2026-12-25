@@ -8,9 +8,10 @@ close, which the run's own equity uses, so the lot is priced and the date is ser
 Where no close can be used, the price, gain, return and win or loss are unknown and a served
 sentence says why: never 0, never the entry price, never a win (principles 3-4).
 
-The lots are rebuilt from the run's orders with no adjustment for splits, so a symbol's lots can
-hold a different number of shares than the run did. The final record's ``quantity`` is the
-check: when a symbol's lots don't add up to it, none of them is priced.
+The lots are rebuilt from the run's orders. ``recorded_splits`` is the one reading of the splits
+the run recorded (#1499): the rebuild restates each held lot's shares with it, and Studio's trade
+chart puts a symbol's fills on one share basis with it. The final record's ``quantity`` is the
+check: when a symbol's lots, in the shares they are now, don't add up to it, none is priced.
 """
 
 from __future__ import annotations
@@ -49,25 +50,37 @@ def _last_session(v3_sessions: Any) -> dict[str, Any] | None:
     return max(recorded, key=lambda s: str(s["session"])) if recorded else None
 
 
-def _split_sessions(v3_sessions: dict[str, Any]) -> dict[str, list[str]] | None:
-    """The sessions on which the run recorded a split, by symbol. The record lists every split
-    LEAN applied, as an empty list when there were none; ``None`` when it has no such list, so
-    whether a split happened isn't known."""
-    if not isinstance(v3_sessions.get("corporate_actions"), list):
+def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
+    """The splits the run recorded, by symbol, oldest first: each its ``session`` and its
+    ``split_factor`` as recorded. The record lists every split LEAN applied, as an empty list
+    when there were none; ``None`` when it has no such list, so whether a split happened isn't
+    known.
+
+    ``split_factor`` is LEAN's: one share's price after the split over its price before, so a
+    2-for-1 is 0.5 and a 1-for-10 reverse split is 10. One share held before the split is
+    ``1 / split_factor`` shares after it. LEAN applies a split before the open of its session,
+    so a fill on that session is already in the new shares. A factor that is no number above 0
+    is ``None``: that split's size isn't known.
+    """
+    if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("corporate_actions"), list):
         return None
-    splits: dict[str, list[str]] = {}
+    splits: dict[str, list[dict[str, Any]]] = {}
     for action in v3_sessions["corporate_actions"]:
         if isinstance(action, dict) and action.get("type") == "split" and action.get("session"):
-            splits.setdefault(str(action.get("symbol") or "").upper(), []).append(str(action["session"])[:10])
+            factor = _number(action.get("split_factor"))
+            splits.setdefault(str(action.get("symbol") or "").upper(), []).append(
+                {"session": str(action["session"])[:10], "split_factor": factor if factor and factor > 0 else None})
+    for rows in splits.values():
+        rows.sort(key=lambda row: row["session"])
     return splits
 
 
 def _lot_shares(lots: list[dict[str, Any]]) -> dict[str, float | None]:
-    """The shares each symbol's lots hold together; ``None`` when a lot's quantity is no number."""
+    """The shares each symbol's lots are now, together; ``None`` when a lot's count is no number."""
     held: dict[str, float | None] = {}
     for lot in lots:
         symbol = str(lot.get("symbol") or "").upper()
-        quantity = _number(lot.get("quantity"))
+        quantity = _number(lot["shares"] if "shares" in lot else lot.get("quantity"))
         total = held.get(symbol, 0.0)
         held[symbol] = None if quantity is None or total is None else total + quantity
     return held
@@ -78,15 +91,17 @@ def price_open_lots(lots: list[dict[str, Any]], v3_sessions: Any) -> list[dict[s
 
     ``lots`` are every lot the run still holds, not a filtered part: a symbol's lots are checked
     together. Each names ``symbol``, ``entry_time`` (the fill's time), ``entry_price`` and
-    ``quantity``. The answer has one row per lot, in order: ``last_close``,
+    ``quantity``, both as traded, and may name ``shares``: what the lot is now, after the splits
+    since its entry, or ``None`` when a split's size isn't known. Without it the lot is
+    ``quantity`` shares now. The answer has one row per lot, in order: ``last_close``,
     ``last_close_session`` (the date of that close, when recorded), ``on_last_session`` (whether
     that date is the run's last session), ``profit_loss``, ``return_pct``, ``is_win``, ``reason``
     (why the lot has no last close) and ``gain_reason`` (why it has no gain: ``reason``, or that
     it has no entry price to compare its close with).
 
     The reasons, first match wins: no session records; no record of splits; no close; this lot
-    spans a split; the symbol's lots don't add up to the ``quantity`` the final record holds, or
-    that quantity is no number.
+    spans a split; the symbol's lots, in the shares they are now, don't add up to the ``quantity``
+    the final record holds, or either count is no number.
 
     A lot spans a split when a split for its symbol has a session after the lot's entry date
     and on or before the run's last session. LEAN applies a split before the open, so a lot
@@ -99,7 +114,7 @@ def price_open_lots(lots: list[dict[str, Any]], v3_sessions: Any) -> list[dict[s
     last = _last_session(v3_sessions)
     if last is None:
         return [{**unknown, "reason": NO_SESSION_RECORDS, "gain_reason": NO_SESSION_RECORDS} for _ in lots]
-    splits = _split_sessions(v3_sessions)
+    splits = recorded_splits(v3_sessions)
     if splits is None:
         return [{**unknown, "reason": NO_SPLIT_RECORD, "gain_reason": NO_SPLIT_RECORD} for _ in lots]
     session = str(last["session"])[:10]
@@ -117,7 +132,7 @@ def price_open_lots(lots: list[dict[str, Any]], v3_sessions: Any) -> list[dict[s
             continue
         # A lot with no recorded entry day can't be placed after a split, so any split counts.
         entry_day = str(lot.get("entry_time") or "")[:10]
-        if any(entry_day < day <= session for day in splits.get(symbol, ())):
+        if any(entry_day < split["session"] <= session for split in splits.get(symbol, ())):
             priced.append({**unknown, "reason": SPLIT_WHILE_HELD, "gain_reason": SPLIT_WHILE_HELD})
             continue
         held, recorded = lot_shares.get(symbol), _number(position.get("quantity"))

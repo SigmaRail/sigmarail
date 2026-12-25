@@ -15,6 +15,7 @@ from sigmarail.features.open_lots import (
     SHARES_NOT_MATCHED,
     SPLIT_WHILE_HELD,
     price_open_lots,
+    recorded_splits,
 )
 
 UNKNOWN = {"last_close": None, "last_close_session": None, "on_last_session": None,
@@ -200,3 +201,49 @@ def test_a_record_without_a_list_of_splits_prices_no_lot() -> None:
     record = _record({"AAA": _position(14.5, "2026-03-31")})
     del record["corporate_actions"]
     assert price_open_lots([_lot("AAA", "2026-01-05", 10.0, 100)], record) == [_unknown(NO_SPLIT_RECORD)]
+
+
+def test_recorded_splits_are_read_by_symbol_oldest_first_with_the_factor_as_recorded() -> None:
+    """#1499. A 2-for-1 is recorded as 0.5 and a 1-for-10 reverse split as 10. A dividend is no
+    split; a split whose factor is missing, 0 or text has no known size."""
+    actions = [
+        {"session": "2026-02-10", "symbol": "bbb", "type": "split", "split_factor": 10},
+        _split("BBB", "2026-01-20"),
+        {"session": "2026-02-10", "symbol": "AAA", "type": "dividend", "distribution": 0.5},
+        {"session": "2026-03-02", "symbol": "CCC", "type": "split"},
+        {"session": "2026-03-03", "symbol": "CCC", "type": "split", "split_factor": 0},
+        {"session": "2026-03-04", "symbol": "CCC", "type": "split", "split_factor": "0.5"},
+    ]
+    assert recorded_splits(_record({}, actions=actions)) == {
+        "BBB": [{"session": "2026-01-20", "split_factor": 0.5}, {"session": "2026-02-10", "split_factor": 10.0}],
+        "CCC": [{"session": "2026-03-02", "split_factor": None}, {"session": "2026-03-03", "split_factor": None},
+                {"session": "2026-03-04", "split_factor": None}],
+    }
+
+
+def test_a_record_with_no_list_of_splits_has_no_recorded_splits() -> None:
+    record = _record({})
+    assert recorded_splits(record) == {}
+    del record["corporate_actions"]
+    assert recorded_splits(record) is None
+    assert recorded_splits(None) is None
+
+
+def test_a_lot_restated_for_a_split_lets_its_symbols_other_lots_match() -> None:
+    """#1499. BBB split 2-for-1 on 20 Jan: the 3 bought on 5 Jan are 6 shares now, so the lots are
+    6 + 10 + 4 = 20, the 20 the run held. The first lot still spans the split; the two bought
+    after it are priced at $20.00: (20 - 19) x 10 = $10.00, (20 - 25) x 4 = -$20.00."""
+    record = _record({"BBB": _position(20.0, "2026-03-31", 20)}, actions=[_split("BBB", "2026-01-20")])
+    lots = [{**_lot("BBB", "2026-01-05", 748.0, 3), "shares": 6.0}, _lot("BBB", "2026-01-20", 19.0, 10),
+            _lot("BBB", "2026-01-21", 25.0, 4)]
+    spanning, on_the_day, after = price_open_lots(lots, record)
+    assert spanning == _unknown(SPLIT_WHILE_HELD)
+    assert (on_the_day["profit_loss"], after["profit_loss"]) == (10.0, -20.0)
+
+
+def test_a_lot_whose_shares_now_arent_known_leaves_its_symbols_lots_unmatched() -> None:
+    """The split's size wasn't recorded, so what the first lot is now isn't known and the symbol's
+    shares can't be added up, whatever the run held."""
+    record = _record({"BBB": _position(20.0, "2026-03-31", 16)}, actions=[_split("BBB", "2026-01-20")])
+    lots = [{**_lot("BBB", "2026-01-05", 748.0, 3), "shares": None}, _lot("BBB", "2026-01-21", 19.0, 10)]
+    assert price_open_lots(lots, record) == [_unknown(SPLIT_WHILE_HELD), _unknown(SHARES_NOT_MATCHED)]
