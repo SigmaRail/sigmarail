@@ -146,8 +146,8 @@ def test_a_missing_close_is_named_before_shares_that_dont_match() -> None:
     assert price_open_lots([_lot("AAA", "2026-01-05", 10.0, 100)], record) == [_unknown(NO_CLOSE)]
 
 
-@pytest.mark.parametrize("close", [0, 0.0, -3.5])
-def test_a_close_of_zero_or_less_is_no_close(close: float) -> None:
+@pytest.mark.parametrize("close", [0, 0.0, -3.5, float("nan"), float("inf")])
+def test_a_close_that_is_no_price_above_zero_is_no_close(close: float) -> None:
     record = _record({"AAA": _position(close, "2026-03-31")})
     assert price_open_lots([_lot("AAA", "2026-01-05", 10.0, 100)], record) == [_unknown(NO_CLOSE)]
 

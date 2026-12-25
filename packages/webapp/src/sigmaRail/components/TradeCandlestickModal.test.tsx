@@ -189,7 +189,11 @@ it("doesn't price the campaign of a priced lot whose symbol has an open lot that
   expect(within(campaign).getByText("60 in / 30 out")).toBeInTheDocument();
   expect(within(campaign).getByText("— left · $3,200 in")).toBeInTheDocument();
   expect(within(campaign).getByText("6 Feb 2024 → open")).toBeInTheDocument();
-  expect(within(screen.getByTestId("campaign-fills")).getAllByRole("row")).toHaveLength(5);
+  // The fills table counts what the orders bought and sold, and no shares left either.
+  const fillRows = within(screen.getByTestId("campaign-fills")).getAllByRole("row");
+  expect(fillRows).toHaveLength(5);
+  expect(fillRows[3]).toHaveTextContent(/−30\$70\.00—$/);
+  expect(fillRows[4]).toHaveTextContent(/^Bought 60 · sold 30Net —$/);
   expect(gainLine()).toBeNull();
   expect(screen.queryByText(/Gain:|Loss:/)).not.toBeInTheDocument();
 });

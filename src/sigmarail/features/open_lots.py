@@ -15,6 +15,7 @@ check: when a symbol's lots don't add up to it, none of them is priced.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 #: The served reasons an open lot has no price. The words are agreed in #1494.
@@ -35,8 +36,8 @@ _SHARE_TOLERANCE = 0.0001
 
 
 def _number(value: Any) -> float | None:
-    """A recorded number, or ``None``: a boolean or text is not a price."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """A recorded number, or ``None``: a boolean, text, NaN or infinity is not a price."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     return float(value)
 

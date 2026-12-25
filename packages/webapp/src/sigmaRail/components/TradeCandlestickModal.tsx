@@ -1230,7 +1230,7 @@ export function TradeCandlestickModal({
                             {atPrice(f.price)}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
-                            {shares(f.openAfter)}
+                            {campaignNotPriced ? MISSING : shares(f.openAfter)}
                           </WorkspaceTableCell>
                         </WorkspaceTableRow>
                       ))}
@@ -1239,10 +1239,14 @@ export function TradeCandlestickModal({
                       <WorkspaceTableRow>
                         <WorkspaceTableCell className="px-2 py-1.5" colSpan={3}>
                           Bought {formatNumber(shareTotals.bought)} · sold {formatNumber(shareTotals.sold)}
-                          {shareTotals.remaining > 0 ? ` · ${shares(shareTotals.remaining)} still open, not yet sold` : " · flat"}
+                          {campaignNotPriced
+                            ? null
+                            : shareTotals.remaining > 0
+                              ? ` · ${shares(shareTotals.remaining)} still open, not yet sold`
+                              : " · flat"}
                         </WorkspaceTableCell>
                         <WorkspaceTableCell className="px-2 py-1.5 text-right tabular-nums" colSpan={3}>
-                          Net {shares(shareTotals.remaining)}
+                          Net {campaignNotPriced ? MISSING : shares(shareTotals.remaining)}
                         </WorkspaceTableCell>
                       </WorkspaceTableRow>
                     </WorkspaceTableFooter>
