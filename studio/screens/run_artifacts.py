@@ -318,11 +318,11 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
 CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
 
 
-def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str, float], bool]:
-    """The purchase lots still held after the stored fills, oldest shares sold first, each symbol's
-    last price, and whether any filled sale reduced a held lot (so a trade closed)."""
+def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """The purchase lots still held after the stored fills, oldest shares sold first, and whether
+    any filled sale reduced a held lot (so a trade closed). A symbol's last order is no price for
+    a lot still held (#1494)."""
     lots: dict[str, list[dict[str, Any]]] = {}
-    last_prices: dict[str, float] = {}
     sale_reduced_lot = False
     orders = _extract_orders_from_payload(payload)
     for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
@@ -335,11 +335,6 @@ def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]]
         qty = float(o.get("quantity") or 0.0)
         px = float(o.get("price") or 0.0)
         t = str(o.get("lastFillTime") or o.get("time") or "")
-        sub_data = o.get("orderSubmissionData")
-        if isinstance(sub_data, dict) and sub_data.get("lastPrice"):
-            last_prices[sym] = float(sub_data["lastPrice"])
-        elif px > 0:
-            last_prices[sym] = px
 
         held = lots.setdefault(sym, [])
         if qty > 0:  # Buy
@@ -354,7 +349,7 @@ def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]]
                 sale_reduced_lot = sale_reduced_lot or matched > 0
                 if lot["qty"] <= 0.0001:
                     held.pop(0)
-    return lots, last_prices, sale_reduced_lot
+    return lots, sale_reduced_lot
 
 
 def _closed_trades_recorded(payload: Any, recorded: int, sale_reduced_lot: bool) -> bool:
@@ -373,8 +368,13 @@ def get_run_closed_trades(
     limit: int = 500,
     symbol: str | None = None,
     trade_id: str | None = None,
+    with_open_lots: bool = True,
 ) -> dict[str, Any]:
-    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id."""
+    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id.
+
+    ``with_open_lots=False`` is for a caller that reads only the closed trades: the open lots
+    aren't priced, so the run's session record isn't read, and ``open_trades`` and ``open_count``
+    are ``None``."""
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -401,48 +401,42 @@ def get_run_closed_trades(
 
     normalized = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
 
-    # Open lots rebuilt from the stored fills, oldest shares sold first.
+    # Open lots rebuilt from the stored fills, oldest shares sold first, each priced at the close
+    # the run's last session stored for its symbol, or unknown with the reason (#1494).
     open_trades: list[dict[str, Any]] = []
     sale_reduced_lot = False
     if payload is not None:
-        from datetime import datetime
+        from sigmarail.features.backtest_report import _read_v3_sessions
+        from sigmarail.features.open_lots import price_open_lots
 
-        lots, last_prices, sale_reduced_lot = _replay_filled_orders(payload)
-
-        for sym, remaining_lots in sorted(lots.items()):
-            cur_px = last_prices.get(sym, 0.0)
-            for lot in remaining_lots:
-                if lot["qty"] > 0.0001:
-                    e_px = lot["price"]
-                    pnl = (cur_px - e_px) * lot["qty"] if cur_px > 0 and e_px > 0 else 0.0
-                    ret_pct = (cur_px - e_px) / e_px if e_px > 0 and cur_px > 0 else 0.0
-
-                    dur_str = ""
-                    if lot["time"]:
-                        try:
-                            t_clean = lot["time"].replace("Z", "+00:00")
-                            dt_entry = datetime.fromisoformat(t_clean)
-                            # Approximate duration to backtest end
-                            dur_str = f"Open ({lot['time'][:10]})"
-                        except Exception:
-                            dur_str = "Open"
-
-                    open_trades.append({
-                        "id": f"open_{lot['id'] or sym}",
-                        "symbol": sym,
-                        "entry_time": lot["time"],
-                        "exit_time": None,
-                        "entry_price": e_px,
-                        "current_price": cur_px,
-                        "exit_price": cur_px,
-                        "direction": "buy",
-                        "quantity": lot["qty"],
-                        "profit_loss": round(pnl, 2),
-                        "return_pct": round(ret_pct, 4),
-                        "duration": dur_str,
-                        "is_win": pnl >= 0,
-                        "status": "OPEN",
-                    })
+        lots, sale_reduced_lot = _replay_filled_orders(payload)
+        held = [
+            {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
+             "entry_price": lot["price"], "quantity": lot["qty"]}
+            for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots if lot["qty"] > 0.0001
+        ]
+        # The session record is read only when a lot is still held and the caller wants the lots.
+        # Every held lot is priced, before the filters below: a symbol's lots are checked together.
+        if not with_open_lots:
+            held = []
+        prices = price_open_lots(held, _read_v3_sessions(client, run_id, ["v3_sessions"])) if held else []
+        for lot, priced in zip(held, prices):
+            open_trades.append({
+                **lot,
+                "exit_time": None,
+                "exit_price": None,
+                "current_price": priced["last_close"],
+                "current_price_session": priced["last_close_session"],
+                "current_price_on_last_session": priced["on_last_session"],
+                "current_price_reason": priced["reason"],
+                "direction": "buy",
+                "profit_loss": priced["profit_loss"],
+                "profit_loss_reason": priced["gain_reason"],
+                "return_pct": priced["return_pct"],
+                "duration": f"Open ({lot['entry_time'][:10]})" if lot["entry_time"] else "",
+                "is_win": priced["is_win"],
+                "status": "OPEN",
+            })
 
     # Decided before the filters: a filter that matches nothing is not an unknown count (#1486).
     recorded = _closed_trades_recorded(payload, len(normalized), sale_reduced_lot)
@@ -463,9 +457,9 @@ def get_run_closed_trades(
         "run_id": run_id,
         "source": source,
         "trades": normalized[:limit],
-        "open_trades": open_trades,
+        "open_trades": open_trades if with_open_lots else None,
         "count": len(normalized[:limit]),
-        "open_count": len(open_trades),
+        "open_count": len(open_trades) if with_open_lots else None,
         "truncated": truncated,
         # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
         "total": len(normalized) if recorded else None,
@@ -608,7 +602,7 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
         raw_trades = list(raw_trades.values())
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
-    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[2])
+    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[1])
     if not recorded and not _int_or_none(tstats.get("totalNumberOfTrades")):
         # #1486: with no closed-trade record and no trade count of the engine's, no statistic of
         # the closed trades is known; none reads 0.
@@ -916,7 +910,7 @@ def get_run_attribution(client: Any, run_id: str) -> dict[str, Any]:
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
     if not normalized_trades:
         # #1486: none closed is 0 trades and $0.00; not recorded is neither figure, with the reason.
-        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[2])
+        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[1])
         return {
             "run_id": run_id,
             "sectors": [],
@@ -1514,7 +1508,7 @@ def get_run_asset_allocation_treemap(client: Any, run_id: str) -> dict[str, Any]
     raw_trades = trade_res.get("excursions") or []
 
     # Also fetch closed trades for full volume
-    ct_res = get_run_closed_trades(client, run_id, limit=2000)
+    ct_res = get_run_closed_trades(client, run_id, limit=2000, with_open_lots=False)
     trades = ct_res.get("trades") or []
 
     # Symbol-level aggregation
