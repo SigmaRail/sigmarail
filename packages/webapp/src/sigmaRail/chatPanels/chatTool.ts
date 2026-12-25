@@ -24,18 +24,20 @@ function textOf(content: unknown): string {
     .join("\n");
 }
 
-function structured(result: ChatToolResult): unknown {
-  if (result.structuredContent !== undefined) return result.structuredContent;
+/** What the result holds. Text that is not JSON, such as a server's error page, is kept as it came. */
+function held(result: ChatToolResult): unknown {
+  if (result.structuredContent !== undefined && result.structuredContent !== null) return result.structuredContent;
+  const text = textOf(result.content);
   try {
-    return JSON.parse(textOf(result.content));
+    return JSON.parse(text);
   } catch {
-    return undefined;
+    return text;
   }
 }
 
 /** The tool's own value in a result, or the errors that came in its place. */
 function read(result: ChatToolResult): ToolAnswer {
-  const outer = structured(result);
+  const outer = held(result);
   const body = isRecord(outer) && isRecord(outer.result) ? outer.result : outer;
   if (!isRecord(body)) return { kind: "answer", value: body };
   if (Array.isArray(body.errors) && body.errors.length > 0) {
@@ -65,5 +67,7 @@ export async function callChatTool(
   if (!result.isError) return read(result);
   const carried = read(result);
   if (carried.kind === "answer" && isOwnRefusal(carried.value)) return carried;
-  return { kind: "error", message: textOf(result.content) };
+  const said = textOf(result.content);
+  const structured = result.structuredContent;
+  return { kind: "error", message: said || (isRecord(structured) ? JSON.stringify(structured, null, 2) : "") };
 }

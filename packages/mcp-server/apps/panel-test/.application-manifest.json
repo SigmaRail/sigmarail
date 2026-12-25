@@ -3,7 +3,7 @@
   "version": "1",
   "name": "panel-test",
   "description": "A test that SigmaRail panels draw in a chat and that their buttons reach SigmaRail. It runs on the person's own SigmaRail connection.",
-  "hash": "ec6536ca13410cb2",
+  "hash": "b57c55a9d358668d",
   "resource": "index.html",
   "operations": [
     {

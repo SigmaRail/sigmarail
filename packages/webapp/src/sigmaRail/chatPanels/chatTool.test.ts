@@ -29,6 +29,21 @@ describe("callChatTool", () => {
     await expect(callChatTool(app, "GetSigmaRailReadiness", {})).resolves.toEqual({ kind: "answer", value: { ready: false } });
   });
 
+  it.each([
+    ["a server's error page", { content: [{ type: "text", text: "<html>504 Gateway Timeout</html>" }] }, "<html>504 Gateway Timeout</html>"],
+    ["the same, with an empty structured part", { structuredContent: null, content: [{ type: "text", text: "504 Gateway" }] }, "504 Gateway"],
+    ["an empty reply", { content: [] }, ""],
+    ["nothing at all", {}, ""],
+  ])("keeps what came back when it is not a tool's answer: %s", async (_, result, value) => {
+    const { app } = through(result);
+    await expect(callChatTool(app, "GetSigmaRailReadiness", {})).resolves.toEqual({ kind: "answer", value });
+  });
+
+  it("shows an error's structured part when it came with no text", async () => {
+    const { app } = through({ isError: true, structuredContent: { reason: "off" } });
+    await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual({ kind: "error", message: '{\n  "reason": "off"\n}' });
+  });
+
   it("keeps a refusal the tool itself returned as its answer", async () => {
     const refusal = { ok: false, code: "hash_mismatch", message: "The strategy has changed." };
     const { app } = through({ structuredContent: { result: { data: { sigmarailEditStrategy: refusal } }, toolName: "EditSigmaRailStrategy" } });

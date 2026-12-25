@@ -34,12 +34,18 @@ export function writeArguments(tenantContext: string | undefined): Record<string
   };
 }
 
+const isEmpty = (value: unknown) => value === undefined || (typeof value === "string" && value.trim() === "");
+
+/** What came back, in full: text as it came, anything else as JSON. */
+const shown = (value: unknown) => (isEmpty(value) ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2));
+
 /**
  * The sentence for the save button's answer. Only SigmaRail's own refusal, a value with `ok: false`
  * and a code, shows that nothing was saved; an error that came back does not say whose it is.
  */
 export function saveResult(got: ToolAnswer): string {
   if (got.kind === "error") return WORDS.save.error;
+  if (isEmpty(got.value)) return WORDS.save.empty;
   const value = got.value as { ok?: unknown; code?: unknown } | null;
   if (typeof value !== "object" || value === null) return WORDS.save.unreadable;
   if (value.ok === true) return WORDS.save.saved;
@@ -47,7 +53,13 @@ export function saveResult(got: ToolAnswer): string {
   return value.code === "not_found" ? WORDS.save.expected : WORDS.save.refusedOtherwise;
 }
 
-const readResult = (got: ToolAnswer) => (got.kind === "answer" ? WORDS.answered : WORDS.readError);
+/** The sentence for the read button's answer. Only a readiness answer shows that SigmaRail was reached. */
+export function readResult(got: ToolAnswer): string {
+  if (got.kind === "error") return WORDS.readError;
+  if (isEmpty(got.value)) return WORDS.readEmpty;
+  const status = (got.value as { overall_status?: unknown } | null)?.overall_status;
+  return typeof status === "string" ? WORDS.answered : WORDS.readUnreadable;
+}
 
 export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
   element(root, "h1", WORDS.title);
@@ -76,7 +88,7 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
       try {
         const got = await host.callTool(name, args());
         state.textContent = result(got);
-        answer.textContent = got.kind === "answer" ? JSON.stringify(got.value, null, 2) : got.message;
+        answer.textContent = got.kind === "answer" ? shown(got.value) : got.message;
       } catch (error) {
         state.textContent = WORDS.noAnswer(reason(error));
       }

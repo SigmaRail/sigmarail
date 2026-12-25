@@ -123,6 +123,50 @@ describe("what the assistant is told", () => {
   });
 });
 
+describe("a later proposal while a save has no answer yet", () => {
+  const NOT_SAVED: PanelReport = { status: "not_saved", tickedOperations: OPERATIONS, proposedOperations: 1, strategyHash: null };
+  const SAVED: PanelReport = { ...NOT_SAVED, status: "saved", strategyHash: "h2" };
+  const statuses = (told: unknown[]) => told.map((sent) => (sent as { structuredContent: PanelReport }).structuredContent.status);
+  const texts = (told: unknown[]) => told.map((sent) => (sent as { content: { text: string }[] }).content[0].text);
+
+  it("never says nothing was saved, from the save's sending until the panel's next report", async () => {
+    const { app, told } = chatApp();
+    const host = chatPanelHost(app);
+    host.tellAssistant(NOT_SAVED);
+    const saving = host.callTool(EDIT_TOOL, { irId: "s1", expectedHash: "h1", operations: OPERATIONS });
+    host.laterProposal();
+    await saving;
+    host.laterProposal();
+    // The panel reads the strategy again before it reports: the save is still not known.
+    await host.callTool(TRIAL_TOOL, { irId: "s1", expectedHash: "h1", operations: OPERATIONS });
+    host.laterProposal();
+    host.tellAssistant(SAVED);
+    host.laterProposal();
+    expect(statuses(told)).toEqual(["not_saved", "save_not_confirmed", "save_not_confirmed", "save_not_confirmed", "saved", "saved"]);
+    for (const text of texts(told).slice(1)) expect(text).not.toMatch(/Nothing (has been|was) saved/);
+  });
+
+  it("says nothing was saved again once the panel has reported a refused save", async () => {
+    const { app, told } = chatApp();
+    const host = chatPanelHost(app);
+    host.tellAssistant(NOT_SAVED);
+    await host.callTool(EDIT_TOOL, { irId: "s1", expectedHash: "h1", operations: OPERATIONS });
+    host.tellAssistant(NOT_SAVED);
+    host.laterProposal();
+    expect(statuses(told)).toEqual(["not_saved", "not_saved", "not_saved"]);
+  });
+
+  it("a trial alone changes nothing about what is told", async () => {
+    const { app, told } = chatApp();
+    const host = chatPanelHost(app);
+    host.tellAssistant(NOT_SAVED);
+    const trial = host.callTool(TRIAL_TOOL, { irId: "s1", expectedHash: "h1", operations: OPERATIONS });
+    host.laterProposal();
+    await trial;
+    expect(statuses(told)).toEqual(["not_saved", "not_saved"]);
+  });
+});
+
 describe("what the panel is opened with", () => {
   it("reads a saved strategy's proposal", () => {
     expect(requestFromToolInput({ tenantContext: "acme", irId: "s1", expectedHash: "h1", operations: OPERATIONS, includeDocument: true })).toEqual({

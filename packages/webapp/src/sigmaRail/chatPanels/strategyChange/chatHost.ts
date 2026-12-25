@@ -4,7 +4,7 @@
  */
 import { callChatTool, type ChatToolCaller } from "../chatTool";
 import { reportText } from "./chatWords";
-import { onlyPanelTools, type PanelHost, type PanelReport } from "./panelHost";
+import { EDIT_TOOL, onlyPanelTools, type PanelHost, type PanelReport } from "./panelHost";
 import type { PanelRequest } from "./panelModel";
 import type { EditOperation } from "./trialAnswer";
 
@@ -21,7 +21,8 @@ export type ChatPanelHost = PanelHost & {
   /**
    * A proposal was sent to a page that already shows one. The page keeps what it shows, so the
    * assistant is told so: the panel's last report again, and every later one, with one sentence
-   * added.
+   * added. Between a save being sent and the panel's next report, the last report's word on what
+   * was saved no longer holds, so the save is told as not confirmed.
    */
   laterProposal(): void;
 };
@@ -30,6 +31,7 @@ export type ChatPanelHost = PanelHost & {
 export function chatPanelHost(app: ChatApp): ChatPanelHost {
   let last: PanelReport | null = null;
   let later = false;
+  let saveSent = false;
   const tell = (report: PanelReport) => {
     // A chat app that takes no such message has nothing to answer; the panel carries on.
     app
@@ -40,10 +42,12 @@ export function chatPanelHost(app: ChatApp): ChatPanelHost {
     callTool(name, args) {
       // No organization named: SigmaRail uses the person's only one, and refuses an empty name.
       const { tenantContext, ...rest } = args;
+      if (name === EDIT_TOOL) saveSent = true;
       return callChatTool(app, name, tenantContext ? { tenantContext, ...rest } : rest);
     },
     tellAssistant(report) {
       last = report;
+      saveSent = false;
       tell(report);
     },
   });
@@ -51,7 +55,7 @@ export function chatPanelHost(app: ChatApp): ChatPanelHost {
     ...host,
     laterProposal() {
       later = true;
-      if (last) tell(last);
+      if (last) tell(saveSent ? { ...last, status: "save_not_confirmed", strategyHash: null } : last);
     },
   };
 }

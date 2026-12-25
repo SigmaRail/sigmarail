@@ -36,12 +36,12 @@ describe("the panel test", () => {
   });
 
   it("the read button calls the readiness tool and shows the whole answer", async () => {
-    const { callTool, read, texts } = open(async () => ({ kind: "answer", value: { ready: true, tables: ["a", "b"] } }), "tenant-1");
+    const { callTool, read, texts } = open(async () => ({ kind: "answer", value: { overall_status: "ready", data: ["a", "b"] } }), "tenant-1");
     read.click();
     expect(texts()[3]).toBe("Waiting for SigmaRail.");
     await settle();
     expect(callTool.mock.calls).toEqual([["GetSigmaRailReadiness", { tenantContext: "tenant-1" }]]);
-    expect(texts().slice(3, 5)).toEqual(["SigmaRail answered:", '{\n  "ready": true,\n  "tables": [\n    "a",\n    "b"\n  ]\n}']);
+    expect(texts().slice(3, 5)).toEqual(["SigmaRail answered:", '{\n  "overall_status": "ready",\n  "data": [\n    "a",\n    "b"\n  ]\n}']);
   });
 
   it("the save button names only the throwaway strategy and shows the whole of an error that came back", async () => {
@@ -81,7 +81,7 @@ describe("the panel test", () => {
 describe("the panel test's save button, by the shape of the answer", () => {
   const ERROR =
     "Not the expected result: the request came back as an error, not as SigmaRail's refusal. It can save nothing unless a strategy has the ID “panel-test-no-such-strategy”. What came back:";
-  const UNREADABLE = "SigmaRail answered, but not in a form this panel can read. It is not known whether anything was saved:";
+  const UNREADABLE = "What came back is not a save answer this panel can read, so it is not known whether anything was saved:";
   it.each<[string, ToolAnswer, string, string]>([
     [
       "SigmaRail's refusal that no strategy has the ID",
@@ -106,7 +106,9 @@ describe("the panel test's save button, by the shape of the answer", () => {
     ["an error with text nobody wrote for a person", { kind: "error", message: "502 Bad Gateway" }, ERROR, "502 Bad Gateway"],
     ["an error with no text", { kind: "error", message: "" }, ERROR, ""],
     ["ok false with no code", { kind: "answer", value: { ok: false } }, UNREADABLE, '{\n  "ok": false\n}'],
-    ["a value that is not an object", { kind: "answer", value: "done" }, UNREADABLE, '"done"'],
+    ["a value that is not an object", { kind: "answer", value: "done" }, UNREADABLE, "done"],
+    ["a server's error page", { kind: "answer", value: "<html>504 Gateway Timeout</html>" }, UNREADABLE, "<html>504 Gateway Timeout</html>"],
+    ["an empty reply", { kind: "answer", value: "" }, "The reply was empty, so it is not known whether anything was saved.", ""],
   ])("%s", async (_, got, line, shown) => {
     const { write, texts } = open(async () => got);
     write.click();
@@ -127,5 +129,23 @@ describe("the panel test's save button, by the shape of the answer", () => {
     await settle();
     expect(texts()[1]).toBe("Connected to the chat app. Buttons may call SigmaRail: the chat app did not say. Display: not said. Platform: not said.");
     expect(texts().slice(3, 5)).toEqual(["The request came back as an error:", "off"]);
+  });
+});
+
+describe("the panel test's read button, when what came back is not a readiness answer", () => {
+  const UNREADABLE = "What came back is not a readiness answer this panel can read, so it is not known whether this button reached SigmaRail:";
+  const EMPTY = "The reply was empty, so it is not known whether this button reached SigmaRail.";
+  it.each<[string, unknown, string, string]>([
+    ["a server's error page", "<html>504 Gateway Timeout</html>", UNREADABLE, "<html>504 Gateway Timeout</html>"],
+    ["another object", { message: "off" }, UNREADABLE, '{\n  "message": "off"\n}'],
+    ["null", null, UNREADABLE, "null"],
+    ["an empty reply", "", EMPTY, ""],
+    ["only spaces", " \n", EMPTY, ""],
+    ["nothing at all", undefined, EMPTY, ""],
+  ])("%s", async (_, value, line, below) => {
+    const { read, texts } = open(async () => ({ kind: "answer", value }));
+    read.click();
+    await settle();
+    expect(texts().slice(3, 5)).toEqual([line, below]);
   });
 });
