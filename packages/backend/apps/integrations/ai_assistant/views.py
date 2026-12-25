@@ -936,7 +936,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
 
     GLOBAL_MCP_TOOLS = {
         "get_current_user", "get_user_tenants", "get_notifications", "get_documents",
-        "introspect", "search",
+        "introspect", "search", "show_sigma_rail_panel_test",
     }
     TENANT_ARGUMENT_KEYS = ("tenantContext", "tenant_context", "tenantId", "tenant_id")
     MCP_INSTRUCTIONS = (
@@ -1132,14 +1132,45 @@ class ChatGPTMCPProxyView(MCPProxyView):
             return ""
         return "?app=" + names[0]
 
-    def _adapt_tool_list(self, response, request_method: str):
-        """Advertise tenantContext as a proxy-only selector and explain discovery."""
-        is_sse = response.headers.get("content-type", "").lower().startswith("text/event-stream")
+    #: Each chat panel and the one tool that opens it. The MCP server shows a panel only at an address
+    #: that names it, and there it serves only the panel's own tools. An address that names no panel
+    #: keeps every ordinary tool, and the proxy adds these to it (#1502).
+    PANEL_OPENING_TOOLS = {
+        "panel-test": "ShowSigmaRailPanelTest",
+        "strategy-change": "TrySigmaRailStrategyEdit",
+    }
+    #: Seconds without an answer before one request that adds panels to a list is given up.
+    PANEL_REQUEST_TIMEOUT = 3.0
+    #: No further request to add panels to a list starts after this many seconds.
+    PANEL_LIST_BUDGET = 5.0
+
+    @staticmethod
+    def _panel_resource_prefix(panel: str) -> str:
+        return f"ui://widget/{panel}#"
+
+    @classmethod
+    def _called_panel(cls, mcp_request) -> str | None:
+        """The panel whose address answers this request: its opening tool's call, or its resource's read."""
+        params = mcp_request.get("params")
+        if not isinstance(params, dict):
+            return None
+        method = mcp_request.get("method")
+        for panel, tool in cls.PANEL_OPENING_TOOLS.items():
+            if method == "tools/call" and params.get("name") == tool:
+                return panel
+            uri, prefix = params.get("uri"), cls._panel_resource_prefix(panel)
+            if method == "resources/read" and isinstance(uri, str) and uri.startswith(prefix):
+                return panel
+        return None
+
+    @staticmethod
+    def _read_payload(response) -> dict | None:
+        """The JSON-RPC message in a JSON or SSE body, or None when it can't be read."""
         try:
             payload = response.json()
         except ValueError:
             payload = None
-            if is_sse:
+            if response.headers.get("content-type", "").lower().startswith("text/event-stream"):
                 for line in response.content.decode("utf-8", errors="replace").splitlines():
                     if line.startswith("data:") and line[5:].strip():
                         try:
@@ -1147,9 +1178,127 @@ class ChatGPTMCPProxyView(MCPProxyView):
                         except json.JSONDecodeError:
                             continue
                         break
-            if payload is None:
+        return payload if isinstance(payload, dict) else None
+
+    @staticmethod
+    def _write_payload(response, payload: dict):
+        is_sse = response.headers.get("content-type", "").lower().startswith("text/event-stream")
+        encoded = json.dumps(payload, separators=(",", ":"))
+        response._content = (f"data: {encoded}\n\n" if is_sse else encoded).encode("utf-8")
+        response.headers["content-type"] = "text/event-stream" if is_sse else "application/json"
+        return response
+
+    def _rest_of_list(self, client, url, mcp_request, headers, key, cursor, deadline) -> list:
+        """The entries of a list from ``cursor`` (None: the first page) to its end.
+
+        Raises ``httpx.HTTPError`` or ``ValueError`` when any page fails or can't be read.
+        """
+        entries, seen = [], set()
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise ValueError("no time left")
+            params = mcp_request.get("params")
+            params = {k: v for k, v in params.items() if k != "cursor"} if isinstance(params, dict) else {}
+            if cursor is not None:
+                params["cursor"] = cursor
+            response = client.post(
+                url, json={**mcp_request, "params": params}, headers=headers,
+                timeout=min(self.PANEL_REQUEST_TIMEOUT, left),
+            )
+            if response.status_code >= 400:
+                raise ValueError(f"status {response.status_code}")
+            payload = self._read_payload(response)
+            result = payload.get("result") if payload else None
+            page = result.get(key) if isinstance(result, dict) else None
+            if not isinstance(page, list):
+                raise ValueError("no readable list")
+            entries += page
+            cursor = result.get("nextCursor")
+            if cursor is None:
+                return entries
+            if not isinstance(cursor, str) or cursor in seen:
+                raise ValueError("a list that does not end")
+            seen.add(cursor)
+
+    def _panel_entry(self, panel: str, key: str, entries: list) -> dict:
+        """The panel's opening tool, or its resource. The panel's other tools never open it."""
+        prefix = self._panel_resource_prefix(panel)
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            uri = entry.get("uri")
+            if key == "tools":
+                if entry.get("name") != self.PANEL_OPENING_TOOLS[panel]:
+                    continue
+                meta = entry.get("_meta")
+                ui = meta.get("ui") if isinstance(meta, dict) else None
+                uri = ui.get("resourceUri") if isinstance(ui, dict) else None
+            if isinstance(uri, str) and uri.startswith(prefix):
+                return entry
+        raise ValueError("the panel is not in its own list")
+
+    def _add_panels(self, client, url: str, mcp_request: dict, headers: dict, response):
+        """Add every panel to a plain ``tools/list`` or ``resources/list`` answer.
+
+        A panel that can't be read is left out and logged. The pages of the plain list are joined, so
+        that an entry on a later page is replaced and not repeated; when they can't be, the answer is
+        returned as it came. A request for a later page is answered without panels.
+        """
+        key = mcp_request["method"].partition("/")[0]
+        identity = "name" if key == "tools" else "uri"
+        params = mcp_request.get("params")
+        if isinstance(params, dict) and params.get("cursor") is not None:
+            return response
+        payload = self._read_payload(response)
+        result = payload.get("result") if payload else None
+        if not isinstance(result, dict) or not isinstance(result.get(key), list):
+            return response
+
+        deadline = time.monotonic() + self.PANEL_LIST_BUDGET
+        panels = {}
+        for panel in self.PANEL_OPENING_TOOLS:
+            try:
+                entries = self._rest_of_list(client, f"{url}?app={panel}", mcp_request, headers, key, None, deadline)
+                entry = self._panel_entry(panel, key, entries)
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Chat panel %s left out of %s/list: %s: %s", panel, key, type(error).__name__, error)
+                continue
+            panels[entry[identity]] = entry
+        if not panels:
+            return response
+        entries = result[key]
+        if result.get("nextCursor") is not None:
+            try:
+                entries = entries + self._rest_of_list(
+                    client, url, mcp_request, headers, key, result["nextCursor"], deadline
+                )
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Chat panels left out of %s/list: %s: %s", key, type(error).__name__, error)
                 return response
-        if not isinstance(payload, dict):
+            del result["nextCursor"]
+        merged = []
+        for entry in entries:
+            name = entry.get(identity) if isinstance(entry, dict) else None
+            # An ordinary tool of the same name gives way to the entry that opens the panel.
+            merged.append(panels.pop(name) if isinstance(name, str) and name in panels else entry)
+        result[key] = merged + list(panels.values())
+        return self._write_payload(response, payload)
+
+    @classmethod
+    def _tool_not_found(cls, response) -> bool:
+        """Whether the MCP server answered that this address does not hold the called tool, so nothing ran."""
+        payload = cls._read_payload(response) if response.status_code < 400 else None
+        error = payload.get("error") if payload else None
+        return (
+            isinstance(error, dict) and error.get("code") == -32602
+            and str(error.get("message", "")).endswith("not found")
+        )
+
+    def _adapt_tool_list(self, response, request_method: str):
+        """Advertise tenantContext as a proxy-only selector and explain discovery."""
+        payload = self._read_payload(response)
+        if payload is None:
             return response
         result = payload.get("result")
         if isinstance(result, dict) and request_method in {"initialize", "server/discover"}:
@@ -1192,10 +1341,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
                         input_schema["required"] = [
                             key for key in input_schema["required"] if key not in {"tenantId", "tenant_id"}
                         ]
-        encoded = json.dumps(payload, separators=(",", ":"))
-        response._content = (f"data: {encoded}\n\n" if is_sse else encoded).encode("utf-8")
-        response.headers["content-type"] = "text/event-stream" if is_sse else "application/json"
-        return response
+        return self._write_payload(response, payload)
 
     def post(self, request):
         try:
@@ -1274,10 +1420,19 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 if isinstance(mcp_name, str) and mcp_name:
                     headers["Mcp-Name"] = mcp_name
 
-        upstream_url = f"{self.get_mcp_server_url()}/mcp" + self._panel_query(request.META.get("QUERY_STRING", ""))
+        plain_url = f"{self.get_mcp_server_url()}/mcp"
+        named_panel = self._panel_query(request.META.get("QUERY_STRING", ""))
+        called_panel = None if named_panel else self._called_panel(mcp_request)
+        upstream_url = plain_url + (f"?app={called_panel}" if called_panel else named_panel)
         try:
             with httpx.Client(timeout=60.0) as client:
                 upstream = client.post(upstream_url, json=mcp_request, headers=headers)
+                if called_panel and method == "tools/call" and self._tool_not_found(upstream):
+                    # The list then shows the ordinary tool of this name, if there is one, so call that.
+                    logger.warning("Chat panel %s does not hold its opening tool", called_panel)
+                    upstream = client.post(plain_url, json=mcp_request, headers=headers)
+                if not named_panel and method in {"tools/list", "resources/list"} and upstream.status_code < 400:
+                    upstream = self._add_panels(client, plain_url, mcp_request, headers, upstream)
                 if method == "initialize" and upstream.status_code < 400:
                     initialized_headers = dict(headers)
                     session_id = upstream.headers.get("Mcp-Session-Id")

@@ -344,7 +344,11 @@ Example response when user lacks access:
 `apps/` holds the panels a chat app can draw (ADR 0144). Each folder is one panel: its manifest
 (`.application-manifest.json`) names the tools it may call, and `index.html` is the whole panel in
 one file that loads nothing else. The server serves a panel only at an address that names it,
-`/mcp?app=<folder name>`, one panel per address; the plain `/mcp` address is unchanged.
+`/mcp?app=<folder name>`, one panel per address; the plain `/mcp` address is unchanged. Only the
+panel's own tools can be called at that address, so a person's connector keeps the plain one: the
+backend's proxy adds each panel's opening tool and page to what it lists there, and sends their
+calls to the panel's address. A new panel needs a row in `PANEL_OPENING_TOOLS`
+(`packages/backend/apps/integrations/ai_assistant/views.py`).
 
 Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built from
 `packages/webapp/src/sigmaRail/chatPanels/` by `node scripts/build-chat-panels.mjs`, run in
