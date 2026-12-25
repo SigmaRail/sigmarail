@@ -63,6 +63,22 @@ describe("the regime and sector attribution write values with the shared helper 
     expect(screen.getByText("Sectors traded").parentElement).toHaveTextContent(/^Sectors traded21 industry$/);
   });
 
+  it("gives no closed-trade figures for a run that didn't record them, and says why (#1486)", async () => {
+    const reason = "Closed trades weren't recorded for this run, so their count isn't known.";
+    mockFetchRunAttribution.mockResolvedValue({
+      run_id: "run-1",
+      summary: { total_pnl: null, total_trades: null, top_sector: "—", top_sector_pnl: null, best_regime: "—" },
+      regimes: [],
+      sectors: [],
+      industries: [],
+      reason,
+    });
+    renderPanel();
+    const total = (await screen.findByText("Total closed-trade P/L")).parentElement!;
+    expect(total).toHaveTextContent(`Total closed-trade P/L—${reason}`);
+    expect(screen.getByText("Top sector").parentElement).toHaveTextContent(/^Top sector——$/);
+  });
+
   it("writes a regime's figures in words, with one trade singular and a missing ratio as the missing mark", async () => {
     renderPanel();
     const card = (await screen.findByRole("heading", { name: "Bull (broad)" })).closest("[data-testid=regime-card]") as HTMLElement;

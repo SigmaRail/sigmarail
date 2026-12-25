@@ -379,7 +379,8 @@ export type BacktestReport = {
     commission_minimum?: number;
     slippage_bps?: number;
     terms?: Record<string, unknown>;
-    totals?: { slippage?: number; commission?: number; fees?: number };
+    /** A term is null when a fill left it out: its total isn't known (#1486). */
+    totals?: { slippage?: number | null; commission?: number | null; fees?: number | null };
   } | null;
   metric_metadata?: {
     benchmark?: { ticker?: string | null; status?: string | null; reason?: string | null; observation_count?: number | null };
@@ -1058,9 +1059,11 @@ export type TradeExcursionPoint = {
 
 export type TradeAnalyticsResponse = {
   run_id: string;
-  trade_statistics: TradeStatistics;
+  /** Null when the run recorded no closed trades to take statistics from (#598, #1486). */
+  trade_statistics: TradeStatistics | null;
   excursions: TradeExcursionPoint[];
   count: number;
+  reason?: string | null;
   error?: string | null;
 };
 
@@ -1094,7 +1097,10 @@ export type ClosedTradesResponse = {
   count: number;
   open_count?: number;
   truncated: boolean;
-  total: number;
+  /** Null when the run didn't record its closed trades (#1486): unknown, never 0. */
+  total: number | null;
+  /** Why the count isn't known; null when it is. */
+  total_reason?: string | null;
   error?: string | null;
 };
 
@@ -1179,13 +1185,15 @@ export type AttributionResponse = {
   sectors: SectorAttribution[];
   industries: IndustryAttribution[];
   regimes: RegimeAttribution[];
+  /** The figures are null when the run didn't record its closed trades (#1486); `reason` says so. */
   summary: {
-    total_pnl: number;
-    total_trades: number;
+    total_pnl: number | null;
+    total_trades: number | null;
     top_sector: string;
-    top_sector_pnl: number;
+    top_sector_pnl: number | null;
     best_regime: string;
   };
+  reason?: string | null;
   error?: string | null;
 };
 

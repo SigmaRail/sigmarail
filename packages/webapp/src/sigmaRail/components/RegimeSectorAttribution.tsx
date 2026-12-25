@@ -97,8 +97,11 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
           <span className="text-[10.5px] font-medium text-ink-faint">Total closed-trade P/L</span>
-          <p className={`mt-1 font-mono text-lg font-bold ${tone(data.summary.total_pnl)}`}>{pnl(data.summary.total_pnl)}</p>
-          <span className="text-[10px] text-ink-muted">Across {plural(data.summary.total_trades, "closed trade")}</span>
+          {/* #1486: a run that didn't record its closed trades has neither figure; the served reason says so. */}
+          <p className={`mt-1 font-mono text-lg font-bold ${data.summary.total_pnl == null ? "text-ink" : tone(data.summary.total_pnl)}`}>{pnl(data.summary.total_pnl)}</p>
+          <span data-testid="attribution-trade-count" className="text-[10px] text-ink-muted">
+            {data.summary.total_trades == null ? data.reason : `Across ${plural(data.summary.total_trades, "closed trade")}`}
+          </span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
