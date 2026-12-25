@@ -7,6 +7,7 @@ import {
   campaignPerformance,
   campaignShareTotals,
   partShareAtSplit,
+  sameSharesOnBars,
   splitPriceFactor,
   tickerKey,
 } from "./campaignFills";
@@ -625,5 +626,21 @@ describe("barsOnBasis (#1499)", () => {
     expect(splitPriceFactor(splits, "2026-01-05", "2026-02-02")).toBe(0.5);
     expect(splitPriceFactor(splits, "2026-01-05", null)).toBe(5);
     expect(splitPriceFactor(splits, "2026-01-20", "2026-02-02")).toBe(1);
+  });
+
+  it("keeps each bar's own as-traded close when they were adjusted for more than splits", () => {
+    // A spin-off adjusted the closes before 20 Jan by 0.8: $40 and $42 are stored as $32 and $33.60.
+    const served = [bar("2026-01-05", 32, 40), bar("2026-01-12", 33.6, 42), bar("2026-01-20", 35, 35), bar("2026-02-02", 36, 36)];
+    expect(closes(barsOnBasis(served, { ...period, splits: [] }).bars)).toEqual([40, 42, 35, 36]);
+  });
+
+  it("knows two days hold the same shares only from the prices' own adjustments", () => {
+    const served = [bar("2026-01-05", 20, 40), bar("2026-01-06", 10.004, 20), bar("2026-01-20", 21, 21), bar("2026-02-02", 22, null)];
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-06")).toBe(true);
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-20")).toBe(false);
+    // 18 Jan has no bar: it is read at 6 Jan's.
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-18")).toBe(true);
+    expect(sameSharesOnBars(served, "2026-01-20", "2026-02-02")).toBe(false);
+    expect(sameSharesOnBars(served, "2026-01-02", "2026-01-05")).toBe(false);
   });
 });

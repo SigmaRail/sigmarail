@@ -660,6 +660,9 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
       ["a 1-for-10 reverse split after the run ended", BOUGHT_SOLD, served(RAW, 10), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
       ["a 2-for-1 the run recorded after the campaign ended", BOUGHT_SOLD, served([39, 41, 45, 50, 26], [0.5, 0.5, 0.5, 0.5, 1]),
         { NVDA: [split("2024-02-28", 0.5, 0)] }, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      // Spin-offs adjusted the stored closes on 13 and 21 Feb: each bar is still worth what it traded at.
+      ["adjustments inside the campaign that are no split", BOUGHT_SOLD, served(RAW, [0.64, 0.64, 0.8, 1, 1]), {}, TRADE,
+        /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
       // 200 x $20.50 - $4,000 = $100, 2.5%.
       ["a 2-for-1 inside the campaign", BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.5, 0.5, 1, 1, 1]), TWO_FOR_ONE, SPLIT_TRADE,
         /Gain:\+?\$100\.00\(\+2\.5%\)· 200 shares at \$20\.00/, "$20.50"],
@@ -699,6 +702,48 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
       expect(marker.y).toBeGreaterThan(marker.top);
       expect(marker.y).toBeLessThan(marker.bottom);
       expect(gainLine()).toBeNull();
+    });
+
+    it("values each bar of a closed trade in a run with no stored orders", async () => {
+      // 100 bought at $60, the bar at $57: 100 x -3 = -$300, -5%.
+      const trade: ClosedTradeItem = { ...CLOSED, entry_price: 60, exit_price: 58, profit_loss: -200, return_pct: -0.0333, is_win: false };
+      await open([], served([59, 61, 57, 58, 59], 0.5), {}, trade);
+      await waitFor(() => {
+        fireEvent.mouseEnter(bar(2));
+        expect(screen.getByText("Loss:").parentElement).toHaveTextContent(/Loss:[-−]\$300\.00\([-−]5\.0%\)· 100 shares at \$60\.00/);
+      });
+      expect(screen.queryByTestId("hover-gain-unknown")).not.toBeInTheDocument();
+    });
+
+    it("reads a dash for such a trade when the run has no record of splits", async () => {
+      await open([], served(RAW, 1), null, TRADE);
+      fireEvent.mouseEnter(bar(2));
+      expect(screen.getByTestId("hover-gain-unknown")).toHaveTextContent(/^—$/);
+      expect(screen.queryByTestId("campaign-details")).not.toBeInTheDocument();
+    });
+
+    /** The y of a price on the chart, read off a bar whose high and low are known. */
+    const yOf = (price: number, i: number, high: number, low: number) => {
+      const wick = bar(i).querySelector("line")!;
+      const [top, bottom] = [Number(wick.getAttribute("y1")), Number(wick.getAttribute("y2"))];
+      return top + ((high - price) / (high - low)) * (bottom - top);
+    };
+
+    it("draws no entry line for a price in later shares when the run has no record of splits", async () => {
+      // The entry is recorded as $20 in the shares of the exit; its bar traded at $41, before the 2-for-1.
+      await open(BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.5, 0.5, 1, 1, 1]), null, SPLIT_TRADE);
+      expect(await screen.findByTestId("campaign-basis-unknown")).toHaveTextContent(NO_SPLIT_RECORD);
+      expect(screen.queryByTestId("entry-level")).not.toBeInTheDocument();
+      // The exit, $21, is as it traded that day: 21 Feb's bar runs from $19 to $23.
+      expect(Number(screen.getByTestId("exit-level").getAttribute("y1"))).toBeCloseTo(yOf(21, 3, 23, 19), 6);
+      expect(screen.queryByText(/Synthetic Test Record/)).not.toBeInTheDocument();
+    });
+
+    it("keeps both price lines without a record of splits when the prices show no adjustment between them", async () => {
+      await open(BOUGHT_SOLD, served(RAW, 0.5), null, TRADE);
+      expect(await screen.findByTestId("campaign-basis-unknown")).toHaveTextContent(NO_SPLIT_RECORD);
+      expect(Number(screen.getByTestId("entry-level").getAttribute("y1"))).toBeCloseTo(yOf(40, 1, 43, 39), 6);
+      expect(Number(screen.getByTestId("exit-level").getAttribute("y1"))).toBeCloseTo(yOf(50, 3, 52, 48), 6);
     });
   });
 });
