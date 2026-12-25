@@ -1,13 +1,13 @@
 # Panels in the chat: where they help and in what order
 
-Status: **Proposed**, 2026-12-24. This is a strategy, not a decision. Only the first panel has a record, [0144](../adr/0144-strategy-change-panel.md). Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
+Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md). Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
 
 A chat app that supports MCP Apps can draw a small interactive panel from an MCP tool's answer. Today every SigmaRail tool answers in text, so the person reads Claude's retelling of a table, a chart or a change.
 
 ## The recommendation
 
-1. Run the small test in 0144 rule 7. Everything else depends on it.
-2. If it passes, build the strategy change panel.
+1. The small test in 0144 rule 7 passed in the Claude desktop app on 2026-12-25. Panels don't draw in Claude Code on a phone; the web and the phone app's normal chat are still to be tried.
+2. The strategy change panel is built (0144).
 3. Leave the other panels until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
 
 ## How far to go: panels, or Studio itself
@@ -16,7 +16,7 @@ Claude [can now open an app beside the chat or full screen, and work inside it](
 
 | Route | What the person gets | What stands in the way |
 |---|---|---|
-| **A. Small panels** | one job at a time, inside the conversation | the test in 0144 rule 7 |
+| **A. Small panels** | one job at a time, inside the conversation | nothing on the desktop; the web and the phone app are untried |
 | **B. Studio views beside the chat** | a slot editor or a full backtest report at half width or full screen. Claude changes the draft on screen and the person sees it | every figure must come through a named MCP tool, because the view can't call Studio's own server. Side panels are for web and desktop only |
 | **C. The Studio site inside Claude** | all of Studio, unchanged | [Claude's rules](https://claude.com/docs/connectors/building/mcp-apps/embedded-sites.md) refuse IP addresses and private-network names. Studio's Tailscale name is neither, so it may be accepted; the rules don't mention Tailscale. Studio can be framed, but it arrives signed out (see "Signing in"). For a private connector this is open to some organizations only |
 
@@ -32,7 +32,7 @@ One panel serves a job, not a tool. Six panels would cover the product, from abo
 
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|
-| **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | edit, validate | the trial edit (0144) |
+| **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | trial edit, edit | built (0144) |
 | **2. Backtest** | watch a run, read its verdict and equity curve, compare a few runs | job, report, run facts, compare | wrong figures fixed: [#1238](https://github.com/SigmaRail/sigmarail/issues/1238), [#1394](https://github.com/SigmaRail/sigmarail/issues/1394), [#1450](https://github.com/SigmaRail/sigmarail/issues/1450) |
 | **3. Screen results** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts, stock snapshot and summary | nothing known |
 | **4. Paper trading** | check state, positions, today's orders and which rule made them | deployment, performance | a deployment to watch (M3) |
@@ -79,10 +79,10 @@ The gain is in the chain, not in any one panel. Each panel tells Claude what the
 
 ## Known and not known
 
-**Known.** The MCP server version we run contains panel support, but it is not configured. It lists panels only on a connection whose address ends in `?app=<name>`. Our gateway drops that part of the address, so it needs a small change before any panel can ship.
+**Known.** The MCP server version we run supports panels. It lists them only on a connection whose address ends in `?app=<name>`, so the backend's MCP proxy adds them to the plain address (0144). In the Claude desktop app, a signed-in read and save work from a panel's button ([result](https://github.com/SigmaRail/sigmarail/issues/1502#issuecomment-8069931279)).
 
 **Tried on 2026-12-24 in a local stand-in, not in Claude.** A throwaway panel drew, and its buttons reached SigmaRail's named read and write tools; with no sign-in, both calls were refused. Studio at its private address also drew inside a frame in Chrome, but showed its sign-in page although the same browser was signed in to Studio.
 
-**Documented by Claude, not tried by us:** a panel's button can call its own server's tools without a prompt; Claude asks before it uses an action inside a panel; and an action fails once the panel is closed.
+**Documented by Claude, not tried by us:** Claude asks before it uses an action inside a panel; and an action fails once the panel is closed.
 
-**Not known until the test:** whether Claude lets a panel button call a tool that writes; whether a signed-in read and save work from a button through the gateway; whether Claude accepts Studio's private address; whether this account has the preview features; and how reliably panels draw on each device.
+**Not known:** whether panels draw in Claude on the web and in the phone app's normal chat; whether Claude accepts Studio's private address; and whether this account has the preview features route B needs.
