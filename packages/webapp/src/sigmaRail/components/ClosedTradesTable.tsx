@@ -20,6 +20,13 @@ import { Learnable } from "../learn/Learnable";
 import { PanelState, type PanelStatus } from "./PanelState";
 import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
 import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, NOT_RECORDED_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
+import { restatedLotWords, shareCount } from "../lib/splitWords";
+
+/** A figure of a lot held through a split: underlined, and its hover says what it was bought as (#1499). */
+function Restated({ lot, children }: { lot: ClosedTradeItem; children: string }) {
+  const words = restatedLotWords(lot);
+  return words ? <span className="underline decoration-dotted underline-offset-2" title={words}>{children}</span> : <>{children}</>;
+}
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -419,7 +426,7 @@ export function ClosedTradesTable({
                   {olderDay ? <span className="text-muted-foreground"> {olderDay}</span> : null}
                 </span>
                 <span className="text-muted-foreground">Shares</span>
-                <span className="text-right tabular-nums">{formatNumber(trade.quantity)}</span>
+                <span className="text-right tabular-nums"><Restated lot={trade}>{shareCount(trade.quantity)}</Restated></span>
                 <span className="text-muted-foreground">Profit/loss</span>
                 <span className={`text-right font-semibold tabular-nums ${gainClass}`} title={trade.profit_loss == null ? gainHover(trade) : undefined}>
                   {trade.profit_loss == null ? MISSING : signedMoney(trade.profit_loss)}
@@ -547,10 +554,10 @@ export function ClosedTradesTable({
                     </span>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink-muted">
-                    {formatNumber(t.quantity)}
+                    <Restated lot={t}>{shareCount(t.quantity)}</Restated>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">
-                    {price(t.entry_price)}
+                    <Restated lot={t}>{price(t.entry_price)}</Restated>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
                     data-testid={activeTab === "closed" ? undefined : `open-lot-last-close-${t.id}`}
