@@ -20,6 +20,11 @@ const TO_SEE: Partial<Record<SampleCase, string>> = {
   saveNoAnswer: "Press Save, then Try again: the sample strategy was not changed.",
   saveLandedUnseen: "Press Save, then Try again: the sample strategy holds the changes.",
   saveLostAndChanged: "Press Save, then Try again: the sample strategy was changed by someone else.",
+  saveLostAndNoLongerFits:
+    "Press Save, Try again, then Try again on the new version: the sample strategy was changed by someone else, and one change no longer fits.",
+  saveLostAndAlreadyIn:
+    "Press Save, Try again, then Try again on the new version: the sample strategy was changed by someone else, and already holds every change.",
+  saveSlow: "Press Save: the sample answer takes four seconds.",
 };
 
 type Entry = { at: number; text: string };
@@ -35,7 +40,8 @@ function StandIn({ sample, width }: { sample: SampleCase; width: number }) {
         return inner.callTool(tool, args);
       },
       tellAssistant(report: PanelReport) {
-        note(`Told the assistant: ${report.status}, ${report.tickedOperations.length} of ${report.proposedOperations} operations ticked`);
+        const ticked = `${report.tickedOperations.length} of ${report.proposedOperations} operations ticked`;
+        note(`Told the assistant: ${report.status}, ${ticked}${report.saveNotConfirmed ? ", save not confirmed" : ""}`);
       },
     };
   }, [sample]);
@@ -96,3 +102,7 @@ export const SaveRefused = story("saveRefused");
 export const SaveGotNoAnswer = story("saveNoAnswer");
 export const SaveLandedUnseen = story("saveLandedUnseen");
 export const SaveLostAndStrategyChanged = story("saveLostAndChanged");
+export const SaveLostAndAChangeNoLongerFits = story("saveLostAndNoLongerFits");
+export const SaveLostAndEveryChangeAlreadyIn = story("saveLostAndAlreadyIn");
+export const LongStrategyName = story("longName");
+export const SavingWithADelayedAnswer = story("saveSlow");
