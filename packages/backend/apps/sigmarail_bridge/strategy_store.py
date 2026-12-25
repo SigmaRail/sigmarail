@@ -393,7 +393,8 @@ def try_edit(workspace, user, operations: Any, ir_id: str | None = None, expecte
                          "saved, and not both.", 400)
     if document is None:
         _check_identity(ir_id, None)
-        reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first()
+        # A strategy in another workspace reads as no strategy, as it does to the read query.
+        reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id, tenant=workspace).first()
         try:
             result = _apply_checked(reference, workspace, user, expected_hash, operations)
         except StoreError as exc:

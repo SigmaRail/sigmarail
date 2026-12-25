@@ -886,16 +886,23 @@ def test_a_trial_is_refused_as_the_edit_is_and_writes_nothing(
         NOT_RUN + "trying operations on a saved strategy needs expectedHash. Send the ir_content_hash that "
         "GetSigmaRailSavedStrategy returns.")}
 
-    foreign, edits_text = both(stranger_client, elsewhere, change, first)
-    assert foreign == {"ok": False, "code": "conflict",
-                       "message": "This strategy ID is already owned by another workspace."}
-    assert foreign["message"] == edits_text
-
     hidden, edits_text = both(colleague_client, tenant, change, first)
-    assert hidden == {"ok": False, "code": "not_found", "message": "Strategy spec not found."} 
+    assert hidden == {"ok": False, "code": "not_found", "message": "Strategy spec not found."}
     assert hidden["message"] == edits_text
     absent, _ = both(client, tenant, change, first, ir_id="no-such-strategy")
     assert absent == hidden
+
+    # In another workspace the trial answers as the read does, and as it does for no strategy at
+    # all, with or without the right hash. The edit's own answer is unchanged.
+    saved_query = "query($t: ID!) { sigmarailStrategySavedSpec(tenantId: $t, irId: \"leaders\") }"
+    read = _graphql(stranger_client, saved_query, {"t": to_global_id("TenantType", elsewhere.id)}).json()
+    assert read["data"]["sigmarailStrategySavedSpec"] == {"error": "Strategy spec not found.", "code": "not_found"}
+    for expected_hash in (first, "1" * 64, None):
+        assert _try(stranger_client, elsewhere, change, irId="leaders", expectedHash=expected_hash) == absent
+    assert _try(stranger_client, elsewhere, change, irId="no-such-strategy", expectedHash=first) == absent
+    foreign = _edit(stranger_client, elsewhere, change, first)
+    assert foreign == {"ok": False, "code": "conflict",
+                       "message": "This strategy ID is already owned by another workspace."}
 
     legacy, _ = both(client, tenant, change, "c" * 64, ir_id="old")
     assert legacy == {"ok": False, "code": "legacy_read_only", "message": (
