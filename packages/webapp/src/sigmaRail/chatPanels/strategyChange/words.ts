@@ -55,11 +55,11 @@ export const WORDS = {
   cannotRunAfter:
     "With these changes the strategy can be saved, but a backtest of it is refused until its problems are fixed.",
 
-  save: (t: number, name: string) => `Save ${changes(t)} to ${name ? `"${name}"` : "Untitled strategy"}`,
+  save: (t: number, name: string) => `Save ${changes(t)} to ${name ? `“${name}”` : "Untitled strategy"}`,
   discard: "Discard",
   noneTicked: "No change is ticked, so there is nothing to save.",
   saved: (t: number, name: string) =>
-    `${changes(t)} ${t === 1 ? "was" : "were"} saved to ${name ? `"${name}"` : "Untitled strategy"}.`,
+    `${changes(t)} ${t === 1 ? "was" : "were"} saved to ${name ? `“${name}”` : "Untitled strategy"}.`,
   unsaved: (u: number) => `${u} unticked ${u === 1 ? "change was" : "changes were"} not saved.`,
   discarded: "Nothing was saved. To see these changes again, ask the assistant to propose them.",
   nothingChanged: "The proposed changes leave the strategy as it is, so there is nothing to save.",

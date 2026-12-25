@@ -31,7 +31,7 @@ async function showAll(sample: SampleCase = "answers") {
 }
 
 const tools = (host: ReturnType<typeof sampleHost>) => host.calls.map((call) => call.tool);
-const SAVE_ALL = 'Save 8 changes to "Momentum 20"';
+const SAVE_ALL = 'Save 8 changes to “Momentum 20”';
 const box = (name: string) => screen.getByRole("checkbox", { name });
 const REMOVED = "Include: Alpha, Removed: Sell after 20 sessions.";
 const FIRST_ALPHA = "Include: Alpha, Added: Buy when the close is above its 50-day average.";
@@ -97,7 +97,7 @@ describe("unticking and altering", () => {
     expect(
       screen.getByText("With these changes the strategy can be saved, but a backtest of it is refused until its problems are fixed."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: 'Save 7 changes to "Momentum 20"' })).toBeEnabled();
+    expect(screen.getByRole("button", { name: 'Save 7 changes to “Momentum 20”' })).toBeEnabled();
     expect(tools(host)).toEqual([TRIAL_TOOL, TRIAL_TOOL]);
     expect(host.calls[1]!.args.operations).toEqual([OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]]);
   });
@@ -152,8 +152,8 @@ describe("saving and discarding", () => {
   it("sends only the ticked operations with the trial's hash, and only when Save is pressed", async () => {
     const host = await showAll();
     await userEvent.click(await screen.findByRole("checkbox", { name: REMOVED }));
-    await userEvent.click(await screen.findByRole("button", { name: 'Save 7 changes to "Momentum 20"' }));
-    expect(await screen.findByText('7 changes were saved to "Momentum 20".')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: 'Save 7 changes to “Momentum 20”' }));
+    expect(await screen.findByText('7 changes were saved to “Momentum 20”.')).toBeInTheDocument();
     expect(screen.getByText("1 unticked change was not saved.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
