@@ -23,6 +23,8 @@ import {
   readsAsPercent,
   report,
   requirementsNotMet,
+  saveOff,
+  saveUnread,
   step,
   strategyName,
   tickedLines,
@@ -133,7 +135,7 @@ function ValueField({ state, operation, change, dispatch, field, faultId }: Fiel
     <>
       <Input
         ref={field}
-        className="h-9 w-28 bg-surface-raised"
+        className="h-11 w-28 bg-surface-raised"
         inputMode={typeof plainValue(state.request.operations[operation]!.value) === "number" ? "decimal" : undefined}
         aria-label={WORDS.fieldName(change.title ?? null, percent ? WORDS.percentUnitSpoken : (change.unit ?? null))}
         aria-invalid={faultId ? true : undefined}
@@ -213,7 +215,18 @@ function LineBody({ state, line, dispatch }: { state: PanelState; line: Line; di
 }
 
 /** One checkbox and every change it covers: those joined by a shared operation, ticked together. */
-function Checkbox({ state, lines, dispatch }: { state: PanelState; lines: Line[]; dispatch: Dispatch }) {
+function Checkbox({
+  state,
+  lines,
+  dispatch,
+  refusalRef,
+}: {
+  state: PanelState;
+  lines: Line[];
+  dispatch: Dispatch;
+  /** Where a refusal beside this change takes focus, when no sentence above the list says what happened. */
+  refusalRef: Ref<HTMLDivElement>;
+}) {
   const [first, ...rest] = lines;
   const unit = first!.unit;
   const ticked = !state.unticked.includes(unit);
@@ -260,7 +273,13 @@ function Checkbox({ state, lines, dispatch }: { state: PanelState; lines: Line[]
           })}
         </div>
         {refusal ? (
-          <div id={refusalId} role="alert" className="rounded border border-line bg-warn-soft p-2 text-ink">
+          <div
+            id={refusalId}
+            role="alert"
+            ref={refusalRef}
+            tabIndex={-1}
+            className={`border border-line bg-warn-soft p-2 text-ink ${RING}`}
+          >
             <p>{REFUSED[refusal.cause]}</p>
             <Fold message={refusal.message} />
           </div>
@@ -278,6 +297,7 @@ const REFUSED = {
   alter: WORDS.lineRefusedAfterAlter,
   other: WORDS.lineRefusedOther,
   moved: WORDS.trialRefused.noLongerFits,
+  movedUnknown: WORDS.trialRefused.noLongerFitsUnknown,
 } as const;
 
 const runs = (checks: Checks | null | undefined) =>
@@ -314,6 +334,8 @@ function ChecksBlock({ state }: { state: PanelState }) {
       </div>
     );
   }
+  // After a save found the strategy changed, the checks shown would be an older version's.
+  if (state.problem?.kind === "conflict") return null;
   if (tickedLines(state) === 0) return <p className="text-ink-muted">{WORDS.checksNoneTicked}</p>;
   const before = state.tried?.answer.checks_before;
   const after = state.tried?.answer.checks_after;
@@ -392,6 +414,7 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
   // changes that haven't been read.
   const sentence = useRef<HTMLElement>(null);
   const moved = useRef<HTMLParagraphElement>(null);
+  const beside = useRef<HTMLDivElement>(null);
   const waiting = useRef<HTMLElement>(null);
   const handOn = useRef<{ to: "sentence" | "moved"; waited: boolean } | null>(null);
   const press = (event: PanelEvent, to: "sentence" | "moved" = "sentence") => {
@@ -406,19 +429,30 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
       want.waited = true;
       return;
     }
-    ((want.to === "moved" ? moved.current : null) ?? sentence.current ?? waiting.current)?.focus();
+    ((want.to === "moved" ? (moved.current ?? beside.current) : null) ?? sentence.current ?? waiting.current)?.focus();
     handOn.current = null;
   });
+  // The list locks when the strategy is found to hold the changes, whatever was pressed last: the
+  // sentence that says so takes the focus a locked checkbox or field would drop.
+  const found = state.phase === "held" || state.phase === "alreadyHeld";
+  useEffect(() => {
+    if (found) sentence.current?.focus();
+  }, [found]);
+  const offId = useId();
 
   const served = strategyName(state);
   // No name has arrived before the first answer; an answer without one is a different thing.
   const named = state.tried === null || served === null ? null : served.trim() || WORDS.untitled;
   const title = named ?? (state.tried === null ? WORDS.proposedChanges : WORDS.nameUnknown);
+  // Not known whether a save went through: said until a trial reads it, or the person saves.
+  const lost = state.afterLostSave;
+  const unread = saveUnread(state);
   const status =
-    state.phase === "saved" ? WORDS.status.saved
-    : state.phase === "discarded" ? WORDS.status.discarded
+    state.phase === "alreadyHeld" || (state.phase === "loading" && !state.tried) ? null
+    : state.phase === "saved" || state.phase === "held" ? WORDS.status.saved
     : state.phase === "saving" ? WORDS.status.saving
-    : state.phase === "held" || (state.phase === "loading" && !state.tried) ? null
+    : lost ? WORDS.status.notConfirmed
+    : state.phase === "discarded" ? WORDS.status.discarded
     : WORDS.status.notSaved;
   const problem = state.problem;
   const without = noSave(state);
@@ -430,17 +464,29 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     </Button>
   );
   const tryAgain = <TryAgainButton className={WIDE_BUTTON} onClick={() => press({ type: "tryAgain" })} />;
+  const off = saveOff(state);
   const save = (
-    <Button type="button" className={WIDE_BUTTON} disabled={!canSave(state)} onClick={() => press({ type: "save" })}>
-      {WORDS.save(ticked, served ?? "")}
-    </Button>
+    <>
+      {off ? <p id={offId} className="text-ink-muted">{WORDS.saveOff[off]}</p> : null}
+      <Button
+        type="button"
+        className={WIDE_BUTTON}
+        disabled={!canSave(state)}
+        aria-describedby={off ? offId : undefined}
+        onClick={() => press({ type: "save" })}
+      >
+        {WORDS.save(ticked, served ?? "")}
+      </Button>
+    </>
   );
   const warn = `space-y-1 border border-line bg-warn-soft p-2 ${RING}`;
   const said = { ref: sentence as Ref<never>, tabIndex: -1 };
 
   let body: ReactNode;
   if (state.phase === "discarded") {
-    body = <p role="status" className={RING} {...said}>{WORDS.discarded}</p>;
+    body = <p role="status" className={RING} {...said}>{lost ? WORDS.discardedUnknown : WORDS.discarded}</p>;
+  } else if (state.phase === "alreadyHeld") {
+    body = <p role="status" className={RING} {...said}>{WORDS.alreadyHolds}</p>;
   } else if (problem?.kind === "trialRefused") {
     body = (
       <>
@@ -483,9 +529,11 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
       <>
         <div aria-live="polite" className={`text-ink-muted ${RING}`} ref={waiting as Ref<HTMLDivElement>} tabIndex={-1}>
           <p>{WORDS.ticked(ticked, total)}</p>
-          {state.phase === "trying" ? <p>{WORDS.trying}</p> : ticked === 0 ? <p>{WORDS.noneTicked}</p> : null}
+          {state.phase === "trying" ? <p>{WORDS.trying}</p> : null}
         </div>
-        {state.movedOn ? <p role="status" className={warn} ref={moved} tabIndex={-1}>{WORDS.movedOn}</p> : null}
+        {state.movedOn && !(lost?.moved && problem?.kind === "lineRefused") ? (
+          <p role="status" className={warn} ref={moved} tabIndex={-1}>{lost?.moved ? WORDS.movedOnUnknown : WORDS.movedOn}</p>
+        ) : null}
         <div className="space-y-2">
           {GROUPS.map((group) => {
             const inGroup = shown.filter((lines) => groupOf(lines[0]!.change.item) === group);
@@ -495,29 +543,34 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
                 <h3 className={GROUP_HEADING}>{groupName(group)}</h3>
                 <ul>
                   {inGroup.map((lines) => (
-                    <Checkbox key={lines[0]!.unit} state={state} lines={lines} dispatch={dispatch} />
+                    <Checkbox key={lines[0]!.unit} state={state} lines={lines} dispatch={dispatch} refusalRef={beside} />
                   ))}
                 </ul>
               </section>
             );
           })}
           {folds ? (
-            <button type="button" className={LINK} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-              {showAll ? WORDS.showFewer : WORDS.showAll(total)}
-            </button>
+            // The last checkbox's press area reaches 2 points below its row: the link starts under it.
+            <div className="pt-0.5">
+              <button type="button" className={LINK} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                {showAll ? WORDS.showFewer : WORDS.showAll(total)}
+              </button>
+            </div>
           ) : null}
-          <p className="flex items-center gap-2 text-ink-muted">
-            <button type="button" className={`${LINK} justify-center`} aria-expanded={help} onClick={() => setHelp(!help)}>
-              {WORDS.help}
-            </button>
-            {help ? <span>{WORDS.askAssistant}</span> : null}
-          </p>
+          {over(state) ? null : (
+            <p className="flex items-center gap-2 text-ink-muted">
+              <button type="button" className={`${LINK} justify-center`} aria-expanded={help} onClick={() => setHelp(!help)}>
+                {WORDS.help}
+              </button>
+              {help ? <span>{WORDS.askAssistant}</span> : null}
+            </p>
+          )}
         </div>
         <ChecksBlock state={state} />
         {over(state) ? null : without === "neverSaved" ? <p>{WORDS.neverSaved}</p> : without === "nameUnknown" ? <p>{WORDS.nameUnknownNoSave}</p> : null}
         {problem?.kind === "conflict" ? (
           <div role="alert" className={warn} {...said}>
-            <p>{WORDS.conflict}</p>
+            <p>{lost ? WORDS.conflictUnknown : WORDS.conflict}</p>
             <Fold message={problem.message} />
           </div>
         ) : problem?.kind === "saveNotAllowed" ? (
@@ -530,13 +583,17 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
             <p>{WORDS.saveRefused}</p>
             <Fold message={problem.message} />
           </div>
-        ) : problem?.kind === "saveNoAnswer" ? (
+        ) : unread ? (
           <p role="alert" className={warn} {...said}>{WORDS.saveNoAnswer}</p>
         ) : state.saveDidNotLand && state.phase === "ready" ? (
           <p role="status" className={warn} {...said}>{WORDS.notSavedAfterAll}</p>
+        ) : state.triedAgain && state.phase === "ready" ? (
+          <p role="status" className={warn} {...said}>{WORDS.triedAgain}</p>
         ) : null}
-        {state.phase === "held" ? (
-          <p role="status" className={RING} {...said}>{WORDS.holdsChanges}</p>
+        {state.phase === "held" && state.saved ? (
+          <p role="status" className={RING} {...said}>
+            {state.saved.changedAfter ? WORDS.holdsSaved(state.saved.count) : WORDS.holdsChanges}
+          </p>
         ) : state.phase === "saved" && state.saved ? (
           <div role="status" className={`space-y-1 ${RING}`} {...said}>
             <p>{WORDS.saved(state.saved.count, served ?? "")}</p>
@@ -548,9 +605,9 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
               <Button type="button" className={WIDE_BUTTON} onClick={() => press({ type: "tryAgain" }, "moved")}>
                 {WORDS.tryAgainOnNew}
               </Button>
-            ) : problem?.kind === "saveNoAnswer" || problem?.kind === "saveRefused" ? (
+            ) : unread || problem?.kind === "saveRefused" ? (
               tryAgain
-            ) : without ? null : (
+            ) : without || (problem?.kind === "lineRefused" && problem.cause === "movedUnknown") ? null : (
               save
             )}
             {discard}

@@ -9,6 +9,10 @@ import type { PanelRequest } from "./panelModel";
 import type { Checks, Diagnostic, EditOperation, Refusal, TrialChange, TrialOk } from "./trialAnswer";
 
 export const SAMPLE_NAME = "Momentum 20";
+export const SAMPLE_LONG_NAME =
+  "Momentum 20 with a regime filter, quarterly rebalance and a cap on the largest position, second draft";
+/** How long the sample save takes to answer where it is slow, in milliseconds. */
+export const SAMPLE_SLOW_SAVE_MS = 4000;
 export const SAMPLE_HASH = "sample-hash-1";
 export const SAMPLE_NEWER_HASH = "sample-hash-2";
 
@@ -154,7 +158,14 @@ export type SampleCase =
   /** The save got no answer, and it did land. */
   | "saveLandedUnseen"
   /** The save got no answer, and the strategy was changed by someone else meanwhile. */
-  | "saveLostAndChanged";
+  | "saveLostAndChanged"
+  /** The same, and one of the changes no longer fits the current version. */
+  | "saveLostAndNoLongerFits"
+  /** The same, and the current version already holds everything the changes would do. */
+  | "saveLostAndAlreadyIn"
+  | "longName"
+  /** The save answers after a few seconds. */
+  | "saveSlow";
 
 const REFUSALS: Partial<Record<SampleCase, { code: string; message: string; index?: number }>> = {
   proposalRefused: { code: "invalid_edit", message: SAMPLE_PROPOSAL_MESSAGE, index: 3 },
@@ -183,12 +194,17 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     if (REFUSALS[sample]) return Promise.resolve(answer({ ok: false, ...REFUSALS[sample] }));
     if (sample === "neverSaved") return Promise.resolve(answer(sampleTrial(sent, null)));
     if (args.expectedHash !== current) return Promise.resolve(conflict());
-    if (sample === "changedAndNoLongerFits") {
+    if (sample === "changedAndNoLongerFits" || sample === "saveLostAndNoLongerFits") {
+      if (current !== SAMPLE_NEWER_HASH) return Promise.resolve(answer(sampleTrial(sent, current)));
       return Promise.resolve(answer({ ok: false, code: "invalid_edit", message: SAMPLE_PROPOSAL_MESSAGE, index: 3 }));
     }
     if (sample === "nothingChanged") return Promise.resolve(answer({ ...sampleTrial([]), operations: sent }));
-    const name = sample === "nameUnknown" ? null : sample === "emptyName" ? "" : SAMPLE_NAME;
+    const name =
+      sample === "nameUnknown" ? null : sample === "emptyName" ? "" : sample === "longName" ? SAMPLE_LONG_NAME : SAMPLE_NAME;
     const tried = sampleTrial(sent, current, name);
+    if (sample === "saveLostAndAlreadyIn" && current === SAMPLE_NEWER_HASH && tried.ok) {
+      return Promise.resolve(answer({ ...tried, after_hash: current, changes: [] }));
+    }
     if (sample === "noLinks" && tried.ok) {
       return Promise.resolve(answer({ ...tried, changes: tried.changes.map(({ operation_indexes: _, ...change }) => change) }));
     }
@@ -198,7 +214,9 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
   function save(args: Record<string, unknown>): Promise<ToolAnswer> {
     const stored = sampleTrial(args.operations as EditOperation[], current);
     if (sample === "saveNoAnswer") return Promise.reject(new Error("sample: no answer"));
-    if (sample === "saveLandedUnseen" || sample === "saveLostAndChanged") {
+    const changedToo = sample === "saveLostAndChanged" || sample === "saveLostAndNoLongerFits" || sample === "saveLostAndAlreadyIn";
+    // Only the first save is lost: one sent on the newer version is answered.
+    if (sample === "saveLandedUnseen" || (changedToo && current === SAMPLE_HASH)) {
       current = sample === "saveLandedUnseen" && stored.ok ? stored.after_hash : SAMPLE_NEWER_HASH;
       return Promise.reject(new Error("sample: no answer"));
     }
@@ -209,7 +227,9 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     if (sample === "saveConflict" && current === SAMPLE_HASH) current = SAMPLE_NEWER_HASH;
     if (args.expectedHash !== current || !stored.ok) return Promise.resolve(conflict());
     current = stored.after_hash;
-    return Promise.resolve(answer({ ok: true, irContentHash: stored.after_hash }));
+    const saved = answer({ ok: true, irContentHash: stored.after_hash });
+    if (sample === "saveSlow") return new Promise((resolve) => setTimeout(() => resolve(saved), SAMPLE_SLOW_SAVE_MS));
+    return Promise.resolve(saved);
   }
 
   return {

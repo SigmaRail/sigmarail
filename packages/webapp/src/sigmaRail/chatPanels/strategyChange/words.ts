@@ -12,7 +12,7 @@ export const WORDS = {
   nameUnknown: "Name unknown",
   /** Studio's own words for a strategy whose name is empty. */
   untitled: "Untitled strategy",
-  status: { notSaved: "Not saved", saving: "Saving…", saved: "Saved", discarded: "Discarded" },
+  status: { notSaved: "Not saved", saving: "Saving…", saved: "Saved", discarded: "Discarded", notConfirmed: "Save not confirmed" },
   region: (name: string | null, status: string | null) =>
     [name ? `Proposed changes to ${name}` : "Proposed changes", status].filter((part) => part).join(", "),
   ticked: (t: number, n: number) => `${t} of ${changes(n)} ticked`,
@@ -66,11 +66,21 @@ export const WORDS = {
 
   save: (t: number, name: string) => `Save ${changes(t)} to ${name ? `“${name}”` : "Untitled strategy"}`,
   discard: "Discard",
-  noneTicked: "No change is ticked, so there is nothing to save.",
   saved: (t: number, name: string) =>
     `${changes(t)} ${t === 1 ? "was" : "were"} saved to ${name ? `“${name}”` : "Untitled strategy"}.`,
   unsaved: (u: number) => `${u} unticked ${u === 1 ? "change was" : "changes were"} not saved.`,
   discarded: "Nothing was saved. To see these changes again, ask the assistant to propose them.",
+  /** Discard while it is not known whether a save went through. */
+  discardedUnknown:
+    "These changes were set aside here, but it is not known whether the save you pressed went through. To find out, ask the assistant to show the strategy, or open it in SigmaRail Studio.",
+  /** Why Save is off, directly above it: the first that applies. */
+  saveOff: {
+    untried: "Save is off until the value you typed has been tried. Press Enter in the field, or use Undo.",
+    notNumber: "Save is off, because a value is not a number. Correct the value marked above.",
+    refused: "Save is off, because a ticked change can't be made. Read the message beside that change.",
+    trying: "Save is off while the changes are tried.",
+    noneTicked: "No change is ticked, so there is nothing to save.",
+  },
   nothingChanged: "The proposed changes leave the strategy as it is, so there is nothing to save.",
   neverSaved:
     "These changes were tried on a version of the strategy that isn't saved, so they can't be saved from this panel. Ask the assistant to save it.",
@@ -88,6 +98,9 @@ export const WORDS = {
       "The proposed changes could not be tried, because one of them can't be made to this strategy. Nothing was saved. Ask the assistant to correct the proposal.",
     noLongerFits:
       "The strategy has changed since these changes were first shown, and one of them can no longer be made. Nothing was saved. Ask the assistant to propose the changes again.",
+    /** The same, while it is not known whether an earlier save went through. */
+    noLongerFitsUnknown:
+      "The strategy has changed since you pressed Save, and one of these changes can no longer be made. It may already be in the strategy. It is not known whether your earlier save went through. Before anything is proposed again, ask the assistant to show the strategy as it is now, or open it in SigmaRail Studio.",
     shared:
       "The changes could not be tried, because this strategy is shared and can't be edited. Ask the assistant to save a copy of your own and propose the changes there.",
     legacy:
@@ -104,6 +117,15 @@ export const WORDS = {
     "The strategy has changed since these changes were first shown. This is what they do to the current version.",
   conflict:
     "Nothing was saved, because this strategy was changed after these changes were tried. Try them again on the new version.",
+  /** The same refusal while it is not known whether an earlier save went through. */
+  conflictUnknown:
+    "The strategy has changed since you pressed Save, and it is not known whether your changes were saved before that. Try them on the current version to see what they would change now.",
+  /** Above the list after that trial, in place of the sentence that says the strategy changed. */
+  movedOnUnknown:
+    "This is what the changes would do to the current version. It is still not known whether your earlier save went through. A change that is already in the strategy is not listed, because saving it again would change nothing.",
+  /** That trial answered with no change at all. */
+  alreadyHolds:
+    "The current version of the strategy already holds everything these changes would do, so there is nothing to save. It is not known whether your earlier save put them there.",
   tryAgainOnNew: "Try again on the new version",
   /** A request error with no code on Save: the server's own sentence follows, in full. */
   nothingSaved: "Nothing was saved.",
@@ -112,6 +134,11 @@ export const WORDS = {
     "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.",
   notSavedAfterAll: "The changes were not saved. You can save them now.",
   holdsChanges: "The strategy now holds these changes. There is nothing to save.",
+  /** The same, when something was ticked, unticked or typed after Save was pressed. */
+  holdsSaved: (t: number) =>
+    `The strategy already holds the ${changes(t)} you saved. What you changed here after pressing Save was not saved. To make that change, ask the assistant to propose it.`,
+  /** Try again after a refused save, when the trial passes. */
+  triedAgain: "The changes were tried again and can still be made. Nothing has been saved yet.",
   before: "Before",
   after: "After",
 } as const;

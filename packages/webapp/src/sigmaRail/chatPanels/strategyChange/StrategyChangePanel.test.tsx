@@ -5,6 +5,7 @@ import { EDIT_TOOL, TRIAL_TOOL, type PanelHost, type ToolAnswer } from "./panelH
 import {
   SAMPLE_DEPENDENCY_MESSAGE,
   SAMPLE_HASH,
+  SAMPLE_LONG_NAME,
   SAMPLE_NAME,
   SAMPLE_OPERATIONS as OPS,
   SAMPLE_PERMISSION_SENTENCE,
@@ -179,6 +180,7 @@ describe("saving and discarding", () => {
       tickedOperations: [OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]],
       proposedOperations: 7,
       savedHash: `${SAMPLE_HASH}+0.1.2.4.5.6`,
+      saveNotConfirmed: false,
     });
   });
 
@@ -188,7 +190,10 @@ describe("saving and discarding", () => {
     expect(screen.getByText("Nothing was saved. To see these changes again, ask the assistant to propose them.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(tools(host)).toEqual([TRIAL_TOOL]);
-    expect(host.reports.at(-1)).toEqual({ status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null });
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Discarded" })).toBeInTheDocument();
+    expect(host.reports.at(-1)).toEqual({
+      status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null, saveNotConfirmed: false,
+    });
   });
 
   it("offers no Save for changes tried on a version that isn't saved", async () => {
@@ -246,16 +251,20 @@ describe("saving and discarding", () => {
     expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
   });
 
-  it("after a save that got no answer, says the strategy holds the changes, without the word Saved", async () => {
+  it("after a save that got no answer, says the strategy holds the changes, with the status Saved and focus on the sentence", async () => {
     const host = show("saveLandedUnseen");
     await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByRole("region", { name: "Proposed changes to Momentum 20, Save not confirmed" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("The strategy now holds these changes. There is nothing to save.")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20" })).toBeInTheDocument();
-    expect(screen.queryByText("Saved")).toBeNull();
+    expect(await screen.findByText("The strategy now holds these changes. There is nothing to save.")).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
+    expect(screen.getByText("Saved")).toBeInTheDocument();
     expect(screen.queryByText("Not saved")).toBeNull();
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
-    expect(host.reports.at(-1)!.status).toBe("holds_changes");
+    // Nothing more can be changed here, so the panel no longer says how to.
+    expect(screen.queryByRole("button", { name: "?" })).toBeNull();
+    expect(screen.queryByText(/To change the proposal in words/)).toBeNull();
+    expect(host.reports.at(-1)).toMatchObject({ status: "holds_changes", saveNotConfirmed: false });
   });
 });
 
@@ -494,5 +503,293 @@ describe("what the review and the design check found", () => {
     render(<StrategyChangePanel request={{ ...SAMPLE_REQUEST, operations: [] }} host={host} />);
     expect(screen.getByText("The proposed changes leave the strategy as it is, so there is nothing to save.")).toBeInTheDocument();
     expect(host.calls).toEqual([]);
+  });
+});
+
+describe("while it is not known whether a save went through", () => {
+  const NOT_KNOWN =
+    "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.";
+  const NOT_CONFIRMED = "Proposed changes to Momentum 20, Save not confirmed";
+  const NONE = "No change is ticked, so there is nothing to save.";
+  const lose = async (sample: SampleCase) => {
+    const host = await showAll(sample);
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_KNOWN);
+    return host;
+  };
+  /** Lost, then found changed by someone else. */
+  const loseAndFindChanged = async (sample: SampleCase) => {
+    const host = await lose(sample);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("button", { name: "Try again on the new version" });
+    return host;
+  };
+  const untickAll = async () => {
+    for (let at = 0; at < 7; at += 1) await userEvent.click(screen.getAllByRole("checkbox")[at]!);
+    await waitFor(() => expect(screen.getByText("0 of 8 changes ticked")).toBeInTheDocument());
+  };
+
+  it("does not say nothing was saved on Discard, reads nothing, and tells the assistant", async () => {
+    const host = await lose("saveNoAnswer");
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(
+      screen.getByText(
+        "These changes were set aside here, but it is not known whether the save you pressed went through. To find out, ask the assistant to show the strategy, or open it in SigmaRail Studio.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(screen.queryByText("Discarded")).toBeNull();
+    expect(tools(host)).toEqual([TRIAL_TOOL, EDIT_TOOL]);
+    expect(host.reports.at(-1)).toEqual({
+      status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null, saveNotConfirmed: true,
+    });
+  });
+
+  it("keeps the sentence and Try again when every change is unticked, and reads the result with what the save sent", async () => {
+    // No trial is answered while the changes are unticked, so nothing has read what became of the save.
+    const host = sampleHost("saveNoAnswer");
+    let held = false;
+    const callTool: PanelHost["callTool"] = (tool, args) =>
+      held && tool === TRIAL_TOOL ? new Promise<ToolAnswer>(() => undefined) : host.callTool(tool, args);
+    render(<StrategyChangePanel request={SAMPLE_REQUEST} host={{ ...host, callTool }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show all 8 changes" }));
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NOT_KNOWN);
+    held = true;
+    await untickAll();
+    held = false;
+    expect(screen.getByText(NOT_KNOWN)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    const before = host.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The changes were not saved. You can save them now.")).toBeInTheDocument();
+    expect(host.calls).toHaveLength(before + 1);
+    expect(host.calls.at(-1)).toEqual({
+      tool: TRIAL_TOOL,
+      args: { tenantContext: "sample-workspace", irId: "sample-strategy", expectedHash: SAMPLE_HASH, operations: OPS },
+    });
+    // The person's ticks are as they left them, and now the panel says why Save is off.
+    expect(screen.getAllByRole("checkbox").filter((each) => (each as HTMLInputElement).checked)).toHaveLength(0);
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Not saved" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Save 0 changes/ })).toHaveAccessibleDescription(NONE);
+  });
+
+  it("keeps the sentence and Try again when a field is emptied, with the field's own message", async () => {
+    await lose("saveNoAnswer");
+    const field = screen.getByRole("textbox", { name: "Largest position, new value, percent of equity" });
+    await userEvent.clear(field);
+    await userEvent.tab();
+    expect(await screen.findByText("Enter a value, or untick this change.")).toBeInTheDocument();
+    expect(screen.getByText(NOT_KNOWN)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    expect(screen.queryByText(/^Save is off/)).toBeNull();
+  });
+
+  it("says a change by someone else leaves the save not known, then shows what the changes would do now", async () => {
+    const host = await loseAndFindChanged("saveLostAndChanged");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The strategy has changed since you pressed Save, and it is not known whether your changes were saved before that. Try them on the current version to see what they would change now.",
+    );
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+    expect(host.reports.at(-1)).toMatchObject({ status: "not_saved", saveNotConfirmed: true });
+    await userEvent.click(screen.getByRole("button", { name: "Try again on the new version" }));
+    expect(
+      await screen.findByText(
+        "This is what the changes would do to the current version. It is still not known whether your earlier save went through. A change that is already in the strategy is not listed, because saving it again would change nothing.",
+      ),
+    ).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled());
+    expect(screen.queryByText("The changes were not saved. You can save them now.")).toBeNull();
+    expect(screen.queryByText(/has changed since these changes were first shown/)).toBeNull();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+    // Saving on the new version settles it.
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
+    expect(host.reports.at(-1)).toMatchObject({ status: "saved", saveNotConfirmed: false });
+  });
+
+  it("says what was saved when a change was unticked after Save was pressed and the save had landed", async () => {
+    const host = await lose("saveLandedUnseen");
+    await userEvent.click(screen.getByRole("checkbox", { name: REMOVED }));
+    expect(
+      await screen.findByText(
+        "The strategy already holds the 8 changes you saved. What you changed here after pressing Save was not saved. To make that change, ask the assistant to propose it.",
+      ),
+    ).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
+    // The list shows what the strategy holds: the change is ticked again, and locked.
+    expect(box(REMOVED)).toBeChecked();
+    expect(box(REMOVED)).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+    expect(host.reports.at(-1)).toEqual({
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: `${SAMPLE_HASH}+0.1.2.3.4.5.6`, saveNotConfirmed: false,
+    });
+  });
+
+  it("says the same when a value was typed after Save was pressed", async () => {
+    await lose("saveLandedUnseen");
+    const field = screen.getByRole("textbox", { name: "Largest position, new value, percent of equity" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "7{Enter}");
+    expect(await screen.findByText(/^The strategy already holds the 8 changes you saved\./)).toHaveFocus();
+    expect(screen.getByText("8% of equity")).toBeInTheDocument();
+    expect(screen.queryByText("7% of equity")).toBeNull();
+  });
+
+  it("says a change that no longer fits may already be in the strategy, and offers Discard only", async () => {
+    const host = await loseAndFindChanged("saveLostAndNoLongerFits");
+    await userEvent.click(screen.getByRole("button", { name: "Try again on the new version" }));
+    await screen.findByText(/one of these changes can no longer be made/);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "The strategy has changed since you pressed Save, and one of these changes can no longer be made. It may already be in the strategy. It is not known whether your earlier save went through. Before anything is proposed again, ask the assistant to show the strategy as it is now, or open it in SigmaRail Studio.",
+    );
+    expect(alert.closest("li")).toHaveTextContent("Removed: Sell after 20 sessions.");
+    expect(alert).toHaveFocus();
+    // The trial was refused, so nothing here shows what the changes would do to the current version.
+    expect(screen.queryByText(/^This is what the changes would do to the current version/)).toBeNull();
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(screen.queryByText(/Ask the assistant to propose the changes again/)).toBeNull();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull();
+    expect(host.reports.at(-1)).toMatchObject({ status: "not_saved", saveNotConfirmed: true });
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByText(/^These changes were set aside here, but it is not known whether the save you pressed went through\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+  });
+
+  it("says the current version already holds every change, with no status and nothing to press", async () => {
+    const host = await loseAndFindChanged("saveLostAndAlreadyIn");
+    await userEvent.click(screen.getByRole("button", { name: "Try again on the new version" }));
+    expect(
+      await screen.findByText(
+        "The current version of the strategy already holds everything these changes would do, so there is nothing to save. It is not known whether your earlier save put them there.",
+      ),
+    ).toHaveFocus();
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/^Can run/)).toBeNull();
+    for (const word of ["Saved", "Not saved", "Save not confirmed", "Discarded"]) expect(screen.queryByText(word)).toBeNull();
+    // Neither saved nor discarded: the version holds the changes, and how they got there is not known.
+    expect(host.reports.at(-1)).toEqual({
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: null, saveNotConfirmed: true,
+    });
+  });
+});
+
+describe("a Save that is off, and what else the second check found", () => {
+  const FIELD = "Largest position, new value, percent of equity";
+  const saveButton = () => screen.getByRole("button", { name: /^Save \d changes? to/ });
+
+  it("says why directly above the button and as its description: the first reason that applies", async () => {
+    // The second trial never answers, so the panel stays on "tried".
+    const host = sampleHost("answers");
+    let trials = 0;
+    const callTool: PanelHost["callTool"] = (tool, args) =>
+      tool === TRIAL_TOOL && ++trials === 2 ? new Promise<ToolAnswer>(() => undefined) : host.callTool(tool, args);
+    render(<StrategyChangePanel request={SAMPLE_REQUEST} host={{ ...host, callTool }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show all 8 changes" }));
+    expect(saveButton()).toBeEnabled();
+    expect(saveButton()).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/^Save is off/)).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: FIELD }), "5");
+    const untried = "Save is off until the value you typed has been tried. Press Enter in the field, or use Undo.";
+    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAccessibleDescription(untried);
+    expect(screen.getByText(untried).nextElementSibling).toBe(saveButton());
+    // Trying the typed value starts the trial that never answers.
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(saveButton()).toHaveAccessibleDescription("Save is off while the changes are tried."));
+    // A value typed meanwhile comes first.
+    await userEvent.type(screen.getByRole("textbox", { name: FIELD }), "1");
+    expect(saveButton()).toHaveAccessibleDescription(untried);
+  });
+
+  it("says a value is not a number before it says a change can't be made, and that none is ticked last", async () => {
+    await showAll();
+    await userEvent.click(screen.getByRole("checkbox", { name: FIRST_ALPHA }));
+    await screen.findByRole("alert");
+    const refused = "Save is off, because a ticked change can't be made. Read the message beside that change.";
+    expect(saveButton()).toHaveAccessibleDescription(refused);
+    expect(screen.getByText(refused).nextElementSibling).toBe(saveButton());
+    const field = screen.getByRole("textbox", { name: FIELD });
+    await userEvent.clear(field);
+    await userEvent.type(field, "abc{Enter}");
+    await waitFor(() =>
+      expect(saveButton()).toHaveAccessibleDescription("Save is off, because a value is not a number. Correct the value marked above."),
+    );
+    expect(screen.queryByText(refused)).toBeNull();
+    for (const each of screen.getAllByRole("checkbox")) if ((each as HTMLInputElement).checked) await userEvent.click(each);
+    await waitFor(() => expect(saveButton()).toHaveAccessibleDescription("No change is ticked, so there is nothing to save."));
+    expect(screen.getAllByText("No change is ticked, so there is nothing to save.")).toHaveLength(1);
+  });
+
+  it("says the changes can still be made after Try again on a refused save, and puts focus there", async () => {
+    show("saveRefused");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The changes were tried again and can still be made. Nothing has been saved yet.")).toHaveFocus();
+    expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
+  });
+
+  it("does not show the old version's checks after a save found the strategy changed", async () => {
+    show("saveConflict");
+    expect(await screen.findByText(/^Can run:/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    await screen.findByRole("button", { name: "Try again on the new version" });
+    expect(screen.queryByText(/^Can run:/)).toBeNull();
+    expect(screen.queryByText(/^Problems:/)).toBeNull();
+  });
+
+  it("no longer says how to change the proposal once it is saved", async () => {
+    show();
+    expect(await screen.findByRole("button", { name: "?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    await screen.findByRole("region", { name: "Proposed changes to Momentum 20, Saved" });
+    expect(screen.queryByRole("button", { name: "?" })).toBeNull();
+    expect(screen.queryByText(/To change the proposal in words/)).toBeNull();
+  });
+
+  it("gives the value field a press area 44 points high", async () => {
+    await showAll();
+    expect(screen.getByRole("textbox", { name: FIELD })).toHaveClass("h-11");
+  });
+
+  it("shows a long strategy name whole, in the title and on Save", async () => {
+    show("longName");
+    expect(await screen.findByRole("heading", { name: SAMPLE_LONG_NAME })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Save 8 changes to “${SAMPLE_LONG_NAME}”` })).toBeEnabled();
+    expect(screen.getByRole("region", { name: `Proposed changes to ${SAMPLE_LONG_NAME}, Not saved` })).toBeInTheDocument();
+  });
+
+  it("reads Saving until a slow save answers, with nothing to press twice", async () => {
+    jest.useFakeTimers();
+    try {
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+      const host = show("saveSlow");
+      await user.click(await screen.findByRole("button", { name: SAVE_ALL }));
+      expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saving…" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: SAVE_ALL })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+      await act(async () => {
+        jest.advanceTimersByTime(3999);
+      });
+      expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saving…" })).toBeInTheDocument();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(await screen.findByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
+      expect(tools(host)).toEqual([TRIAL_TOOL, EDIT_TOOL]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
