@@ -1084,6 +1084,12 @@ export type ClosedTradeItem = {
   current_price_reason?: string | null;
   direction: string;
   quantity: number;
+  /**
+   * For an open lot held through a split and shown in the shares it is now (#1499): the shares
+   * and price it was bought as, the sessions of the splits since, oldest first, and the part of
+   * a share (in today's shares) a split paid out of it in cash, if any.
+   */
+  restated_from?: { quantity: number; entry_price: number; splits: string[]; paid_out: number | null } | null;
   /** Null, with return_pct and is_win, for an open lot that can't be priced: unknown, never 0 or a win. */
   profit_loss: number | null;
   /** The served sentence that says why an open lot has no gain or return: it has no price, or no entry price to compare. */
@@ -1109,7 +1115,7 @@ export type ClosedTradesResponse = {
    * the price: 0.5 for a 2-for-1; null when the run recorded no usable one. Null when the run
    * has no record of splits: unknown, not none.
    */
-  splits?: Record<string, { session: string; split_factor: number | null }[]> | null;
+  splits?: Record<string, { session: string; split_factor: number | null; quantity_after: number | null; reference_price?: number | null; part_share_price: number | null }[]> | null;
   count: number;
   open_count?: number;
   truncated: boolean;

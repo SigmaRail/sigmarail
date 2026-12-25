@@ -7,9 +7,9 @@ import { ClosedTradesTable } from "./ClosedTradesTable";
 
 const NO_CLOSE = "The run's last session recorded no close for this symbol.";
 const NO_SESSION_RECORDS = "This run has no session records, so its open lots can't be priced.";
-const SPLIT_WHILE_HELD = "A split happened while this lot was held, so its entry price and the last close may not be on the same basis.";
+const CLOSE_BEFORE_SPLIT = "The run's last close for EEE is from before its split on 20 Mar 2026, so this lot can't be priced.";
 const NO_SPLIT_RECORD = "This run has no record of splits, so its open lots can't be priced.";
-const SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it held at the end, so this lot can't be priced.";
+const SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it recorded holding, so this lot can't be priced.";
 const NO_ENTRY_PRICE = "The run's orders show no entry price above $0 for this lot, so its gain and return are unknown.";
 const LAST_CLOSE = "The last close the run recorded for this symbol.";
 
@@ -35,7 +35,7 @@ const LOSS = lot("loss", "BBB", { current_price: 9.4, current_price_session: "20
 // At $13.00, the last bar the run has for it (12 Mar 2026): +$300.00 (+30.0%).
 const OLDER = lot("older", "CCC", { current_price: 13, current_price_session: "2026-03-12", current_price_on_last_session: false, profit_loss: 300, return_pct: 0.3, is_win: true });
 const UNPRICED = lot("unpriced", "DDD", { current_price: null, current_price_reason: NO_CLOSE });
-const SPLIT = lot("split", "EEE", { current_price: null, current_price_reason: SPLIT_WHILE_HELD });
+const SPLIT = lot("split", "EEE", { current_price: null, current_price_reason: CLOSE_BEFORE_SPLIT });
 
 async function openLots(lots: ClosedTradeItem[]) {
   const user = userEvent.setup();
@@ -74,7 +74,7 @@ describe("an open lot is priced at the last close the run recorded, or not at al
     expect(cells.slice(6, 8).map((c) => c.textContent)).toEqual(["+$300.00", "+30.0%"]);
   });
 
-  it.each([NO_CLOSE, NO_SESSION_RECORDS, SPLIT_WHILE_HELD, NO_SPLIT_RECORD, SHARES_NOT_MATCHED])(
+  it.each([NO_CLOSE, NO_SESSION_RECORDS, CLOSE_BEFORE_SPLIT, NO_SPLIT_RECORD, SHARES_NOT_MATCHED])(
     "shows three dashes in the neutral colour, with the reason on hover: %s",
     async (reason) => {
       await openLots([lot("u", "DDD", { current_price: null, current_price_reason: reason, profit_loss_reason: reason })]);
@@ -154,5 +154,54 @@ describe("an open lot is priced at the last close the run recorded, or not at al
     await user.click(screen.getByRole("columnheader", { name: /Return/ }));
     expect(symbols().slice(0, 3)).toEqual(["AAA", "CCC", "BBB"]);
     expect(symbols().slice(3).sort()).toEqual(["DDD", "EEE"]);
+  });
+});
+
+describe("an open lot held through a split is shown in the shares it is now (#1499)", () => {
+  const SPLIT_DAY = "2026-03-20";
+  // 100 bought at $40.00 are 200 at $20.00 after a 2-for-1; at $22.50 that is +$500.00 (+12.5%).
+  const RESTATED = lot("restated", "GGG", {
+    quantity: 200, entry_price: 20, current_price: 22.5, profit_loss: 500, return_pct: 0.125, is_win: true,
+    restated_from: { quantity: 100, entry_price: 40, splits: [SPLIT_DAY], paid_out: null },
+  });
+  const underlined = (cell: HTMLElement) => cell.querySelector("span.underline.decoration-dotted");
+
+  it("underlines its shares and entry price, and says on hover what it was bought as", async () => {
+    await openLots([RESTATED]);
+    const [sharesCell, entry] = cellsOf("GGG").slice(3, 5);
+    const words = "Bought as 100 shares at $40.00. After the split on 20 Mar 2026 they are 200 shares at $20.00 each.";
+    expect([sharesCell!.textContent, entry!.textContent]).toEqual(["200", "$20.00"]);
+    for (const cell of [sharesCell!, entry!]) expect(underlined(cell)).toHaveAttribute("title", words);
+    expect(cellsOf("GGG").slice(5, 8).map((c) => c.textContent)).toEqual(["$22.50", "+$500.00", "+12.5%"]);
+  });
+
+  it("adds the part of a share the split paid out of the lot in cash", async () => {
+    // 3 bought at $40.00 are 4.5 at $26.67 after a 3-for-2; the run held 4 of them.
+    await openLots([lot("part", "HHH", { quantity: 4, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: 0.5 } })]);
+    const [sharesCell, entry] = cellsOf("HHH").slice(3, 5);
+    expect([sharesCell!.textContent, entry!.textContent]).toEqual(["4", "$26.67"]);
+    expect(underlined(sharesCell!)).toHaveAttribute(
+      "title",
+      "Bought as 3 shares at $40.00. After the split on 20 Mar 2026 they are 4 shares at $26.67 each. The other 0.5 of a share was paid out in cash.",
+    );
+  });
+
+  it("says a whole share paid out as 1 share, and names every split", async () => {
+    await openLots([lot("whole", "III", { quantity: 113, entry_price: 10, restated_from: { quantity: 3, entry_price: 380, splits: ["2026-03-20", "2026-04-17"], paid_out: 1 } })]);
+    expect(underlined(cellsOf("III")[3]!)).toHaveAttribute(
+      "title",
+      "Bought as 3 shares at $380.00. After the splits on 20 Mar 2026 and 17 Apr 2026 they are 113 shares at $10.00 each. The other 1 share was paid out in cash.",
+    );
+  });
+
+  it("prints a part share a lot keeps, and leaves a lot no split touched as it is", async () => {
+    await openLots([
+      lot("kept", "JJJ", { quantity: 4.5, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: null } }),
+      lot("plain", "KKK", { restated_from: null }),
+    ]);
+    expect(cellsOf("JJJ")[3]).toHaveTextContent(/^4\.5$/);
+    const plain = cellsOf("KKK").slice(3, 5);
+    expect(plain.map((c) => c.textContent)).toEqual(["100", "$10.00"]);
+    for (const cell of plain) expect(underlined(cell)).toBeNull();
   });
 });

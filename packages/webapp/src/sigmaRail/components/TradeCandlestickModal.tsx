@@ -4,8 +4,7 @@ import { useMemo, useState } from "react";
 import { fetchTickerCandles } from "../api/backtests";
 import {
   CAMPAIGN_FILL_COLORS,
-  campaignFillsForSymbol,
-  campaignSplitBasisKnown,
+  campaignForSymbol,
   campaignHoldingSignRuns,
   campaignMarkSeries,
   campaignPerformance,
@@ -34,7 +33,8 @@ import {
 import { runClosedTradesQuery, runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
 import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
-import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
+import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration } from "../lib/format";
+import { fillsSplitNote, NO_SPLIT_RECORD_BOX, partSharePaidWords, restatedLotWords, shareCount, sharesWords, SHARES_NOT_MATCHED_BOX } from "../lib/splitWords";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
 function formatCurrency(val: number | null | undefined): string {
@@ -63,7 +63,7 @@ export function openLastCloseNote(trade: ClosedTradeItem): string | null {
   }
   return LAST_CLOSE_HOVER;
 }
-const shares = (n: number) => plural(n, "share");
+const shares = sharesWords;
 
 /**
  * Whether any open lot of the symbol, among the run's open lots, has no gain: one unknown lot
@@ -148,16 +148,32 @@ export function TradeCandlestickModal({
     () => (recordedSplits == null ? null : recordedSplits[tickerKey(trade.symbol)] ?? []),
     [recordedSplits, trade.symbol],
   );
-  const fills = useMemo(
-    () => campaignFillsForSymbol(ordersQuery.data?.orders ?? [], trade.symbol, symbolSplits),
+  const symbolCampaign = useMemo(
+    () => campaignForSymbol(ordersQuery.data?.orders ?? [], trade.symbol, symbolSplits),
     [ordersQuery.data?.orders, trade.symbol, symbolSplits],
   );
-  const shareTotals = useMemo(() => campaignShareTotals(fills), [fills]);
+  const { fills, partShares } = symbolCampaign;
+  // The fills table in date order, each split before the fills of its own session.
+  const fillRows = useMemo(
+    () =>
+      [
+        ...symbolCampaign.splits.map((split) => ({ date: split.date, split, fill: null })),
+        ...symbolCampaign.fills.map((fill) => ({ date: fill.date, split: null, fill })),
+      ].sort((a, b) => a.date.localeCompare(b.date) || Number(b.split != null) - Number(a.split != null)),
+    [symbolCampaign],
+  );
+  const paidOutShares = symbolCampaign.splits.reduce((sum, split) => sum + (split.partShare?.shares ?? 0), 0);
+  const restatedNote = isOpen ? restatedLotWords(trade) : null;
+  // Until the run's lots and splits are read, why the box isn't priced isn't known either.
+  const basisReason = openLotsQuery.data == null ? null : symbolSplits == null ? NO_SPLIT_RECORD_BOX : SHARES_NOT_MATCHED_BOX;
+  // Fills that can't be put on one share basis have no share totals, average cost or gains (#1499).
+  const basisUnknown = !symbolCampaign.basisKnown;
+  const shareTotals = useMemo(() => campaignShareTotals(fills, partShares), [fills, partShares]);
   const unknownOpenLot = isOpen && (trade.profit_loss == null || symbolHasUnknownOpenLot(runOpenLots ?? [], trade.symbol));
   // An open lot's campaign box values every share the symbol still holds, so it is priced only
   // when every open lot of the symbol is known to be; until the lots are read, that isn't known.
-  // Nor is any campaign priced whose fills can't be put on one share basis (#1499).
-  const campaignNotPriced = (isOpen && (unknownOpenLot || runOpenLots == null)) || !campaignSplitBasisKnown(fills, symbolSplits);
+  // Nor is any campaign priced whose fills can't be put on one share basis.
+  const campaignNotPriced = (isOpen && (unknownOpenLot || runOpenLots == null)) || basisUnknown;
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;
@@ -201,13 +217,15 @@ export function TradeCandlestickModal({
     ? trade.current_price != null && trade.current_price_on_last_session != null ? `${lastCloseNote}; still open` : "still open"
     : `${lastCandle ? `close on ${formatDate(lastCandle.date)}` : "last price"}; still open`;
   const campaign = useMemo(
-    () => campaignPerformance(fills, markPrice),
-    [fills, markPrice],
+    () => campaignPerformance(fills, markPrice, partShares),
+    [fills, markPrice, partShares],
   );
   // The gain by bar is the campaign's too: not drawn, with its shading, when the box isn't priced.
+  // It is in the shares of the end of the run, so nor when those aren't known (#1499).
+  const gainByBarUnknown = campaignNotPriced || !symbolCampaign.endBasisKnown;
   const markSeries = useMemo(
-    () => (campaignNotPriced ? [] : campaignMarkSeries(fills, candles)),
-    [fills, candles, campaignNotPriced],
+    () => (gainByBarUnknown ? [] : campaignMarkSeries(fills, candles, partShares)),
+    [fills, candles, partShares, gainByBarUnknown],
   );
   const holdingRuns = useMemo(
     () => campaignHoldingSignRuns(markSeries),
@@ -331,7 +349,7 @@ export function TradeCandlestickModal({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const hoverGainLoss = useMemo(() => {
-    if (!activeCandle || campaignNotPriced) return null;
+    if (!activeCandle || gainByBarUnknown) return null;
     if (hoverMark) {
       const isClosed = hoverMark.remaining === 0;
       const dollars = hoverMark.totalPnl;
@@ -373,7 +391,10 @@ export function TradeCandlestickModal({
       };
     }
     return null;
-  }, [activeCandle, hoverMark, entryDate, exitDate, trade, isLong, campaignNotPriced]);
+  }, [activeCandle, hoverMark, entryDate, exitDate, trade, isLong, gainByBarUnknown]);
+  // A bar inside the campaign whose gain isn't known reads as unknown, not as a bar before it.
+  const hoverGainUnknown = activeCandle != null && gainByBarUnknown && activeCandle.date >= campaignStart;
+
 
   const handleShareLink = async () => {
     try {
@@ -507,6 +528,9 @@ export function TradeCandlestickModal({
             <span className="text-[9.5px] text-ink-muted">
               {formatDate(entryDate)}
             </span>
+            {restatedNote ? (
+              <p data-testid="restated-lot-note" className="mt-0.5 text-[9.5px] text-ink-muted">{restatedNote}</p>
+            ) : null}
           </div>
 
           <div>
@@ -591,10 +615,10 @@ export function TradeCandlestickModal({
               <div>
                 <span className="text-[10px] text-ink-faint">Shares</span>
                 <p className="font-mono font-semibold text-ink">
-                  {formatNumber(campaign.bought)} in / {formatNumber(campaign.sold)} out
+                  {basisUnknown ? MISSING : shareCount(campaign.bought)} in / {basisUnknown ? MISSING : shareCount(campaign.sold)} out
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaignNotPriced ? MISSING : formatNumber(campaign.remaining)} left · {formatMoney(campaign.cashIn)} in
+                  {campaignNotPriced ? MISSING : shareCount(campaign.remaining)} left · {formatMoney(campaign.cashIn)} in
                 </span>
               </div>
               <div>
@@ -625,7 +649,17 @@ export function TradeCandlestickModal({
               <p data-testid="campaign-not-priced" className="mt-1.5 text-[10.5px] text-ink-muted">
                 {campaignNotPricedWords(trade.symbol)}
               </p>
-            ) : null}
+            ) : basisUnknown ? (
+              basisReason ? (
+                <p data-testid="campaign-basis-unknown" className="mt-1.5 text-[10.5px] text-ink-muted">{basisReason}</p>
+              ) : null
+            ) : campaignNotPriced ? null : (
+              partShares.map((part) => (
+                <p key={part.date} data-testid="campaign-part-share" className="mt-1.5 text-[10.5px] text-ink-muted">
+                  {partSharePaidWords(part)}
+                </p>
+              ))
+            )}
           </section>
         ) : null}
 
@@ -703,6 +737,8 @@ export function TradeCandlestickModal({
                         </span>
                       )}
                     </span>
+                  ) : hoverGainUnknown ? (
+                    <span data-testid="hover-gain-unknown" className="text-ink-muted">{MISSING}</span>
                   ) : activeCandle ? (
                     <span className="text-ink-faint italic text-[10px]">
                       Pre-entry base setup candle
@@ -1218,7 +1254,23 @@ export function TradeCandlestickModal({
                       </WorkspaceTableRow>
                     </WorkspaceTableHeader>
                     <WorkspaceTableBody>
-                      {fills.map((f, i) => (
+                      {fillRows.map(({ split, fill: f }, i) => f == null ? (
+                        <WorkspaceTableRow
+                          key={`${split.date}-split`}
+                          data-testid="campaign-split-row"
+                          className="border-t border-line/70"
+                          title={split.partShare ? partSharePaidWords(split.partShare) : undefined}
+                        >
+                          <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-ink">{formatDate(split.date)}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">Split</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
+                            {split.quantityAfter == null ? MISSING : shares(split.quantityAfter)}
+                          </WorkspaceTableCell>
+                        </WorkspaceTableRow>
+                      ) : (
                         <WorkspaceTableRow key={`${f.date}-${f.kind}-${i}`} className="border-t border-line/70">
                           <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-ink">{formatDate(f.date)}</WorkspaceTableCell>
                           <WorkspaceTableCell
@@ -1246,7 +1298,7 @@ export function TradeCandlestickModal({
                     <WorkspaceTableFooter className="border-t border-line bg-surface-sunk/60 text-ink">
                       <WorkspaceTableRow>
                         <WorkspaceTableCell className="px-2 py-1.5" colSpan={3}>
-                          Bought {formatNumber(shareTotals.bought)} · sold {formatNumber(shareTotals.sold)}
+                          Bought {basisUnknown ? MISSING : shareCount(shareTotals.bought)} · sold {basisUnknown ? MISSING : shareCount(shareTotals.sold)}
                           {campaignNotPriced
                             ? null
                             : shareTotals.remaining > 0
@@ -1259,6 +1311,11 @@ export function TradeCandlestickModal({
                       </WorkspaceTableRow>
                     </WorkspaceTableFooter>
                   </WorkspaceTable>
+                  {symbolCampaign.splits.length > 0 ? (
+                    <p data-testid="campaign-fills-split-note" className="border-t border-line/70 px-2 py-1.5 font-sans text-[10.5px] text-ink-muted">
+                      {fillsSplitNote(paidOutShares)}
+                    </p>
+                  ) : null}
                 </div>
               ) : ordersQuery.isFetching ? (
                 <p className="px-1 font-mono text-[10px] text-ink-faint">
