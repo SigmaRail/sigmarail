@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import {
+  ApiError,
   fetchBacktestJob,
   fetchBacktestRuns,
   fetchBacktestSpecDetail,
@@ -235,6 +236,33 @@ describe("V3StrategyPanel drafts (issue #419)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     await waitFor(() => expect(readDraft(null)).toBeNull());
+  });
+});
+
+describe("V3StrategyPanel: a save made elsewhere (#1511)", () => {
+  it("merges it in and saves again with the param, the def and the rule named order", async () => {
+    const { base, theirs } = JSON.parse(
+      readFileSync(join(SPEC, "tests/fixtures/editing/merge-named-order.json"), "utf-8"),
+    ) as { base: V3Document; theirs: V3Document };
+    detail.mockResolvedValueOnce({ ...SAVED, spec: base });
+    renderPanel("strat-1");
+    fireEvent.change(await nameInput(), { target: { value: "Renamed here" } });
+
+    // Someone else saved first: the server refuses this save, and Studio merges theirs in.
+    detail.mockResolvedValue({ ...SAVED, spec: theirs, ir_content_hash: "h2" });
+    head.mockResolvedValue({ ir_id: "strat-1", ir_content_hash: "h2" });
+    save.mockRejectedValueOnce(Object.assign(new ApiError("conflict"), { code: "conflict" }));
+    save.mockImplementation(async (body: { ir_id: string; title: string }) => ({ ...body, ir_content_hash: "h3" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/Someone else saved first/);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![0]).toMatchObject({ expected_hash: "h2", spec: { name: "Renamed here" } });
+    const stored = save.mock.calls[1]![0].spec as V3Document;
+    expect(stored.params.order).toEqual({ type: "number", value: 90, min: 50, max: 99 });
+    expect(stored.defs.order).toMatchObject({ type: "gt" });
+    expect(stored.alpha.rules.map((r) => r.id)).toEqual(["a1", "order"]);
   });
 });
 

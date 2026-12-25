@@ -1,0 +1,1050 @@
+"""Which security each stored row belongs to (ADR 0142, step 1), on made-up rows.
+
+Every query runs on a real ClickHouse: the ``clickhouse`` binary's own database in a temporary
+folder, and once more on a private server, as the daily job would reach it. Nothing is mocked; the
+small client below only carries the command's queries to the binary.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from sigmarail import fundamentals_renames as fr, ticker_identity as ti
+from sigmarail.sql_script import split_sql_statements
+from tests.support.clickhouse_server import own_database, private_server
+from tests.support.fundamentals_local import needs_local
+from tests.support.ticker_gate import raw_table_ddl
+
+pytestmark = needs_local
+
+TODAY = date(2026, 12, 1)
+OPERATIONS = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "operations"
+#: A time of day no vendor stamp has: the vendor's are at midnight.
+LOADED = "2020-01-01 10:00:00"
+
+# table, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter
+LISTED = [
+    ("SEP", "100", "NEWA", "N", "2010-01-04", "2026-11-30", "2010-03-31"),   # was OLDA until 2015
+    ("SEP", "200", "CCC", "N", "2008-01-02", "2026-11-30", "2008-03-31"),    # was AAA, then BBB
+    ("SEP", "300", "XYZ1", "Y", "2001-01-02", "2005-12-30", "2001-03-31"),   # held XYZ; numbered when delisted
+    ("SEP", "301", "XYZ", "N", "2020-06-01", "2026-11-30", "2020-06-30"),    # another company took XYZ
+    ("SFP", "400", "FND", "N", "2015-01-02", "2026-11-30", ""),              # a fund
+    ("SEP", "500", "DUP1", "Y", "2000-01-03", "2010-06-30", "2000-03-31"),   # still priced as DUP when ...
+    ("SEP", "501", "DUP", "N", "2008-01-02", "2026-11-30", "2008-03-31"),    # ... this one's prices start
+    ("SEP", "600", "RCH", "N", "2015-01-12", "2026-11-30", "2015-03-31"),    # has rows before its first price
+    ("SEP", "601", "RCG", "N", "2015-01-12", "2026-11-30", "2015-03-31"),    # rows ten and eleven days apart
+    ("SEP", "700", "DISN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),   # was DISO, then DIS until 2012
+    ("SEP", "701", "DIS", "N", "2013-01-02", "2026-11-30", "2013-03-31"),    # took DIS afterwards
+    # ACTIONS has EOLD renamed to EUP in 2009, when 510 held EUP and 511 was six years from its first price.
+    ("SEP", "510", "EUP1", "Y", "2000-01-03", "2010-06-30", "2000-03-31"),
+    ("SEP", "511", "EUP", "N", "2015-01-02", "2026-11-30", "2015-03-31"),
+    # Two delisted companies held TRI before the one that holds it today.
+    ("SEP", "520", "TRI1", "Y", "2000-01-03", "2005-12-30", "2000-03-31"),
+    ("SEP", "521", "TRI2", "Y", "2000-01-03", "2006-06-30", "2000-03-31"),
+    ("SEP", "522", "TRI", "N", "2015-01-02", "2026-11-30", "2015-03-31"),
+    ("SEP", "800", "NOFP", "N", "", "", ""),                                 # nothing dates its start
+    ("SEP", "810", "PNEW", "N", "2010-01-04", "2026-11-30", "2010-03-31"),   # was POLD: the price check refuses it
+    ("SEP", "820", "FNEW", "N", "2010-01-04", "2026-11-30", "2010-03-31"),   # was FOLD: the other check refuses it
+    ("SEP", "900", "TWO", "N", "1999-01-04", "2026-11-30", "1999-03-31"),    # two names were renamed to TWO
+]
+#: More delisted companies numbered from one name than the report works with.
+CROWD = ti.MOST_HOLDERS + 6
+LISTED += [("SEP", str(9000 + i), f"CRW{i}", "Y", "2001-01-02", "2002-12-31", "2001-03-31") for i in range(1, CROWD + 1)]
+# date, new ticker, old ticker. ZNEW is on no list: somebody held ZOLD, and nobody can say who.
+RENAMED = [
+    ("2015-06-01", "NEWA", "OLDA"), ("2012-03-01", "BBB", "AAA"), ("2014-05-01", "CCC", "BBB"),
+    ("2011-01-03", "ZNEW", "ZOLD"), ("2005-03-01", "DIS", "DISO"), ("2012-01-03", "DISN", "DIS"),
+    ("2009-06-01", "DUP", "DOLD"), ("2009-06-01", "EUP", "EOLD"),
+    ("2015-06-01", "PNEW", "POLD"), ("2015-06-01", "FNEW", "FOLD"),
+    ("2010-03-01", "TWO", "TWA"), ("2015-06-01", "TWO", "TWB"), ("2016-02-01", "TRI", "TOLD"),
+]
+# ticker, date, lastupdated
+SEP = [
+    ("NEWA", "2010-01-04", LOADED),            # its first price day
+    ("NEWA", "2015-06-02", LOADED),
+    ("OLDA", "2014-01-02", LOADED),
+    ("OLDA", "2015-09-01", LOADED),            # 92 days after the name was given up
+    ("OLDA", "2015-09-02", LOADED),            # 93 days
+    ("OLDA", "2016-01-04", LOADED),
+    ("AAA", "2010-01-04", LOADED), ("BBB", "2013-01-02", LOADED), ("CCC", "2015-01-02", LOADED),
+    ("XYZ", "2003-01-02", LOADED),             # the delisted company's
+    ("XYZ", "2005-12-30", LOADED),             # its last price day
+    ("XYZ", "2012-01-03", LOADED),             # between the two companies: outside every life
+    ("XYZ", "2021-01-04", LOADED),             # the new company's
+    ("XYZ1", "2004-01-02", LOADED),
+    ("NOPE", "2019-01-02", LOADED), ("NOPE", "2019-01-03", LOADED), ("NOPE", "2019-02-01", LOADED),
+    ("DUP", "2009-01-02", "2012-05-01 00:00:00"),   # a vendor stamp from after 501 took the name
+    ("DUP", "2009-01-05", LOADED),                  # a backup row whose rename is not logged
+    ("DUP", "2009-01-06", LOADED),                  # a logged rename moved it here
+    ("DUP", "2009-01-07", "2007-06-01 00:00:00"),   # a vendor stamp, but an older one
+    ("DUP", "2009-01-08", "2009-06-01 00:00:00"),   # a vendor stamp of the day 501 took the name
+    ("DUP", "2009-01-09", LOADED),                  # a reviewed list moved it here
+    ("DUP", "2009-01-12", LOADED),                  # a backup row of a replaced row, not a moved one
+    ("DUP", "2009-01-13", LOADED),                  # the same key was moved in sfp, not here
+    ("DUP", "2009-01-14", LOADED),                  # a logged move on a day no rename gave anyone the name
+    ("DUP", "2021-01-04", LOADED),
+    ("ZOLD", "2010-01-04", LOADED),
+    ("UNKNOWN:SEP:WBD:2026-10-07", "2026-10-07", LOADED), ("UNKNOWN:SEP:WBD:2026-10-07", "2026-10-08", LOADED),
+    ("RCH", "2015-01-12", LOADED), ("RCH", "2015-01-05", LOADED), ("RCH", "2014-12-30", LOADED),
+    ("RCH", "2014-12-01", LOADED),             # 29 days before the next row
+    ("RCG", "2015-01-12", LOADED),
+    ("RCG", "2015-01-02", LOADED),             # ten days before its first price
+    ("RCG", "2014-12-22", LOADED),             # eleven days before that
+    ("EUP", "2005-01-03", LOADED),             # a logged move by the rename nobody can be given
+    ("EUP", "2012-06-01", LOADED),             # after 510's last price, before 511's first
+    ("TRI", "2004-01-05", "2016-03-01 00:00:00"),   # stamped after 522 took TRI, which 522 could not own
+    ("TRI", "2004-01-06", LOADED),                  # a logged move by 522's rename, which 522 could not own
+    ("NOFP", "1999-01-04", LOADED),
+    # Both before PNEW's first price, so the price check refuses the rename. The second is within ten days of it.
+    ("POLD", "2009-06-01", LOADED), ("POLD", "2009-12-28", LOADED),
+    ("TWO", "2008-01-02", LOADED),             # a logged move by the first of two renames to TWO
+    ("CRW", "2002-01-02", LOADED),
+]
+SFP = [("FND", "2015-01-02", LOADED), ("FND", "2014-06-02", LOADED)]
+# ticker, date, lastupdated, revenue
+SF1 = [
+    ("DIS", "2012-02-01", "2014-01-01 00:00:00", 0),   # the stamp says 701, the backup says 700
+    ("DIS", "2012-03-01", LOADED, 0),
+    ("DIS", "2012-03-02", "2014-01-01 00:00:00", 0),
+    ("DIS", "2014-01-02", LOADED, 0),                  # 700 gave the name up more than 92 days before
+    ("NEWA", "2009-06-30", LOADED, 0),                 # within two years before its first price
+    ("NEWA", "2007-12-31", LOADED, 0),                 # earlier than that
+    ("NEWA", "2014-03-31", LOADED, 7), ("OLDA", "2014-03-31", LOADED, 7),   # one filing under both names
+    ("FNEW", "2014-03-31", LOADED, 200), ("FOLD", "2014-03-31", LOADED, 100),   # the two disagree
+    ("EUP", "2013-03-01", "2013-03-02 00:00:00", 0),   # stamped before 511's first price
+]
+# XYZ: 300's alone; either's, to 92 days after 301 took the name (2020-09-01); 301's alone.
+SF2 = [("XYZ", "2012-01-03"), ("XYZ", "2019-01-02"), ("XYZ", "2020-09-01"), ("XYZ", "2020-09-02"), ("FOLD", "2014-02-03")]
+DAILY = [("FOLD", "2014-02-03"), ("NOFP", "1999-01-04")]
+METRICS = [("FOLD", "2014-02-03"), ("RCG", "2015-01-02"), ("RCG", "2014-12-22")]
+# ticker, date, investorid. A fund's rows start at its first price, with no two years before it.
+SF3 = [("FND", "2014-06-02", "I1"), ("FND", "2015-03-31", "I1"), ("FND", "2015-03-31", "I2"), ("FOLD", "2014-03-31", "I1")]
+SF3A = [("FOLD", "2014-03-31"), ("NEWA", "2009-06-30")]
+EVENTS = [("FOLD", "2014-02-03"), ("XYZ", "2020-09-01"), ("XYZ", "2020-09-02")]
+ALL = ("sep", "sfp", "sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events")
+
+
+def _values(rows):
+    return ", ".join("(" + ", ".join(f"'{v}'" for v in row) + ")" for row in rows)
+
+
+def setup_statements() -> list[str]:
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", *ALL)]
+    for name in ("price_renames.sql", "fundamentals_renames.sql"):
+        statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES]
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        f"VALUES {_values(LISTED)};\n",
+        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
+        + ", ".join(f"('{d}', '{n}', '{o}', 'tickerchangefrom')" for d, n, o in RENAMED) + ";\n",
+        f"INSERT INTO sep (ticker, date, lastupdated) VALUES {_values(SEP)};\n",
+        # The same key again, in a part of its own: one row, not two.
+        f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEWA', '2010-01-04', '{LOADED}');\n",
+        f"INSERT INTO sfp (ticker, date, lastupdated) VALUES {_values(SFP)};\n",
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{u}', {r})" for t, d, u, r in SF1) + ";\n",
+        "INSERT INTO sf2 (ticker, date, ownername, formtype, rownum) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'A HOLDER', '4', 1)" for t, d in SF2) + ";\n",
+        f"INSERT INTO daily (ticker, date) VALUES {_values(DAILY)};\n",
+        f"INSERT INTO metrics (ticker, date) VALUES {_values(METRICS)};\n",
+        "INSERT INTO sf3 (ticker, date, investorid, securitytype) VALUES "
+        + ", ".join(f"('{t}', '{d}', '{i}', 'SHR')" for t, d, i in SF3) + ";\n",
+        f"INSERT INTO sf3a (ticker, date) VALUES {_values(SF3A)};\n",
+        f"INSERT INTO events (ticker, date) VALUES {_values(EVENTS)};\n",
+        "INSERT INTO price_history_backup (source_table, ticker, date, new_ticker, rename_date, reason) VALUES "
+        "('sep', 'DOLD', '2009-01-06', 'DUP', '2009-06-01', 'moved'), "
+        # Nothing logs a rename of DELS, though its date is the day 501 took DUP.
+        "('sep', 'DELS', '2009-01-05', 'DUP', '2009-06-01', 'moved'), "
+        "('sep', 'UNKNOWN:SEP:DUP:2009-01-09', '2009-01-09', 'DUP', '2026-11-02', 'reassigned'), "
+        "('sep', 'DOLD', '2009-01-12', 'DUP', '2009-06-01', 'superseded'), "
+        "('sfp', 'DOLD', '2009-01-13', 'DUP', '2009-06-01', 'moved'), "
+        "('sep', 'DOTH', '2009-01-14', 'DUP', '2009-08-03', 'moved'), "
+        "('sep', 'EOLD', '2005-01-03', 'EUP', '2009-06-01', 'moved'), "
+        "('sep', 'TWA', '2008-01-02', 'TWO', '2010-03-01', 'moved'), "
+        "('sep', 'TOLD', '2004-01-06', 'TRI', '2016-02-01', 'moved');\n",
+        "INSERT INTO price_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('sep', '2009-06-01', 'DOLD', 'DUP'), ('sep', '2009-08-03', 'DOTH', 'DUP'), "
+        "('sep', '2009-06-01', 'EOLD', 'EUP'), ('sep', '2010-03-01', 'TWA', 'TWO'), "
+        "('sep', '2016-02-01', 'TOLD', 'TRI');\n",
+        "INSERT INTO sf1_rename_backup (ticker, date, dimension, reportperiod, calendardate, new_ticker, rename_date, reason) "
+        "VALUES ('DISO', '2012-02-01', 'ARQ', '2012-02-01', '2012-02-01', 'DIS', '2005-03-01', 'moved');\n",
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('sf1', '2005-03-01', 'DISO', 'DIS');\n",
+    ]
+    return statements
+
+
+class _Result:
+    def __init__(self, names, rows):
+        self.column_names, self.result_rows, self.summary = tuple(names), rows, {}
+
+
+def _literal(value, inside: bool = False) -> str:
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_literal(v, True) for v in value) + "]"
+    return "'" + str(value) + "'" if inside else str(value)
+
+
+class LocalClient:
+    """The ``clickhouse`` binary's own database in one folder, with a database client's calls."""
+
+    def __init__(self, folder: Path):
+        self.folder, self.settings = folder, {}
+
+    def _run(self, sql: str) -> str:
+        done = subprocess.run(
+            ["clickhouse", "local", "--path", str(self.folder), "--multiquery"], input=sql,
+            capture_output=True, text=True, timeout=180,
+        )
+        if done.returncode != 0:
+            raise RuntimeError(done.stderr[:1500] + " ... " + done.stderr[-800:])
+        return done.stdout
+
+    def _set(self, settings, parameters) -> str:
+        lines = [f"SET {k} = {v};\n" for k, v in {**self.settings, **(settings or {})}.items()]
+        for name, value in (parameters or {}).items():
+            escaped = _literal(value).replace("\\", "\\\\").replace("'", "\\'")
+            lines.append(f"SET param_{name} = '{escaped}';\n")
+        return "".join(lines)
+
+    def set_client_setting(self, name, value):
+        self.settings[name] = value
+
+    def command(self, sql, parameters=None, settings=None):
+        self._run(self._set(settings, parameters) + sql.rstrip().rstrip(";") + ";")
+
+    def query(self, sql, parameters=None, settings=None):
+        out = json.loads(self._run(
+            self._set(settings, parameters) + "SET output_format_json_quote_64bit_integers = 0;\n"
+            + sql.rstrip().rstrip(";") + " FORMAT JSONCompact;"
+        ))
+        return _Result([m["name"] for m in out["meta"]], [tuple(row) for row in out["data"]])
+
+
+@pytest.fixture(scope="module")
+def local(tmp_path_factory):
+    client = LocalClient(tmp_path_factory.mktemp("local"))
+    for statement in setup_statements():
+        client.command(statement)
+    return client
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    with private_server(tmp_path_factory.mktemp("clickhouse")) as port:
+        with own_database(port, f"t_{uuid.uuid4().hex}") as client:
+            for statement in setup_statements():
+                client.command(statement)
+            yield client
+
+
+def _rows(client, sql):
+    return [tuple(None if v is None else str(v) for v in row)
+            for row in client.query(sql, parameters={"today": TODAY.isoformat()}).result_rows]
+
+
+def test_identity_gives_each_name_its_holders_and_dates(local):
+    """A plain rename, a chain, a reused ticker, a numbered key, a fund and holders nobody can name."""
+    assert [row for row in _rows(local, ti.identity_sql()) if not row[1].startswith("CRW")] == [
+        ("200", "AAA", None, "2012-03-01", "rename"),
+        ("200", "BBB", "2012-03-01", "2014-05-01", "rename"),
+        ("200", "CCC", "2014-05-01", None, "rename+tickers"),
+        ("700", "DIS", "2005-03-01", "2012-01-03", "rename"),
+        ("701", "DIS", None, None, "tickers"),
+        ("700", "DISN", "2012-01-03", None, "rename+tickers"),
+        ("700", "DISO", None, "2005-03-01", "rename"),
+        ("501", "DOLD", None, "2009-06-01", "rename"),
+        # The numbered key: DUP1 held the bare name through its last price.
+        ("500", "DUP", None, "2010-07-01", "numbered_key"),
+        ("501", "DUP", "2009-06-01", None, "rename+tickers"),
+        ("500", "DUP1", None, None, "tickers"),
+        # EOLD became EUP in 2009. 511, which holds EUP today, starts in 2013 at the earliest, so
+        # the rename is not its own; nothing says it was 510's either. Its holder is not named.
+        ("", "EOLD", None, "2009-06-01", "rename"),
+        ("510", "EUP", None, "2010-07-01", "numbered_key"),
+        ("", "EUP", "2009-06-01", None, "rename"),
+        ("511", "EUP", None, None, "tickers"),
+        ("510", "EUP1", None, None, "tickers"),
+        ("400", "FND", None, None, "tickers"),
+        ("820", "FNEW", "2015-06-01", None, "rename+tickers"),
+        ("820", "FOLD", None, "2015-06-01", "rename"),
+        ("100", "NEWA", "2015-06-01", None, "rename+tickers"),
+        ("800", "NOFP", None, None, "tickers"),
+        ("100", "OLDA", None, "2015-06-01", "rename"),
+        ("810", "PNEW", "2015-06-01", None, "rename+tickers"),
+        ("810", "POLD", None, "2015-06-01", "rename"),
+        ("601", "RCG", None, None, "tickers"),
+        ("600", "RCH", None, None, "tickers"),
+        ("522", "TOLD", None, "2016-02-01", "rename"),
+        ("520", "TRI", None, "2005-12-31", "numbered_key"),
+        ("521", "TRI", None, "2006-07-01", "numbered_key"),
+        ("522", "TRI", "2016-02-01", None, "rename+tickers"),
+        ("520", "TRI1", None, None, "tickers"),
+        ("521", "TRI2", None, None, "tickers"),
+        # Two names became TWO. The later rename is 900's; whose the earlier one was, nobody can say.
+        ("", "TWA", None, "2010-03-01", "rename"),
+        ("900", "TWB", None, "2015-06-01", "rename"),
+        ("", "TWO", "2010-03-01", None, "rename"),
+        ("900", "TWO", "2015-06-01", None, "rename+tickers"),
+        ("300", "XYZ", None, "2005-12-31", "numbered_key"),
+        ("301", "XYZ", None, None, "tickers"),
+        ("300", "XYZ1", None, None, "tickers"),
+        # ZNEW is on no list, so the holder is not named: unknown, never a guess.
+        ("", "ZNEW", "2011-01-03", None, "rename"),
+        ("", "ZOLD", None, "2011-01-03", "rename"),
+    ]
+
+
+def test_a_rename_recorded_before_todays_holder_started_is_not_given_to_it(local):
+    """The vendor recorded a delisted company's rename under the bare name another company holds today."""
+    assert _rows(local, ti.set_aside_sql()) == [("2009-06-01", "EOLD", "EUP", "511", "EUP")]
+
+
+def test_a_ticker_two_securities_held_on_one_day_is_reported(local):
+    """500 was priced as DUP to 2010-06-30 and a rename gave 501 the name in 2009; 520 and 521 were both TRI.
+
+    XYZ, DIS and EUP changed hands with no day shared. CRW has more holders than are paired: it is listed instead.
+    """
+    assert _rows(local, ti.conflicts_sql()) == [
+        ("DUP", "500", "501", "overlap", "2009-06-01", "2010-06-30", "numbered_key", "rename+tickers"),
+        ("TRI", "520", "521", "overlap", "2000-01-03", "2005-12-30", "numbered_key", "numbered_key"),
+    ]
+    assert _rows(local, ti.crowded_sql()) == [("CRW", str(CROWD))]
+    # NOFP: no rename and no first price says when it took the name.
+    assert _rows(local, ti.unchecked_sql()) == [("1",)]
+
+
+def _example(ticker, rows, first, last, owner=(), could=()):
+    return {"ticker": ticker, "rows": rows, "first_date": first, "last_date": last,
+            "owner": list(owner), "could_own": list(could)}
+
+
+def _counts(table):
+    """The outcomes that have rows, as (rows, tickers)."""
+    return {o: (got["rows"], got["tickers"]) for o, got in table["outcomes"].items() if got["rows"]}
+
+
+SEP_COUNTS = {
+    "one_owner": (17, 10), "one_owner_life_unknown": (1, 1), "proven_backup": (2, 1), "proven_stamp": (1, 1),
+    "refused_rename": (1, 1), "two_could_own": (10, 4), "no_owner": (11, 8), "not_worked_out": (1, 1),
+    "placeholder": (2, 1),
+}
+# Runs of rows needing a placeholder name, by the gap that ends one. NOPE 2, 1, 1 (its third row is
+# 29 days after its second); OLDA 2, 2, 1 (124 days apart); POLD 2, 2, 1 (210 days); EUP 2, 2, 2;
+# DUP 3 (owned rows part them); RCH, RCG, XYZ, ZOLD, TRI and TWO one each.
+SEP_RUNS = {"10": 17, "100": 16, "400": 14}
+# FOLD and FNEW report one quarter with different revenue: decided on sf1, and refused for every table.
+REFUSED_FOLD = {
+    "rename_date": "2015-06-01", "old_ticker": "FOLD", "new_ticker": "FNEW", "check": "values_disagree",
+    "decided_on": "sf1", "applied_for": [],
+}
+
+
+@pytest.fixture(scope="module", params=["local", "server"])
+def found(request):
+    client = ti.read_only(request.getfixturevalue(request.param))
+    return ti.report(client, TODAY, ALL, pieces=2, examples=5)
+
+
+def test_price_rows_are_counted_by_what_is_known_of_their_owner(found):
+    sep = found["tables"]["sep"]
+    # 47 rows were inserted: NEWA's first row twice, which is one row.
+    assert (sep["rows"], sep["stored_rows"], sep["rows_match"], sep["tickers"]) == (46, 46, True, 19)
+    assert sep["backup_read"] == "price_history_backup"
+    assert _counts(sep) == SEP_COUNTS
+    outcomes = sep["outcomes"]
+    # The unknown ticker; the rows 93 days and more after the name was given up; the row after one
+    # company's last price and before the next one's first; rows too far before a first price.
+    assert outcomes["no_owner"]["examples"] == [
+        _example("NOPE", 3, "2019-01-02", "2019-02-01"),
+        _example("OLDA", 2, "2015-09-02", "2016-01-04"),
+        _example("EUP", 1, "2012-06-01", "2012-06-01", could=["unidentified"]),
+        _example("POLD", 1, "2009-06-01", "2009-06-01"),
+        _example("RCG", 1, "2014-12-22", "2014-12-22"),
+    ]
+    assert outcomes["proven_stamp"]["examples"] == [_example("DUP", 1, "2009-01-02", "2009-01-02", ["501"], ["500", "501"])]
+    # The logged rename that gave 501 the name, and the reviewed list.
+    assert outcomes["proven_backup"]["examples"] == [_example("DUP", 2, "2009-01-06", "2009-01-09", ["501"], ["500", "501"])]
+    # Proves nothing: an unlogged move, an older stamp, a stamp of the very day, a replaced row's
+    # backup, another table's backup, and a logged move on a day no rename gave anyone the name.
+    # EUP and TWO: the logged move was by a rename whose company nobody can name. TRI: the stamp
+    # is from after 522 took the name and the logged move was by 522's rename, and 522 could not
+    # own a 2004 row: a proof only chooses among those who could.
+    assert outcomes["two_could_own"]["examples"] == [
+        _example("DUP", 6, "2009-01-05", "2009-01-14", could=["500", "501"]),
+        _example("TRI", 2, "2004-01-05", "2004-01-06", could=["520", "521"]),
+        _example("EUP", 1, "2005-01-03", "2005-01-03", could=["unidentified", "510"]),
+        _example("TWO", 1, "2008-01-02", "2008-01-02", could=["unidentified", "900"]),
+    ]
+    assert outcomes["placeholder"]["examples"] == [
+        _example("UNKNOWN:SEP:WBD:2026-10-07", 2, "2026-10-07", "2026-10-08"),
+    ]
+    # RCH's and RCG's rows within ten days before the first price are their own; XYZ's are two
+    # companies'; OLDA's are 100's to the 92nd day after it gave the name up.
+    assert outcomes["one_owner"]["examples"] == [
+        _example("RCH", 3, "2014-12-30", "2015-01-12", ["600"], ["600"]),
+        _example("XYZ", 3, "2003-01-02", "2021-01-04", ["300", "301"], ["300", "301"]),
+        _example("NEWA", 2, "2010-01-04", "2015-06-02", ["100"], ["100"]),
+        _example("OLDA", 2, "2014-01-02", "2015-09-01", ["100"], ["100"]),
+        _example("RCG", 2, "2015-01-02", "2015-01-12", ["601"], ["601"]),
+    ]
+    assert outcomes["one_owner_life_unknown"]["examples"] == [_example("NOFP", 1, "1999-01-04", "1999-01-04", ["800"], ["800"])]
+    assert outcomes["not_worked_out"]["examples"][0]["ticker"] == "CRW"
+    assert sep["stored_placeholders"] == 1
+    assert sep["unmatched_runs"] == SEP_RUNS
+    assert (sep["in_start_margin"], sep["same_key_pairs"]) == (0, 0)
+
+
+def test_rows_under_a_refused_renames_old_name_are_counted_apart(found):
+    """The refusals are the two rename checks' own, read the way their dry runs read them (rule 6)."""
+    refused = found["refused_renames"]
+    assert refused["sep"] == {"ran": True, "check": "sigmarail-price-renames", "all": [
+        {"rename_date": "2011-01-03", "old_ticker": "ZOLD", "new_ticker": "ZNEW", "check": "no_tickers_row",
+         "decided_on": "sep", "applied_for": []},
+        {"rename_date": "2015-06-01", "old_ticker": "POLD", "new_ticker": "PNEW", "check": "before_first_price",
+         "decided_on": "sep", "applied_for": []},
+    ]}
+    # The price check's refusals are a table's own: sfp has no POLD rows to refuse.
+    assert refused["sfp"]["all"] == []
+    for name in ("sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events"):
+        assert refused[name] == {"ran": True, "check": "sigmarail-fundamentals-renames", "all": [REFUSED_FOLD]}
+        table = found["tables"][name]
+        assert table["refused_renames"] == 1
+        assert table["outcomes"]["refused_rename"]["rows"] == 1
+        assert table["outcomes"]["refused_rename"]["examples"][0]["ticker"] == "FOLD"
+        # Under every table the refusal reaches: where it was decided, and that no table has it logged as applied.
+        assert table["not_applied"][0] == {
+            "rule": "Rule 6: a refused rename is refused for every table, whichever table its test failed on.",
+            "effect": (
+                "Applied. Renames refused: 1, each decided once for the whole rename, on the table and by the test "
+                f"the list of refused renames gives; decided on {name}'s own rows: {1 if name == 'sf1' else 0}. "
+                f"None is logged as already applied for {name}, so no row is counted as refused that was moved."
+            ),
+        }
+    sep = found["tables"]["sep"]
+    assert sep["refused_renames"] == 2
+    # Within ten days before PNEW's first price the row would be 810's; the refusal gives it a placeholder name.
+    assert sep["outcomes"]["refused_rename"]["examples"] == [_example("POLD", 1, "2009-12-28", "2009-12-28", ["810"], ["810"])]
+    assert "Rule 6" not in " ".join(note["rule"] for note in sep["not_applied"])
+
+
+def test_a_fund_owns_rows_from_its_first_price(found):
+    sfp = found["tables"]["sfp"]
+    assert _counts(sfp) == {"one_owner": (1, 1), "no_owner": (1, 1)}
+    assert sfp["outcomes"]["one_owner"]["examples"] == [_example("FND", 1, "2015-01-02", "2015-01-02", ["400"], ["400"])]
+    assert sfp["outcomes"]["no_owner"]["examples"] == [_example("FND", 1, "2014-06-02", "2014-06-02")]
+    # In the holdings table too: a fund has no two years before its first price.
+    sf3 = found["tables"]["sf3"]
+    assert (sf3["rows"], sf3["tickers"], sf3["in_start_margin"]) == (4, 2, 0)
+    assert _counts(sf3) == {"one_owner": (2, 1), "refused_rename": (1, 1), "no_owner": (1, 1)}
+    # Two investors' rows of one day are two rows.
+    assert sf3["outcomes"]["one_owner"]["examples"] == [_example("FND", 2, "2015-03-31", "2015-03-31", ["400"], ["400"])]
+    assert sf3["outcomes"]["no_owner"]["examples"] == [_example("FND", 1, "2014-06-02", "2014-06-02")]
+
+
+def test_fundamentals_rows_use_the_two_year_start_and_both_proofs(found):
+    sf1 = found["tables"]["sf1"]
+    assert (sf1["rows"], sf1["tickers"], sf1["backup_read"], sf1["stamped"]) == (11, 6, "sf1_rename_backup", True)
+    assert _counts(sf1) == {
+        "one_owner": (5, 4), "proven_stamp": (1, 1), "refused_rename": (1, 1), "two_could_own": (2, 2),
+        "proofs_disagree": (1, 1), "no_owner": (1, 1),
+    }
+    outcomes = sf1["outcomes"]
+    assert outcomes["proofs_disagree"]["examples"] == [_example("DIS", 1, "2012-02-01", "2012-02-01", could=["700", "701"])]
+    assert outcomes["proven_stamp"]["examples"] == [_example("DIS", 1, "2012-03-02", "2012-03-02", ["701"], ["700", "701"])]
+    assert outcomes["one_owner"]["examples"] == [
+        _example("NEWA", 2, "2009-06-30", "2014-03-31", ["100"], ["100"]),
+        _example("DIS", 1, "2014-01-02", "2014-01-02", ["701"], ["701"]),
+        _example("FNEW", 1, "2014-03-31", "2014-03-31", ["820"], ["820"]),
+        _example("OLDA", 1, "2014-03-31", "2014-03-31", ["100"], ["100"]),
+    ]
+    # EUP: 511's stamp is from before its first price, so it proves nothing, and the 2009 rename
+    # is not 511's: the row is not given to today's holder.
+    assert outcomes["two_could_own"]["examples"] == [
+        _example("DIS", 1, "2012-03-01", "2012-03-01", could=["700", "701"]),
+        _example("EUP", 1, "2013-03-01", "2013-03-01", could=["unidentified", "510", "511"]),
+    ]
+    assert outcomes["no_owner"]["examples"] == [_example("NEWA", 1, "2007-12-31", "2007-12-31")]
+    # DIS's two unmatched rows are 29 days apart.
+    assert sf1["unmatched_runs"] == {"10": 5, "100": 4, "400": 4}
+    # Before the owner's first price or quarter: NEWA 2009-06-30 (100 starts 2010-01-04) and DIS 2012-03-02 (701, 2013-01-02).
+    assert sf1["in_start_margin"] == 2
+    # OLDA's 2014-03-31 filing is 100's, and so is the row of the same key under NEWA.
+    assert (sf1["same_key_pairs"], sf1["tickers_same_key_pairs"]) == (1, 1)
+    sf3a = found["tables"]["sf3a"]
+    assert _counts(sf3a) == {"one_owner": (1, 1), "refused_rename": (1, 1)}
+    assert (sf3a["in_start_margin"], sf3a["same_key_pairs"]) == (1, 0)
+
+
+def test_valuation_tables_follow_prices(found):
+    """daily and metrics: a life is first price to last, reaching back over rows ten days apart at most."""
+    daily, metrics = found["tables"]["daily"], found["tables"]["metrics"]
+    assert _counts(daily) == {"one_owner_life_unknown": (1, 1), "refused_rename": (1, 1)}
+    assert _counts(metrics) == {"one_owner": (1, 1), "refused_rename": (1, 1), "no_owner": (1, 1)}
+    assert metrics["outcomes"]["one_owner"]["examples"] == [_example("RCG", 1, "2015-01-02", "2015-01-02", ["601"], ["601"])]
+    assert metrics["outcomes"]["no_owner"]["examples"] == [_example("RCG", 1, "2014-12-22", "2014-12-22")]
+    assert (metrics["unmatched_runs"], metrics["in_start_margin"]) == ({"10": 2, "100": 2, "400": 2}, 0)
+
+
+def test_a_table_with_no_stamp_and_no_backup_row_leaves_two_possible_owners_unmatched(found):
+    """300 is delisted, so its later rows stay its own until 92 days after 301 takes XYZ (2020-09-01)."""
+    sf2 = found["tables"]["sf2"]
+    assert (sf2["rows"], sf2["backup_read"], sf2["stamped"]) == (5, "sf2_rename_backup", False)
+    assert _counts(sf2) == {"one_owner": (2, 1), "refused_rename": (1, 1), "two_could_own": (2, 1)}
+    assert sf2["outcomes"]["one_owner"]["examples"] == [_example("XYZ", 2, "2012-01-03", "2020-09-02", ["300", "301"], ["300", "301"])]
+    assert sf2["outcomes"]["two_could_own"]["examples"] == [_example("XYZ", 2, "2019-01-02", "2020-09-01", could=["300", "301"])]
+    # 2019 and 2020 are 608 days apart: two runs, whatever the gap. FOLD's refused row is a third.
+    assert sf2["unmatched_runs"] == {"10": 3, "100": 3, "400": 3}
+    events = found["tables"]["events"]
+    assert _counts(events) == {"one_owner": (1, 1), "refused_rename": (1, 1), "two_could_own": (1, 1)}
+    assert events["outcomes"]["one_owner"]["examples"] == [_example("XYZ", 1, "2020-09-02", "2020-09-02", ["301"], ["301"])]
+
+
+def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
+    assert found["complete"] is True
+    assert [e["ticker"] for e in found["held_by_two"]["all"]] == ["DUP", "TRI"]
+    assert found["held_by_two"]["count"] == 2
+    assert found["held_by_two"]["names_not_paired"] == [{"ticker": "CRW", "spans": CROWD}]
+    assert found["held_by_two"]["spans_not_checked"] == 1
+    assert found["renames_not_given_to_todays_holder"] == {"count": 1, "all": [{
+        "rename_date": "2009-06-01", "old_ticker": "EOLD", "new_ticker": "EUP", "not_given_to": "511", "todays_name": "EUP",
+    }]}
+    # numbered_key: the 70 CRW companies, XYZ, DUP, EUP and TRI twice. rename: ten old names of
+    # eight known companies, and six spans of holders nobody can name (ZOLD, ZNEW, EOLD, EUP, TWA, TWO).
+    assert found["identity"] == [
+        {"evidence": "numbered_key", "spans": CROWD + 5, "securities": CROWD + 5, "unidentified_holders": 0},
+        {"evidence": "rename", "spans": 16, "securities": 8, "unidentified_holders": 6},
+        {"evidence": "rename+tickers", "spans": 8, "securities": 8, "unidentified_holders": 0},
+        {"evidence": "tickers", "spans": CROWD + 12, "securities": CROWD + 12, "unidentified_holders": 0},
+    ]
+    notes = {name: [note["rule"][:6] for note in table["not_applied"]] for name, table in found["tables"].items()}
+    assert notes["sep"] == ["Rule 5", "Rule 3"]
+    assert notes["daily"] == ["Rule 6", "Rule 5", "Rule 3"]
+    assert notes["sf1"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 5", "Rule 3"]
+    assert notes["sf3"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 6", "Rule 5", "Rule 3"]
+    assert "by at most the 2 rows" in found["tables"]["sf1"]["not_applied"][1]["effect"]
+    # One example of each in the text; the JSON has them all.
+    text = ti.as_text(found, examples=1)
+    assert text.startswith("Which security each stored row belongs to, as of 2026-12-01. Nothing was changed.")
+    assert "Tickers two securities held on one day: 2 (none expected)." in text
+    assert "DUP: 500 and 501, 2009-06-01 to 2010-06-30 (overlap)" in text
+    assert "TRI: 520" not in text
+    assert f"Not checked, because the name has more than {ti.MOST_HOLDERS} holders: 1 names (CRW)." in text
+    assert "  2009-06-01 EOLD to EUP: not 511's" in text
+    assert "           11 rows,       8 tickers: no known security could own them" in text
+    assert "      EUP: 1 rows, 2012-06-01 to 2012-06-01; could own: unidentified" in text
+    assert "  Renames the rename check refuses today: 2." in text
+    assert "  Owned rows only the two-year start covers: 2." in text
+    assert "  Owned rows with the same key under another of the security's names: 1, under 1 tickers." in text
+    # The refused renames with the test each failed: one list for a check that decides for several tables.
+    assert (
+        "\nRenames sigmarail-price-renames refuses today, for sep: 2.\n"
+        "  2011-01-03 ZOLD to ZNEW: no_tickers_row, decided on sep\n"
+        "  2015-06-01 POLD to PNEW: before_first_price, decided on sep\n"
+        "\nRenames sigmarail-price-renames refuses today, for sfp: 0.\n"
+        "\nRenames sigmarail-fundamentals-renames refuses today, for sf1, daily, metrics, sf2, sf3, sf3a, events: 1.\n"
+        "  2015-06-01 FOLD to FNEW: values_disagree, decided on sf1\n"
+    ) in text
+    assert "rename checks were not run" not in text and "identity_spans" not in text
+    assert "    - Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms. Not applied:" in text
+    assert "INCOMPLETE" not in text and "FAILED" not in text
+
+
+@pytest.mark.parametrize("pieces", [1, 7])
+def test_pieces_add_up_to_the_same_counts(local, pieces):
+    """Each ticker is in exactly one piece, whatever their number."""
+    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=pieces, examples=5)["tables"]["sep"]
+    assert _counts(found) == SEP_COUNTS
+    assert found["unmatched_runs"] == SEP_RUNS
+
+
+def test_without_the_rename_checks_the_report_says_which_count_is_too_high(local):
+    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1, rename_checks=False)
+    sep = found["tables"]["sep"]
+    # POLD's row is counted with 810 again.
+    assert _counts(sep) == {**{k: v for k, v in SEP_COUNTS.items() if k != "refused_rename"}, "one_owner": (18, 11)}
+    assert (sep["refused_renames"], found["refused_renames"]) == (None, {})
+    assert sep["not_applied"][0] == {
+        "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
+        "effect": (
+            "Not applied, because the rename check was not run: refused_rename is too low, and the other outcomes "
+            "(the proven ones included) too high, by the same rows."
+        ),
+    }
+    # Leaving the checks out is the person's choice: said first, and the report is still complete.
+    assert (found["complete"], found["incomplete"], found["rename_checks_run"]) == (True, [], False)
+    assert ti.as_text(found).startswith(
+        "The rename checks were not run (--skip-rename-checks): rows under the old name of a refused rename "
+        "are counted under the other outcomes, including the proven ones.\n\nWhich security each stored row"
+    )
+
+
+def test_leaving_the_rename_checks_out_is_not_a_failure(local, monkeypatch, capsys):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: LocalClient(local.folder))
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    assert ti.main(["--tables", "sep", "--pieces", "1", "--today", "2026-12-01", "--skip-rename-checks"]) == 0
+    assert "\nThe rename checks were not run (--skip-rename-checks)" in capsys.readouterr().out
+
+
+def test_more_refusals_than_one_query_is_told_of_leave_the_report_incomplete(local, monkeypatch):
+    """sep has two refusals. Told of at most one, the report applies none and says so first."""
+    monkeypatch.setattr(ti, "MOST_REFUSED", 1)
+    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1)
+    sep = found["tables"]["sep"]
+    assert _counts(sep) == {**{k: v for k, v in SEP_COUNTS.items() if k != "refused_rename"}, "one_owner": (18, 11)}
+    assert sep["refused_renames"] == 2
+    assert sep["not_applied"][0] == {
+        "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
+        "effect": (
+            "Not applied: the check refuses 2 renames, more than the 1 one query is told of. refused_rename is too "
+            "low, and the other outcomes (the proven ones included) too high, by the same rows."
+        ),
+    }
+    assert found["complete"] is False
+    assert found["incomplete"] == [
+        "The rename check sigmarail-price-renames refuses more than the 1 renames one query is told of. For sep, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones."
+    ]
+
+
+def test_a_refusal_counts_only_for_the_rename_of_its_own_day(local):
+    """Told of a rename of OLDA on another day than 100 gave the name up, the report refuses none of OLDA's rows."""
+    table = next(t for t in ti.TABLES if t.name == "sep")
+    parameters = {
+        "today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 5,
+        "refused_old": ["OLDA", "POLD"], "refused_day": ["2015-06-02", "2015-06-01"],
+    }
+    piece = ti.read_piece(ti.read_only(local), table, True, parameters, ti.MEMORY_LIMIT)
+    assert (piece["rows_refused_rename"], piece["rows_one_owner"]) == (1, 17)
+    assert [e["ticker"] for e in piece["examples_refused_rename"]] == ["POLD"]
+
+
+def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(found, monkeypatch):
+    monkeypatch.setattr(ti, "REFUSED_SHOWN", 1)
+    text = ti.as_text(found)
+    assert (
+        "\nRenames sigmarail-price-renames refuses today, for sep: 2.\n"
+        "  2011-01-03 ZOLD to ZNEW: no_tickers_row, decided on sep\n"
+        "  and 1 more, in the JSON (refused_renames).\n"
+    ) in text
+    assert "POLD to PNEW" not in text
+
+
+def test_the_names_and_holders_are_listed_in_full_or_cut_where_the_text_says(local, monkeypatch):
+    found = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+    spans = CROWD + 5 + 16 + 8 + CROWD + 12
+    assert (found["identity_spans"]["count"], found["identity_spans"]["listed"]) == (spans, spans)
+    assert found["identity_spans"]["all"][:2] == [
+        {"permaticker": "200", "ticker": "AAA", "held_from": None, "held_to": "2012-03-01", "evidence": "rename"},
+        {"permaticker": "200", "ticker": "BBB", "held_from": "2012-03-01", "held_to": "2014-05-01", "evidence": "rename"},
+    ]
+    assert f"\nThe JSON lists {spans} of the {spans} names and holders (identity_spans).\n" in ti.as_text(found)
+    monkeypatch.setattr(ti, "MOST_SPANS", 2)
+    cut = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+    assert [e["ticker"] for e in cut["identity_spans"]["all"]] == ["AAA", "BBB"]
+    assert (
+        f"\nThe JSON lists 2 of the {spans} names and holders (identity_spans). The list is cut there: "
+        f"it is in ticker order and {spans - 2} rows are left out.\n"
+    ) in ti.as_text(cut)
+
+
+def test_the_sessions_own_join_setting_does_not_change_the_counts(tmp_path_factory, local):
+    """With ``join_use_nulls`` on, a row with no backup would read NULL, not '', and every outcome would shift."""
+    client = LocalClient(local.folder)
+    client.set_client_setting("join_use_nulls", 1)
+    found = ti.report(ti.read_only(client), TODAY, ("sep",), pieces=1)["tables"]["sep"]
+    assert _counts(found) == SEP_COUNTS
+
+
+def test_a_piece_is_read_within_the_memory_it_is_given(local):
+    table = next(t for t in ti.TABLES if t.name == "sep")
+    parameters = {"today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 1, "refused_old": [], "refused_day": []}
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        ti.read_piece(ti.read_only(local), table, True, parameters, memory=1)
+    assert ti.read_piece(ti.read_only(local), table, True, parameters, memory=ti.MEMORY_LIMIT)["rows"] == 46
+
+
+class _WritesMeanwhile:
+    """A client through which another session stores a row just before the table's own count is read."""
+
+    def __init__(self, reader, writer):
+        self.reader, self.writer = reader, writer
+
+    def set_client_setting(self, name, value):
+        self.reader.set_client_setting(name, value)
+
+    def query(self, sql, parameters=None, settings=None):
+        if sql == "SELECT count() FROM sfp FINAL":
+            self.writer.command("INSERT INTO sfp (ticker, date) VALUES ('LATE', '2026-11-30')")
+        return self.reader.query(sql, parameters=parameters, settings=settings)
+
+
+def test_a_table_whose_pieces_do_not_add_up_to_its_rows_fails_the_report(tmp_path):
+    world = LocalClient(tmp_path)
+    for statement in setup_statements():
+        world.command(statement)
+    found = ti.report(ti.read_only(_WritesMeanwhile(LocalClient(tmp_path), world)), TODAY, ("sep", "sfp"), pieces=1)
+    assert found["complete"] is False
+    sep, sfp = found["tables"]["sep"], found["tables"]["sfp"]
+    assert (sep["rows"], sep["stored_rows"], sep["rows_match"]) == (46, 46, True)
+    assert (sfp["rows"], sfp["stored_rows"], sfp["rows_match"]) == (2, 3, False)
+    text = ti.as_text(found)
+    assert text.startswith(
+        "INCOMPLETE: do not approve from these counts.\n  - sfp: the pieces do not add up to the table's rows.\n\nWhich"
+    )
+    assert "  FAILED: the pieces counted 2 rows and the table holds 3." in text
+
+
+@pytest.fixture()
+def broken(tmp_path):
+    """sep and sfp as they are, and an sf2 that lacks the columns of its key."""
+    client = LocalClient(tmp_path)
+    for statement in [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
+        "CREATE TABLE sf2 (ticker String, date Date) ENGINE = ReplacingMergeTree ORDER BY (ticker, date)",
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        "VALUES ('SEP', '100', 'NEWA', 'N', '2010-01-04', '2026-11-30', '2010-03-31')",
+        f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEWA', '2010-01-04', '{LOADED}')",
+    ]:
+        client.command(statement)
+    return client
+
+
+def test_a_table_that_fails_leaves_the_others_in_a_report_marked_incomplete(broken, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: broken)
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    kept = tmp_path / "report.json"
+    assert ti.main(["--tables", "sep", "sf2", "sfp", "--pieces", "1", "--today", "2026-12-01", "--json", str(kept)]) == 1
+    found = json.loads(kept.read_text())
+    assert found["complete"] is False
+    assert _counts(found["tables"]["sep"]) == {"one_owner": (1, 1)}
+    assert _counts(found["tables"]["sfp"]) == {}
+    assert list(found["tables"]["sf2"]) == ["failed"]
+    assert "ownername" in found["tables"]["sf2"]["failed"]
+    out = capsys.readouterr().out
+    # Progress as it goes, then the report.
+    assert "sep: piece 1 of 1" in out and "sep: 1 rows in" in out and "sf2: FAILED" in out and "sfp: 0 rows in" in out
+    assert "\nINCOMPLETE: do not approve from these counts.\n  - sf2 failed: nothing is counted for it.\n\nWhich" in out
+    assert "sf2: FAILED, nothing is counted for it." in out
+
+
+def test_a_fundamentals_check_that_fails_leaves_the_report_incomplete(broken):
+    """A rename with a row under its old name makes the check read sf2, which lacks its key here."""
+    broken.command("INSERT INTO actions (date, ticker, contraticker, action) VALUES ('2015-06-01', 'NEWA', 'OLDA', 'tickerchangefrom')")
+    broken.command("INSERT INTO sf2 (ticker, date) VALUES ('OLDA', '2014-02-03')")
+    found = ti.report(ti.read_only(broken), TODAY, ("sep", "sf2"), pieces=1)
+    check = found["refused_renames"]["sf2"]
+    assert (check["ran"], check["check"], check["all"]) == (False, "sigmarail-fundamentals-renames", [])
+    assert found["refused_renames"]["sep"]["ran"] is True
+    assert found["complete"] is False
+    assert found["incomplete"][0] == (
+        f"The rename check sigmarail-fundamentals-renames failed ({check['why']}). For sf2, rows under the old name "
+        "of a refused rename are counted under the other outcomes, including the proven ones."
+    )
+    assert "\nRenames sigmarail-fundamentals-renames refuses today, for sf2: unknown, the check failed.\n" in ti.as_text(found)
+
+
+class NoCatalogueTwice(LocalClient):
+    """The second question about which tables exist fails, as a dropped connection would make it."""
+
+    asked = 0
+
+    def query(self, sql, *args, **kwargs):
+        if "system.tables" in sql:
+            self.asked += 1
+            if self.asked == 2:
+                raise ConnectionError("the server went away")
+        return super().query(sql, *args, **kwargs)
+
+
+def test_rename_checks_that_cannot_ask_which_tables_exist_leave_the_report_incomplete(local, monkeypatch, capsys):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: NoCatalogueTwice(local.folder))
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    assert ti.main(["--tables", "sep", "sf1", "--pieces", "1", "--today", "2026-12-01"]) == 1
+    out = capsys.readouterr().out
+    assert (
+        "INCOMPLETE: do not approve from these counts.\n"
+        "  - The rename check sigmarail-fundamentals-renames failed (ConnectionError: the server went away). For sf1, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones.\n"
+        "  - The rename check sigmarail-price-renames failed (ConnectionError: the server went away). For sep, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones.\n"
+    ) in out
+    assert "Traceback" not in out and "\nsep: " in out
+
+
+def test_identity_queries_that_fail_end_with_a_clear_line_and_a_report_marked_incomplete(tmp_path, monkeypatch, capsys):
+    """No tickers table: nothing says who held a name, so nothing is counted, and nothing is raised."""
+    folder = tmp_path / "db"
+    folder.mkdir()
+    client = LocalClient(folder)
+    client.command(raw_table_ddl("sep"))
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: client)
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    kept = tmp_path / "report.json"
+    assert ti.main(["--tables", "sep", "--pieces", "1", "--today", "2026-12-01", "--json", str(kept)]) == 1
+    found = json.loads(kept.read_text())
+    assert found["complete"] is False and "tables" not in found
+    assert found["incomplete"][0].startswith(
+        "The queries for the names and the securities that held them failed, so nothing is counted. RuntimeError: "
+    )
+    out = capsys.readouterr().out
+    assert "identity: FAILED, RuntimeError" in out
+    assert "\nINCOMPLETE: do not approve from these counts.\n  - The queries for the names" in out
+    assert "Traceback" not in out and "sep:" not in out
+
+
+# A second world for the rules the first one's rows do not separate.
+# 1000 gave BACK up in 2012 and holds it again today. 1100 was HA, then HB. 1200 has rows on and before
+# its first price day. 1300 was KA, then KB. 1400 took QA after the delisted 1401. 1500 was VA.
+# 1800 was WB until 2012. 1600 was RA. 1701 and 1702 both left MV, and no rename says when either took it.
+EDGE_LISTED = [
+    ("SEP", "1000", "BACK", "N", "2008-01-02", "2026-11-30", "2008-03-31"),
+    ("SEP", "1100", "HC", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1200", "MRG", "N", "2010-01-04", "2026-11-30", "2010-03-31"),
+    ("SEP", "1300", "KC", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1400", "QB", "N", "2004-01-02", "2026-11-30", "2004-03-31"),
+    ("SEP", "1401", "QA1", "Y", "2000-01-03", "2003-12-30", "2000-03-31"),
+    ("SEP", "1500", "VB", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1600", "RB", "N", "2010-06-01", "2026-11-30", "2010-06-30"),
+    ("SEP", "1701", "MZ", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1702", "MW", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1800", "WA", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+]
+EDGE_RENAMED = [
+    ("2012-03-01", "BMID", "BACK"), ("2014-05-01", "BACK", "BMID"),
+    ("2012-03-01", "HB", "HA"), ("2014-05-01", "HC", "HB"),
+    ("2012-03-01", "KB", "KA"), ("2014-05-01", "KC", "KB"),
+    ("2005-03-01", "QB", "QA"), ("2012-03-01", "VB", "VA"), ("2012-03-01", "RB", "RA"),
+    ("2012-03-01", "MZ", "MV"), ("2013-03-01", "MW", "MV"), ("2012-03-01", "WA", "WB"),
+]
+EDGE_SEP = [
+    ("BACK", "2011-01-03"), ("BMID", "2013-01-02"), ("BACK", "2016-01-04"),
+    ("QA", "2003-06-30"), ("QB", "2003-06-30"),   # 1401's row, and one of the same day under 1400's later name
+    ("WA", "2013-01-02"), ("WB", "2013-01-02"),   # the WB row is dated over 92 days after 1800 gave WB up
+    ("MV", "2010-06-01"),                         # a backup row says it was moved on the day both may have taken MV
+]
+# ticker, date, dimension, period, revenue
+EDGE_SF1 = [
+    ("HA", "2012-02-15", "ARQ", "2011-12-31", 5), ("HB", "2012-04-15", "ARQ", "2011-12-31", 5),   # the two agree
+    ("HB", "2014-02-15", "ARQ", "2013-12-31", 9), ("HC", "2014-06-15", "ARQ", "2013-12-31", 8),   # the two disagree
+    ("MRG", "2010-01-04", "ARQ", "2010-01-04", 0),    # on its first price day
+    ("MRG", "2009-12-31", "ARQ", "2009-12-31", 0),    # before it: only the two-year start covers it
+    ("KA", "2012-04-30", "ARQ", "2012-03-31", 3), ("KB", "2012-04-30", "ARQ", "2012-03-31", 3),   # one key, none under KC
+    ("VA", "2012-04-30", "ARQ", "2012-03-31", 3), ("VB", "2012-04-30", "ART", "2012-03-31", 3),   # another dimension
+    ("RA", "2010-03-31", "ARQ", "2010-03-31", 0),     # before 1600's first price
+]
+
+
+@pytest.fixture(scope="module")
+def edge(tmp_path_factory):
+    """tickers, actions, sep, sf1 and daily. There is no sfp, so the price rename check cannot run here."""
+    client = LocalClient(tmp_path_factory.mktemp("edge"))
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sf1", "daily")]
+    for name in ("price_renames.sql", "fundamentals_renames.sql"):
+        statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        f"VALUES {_values(EDGE_LISTED)}",
+        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
+        + ", ".join(f"('{d}', '{n}', '{o}', 'tickerchangefrom')" for d, n, o in EDGE_RENAMED),
+        "INSERT INTO sep (ticker, date, lastupdated) VALUES " + ", ".join(f"('{t}', '{d}', '{LOADED}')" for t, d in EDGE_SEP),
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(f"('{t}', '{d}', '{m}', '{q}', '{q}', '{LOADED}', {r})" for t, d, m, q, r in EDGE_SF1),
+        "INSERT INTO daily (ticker, date) VALUES ('RA', '2011-12-30')",
+        "INSERT INTO price_history_backup (source_table, ticker, date, new_ticker, rename_date, reason) VALUES "
+        "('sep', 'MX', '2010-06-01', 'MV', '1970-01-01', 'moved')",
+        "INSERT INTO price_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES ('sep', '1970-01-01', 'MX', 'MV')",
+        # RA to RB is logged as applied for daily, and for no other table.
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('daily', '2012-03-01', 'RA', 'RB')",
+    ]
+    for statement in statements:
+        client.command(statement)
+    return client
+
+
+def _edge_piece(edge, name, old=(), day=(), pieces=1, piece=0):
+    parameters = {
+        "today": TODAY.isoformat(), "pieces": pieces, "piece": piece, "examples": 20,
+        "refused_old": list(old), "refused_day": list(day),
+    }
+    table = next(t for t in ti.TABLES if t.name == name)
+    return ti.read_piece(ti.read_only(edge), table, True, parameters, ti.MEMORY_LIMIT)
+
+
+def _piece_examples(piece, outcome):
+    return [(e["ticker"], e["rows"], e["owner"]) for e in piece[f"examples_{outcome}"]]
+
+
+def test_a_security_back_under_the_name_today_keeps_its_rows_when_the_rename_away_is_refused(edge):
+    """1000 gave BACK up on 2012-03-01 and took it back: both BACK rows are under its name today."""
+    piece = _edge_piece(edge, "sep", ["BACK"], ["2012-03-01"])
+    assert piece["rows_refused_rename"] == 0
+    assert _piece_examples(piece, "one_owner") == [
+        ("BACK", 2, ["1000"]), ("BMID", 1, ["1000"]), ("QA", 1, ["1401"]), ("WA", 1, ["1800"]),
+    ]
+
+
+def test_a_logged_move_two_holders_could_have_made_proves_neither(edge):
+    """The backup row was moved on the day both 1701 and 1702 are taken to have had MV from: it names neither.
+
+    A rename gives a name to one security, so two can only share the day they took a name where
+    that day is the unknown start.
+    """
+    piece = _edge_piece(edge, "sep")
+    assert piece["rows_proven_backup"] == 0
+    assert [(e["ticker"], e["could_own"]) for e in piece["examples_two_could_own"]] == [("MV", ["1701", "1702"])]
+
+
+def test_a_same_key_row_of_another_security_is_no_pair(edge):
+    """QA's 2003 row is 1401's; the row of that day under QB is under a later name of 1400, which also held QA."""
+    piece = _edge_piece(edge, "sep")
+    assert ("QA", 1, ["1401"]) in _piece_examples(piece, "one_owner")
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (0, 0)
+
+
+def test_same_key_rows_are_counted_under_any_two_names_and_on_the_whole_key(edge):
+    """KA and KB share a key and KC, the name today, has no row: one pair. VA and VB differ in dimension: none."""
+    piece = _edge_piece(edge, "sf1")
+    assert piece["rows_one_owner"] == 11
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (1, 1)
+
+
+def test_a_same_key_row_under_a_name_read_in_another_piece_still_counts(edge):
+    """Of two pieces, KA's rows are read in the first and KB's in the second: the pair is counted with KA."""
+    first, second = (_edge_piece(edge, "sf1", pieces=2, piece=piece) for piece in (0, 1))
+    assert "KA" in [e["ticker"] for e in first["examples_one_owner"]]
+    assert "KB" in [e["ticker"] for e in second["examples_one_owner"]]
+    assert (first["same_key_pairs"], first["tickers_same_key_pairs"]) == (1, 1)
+    assert (second["same_key_pairs"], second["tickers_same_key_pairs"]) == (0, 0)
+
+
+def test_a_same_key_row_dated_after_the_security_could_have_it_is_no_pair(edge):
+    """1800 gave WB up on 2012-03-01 and is WA today. The WB row of 2013-01-02 is past the 92 days, so not its own."""
+    piece = _edge_piece(edge, "sep")
+    assert ("WA", 1, ["1800"]) in _piece_examples(piece, "one_owner")
+    assert [(e["ticker"], e["first_date"]) for e in piece["examples_no_owner"]] == [("QB", "2003-06-30"), ("WB", "2013-01-02")]
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (0, 0)
+
+
+def test_the_two_year_start_counts_owned_rows_before_the_first_price_day_only(edge):
+    """MRG's row before 2010-01-04 and RA's before 2010-06-01 count; MRG's row on the day does not."""
+    assert _edge_piece(edge, "sf1")["in_start_margin"] == 2
+    # RA's row under a refused rename gets a placeholder name: nobody owns it, so it is not counted.
+    refused = _edge_piece(edge, "sf1", ["RA"], ["2012-03-01"])
+    assert _piece_examples(refused, "refused_rename") == [("RA", 1, ["1600"])]
+    assert refused["in_start_margin"] == 1
+
+
+def test_a_failed_price_check_and_a_step_held_by_a_later_refusal(edge):
+    found = ti.report(ti.read_only(edge), TODAY, ("sep", "sf1", "daily"), pieces=1, examples=20)
+    # No sfp: the price check cannot run, and the report is not complete.
+    why = "LookupError: the price rename check reads sfp, which this database lacks"
+    assert found["refused_renames"]["sep"] == {"ran": False, "check": "sigmarail-price-renames", "why": why, "all": []}
+    assert found["complete"] is False
+    assert found["incomplete"] == [
+        f"The rename check sigmarail-price-renames failed ({why}). For sep, rows under the old name of a refused "
+        "rename are counted under the other outcomes, including the proven ones."
+    ]
+    assert found["tables"]["sep"]["not_applied"][0]["effect"] == (
+        f"Not applied, because the rename check failed ({why}): refused_rename is too low, and the other outcomes "
+        "(the proven ones included) too high, by the same rows."
+    )
+    # HB to HC disagrees on revenue, so HA to HB, which agrees, is held with it. KB and RA share no period
+    # with the name that followed.
+    def refusal(day, old, new, check, on, applied=()):
+        return {"rename_date": day, "old_ticker": old, "new_ticker": new, "check": check, "decided_on": on,
+                "applied_for": list(applied)}
+    refused = [
+        refusal("2012-03-01", "HA", "HB", "later_step_refused", "a later rename of the same company"),
+        refusal("2012-03-01", "RA", "RB", "no_shared_period", "sf1", ["daily"]),
+        refusal("2014-05-01", "HB", "HC", "values_disagree", "sf1"),
+        refusal("2014-05-01", "KB", "KC", "no_shared_period", "sf1"),
+    ]
+    assert found["refused_renames"]["sf1"]["all"] == refused
+    assert found["refused_renames"]["daily"]["all"] == refused
+    sf1 = found["tables"]["sf1"]
+    assert _counts(sf1) == {"one_owner": (6, 5), "refused_rename": (5, 4)}
+    assert sorted(e["ticker"] for e in sf1["outcomes"]["refused_rename"]["examples"]) == ["HA", "HB", "KB", "RA"]
+    # Where a refused rename is logged as applied for the table, the note gives the direction.
+    assert sf1["not_applied"][0]["effect"] == (
+        "Applied. Renames refused: 4, each decided once for the whole rename, on the table and by the test the list "
+        "of refused renames gives; decided on sf1's own rows: 3. None is logged as already applied for sf1, so no "
+        "row is counted as refused that was moved."
+    )
+    daily = found["tables"]["daily"]
+    assert _counts(daily) == {"refused_rename": (1, 1)}
+    assert daily["not_applied"][0]["effect"] == (
+        "Applied. Renames refused: 4, each decided once for the whole rename, on the table and by the test the list "
+        "of refused renames gives; decided on daily's own rows: 0. Logged as already applied for daily: 1. For "
+        "those, refused_rename is too high, and the other outcomes too low, by daily's rows under their old names."
+    )
+    text = ti.as_text(found)
+    assert text.startswith("INCOMPLETE: do not approve from these counts.\n  - The rename check sigmarail-price-renames failed")
+    assert "  2012-03-01 RA to RB: no_shared_period, decided on sf1; logged as applied for daily\n" in text
+
+
+def test_examples_are_the_largest_across_pieces():
+    piece = {f"{part}_{o}": ([] if part == "examples" else 0) for o in ti.OUTCOMES for part in ("rows", "tickers", "examples")}
+    piece.update({name: 0 for name in ti.COUNTS})
+    piece.update({f"runs_{gap}": 0 for gap in ti.RUN_GAPS})
+    first = {**piece, "rows": 5, "tickers": 2, "rows_no_owner": 5, "tickers_no_owner": 2, "runs_10": 3, "same_key_pairs": 2,
+             "examples_no_owner": [_example("B", 4, "2001-01-02", "2001-01-05"), _example("C", 1, "2001-01-02", "2001-01-02")]}
+    second = {**piece, "rows": 4, "tickers": 1, "rows_no_owner": 4, "tickers_no_owner": 1, "runs_10": 1, "same_key_pairs": 1,
+              "examples_no_owner": [_example("A", 4, "2002-01-02", "2002-01-05")]}
+    merged = ti.merge_pieces([first, second], examples=2)
+    assert (merged["rows"], merged["tickers"], merged["unmatched_runs"]) == (9, 3, {"10": 4, "100": 0, "400": 0})
+    assert (merged["same_key_pairs"], merged["in_start_margin"]) == (3, 0)
+    assert merged["outcomes"]["no_owner"]["rows"] == 9
+    assert [e["ticker"] for e in merged["outcomes"]["no_owner"]["examples"]] == ["A", "B"]
+
+
+def test_the_binary_refuses_a_write_from_the_reports_client(local):
+    client = ti.read_only(local)
+    with pytest.raises(RuntimeError, match="refusing"):
+        client.insert("sep", [["X", "2020-01-02"]], column_names=["ticker", "date"])
+    with pytest.raises(RuntimeError, match="refusing"):
+        client.command("TRUNCATE TABLE sep")
+    # Past the wrapper, the setting itself stops a write.
+    with pytest.raises(RuntimeError, match="READONLY"):
+        local.command("INSERT INTO sep (ticker, date) VALUES ('X', '2020-01-02')")
+    assert local.query("SELECT count() FROM sep FINAL").result_rows == [(46,)]
+
+
+def test_the_server_refuses_every_write_from_the_reports_client(server):
+    """The command's client can't write even if its own code tried to: the server says no."""
+    wrapped = ti.read_only(server)
+    assert wrapped.query("SELECT count() FROM sep FINAL").result_rows == [(46,)]
+    for write in (
+        "INSERT INTO sep (ticker, date) VALUES ('X', '2020-01-02')",
+        "ALTER TABLE sep DELETE WHERE ticker = 'NEWA'",
+        "TRUNCATE TABLE sep",
+        "CREATE TABLE made_by_the_report (a Int32) ENGINE = MergeTree ORDER BY a",
+        "DROP TABLE sfp",
+        "SET readonly = 0",
+    ):
+        with pytest.raises(Exception, match="readonly|READONLY"):
+            server.command(write)
+    with pytest.raises(Exception, match="readonly|READONLY"):
+        server.insert("sep", [["X", date(2020, 1, 2)]], column_names=["ticker", "date"])
+    assert wrapped.query("SELECT count() FROM sep FINAL").result_rows == [(46,)]
+    assert wrapped.query("SELECT count() FROM sfp").result_rows == [(2,)]
+
+
+def test_the_command_is_installed_and_refuses_to_replace_a_report(tmp_path, capsys):
+    import tomllib
+
+    scripts = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())["project"]["scripts"]
+    assert scripts["sigmarail-ticker-identity"] == "sigmarail.ticker_identity:main"
+    kept = tmp_path / "report.json"
+    kept.write_text("an earlier report")
+    assert ti.main(["--json", str(kept)]) == 2
+    assert kept.read_text() == "an earlier report"
+    assert "exists already" in capsys.readouterr().out

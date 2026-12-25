@@ -99,7 +99,7 @@ QUERY_FIELDS = _place(
     strategies_read="""
         sigmarailStrategySavedSpecs sigmarailStrategySavedSpec sigmarailStrategyEvidence
         sigmarailStrategyAuthoring sigmarailStrategyExamples sigmarailStrategyMethods sigmarailStrategyFactors
-        sigmarailStrategyValidate sigmarailStrategyDiff
+        sigmarailStrategyValidate sigmarailStrategyTryEdit sigmarailStrategyDiff
         sigmarailExpressionParse sigmarailExpressionComplete sigmarailExpressionPrint
         sigmarailBacktestJobs sigmarailBacktestJob sigmarailBacktestRuns sigmarailBacktestReport
         sigmarailBacktestOrderEvents sigmarailBacktestCompare runFacts

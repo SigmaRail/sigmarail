@@ -10,6 +10,7 @@
 # readable description. Requirements are [{id, met, paths}], as in ValidateSigmaRailStrategy: they never block an
 # edit or a run, and their texts are in GetSigmaRailStrategyAuthoring.
 # An empty requirements list means the strategy was not checked for them, never that it meets them all.
+# To see what operations would do before saving them, send them to TrySigmaRailStrategyEdit first.
 mutation EditSigmaRailStrategy(
   $tenantId: ID!
   $irId: String!

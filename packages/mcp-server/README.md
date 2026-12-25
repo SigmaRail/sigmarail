@@ -106,7 +106,9 @@ persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrate
 user asks to save it. These write only tenant-owned AppTension PostgreSQL records. To change a saved
 strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations
 addressed by rule ID with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and
-retry. To fill a slot from a ready-made method, read `GetSigmaRailStrategyMethods` and send an
+retry. To see what operations would do before saving them, send them to `TrySigmaRailStrategyEdit`
+first: it saves nothing, lists each part that would change with its value before and after, and gives
+the checks for the strategy as it is and as it would be. To fill a slot from a ready-made method, read `GetSigmaRailStrategyMethods` and send an
 `insert_method` operation with `EditSigmaRailStrategy`: it is refused when it would replace a rule, setting or definition of the same name, a Universe query, a market regime or an allocation setting the strategy already has, or when a method it requires is not inserted yet. If the strategy's Risk is none, a method that adds Risk rules switches it to Risk rules; no rule or setting is lost ([ADR 0054](../../docs/adr/0054-slot-authoring-facts.md) rule 5). Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
 edit also return `requirements`, which never block; their texts are in `GetSigmaRailStrategyAuthoring`.
 For backtests, use
@@ -338,3 +340,26 @@ Example response when user lacks access:
    executor or an older AppTension tool set, check the configured server URL and refresh/recreate
    the client's cached tool catalog; do not assume a successful OAuth login means tool discovery
    succeeded.
+
+## Chat panels
+
+`apps/` holds the panels a chat app can draw (ADR 0144). Each folder is one panel: its manifest
+(`.application-manifest.json`) names the tools it may call, and `index.html` is the whole panel in
+one file that loads nothing else. The server serves a panel only at an address that names it,
+`/mcp?app=<folder name>`, one panel per address; the plain `/mcp` address is unchanged. Only the
+panel's own tools can be called at that address, so a person's connector keeps the plain one: the
+backend's proxy adds each panel's opening tool and page to what it lists there, and sends their
+calls to the panel's address. A new panel needs a row in `PANEL_OPENING_TOOLS`
+(`packages/backend/apps/integrations/ai_assistant/views.py`).
+
+Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built from
+`packages/webapp/src/sigmaRail/chatPanels/` by `node scripts/build-chat-panels.mjs`, run in
+`packages/webapp`; `--check` fails when a committed file is not what the source builds.
+
+`apps/panel-test` is a throwaway test: it draws, and its two buttons call one read tool and one
+save tool that names a strategy that does not exist.
+
+`apps/strategy-change` is the strategy change panel. The assistant opens it with
+`TrySigmaRailStrategyEdit`, and the panel can call only that tool and `EditSigmaRailStrategy`.
+
+Each panel saves through a mutation, so with `MUTATION_MODE=none` the server serves no panel.

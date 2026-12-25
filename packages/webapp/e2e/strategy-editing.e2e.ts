@@ -82,7 +82,7 @@ test('3. an agent edit is merged into unsaved Studio edits, and saving keeps bot
   await agentEdit(page, irId, [{ op: 'set_rule', slot: 'alpha', rule: 'a1', field: 'label', value: theirs }]);
 
   await expect(page.getByTestId('remote-notice')).toContainText('Updated by SigmaRail MCP agent', { timeout: 15_000 });
-  await expect(page.getByTestId('remote-notice')).toContainText('Alpha rule a1');
+  await expect(page.getByTestId('remote-notice')).toContainText('Alpha rule “a1”');
   await expect(page.getByRole('article', { name: 'Rule p2' }).getByLabel('Rule label')).toHaveValue(mine);
   await expect(page.getByRole('region', { name: 'Conflicts' })).toHaveCount(0);
 
@@ -115,7 +115,7 @@ test('4. edits to the same rule conflict; Keep mine replaces the recorded agent 
 
   const panel = page.getByRole('region', { name: 'Conflicts' });
   await expect(panel).toBeVisible({ timeout: 15_000 });
-  await expect(panel).toContainText('Portfolio rule p2');
+  await expect(panel).toContainText('Portfolio rule “p2”');
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 
   // The agent's save is recorded before Studio replaces it.

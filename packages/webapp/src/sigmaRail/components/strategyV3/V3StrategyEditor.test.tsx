@@ -363,7 +363,7 @@ describe("V3ConflictPanel (design section 6.3)", () => {
       theirs: { label: "Theirs" },
     };
     render(<V3ConflictPanel conflicts={[conflict]} onResolve={onResolve} />);
-    expect(screen.getByText("Alpha rule a1")).toBeTruthy();
+    expect(screen.getByText("Alpha rule “a1”")).toBeTruthy();
     expect(screen.getByText(/mine: “Mine” · theirs: “Theirs”/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
     expect(onResolve).toHaveBeenCalledWith(conflict, "mine");
