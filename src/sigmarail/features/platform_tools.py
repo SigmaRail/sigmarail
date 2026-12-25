@@ -237,6 +237,13 @@ def _row_dict(client: Any, sql: str, params: dict[str, Any] | None = None) -> di
     return dict(zip(rows.column_names, rows.result_rows[0]))
 
 
+def _dated_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The row with its ``date`` as YYYY-MM-DD text, because a Python date can't be written as JSON."""
+    if row is None:
+        return None
+    return {**row, "date": _parse_row_date(row["date"]).isoformat()}
+
+
 def _rows_dicts(client: Any, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     rows = client.query(sql, parameters=params or {})
     return [dict(zip(rows.column_names, r)) for r in rows.result_rows]
@@ -282,7 +289,7 @@ def get_market_regime(client: Any, *, date: str) -> dict[str, Any]:
         """,
         {"d": d},
     )
-    return {"date": d, "regime": row, "source_table": REGIME_DAILY_TABLE}
+    return {"date": d, "regime": _dated_row(row), "source_table": REGIME_DAILY_TABLE}
 
 
 def explain_regime_allocation(
@@ -324,7 +331,7 @@ def explain_regime_allocation(
             "date": d,
             "ticker": sym,
             "policy_name": policy,
-            "composed": row,
+            "composed": _dated_row(row),
             "source": "regime_composed_daily",
         }
 
