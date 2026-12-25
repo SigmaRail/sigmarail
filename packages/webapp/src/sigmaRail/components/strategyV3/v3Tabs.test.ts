@@ -48,8 +48,8 @@ describe("items named order (#1511)", () => {
   const { base, mine, theirs } = namedOrder;
 
   it("names another tab's change to a param, a def and a rule named order", () => {
-    expect(describeTabChanges(base, mine, base)).toBe("Alpha rule order, order 90 → 95");
-    expect(describeTabChanges(base, theirs, base)).toBe("Definition order, Portfolio rule p2");
+    expect(describeTabChanges(base, mine, base)).toBe("Alpha rule “order”, order 90 → 95");
+    expect(describeTabChanges(base, theirs, base)).toBe("Definition order, Portfolio rule “p2”");
   });
 
   it("still leaves out a slot's own rule order", () => {

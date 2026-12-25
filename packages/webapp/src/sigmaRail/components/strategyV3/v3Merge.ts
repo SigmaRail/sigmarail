@@ -236,7 +236,7 @@ export function resolveConflicts(
  */
 export function describeItemKey(key: string, allocationFields?: V3FieldMeta[]): string {
   const rule = /^(universe|alpha|portfolio|risk|execution)\.rule\.(.+)$/.exec(key);
-  if (rule) return `${rule[1]![0]!.toUpperCase()}${rule[1]!.slice(1)} rule ${rule[2]}`;
+  if (rule) return `${rule[1]![0]!.toUpperCase()}${rule[1]!.slice(1)} rule “${rule[2]}”`;
   if (key.startsWith("params.")) return `Parameter ${key.slice(7)}`;
   if (key.startsWith("defs.")) return `Definition ${key.slice(5)}`;
   if (key.startsWith("portfolio.allocation.")) {
