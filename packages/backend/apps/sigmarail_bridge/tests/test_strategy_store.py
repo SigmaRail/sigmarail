@@ -979,6 +979,24 @@ def test_the_trial_is_a_read_tool_and_the_edit_tool_points_to_it():
     assert authoring_guide.guide()["trying"] == sentence
 
 
+
+def test_a_param_named_order_can_be_edited_and_tried(user, tenant, tenant_membership_factory):
+    """A param may be named order; it is not a slot's rule order, whatever its stored value is."""
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, {**example(LEADERS), "params": {**example(LEADERS)["params"], "order": 5}}).json()
+    number = {"type": "number", "value": 5}
+    operations = [{"op": "set_param", "name": "order", "value": number}]
+
+    trial = _try(client, tenant, operations, irId="leaders", expectedHash=first["ir_content_hash"])
+    assert [(c["item"], c["change"], c["before"], c["after"], c["operation_indexes"]) for c in trial["changes"]] == [
+        ("params.order", "changed", 5, number, [0])]
+
+    edited = _edit(client, tenant, operations, first["ir_content_hash"])
+    assert (edited["ok"], edited["touched"]) == (True, ["params.order"])
+    assert edited["irContentHash"] == trial["after_hash"]
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["order"] == number
+
+
 # --- migration 0012 ---------------------------------------------------------------------------
 
 @pytest.mark.django_db(transaction=True)

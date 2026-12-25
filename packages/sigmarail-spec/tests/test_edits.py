@@ -774,3 +774,74 @@ def test_a_rule_removed_and_added_back_elsewhere_names_both_operations_for_the_o
     assert result.changed_by == {"portfolio.order": (0, 1)}
     assert [(c["item"], c["change"]) for c in edits.describe_changes(leaders(), result.document)] == [
         ("portfolio.order", "moved")]
+
+
+# ----- a param, def or rule that is itself named "order" (#1480 review) ------------------------
+
+ORDER_NUMBER = {"type": "number", "value": 5}
+ORDER_RULE = {"id": "order", "when": {"type": "lit", "value": True},
+              "then": [{"type": "insight", "direction": "up", "sessions": 1}]}
+NAMED_ORDER = [
+    ("params.order",
+     {"op": "set_param", "name": "order", "value": ORDER_NUMBER},
+     {"op": "set_param", "name": "order", "value": {"type": "number", "value": 6}},
+     {"op": "set_param", "name": "order", "value": None}),
+    ("defs.order",
+     {"op": "set_def", "name": "order", "value": {"type": "lit", "value": 1}},
+     {"op": "set_def", "name": "order", "value": {"type": "lit", "value": 2}},
+     {"op": "set_def", "name": "order", "value": None}),
+    ("alpha.rule.order",
+     {"op": "add_rule", "slot": "alpha", "rule": ORDER_RULE, "after": None},
+     label("alpha", "order", "renamed"),
+     {"op": "remove_rule", "slot": "alpha", "rule": "order"}),
+]
+
+
+@pytest.mark.parametrize(("key", "add", "change", "remove"), NAMED_ORDER, ids=[row[0] for row in NAMED_ORDER])
+def test_an_item_named_order_is_listed_under_the_operation_that_changed_it(key, add, change, remove):
+    document = leaders()
+    for operation, kind in ((add, "added"), (change, "changed"), (remove, "removed")):
+        result = apply(document, [label("portfolio", "p1", f"first {kind}"), operation])
+        listed = {c["item"]: c["change"] for c in edits.describe_changes(document, result.document)}
+        assert listed[key] == kind
+        assert result.changed_by[key] == (1,)
+        assert result.changed_by["portfolio.rule.p1"] == (0,)
+        document = result.document
+    assert key not in edits.items(document)
+
+
+def test_a_param_named_order_whose_keys_are_reordered_is_changed_not_moved():
+    document = apply(leaders(), [{"op": "set_param", "name": "order", "value": {"type": "number", "value": 5,
+                                                                                 "min": 1, "max": 9}}]).document
+    swapped = {"op": "set_param", "name": "order", "value": {"max": 9, "min": 1, "value": 6, "type": "number"}}
+    result = apply(document, [swapped])
+    assert result.changed_by == {"params.order": (0,)}
+    assert [(c["item"], c["change"]) for c in edits.describe_changes(document, result.document)] == [
+        ("params.order", "changed")]
+    # The same value with its keys in another order is no change at all.
+    same = apply(document, [{"op": "set_param", "name": "order", "value": {"max": 9, "min": 1, "value": 5,
+                                                                           "type": "number"}}])
+    assert same.changed_by == {} and edits.describe_changes(document, same.document) == []
+
+
+def test_a_stored_param_named_order_that_is_a_bare_number_can_be_set():
+    document = leaders()
+    document["params"]["order"] = 5
+    assert check_outline(document) == []
+    result = apply(document, [{"op": "set_param", "name": "order", "value": ORDER_NUMBER}])
+    assert result.document["params"]["order"] == ORDER_NUMBER
+    assert result.changed_by == {"params.order": (0,)}
+    assert [(c["item"], c["change"], c["before"], c["after"])
+            for c in edits.describe_changes(document, result.document)] == [("params.order", "changed", 5, ORDER_NUMBER)]
+
+
+def test_merge_keeps_a_param_a_def_and_a_rule_named_order():
+    base = leaders()
+    mine = apply(base, [NAMED_ORDER[0][1], NAMED_ORDER[1][1], NAMED_ORDER[2][1]]).document
+    theirs = apply(base, [label("portfolio", "p1", "theirs")]).document
+    merged = edits.merge_documents(base, mine, theirs)
+    assert merged.conflicts == ()
+    assert merged.document["params"]["order"] == ORDER_NUMBER
+    assert merged.document["defs"]["order"] == {"type": "lit", "value": 1}
+    assert [rule["id"] for rule in merged.document["alpha"]["rules"]] == ["order", "a1"]
+    assert merged.document["portfolio"]["rules"][0]["label"] == "theirs"

@@ -597,6 +597,15 @@ def from_items(values: dict[str, Any], *, param_order: Iterable[str] = (), def_o
     return doc
 
 
+_RULE_ORDER_KEYS = frozenset(f"{slot}.order" for slot in SLOTS)
+
+
+def _is_rule_order(key: str) -> bool:
+    """Whether an item key is a slot's rule order. A param, def or rule may itself be named
+    ``order`` (``params.order``, ``defs.order``, ``<slot>.rule.order``); those are ordinary items."""
+    return key in _RULE_ORDER_KEYS
+
+
 def changed_items(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
     """Item keys whose value differs, or that exist on one side only."""
     a, b = items(before), items(after)
@@ -677,7 +686,7 @@ def describe_changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict
         if key in a and key in b and canonical(a[key]) == canonical(b[key]):
             continue
         described: list[dict[str, Any]] = []
-        if key.endswith(".order"):
+        if _is_rule_order(key):
             if key not in a or key not in b or not _moved(a[key], b[key]):
                 continue
             change = "moved"
@@ -944,7 +953,7 @@ def apply(document: dict[str, Any], operations: Sequence[Any]) -> EditResult:
             if was.get(key) == now.get(key):
                 continue
             steps.setdefault(key, []).append(index)
-            if key.endswith(".order") and key in was and key in now and _moved(json.loads(was[key]),
+            if _is_rule_order(key) and key in was and key in now and _moved(json.loads(was[key]),
                                                                                 json.loads(now[key])):
                 reorders.setdefault(key, []).append(index)
     start, end = items(document), items(doc)
@@ -952,7 +961,7 @@ def apply(document: dict[str, Any], operations: Sequence[Any]) -> EditResult:
     changed_by: dict[str, tuple[int, ...]] = {}
     for key in touched:
         by = steps[key]
-        if key.endswith(".order"):
+        if _is_rule_order(key):
             moved = key in start and key in end and _moved(start[key], end[key])
             by = reorders.get(key) or (by if moved else [])
         changed_by[key] = tuple(by)
@@ -998,7 +1007,7 @@ def merge_documents(base: dict[str, Any], mine: dict[str, Any], theirs: dict[str
         return v if v is _MISSING else canonical(v)
 
     for key in sorted(set(b) | set(m) | set(t)):
-        if key.endswith(".order"):
+        if _is_rule_order(key):
             continue
         bv, mv, tv = b.get(key, _MISSING), m.get(key, _MISSING), t.get(key, _MISSING)
         if norm(mv) == norm(bv):
