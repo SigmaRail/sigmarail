@@ -1,0 +1,452 @@
+import { EDIT_TOOL, TRIAL_TOOL, onlyPanelTools, type PanelHost, type ToolAnswer } from "./panelHost";
+import {
+  alterable,
+  canSave,
+  emptied,
+  noSave,
+  open,
+  problemLists,
+  proposedText,
+  readsAsPercent,
+  report,
+  requirementsNotMet,
+  step,
+  strategyName,
+  tickedLines,
+  type PanelState,
+} from "./panelModel";
+import {
+  SAMPLE_DEPENDENCY_MESSAGE,
+  SAMPLE_EXIT_PROBLEM,
+  SAMPLE_HASH,
+  SAMPLE_LIMIT_PROBLEM,
+  SAMPLE_NEWER_HASH,
+  SAMPLE_OPERATIONS as OPS,
+  SAMPLE_PROPOSAL_MESSAGE,
+  SAMPLE_VALUE_MESSAGE,
+  SAMPLE_REQUEST,
+  sampleTrial,
+} from "./samples";
+import { asPercent, inFormOf, plainValue, type EditOperation } from "./trialAnswer";
+
+const answer = (value: unknown): ToolAnswer => ({ kind: "answer", value });
+const sentOps = (state: PanelState) => state.pending!.args.operations as EditOperation[];
+/** Answers the pending trial with the sample trial of exactly what was sent. */
+const answerTrial = (state: PanelState) =>
+  step(state, { type: "answered", seq: state.pending!.seq, answer: answer(sampleTrial(sentOps(state), state.pending!.args.expectedHash as string)) });
+const opened = () => answerTrial(open(SAMPLE_REQUEST));
+const CONFLICT = { ok: false, code: "conflict", message: "changed", currentHash: SAMPLE_NEWER_HASH };
+
+describe("opening", () => {
+  it("asks for one trial of the whole proposal on the hash it was given, and nothing else", () => {
+    const state = open(SAMPLE_REQUEST);
+    expect(state.phase).toBe("loading");
+    expect(state.pending).toEqual({
+      kind: "trial",
+      seq: 1,
+      tool: TRIAL_TOOL,
+      args: { tenantContext: "sample-workspace", irId: "sample-strategy", expectedHash: SAMPLE_HASH, operations: OPS },
+      sent: [0, 1, 2, 3, 4, 5, 6],
+    });
+  });
+
+  it("tries a never-saved document without a strategy or a hash", () => {
+    const document = { name: "Draft" };
+    const state = open({ ...SAMPLE_REQUEST, irId: null, expectedHash: null, document });
+    expect(state.pending!.args).toEqual({ tenantContext: "sample-workspace", document, operations: OPS });
+  });
+
+  it("gives each change a checkbox, and one checkbox to the two changes one operation makes", () => {
+    const state = opened();
+    expect(state.units).toEqual([
+      { id: "u0", operations: [0] },
+      { id: "u1", operations: [1] },
+      { id: "u2", operations: [2] },
+      { id: "u3", operations: [3] },
+      { id: "u4", operations: [4] },
+      { id: "u5", operations: [5] },
+      { id: "u6", operations: [6] },
+    ]);
+    expect(state.lines.map((line) => [line.unit, line.change.item])).toEqual([
+      ["u0", "schedule"],
+      ["u1", "alpha.rule.buy-above-average"],
+      ["u2", "alpha.rule.add-on-strength"],
+      ["u3", "alpha.rule.exit-20"],
+      ["u4", "portfolio.allocation.max_weight"],
+      ["u5", "defs.avg50"],
+      ["u5", "risk.rule.trend-stop"],
+      ["u6", "execution.order"],
+    ]);
+    expect(tickedLines(state)).toBe(8);
+    expect(strategyName(state)).toBe("Momentum 20");
+    expect(canSave(state)).toBe(true);
+  });
+
+  it("joins two operations that make one change, and keeps an operation no change lists", () => {
+    const operations = [{ op: "a" }, { op: "b" }, { op: "c" }, { op: "d" }];
+    const first = open({ ...SAMPLE_REQUEST, operations });
+    const state = step(first, {
+      type: "answered",
+      seq: 1,
+      answer: answer({
+        ok: true, saved: false, name: "N", base_hash: SAMPLE_HASH, after_hash: "h", operations,
+        changes: [
+          { item: "alpha.rule.x", change: "changed", operation_indexes: [0, 2] },
+          { item: "name", change: "changed", operation_indexes: [3] },
+        ],
+      }),
+    });
+    expect(state.units).toEqual([{ id: "u0", operations: [0, 2] }, { id: "u3", operations: [3] }]);
+    const without = step(state, { type: "toggle", unit: "u0" });
+    expect(sentOps(without)).toEqual([{ op: "b" }, { op: "d" }]);
+  });
+
+  it("gives every line one shared checkbox when the answer doesn't say which operation makes which change", () => {
+    const first = open(SAMPLE_REQUEST);
+    const tried = sampleTrial(OPS);
+    if (!tried.ok) throw new Error("sample");
+    const changes = tried.changes.map(({ operation_indexes: _, ...change }) => change);
+    const state = step(first, { type: "answered", seq: 1, answer: answer({ ...tried, changes }) });
+    expect(state.units).toEqual([{ id: "all", operations: [0, 1, 2, 3, 4, 5, 6] }]);
+    expect(state.lines.map((line) => line.unit)).toEqual(["all", "all", "all", "all", "all", "all", "all", "all"]);
+    const none = step(state, { type: "toggle", unit: "all" });
+    expect(none.pending).toBeNull();
+    expect(canSave(none)).toBe(false);
+  });
+
+  it("tries again on the current version when the strategy changed before the panel was opened", () => {
+    const state = step(open(SAMPLE_REQUEST), { type: "answered", seq: 1, answer: answer(CONFLICT) });
+    expect(state.movedOn).toBe(true);
+    expect(state.pending!.seq).toBe(2);
+    expect(state.pending!.args.expectedHash).toBe(SAMPLE_NEWER_HASH);
+    expect(sentOps(state)).toEqual(OPS);
+  });
+
+  it("drops an answer to a call that a newer one replaced", () => {
+    const state = step(opened(), { type: "toggle", unit: "u3" });
+    expect(step(state, { type: "answered", seq: state.pending!.seq - 1, answer: answer(sampleTrial(OPS)) })).toBe(state);
+  });
+});
+
+describe("unticking and altering", () => {
+  it("leaves out the unticked change's operations, tries the rest, and keeps its line in place", () => {
+    const trying = step(opened(), { type: "toggle", unit: "u3" });
+    expect(trying.phase).toBe("trying");
+    expect(trying.pending!.sent).toEqual([0, 1, 2, 4, 5, 6]);
+    expect(sentOps(trying)).toEqual([OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]]);
+    expect(canSave(trying)).toBe(false);
+    const state = answerTrial(trying);
+    expect(state.lines.map((line) => line.change.item)).toEqual([
+      "schedule", "alpha.rule.buy-above-average", "alpha.rule.add-on-strength", "alpha.rule.exit-20",
+      "portfolio.allocation.max_weight", "defs.avg50", "risk.rule.trend-stop", "execution.order",
+    ]);
+    expect(tickedLines(state)).toBe(7);
+    expect(state.tried!.answer.checks_after!.diagnostics).toEqual([SAMPLE_EXIT_PROBLEM]);
+    expect(canSave(state)).toBe(true);
+  });
+
+  it("shows the server's refusal at the change it names, counted in the list that trial sent", () => {
+    const trying = step(opened(), { type: "toggle", unit: "u1" });
+    expect(trying.pending!.sent).toEqual([0, 2, 3, 4, 5, 6]);
+    const state = answerTrial(trying);
+    // The refusal's index is 1 in the sent list, which is position 2 in the proposal.
+    expect(state.problem).toEqual({ kind: "lineRefused", operation: 2, cause: "untick", message: SAMPLE_DEPENDENCY_MESSAGE });
+    expect(state.unticked).toEqual(["u1"]);
+    expect(canSave(state)).toBe(false);
+    const cleared = answerTrial(step(state, { type: "toggle", unit: "u1" }));
+    expect(cleared.problem).toBeNull();
+    expect(canSave(cleared)).toBe(true);
+  });
+
+  it("does not try or save anything when no change is ticked", () => {
+    let state = opened();
+    for (const unit of ["u0", "u2", "u1", "u3", "u4", "u5"]) state = answerOrKeep(step(state, { type: "toggle", unit }));
+    const none = step(state, { type: "toggle", unit: "u6" });
+    expect(none.pending).toBeNull();
+    expect(none.phase).toBe("ready");
+    expect(tickedLines(none)).toBe(0);
+    expect(canSave(none)).toBe(false);
+    expect(step(none, { type: "save" })).toBe(none);
+    expect(report(none).tickedOperations).toEqual([]);
+  });
+
+  it("offers a field only where one operation sets one number or text", () => {
+    const state = opened();
+    expect(state.lines.map((line) => alterable(state, line))).toEqual([null, null, null, null, 4, null, null, null]);
+  });
+
+  it("reads a percent of equity as a percent and sends the typed percent back as a fraction", () => {
+    const state = opened();
+    expect([readsAsPercent(state, 4), proposedText(state, 4)]).toEqual([true, "8"]);
+    const trying = step(state, { type: "alter", operation: 4, text: "7" });
+    // 7 goes back as 0.07, not as 7 / 100 worked out in floating point from 0.07 * 100.
+    expect(sentOps(trying)[4]).toEqual({ op: "set_allocation", field: "max_weight", value: 0.07 });
+    const tried = answerTrial(trying);
+    expect(tried.lines[4]!.change.after).toBe(0.07);
+    expect(asPercent(0.07)).toBe(7);
+    expect([asPercent(0.08), asPercent(0.085), asPercent(0.29), asPercent(0.1)]).toEqual([8, 8.5, 29, 10]);
+    const half = step(tried, { type: "alter", operation: 4, text: "8.5" });
+    expect(sentOps(half)[4]!.value).toBe(0.085);
+    const same = step(tried, { type: "alter", operation: 4, text: " 8 " });
+    expect(sentOps(same)[4]).toEqual(OPS[4]);
+    expect(same.altered).toEqual({});
+    const undone = step(tried, { type: "undo", operation: 4 });
+    expect(sentOps(undone)[4]).toEqual(OPS[4]);
+  });
+
+  it("sends a value back in the form the proposal had it, and converts nothing without the percent hint", () => {
+    expect(plainValue({ type: "lit", value: 0.08 })).toBe(0.08);
+    expect(plainValue({ every: "week" })).toBeUndefined();
+    expect(inFormOf({ type: "lit", value: 0.08 }, 0.07)).toEqual({ type: "lit", value: 0.07 });
+    expect(inFormOf(0.08, 0.07)).toBe(0.07);
+    // The same answer without the hint: the field holds the stored number and sends what is typed.
+    const first = open(SAMPLE_REQUEST);
+    const tried = sampleTrial(OPS);
+    if (!tried.ok) throw new Error("sample");
+    const changes = tried.changes.map((change) => ({ ...change, display: null }));
+    const state = step(first, { type: "answered", seq: 1, answer: answer({ ...tried, changes }) });
+    expect([readsAsPercent(state, 4), proposedText(state, 4)]).toEqual([false, "0.08"]);
+    expect(sentOps(step(state, { type: "alter", operation: 4, text: "0.07" }))[4]!.value).toBe(0.07);
+  });
+
+  it("shows a refusal after an altered value beside the altered change", () => {
+    const state = answerTrial(step(opened(), { type: "alter", operation: 4, text: "250" }));
+    expect(state.problem).toEqual({ kind: "lineRefused", operation: 4, cause: "alter", message: SAMPLE_VALUE_MESSAGE });
+    expect(canSave(state)).toBe(false);
+    expect(answerTrial(step(state, { type: "undo", operation: 4 })).problem).toBeNull();
+  });
+
+  it("treats text that is not a number in a number's field as nothing to send", () => {
+    const state = step(opened(), { type: "alter", operation: 4, text: "eight" });
+    expect(state.pending).toBeNull();
+    expect(emptied(state)).toEqual([4]);
+  });
+
+  it("tries nothing and fills nothing in for an emptied field", () => {
+    const state = step(opened(), { type: "alter", operation: 4, text: " " });
+    expect(state.pending).toBeNull();
+    expect(emptied(state)).toEqual([4]);
+    expect(canSave(state)).toBe(false);
+    expect(step(state, { type: "save" })).toBe(state);
+  });
+});
+
+function answerOrKeep(state: PanelState): PanelState {
+  if (!state.pending) return state;
+  const next = answerTrial(state);
+  return next;
+}
+
+describe("a trial refused as a whole", () => {
+  const refuse = (state: PanelState, value: unknown) => step(state, { type: "answered", seq: state.pending!.seq, answer: answer(value) });
+  const INVALID = { ok: false, code: "invalid_edit", message: SAMPLE_PROPOSAL_MESSAGE, index: 3 };
+
+  it("reads a first trial's refused operation as a proposal that can't be made, not as a line's refusal", () => {
+    const state = refuse(open(SAMPLE_REQUEST), INVALID);
+    expect(state.problem).toEqual({ kind: "trialRefused", why: "firstTrial", message: SAMPLE_PROPOSAL_MESSAGE });
+    expect(state.lines).toEqual([]);
+    expect(step(state, { type: "tryAgain" })).toBe(state);
+  });
+
+  it("reads the same refusal after the strategy changed as a change that no longer fits", () => {
+    const moved = refuse(open(SAMPLE_REQUEST), CONFLICT);
+    expect(refuse(moved, INVALID).problem).toEqual({ kind: "trialRefused", why: "noLongerFits", message: SAMPLE_PROPOSAL_MESSAGE });
+  });
+
+  it("names the reason by the refusal's code", () => {
+    const why = (code: string) => {
+      const problem = refuse(open(SAMPLE_REQUEST), { ok: false, code, message: "m" }).problem;
+      return problem?.kind === "trialRefused" ? problem.why : problem?.kind;
+    };
+    expect(["strategy_shared_read_only", "legacy_read_only", "not_found", "hash_required", "invalid_request"].map(why)).toEqual([
+      "shared", "legacy", "notFound", "other", "other",
+    ]);
+  });
+
+  it("keeps a request error's sentence and lets the person try again", () => {
+    const first = open(SAMPLE_REQUEST);
+    const state = step(first, { type: "answered", seq: 1, answer: { kind: "refused", message: "Seeing is off." } });
+    expect(state.problem).toEqual({ kind: "trialRefused", why: "request", message: "Seeing is off." });
+    const again = step(state, { type: "tryAgain" });
+    expect([again.pending!.tool, again.pending!.seq, again.phase]).toEqual([TRIAL_TOOL, 2, "loading"]);
+    expect(sentOps(again)).toEqual(OPS);
+  });
+});
+
+describe("saving", () => {
+  it("sends exactly the last answered trial's operations and hash to the edit, only on Save", () => {
+    const state = answerTrial(step(opened(), { type: "toggle", unit: "u3" }));
+    const saving = step(state, { type: "save" });
+    expect(saving.phase).toBe("saving");
+    expect(saving.pending).toEqual({
+      kind: "save",
+      seq: 3,
+      tool: EDIT_TOOL,
+      args: {
+        tenantContext: "sample-workspace",
+        irId: "sample-strategy",
+        expectedHash: SAMPLE_HASH,
+        operations: [OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]],
+      },
+      sent: [0, 1, 2, 4, 5, 6],
+    });
+    const saved = step(saving, { type: "answered", seq: 3, answer: answer({ ok: true, irContentHash: "stored" }) });
+    expect(saved.phase).toBe("saved");
+    expect(saved.saved).toEqual({ count: 7, unticked: 1, hash: "stored" });
+    expect(report(saved)).toEqual({
+      status: "saved",
+      tickedOperations: [OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]],
+      proposedOperations: 7,
+      savedHash: "stored",
+    });
+  });
+
+  it("says the strategy changed, and tries again on the version the refusal names", () => {
+    const saving = step(opened(), { type: "save" });
+    const refused = step(saving, { type: "answered", seq: saving.pending!.seq, answer: answer(CONFLICT) });
+    expect(refused.problem).toEqual({ kind: "conflict", message: "changed" });
+    expect(refused.phase).toBe("ready");
+    expect(canSave(refused)).toBe(false);
+    const again = step(refused, { type: "tryAgain" });
+    expect(again.pending!.kind).toBe("trial");
+    expect(again.pending!.args.expectedHash).toBe(SAMPLE_NEWER_HASH);
+    expect(again.movedOn).toBe(true);
+    expect(answerTrial(again).tried!.answer.base_hash).toBe(SAMPLE_NEWER_HASH);
+  });
+
+  it("keeps Save for a request the server refused, with the server's sentence", () => {
+    const saving = step(opened(), { type: "save" });
+    const refused = step(saving, { type: "answered", seq: saving.pending!.seq, answer: { kind: "refused", message: "Saving is off." } });
+    expect(refused.problem).toEqual({ kind: "saveNotAllowed", message: "Saving is off." });
+    expect(canSave(refused)).toBe(true);
+  });
+
+  it("offers Try again, not Save, for a save refused with a code, and Try again runs the trial", () => {
+    const saving = step(opened(), { type: "save" });
+    const value = { ok: false, code: "strategy_shared_read_only", message: "shared" };
+    const refused = step(saving, { type: "answered", seq: saving.pending!.seq, answer: answer(value) });
+    expect(refused.problem).toEqual({ kind: "saveRefused", message: "shared" });
+    expect(canSave(refused)).toBe(false);
+    expect(step(refused, { type: "tryAgain" }).pending!.tool).toBe(TRIAL_TOOL);
+  });
+
+  describe("a save that got no answer", () => {
+    const lost = () => {
+      const saving = step(opened(), { type: "save" });
+      return step(step(saving, { type: "noAnswer", seq: saving.pending!.seq }), { type: "tryAgain" });
+    };
+
+    it("runs the trial, not the save, with the same hash", () => {
+      const saving = step(opened(), { type: "save" });
+      const unknown = step(saving, { type: "noAnswer", seq: saving.pending!.seq });
+      expect(unknown.problem).toEqual({ kind: "saveNoAnswer" });
+      expect(canSave(unknown)).toBe(false);
+      const again = lost();
+      expect(again.pending!.tool).toBe(TRIAL_TOOL);
+      expect(again.pending!.args.expectedHash).toBe(SAMPLE_HASH);
+    });
+
+    it("is as before when the trial answers: the save did not land", () => {
+      const state = answerTrial(lost());
+      expect(state.problem).toBeNull();
+      expect(state.saveDidNotLand).toBe(true);
+      expect(state.phase).toBe("ready");
+      expect(canSave(state)).toBe(true);
+    });
+
+    it("reads a current hash equal to the trial's after-hash as the strategy holding these changes", () => {
+      const again = lost();
+      const landed = `${SAMPLE_HASH}+0.1.2.3.4.5.6`;
+      const state = step(again, { type: "answered", seq: again.pending!.seq, answer: answer({ ...CONFLICT, currentHash: landed }) });
+      expect(state.phase).toBe("held");
+      expect(state.saved).toEqual({ count: 8, unticked: 0, hash: landed });
+      expect(report(state).status).toBe("holds_changes");
+      expect(step(state, { type: "save" })).toBe(state);
+    });
+
+    it("reads any other current hash as a strategy that changed", () => {
+      const again = lost();
+      const state = step(again, { type: "answered", seq: again.pending!.seq, answer: answer(CONFLICT) });
+      expect(state.problem).toEqual({ kind: "conflict", message: "changed" });
+      expect(state.newHash).toBe(SAMPLE_NEWER_HASH);
+      expect(state.phase).toBe("ready");
+    });
+  });
+
+  it("offers no Save for a trial on a version that isn't saved, an answer with no name, or no change", () => {
+    const first = open(SAMPLE_REQUEST);
+    const settle = (value: unknown) => step(first, { type: "answered", seq: 1, answer: answer(value) });
+    const neverSaved = settle(sampleTrial(OPS, null));
+    expect([noSave(neverSaved), canSave(neverSaved)]).toEqual(["neverSaved", false]);
+    const { name: _, ...unnamed } = sampleTrial(OPS) as { name?: string };
+    expect([noSave(settle(unnamed)), canSave(settle(unnamed))]).toEqual(["nameUnknown", false]);
+    const unchanged = settle({ ...sampleTrial([]), operations: OPS });
+    expect([noSave(unchanged), canSave(unchanged)]).toEqual(["nothingChanged", false]);
+    const emptyName = settle(sampleTrial(OPS, SAMPLE_HASH, ""));
+    expect([strategyName(emptyName), noSave(emptyName), canSave(emptyName)]).toEqual(["", null, true]);
+  });
+
+  it("sends nothing on Discard and tells the assistant nothing is ticked", () => {
+    const state = step(opened(), { type: "discard" });
+    expect(state.pending).toBeNull();
+    expect(report(state)).toEqual({ status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null });
+    expect(step(state, { type: "save" })).toBe(state);
+  });
+
+  it("shows a trial that got no answer as a failure, never as no change", () => {
+    const state = step(open(SAMPLE_REQUEST), { type: "noAnswer", seq: 1 });
+    expect(state.problem).toEqual({ kind: "trialNoAnswer" });
+    expect(noSave(state)).toBeNull();
+    expect(step(state, { type: "tryAgain" }).pending!.args.expectedHash).toBe(SAMPLE_HASH);
+  });
+});
+
+describe("checks", () => {
+  const other = { code: "c", path: "alpha.rule.a.when", message: "Third." };
+
+  it("marks a problem new or gone only when code, path and message all match", () => {
+    const sameWordsElsewhere = { ...SAMPLE_EXIT_PROBLEM, path: "alpha.rule.other.when" };
+    expect(
+      problemLists({ diagnostics: [SAMPLE_EXIT_PROBLEM, SAMPLE_LIMIT_PROBLEM] }, { diagnostics: [SAMPLE_LIMIT_PROBLEM, sameWordsElsewhere, other] }),
+    ).toEqual({
+      kind: "marked",
+      after: [
+        { problem: SAMPLE_LIMIT_PROBLEM, isNew: false },
+        { problem: sameWordsElsewhere, isNew: true },
+        { problem: other, isNew: true },
+      ],
+      gone: [SAMPLE_EXIT_PROBLEM],
+    });
+  });
+
+  it("shows the two lists without marks when a path has a numbered position, or a side is absent", () => {
+    const numbered = { code: "c", path: "portfolio.allocation.order_by[1]", message: "Numbered." };
+    expect(problemLists({ diagnostics: [numbered] }, { diagnostics: [other] })).toEqual({ kind: "sides", before: [numbered], after: [other] });
+    expect(problemLists({}, { diagnostics: [other] })).toEqual({ kind: "sides", before: null, after: [other] });
+  });
+
+  it("reads an empty or absent requirements list as not checked, never as all met", () => {
+    expect(requirementsNotMet({ requirements: [] })).toBeNull();
+    expect(requirementsNotMet({})).toBeNull();
+    expect(requirementsNotMet({ requirements: [{ id: "a", met: true }, { id: "b", met: false }, { id: "c", met: false }] })).toBe(2);
+    expect(requirementsNotMet({ requirements: [{ id: "a", met: true }] })).toBe(0);
+  });
+});
+
+describe("the host guard", () => {
+  it("passes on the panel's two tools and refuses any other, without calling the host", async () => {
+    const called: string[] = [];
+    const host: PanelHost = {
+      callTool: (name) => {
+        called.push(name);
+        return Promise.resolve({ kind: "answer", value: 1 });
+      },
+      tellAssistant: () => undefined,
+    };
+    const guarded = onlyPanelTools(host);
+    await expect(guarded.callTool(TRIAL_TOOL, {})).resolves.toEqual({ kind: "answer", value: 1 });
+    await expect(guarded.callTool(EDIT_TOOL, {})).resolves.toEqual({ kind: "answer", value: 1 });
+    await expect(guarded.callTool("SaveSigmaRailStrategy" as never, {})).rejects.toThrow("The panel may not call SaveSigmaRailStrategy.");
+    expect(called).toEqual([TRIAL_TOOL, EDIT_TOOL]);
+  });
+});
