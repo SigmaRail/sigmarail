@@ -75,11 +75,11 @@ It also reports:
 - Per table, each rule it does not apply and which count that makes too high or too low.
 - Per table, the table's own row count beside the sum of the pieces.
 
-The report starts with `INCOMPLETE`, names each reason, and the command exits 1 when: a table's pieces don't add up to its rows; a table can't be read (the tables that finished are kept); a rename check fails or refuses more renames than one query is told of (1,000), so that refused rows are counted under the other outcomes, the proven ones included; or the queries for the names and their holders fail, in which case nothing is counted and the JSON is still written.
+The report starts with `INCOMPLETE`, names each reason, and the command exits 1 when: a table's pieces don't add up to its rows; a table can't be read (the tables that finished are kept); a rename check fails, or one piece needs more refused renames than one query is told of (1,000; raise `--pieces`), so that refused rows are counted under the other outcomes, the proven ones included; or the queries for the names and their holders fail, in which case nothing is counted and the JSON is still written.
 
 - **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables. It prints a line per piece as it goes.
 - **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set). If a query runs out of memory, raise `--pieces`. A read-only client can't keep the name-and-holder list between queries, so each query works it out again; the first progress line says how long that takes.
-- **Rename checks:** the two checks run once at the start, read-only. `--skip-rename-checks` leaves them out: the report says so first, every table says that `refused_rename` is too low and the other outcomes too high by the same rows, and the command still exits 0.
+- **Rename checks:** the two checks run once at the start, read-only and under the same memory limit. The fundamentals check takes 200 renames at a time, and half as many wherever a query runs out of memory; its answers are those of `sigmarail-fundamentals-renames`. Each piece is told only of the refused renames its own tickers need. `--skip-rename-checks` leaves them out: the report says so first, every table says that `refused_rename` is too low and the other outcomes too high by the same rows, and the command still exits 0.
 
 ## TICKERS: one row per security per source table
 

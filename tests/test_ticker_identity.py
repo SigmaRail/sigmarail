@@ -593,8 +593,8 @@ def test_leaving_the_rename_checks_out_is_not_a_failure(local, monkeypatch, caps
     assert "\nThe rename checks were not run (--skip-rename-checks)" in capsys.readouterr().out
 
 
-def test_more_refusals_than_one_query_is_told_of_leave_the_report_incomplete(local, monkeypatch):
-    """sep has two refusals. Told of at most one, the report applies none and says so first."""
+def test_a_piece_that_needs_more_refusals_than_one_query_is_told_of_leaves_the_report_incomplete(local, monkeypatch):
+    """The one piece needs both of sep's refusals. Told of at most one, the report applies none and says so first."""
     monkeypatch.setattr(ti, "MOST_REFUSED", 1)
     found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1)
     sep = found["tables"]["sep"]
@@ -603,15 +603,42 @@ def test_more_refusals_than_one_query_is_told_of_leave_the_report_incomplete(loc
     assert sep["not_applied"][0] == {
         "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
         "effect": (
-            "Not applied: the check refuses 2 renames, more than the 1 one query is told of. refused_rename is too "
-            "low, and the other outcomes (the proven ones included) too high, by the same rows."
+            "Not applied: piece 1 of 1 needs 2 refused renames, more than the 1 one query is told of. refused_rename "
+            "is too low, and the other outcomes (the proven ones included) too high, by the same rows."
         ),
     }
     assert found["complete"] is False
     assert found["incomplete"] == [
-        "The rename check sigmarail-price-renames refuses more than the 1 renames one query is told of. For sep, "
-        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones."
+        "sep: piece 1 of 1 needs 2 refused renames, more than the 1 one query is told of, so none was applied. Rows "
+        "under the old name of a refused rename are counted under the other outcomes, including the proven ones. "
+        "Raise --pieces."
     ]
+
+
+def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(tmp_path):
+    """1,100 renames, each with one old row a week before its security's first price: the price check refuses them all.
+
+    Each of two pieces needs about half of them.
+    """
+    client = LocalClient(tmp_path)
+    for statement in [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
+        s + ";\n" for s in split_sql_statements((OPERATIONS / "price_renames.sql").read_text())
+    ] + [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        "SELECT 'SEP', toString(1000 + number), concat('NEW', toString(number)), 'N', '2010-01-04', '2026-11-30', '2010-03-31' "
+        "FROM numbers(1101)",
+        "INSERT INTO actions (date, ticker, contraticker, action) "
+        "SELECT '2015-06-01', concat('NEW', toString(number)), concat('OLD', toString(number)), 'tickerchangefrom' FROM numbers(1100)",
+        "INSERT INTO sep (ticker, date, lastupdated) "
+        f"SELECT concat('OLD', toString(number)), '2009-12-28', '{LOADED}' FROM numbers(1100)",
+        # NEW1100 was never renamed.
+        f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEW1100', '2014-01-02', '{LOADED}')",
+    ]:
+        client.command(statement)
+    found = ti.report(ti.read_only(client), TODAY, ("sep",), pieces=2)
+    assert (found["complete"], found["incomplete"]) == (True, [])
+    assert found["tables"]["sep"]["refused_renames"] == 1100
+    assert _counts(found["tables"]["sep"]) == {"refused_rename": (1100, 1100), "one_owner": (1, 1)}
 
 
 def test_a_refusal_counts_only_for_the_rename_of_its_own_day(local):
@@ -989,6 +1016,66 @@ def test_a_failed_price_check_and_a_step_held_by_a_later_refusal(edge):
     text = ti.as_text(found)
     assert text.startswith("INCOMPLETE: do not approve from these counts.\n  - The rename check sigmarail-price-renames failed")
     assert "  2012-03-01 RA to RB: no_shared_period, decided on sf1; logged as applied for daily\n" in text
+
+
+def test_a_refused_rename_read_in_another_piece_counts_as_it_does_in_one(edge):
+    """Of two pieces, KA is read in the first and KB, a refused old name, in the second.
+
+    KB's row gets a placeholder name, so it is no pair of KA's: the first piece must be told of KB too.
+    """
+    whole, split = (
+        ti.report(ti.read_only(edge), TODAY, ("sf1",), pieces=pieces, examples=20)["tables"]["sf1"] for pieces in (1, 2)
+    )
+    for found in (whole, split):
+        assert _counts(found) == {"one_owner": (6, 5), "refused_rename": (5, 4)}
+        assert (found["same_key_pairs"], found["tickers_same_key_pairs"]) == (0, 0)
+    assert split["outcomes"] == whole["outcomes"]
+    refused = [{"old_ticker": old, "rename_date": day} for old, day in (("KB", "2014-05-01"), ("RA", "2012-03-01"))]
+    told = ti.refused_by_piece(ti.read_only(edge), refused, TODAY.isoformat(), 2, ti.MEMORY_LIMIT)
+    assert [("KB", "2014-05-01") in piece for piece in told] == [True, True]
+    assert sum(("RA", "2012-03-01") in piece for piece in told) == 1
+
+
+class _RoomFor:
+    """A client whose server has memory for a query that names at most ``most`` renames: a real limit, refused by ClickHouse."""
+
+    def __init__(self, client, most):
+        self.client, self.most, self.named = client, most, []
+
+    def set_client_setting(self, name, value):
+        self.client.set_client_setting(name, value)
+
+    def query(self, sql, parameters=None, settings=None):
+        named = len((parameters or {}).get("o", ()))
+        self.named.append(named)
+        if named > self.most:
+            settings = {**(settings or {}), "max_memory_usage": 1}
+        return self.client.query(sql, parameters=parameters, settings=settings)
+
+
+def test_a_fundamentals_check_split_to_fit_in_memory_refuses_what_the_command_refuses(edge):
+    """HA to HB is held by HB to HC, which is then checked by itself: the split must not lose that."""
+    tables = [t for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    command = fr.FundamentalsRenamer(ti.read_only(LocalClient(edge.folder)), tables=tables, today=TODAY).run()
+    refused = {(r.rename.old, r.rename.new): r.check for r in command if r.status == fr.REFUSED}
+    assert refused == {
+        ("HA", "HB"): "later_step_refused", ("HB", "HC"): "values_disagree",
+        ("KB", "KC"): "no_shared_period", ("RA", "RB"): "no_shared_period",
+    }
+    client = _RoomFor(LocalClient(edge.folder), 1)
+    check = ti.refused_renames(ti.read_only(client), TODAY, ti.MEMORY_LIMIT, ("sf1",))["sf1"]
+    assert check["ran"] is True, check["why"]
+    assert {(r["old_ticker"], r["new_ticker"]): r["check"] for r in check["refused"]} == refused
+    assert max(client.named) > 1 and 1 in client.named
+
+
+def test_a_rename_too_large_to_check_alone_leaves_the_report_incomplete(edge):
+    found = ti.report(ti.read_only(_RoomFor(LocalClient(edge.folder), 0)), TODAY, ("sf1",), pieces=1)
+    check = found["refused_renames"]["sf1"]
+    assert (check["ran"], check["all"]) == (False, [])
+    assert "MEMORY_LIMIT_EXCEEDED" in check["why"]
+    assert found["complete"] is False
+    assert _counts(found["tables"]["sf1"]) == {"one_owner": (11, 9)}
 
 
 def test_examples_are_the_largest_across_pieces():

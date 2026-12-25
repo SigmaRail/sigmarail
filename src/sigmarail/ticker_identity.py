@@ -39,13 +39,16 @@ from sigmarail.fundamentals_renames import (
     LATE_DAYS,
     NEVER,
     REFUSED,
+    RENAMES_PER_BATCH,
     START_MARGIN_YEARS,
+    Candidate,
     FundamentalsRenamer,
+    FundamentalsResult,
     hold_steps,
     owners_sql,
 )
 from sigmarail.price_reassign import PLACEHOLDER
-from sigmarail.price_renames import PRICE_TABLES, PriceRenamer, ReadOnlyClient
+from sigmarail.price_renames import PRICE_TABLES, PriceRenamer, ReadOnlyClient, is_memory_limit_error
 
 #: A gap in a ticker's price rows longer than this ends a run (ADR 0142 rules 4 and 5).
 GAP_DAYS = 10
@@ -59,7 +62,8 @@ EXAMPLES = 5
 #: The most holders of one name the report works with. A name with more is listed and its rows
 #: are counted as not worked out, so no query grows with the square of a name's holders.
 MOST_HOLDERS = 64
-#: The most refused renames one table's queries are told of; they travel as one parameter.
+#: The most refused renames one query is told of; they travel as one parameter. A piece is told only of
+#: those its own tickers need. Where one piece needs more, none is applied to the table and the report says so.
 MOST_REFUSED = 1000
 #: Refused renames the text report lists for one check; the JSON has them all.
 REFUSED_SHOWN = 20
@@ -312,8 +316,8 @@ def _twin_join(table: VendorTable) -> str:
 def piece_sql(table: VendorTable, backup: bool = True) -> str:
     """One piece of one table, as one row of counts.
 
-    Parameters: ``today``, ``pieces``, ``piece``, ``examples``, and the table's refused renames as
-    ``refused_old`` and ``refused_day`` (old name and rename date, in step).
+    Parameters: ``today``, ``pieces``, ``piece``, ``examples``, and the refused renames this piece
+    needs (``refused_pieces_sql``) as ``refused_old`` and ``refused_day`` (old name and rename date, in step).
 
     A piece is the tickers whose hash leaves ``piece`` when divided by ``pieces``, so a ticker's
     whole history is read together and ClickHouse picks the tickers itself. ``backup`` is whether
@@ -496,6 +500,31 @@ FROM (
 )"""
 
 
+def refused_pieces_sql() -> str:
+    """The pieces that need each refused rename: one row per old name and rename date.
+
+    Parameters: ``today``, ``pieces``, and the renames as ``refused_old`` and ``refused_day``.
+    ``piece_sql`` looks a refused rename up in two places, so two kinds of piece need it: the one
+    that reads the old name's rows, and the one that reads another, earlier-sorting name of a security
+    that gave the old name up that day, where ``other_names`` leaves the old name out of the pairs.
+    """
+    return f"""{identity_ctes()}
+SELECT x.1 AS old, x.2 AS day, arraySort(groupUniqArray(modulo(cityHash64(t), {{pieces:UInt32}}))) AS needed_by
+FROM (
+    SELECT arrayJoin(arrayZip({{refused_old:Array(String)}}, {{refused_day:Array(Date)}})) AS x, x.1 AS t
+    UNION ALL
+    SELECT x, t FROM (
+        SELECT x, arrayJoin(names) AS t
+        FROM (
+            SELECT groupUniqArray(s) AS names, arrayJoin(groupUniqArrayIf((s, gave_up), has(
+                       arrayZip({{refused_old:Array(String)}}, {{refused_day:Array(Date)}}), (s, gave_up)))) AS x
+            FROM spans WHERE p != '' GROUP BY p
+        )
+    ) WHERE t < x.1
+)
+GROUP BY old, day ORDER BY old, day"""
+
+
 def read_only(client: Any) -> ReadOnlyClient:
     """A client that can't write: the server refuses (``readonly``), and no write call is offered.
 
@@ -590,12 +619,57 @@ def _why(error: Exception) -> str:
     return f"{type(error).__name__}: {str(error)[:300]}"
 
 
+def refused_by_piece(
+    client: Any, refused: Sequence[Dict[str, Any]], today: str, pieces: int, memory: int,
+) -> List[List[Tuple[str, str]]]:
+    """For each piece, the refused renames (old name, rename date) it needs. ClickHouse does the assigning."""
+    renames = sorted({(r["old_ticker"], r["rename_date"]) for r in refused})
+    told: List[List[Tuple[str, str]]] = [[] for _ in range(pieces)]
+    for at in range(0, len(renames), MOST_REFUSED):
+        some = renames[at:at + MOST_REFUSED]
+        rows = client.query(
+            refused_pieces_sql(), settings=_settings(memory),
+            parameters={
+                "today": today, "pieces": pieces, "refused_old": [old for old, _ in some], "refused_day": [day for _, day in some],
+            },
+        ).result_rows
+        if len(rows) != len(some):
+            raise RuntimeError(f"{len(some):,} refused renames were asked about and {len(rows):,} were given a piece")
+        for old, day, needed_by in rows:
+            for piece in needed_by:
+                told[int(piece)].append((str(old), str(day)))
+    return told
+
+
+def check_in_batches(renamer: FundamentalsRenamer, items: Sequence[Candidate]) -> List[FundamentalsResult]:
+    """``renamer.check`` on a few renames at a time, and on half as many wherever a query runs out of memory.
+
+    ``check`` decides each rename from its own old name's rows and those under every later name of
+    its company, which it looks up for each rename whatever else is in the batch. So a batch splits
+    renames, never the rows one decision reads. The one decision that needs several renames,
+    ``hold_steps``, is the caller's, over every result. A rename that does not fit alone raises.
+    """
+    results: List[FundamentalsResult] = []
+    waiting = [items[at:at + RENAMES_PER_BATCH] for at in range(0, len(items), RENAMES_PER_BATCH)][::-1]
+    while waiting:
+        batch = waiting.pop()
+        try:
+            results += renamer.check(batch)
+        except Exception as error:
+            if len(batch) == 1 or not is_memory_limit_error(error):
+                raise
+            half = len(batch) // 2
+            waiting += [batch[half:], batch[:half]]
+    return results
+
+
 def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     """The renames the two existing checks refuse today, for each of ``tables`` (ADR 0142 rule 6).
 
     Nothing is typed here: ``PriceRenamer`` decides for ``sep`` and ``sfp``, each on its own rows;
     ``FundamentalsRenamer`` decides once for the other seven, since it refuses a whole rename, and
-    each refusal says which test it failed and what that test read. Both run as their dry runs do,
+    each refusal says which test it failed and what that test read. It is asked about a few renames
+    at a time (``check_in_batches``), to stay within ``memory``. Both run as their dry runs do,
     through this report's own client, which cannot write. A check that cannot run leaves ``ran``
     false and says why; the report then counts those tables without it and is not complete.
     """
@@ -634,7 +708,8 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
                 raise LookupError("the fundamentals rename check reads actions and tickers, which this database lacks")
             renamer = FundamentalsRenamer(client, settings=settings, tables=covered, today=today)
             candidates = renamer.candidates()
-            results = {(r.rename.date, r.rename.old, r.rename.new): r for r in renamer.check(renamer.unlogged(candidates))}
+            checked = check_in_batches(renamer, renamer.unlogged(candidates))
+            results = {(r.rename.date, r.rename.old, r.rename.new): r for r in checked}
             hold_steps(candidates, results)
             logged = renamer.logged()
             refused = [
@@ -650,20 +725,19 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
     return found
 
 
-def not_applied(table: VendorTable, checked: Optional[Dict[str, Any]], merged: Dict[str, Any]) -> List[Dict[str, str]]:
-    """What ADR 0142 asks that these counts leave out, and which count that makes too high or too low."""
+def not_applied(
+    table: VendorTable, checked: Optional[Dict[str, Any]], merged: Dict[str, Any], over: str = "",
+) -> List[Dict[str, str]]:
+    """What ADR 0142 asks that these counts leave out, and which count that makes too high or too low.
+
+    ``over`` says which piece needs more refused renames than one query is told of, if one does.
+    """
     notes = []
     if checked is None or not checked["ran"]:
         why = "the rename check was not run" if checked is None else f"the rename check failed ({checked['why']})"
         notes.append({"rule": RULE_6, "effect": f"Not applied, because {why}: {UNCOUNTED}."})
-    elif len(checked["refused"]) > MOST_REFUSED:
-        notes.append({
-            "rule": RULE_6,
-            "effect": (
-                f"Not applied: the check refuses {len(checked['refused']):,} renames, more than the {MOST_REFUSED:,} "
-                f"one query is told of. {UNCOUNTED}."
-            ),
-        })
+    elif over:
+        notes.append({"rule": RULE_6, "effect": f"Not applied: {over}. {UNCOUNTED}."})
     elif table.name not in PRICE_TABLES and checked["refused"]:
         refused = checked["refused"]
         here = sum(1 for r in refused if table.name in r["decided_on"].split(", "))
@@ -727,13 +801,22 @@ def read_table(
     pieces: int, examples: int, memory: int, say: Any,
 ) -> Dict[str, Any]:
     """Read one table piece by piece, then check the pieces' rows against the table's own count."""
-    refused = checked["refused"] if checked and checked["ran"] and len(checked["refused"]) <= MOST_REFUSED else []
-    told = {
-        "refused_old": [r["old_ticker"] for r in refused], "refused_day": [r["rename_date"] for r in refused],
-    }
+    refused = checked["refused"] if checked and checked["ran"] else []
+    told = refused_by_piece(client, refused, day["today"], pieces, memory) if refused else [[]] * pieces
+    most = max(range(pieces), key=lambda piece: len(told[piece]))
+    over = ""
+    if len(told[most]) > MOST_REFUSED:
+        over = (
+            f"piece {most + 1} of {pieces} needs {len(told[most]):,} refused renames, more than the {MOST_REFUSED:,} "
+            "one query is told of"
+        )
+        told = [[]] * pieces
     done, started, most_rows, most_bytes = [], time.monotonic(), 0, 0
     for piece in range(pieces):
-        parameters = {**day, **told, "pieces": pieces, "piece": piece, "examples": examples}
+        parameters = {
+            **day, "pieces": pieces, "piece": piece, "examples": examples,
+            "refused_old": [old for old, _ in told[piece]], "refused_day": [on for _, on in told[piece]],
+        }
         read = read_piece(client, table, backup, parameters, memory)
         most_rows, most_bytes = max(most_rows, read["read_rows"]), max(most_bytes, read["read_bytes"])
         done.append(read)
@@ -745,7 +828,8 @@ def read_table(
         "backup_read": table.backup if backup else None, "stamped": table.stamped,
         "rename_check": None if checked is None else {k: v for k, v in checked.items() if k != "refused"},
         "refused_renames": None if checked is None or not checked["ran"] else len(checked["refused"]),
-        "not_applied": not_applied(table, checked, merged),
+        "refused_renames_not_told": over or None,
+        "not_applied": not_applied(table, checked, merged, over),
         "seconds": round(time.monotonic() - started, 1),
         "largest_piece": {"read_rows": most_rows, "read_bytes": most_bytes},
     })
@@ -761,9 +845,9 @@ def report(
 
     A table that fails is kept as failed and the tables read before it stay in the report, which
     then has ``complete`` false. So does a table whose pieces do not add up to its own row count, a
-    rename check that fails or refuses more than one query is told of, and an identity query that
-    fails (nothing is counted then). ``incomplete`` says why, a line each. ``spans`` adds the whole
-    list of names and holders, to ``MOST_SPANS`` rows.
+    rename check that fails, a piece that needs more refused renames than one query is told of, and
+    an identity query that fails (nothing is counted then). ``incomplete`` says why, a line each.
+    ``spans`` adds the whole list of names and holders, to ``MOST_SPANS`` rows.
     """
     say = progress or (lambda message: None)
     day = {"today": today.isoformat()}
@@ -827,17 +911,10 @@ def report(
         for label in sorted({check["check"] for check in checks.values()}):
             names = [name for name, check in checks.items() if check["check"] == label]
             failed = [name for name in names if not checks[name]["ran"]]
-            over = [name for name in names if len(checks[name]["refused"]) > MOST_REFUSED]
             if failed:
                 stop(
                     f"The rename check {label} failed ({checks[failed[0]]['why']}). For {', '.join(failed)}, rows under "
                     "the old name of a refused rename are counted under the other outcomes, including the proven ones."
-                )
-            if over:
-                stop(
-                    f"The rename check {label} refuses more than the {MOST_REFUSED:,} renames one query is told of. "
-                    f"For {', '.join(over)}, rows under the old name of a refused rename are counted under the other "
-                    "outcomes, including the proven ones."
                 )
     for table in wanted:
         if table.name not in present:
@@ -853,6 +930,11 @@ def report(
             say(f"{table.name}: FAILED, {_why(error)}")
             continue
         found["tables"][table.name] = merged
+        if merged["refused_renames_not_told"]:
+            stop(
+                f"{table.name}: {merged['refused_renames_not_told']}, so none was applied. Rows under the old name of a "
+                "refused rename are counted under the other outcomes, including the proven ones. Raise --pieces."
+            )
         if not merged["rows_match"]:
             stop(f"{table.name}: the pieces do not add up to the table's rows.")
         say(f"{table.name}: {merged['rows']:,} rows in {merged['seconds']}s")
