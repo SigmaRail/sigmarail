@@ -1,6 +1,6 @@
 # Panels in the chat: where they help and in what order
 
-Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md). Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
+Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md); the second has a proposed record, [0147](../adr/0147-backtest-report-panel.md), for a finished run. Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
 
 A chat app that supports MCP Apps can draw a small interactive panel from an MCP tool's answer. Today every SigmaRail tool answers in text, so the person reads Claude's retelling of a table, a chart or a change.
 
@@ -33,7 +33,7 @@ One panel serves a job, not a tool. Six panels would cover the product, from abo
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|
 | **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | trial edit, edit | built (0144) |
-| **2. Backtest** | watch a run, read its verdict and equity curve, compare a few runs | job, report, run facts, compare | wrong figures fixed: [#1238](https://github.com/SigmaRail/sigmarail/issues/1238), [#1394](https://github.com/SigmaRail/sigmarail/issues/1394), [#1450](https://github.com/SigmaRail/sigmarail/issues/1450) |
+| **2. Backtest** | watch a run, read its verdict and equity curve, compare a few runs | job, report, run facts, compare | the owner's acceptance of [0147](../adr/0147-backtest-report-panel.md), which covers reading a finished run and comparing two. The wrong figures are fixed: [#1238](https://github.com/SigmaRail/sigmarail/issues/1238), [#1394](https://github.com/SigmaRail/sigmarail/issues/1394), [#1450](https://github.com/SigmaRail/sigmarail/issues/1450) |
 | **3. Screen results** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts, stock snapshot and summary | nothing known |
 | **4. Paper trading** | check state, positions, today's orders and which rule made them | deployment, performance | a deployment to watch (M3) |
 | **5. Evidence** | read what supports a version, then record a decision | evidence, risk sign-off, Validator decision | a rule on who may click: roles are declared, not proven ([0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md)) |
