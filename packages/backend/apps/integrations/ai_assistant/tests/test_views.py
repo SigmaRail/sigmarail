@@ -583,6 +583,11 @@ class TestPanelsAtTheOrdinaryAddress:
         assert self.ask('tools/list')['error'] == error
         assert self.apollo.addresses == [PLAIN]
 
+    def test_a_request_the_mcp_server_refuses_for_its_method_is_passed_on(self):
+        self.apollo = lambda request: httpx.Response(400, json={'error': 'bad method'})
+        response = self.client.post(self.url, {'jsonrpc': '2.0', 'id': 7, 'method': ['tools/list']}, format='json')
+        assert (response.status_code, json.loads(response.content)) == (400, {'error': 'bad method'})
+
     def _pages(self, message):
         """The ordinary tools on two pages, the second with a tool that a panel replaces."""
         if message['params'].get('cursor') == 'p2':

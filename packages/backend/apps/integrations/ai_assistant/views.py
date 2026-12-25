@@ -1431,7 +1431,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
                     # The list then shows the ordinary tool of this name, if there is one, so call that.
                     logger.warning("Chat panel %s does not hold its opening tool", called_panel)
                     upstream = client.post(plain_url, json=mcp_request, headers=headers)
-                if not named_panel and method in {"tools/list", "resources/list"} and upstream.status_code < 400:
+                if not named_panel and upstream.status_code < 400 and method in {"tools/list", "resources/list"}:
                     upstream = self._add_panels(client, plain_url, mcp_request, headers, upstream)
                 if method == "initialize" and upstream.status_code < 400:
                     initialized_headers = dict(headers)
