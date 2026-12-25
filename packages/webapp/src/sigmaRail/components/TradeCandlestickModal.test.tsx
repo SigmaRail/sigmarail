@@ -25,7 +25,7 @@ const ORDERS = [
   { symbolValue: "NVDA", time: day("2024-02-21"), status: "filled", direction: "sell", fillQuantity: -30, fillPrice: 70, quantity: -30 },
 ];
 
-// The chart's last close (120) is not the run's last price (90).
+// The chart's last close (120) is not the last close the run recorded (90).
 const CANDLES = ["2024-02-05", "2024-02-06", "2024-02-13", "2024-02-21", "2024-02-28"].map((date, i) => ({
   date,
   open: 50 + i,
@@ -42,6 +42,8 @@ const OPEN_LOT: ClosedTradeItem = {
   exit_time: null,
   entry_price: 60,
   current_price: 90,
+  current_price_session: "2024-02-28",
+  current_price_on_last_session: true,
   direction: "Long",
   quantity: 20,
   profit_loss: 600,
@@ -89,10 +91,50 @@ it("values the open lot and the campaign mark at the same price, and names it", 
 
   const lot = screen.getByTestId("trade-details");
   expect(within(lot).getByText("$90.00")).toBeInTheDocument();
-  expect(within(lot).getByText("the run's last price")).toBeInTheDocument();
+  expect(within(lot).getByText("Last close")).toBeInTheDocument();
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
   expect(within(campaign).getByText("$90.00")).toBeInTheDocument();
-  expect(within(campaign).getByText("the run's last price; still open")).toBeInTheDocument();
+  expect(within(campaign).getByText("close on the run's last session; still open")).toBeInTheDocument();
+  expect(within(campaign).getByText("Still open, at the last close")).toBeInTheDocument();
   expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Mark|the run's last price/)).not.toBeInTheDocument();
+});
+
+it("names the date of a close older than the run's last session (#1494)", async () => {
+  renderModal({ ...OPEN_LOT, current_price_session: "2024-02-21", current_price_on_last_session: false });
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  const lot = screen.getByTestId("trade-details");
+  expect(within(lot).getByText("$90.00")).toBeInTheDocument();
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(/^close on 21 Feb 2024, the last the run recorded$/);
+  expect(within(campaign).getByText("close on 21 Feb 2024, the last the run recorded; still open")).toBeInTheDocument();
+});
+
+it.each([
+  "The run's last session recorded no close for this symbol.",
+  "This run has no session records, so its open lots can't be priced.",
+  "A split happened while this lot was held, so its entry price and the last close may not be on the same basis.",
+  "This run has no record of splits, so its open lots can't be priced.",
+])("shows an unpriced open lot as unknown, with the reason beneath Last close: %s (#1494)", async (reason) => {
+  renderModal({ ...OPEN_LOT, current_price: null, current_price_session: null, current_price_on_last_session: null, current_price_reason: reason, profit_loss: null, return_pct: null, is_win: null });
+  const campaign = await screen.findByTestId("campaign-details");
+  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+
+  const lot = screen.getByTestId("trade-details");
+  expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(reason);
+  // Neither the entry price (60) nor the chart's last close (120) stands in for the missing close.
+  expect(within(lot).getAllByText("$60.00")).toHaveLength(1);
+  expect(screen.queryByText(/no price yet|entry shown/)).not.toBeInTheDocument();
+  for (const id of ["trade-profit-loss", "trade-return"]) {
+    expect(screen.getByTestId(id)).toHaveTextContent(/^—$/);
+    expect(screen.getByTestId(id).className).toContain("text-ink-muted");
+  }
+  // The campaign's open part is unknown too: no total, and no $0 or chart-priced gain.
+  expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+  expect(within(campaign).getByText("still open")).toBeInTheDocument();
+  expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
+  expect(within(campaign).getByText("Still open, at the last close").nextElementSibling).toHaveTextContent(/^—$/);
 });
 
 it("keeps internal paths, table names and ids inside a closed Technical details fold", async () => {
