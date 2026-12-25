@@ -368,8 +368,13 @@ def get_run_closed_trades(
     limit: int = 500,
     symbol: str | None = None,
     trade_id: str | None = None,
+    with_open_lots: bool = True,
 ) -> dict[str, Any]:
-    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id."""
+    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id.
+
+    ``with_open_lots=False`` is for a caller that reads only the closed trades: the open lots
+    aren't priced, so the run's session record isn't read, and ``open_trades`` and ``open_count``
+    are ``None``."""
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -410,7 +415,10 @@ def get_run_closed_trades(
              "entry_price": lot["price"], "quantity": lot["qty"]}
             for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots if lot["qty"] > 0.0001
         ]
-        # The session record is read only when a lot is still held.
+        # The session record is read only when a lot is still held and the caller wants the lots.
+        # Every held lot is priced, before the filters below: a symbol's lots are checked together.
+        if not with_open_lots:
+            held = []
         prices = price_open_lots(held, _read_v3_sessions(client, run_id, ["v3_sessions"])) if held else []
         for lot, priced in zip(held, prices):
             open_trades.append({
@@ -423,6 +431,7 @@ def get_run_closed_trades(
                 "current_price_reason": priced["reason"],
                 "direction": "buy",
                 "profit_loss": priced["profit_loss"],
+                "profit_loss_reason": priced["gain_reason"],
                 "return_pct": priced["return_pct"],
                 "duration": f"Open ({lot['entry_time'][:10]})" if lot["entry_time"] else "",
                 "is_win": priced["is_win"],
@@ -448,9 +457,9 @@ def get_run_closed_trades(
         "run_id": run_id,
         "source": source,
         "trades": normalized[:limit],
-        "open_trades": open_trades,
+        "open_trades": open_trades if with_open_lots else None,
         "count": len(normalized[:limit]),
-        "open_count": len(open_trades),
+        "open_count": len(open_trades) if with_open_lots else None,
         "truncated": truncated,
         # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
         "total": len(normalized) if recorded else None,
@@ -1499,7 +1508,7 @@ def get_run_asset_allocation_treemap(client: Any, run_id: str) -> dict[str, Any]
     raw_trades = trade_res.get("excursions") or []
 
     # Also fetch closed trades for full volume
-    ct_res = get_run_closed_trades(client, run_id, limit=2000)
+    ct_res = get_run_closed_trades(client, run_id, limit=2000, with_open_lots=False)
     trades = ct_res.get("trades") or []
 
     # Symbol-level aggregation
