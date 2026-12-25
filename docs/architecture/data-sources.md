@@ -47,6 +47,14 @@ Some stored SEP and SFP rows belong to an earlier company whose ticker was later
 
 Both writes hold the daily update's lock, copy each row to `price_history_backup` before changing it, and need a populate afterwards.
 
+### Which security each stored row belongs to
+
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, how many stored rows have one possible owner, how many a rename backup or the vendor's stamp proves, how many two securities could own, how many no known security could own, and how many are already under a placeholder name, with example tickers for each. It also lists tickers that two securities held on one day. It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+
+- **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables.
+- **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set). If a query runs out of memory, raise `--pieces`.
+- **What it does not check:** whether a rename's old rows pass their tests. `sigmarail-price-renames` and `sigmarail-fundamentals-renames` report that.
+
 ## TICKERS: one row per security per source table
 
 TICKERS has one row for each Sharadar table a security appears in. The `table` column says which: `stocks`, `funds`, `fundamentals`, `insiders` and `holdings_investor` (older rows use `SEP`, `SFP`, `SF1`). Each row has its own `lastupdated`. `holdings_investor` rows are investment managers, not securities.

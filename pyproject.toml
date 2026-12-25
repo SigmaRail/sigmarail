@@ -50,6 +50,7 @@ sigmarail-credentials = "sigmarail.credentials:main"
 sigmarail-price-renames = "sigmarail.price_renames:main"
 sigmarail-price-reassign = "sigmarail.price_reassign:main"
 sigmarail-fundamentals-renames = "sigmarail.fundamentals_renames:main"
+sigmarail-ticker-identity = "sigmarail.ticker_identity:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
