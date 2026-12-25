@@ -79,7 +79,21 @@ def merge_cases() -> dict[str, dict[str, Any]]:
     regime = {"weights": {"s_ma200_macro": 0.4, "s_breadth200": 0.35, "s_breadth50": 0.25},
               "threshold": 0.5, "confirm_on": 3, "confirm_off": 1, "missing": "block"}
     with_regime = edits.apply(leaders, [{"op": "set_regime", "value": regime}]).document
+    # #1511: a param, a def and a rule may each be named ``order``; only ``<slot>.order`` is a rule order.
+    order_rule = {"id": "order", "label": "Long while rated above the order parameter",
+                  "when": {"type": "ref", "ns": "def", "field": "order"},
+                  "then": [{"type": "insight", "direction": "up", "period_days": {"type": "lit", "value": 1}}]}
+    order_def = {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "rs_rating"},
+                 "right": {"type": "ref", "ns": "param", "field": "order"}}
+    named_order = edits.apply(leaders, [
+        {"op": "set_param", "name": "order", "value": {"type": "number", "value": 90, "min": 50, "max": 99}},
+        {"op": "set_def", "name": "order", "value": order_def},
+        {"op": "add_rule", "slot": "alpha", "rule": order_rule, "after": "a1"}]).document
     cases = {
+        "named-order": ("A param, a def and a rule named order are ordinary items: edits to each merge.", named_order,
+                        [param_value(named_order, "order", 95), label("alpha", "order", "Mine: long above the order parameter")],
+                        [{"op": "set_def", "name": "order", "value": {**order_def, "type": "gt"}},
+                         label("portfolio", "p2", "Theirs: equal weight")]),
         "groups-added": ("Group limits added on one side merge with an edit on the other.", sectors,
                          [{"op": "set_allocation", "field": "groups", "value": groups}],
                          [label("portfolio", "p2", "Theirs: equal weight")]),

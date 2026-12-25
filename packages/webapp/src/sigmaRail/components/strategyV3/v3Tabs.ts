@@ -12,6 +12,7 @@ import {
   changedItems,
   describeItemKey,
   fromItems,
+  isRuleOrder,
   items,
   mergeDocuments,
   type V3MergeResult,
@@ -75,7 +76,7 @@ export function describeTabChanges(
   limit = 3,
   allocationFields?: V3FieldMeta[],
 ): string {
-  const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
+  const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !isRuleOrder(k));
   const before = items(mine);
   const after = items(theirs);
   const all = keys.flatMap((key) => {
