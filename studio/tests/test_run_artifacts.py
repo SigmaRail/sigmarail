@@ -1457,14 +1457,17 @@ def test_a_whole_share_a_split_leaves_of_a_holding_recorded_as_none_leaves_no_lo
     assert _open_lots([_order("q-1", "QQQ", 10, 1.0, "2026-01-05")], {}, [_split_of("QQQ", "2026-01-20", 10, 0, 1.2)]) == []
 
 
-def test_a_lot_bought_after_a_split_of_no_recorded_size_while_flat_is_priced() -> None:
-    """#1499. 100 RRR bought at $40 and sold at $44; then a split with no recorded size while
-    nothing was held; then 50 bought at $21 and held. The lot was bought after the split, so it
-    is the 50 the run holds: (25 - 21) x 50 = $200.00, 4 / 21 = 0.1905."""
+@pytest.mark.parametrize(("split_factor", "quantity_after"), [(None, None), (None, 0), (0.5, None), (0.5, 0)])
+def test_a_lot_bought_after_a_split_of_no_recorded_size_while_flat_is_priced(
+        split_factor: float | None, quantity_after: int | None) -> None:
+    """#1499. 100 RRR bought at $40 and sold at $44; then a split while nothing was held, with
+    no recorded size, no recorded count of shares, both or neither; then 50 bought at $21 and
+    held. The lot was bought after the split, so it is the 50 the run holds:
+    (25 - 21) x 50 = $200.00, 4 / 21 = 0.1905."""
     orders = [_order("r-1", "RRR", 100, 40.0, "2026-01-05"), _order("r-2", "RRR", -100, 44.0, "2026-01-12"),
               _order("r-3", "RRR", 50, 21.0, "2026-01-21")]
     (lot,) = _open_lots(orders, {"RRR": {"quantity": 50, "close": 25.0, "close_session": "2026-03-31"}},
-                        [_split_of("RRR", "2026-01-20", None, None)])
+                        [_split_of("RRR", "2026-01-20", split_factor, quantity_after)])
     assert (lot["id"], lot["quantity"], lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (
         "open_r-3", 50.0, 200.0, 0.1905, None)
 
@@ -1495,3 +1498,17 @@ def test_a_part_share_with_no_recorded_price_leaves_the_lot_priced() -> None:
     assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (50.0, 0.25, None)
     assert lot["restated_from"]["paid_out"] == [{"session": "2026-01-20", "shares": pytest.approx(0.5, abs=1e-9)}]
     assert out["splits"]["TTT"][0]["part_share_price"] is None
+
+
+@pytest.mark.parametrize(("split_factor", "quantity_after"), [(0.5, None), (None, None), (None, 5)])
+def test_an_unknown_holding_stays_unknown_after_a_split_that_doesnt_record_none_held(
+        split_factor: float | None, quantity_after: int | None) -> None:
+    """#1499. 100 UUU held through a split with no recorded size, 200 sold, then 30 bought at $21
+    and held. A later split while the replay holds no lot, whose record doesn't say 0 shares
+    were held, tells nothing about the first lot: the 30 stay as traded and are not priced."""
+    orders = [_order("u-1", "UUU", 100, 40.0, "2026-01-05"), _order("u-2", "UUU", -200, 21.0, "2026-02-02"),
+              _order("u-3", "UUU", 30, 21.0, "2026-02-11")]
+    (lot,) = _open_lots(orders, {"UUU": {"quantity": 30, "close": 25.0, "close_session": "2026-03-31"}},
+                        [_split_of("UUU", "2026-01-20", None, 200), _split_of("UUU", "2026-02-10", split_factor, quantity_after)])
+    assert (lot["id"], lot["quantity"], lot["entry_price"]) == ("open_u-3", 30.0, 21.0)
+    assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (None, None, _SHARES_NOT_MATCHED)

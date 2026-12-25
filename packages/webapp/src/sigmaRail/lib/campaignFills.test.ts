@@ -336,6 +336,22 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect([unmatched.basisKnown, unmatched.unpricedPartShare]).toEqual([false, null]);
   });
 
+  it("names the oldest of several part shares with no recorded price", () => {
+    // 5 at $30 through two 3-for-2 splits, recorded 7 then 10: half a share each, neither priced.
+    const campaign = campaignForSymbol([fill("2026-01-05", 5, 30)], "BBB", [split("2026-01-20", 2 / 3, 7), split("2026-02-20", 2 / 3, 10)]);
+    expect(campaign.partShares.map((part) => part.date)).toEqual(["2026-01-20", "2026-02-20"]);
+    // The first is 0.5 in its own split's shares and 0.75 in the shares after the second.
+    expect([campaign.unpricedPartShare?.date, campaign.unpricedPartShare?.qty, campaign.unpricedPartShare?.shares]).toEqual(["2026-01-20", 0.5, 0.75]);
+  });
+
+  it("labels the first buy after a split paid out the whole holding as a new first buy", () => {
+    // 5 and 5 at $1 through a 1-for-10 are one share, and the run recorded none: it was paid out.
+    const orders = [fill("2026-01-05", 5, 1), fill("2026-01-06", 5, 1), fill("2026-02-03", 3, 11)];
+    const campaign = campaignForSymbol(orders, "BBB", [split("2026-01-20", 10, 0, 10)]);
+    expect(campaign.basisKnown).toBe(true);
+    expect(campaign.fills.map((f) => [f.kind, f.openAfter])).toEqual([["test", 5], ["add", 10], ["test", 3]]);
+  });
+
   it("reads a $200 gain with nothing left for 100 bought at $40, a 2-for-1 split, 200 sold at $21", () => {
     const campaign = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-02-02", -200, 21)], "BBB", twoForOne);
     const { fills } = campaign;

@@ -33,6 +33,7 @@ import {
 import { runClosedTradesQuery, runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
 import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
+import { TryAgainButton } from "./TryAgainButton";
 import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration } from "../lib/format";
 import {
   fillsSplitNote,
@@ -667,9 +668,7 @@ export function TradeCandlestickModal({
             {lotsNotLoaded ? (
               <p data-testid="campaign-lots-not-loaded" className="mt-1.5 flex items-center gap-2 text-[10.5px] text-ink-muted">
                 <span>{LOTS_NOT_LOADED_BOX}</span>
-                <Button type="button" variant="outline" size="sm" disabled={openLotsQuery.isFetching} onClick={() => void openLotsQuery.refetch()}>
-                  Retry
-                </Button>
+                <TryAgainButton retrying={openLotsQuery.isFetching} onClick={() => void openLotsQuery.refetch()} />
               </p>
             ) : unknownOpenLot ? (
               <p data-testid="campaign-not-priced" className="mt-1.5 text-[10.5px] text-ink-muted">

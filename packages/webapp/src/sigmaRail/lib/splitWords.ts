@@ -32,7 +32,12 @@ export const NO_SPLIT_RECORD_BOX =
 export const SHARES_NOT_MATCHED_BOX =
   "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average cost, gains or total.";
 
-/** Beneath the campaign box, with a Retry button, when the run's open lots and splits failed to load. */
+/** Shares of a lot still held, with the verb for the count: "1 share of this lot is", "0.5 of a share of this lot is", "4.5 shares of this lot are". */
+function stillHeldWords(n: number): string {
+  return `${partShareWords(n)} of this lot ${n > 1 + 0.0001 ? "are" : "is"} still held`;
+}
+
+/** Beneath the campaign box, beside the button that asks again, when the run's open lots and splits failed to load. */
 export const LOTS_NOT_LOADED_BOX =
   "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average cost, gains or total.";
 
@@ -61,7 +66,7 @@ export function restatedLotWords(lot: Pick<ClosedTradeItem, "quantity" | "entry_
   const from = lot.restated_from;
   if (!from) return null;
   return [
-    `Bought as ${sharesWords(from.quantity)} at ${price(from.entry_price)}. ${splitDates(from.splits)} made that ${price(lot.entry_price)} a share, and ${sharesWords(lot.quantity)} of this lot are still held.`,
+    `Bought as ${sharesWords(from.quantity)} at ${price(from.entry_price)}. ${splitDates(from.splits)} made that ${price(lot.entry_price)} a share, and ${stillHeldWords(lot.quantity)}.`,
     ...(from.paid_out ?? []).map((paid) => `The split on ${formatDate(paid.session)} paid out ${partShareWords(paid.shares)} of this lot in cash.`),
   ].join(" ");
 }

@@ -214,6 +214,30 @@ describe("an open lot held through a split is shown in the shares it is now (#14
     );
   });
 
+  it("lists three splits with a comma and an and", async () => {
+    // 10 at $80.00 through three 2-for-1 splits are 80 at $10.00.
+    await openLots([lot("three", "NNN", { quantity: 80, entry_price: 10, restated_from: { quantity: 10, entry_price: 80, splits: [SPLIT_DAY, SECOND_SPLIT, "2026-05-15"], paid_out: [] } })]);
+    expect(underlined(cellsOf("NNN")[3]!)).toHaveAttribute(
+      "title",
+      "Bought as 10 shares at $80.00. The splits on 20 Mar 2026, 17 Apr 2026 and 15 May 2026 made that $10.00 a share, and 80 shares of this lot are still held.",
+    );
+  });
+
+  it("fits the words to one share, to part of a share and to a count with a fraction", async () => {
+    await openLots([
+      // 1 at $40.00 held through a 1-for-1 exchange of shares: still 1 at $40.00.
+      lot("one", "OOO", { quantity: 1, entry_price: 40, restated_from: { quantity: 1, entry_price: 40, splits: [SPLIT_DAY], paid_out: [] } }),
+      // 5 at $2.00 through a 1-for-10 are 0.5 at $20.00, which the run kept.
+      lot("half", "PPP", { quantity: 0.5, entry_price: 20, restated_from: { quantity: 5, entry_price: 2, splits: [SPLIT_DAY], paid_out: [] } }),
+      // 3 at $40.00 through a 3-for-2 are 4.5 at $26.67.
+      lot("frac", "QQQ", { quantity: 4.5, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: [] } }),
+    ]);
+    const hover = (symbol: string) => underlined(cellsOf(symbol)[3]!)!.getAttribute("title");
+    expect(hover("OOO")).toBe("Bought as 1 share at $40.00. The split on 20 Mar 2026 made that $40.00 a share, and 1 share of this lot is still held.");
+    expect(hover("PPP")).toBe("Bought as 5 shares at $2.00. The split on 20 Mar 2026 made that $20.00 a share, and 0.5 of a share of this lot is still held.");
+    expect(hover("QQQ")).toBe("Bought as 3 shares at $40.00. The split on 20 Mar 2026 made that $26.67 a share, and 4.5 shares of this lot are still held.");
+  });
+
   it("says a whole share paid out as 1 share", async () => {
     await openLots([
       lot("whole", "III", { quantity: 113, entry_price: 10, restated_from: { quantity: 3, entry_price: 380, splits: [SPLIT_DAY], paid_out: [{ session: SPLIT_DAY, shares: 1 }] } }),

@@ -73,8 +73,7 @@ function runHolds(lots: ClosedTradeItem[], splits: ClosedTradesResponse["splits"
 /** The gain-by-bar line of the campaign. The dialog is drawn outside the test's container. */
 const gainLine = () => document.querySelector("polyline");
 
-function renderModal(trade: ClosedTradeItem) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderModal(trade: ClosedTradeItem, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <TradeCandlestickModal trade={trade} runId="run-abc" onClose={() => {}} />
@@ -520,7 +519,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     expect(within(campaign).getByText("— in / — out")).toBeInTheDocument();
     expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
     expect(screen.queryByTestId("campaign-lots-not-loaded")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Try again|Trying again/ })).not.toBeInTheDocument();
   });
 
   it("says a part share was paid at a price the run didn't record, and keeps the lot priced", async () => {
@@ -549,7 +548,58 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     );
   });
 
-  it("says the run's open lots and splits couldn't be loaded, and asks again on Retry", async () => {
+  it("gives a part share with no recorded price in its own split's shares, whatever split came after", async () => {
+    // 7 at $30 through a 3-for-2 are 10.5, recorded 10; a 2-for-1 then makes the 10 into 20.
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [order("2024-02-06", 7, 30)], count: 1 });
+    const held: ClosedTradeItem = {
+      ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 10, quantity: 20, current_price: 12, profit_loss: 40, return_pct: 0.2,
+      restated_from: { quantity: 7, entry_price: 30, splits: ["2024-02-13", "2024-02-21"], paid_out: [{ session: "2024-02-13", shares: 0.5 }] },
+    };
+    runHolds([held], { NVDA: [split("2024-02-13", 2 / 3, 10), split("2024-02-21", 0.5, 20)] });
+    renderModal(held);
+    await waitFor(() =>
+      expect(screen.getByTestId("campaign-basis-unknown").textContent).toBe(
+        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+      ),
+    );
+  });
+
+  it("puts the failed request first, then the lot that can't be priced, then the shares that can't be matched", async () => {
+    // A lot the run can't price, in a run with no record of splits.
+    const unknown: ClosedTradeItem = { ...UNKNOWN_SIBLING, id: OPEN_LOT.id };
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [order("2024-02-06", 10, 50)], count: 1 });
+    mockFetchRunClosedTrades.mockResolvedValue({ run_id: "run-abc", trades: [], open_trades: [unknown], splits: null, count: 0, open_count: 1 });
+    const { unmount } = renderModal(unknown);
+    await waitFor(() => expect(screen.getByTestId("campaign-not-priced").textContent).toBe(NOT_EVERY_LOT));
+    expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
+    unmount();
+    // The same lot when the request fails: only the failed request is named.
+    mockFetchRunClosedTrades.mockReset();
+    mockFetchRunClosedTrades.mockRejectedValue(new Error("503"));
+    renderModal(unknown);
+    await screen.findByTestId("campaign-lots-not-loaded");
+    for (const id of ["campaign-not-priced", "campaign-basis-unknown"]) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
+  });
+
+  it("keeps the figures it has read when asking again fails", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Read long ago, so opening the chart asks again; that request fails.
+    client.setQueryData(
+      ["backtest-closed-trades", "run-abc"],
+      { run_id: "run-abc", trades: [], open_trades: [], splits: TWO_FOR_ONE, count: 0, open_count: 0 },
+      { updatedAt: 1 },
+    );
+    mockFetchRunClosedTrades.mockReset();
+    mockFetchRunClosedTrades.mockRejectedValue(new Error("503"));
+    renderModal(CLOSED, client);
+    await waitFor(() => expect(client.getQueryState(["backtest-closed-trades", "run-abc"])?.status).toBe("error"));
+    expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5\.0%\)$/);
+    expect(screen.queryByTestId("campaign-lots-not-loaded")).not.toBeInTheDocument();
+  });
+
+  it("says the run's open lots and splits couldn't be loaded, and asks again on Try again", async () => {
     mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
     mockFetchRunClosedTrades.mockReset();
     mockFetchRunClosedTrades.mockRejectedValueOnce(new Error("503"));
@@ -562,7 +612,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
     expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
     expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     // Read this time: $4,200 out for $4,000 in over the 200 shares the 100 became.
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5\.0%\)$/));
     expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(2);
