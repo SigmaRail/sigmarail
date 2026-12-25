@@ -134,6 +134,14 @@ def _values(rows):
     return ", ".join("(" + ", ".join(f"'{v}'" for v in row) + ")" for row in rows)
 
 
+def _renames_insert(renames) -> str:
+    """The two ACTIONS rows of each rename: date, the ticker both are filed under, old name and,
+    where it is not that ticker, the name taken."""
+    return "INSERT INTO actions (date, ticker, contraticker, action) VALUES " + ", ".join(
+        f"('{day}', '{filed}', '{old}', 'tickerchangefrom'), ('{day}', '{filed}', '{(*took, filed)[0]}', 'tickerchangeto')"
+        for day, filed, old, *took in renames)
+
+
 def setup_statements() -> list[str]:
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", *ALL)]
     for name in ("price_renames.sql", "fundamentals_renames.sql"):
@@ -142,8 +150,7 @@ def setup_statements() -> list[str]:
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(LISTED)};\n",
-        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
-        + ", ".join(f"('{d}', '{n}', '{o}', 'tickerchangefrom')" for d, n, o in RENAMED) + ";\n",
+        _renames_insert(RENAMED) + ";\n",
         f"INSERT INTO sep (ticker, date, lastupdated) VALUES {_values(SEP)};\n",
         # The same key again, in a part of its own: one row, not two.
         f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEWA', '2010-01-04', '{LOADED}');\n",
@@ -629,7 +636,8 @@ def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(t
         "SELECT 'SEP', toString(1000 + number), concat('NEW', toString(number)), 'N', '2010-01-04', '2026-11-30', '2010-03-31' "
         "FROM numbers(1101)",
         "INSERT INTO actions (date, ticker, contraticker, action) "
-        "SELECT '2015-06-01', concat('NEW', toString(number)), concat('OLD', toString(number)), 'tickerchangefrom' FROM numbers(1100)",
+        "SELECT '2015-06-01', concat('NEW', toString(number)), concat(a.1, toString(number)), a.2 FROM numbers(1100) "
+        "ARRAY JOIN [('OLD', 'tickerchangefrom'), ('NEW', 'tickerchangeto')] AS a",
         "INSERT INTO sep (ticker, date, lastupdated) "
         f"SELECT concat('OLD', toString(number)), '2009-12-28', '{LOADED}' FROM numbers(1100)",
         # NEW1100 was never renamed.
@@ -764,7 +772,7 @@ def test_a_table_that_fails_leaves_the_others_in_a_report_marked_incomplete(brok
 
 def test_a_fundamentals_check_that_fails_leaves_the_report_incomplete(broken):
     """A rename with a row under its old name makes the check read sf2, which lacks its key here."""
-    broken.command("INSERT INTO actions (date, ticker, contraticker, action) VALUES ('2015-06-01', 'NEWA', 'OLDA', 'tickerchangefrom')")
+    broken.command(_renames_insert([("2015-06-01", "NEWA", "OLDA")]))
     broken.command("INSERT INTO sf2 (ticker, date) VALUES ('OLDA', '2014-02-03')")
     found = ti.report(ti.read_only(broken), TODAY, ("sep", "sf2"), pieces=1)
     check = found["refused_renames"]["sf2"]
@@ -880,8 +888,7 @@ def edge(tmp_path_factory):
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(EDGE_LISTED)}",
-        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
-        + ", ".join(f"('{d}', '{n}', '{o}', 'tickerchangefrom')" for d, n, o in EDGE_RENAMED),
+        _renames_insert(EDGE_RENAMED),
         "INSERT INTO sep (ticker, date, lastupdated) VALUES " + ", ".join(f"('{t}', '{d}', '{LOADED}')" for t, d in EDGE_SEP),
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
         + ", ".join(f"('{t}', '{d}', '{m}', '{q}', '{q}', '{LOADED}', {r})" for t, d, m, q, r in EDGE_SF1),
@@ -1070,6 +1077,133 @@ def test_a_fundamentals_check_split_to_fit_in_memory_refuses_what_the_command_re
     assert max(client.named) > 1 and 1 in client.named
 
 
+# A third world: renames filed under a later ticker than the one they gave. ACTIONS files a company's
+# renames under its latest ticker, and the ``tickerchangeto`` row says which name was taken that day.
+FILED_LISTED = [
+    ("SEP", "10", "SP", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "20", "C1", "Y", "1996-01-02", "1998-11-11", "1996-03-31"),
+    ("SEP", "21", "C", "N", "1996-01-02", "2026-11-30", "1996-03-31"),
+    ("SEP", "30", "PT", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "31", "YY", "N", "2005-01-03", "2026-11-30", "2005-03-31"),
+    ("SEP", "40", "HQ1", "Y", "1999-01-04", "2006-06-30", "1999-03-31"),
+    ("SEP", "41", "HQ", "N", "2010-01-04", "2026-11-30", "2010-03-31"),
+    ("SEP", "50", "MN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "60", "DN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "70", "SB", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "71", "SA", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "80", "SK", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "81", "PA", "N", "2018-01-02", "2026-11-30", "2018-03-31"),
+    ("SEP", "90", "EN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "91", "EN1", "Y", "2000-01-03", "2005-12-30", "2000-03-31"),
+]
+# date, the ticker both rows are filed under, old name, name taken
+FILED_RENAMED = [
+    ("2013-05-17", "SP", "MH", "MF"), ("2016-04-28", "SP", "MF", "SP"),
+    # 21 took CI on the day 20 gave C up, then C.
+    ("1998-11-12", "C1", "C", "C1"), ("1998-11-12", "C", "TV", "CI"), ("1998-12-04", "C", "CI", "C"),
+    # 30 gave PT up, 31 held it for three years, and 30 took it back.
+    ("2010-01-04", "PT", "PT", "PN"), ("2015-01-02", "PT", "PN", "PT"),
+    ("2011-01-03", "YY", "ZZ", "PT"), ("2014-01-03", "YY", "PT", "YY"),
+    # The delisted 40 took HQ, the bare name of its key. 41 holds HQ today.
+    ("2001-03-01", "HQ1", "QO", "QP"), ("2004-03-01", "HQ1", "QP", "HQ"),
+    # Two companies change names on one day.
+    ("2012-06-01", "SB", "SA", "SB"), ("2012-06-01", "SA", "SB", "SA"),
+    # The first three stayed filed under PK when 80 became SK. PA is 81's today.
+    ("2019-12-06", "PK", "CB", "VC"), ("2022-02-17", "PK", "VC", "PA"), ("2025-08-07", "PK", "PA", "PK"),
+    ("2026-10-06", "SK", "PK", "SK"),
+    ("2023-12-15", "PA", "VI", "BN"), ("2026-08-07", "PA", "BN", "PA"),
+    ("2010-03-01", "EN", "EP", "EM"), ("2013-03-01", "EN", "EM", "EN"),
+    # Not yet a rename: the day after TODAY.
+    ("2026-12-02", "FU", "SP", "FU"),
+]
+FILED_SF1 = [
+    ("MH", "2012-02-01"), ("MF", "2015-02-02"), ("SP", "2014-06-30"),
+    ("CI", "1998-11-20"), ("C", "1999-02-12"), ("C", "1999-02-15"),
+    ("EN", "2009-02-02"), ("EN", "2009-05-01"),
+]
+
+
+@pytest.fixture(scope="module")
+def filed(tmp_path_factory):
+    client = LocalClient(tmp_path_factory.mktemp("filed"))
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sf1")]
+    statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name == "sf1"]
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        f"VALUES {_values(FILED_LISTED)}",
+        _renames_insert(FILED_RENAMED),
+        # MO to MN has no row that says what was taken, and DO's date and ticker have two that differ.
+        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
+        "('2012-03-01', 'MN', 'MO', 'tickerchangefrom'), ('2012-03-01', 'DN', 'DO', 'tickerchangefrom'), "
+        "('2012-03-01', 'DN', 'DN', 'tickerchangeto'), ('2012-03-01', 'DN', 'DX', 'tickerchangeto')",
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{LOADED}')" for t, d in FILED_SF1),
+        "INSERT INTO sf1_rename_backup (ticker, date, dimension, reportperiod, calendardate, new_ticker, rename_date, reason) "
+        "VALUES ('EP', '2009-02-02', 'ARQ', '2009-02-02', '2009-02-02', 'EN', '2010-03-01', 'moved')",
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('sf1', '2010-03-01', 'EP', 'EN')",
+    ]
+    for statement in statements:
+        client.command(statement)
+    return client
+
+
+@pytest.mark.parametrize("permatickers, expected", [
+    pytest.param(["10"], [
+        ("10", "MF", "2013-05-17", "2016-04-28", "rename"), ("10", "MH", None, "2013-05-17", "rename"),
+        ("10", "SP", "2016-04-28", None, "rename+tickers"),
+    ], id="a name between the first and the latest"),
+    pytest.param(["20", "21"], [
+        ("20", "C", None, "1998-11-12", "numbered_key+rename"), ("21", "C", "1998-12-04", None, "rename+tickers"),
+        ("20", "C1", "1998-11-12", None, "rename+tickers"), ("21", "CI", "1998-11-12", "1998-12-04", "rename"),
+        ("21", "TV", None, "1998-11-12", "rename"),
+    ], id="a name taken weeks after another company gave it up"),
+    pytest.param(["30", "31"], [
+        ("30", "PN", "2010-01-04", "2015-01-02", "rename"), ("30", "PT", None, "2010-01-04", "rename"),
+        ("31", "PT", "2011-01-03", "2014-01-03", "rename"), ("30", "PT", "2015-01-02", None, "rename+tickers"),
+        ("31", "YY", "2014-01-03", None, "rename+tickers"), ("31", "ZZ", None, "2011-01-03", "rename"),
+    ], id="a name taken back after another company held it"),
+    pytest.param(["40", "41"], [
+        ("40", "HQ", None, "2006-07-01", "numbered_key"), ("41", "HQ", None, None, "tickers"),
+        ("40", "HQ1", "2004-03-01", None, "rename+tickers"), ("40", "QO", None, "2001-03-01", "rename"),
+        ("40", "QP", "2001-03-01", "2004-03-01", "rename"),
+    ], id="the bare name of a delisted company's numbered key"),
+    pytest.param(["70", "71"], [
+        ("70", "SA", None, "2012-06-01", "rename"), ("71", "SA", "2012-06-01", None, "rename+tickers"),
+        ("71", "SB", None, "2012-06-01", "rename"), ("70", "SB", "2012-06-01", None, "rename+tickers"),
+    ], id="two companies swap names on one day"),
+    pytest.param(["80", "81"], [
+        ("81", "BN", "2023-12-15", "2026-08-07", "rename"), ("80", "CB", None, "2019-12-06", "rename"),
+        ("80", "PA", "2022-02-17", "2025-08-07", "rename"), ("81", "PA", "2026-08-07", None, "rename+tickers"),
+        ("80", "PK", "2025-08-07", "2026-10-06", "rename"), ("80", "SK", "2026-10-06", None, "rename+tickers"),
+        ("80", "VC", "2019-12-06", "2022-02-17", "rename"), ("81", "VI", None, "2023-12-15", "rename"),
+    ], id="renames left filed under a ticker the company has since given up"),
+    # What the rename to MN or DN gave is not known: somebody held MO and DO, and nobody can say who.
+    pytest.param(["50", "60", ""], [
+        ("60", "DN", None, None, "tickers"), ("", "DO", None, "2012-03-01", "rename"),
+        ("50", "MN", None, None, "tickers"), ("", "MO", None, "2012-03-01", "rename"),
+    ], id="no name taken, or two"),
+])
+def test_a_rename_gives_the_name_taken_that_day_not_the_ticker_it_is_filed_under(filed, permatickers, expected):
+    assert [row for row in _rows(filed, ti.identity_sql()) if row[0] in permatickers] == expected
+
+
+def test_rows_under_a_middle_name_and_todays_have_the_one_owner(filed):
+    """C to 1999-02-12, 92 days after 20 gave it up, may be 20's or 21's. EN before 2013 may be 90's or 91's:
+    only the logged move, by a rename that gave 90 another name than EN, proves one of the two rows."""
+    parameters = {"today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 20, "refused_old": [], "refused_day": []}
+    piece = ti.read_piece(ti.read_only(filed), next(t for t in ti.TABLES if t.name == "sf1"), True, parameters, ti.MEMORY_LIMIT)
+    assert sorted(_piece_examples(piece, "one_owner")) == [
+        ("C", 1, ["21"]), ("CI", 1, ["21"]), ("MF", 1, ["10"]), ("MH", 1, ["10"]), ("SP", 1, ["10"]),
+    ]
+    assert _piece_examples(piece, "proven_backup") == [("EN", 1, ["90"])]
+    assert [(e["ticker"], e["rows"], e["could_own"]) for e in piece["examples_two_could_own"]] == [
+        ("C", 1, ["20", "21"]), ("EN", 1, ["90", "91"]),
+    ]
+    assert piece["rows"] == 8
+
+
 @pytest.fixture()
 def stopped(tmp_path):
     """Renames a stopped run left, as sf1 and its backup hold them.
@@ -1088,8 +1222,7 @@ def stopped(tmp_path):
         + _values([
             ("SEP", p, t, "N", "2000-01-03", "2026-11-30", "2000-03-31") for p, t in (("1100", "HC"), ("1200", "LB"), ("1300", "MB"))
         ]),
-        "INSERT INTO actions (date, ticker, contraticker, action) VALUES ('2012-03-01', 'HB', 'HA', 'tickerchangefrom'), "
-        "('2014-05-01', 'HC', 'HB', 'tickerchangefrom'), ('2012-03-01', 'MB', 'MA', 'tickerchangefrom')",
+        _renames_insert([("2012-03-01", "HB", "HA"), ("2014-05-01", "HC", "HB"), ("2012-03-01", "MB", "MA")]),
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
         + ", ".join(row.format(t, d, q, q, r) for t, d, q, r in [
             ("HA", "2012-02-15", "2011-12-31", 5), ("HC", "2012-02-15", "2011-12-31", 5),

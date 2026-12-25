@@ -95,6 +95,8 @@ COMPANY_LISTS = "'SEP', 'stocks', 'SFP', 'funds', 'SF1', 'fundamentals', 'inside
 # In SQL: a day after every stored row, and one before.
 NEVER, ALWAYS = "toDate('2149-06-06')", "toDate('1970-01-01')"
 NEVER_DAY = date(2149, 6, 6)
+# A delisted security's key: its symbol with a number added (ADR 0024 rule 4), such as BID1.
+NUMBERED_KEY = "^(.*[^0-9])[0-9]+$"
 # Renames per statement that names them: they are parameters, of at most 128 KiB each. The
 # plan names none; ClickHouse selects them from ACTIONS.
 RENAMES_PER_BATCH = 200
@@ -163,8 +165,10 @@ Key = Tuple[date, str, str]
 
 @dataclass(frozen=True)
 class Candidate:
-    """One rename, the first day of the old-symbol rows it may move, and the company's later renames.
+    """One rename, the first day of the old-symbol rows it may move, and the renames that move them on.
 
+    ``rename.new`` is the ticker ACTIONS files the rename under, where the rows go; the symbol the
+    company took that day can be another (``path``).
     ``problem`` says why ACTIONS and TICKERS cannot show whose the old symbol's rows are.
     """
 
@@ -172,19 +176,24 @@ class Candidate:
     since: date = EPOCH
     later: Tuple[Rename, ...] = ()
     problem: str = ""
+    # The symbols the company took from this rename on, with their dates; empty: those of the renames above.
+    path: Tuple[Tuple[date, str], ...] = ()
 
     @property
     def symbols(self) -> Tuple[str, ...]:
-        """The new symbol, then every symbol the company has had since."""
+        """The new symbol, then every symbol the rows go on to."""
         return (self.rename.new, *(r.new for r in self.later))
 
     def held(self, symbol: str) -> Tuple[date, date]:
-        """The day the company took ``symbol``, for the last time, and the day it left it."""
-        steps = (self.rename, *self.later)
-        for step, left in reversed(list(zip(steps, (*(r.date for r in self.later), NEVER_DAY)))):
-            if step.new == symbol:
-                return step.date, left
-        return self.rename.date, NEVER_DAY
+        """The day the company took ``symbol``, for the last time, and the day it left it.
+
+        A symbol no rename shows it taking has no such day: nothing sent for it is shown to be the company's.
+        """
+        path = self.path or tuple((r.date, r.new) for r in (self.rename, *self.later))
+        for (taken, name), left in reversed(list(zip(path, (*(day for day, _ in path[1:]), NEVER_DAY)))):
+            if name == symbol:
+                return taken, left
+        return NEVER_DAY, NEVER_DAY
 
 
 @dataclass
@@ -474,39 +483,81 @@ IN_RENAMES = " AND (o, n, toString(d)) IN arrayZip({o:Array(String)}, {n:Array(S
 def owners_sql() -> str:
     """The ``WITH`` clause both rename queries start with: who held which symbol, and when.
 
-    ``owned`` has each rename's path to the company's current symbol, the company
-    (``p``), the day it can have started (``first``) and the first quarter or price
-    TICKERS records for it (``recorded``). ``holders`` has every company known to
-    have held a symbol, from its own start to the day it left, and the ``name`` the vendor
-    gives with the rename.
+    ACTIONS files every rename of a company under one ``ticker``, the company's latest (``n``),
+    not the symbol it took that day. That is ``contraticker`` of the ``tickerchangeto`` row of the
+    same date and ticker (``took``): MHP to MHFI is filed under SPGI. ``took`` is empty, and the
+    company unknown, unless that date and ticker name exactly one symbol given up and one taken.
+
+    ``path`` is the rename and the company's later ones, as (date, symbol taken). A later rename is
+    the company's when it gives up the symbol taken, no other company arrived there in between,
+    and both are filed under the same ticker. Two more filings count as the same: the ticker of a
+    later rename away from ``n`` (the vendor files only some of a company's rows again after its
+    next rename), and any ticker after a row filed under the very symbol it took. A delisted
+    company's numbered key (HQ1) stands for the bare symbol at the path's end, which another
+    company may hold today. ``route`` is where the command moves the rows: to ``n``, then on with
+    each later rename of that symbol.
+
+    The company (``p``) is the one TICKERS lists under the ticker the path's last rename is filed
+    under (``listed_as``). It is empty when that ticker was given up or taken by another company
+    later, or when a later rename filed there doesn't join the path: TICKERS may then list another
+    company. ``first`` is the day it can have started and ``recorded`` the first quarter or price
+    TICKERS has for it.
+    ``holders`` has every company known to have held a symbol, from its own start to the day it
+    left, and the ``name`` the vendor gives with the rename.
     """
     never, always = NEVER, ALWAYS
     return f"""
 WITH RECURSIVE
-renames AS (
-    SELECT toString(contraticker) AS o, toString(ticker) AS n, toDate(date) AS d,
-           min(toString(name)) AS new_name, min(toString(contraname)) AS old_name
+changes AS (
+    SELECT toString(ticker) AS n, toDate(date) AS d, toString(action) AS way, toString(contraticker) AS symbol,
+           toString(name) AS new_name, toString(contraname) AS old_name
     FROM (SELECT * FROM actions FINAL) AS a
-    WHERE action = 'tickerchangefrom' AND ticker != '' AND contraticker != ''
-      AND toString(ticker) != toString(contraticker) AND toDate(date) <= {{today:Date}}
+    WHERE action IN ('tickerchangefrom', 'tickerchangeto') AND ticker != '' AND contraticker != ''
+      AND toDate(date) <= {{today:Date}}
+),
+taken AS (
+    SELECT n, d, if(uniqExactIf(symbol, way = 'tickerchangefrom') = 1 AND uniqExactIf(symbol, way = 'tickerchangeto') = 1,
+                    anyIf(symbol, way = 'tickerchangeto'), '') AS took
+    FROM changes GROUP BY n, d
+),
+renames AS (
+    SELECT c.symbol AS o, c.n AS n, c.d AS d, any(t.took) AS took, min(c.new_name) AS new_name, min(c.old_name) AS old_name
+    FROM changes AS c INNER JOIN taken AS t ON t.n = c.n AND t.d = c.d
+    WHERE c.way = 'tickerchangefrom' AND c.symbol != t.took
     GROUP BY o, n, d
 ),
-departures AS (SELECT o AS s, arraySort(groupArray((d, n))) AS gone FROM renames GROUP BY o),
-arrivals AS (SELECT n AS s, arraySort(groupArray((d, o))) AS came FROM renames GROUP BY n),
+departures AS (SELECT o AS s, groupArray((d, took, n)) AS gone FROM renames GROUP BY o),
+arrivals AS (SELECT took AS s, groupArray((d, o)) AS came FROM renames WHERE took != '' GROUP BY took),
+filings AS (SELECT n AS s, max(d) AS last_filed FROM renames GROUP BY n),
 steps AS (
-    SELECT r.o AS o, r.n AS n, r.d AS d, arrayFirst(x -> x.1 > r.d, g.gone) AS step
-    FROM renames AS r INNER JOIN departures AS g ON g.s = r.n INNER JOIN arrivals AS c ON c.s = r.n
-    WHERE step.2 != '' AND NOT arrayExists(x -> x.1 > r.d AND x.1 < step.1 AND x.2 != r.o, c.came)
+    SELECT r.o AS o, r.n AS n, r.d AS d,
+           arraySort(x -> (x.1, x.3 != r.n, x.2, x.3), arrayFilter(x -> x.1 > r.d, g.gone))[1] AS step
+    FROM renames AS r INNER JOIN departures AS g ON g.s = r.took INNER JOIN arrivals AS c ON c.s = r.took
+    LEFT JOIN departures AS f ON f.s = r.n
+    WHERE step.3 != '' AND (step.3 = r.n OR r.n = r.took OR arrayExists(x -> x.1 > r.d AND x.3 = step.3, f.gone))
+      AND NOT arrayExists(x -> x.1 > r.d AND x.1 < step.1 AND x.2 != r.o, c.came)
 ),
 chain AS (
-    SELECT o, n, d, o AS from_s, n AS to_s, d AS on_day, [(d, n)] AS path FROM renames
+    SELECT o, n, d, o AS from_s, took AS to_s, n AS filed, d AS on_day, [(d, took)] AS path, [(d, n)] AS route
+    FROM renames
     UNION ALL
-    SELECT c.o, c.n, c.d, c.to_s, s.step.2, s.step.1, arrayPushBack(c.path, s.step)
-    FROM chain AS c INNER JOIN steps AS s ON s.o = c.from_s AND s.n = c.to_s AND s.d = c.on_day
+    SELECT c.o, c.n, c.d, c.to_s, s.step.2, s.step.3, s.step.1, arrayPushBack(c.path, (s.step.1, s.step.2)),
+           if(c.route[-1].2 = c.to_s AND s.step.3 != c.to_s, arrayPushBack(c.route, (s.step.1, s.step.3)), c.route)
+    FROM chain AS c INNER JOIN (
+        -- As a value, the steps are worked out once, not again for each level of the recursion.
+        SELECT x.1 AS o, x.2 AS n, x.3 AS d, x.4 AS step
+        FROM (SELECT arrayJoin((SELECT groupArray((o, n, d, step)) FROM steps)) AS x)
+    ) AS s ON s.o = c.from_s AND s.n = c.filed AND s.d = c.on_day
 ),
 ends AS (
-    SELECT o, n, d, argMax((from_s, to_s), on_day) AS last, max(on_day) AS last_day, argMax(path, on_day) AS path
-    FROM chain GROUP BY o, n, d
+    SELECT o, n, d, last, last_day, route,
+           if(taken_path[-1].2 != '' AND extract(last.2, '{NUMBERED_KEY}') = taken_path[-1].2,
+              arrayPushBack(arrayPopBack(taken_path), (last_day, last.2)), taken_path) AS path
+    FROM (
+        SELECT o, n, d, argMax((from_s, filed), on_day) AS last, max(on_day) AS last_day,
+               argMax(route, on_day) AS route, argMax(path, on_day) AS taken_path
+        FROM chain GROUP BY o, n, d
+    )
 ),
 listed AS (
     SELECT s, p, min(if(fund, day, subtractYears(day, {START_MARGIN_YEARS}))) AS first, min(day) AS recorded
@@ -526,19 +577,24 @@ companies AS (
     FROM listed AS l GROUP BY s
 ),
 owned AS (
-    SELECT e.o AS o, e.n AS n, e.d AS d, e.path AS path,
-           if(arrayExists(x -> x.1 > e.last_day AND x.2 != e.last.1, a.came), '', c.p) AS p,
+    SELECT e.o AS o, e.n AS n, e.d AS d, e.path AS path, e.route AS route, e.last.2 AS listed_as,
+           if(path[-1].2 = '' OR f.last_filed > e.last_day
+              OR arrayExists(x -> x.1 > e.last_day AND x.2 != e.last.1, a.came)
+              OR arrayExists(x -> x.1 > e.last_day, g.gone), '', c.p) AS p,
            if(p = '', {always}, c.start) AS first, if(p = '', {always}, c.recorded) AS recorded,
            r.new_name AS name
     FROM ends AS e
     INNER JOIN renames AS r ON r.o = e.o AND r.n = e.n AND r.d = e.d
+    INNER JOIN filings AS f ON f.s = e.last.2
     LEFT JOIN companies AS c ON c.s = e.last.2
     LEFT JOIN arrivals AS a ON a.s = e.last.2
+    LEFT JOIN departures AS g ON g.s = e.last.2
 ),
 holders AS (
     SELECT s, groupArray((p, first, until, name)) AS held FROM (
         SELECT s, p, coalesce(first, {always}) AS first, {never} AS until, '' AS name FROM listed
-        UNION ALL SELECT n, p, first, if(length(path) > 1, path[2].1, {never}), name FROM owned
+        UNION ALL
+        SELECT path[1].2, p, first, if(length(path) > 1, path[2].1, {never}), name FROM owned WHERE path[1].2 != ''
         UNION ALL SELECT o, p, first, d, name FROM owned
     ) GROUP BY s
 )"""
@@ -561,10 +617,10 @@ def candidates_sql(batch: bool = False, stored_in: str = "") -> str:
 
     ``since`` is the first day that meets the last test. A company starts two years
     before its first quarter or price in TICKERS, a fund at its first price; a
-    company whose start is unknown may have started at any time. ``path`` is the
-    rename and the company's later ones; a later departure from the new symbol is
-    the company's only if no other company arrived there in between. A company that
-    later took its old symbol back needs no move, so that rename is left out.
+    company whose start is unknown may have started at any time. A rename whose rows
+    would go back to the old symbol (``symbols``, the ``route``'s) needs no move, so it
+    is left out. A company that had the old symbol twice gave it up twice: each rename
+    takes the rows dated after the one before it, unless that one is left out.
     ``batch`` keeps only the renames in the parameters o, n and d, ``stored_in`` those
     whose old symbol has rows in that table.
     """
@@ -573,14 +629,16 @@ def candidates_sql(batch: bool = False, stored_in: str = "") -> str:
         only += f" AND o IN (SELECT DISTINCT toString(ticker) FROM {stored_in})"
     never, always = NEVER, ALWAYS
     return f"""{owners_sql()},
-exits AS (SELECT o AS s, groupArray((d, p, path)) AS gone FROM owned GROUP BY o)
+exits AS (
+    SELECT o AS s, groupArray((d, p, path, has(arrayMap(x -> x.2, route), o))) AS gone FROM owned GROUP BY o
+)
 SELECT
     w.o AS o, w.n AS n, w.d AS d, r.new_name AS new_name, r.old_name AS old_name, w.path AS path,
-    arrayMap(x -> x.2, w.path) AS symbols, w.first AS first, w.recorded AS recorded,
+    w.route AS route, arrayMap(x -> x.2, w.route) AS symbols, w.first AS first, w.recorded AS recorded,
     arrayMin(arrayPushBack(
         arrayMap(h -> h.2, arrayFilter(h -> h.1 != w.p AND h.3 >= w.d, others.held)), {never}
     )) AS other_first,
-    arrayFilter(x -> x.1 < w.d AND NOT has(x.3, (w.d, w.n)), leavers.gone) AS before,
+    arrayFilter(x -> x.1 < w.d AND NOT (x.4 AND has(x.3, w.path[1])), leavers.gone) AS before,
     arrayMax(arrayPushBack(arrayMap(x -> x.1, before), {always})) AS left_on,
     if(arrayExists(x -> x.1 = left_on AND x.2 != w.p, before), left_on + {LATE_DAYS}, left_on) AS quiet_to,
     if(arrayExists(x -> x.1 > w.d AND x.2 = w.p, leavers.gone), w.d, other_first) AS explained_from,
@@ -701,8 +759,8 @@ def rivals_sql() -> str:
     """Per rename in the batch and later symbol of its company, when other companies may own that symbol's rows.
 
     The last value of a span says that TICKERS does not show whose it is, but the vendor's
-    rename gives it the same name as this one: the vendor files a company's earlier
-    renames under its current symbol, so they read as other companies arriving there.
+    rename gives it the same name as this one: an earlier rename of the same company whose
+    path ACTIONS does not complete reads as another company arriving there.
     """
     return f"""{owners_sql()}
 SELECT w.o AS o, w.n AS n, w.d AS d, w.s AS s,
@@ -710,7 +768,7 @@ SELECT w.o AS o, w.n AS n, w.d AS d, w.s AS s,
            h -> (h.2, if(h.3 = {NEVER}, h.3, h.3 + {LATE_DAYS}), h.1 = '' AND h.4 != '' AND h.4 = w.name),
            arrayFilter(h -> h.1 != w.p, others.held)
        ) AS spans
-FROM (SELECT o, n, d, p, name, arrayJoin(arrayMap(x -> x.2, path)) AS s FROM owned WHERE 1{IN_RENAMES}) AS w
+FROM (SELECT o, n, d, p, name, arrayJoin(arrayMap(x -> x.2, route)) AS s FROM owned WHERE 1{IN_RENAMES}) AS w
 INNER JOIN holders AS others ON others.s = w.s"""
 
 
@@ -1082,16 +1140,17 @@ class FundamentalsRenamer:
     def candidates(self) -> List[Candidate]:
         """Every rename that has happened, in date order: ACTIONS also lists announced ones."""
         found = []
-        for old, new, day, new_name, old_name, path, since, problem in self._query(
-            f"SELECT o, n, d, new_name, old_name, path, since, problem FROM ({candidates_sql()}) ORDER BY d, n, o",
+        for old, new, day, new_name, old_name, path, route, since, problem in self._query(
+            f"SELECT o, n, d, new_name, old_name, path, route, since, problem FROM ({candidates_sql()}) ORDER BY d, n, o",
             {"today": self.today.isoformat()},
         ):
-            steps = [(_as_date(step[0]), str(step[1])) for step in path]
+            steps = [(_as_date(step[0]), str(step[1])) for step in route]
             found.append(Candidate(
                 Rename(date=_as_date(day), old=str(old), new=str(new), name=str(new_name), contraname=str(old_name)),
                 _as_date(since),
                 tuple(Rename(date=d, old=before, new=s) for (_, before), (d, s) in zip(steps, steps[1:])),
                 str(problem),
+                tuple((_as_date(step[0]), str(step[1])) for step in path),
             ))
         self._found = found
         return found

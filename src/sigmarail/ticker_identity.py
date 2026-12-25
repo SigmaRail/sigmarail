@@ -38,6 +38,7 @@ from sigmarail.fundamentals_renames import (
     COVERED_TABLES,
     LATE_DAYS,
     NEVER,
+    NUMBERED_KEY,
     REFUSED,
     RENAMES_PER_BATCH,
     START_MARGIN_YEARS,
@@ -92,8 +93,6 @@ UNMATCHED = ("two_could_own", "proofs_disagree", "no_owner")
 TO_PLACEHOLDER = (*UNMATCHED, "refused_rename")
 
 RENAME, TICKERS, NUMBERED = "rename", "tickers", "numbered_key"
-#: A delisted security's key: its symbol with a number added (ADR 0024 rule 4), such as BID1.
-NUMBERED_KEY = "^(.*[^0-9])[0-9]+$"
 
 
 @dataclass(frozen=True)
@@ -131,7 +130,7 @@ TABLE_NAMES = tuple(t.name for t in TABLES)
 def identity_ctes() -> str:
     """``owners_sql`` with three more parts: ``chains``, ``lives`` and ``spans``. It needs the parameter ``today``.
 
-    ``chains`` is ``owned``, each rename with the security its path of renames ends at, with one
+    ``chains`` is ``owned``, each rename with the security it is filed under, with one
     correction: where that security's start (two years before its first price or quarter) is
     after the path's last rename, it cannot be the company that was renamed (``early``). The
     vendor sometimes records a delisted company's rename under the bare name another security
@@ -145,13 +144,14 @@ def identity_ctes() -> str:
 
     ``spans`` has one row per security (``p``), name (``s``) and the day it gave the name up
     (``held_to``, not included; open is 2149-06-06). ``held_from`` is the day a rename gave it the
-    name, or 1970-01-01 where none is recorded. ``p`` is empty where a rename's company is not
+    name, or 1970-01-01 where none is recorded. A rename gives the symbol taken that day, which can
+    differ from the ticker it is filed under (``n``). ``p`` is empty where a rename's company is not
     known: somebody held the name, and nobody can say who.
     """
     never, always = NEVER, ALWAYS
     return f"""{owners_sql()},
 chains AS (
-    SELECT w.o AS o, w.n AS n, w.d AS d, w.path AS path, w.p AS listed_p,
+    SELECT w.o AS o, w.n AS n, w.d AS d, w.path AS path, w.listed_as AS listed_as, w.p AS listed_p,
            w.p != '' AND w.first != {always} AND w.first > w.path[length(w.path)].1 AS early,
            if(early, '', w.p) AS p
     FROM owned AS w
@@ -180,10 +180,10 @@ spans AS (
         SELECT p, x.1 AS s, x.2 AS f, x.3 AS t, '{RENAME}' AS e
         FROM (
             SELECT c.p AS p, arrayJoin([
-                (c.n, c.d, if(length(c.path) > 1, c.path[2].1, {never})), (c.o, {always}, c.d)
+                (c.path[1].2, c.d, if(length(c.path) > 1, c.path[2].1, {never})), (c.o, {always}, c.d)
             ]) AS x
             FROM chains AS c
-        )
+        ) WHERE s != ''
         UNION ALL
         SELECT toString(permaticker), extract(toString(ticker), '{NUMBERED_KEY}'), {always},
                coalesce(max(toDateOrNull(toString(lastpricedate))) + 1, {never}), '{NUMBERED}'
@@ -259,10 +259,10 @@ WHERE s.held_from = {ALWAYS} AND l.first_price = {ALWAYS}"""
 
 
 def set_aside_sql() -> str:
-    """Renames not given to today's holder of the name they end at: that security started after them."""
+    """Renames not given to today's holder of the ticker they are filed under: it started after them."""
     return f"""{identity_ctes()}
 SELECT c.d AS rename_date, c.o AS old_ticker, c.n AS new_ticker, c.listed_p AS not_given_to,
-       c.path[length(c.path)].2 AS todays_name
+       c.listed_as AS todays_name
 FROM chains AS c WHERE c.early ORDER BY rename_date, old_ticker, new_ticker"""
 
 
@@ -331,8 +331,8 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     another security takes the name.
 
     A proof only chooses among those who could own the row. A backup row says a logged rename
-    moved the row here on its rename date: it proves the owner where exactly one identified
-    security took the name on that date. A reviewed list's row (``reassigned``) names today's
+    moved the row here on its rename date: it proves the owner where the renames filed under
+    this ticker on that date are exactly one identified security's. A reviewed list's row (``reassigned``) names today's
     holder. A proof that names nobody who could own the row proves nothing.
 
     No lambda here captures an array column: ClickHouse copies a captured array once per element.
@@ -350,13 +350,13 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     if table.prices:
         # ``back``: the start of the unbroken block of rows that ends at the security's first price.
         names = f"""(
-            SELECT t, held, solo, crowded,
+            SELECT t, held, moves, solo, crowded,
                    if(solo AND start != {always}, ds[arrayMax(arrayFilter(
                        (i, gap) -> i <= pos AND (i = 1 OR gap > {GAP_DAYS}), arrayEnumerate(ds),
                        arrayDifference(arrayMap(d -> toInt32(d), ds))
                    ))], {always}) AS back
             FROM (
-                SELECT x.t AS t, k.held AS held, k.solo AS solo, k.crowded AS crowded, k.held[1].4 AS start,
+                SELECT x.t AS t, k.held AS held, k.moves AS moves, k.solo AS solo, k.crowded AS crowded, k.held[1].4 AS start,
                        arraySort(arrayDistinct(arrayPushBack(x.days, start))) AS ds, indexOf(ds, start) AS pos
                 FROM (
                     SELECT toString(ticker) AS t, groupUniqArray(toDate(`date`)) AS days
@@ -394,8 +394,9 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     owned = ", ".join(f"'{o}'" for o in OWNED)
     margin = "0" if table.prices else f"outcome IN ({owned}) AND mine.9 != {always} AND day < mine.9"
     return f"""{identity_ctes()},
+filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM chains GROUP BY n),
 names AS (
-    SELECT s, solo, crowded,
+    SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
            arrayMap(h -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, if(h.6 = {never}, {never}, arrayMin(arrayPushBack(
                arrayMap(x -> x.7 + {LATE_DAYS}, arrayFilter(x -> x.1 != h.1 AND x.7 > h.6, held0)), {never})))), held0) AS held
     FROM (
@@ -405,7 +406,7 @@ names AS (
                            if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
                            s.current, if(l.p = '', {always}, l.recorded))) AS held0
         FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
-    )
+    ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
 ),
 other_names AS (
     SELECT p, a.1 AS t, b.1 AS n, least(a.2, b.2) AS reach
@@ -470,7 +471,7 @@ FROM (
                                if(holder != '' AND length(could) > 1 AND has(could, holder) AND took != {always}
                                   AND stamp > took, holder, '') AS by_stamp,
                                -- Which backup rows prove anything is said once, in the join's WHERE: a
-                               -- logged move names the one security that took the name that day, and
+                               -- logged move names the one security renamed that day under this ticker, and
                                -- the reviewed list names the holder it moved the row to.
                                multiIf(b_kind = '', '', b_kind = 'moved', if(length(movers) = 1, movers[1], ''),
                                        holder) AS named,
@@ -485,7 +486,7 @@ FROM (
                                    arrayDistinct(arrayMap(h -> h.1, arrayFilter(h -> h.8, n.held))) AS holders,
                                    if(length(holders) = 1, holders[1], '') AS holder,
                                    arrayFirst(h -> h.8 AND h.1 = holder, n.held).7 AS took,
-                                   arrayDistinct(arrayMap(h -> h.1, arrayFilter(h -> h.2 = g.b_day, n.held))) AS movers
+                                   arrayDistinct(arrayMap(x -> x.2, arrayFilter(x -> x.1 = g.b_day, n.moves))) AS movers
                             FROM ({rows}
                             ) AS g
                             LEFT JOIN {names}
