@@ -3,7 +3,7 @@
   "version": 1,
   "id": "partial_profit",
   "title": "Partial profit at a multiple of risk",
-  "summary": "Sells partial_profit_take_frac of the position once it reaches partial_profit_take_r R, once per position.",
+  "summary": "Sells part of a position once, when its gain reaches a set multiple of R.",
   "slots": [
     "risk"
   ],

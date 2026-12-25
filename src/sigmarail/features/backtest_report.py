@@ -519,29 +519,64 @@ def _metric_highlights(run: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     return highlights
 
 
+#: The message LEAN puts on the sale it makes itself when a held symbol delists
+#: (``BrokerageTransactionHandler.LiquidateFromDelistingTag``).
+DELISTING_SALE_MESSAGE = "Liquidate from delisting"
+
+
+def _is_delisting_sale(order: dict[str, Any], event: dict[str, Any]) -> bool:
+    """ADR 0046 rule 5, amended: the engine's own sale of a delisted symbol. It is made outside
+    the fill model, so no cost term is evaluated, and the engine recorded a fee of 0 on it."""
+    fee = event.get("fee")
+    return (
+        event.get("message") == DELISTING_SALE_MESSAGE
+        and isinstance(fee, (int, float)) and not isinstance(fee, bool) and fee == 0
+        and order.get("order_type") is None
+    )
+
+
 def v3_cost_totals(v3_sessions: Any) -> dict[str, Any] | None:
     """ADR 0046 rule 5: the dollars each cost term charged over the run, from the per-fill costs
-    the harness recorded with expression costs. ``None`` when no fill recorded them."""
+    the harness recorded with expression costs. ``fills`` counts the fills whose charge is known.
+
+    A sale the engine makes when a symbol delists is outside the fill model: it is charged 0, and
+    counts as a fill with 0 for every term. Any other fill without recorded costs makes every
+    term ``None``, and a fill that left one term out makes that term ``None``: the total isn't
+    known, and a missing term is never added as 0 (#1486). A recorded 0 is a number and stays one.
+
+    ``None`` when no fill's charge is known, and for a run that recorded no per-fill costs at
+    all: its delisting sales alone don't make the other fills' costs 0."""
     orders = v3_sessions.get("orders") if isinstance(v3_sessions, dict) else None
-    totals = {"slippage": 0.0, "commission": 0.0, "fees": 0.0}
-    fills = capped = 0
+    totals: dict[str, float | None] = {"slippage": 0.0, "commission": 0.0, "fees": 0.0}
+    recorded = delisting_sales = unrecorded = capped = 0
     for order in orders if isinstance(orders, list) else []:
         if not isinstance(order, dict):
             continue
         filled = 0
         for event in order.get("events") or []:
-            costs = event.get("costs") if isinstance(event, dict) else None
+            if not isinstance(event, dict):
+                continue
+            quantity = abs(int(event.get("fill_quantity") or 0))
+            filled += quantity
+            costs = event.get("costs")
             if isinstance(costs, dict):
-                fills += 1
-                for term in totals:
-                    totals[term] += float(costs.get(term) or 0.0)
-            if isinstance(event, dict):
-                filled += abs(int(event.get("fill_quantity") or 0))
+                recorded += 1
+            elif not quantity:
+                continue  # not a fill: nothing to charge
+            elif _is_delisting_sale(order, event):
+                delisting_sales += 1
+                continue  # charged a known 0: the totals stand
+            else:
+                unrecorded += 1
+            for term, total in totals.items():
+                value = costs.get(term) if isinstance(costs, dict) else None
+                known = isinstance(value, (int, float)) and not isinstance(value, bool)
+                totals[term] = total + float(value) if known and total is not None else None
         if order.get("status") in ("canceled", "partially_filled") and 0 < filled < abs(int(order.get("quantity") or 0)):
             capped += 1
-    if not fills:
+    if not recorded and (unrecorded or not delisting_sales):
         return None
-    return {"fills": fills, **totals, "partial_orders": capped}
+    return {"fills": recorded + delisting_sales, **totals, "partial_orders": capped}
 
 
 def _run_costs(ledger: Any) -> dict[str, Any]:

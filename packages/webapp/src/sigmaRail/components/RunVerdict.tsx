@@ -166,11 +166,15 @@ export function costsPhrase(report: BacktestReport): string {
   return parts.length ? parts.join("; ") : "costs stated";
 }
 
-/** Total costs charged over the run, as recorded: the cost totals, else the fees. */
-export function totalCosts(report: BacktestReport): { value: number; title: string; label: string } | null {
+/**
+ * Total costs charged over the run, as recorded: the cost totals, else the fees. The value is null
+ * when a fill left a term out: the total isn't known, and a missing term is never added as 0 (#1486).
+ */
+export function totalCosts(report: BacktestReport): { value: number | null; title: string; label: string } | null {
   const totals = report.costs?.totals;
   if (totals) {
-    const sum = (num(totals.slippage) ?? 0) + (num(totals.commission) ?? 0) + (num(totals.fees) ?? 0);
+    const terms = [num(totals.slippage), num(totals.commission), num(totals.fees)];
+    const sum = terms.reduce<number | null>((total, term) => (total == null || term == null ? null : total + term), 0);
     return { value: sum, title: "Trading costs", label: "The run's trading costs: fees (commission and fees) and slippage, in dollars." };
   }
   // Without recorded cost totals only the fees are known; slippage and commission are not.
@@ -267,7 +271,7 @@ export function RunVerdict({
         <Metric
           topic="model:run.costs"
           label={costs?.title ?? "Costs"}
-          value={costs ? formatMoney(costs.value, { digits: 2 }) : MISSING}
+          value={costs?.value != null ? formatMoney(costs.value, { digits: 2 }) : MISSING}
           definition={costs?.label}
         />
       </div>

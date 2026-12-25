@@ -1564,7 +1564,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "f8f3f2186e5f789e5f543e4653158a36a1cd2007f962a619a1e96a617463959a",
+      "sql_sha256": "7f3a6f23595e54ef67c2a50e85399d17ce532099176c64a8e3bb9ce2eb59d9c2",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },

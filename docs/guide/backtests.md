@@ -3,7 +3,8 @@
 A [backtest](glossary.md#backtest) replays the past one trading day at a time and shows what your
 strategy's rules would have done. Each day the strategy makes one decision, using only the data it
 would have had at that moment. Its orders fill against stored daily prices by fixed rules, and the
-costs you enter are taken from every fill. It's a model of trading, not a record of it.
+costs you enter are taken from every fill your rules cause (a stock that stops trading is sold for
+you, free of costs). It's a model of trading, not a record of it.
 
 Backtests live under **Backtests** in Studio's left menu: **Strategies** holds what you've written,
 and **Runs** holds every backtest of it.
@@ -173,7 +174,12 @@ It can't show what the market will do next, and its fills are a model:
 - Under Trade at the close, a backtest decides on the session's official close, and a market
   order at the close fills at that same close. Live trading can't see that close in time; [the 15:45
   stand-in](glossary.md#close_stand_in) explains the difference.
-- Slippage is the fixed amount you entered, on every fill.
+- Slippage is the fixed amount you entered, on every fill your rules cause.
+- **A stock that stops trading is sold for you.** When a stock you hold is delisted, the backtest
+  sells the whole position after the stock's last session, at the last price it had for that stock.
+  None of your rules places this sale. It pays no commission, fee or slippage, so **Trading costs**
+  count it as $0.00. That price can flatter the run. After a bankruptcy, the last price is usually a
+  few cents to a few dimes, because most of the fall has already happened by then.
 
 ### Before you believe a good result
 

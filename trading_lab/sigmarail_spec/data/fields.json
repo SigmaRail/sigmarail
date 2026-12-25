@@ -18306,7 +18306,7 @@
     },
     {
       "column": "capex_yoy_growth",
-      "description": "kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.",
+      "description": "kind=sigmarail_derived. (capex_abs - capex_abs four trailing-year rows earlier) / its absolute value; unknown when either value is unknown, the earlier value is 0, or the company has fewer than four earlier rows.",
       "id": "sigmarail.field.mrt_derived.capex_yoy_growth.capex_yoy_growth",
       "lineage_roots": [
         "actions",
@@ -18316,7 +18316,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "kind=sigmarail_derived. (capex_abs - lag4(capex_abs)) / nullIf(abs(lag4(capex_abs)), 0) when >=5 TTM points.",
+        "definition": "kind=sigmarail_derived. (capex_abs - capex_abs four trailing-year rows earlier) / its absolute value; unknown when either value is unknown, the earlier value is 0, or the company has fewer than four earlier rows.",
         "id": "sigmarail.mart.mrt_derived.capex_yoy_growth",
         "kind": "concept",
         "title": "capex yoy growth"

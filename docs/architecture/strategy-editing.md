@@ -82,11 +82,12 @@ Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by
 | `set_def` | `name`, `value` (an expression, or `null` to remove) | adds, replaces or removes the def | removing an unknown name |
 | `set_regime` | `value` (a regime block, or `null` to remove; ADR 0033) | declares, replaces or removes the regime block | |
 | `set_risk_mode` | `mode` (`none` or `rules`), `discard_rules` (bool) | switches the Risk form | switching to `none` while rules exist and `discard_rules` is false |
+| `insert_method` | `method` (a method ID from the catalog; [0054](../adr/0054-slot-authoring-facts.md) rule 5) | applies the method's operations to the document as it stands at that point in the batch; its rules go first in their slot | the ID is unknown; a rule, param or def it writes already exists; the document already has a query, a regime or an allocation field it sets; a method it requires is not inserted; a method it requires is not in the catalog (code `catalog_fault`, a fault in the catalog and not in the document) |
 
 `edits.apply(document, operations) -> EditResult(document, touched)`:
 - It is pure and copies the input.
 - `touched` is the set of item keys changed. `add_rule`, `remove_rule` and `move_rule` also touch `<slot>.order`.
-- On a failure it raises `EditError(index, code, message)` and nothing is applied.
+- On a failure it raises `EditError(index, code, message)` and nothing is applied. `index` is the operation's place in the batch, for `insert_method` too: a method's own operations are never numbered.
 - Operations don't check expression contents. That is `diagnose`'s job, so an agent may add a rule whose condition it fills in later.
 
 ### 3.5 Blank documents and the reference merge

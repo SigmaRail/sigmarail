@@ -627,9 +627,8 @@ function ReportPanel({
             trades={
               closedTradesQuery.isLoading
                 ? "loading"
-                : closedTradesQuery.data && !closedTradesQuery.data.error
-                  ? closedTradesQuery.data.total
-                  : null
+                : // #1486: null when the run didn't record the count, or it couldn't be read: unknown, not 0.
+                  (closedTradesQuery.data?.total ?? null)
             }
           />
 
@@ -705,6 +704,7 @@ function ReportPanel({
             trades={closedTradesQuery.data?.trades ?? []}
             openTrades={closedTradesQuery.data?.open_trades ?? []}
             total={closedTradesQuery.data?.total}
+            totalReason={closedTradesQuery.data?.total_reason}
             openTotal={closedTradesQuery.data?.open_count}
             status={panelStatus(closedTradesQuery, { what: "the trade log" })}
             onSelectTrade={(t) => handleSelectTrade(t)}

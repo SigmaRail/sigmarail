@@ -359,25 +359,6 @@ export const Profile = () => {
           </CardContent>
         </Card>
 
-        {/* Active Sessions Card */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Monitor className="h-5 w-5" />
-              <FormattedMessage defaultMessage="Active Sessions" id="Auth / Profile details / Sessions header" />
-            </CardTitle>
-            <CardDescription>
-              <FormattedMessage
-                defaultMessage="View and manage your active sign-in sessions across devices"
-                id="Auth / Profile details / Sessions label"
-              />
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ActiveSessions />
-          </CardContent>
-        </Card>
-
         {/* Connected Apps Card */}
         <Card>
           <CardHeader>
@@ -394,6 +375,25 @@ export const Profile = () => {
           </CardHeader>
           <CardContent>
             <ConnectedApps />
+          </CardContent>
+        </Card>
+
+        {/* Active Sessions Card */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Monitor className="h-5 w-5" />
+              <FormattedMessage defaultMessage="Active Sessions" id="Auth / Profile details / Sessions header" />
+            </CardTitle>
+            <CardDescription>
+              <FormattedMessage
+                defaultMessage="View and manage your active sign-in sessions across devices"
+                id="Auth / Profile details / Sessions label"
+              />
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ActiveSessions />
           </CardContent>
         </Card>
       </div>

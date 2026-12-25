@@ -228,12 +228,14 @@ export const ConnectedApps = () => {
         <ConnectedApp key={app.id} app={app} />
       ))}
       <div className="space-y-1 text-xs text-muted-foreground">
-        <p>
-          <FormattedMessage
-            defaultMessage="Each app gives its own name. SigmaRail doesn't check it."
-            id="Connected apps / Names"
-          />
-        </p>
+        {apps.length > 0 && (
+          <p>
+            <FormattedMessage
+              defaultMessage="Each app gives its own name. SigmaRail doesn't check it."
+              id="Connected apps / Names"
+            />
+          </p>
+        )}
         <p>
           <FormattedMessage
             defaultMessage="Every connected app can see your name, email address, picture and language, and whether two-factor authentication is on. It can also see your organizations, their billing email addresses, and your role and permissions in each."

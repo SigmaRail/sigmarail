@@ -86,6 +86,11 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
     );
   }
 
+  // #1486: closed trades that weren't recorded are a null count, never an empty list: a run that
+  // recorded none serves 0 and reads as it always has. The sentence shown is the one the server serves.
+  const notRecorded = data.summary.total_trades == null;
+  const notRecordedReason = notRecorded ? data.reason : null;
+
   const maxSectorPnl = Math.max(
     ...data.sectors.map((s) => Math.abs(s.total_pnl)),
     1,
@@ -97,26 +102,29 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
       <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
           <span className="text-[10.5px] font-medium text-ink-faint">Total closed-trade P/L</span>
-          <p className={`mt-1 font-mono text-lg font-bold ${tone(data.summary.total_pnl)}`}>{pnl(data.summary.total_pnl)}</p>
-          <span className="text-[10px] text-ink-muted">Across {plural(data.summary.total_trades, "closed trade")}</span>
+          {/* #1486: a run that didn't record its closed trades has neither figure; the served reason says so. */}
+          <p className={`mt-1 font-mono text-lg font-bold ${data.summary.total_pnl == null ? "text-ink" : tone(data.summary.total_pnl)}`}>{pnl(data.summary.total_pnl)}</p>
+          <span data-testid="attribution-trade-count" className="text-[10px] text-ink-muted">
+            {data.summary.total_trades == null ? data.reason : `Across ${plural(data.summary.total_trades, "closed trade")}`}
+          </span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
           <span className="text-[10.5px] font-medium text-ink-faint">Top sector</span>
-          <p className="mt-1 truncate text-base font-bold text-ink">{data.summary.top_sector}</p>
+          <p className="mt-1 truncate text-base font-bold text-ink">{notRecorded ? MISSING : data.summary.top_sector}</p>
           <span className="font-mono text-[10.5px] font-semibold text-accent">{pnl(data.summary.top_sector_pnl)}</span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
           <span className="text-[10.5px] font-medium text-ink-faint">Best market regime</span>
-          <p className="mt-1 truncate text-xs font-bold text-ink">{data.summary.best_regime}</p>
+          <p className="mt-1 truncate text-xs font-bold text-ink">{notRecorded ? MISSING : data.summary.best_regime}</p>
           <span className="text-[10px] text-ink-muted">Highest total P/L of its closed trades</span>
         </div>
 
         <div className="rounded border border-line bg-surface p-3 shadow-sm">
           <span className="text-[10.5px] font-medium text-ink-faint">Sectors traded</span>
-          <p className="mt-1 font-mono text-lg font-bold text-ink">{formatNumber(data.sectors.length)}</p>
-          <span className="text-[10px] text-ink-muted">{plural(data.industries.length, "industry", "industries")}</span>
+          <p className="mt-1 font-mono text-lg font-bold text-ink">{notRecorded ? MISSING : formatNumber(data.sectors.length)}</p>
+          {notRecorded ? null : <span className="text-[10px] text-ink-muted">{plural(data.industries.length, "industry", "industries")}</span>}
         </div>
       </div>
 
@@ -129,6 +137,9 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
           </p>
         </div>
 
+        {notRecordedReason ? (
+          <p data-testid="regime-not-recorded" className="mt-4 text-[12px] text-ink-muted">{notRecordedReason}</p>
+        ) : null}
         <div data-testid="regime-cards" className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-3">
           {data.regimes.map((reg) => {
             const isBull = reg.regime.includes("Bull");
@@ -243,7 +254,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
             persistColumns={false}
             showColumnToggle={false}
             showDensityToggle={false}
-            emptyLabel="No closed trades with a sector"
+            emptyLabel={notRecordedReason || "No closed trades with a sector"}
           />
         </div>
       </div>

@@ -55,3 +55,39 @@ describe("the trade log writes values with the shared helper (#1003 step 4)", ()
     expect(closedWinRateWords(520, 1200, 1500)).toBe("520 of 1,200 loaded of 1,500 closed trades made money before fees (43%)");
   });
 });
+
+describe("a closed-trade count the run didn't record is unknown, not 0 (#1486)", () => {
+  const NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known.";
+  const OPEN_LOT: ClosedTradeItem = { ...TRADE, id: "open_1", symbol: "BBB", exit_time: null, status: "OPEN" };
+  const renderTable = (props: Partial<Parameters<typeof ClosedTradesTable>[0]>) =>
+    render(
+      <MemoryRouter>
+        <ClosedTradesTable trades={[]} {...props} />
+      </MemoryRouter>,
+    );
+
+  it("says why in place of the closed-trades table, and still shows the open lots", () => {
+    renderTable({ openTrades: [OPEN_LOT], total: null, totalReason: NOT_RECORDED, openTotal: 1 });
+    expect(screen.getByTestId("closed-trades-not-recorded")).toHaveTextContent(NOT_RECORDED);
+    const count = screen.getByTestId("closed-trades-count");
+    expect(count).toHaveTextContent(/^—$/);
+    expect(count).toHaveAttribute("title", "Not recorded for this run");
+    // No "All (0) / Wins (0) / Losses (0)" and no "No trades match" beside an unknown count.
+    expect(screen.queryByRole("button", { name: "All (0)" })).toBeNull();
+    expect(screen.queryByText("No trades match this filter.")).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: /Exit date/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: /Open lots\s*1/ })).toBeInTheDocument();
+  });
+
+  it("shows the sentence when the run has no open lot either", () => {
+    renderTable({ total: null, totalReason: NOT_RECORDED });
+    expect(screen.getByTestId("closed-trades-not-recorded")).toHaveTextContent(NOT_RECORDED);
+  });
+
+  it("reads 0 when no trade closed", () => {
+    renderTable({ openTrades: [OPEN_LOT], total: 0, totalReason: null, openTotal: 1 });
+    expect(screen.getByTestId("closed-trades-count")).toHaveTextContent(/^0$/);
+    expect(screen.queryByTestId("closed-trades-not-recorded")).toBeNull();
+    expect(screen.getByRole("button", { name: "All (0)" })).toBeInTheDocument();
+  });
+});

@@ -3213,6 +3213,8 @@ export type Query = {
   sigmarailStrategyFactors?: Maybe<Scalars['GenericScalar']['output']>;
   /** Validate a PipelineDocument and report runtime-contract errors and warnings. */
   sigmarailStrategyLint?: Maybe<Scalars['GenericScalar']['output']>;
+  /** The method catalog: ready-made rules for the five slots. Each method says what it does, which slots it fills, its settings with their starting values, the methods it needs first, and the Universe fields it reads. Filter by slot or by id. Naming ids also returns the operations each method would apply. A method marked unverified has no checked source. Read-only. */
+  sigmarailStrategyMethods?: Maybe<Scalars['GenericScalar']['output']>;
   /** Return the canonical SigmaRail PipelineDocument JSON schema for strategy authoring. */
   sigmarailStrategyPipelineSchema?: Maybe<Scalars['GenericScalar']['output']>;
   /** Return the canonical PortfolioDocument schema for portfolio strategy authoring. */
@@ -3881,6 +3883,13 @@ export type QuerySigmarailStrategyFactorsArgs = {
 
 export type QuerySigmarailStrategyLintArgs = {
   pipeline: Scalars['GenericScalar']['input'];
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyMethodsArgs = {
+  ids?: InputMaybe<Array<Scalars['String']['input']>>;
+  slot?: InputMaybe<Scalars['String']['input']>;
   tenantId: Scalars['ID']['input'];
 };
 
