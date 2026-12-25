@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
+import { resizeAll, resizeObservers, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { DayZeroShiftedTimelinePanel, pct, returnTicks, sessionDates } from "./DayZeroShiftedTimelinePanel";
@@ -306,7 +306,7 @@ describe("the return axis is worked out from the run's own returns (#1467)", () 
   const axisLabels = () =>
     Array.from(document.querySelectorAll('svg text[text-anchor="end"]'))
       .map((label) => label.textContent!);
-  const gridLines = () => document.querySelectorAll('svg line[stroke-dasharray="3 3"]').length;
+  const gridLines = () => document.querySelectorAll("svg line.stroke-line").length;
 
   it("labels a 20% fall down to −20%, with a grid line beside each label", async () => {
     // Day 0 is 100,000 and the last of the 12 sessions (the curve's 19th day) is 80,000.
@@ -333,9 +333,9 @@ describe("the return axis is worked out from the run's own returns (#1467)", () 
   it("puts the line's lowest and highest points on the first and last labels' grid lines", async () => {
     renderPanel({ isV3: true, equity: (i) => 100_000 - (i * 20_000) / 18 });
     await waitFor(() => expect(dayRows().length).toBe(12));
-    // The plot is 164 high from y = 24: 0% at the top, −20% at the bottom, y = 188.
+    // The plot is 150 high from y = 38: 0% at the top, −20% at the bottom, y = 188.
     const points = document.querySelector("svg polyline")!.getAttribute("points")!.split(" ");
-    expect(Number(points[0]!.split(",")[1])).toBeCloseTo(24, 6);
+    expect(Number(points[0]!.split(",")[1])).toBeCloseTo(38, 6);
     expect(Number(points[points.length - 1]!.split(",")[1])).toBeCloseTo(188, 6);
   });
 });
@@ -442,17 +442,27 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
     expect(label(/^Best /).getAttribute("class")).toBe("fill-ink");
     expect(label(/Time-Stop/).getAttribute("class")).toBe("fill-current text-warn");
 
-    const grid = Array.from(chart().querySelectorAll('line[stroke-dasharray="3 3"]'));
+    // Grid lines are solid and 1 px, in the border's colour.
+    const grid = Array.from(chart().querySelectorAll("line.stroke-line"));
     expect(grid.length).toBe(5);
-    for (const el of grid) expect(el.getAttribute("class")).toBe("stroke-line");
-    expect(chart().querySelector("polyline")!.getAttribute("class")).toBe("stroke-accent");
-    // The 0% line and the day 0 line are the only solid ones.
-    const solid = Array.from(chart().querySelectorAll("line:not([stroke-dasharray])"));
-    expect(solid.map((el) => el.getAttribute("class"))).toEqual(["stroke-ink-muted", "stroke-ink-muted"]);
-    expect(chart().querySelector('line[stroke-dasharray="4 4"]')!.getAttribute("class")).toBe("stroke-warn");
-    for (const el of Array.from(chart().querySelectorAll("circle"))) {
-      expect(el.getAttribute("class")).toBe("fill-accent stroke-surface");
+    for (const el of grid) {
+      expect(el.getAttribute("stroke-width")).toBe("1");
+      expect(el.hasAttribute("stroke-dasharray")).toBe(false);
     }
+    expect(chart().querySelector("polyline")!.getAttribute("class")).toBe("stroke-accent");
+    // The 0% line and the day 0 line; the Day 10 line is the only dashed one.
+    expect(chart().querySelectorAll("line.stroke-ink-muted").length).toBe(2);
+    expect(Array.from(chart().querySelectorAll("line[stroke-dasharray]")).map((el) => el.getAttribute("class"))).toEqual([
+      "stroke-warn",
+    ]);
+    // Equity rises every day, so the last of the 19 days is the best: a hollow ring, 2 px, r 4.5.
+    const points = Array.from(chart().querySelectorAll("circle"));
+    expect(points.map((el) => el.getAttribute("class"))).toEqual([
+      ...Array(18).fill("fill-accent stroke-surface"),
+      "fill-surface stroke-accent",
+    ]);
+    expect(points.map((el) => el.getAttribute("r"))).toEqual(["4", ...Array(17).fill("2.5"), "4.5"]);
+    expect(points[18]!.getAttribute("stroke-width")).toBe("2");
   });
 
   it.each([
@@ -483,7 +493,51 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
     }
     // Narrower than 200 px the chart scrolls sideways; it is never squeezed below that.
     expect(chart().getAttribute("class")).toContain("min-w-[200px]");
-    expect(chart().parentElement!.className).toBe("overflow-x-auto");
+    expect(chart().parentElement!.className).toContain("overflow-x-auto");
+  });
+
+  it("lets the keyboard reach the sideways scroll, named by the panel's title", async () => {
+    renderPanel({ isV3: true });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    const scroller = chart().parentElement!;
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+    expect(scroller.getAttribute("role")).toBe("group");
+    const title = document.getElementById(scroller.getAttribute("aria-labelledby")!)!;
+    expect(title.textContent!.trim()).toBe("Returns since the first buy");
+    expect(screen.getByRole("group", { name: "Returns since the first buy" })).toBe(scroller);
+  });
+
+  it("uses the size the chart has when it first appears", async () => {
+    const measured = jest
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 500, height: 208 } as DOMRect);
+    try {
+      renderPanel({ isV3: true });
+      await waitFor(() => expect(dayRows().length).toBe(12));
+      expect(chart().getAttribute("viewBox")).toBe("0 0 500 208");
+    } finally {
+      measured.mockRestore();
+    }
+  });
+
+  it("ignores a measurement with no width or no height", async () => {
+    renderPanel({ isV3: true });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    act(() => resizeAll(247, 208));
+    for (const [width, height] of [[0, 0], [0, 208], [300, 0]] as const) {
+      act(() => resizeAll(width, height));
+      expect(chart().getAttribute("viewBox")).toBe("0 0 247 208");
+    }
+  });
+
+  it("stops watching the chart's size when the panel goes", async () => {
+    const { unmount } = renderPanel({ isV3: true });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    const svg = chart();
+    const watching = () => resizeObservers.filter(({ elements }) => elements.has(svg)).length;
+    expect(watching()).toBe(1);
+    unmount();
+    expect(watching()).toBe(0);
   });
 
   it("writes fewer day numbers when 90 days share a narrow chart", async () => {
@@ -516,5 +570,170 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
     // would end at 250.6; it is centred at 247 − 39.6 instead.
     expect(Number(best.getAttribute("x"))).toBeCloseTo(207.4, 6);
     expect(best.getAttribute("text-anchor")).toBe("middle");
+  });
+});
+
+describe("the chart's labels never cover each other (#1485)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stubBrowserLayout();
+  });
+
+  const chart = () => document.querySelector("svg")!;
+  const labels = () => Array.from(chart().querySelectorAll("text"));
+  const label = (text: RegExp) => labels().find((el) => text.test(el.textContent!))!;
+  const points = () => Array.from(chart().querySelectorAll("circle"));
+
+  /**
+   * The space a label takes: 6.6 px a character (0.6 of its 11 px), from 9 px above its baseline
+   * to 3 px below it.
+   */
+  const box = (el: Element) => {
+    const [x, y, width] = [Number(el.getAttribute("x")), Number(el.getAttribute("y")), el.textContent!.length * 6.6];
+    const anchor = el.getAttribute("text-anchor");
+    const left = anchor === "end" ? x - width : anchor === "middle" ? x - width / 2 : x;
+    return { text: el.textContent!, left, right: left + width, top: y - 9, bottom: y + 3 };
+  };
+  /** Each pair of labels on the same height that touch or come within 4 px side by side. */
+  const clashes = () => {
+    const boxes = labels().map(box);
+    return boxes.flatMap((a, i) =>
+      boxes
+        .slice(i + 1)
+        .filter((b) => a.left < b.right + 4 && b.left < a.right + 4 && a.top < b.bottom && b.top < a.bottom)
+        .map((b) => `${a.text} / ${b.text}`),
+    );
+  };
+  /** The labels that leave a chart `width` wide. */
+  const outside = (width: number) =>
+    labels()
+      .map(box)
+      .filter((b) => b.left < 0 || b.right > width)
+      .map((b) => b.text);
+
+  // A curve with a point on every weekday, and all of them sessions: its i-th point is day i.
+  const WEEKDAYS = calendar("2025-02-07", "2025-06-27").filter(weekday);
+  // Schema 2 counts calendar days, so there the i-th point of a daily curve is day i.
+  const DAILY = calendar("2025-02-07", "2025-06-27");
+  const ninetyDays = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    await waitFor(() => expect(dayRows().length).toBe(91));
+  };
+
+  it("gives each line's name its own row above the plot on a schema 2 run", async () => {
+    // 30 days, 247 wide; the best day is day 20 at +2.0%, the top of the return labels.
+    renderPanel({ isV3: false, curve: DAILY, equity: (i) => (i === 20 ? 102_000 : 100_000 + 40 * i) });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    act(() => resizeAll(247, 208));
+    expect(clashes()).toEqual([]);
+    expect(outside(247)).toEqual([]);
+
+    // "+2.0%" is the longest return label: the plot starts at 5 × 6.6 = 33, plus 10, and is 168 wide.
+    const firstBuy = label(/^First buy$/);
+    expect([firstBuy.getAttribute("x"), firstBuy.getAttribute("y"), firstBuy.getAttribute("text-anchor")]).toEqual([
+      "43",
+      "11",
+      null,
+    ]);
+    // Day 10 is at 43 + 168 / 3 = 99, and its 118.8 px name fits around it.
+    const stop = label(/Time-Stop/);
+    expect([Number(stop.getAttribute("x")), stop.getAttribute("y"), stop.getAttribute("text-anchor")]).toEqual([
+      99,
+      "25",
+      "middle",
+    ]);
+    // Both rows take 52 px, so the plot's top, where day 20 is, is at 52 and "Best" 10 above it.
+    const best = label(/^Best /);
+    expect(best.textContent).toBe("Best (+2.0%)");
+    expect([Number(best.getAttribute("x")), best.getAttribute("y")]).toEqual([43 + (168 * 20) / 30, "42"]);
+    expect(points()[1]!.getAttribute("cy")).toBe("52");
+  });
+
+  it("keeps the labels apart on a schema 2 run that never rises above day 0", async () => {
+    // Day 0 is the best day at 0.0%; the run falls 0.1% a day to −3.0%.
+    renderPanel({ isV3: false, curve: DAILY, equity: (i) => 100_000 - 100 * i });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    act(() => resizeAll(247, 208));
+    expect(clashes()).toEqual([]);
+    expect(outside(247)).toEqual([]);
+    // "Best (0.0%)" is 72.6 px and day 0 is on the plot's left edge at 43, so it starts there.
+    const best = label(/^Best /);
+    expect(best.textContent).toBe("Best (0.0%)");
+    expect(Number(best.getAttribute("x"))).toBeCloseTo(43 + 36.3, 6);
+  });
+
+  it("keeps \"Best\" on day 1 clear of \"First buy\" and the return labels", async () => {
+    renderPanel({ isV3: true, curve: WEEKDAYS, sessions: WEEKDAYS, equity: (i) => (i === 1 ? 101_400 : i === 0 ? 100_000 : 100_500) });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    act(() => resizeAll(247, 208));
+    expect(clashes()).toEqual([]);
+    expect(outside(247)).toEqual([]);
+    // Day 1 is at 43 + 168 / 30 = 48.6; centred there the 79.2 px label would start at 9, over the
+    // return labels. Its left edge stays on the plot's left edge, 43.
+    const best = label(/^Best /);
+    expect(best.textContent).toBe("Best (+1.4%)");
+    expect(Number(best.getAttribute("x"))).toBeCloseTo(43 + 39.6, 6);
+    // A version 3 run has one row above the plot, 38 px.
+    expect(label(/^First buy$/).getAttribute("y")).toBe("11");
+    expect(screen.queryByText(/Time-Stop/)).toBeNull();
+    // The labels run −0.5% to +1.5% over 208 − 38 − 32 = 138 px: day 1, +1.4%, is at
+    // 38 + 138 × 0.1 / 2 = 44.9 and day 0 at 38 + 138 × 1.5 / 2 = 141.5.
+    expect(Number(points()[1]!.getAttribute("cy"))).toBeCloseTo(44.9, 6);
+    expect(Number(points()[0]!.getAttribute("cy"))).toBeCloseTo(141.5, 6);
+  });
+
+  it("keeps the labels apart on a version 3 run over 90 days in a narrow chart", async () => {
+    // Flat but for day 20 at +0.3%.
+    renderPanel({ isV3: true, curve: WEEKDAYS, sessions: WEEKDAYS, equity: (i) => (i === 20 ? 100_300 : 100_000) });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    await ninetyDays();
+    act(() => resizeAll(247, 208));
+    expect(clashes()).toEqual([]);
+    expect(outside(247)).toEqual([]);
+    // Day 20 is at 43 + 168 × 20 / 90 = 80.3; centred there "Best (+0.3%)" would start at 40.7,
+    // 3.7 px from the return labels, which end at 37.
+    expect(Number(label(/^Best /).getAttribute("x"))).toBeCloseTo(43 + 39.6, 6);
+  });
+
+  it("keeps the Day 10 name inside a 200 px chart over 90 days", async () => {
+    renderPanel({ isV3: false, curve: DAILY, equity: () => 100_000 });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    await ninetyDays();
+    act(() => resizeAll(200, 208));
+    // The plot is 200 − 43 − 36 = 121 wide, so day 10 is at 43 + 121 / 9 = 56.4. The name is
+    // 118.8 px; centred there it would start at −3, so it is centred at 59.4.
+    expect(Number(chart().querySelector("line.stroke-warn")!.getAttribute("x1"))).toBeCloseTo(43 + 121 / 9, 6);
+    expect(Number(label(/Time-Stop/).getAttribute("x"))).toBeCloseTo(59.4, 6);
+    expect(outside(200)).toEqual([]);
+  });
+
+  it("draws only day 0, the best day and the picked day when days are under 6 px apart", async () => {
+    renderPanel({ isV3: true, curve: WEEKDAYS, sessions: WEEKDAYS, equity: (i) => (i === 20 ? 100_300 : 100_000) });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    // 30 days in 247 px are 168 / 30 = 5.6 px apart; in 260 px, 181 / 30 = 6.03.
+    act(() => resizeAll(260, 208));
+    expect(points().length).toBe(31);
+    act(() => resizeAll(247, 208));
+    expect(points().length).toBe(2);
+
+    await ninetyDays();
+    // 90 days in 247 px are 1.87 px apart.
+    const at = () => points().map((el) => Number(Number(el.getAttribute("cx")).toFixed(3)));
+    // Day 20 is at 43 + 168 × 20 / 90 = 80.333.
+    expect(at()).toEqual([43, 80.333]);
+    expect(points().map((el) => [el.getAttribute("r"), el.getAttribute("class")])).toEqual([
+      ["4", "fill-accent stroke-surface"],
+      ["4.5", "fill-surface stroke-accent"],
+    ]);
+
+    // Day 45 has no point until it is picked; its figures show and its point is drawn.
+    const days = chart().querySelectorAll("g.cursor-pointer");
+    expect(days.length).toBe(91);
+    fireEvent.mouseEnter(days[45]!);
+    expect(screen.getByText(/^Day 45 \(/)).toBeTruthy();
+    expect(at()).toEqual([43, 80.333, 127]);
+    expect(points().map((el) => el.getAttribute("r"))).toEqual(["4", "4.5", "5"]);
+    fireEvent.mouseLeave(chart());
+    expect(points().length).toBe(2);
   });
 });
