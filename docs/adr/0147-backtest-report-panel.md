@@ -2,8 +2,8 @@
 
 - **Status:** Proposed. Nothing here is built until the owner accepts it.
 - **Date:** 2026-12-25
-- **Context doc:** [chat-panels.md](../architecture/chat-panels.md), panel 2. Builds on [0144](0144-strategy-change-panel.md) and [0089](0089-report-metrics.md). Refines [0061](0061-run-facts-and-tab-readers.md) rules 4 and 5 for two new views, and lifts for the `series` view the 260-session limit [0064](0064-defer-unneeded-scope.md) keeps. The trade explainer is the reader 0061 rule 1's amendment of 2026-12-09 waited for before recording market, regime and parameter values. Applies [0014](0014-run-input-capture.md), [0029](0029-application-boundaries.md), [0036](0036-risk-sign-off.md) and [0146](0146-connected-app-permissions.md).
-- **Need:** two owner requests, 2026-12-25, quoted on the pull request. Claude draws charts by copying numbers by hand, so slips go unseen; and a run names the rule behind a trade without every value the rule read. Neither is on the path to [#33](https://github.com/SigmaRail/sigmarail/issues/33) M3, and 0144's exception covers its own panel only, so accepting this record is the owner's exception to [0066](0066-contract-changes-and-principles.md) rule 4 for both panels and for rule 14's additions to the session record. Nothing existing is removed or redefined.
+- **Context doc:** [chat-panels.md](../architecture/chat-panels.md), panel 2. Builds on [0144](0144-strategy-change-panel.md) and [0089](0089-report-metrics.md). Refines [0061](0061-run-facts-and-tab-readers.md) rules 4 and 5 for two new views, and lifts for the `series` view the 260-session limit [0064](0064-defer-unneeded-scope.md) keeps. The trade explainer is the reader 0061 rule 1's amendment of 2026-12-09 waited for before recording market, regime and parameter values; rule 14 also refines 0061 rules 1 and 2 by saving the whole screen row of an ordered ticker, where 0061 copies only the fields a condition names and leaves the row in the run package. Applies [0014](0014-run-input-capture.md), [0029](0029-application-boundaries.md), [0036](0036-risk-sign-off.md) and [0146](0146-connected-app-permissions.md).
+- **Need:** two owner requests, 2026-12-25, quoted on the pull request. Claude draws charts by copying numbers by hand, so slips go unseen; and a run names the rule behind a trade without every value the rule read. Neither is on the path to [#33](https://github.com/SigmaRail/sigmarail/issues/33) M3, and 0144's exception covers its own panel only, so accepting this record is the owner's exception to [0066](0066-contract-changes-and-principles.md) rule 4 for both panels and for rule 14's additions to the session record, including the whole screen row. Nothing existing is removed or redefined.
 - **Cost:** no table and no populate time. Two new views of an existing query, additions to the compare query, two MCP tools, two panels and their tests, and checks by hand on each chat app. Rule 14 also changes the runtime's session record, with runtime and LEAN tests, and adds about 0.5% to a run's size (measured below).
 
 ## Decision
@@ -29,18 +29,18 @@
     Each rule shows its label, whether it matched, and what it read. Labels come from the copy of the strategy stored with the run, not from today's version; without a copy, the rule's ID is shown.
 13. **It shows only what the run recorded** and never evaluates a rule again on today's data. A gap says "not recorded". That differs from a value the run recorded as missing, which says "no value", and from a rule that was skipped, which says why.
 14. **New runs record every value a matched rule's condition read,** each stored once:
-    - Already recorded: position, account and screen values beside the rule, and the risk switch (on or off, and its score) once per session.
+    - Already recorded: position, account, screen, candidate, group, order and other per-ticker values beside the rule, and the risk switch (on or off, and its score) once per session.
     - Added: the market signals the strategy names, once per session, with a missing one kept as missing; and the run's parameter values, once per run. A rule's values are joined from these when read, never copied into each rule.
     - Added by this record, not in the owner's request: the screen's returned row for each ticker ordered that session. Without it, the explainer's first line would be a gap in new runs too.
 
-    Older runs keep the gap and say so.
+    This covers what a rule's condition read. A value read only by its action, such as a size or a stop price, shows as the result the run recorded. Older runs keep the gap and say so.
 15. **Every panel's tool returns one read for the person and the agent:** the chart's data, and the same facts as text with units, dates covered, warnings, and the IDs to look further. Both come from the same server read, so they can't disagree. The text never lists a long series; it gives the main numbers and says how to read the rest.
 
 ## Why
 
 A person deciding on a strategy needs the figures the server holds, beside the reasons to doubt them. Rejected: charts drawn by hand from copied numbers, for decisions; a link to Studio only; and a general chart of any query, which can't enforce rules 6 to 9.
 
-**Why the values go in the session record.** They already exist in the run package, the run's captured inputs (0014). But that file stays on the machine that ran the backtest, the backend can't read it, and no rule says how long it is kept. It is also large: 161 MB for the longest run. Copying the few values needed is far smaller:
+**Why the values go in the session record.** They already exist in the run package, the run's captured inputs (0014), and the owner asked to use stored values where they exist. This record departs from that, so accepting it accepts the copy: that file stays on the machine that ran the backtest, the backend can't read it, and no rule says how long it is kept. It is also large: 161 MB for the longest run. Copying the few values needed is far smaller:
 
 | Added to the session record | Example run (14.5 MB, 250 sessions) | Longest stored run (171.6 MB, 2,769 sessions) |
 |---|---|---|
@@ -54,7 +54,7 @@ A person deciding on a strategy needs the figures the server holds, beside the r
 ## Consequences
 
 - **Done when:** run `6b2e3fd4-6420-571e-acca-b9c153addee4` ends at $1,128,873.89 (+12.89%), with SPY +15.43% and a deepest drawdown of 7.8%, equal to the report; a run of 466 sessions draws every session and one of 2,769 draws its whole span; another workspace's run is refused; both panels read well on the Mac and on an iPhone in Claude Duet.
-- **Done when, trade explainer:** in the same run, FOXA's trade entered 2024-07-01 shows 574 shares bought at $34.2053, setup a1, target weight 1.96%, slippage $48.96 and no stop set; and its sale on 2025-03-10 by p1 shows the position open, the risk switch on with score 1.0, and "not recorded" for the market signals behind that score. In a new run, every matched rule shows the values it read.
+- **Done when, trade explainer:** in the same run, FOXA's trade entered 2024-07-01 shows 574 shares bought at $34.2053, setup a1, target weight 1.96%, slippage $48.96 and no stop set; and its sale on 2025-03-10 by p1 shows the position open, the risk switch on with score 1.0, and "not recorded" for the market signals behind that score. In a new run, every matched rule shows the values its condition read.
 - **Studio's trade window already lists a trade's decisions,** joining them in the browser from several reads. It moves to the `trade` view, so there is one answer to "why this trade" (principle 8).
 - **Studio disagrees with the report today.** It starts the strategy's line at the first session's close ($997,558.56), so it shows +13.16% for that run where the report says +12.89%. Studio must move to rule 4's base before "matches Studio" can be a test. That is a separate fix.
 - **Two sources for drawdown.** The report's figure is the engine's, rounded to three decimals; the line comes from session closes (7.85% on 2024-12-18 for that run). The panel prints the report's figure.
