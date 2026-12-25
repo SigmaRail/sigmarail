@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrategyChangePanel } from "./StrategyChangePanel";
-import { EDIT_TOOL, TRIAL_TOOL } from "./panelHost";
+import { EDIT_TOOL, TRIAL_TOOL, type PanelHost, type ToolAnswer } from "./panelHost";
 import {
   SAMPLE_DEPENDENCY_MESSAGE,
   SAMPLE_HASH,
@@ -63,10 +63,16 @@ describe("opening the panel", () => {
       "Settings", "Alpha", "Portfolio", "Execution",
     ]);
     expect(screen.queryByRole("button", { name: "Show all 8 changes" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show fewer changes", expanded: true })).toHaveFocus();
     // Seven checkboxes for eight changes: one operation makes two of them.
     expect(screen.getAllByRole("checkbox")).toHaveLength(7);
-    const both = box("Include: Settings, Added: The 50-session average of the close. Include: Risk, Added:");
+    const both = box("Include these 2 changes, which are made together");
     const item = both.closest("li")!;
+    expect(both).toHaveAccessibleDescription(
+      "Added: The 50-session average of the close. Risk Added: a part of Risk No description is available for this change. Now: Show value",
+    );
+    // The line in another group carries that group's heading, under the checkbox.
+    expect(within(item).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Risk"]);
     expect(within(item).getByText("No description is available for this change.")).toBeInTheDocument();
     // A long value waits behind a link.
     expect(within(item).queryByText(/"id":\s*"trend-stop"/)).toBeNull();
@@ -108,8 +114,11 @@ describe("unticking and altering", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("This change can't be made without one you unticked. Tick that change again, or untick this one.");
     expect(alert.closest("li")).toHaveTextContent("Added: Buy more when the close is a 20-session high.");
-    expect(within(alert).getByText("What SigmaRail said")).toBeInTheDocument();
-    expect(within(alert).getByText(SAMPLE_DEPENDENCY_MESSAGE)).not.toBeVisible();
+    // The server's own message waits behind a link that says whether it is open.
+    expect(within(alert).queryByText(SAMPLE_DEPENDENCY_MESSAGE)).toBeNull();
+    await userEvent.click(within(alert).getByRole("button", { name: "What SigmaRail said", expanded: false }));
+    expect(within(alert).getByRole("button", { name: "What SigmaRail said", expanded: true })).toHaveFocus();
+    expect(within(alert).getByText(SAMPLE_DEPENDENCY_MESSAGE)).toBeInTheDocument();
     expect(screen.getByText("Not checked, because a ticked change can't be made.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Save 7 changes/ })).toBeDisabled();
   });
@@ -138,6 +147,7 @@ describe("unticking and altering", () => {
     expect(alert).toHaveTextContent(
       "This change can't be made with the value you entered. Enter another value, or use Undo to go back to the proposed one.",
     );
+    await userEvent.click(within(alert).getByRole("button", { name: "What SigmaRail said" }));
     expect(within(alert).getByText(SAMPLE_VALUE_MESSAGE)).toBeInTheDocument();
     expect(alert.closest("li")).toHaveTextContent("Changed: Largest position");
     await userEvent.clear(field);
@@ -267,12 +277,222 @@ describe("a trial that fails", () => {
       "The changes could not be tried, because this strategy is shared and can't be edited. Ask the assistant to save a copy of your own and propose the changes there.",
     );
     expect(within(alert).getByText("What SigmaRail said")).toBeInTheDocument();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Discard"]);
+    // One link and one button: nothing here tries or saves.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["What SigmaRail said", "Discard"]);
   });
 
   it("shows a permission refusal as the server's sentence in full, with Try again", async () => {
     show("trialNotAllowed");
     expect(await screen.findByRole("alert")).toHaveTextContent(`The changes could not be tried.${SAMPLE_SEE_SENTENCE}`);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Discard"]);
+  });
+});
+
+describe("what the review and the design check found", () => {
+  const FIELD = "Largest position, new value, percent of equity";
+  const MOVED = "The strategy has changed since these changes were first shown. This is what they do to the current version.";
+  const SAVED = "8 changes were saved to “Momentum 20”.";
+  /** The sample app, but its trials from the `from`-th on are answered by `answer`. */
+  async function hostRefusing(from: number, value: unknown) {
+    const host = sampleHost("answers");
+    let trials = 0;
+    const callTool: PanelHost["callTool"] = (tool, args) => {
+      if (tool === TRIAL_TOOL && ++trials >= from) {
+        host.calls.push({ tool, args });
+        return Promise.resolve({ kind: "answer", value });
+      }
+      return host.callTool(tool, args);
+    };
+    render(<StrategyChangePanel request={SAMPLE_REQUEST} host={{ ...host, callTool }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Show all 8 changes" }));
+    return host;
+  }
+
+  it("offers no Save while a field holds text that was not tried, then saves what the field shows", async () => {
+    const host = await showAll();
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    fireEvent.change(field, { target: { value: "7" } });
+    expect(field).toHaveValue("7");
+    expect(screen.getByRole("button", { name: SAVE_ALL })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(tools(host)).toEqual([TRIAL_TOOL]);
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(await screen.findByText("You changed this. Proposed: 8% of equity.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByText(SAVED)).toBeInTheDocument();
+    expect(tools(host)).toEqual([TRIAL_TOOL, TRIAL_TOOL, EDIT_TOOL]);
+    expect((host.calls[2]!.args.operations as unknown[])[4]).toEqual({ op: "set_allocation", field: "max_weight", value: 0.07 });
+  });
+
+  it("restores what a field held on Escape, and Save comes back", async () => {
+    await showAll();
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    fireEvent.change(field, { target: { value: "7" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(field).toHaveValue("8");
+    expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
+  });
+
+  it("sends one save for one press when the chat app hands over a new host object meanwhile", async () => {
+    const sent: string[] = [];
+    const base = sampleHost("answers");
+    const release: ((answer: ToolAnswer) => void)[] = [];
+    const make = (): PanelHost => ({
+      callTool: (tool, args) => {
+        sent.push(tool);
+        return tool === EDIT_TOOL ? new Promise((resolve) => release.push(resolve)) : base.callTool(tool, args);
+      },
+      tellAssistant: () => undefined,
+    });
+    const { rerender } = render(<StrategyChangePanel request={SAMPLE_REQUEST} host={make()} />);
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    rerender(<StrategyChangePanel request={SAMPLE_REQUEST} host={make()} />);
+    await act(async () => undefined);
+    expect(sent).toEqual([TRIAL_TOOL, EDIT_TOOL]);
+    await act(async () => release[0]!({ kind: "answer", value: { ok: true, irContentHash: "h" } }));
+    expect(screen.getByText(SAVED)).toBeInTheDocument();
+  });
+
+  it("moves focus to the sentence above the list after Try again on the new version, never to Save", async () => {
+    show("saveConflict");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    // After a refused save, focus is on the sentence that says so.
+    expect((await screen.findByRole("alert")).contains(document.activeElement)).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Try again on the new version" }));
+    expect(await screen.findByText(MOVED)).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled());
+    expect(screen.getByText(MOVED)).toHaveFocus();
+    expect(screen.getByRole("button", { name: SAVE_ALL })).not.toHaveFocus();
+  });
+
+  it("moves focus to the saved sentence after Save, and draws an altered value as words", async () => {
+    await showAll();
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    await userEvent.clear(field);
+    await userEvent.type(field, "7{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    expect((await screen.findByText(SAVED)).parentElement).toHaveFocus();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("7% of equity")).toBeInTheDocument();
+    expect(screen.getByText("You changed this. Proposed: 8% of equity.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("moves focus to the sentence after a save with no answer, and after Try again", async () => {
+    show("saveNoAnswer");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    expect(await screen.findByRole("alert")).toHaveFocus();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The changes were not saved. You can save them now.")).toHaveFocus();
+  });
+
+  it("moves focus to the field after Undo", async () => {
+    await showAll();
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    await userEvent.clear(field);
+    await userEvent.type(field, "7{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("textbox", { name: FIELD })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: FIELD })).toHaveValue("8");
+  });
+
+  it("folds the list back with Show fewer changes, keeping a line with a refusal", async () => {
+    await showAll();
+    await userEvent.click(await screen.findByRole("checkbox", { name: REMOVED }));
+    await screen.findByText("7 of 8 changes ticked");
+    await userEvent.click(screen.getByRole("button", { name: "Show fewer changes" }));
+    expect(screen.getAllByRole("checkbox")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Show all 8 changes", expanded: false })).toHaveFocus();
+  });
+
+  it("offers no Show all when one checkbox already shows every line, and heads each line by its own group", async () => {
+    show("noLinks");
+    const all = await screen.findByRole("checkbox", { name: "Include these 8 changes, which are made together" });
+    expect(screen.queryByRole("button", { name: /^Show (all|fewer)/ })).toBeNull();
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Settings"]);
+    expect(within(all.closest("li")!).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual([
+      "Alpha", "Portfolio", "Risk", "Execution",
+    ]);
+  });
+
+  it("shows how many requirements are not met, and never their identifiers", async () => {
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "More", expanded: false }));
+    expect(screen.getByText("Requirements not met: 1 before, 1 after")).toBeInTheDocument();
+    expect(screen.getByText("A requirement that isn't met never blocks a save or a run.")).toBeInTheDocument();
+    expect(screen.queryByText(/sample_/)).toBeNull();
+  });
+
+  it("offers no Save when the answer has no name", async () => {
+    show("nameUnknown");
+    expect(await screen.findByRole("heading", { name: "Name unknown" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Proposed changes, Not saved" })).toBeInTheDocument();
+    expect(
+      screen.getByText("The strategy's name is unknown, so Save is not offered here. Ask the assistant to save the changes."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button").filter((b) => /Save/.test(b.textContent ?? ""))).toEqual([]);
+    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+  });
+
+  it("is titled Proposed changes until a name has arrived", async () => {
+    show("waiting");
+    expect(screen.getByRole("heading", { level: 2, name: "Proposed changes" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Proposed changes" })).toBeInTheDocument();
+  });
+
+  it("is titled Proposed changes when the first trial is refused", async () => {
+    show("sharedStrategy");
+    await screen.findByRole("alert");
+    expect(screen.getByRole("heading", { level: 2, name: "Proposed changes" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Proposed changes, Not saved" })).toBeInTheDocument();
+  });
+
+  it("says a number field holds something other than a number, tied to the field, with Undo", async () => {
+    const host = await showAll();
+    const field = await screen.findByRole("textbox", { name: FIELD });
+    await userEvent.clear(field);
+    await userEvent.type(field, "abc{Enter}");
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription("Enter a number, or untick this change.");
+    expect(tools(host)).toEqual([TRIAL_TOOL]);
+    await userEvent.clear(field);
+    await userEvent.tab();
+    expect(field).toHaveAccessibleDescription("Enter a value, or untick this change.");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(field).toHaveValue("8");
+    expect(field).toBeValid();
+    expect(field).toHaveFocus();
+  });
+
+  it("shows a refusal after a tick with its own sentence, beside the change it names", async () => {
+    await hostRefusing(3, { ok: false, code: "invalid_edit", message: "Sample refusal: the rule is gone.", index: 3 });
+    await userEvent.click(await screen.findByRole("checkbox", { name: REMOVED }));
+    await screen.findByText("7 of 8 changes ticked");
+    await userEvent.click(screen.getByRole("checkbox", { name: REMOVED }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "This change can't be made with the changes that are ticked. Untick it, or ask the assistant to correct the proposal.",
+    );
+    expect(alert.closest("li")).toHaveTextContent("Removed: Sell after 20 sessions.");
+    expect(screen.getByRole("button", { name: SAVE_ALL })).toBeDisabled();
+  });
+
+  it("keeps the list when a refusal names no change, so the unticked one can be ticked again", async () => {
+    const host = await hostRefusing(2, { ok: false, code: "invalid_edit", message: "Sample refusal: no operation named." });
+    await userEvent.click(await screen.findByRole("checkbox", { name: REMOVED }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Not checked, because a ticked change can't be made.");
+    expect(within(alert).getByText("What SigmaRail said")).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(7);
+    expect(box(REMOVED)).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /^Save 7 changes/ })).toBeDisabled();
+    expect(tools(host)).toEqual([TRIAL_TOOL, TRIAL_TOOL]);
+  });
+
+  it("says a proposal with no operations leaves the strategy as it is, and tries nothing", () => {
+    const host = sampleHost();
+    render(<StrategyChangePanel request={{ ...SAMPLE_REQUEST, operations: [] }} host={host} />);
+    expect(screen.getByText("The proposed changes leave the strategy as it is, so there is nothing to save.")).toBeInTheDocument();
+    expect(host.calls).toEqual([]);
   });
 });

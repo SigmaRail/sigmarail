@@ -5,7 +5,7 @@
  * The view places what the trial answers and makes the calls `panelModel` asks for. It never
  * saves on opening, on a timer or on Enter: only Save does. Words are in `words.ts`.
  */
-import { useEffect, useId, useMemo, useReducer, useState, type ReactNode } from "react";
+import { useEffect, useId, useReducer, useRef, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { TryAgainButton } from "../../components/TryAgainButton";
@@ -15,11 +15,11 @@ import { onlyPanelTools, type PanelHost } from "./panelHost";
 import {
   alterable,
   canSave,
-  emptied,
+  fieldFault,
+  heldText,
   noSave,
   open,
   problemLists,
-  proposedText,
   readsAsPercent,
   report,
   requirementsNotMet,
@@ -41,7 +41,9 @@ const groupName = (group: Group) => (group === "settings" ? WORDS.settingsGroup 
 
 const FIRST_SHOWN = 5;
 const LONG_VALUE = 80;
-const LINK = "rounded text-left text-accent underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+const RING = "rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+/** A link: small text in a press area at least 44 points tall and wide. */
+const LINK = `${RING} inline-flex min-h-11 min-w-11 items-center text-left text-accent underline underline-offset-2`;
 const WIDE_BUTTON = "h-auto min-h-11 w-full whitespace-normal break-words py-2";
 
 /** A value as the answer gives it, with its unit; a percent of equity is the one value the panel converts. */
@@ -65,12 +67,12 @@ function side(change: TrialChange, which: "before" | "after"): Side {
   return words === null ? { kind: "raw", text: JSON.stringify(value) } : { kind: "words", text: words };
 }
 
-/** A line's first row of words, which is also what its checkbox is named for. */
+/** A line's first row of words, which is also what its checkbox is named for. It always says what the line is. */
 function headline(change: TrialChange): string {
   const kind = change.change === "added" ? WORDS.added : change.change === "removed" ? WORDS.removed : WORDS.changed;
   const only = change.change === "added" ? side(change, "after") : change.change === "removed" ? side(change, "before") : null;
   const text = only?.kind === "words" && change.described?.length ? only.text : change.title;
-  return text ? `${kind} ${text}` : kind;
+  return text ? `${kind} ${text}` : WORDS.partOf(kind, groupName(groupOf(change.item)));
 }
 
 function RawValue({ text }: { text: string }) {
@@ -96,34 +98,53 @@ function SideRow({ label, value, children }: { label: string; value: Side; child
 }
 
 function Fold({ message }: { message: string }) {
+  const [shown, setShown] = useState(false);
+  const id = useId();
   return (
-    <details className="mt-1">
-      <summary className={`${LINK} cursor-pointer`}>{WORDS.whatSigmaRailSaid}</summary>
-      <p className="mt-1 break-words text-ink-muted">{message}</p>
-    </details>
+    <div>
+      <button type="button" className={LINK} aria-expanded={shown} aria-controls={id} onClick={() => setShown(!shown)}>
+        {WORDS.whatSigmaRailSaid}
+      </button>
+      {shown ? <p id={id} className="break-words text-ink-muted">{message}</p> : null}
+    </div>
   );
 }
 
-function ValueField({ state, operation, change, dispatch }: { state: PanelState; operation: number; change: TrialChange; dispatch: (event: PanelEvent) => void }) {
+type FieldProps = {
+  state: PanelState;
+  operation: number;
+  change: TrialChange;
+  dispatch: (event: PanelEvent) => void;
+  field: Ref<HTMLInputElement>;
+  /** The sentence that says why the field's text can't be tried, when there is one. */
+  faultId: string | undefined;
+};
+
+/** A value's field. What it holds is the panel's state, so Save can wait for text that was not tried. */
+function ValueField({ state, operation, change, dispatch, field, faultId }: FieldProps) {
   const percent = readsAsPercent(state, operation);
   const unit = percent ? WORDS.percentUnit : change.unit;
-  const held = state.altered[operation] ?? proposedText(state, operation);
-  const [draft, setDraft] = useState(held);
-  useEffect(() => setDraft(held), [held]);
-  const commit = () => dispatch({ type: "alter", operation, text: draft });
+  const held = heldText(state, operation);
+  const text = state.typing[operation] ?? held;
+  const commit = () => {
+    if (operation in state.typing) dispatch({ type: "alter", operation, text });
+  };
   return (
     <>
       <Input
+        ref={field}
         className="h-9 w-28 bg-surface-raised"
         inputMode={typeof plainValue(state.request.operations[operation]!.value) === "number" ? "decimal" : undefined}
         aria-label={WORDS.fieldName(change.title ?? null, percent ? WORDS.percentUnitSpoken : (change.unit ?? null))}
-        value={draft}
+        aria-invalid={faultId ? true : undefined}
+        aria-describedby={faultId}
+        value={text}
         disabled={state.phase === "saving"}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => dispatch({ type: "typing", operation, text: event.target.value })}
         onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === "Enter") commit();
-          if (event.key === "Escape") setDraft(held);
+          if (event.key === "Escape") dispatch({ type: "typing", operation, text: held });
         }}
       />
       {unit ? <span>{unit}</span> : null}
@@ -132,14 +153,34 @@ function ValueField({ state, operation, change, dispatch }: { state: PanelState;
 }
 
 type Dispatch = (event: PanelEvent) => void;
-const locked = (state: PanelState) => state.phase === "saving" || state.phase === "saved" || state.phase === "held";
+const over = (state: PanelState) => state.phase === "saved" || state.phase === "held";
+const locked = (state: PanelState) => state.phase === "saving" || over(state);
 
 /** What sits under a line's first row: its two sides, its value's field, and what the person did to it. */
 function LineBody({ state, line, dispatch }: { state: PanelState; line: Line; dispatch: Dispatch }) {
   const { change } = line;
   const ticked = !state.unticked.includes(line.unit);
   const operation = alterable(state, line);
-  const field = operation !== null && ticked;
+  const mine = operation !== null && ticked;
+  // Once the changes are saved, a value is read, not edited.
+  const field = mine && !over(state);
+  const fault = field ? fieldFault(state, operation) : null;
+  const input = useRef<HTMLInputElement>(null);
+  const faultId = useId();
+  // Undo takes its own link away, so focus goes to the field it restored.
+  const undo = mine ? (
+    <button
+      type="button"
+      className={LINK}
+      disabled={locked(state)}
+      onClick={() => {
+        dispatch({ type: "undo", operation });
+        input.current?.focus();
+      }}
+    >
+      {WORDS.undo}
+    </button>
+  ) : null;
   const before = side(change, "before");
   const after = side(change, "after");
   const raw = before?.kind === "raw" || after?.kind === "raw";
@@ -151,18 +192,20 @@ function LineBody({ state, line, dispatch }: { state: PanelState; line: Line; di
         <>
           <SideRow label={WORDS.was} value={before} />
           <SideRow label={WORDS.now} value={after}>
-            {field ? <ValueField state={state} operation={operation} change={change} dispatch={dispatch} /> : undefined}
+            {field ? (
+              <ValueField state={state} operation={operation} change={change} dispatch={dispatch} field={input} faultId={fault ? faultId : undefined} />
+            ) : undefined}
           </SideRow>
         </>
       )}
-      {field && emptied(state).includes(operation) ? (
-        <p role="alert" className="text-danger">{WORDS.emptied}</p>
-      ) : field && operation in state.altered ? (
+      {fault ? (
+        <div className="text-danger">
+          <p id={faultId} role="alert">{fault === "empty" ? WORDS.emptied : WORDS.notANumber}</p>
+          {undo}
+        </div>
+      ) : mine && operation in state.altered ? (
         <p className="text-ink-muted">
-          {WORDS.altered(valueWords(state.request.operations[operation]!.value, change) ?? "")}{" "}
-          <button type="button" className={LINK} disabled={locked(state)} onClick={() => dispatch({ type: "undo", operation })}>
-            {WORDS.undo}
-          </button>
+          {WORDS.altered(valueWords(state.request.operations[operation]!.value, change) ?? "")}{over(state) ? null : <> {undo}</>}
         </p>
       ) : null}
     </>
@@ -177,32 +220,48 @@ function Checkbox({ state, lines, dispatch }: { state: PanelState; lines: Line[]
   const operations = state.units?.find((u) => u.id === unit)?.operations ?? [];
   const refusal = state.problem?.kind === "lineRefused" && operations.includes(state.problem.operation) ? state.problem : null;
   const refusalId = useId();
-  const name = lines.map((line) => WORDS.include(groupName(groupOf(line.change.item)), headline(line.change))).join(" ");
+  const headId = useId();
+  const coveredId = useId();
+  const several = rest.length > 0;
+  const name = several
+    ? WORDS.includeSeveral(lines.length)
+    : WORDS.include(groupName(groupOf(first!.change.item)), headline(first!.change));
+  // A checkbox that covers several lines is described by them; a refusal is tied to its checkbox.
+  const describedBy = [several ? `${headId} ${coveredId}` : null, refusal ? refusalId : null].filter((id) => id).join(" ");
   return (
     <li className={!ticked || state.phase === "trying" ? "opacity-60" : ""} data-testid={`change-${first!.change.item}`}>
-      <label className="flex min-h-11 items-start gap-2 py-1">
+      {/* The press area is 44 points tall without pushing the line's own rows down. */}
+      <label className="relative flex items-start gap-2 pb-0.5 pt-1 before:absolute before:inset-x-0 before:top-0 before:h-11 before:content-['']">
         <input
           type="checkbox"
           className="mt-0.5 h-4 w-4 shrink-0"
           aria-label={name}
-          aria-describedby={refusal ? refusalId : undefined}
+          aria-describedby={describedBy || undefined}
           checked={ticked}
           disabled={locked(state)}
           onChange={() => dispatch({ type: "toggle", unit })}
         />
-        <span className="min-w-0 break-words">{headline(first!.change)}</span>
+        <span id={headId} className="min-w-0 break-words">{headline(first!.change)}</span>
       </label>
       <div className="space-y-0.5 pb-1 pl-6">
-        <LineBody state={state} line={first!} dispatch={dispatch} />
-        {rest.map((line) => (
-          <div key={line.change.item} className="space-y-0.5 pt-1" data-testid={`change-${line.change.item}`}>
-            <p className="break-words">{headline(line.change)}</p>
-            <LineBody state={state} line={line} dispatch={dispatch} />
-          </div>
-        ))}
+        <div id={coveredId} className="space-y-0.5">
+          <LineBody state={state} line={first!} dispatch={dispatch} />
+          {rest.map((line, at) => {
+            const group = groupOf(line.change.item);
+            // A covered line in another group is read under that group's heading, not the checkbox's.
+            const heading = group !== groupOf(lines[at]!.change.item);
+            return (
+              <div key={line.change.item} className="space-y-0.5 pt-1" data-testid={`change-${line.change.item}`}>
+                {heading ? <h4 className={GROUP_HEADING}>{groupName(group)}</h4> : null}
+                <p className="break-words">{headline(line.change)}</p>
+                <LineBody state={state} line={line} dispatch={dispatch} />
+              </div>
+            );
+          })}
+        </div>
         {refusal ? (
           <div id={refusalId} role="alert" className="rounded border border-line bg-warn-soft p-2 text-ink">
-            <p>{refusal.cause === "untick" ? WORDS.lineRefusedAfterUntick : WORDS.lineRefusedAfterAlter}</p>
+            <p>{REFUSED[refusal.cause]}</p>
             <Fold message={refusal.message} />
           </div>
         ) : null}
@@ -210,6 +269,16 @@ function Checkbox({ state, lines, dispatch }: { state: PanelState; lines: Line[]
     </li>
   );
 }
+
+const GROUP_HEADING = "text-xs font-semibold uppercase tracking-wide text-ink-muted";
+
+/** The sentence beside a refused change: it names only a cause the person just saw. */
+const REFUSED = {
+  untick: WORDS.lineRefusedAfterUntick,
+  alter: WORDS.lineRefusedAfterAlter,
+  other: WORDS.lineRefusedOther,
+  moved: WORDS.trialRefused.noLongerFits,
+} as const;
 
 const runs = (checks: Checks | null | undefined) =>
   checks?.runnable === true ? WORDS.yes : checks?.runnable === false ? WORDS.no : WORDS.unknown;
@@ -236,12 +305,20 @@ function ChecksBlock({ state }: { state: PanelState }) {
   const [more, setMore] = useState(false);
   const id = useId();
   if (state.problem?.kind === "lineRefused") return <p className="text-ink-muted">{WORDS.checksNotChecked}</p>;
+  // A refusal that names no change: the list stays, so what was just done can be undone.
+  if (state.problem?.kind === "listRefused") {
+    return (
+      <div role="alert" className="space-y-1 rounded border border-line bg-warn-soft p-2">
+        <p>{WORDS.checksNotChecked}</p>
+        <Fold message={state.problem.message} />
+      </div>
+    );
+  }
   if (tickedLines(state) === 0) return <p className="text-ink-muted">{WORDS.checksNoneTicked}</p>;
   const before = state.tried?.answer.checks_before;
   const after = state.tried?.answer.checks_after;
   const lists = problemLists(before, after);
   const notMet = [requirementsNotMet(before), requirementsNotMet(after)];
-  const unmet = (checks: Checks | null | undefined) => (checks?.requirements ?? []).filter((r) => !r.met);
   return (
     <div className="space-y-1">
       <p>{WORDS.canRun(runs(before), runs(after))}</p>
@@ -270,18 +347,6 @@ function ChecksBlock({ state }: { state: PanelState }) {
           ) : (
             <>
               <p>{WORDS.requirementsNotMet(notMet[0] === null ? WORDS.unknown : String(notMet[0]), notMet[1] === null ? WORDS.unknown : String(notMet[1]))}</p>
-              {([[WORDS.before, before], [WORDS.after, after]] as const).map(([title, checks]) =>
-                unmet(checks).length ? (
-                  <div key={title}>
-                    <p className="font-medium">{title}</p>
-                    <ul className="list-disc pl-5">
-                      {unmet(checks).map((requirement) => (
-                        <li key={requirement.id}><code className="break-all font-mono text-xs">{requirement.id}</code></li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null,
-              )}
               <p className="text-ink-muted">{WORDS.requirementsNeverBlock}</p>
             </>
           )}
@@ -294,7 +359,9 @@ function ChecksBlock({ state }: { state: PanelState }) {
 export type StrategyChangePanelProps = { request: PanelRequest; host: PanelHost };
 
 export function StrategyChangePanel({ request, host }: StrategyChangePanelProps) {
-  const guarded = useMemo(() => onlyPanelTools(host), [host]);
+  // The chat app may hand over a new host object at any time; a call already made is never made again for that.
+  const latest = useRef(host);
+  latest.current = host;
   const [state, dispatch] = useReducer(step, request, open);
   const [showAll, setShowAll] = useState(false);
   const [help, setHelp] = useState(true);
@@ -304,7 +371,7 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
   useEffect(() => {
     if (!pending) return;
     let current = true;
-    guarded.callTool(pending.tool, pending.args).then(
+    onlyPanelTools(latest.current).callTool(pending.tool, pending.args).then(
       (answer) => current && dispatch({ type: "answered", seq: pending.seq, answer }),
       () => current && dispatch({ type: "noAnswer", seq: pending.seq }),
     );
@@ -312,16 +379,41 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending?.seq, guarded]);
+  }, [pending?.seq]);
 
   // Tell the assistant what is ticked and whether it was saved, each time that settles.
   const settled = !pending && state.phase !== "loading" ? JSON.stringify(report(state)) : null;
   useEffect(() => {
-    if (settled) guarded.tellAssistant(JSON.parse(settled));
-  }, [settled, guarded]);
+    if (settled) onlyPanelTools(latest.current).tellAssistant(JSON.parse(settled));
+  }, [settled]);
+
+  // A button that goes away when pressed hands focus on: to the line that says the panel is trying,
+  // then to the sentence that says what came of it. Never to Save, so a second press can't save
+  // changes that haven't been read.
+  const sentence = useRef<HTMLElement>(null);
+  const moved = useRef<HTMLParagraphElement>(null);
+  const waiting = useRef<HTMLElement>(null);
+  const handOn = useRef<{ to: "sentence" | "moved"; waited: boolean } | null>(null);
+  const press = (event: PanelEvent, to: "sentence" | "moved" = "sentence") => {
+    handOn.current = { to, waited: false };
+    dispatch(event);
+  };
+  useEffect(() => {
+    const want = handOn.current;
+    if (!want) return;
+    if (pending) {
+      if (!want.waited) (waiting.current ?? sentence.current)?.focus();
+      want.waited = true;
+      return;
+    }
+    ((want.to === "moved" ? moved.current : null) ?? sentence.current ?? waiting.current)?.focus();
+    handOn.current = null;
+  });
 
   const served = strategyName(state);
-  const name = served === null ? WORDS.nameUnknown : served.trim() || WORDS.untitled;
+  // No name has arrived before the first answer; an answer without one is a different thing.
+  const named = state.tried === null || served === null ? null : served.trim() || WORDS.untitled;
+  const title = named ?? (state.tried === null ? WORDS.proposedChanges : WORDS.nameUnknown);
   const status =
     state.phase === "saved" ? WORDS.status.saved
     : state.phase === "discarded" ? WORDS.status.discarded
@@ -333,25 +425,26 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
   const total = state.lines.length;
   const ticked = tickedLines(state);
   const discard = (
-    <Button type="button" variant="outline" className={WIDE_BUTTON} disabled={state.phase === "saving"} onClick={() => dispatch({ type: "discard" })}>
+    <Button type="button" variant="outline" className={WIDE_BUTTON} disabled={state.phase === "saving"} onClick={() => press({ type: "discard" })}>
       {WORDS.discard}
     </Button>
   );
-  const tryAgain = <TryAgainButton className={WIDE_BUTTON} onClick={() => dispatch({ type: "tryAgain" })} />;
+  const tryAgain = <TryAgainButton className={WIDE_BUTTON} onClick={() => press({ type: "tryAgain" })} />;
   const save = (
-    <Button type="button" className={WIDE_BUTTON} disabled={!canSave(state)} onClick={() => dispatch({ type: "save" })}>
+    <Button type="button" className={WIDE_BUTTON} disabled={!canSave(state)} onClick={() => press({ type: "save" })}>
       {WORDS.save(ticked, served ?? "")}
     </Button>
   );
-  const warn = "space-y-1 rounded border border-line bg-warn-soft p-2";
+  const warn = `space-y-1 border border-line bg-warn-soft p-2 ${RING}`;
+  const said = { ref: sentence as Ref<never>, tabIndex: -1 };
 
   let body: ReactNode;
   if (state.phase === "discarded") {
-    body = <p role="status">{WORDS.discarded}</p>;
+    body = <p role="status" className={RING} {...said}>{WORDS.discarded}</p>;
   } else if (problem?.kind === "trialRefused") {
     body = (
       <>
-        <div role="alert" className="space-y-1">
+        <div role="alert" className={`space-y-1 ${RING}`} {...said}>
           <p>{WORDS.trialRefused[problem.why]}</p>
           {problem.why === "request" ? <p className="break-words">{problem.message}</p> : <Fold message={problem.message} />}
         </div>
@@ -361,14 +454,14 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
   } else if (problem?.kind === "trialNoAnswer") {
     body = (
       <>
-        <p role="alert">{WORDS.trialNoAnswer}</p>
+        <p role="alert" className={RING} {...said}>{WORDS.trialNoAnswer}</p>
         <div className="space-y-2">{tryAgain}{discard}</div>
       </>
     );
-  } else if (!state.tried) {
-    body = <p role="status">{WORDS.loading}</p>;
   } else if (without === "nothingChanged") {
     body = <p role="status">{WORDS.nothingChanged}</p>;
+  } else if (!state.tried) {
+    body = <p role="status" className={RING} ref={waiting as Ref<HTMLParagraphElement>} tabIndex={-1}>{WORDS.loading}</p>;
   } else {
     // A checkbox sits in the group of its first change, in the groups' order.
     const boxes = (state.units ?? [])
@@ -377,27 +470,29 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     const ordered = GROUPS.flatMap((group) => boxes.filter((lines) => groupOf(lines[0]!.change.item) === group));
     const refused = problem?.kind === "lineRefused" ? problem.operation : null;
     let before = 0;
-    const shown = ordered.filter((lines) => {
+    const folded = ordered.filter((lines) => {
       const first = before < FIRST_SHOWN;
       before += lines.length;
       const unit = state.units!.find((u) => u.id === lines[0]!.unit)!;
-      return showAll || first || (refused !== null && unit.operations.includes(refused));
+      return first || (refused !== null && unit.operations.includes(refused));
     });
-    const over = state.phase === "saved" || state.phase === "held";
+    // The link is there only while it has something to fold.
+    const folds = folded.length < ordered.length;
+    const shown = showAll ? ordered : folded;
     body = (
       <>
-        <div aria-live="polite" className="text-ink-muted">
+        <div aria-live="polite" className={`text-ink-muted ${RING}`} ref={waiting as Ref<HTMLDivElement>} tabIndex={-1}>
           <p>{WORDS.ticked(ticked, total)}</p>
           {state.phase === "trying" ? <p>{WORDS.trying}</p> : ticked === 0 ? <p>{WORDS.noneTicked}</p> : null}
         </div>
-        {state.movedOn ? <p role="status" className={warn}>{WORDS.movedOn}</p> : null}
+        {state.movedOn ? <p role="status" className={warn} ref={moved} tabIndex={-1}>{WORDS.movedOn}</p> : null}
         <div className="space-y-2">
           {GROUPS.map((group) => {
             const inGroup = shown.filter((lines) => groupOf(lines[0]!.change.item) === group);
             if (!inGroup.length) return null;
             return (
               <section key={group} aria-label={groupName(group)}>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-muted">{groupName(group)}</h3>
+                <h3 className={GROUP_HEADING}>{groupName(group)}</h3>
                 <ul>
                   {inGroup.map((lines) => (
                     <Checkbox key={lines[0]!.unit} state={state} lines={lines} dispatch={dispatch} />
@@ -406,51 +501,51 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
               </section>
             );
           })}
-          {total > FIRST_SHOWN && !showAll ? (
-            <button type="button" className={LINK} onClick={() => setShowAll(true)}>
-              {WORDS.showAll(total)}
+          {folds ? (
+            <button type="button" className={LINK} aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+              {showAll ? WORDS.showFewer : WORDS.showAll(total)}
             </button>
           ) : null}
-          <p className="flex items-baseline gap-2 text-ink-muted">
-            <button type="button" className={LINK} aria-expanded={help} onClick={() => setHelp(!help)}>
+          <p className="flex items-center gap-2 text-ink-muted">
+            <button type="button" className={`${LINK} justify-center`} aria-expanded={help} onClick={() => setHelp(!help)}>
               {WORDS.help}
             </button>
             {help ? <span>{WORDS.askAssistant}</span> : null}
           </p>
         </div>
         <ChecksBlock state={state} />
-        {over ? null : without === "neverSaved" ? <p>{WORDS.neverSaved}</p> : without === "nameUnknown" ? <p>{WORDS.nameUnknownNoSave}</p> : null}
+        {over(state) ? null : without === "neverSaved" ? <p>{WORDS.neverSaved}</p> : without === "nameUnknown" ? <p>{WORDS.nameUnknownNoSave}</p> : null}
         {problem?.kind === "conflict" ? (
-          <div role="alert" className={warn}>
+          <div role="alert" className={warn} {...said}>
             <p>{WORDS.conflict}</p>
             <Fold message={problem.message} />
           </div>
         ) : problem?.kind === "saveNotAllowed" ? (
-          <div role="alert" className={warn}>
+          <div role="alert" className={warn} {...said}>
             <p>{WORDS.nothingSaved}</p>
             <p className="break-words">{problem.message}</p>
           </div>
         ) : problem?.kind === "saveRefused" ? (
-          <div role="alert" className={warn}>
+          <div role="alert" className={warn} {...said}>
             <p>{WORDS.saveRefused}</p>
             <Fold message={problem.message} />
           </div>
         ) : problem?.kind === "saveNoAnswer" ? (
-          <p role="alert" className={warn}>{WORDS.saveNoAnswer}</p>
+          <p role="alert" className={warn} {...said}>{WORDS.saveNoAnswer}</p>
         ) : state.saveDidNotLand && state.phase === "ready" ? (
-          <p role="status" className={warn}>{WORDS.notSavedAfterAll}</p>
+          <p role="status" className={warn} {...said}>{WORDS.notSavedAfterAll}</p>
         ) : null}
         {state.phase === "held" ? (
-          <p role="status">{WORDS.holdsChanges}</p>
+          <p role="status" className={RING} {...said}>{WORDS.holdsChanges}</p>
         ) : state.phase === "saved" && state.saved ? (
-          <div role="status" className="space-y-1">
+          <div role="status" className={`space-y-1 ${RING}`} {...said}>
             <p>{WORDS.saved(state.saved.count, served ?? "")}</p>
             {state.saved.unticked > 0 ? <p>{WORDS.unsaved(state.saved.unticked)}</p> : null}
           </div>
         ) : (
           <div className="space-y-2">
             {problem?.kind === "conflict" ? (
-              <Button type="button" className={WIDE_BUTTON} onClick={() => dispatch({ type: "tryAgain" })}>
+              <Button type="button" className={WIDE_BUTTON} onClick={() => press({ type: "tryAgain" }, "moved")}>
                 {WORDS.tryAgainOnNew}
               </Button>
             ) : problem?.kind === "saveNoAnswer" || problem?.kind === "saveRefused" ? (
@@ -467,12 +562,12 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
 
   return (
     <section
-      aria-label={WORDS.region(name, status)}
+      aria-label={WORDS.region(named, status)}
       className="mx-auto w-full max-w-[480px] space-y-3 bg-surface-raised p-3 text-sm text-ink"
       data-testid="strategy-change-panel"
     >
       <header className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 break-words text-[15px] font-semibold leading-tight">{name}</h2>
+        <h2 className="min-w-0 break-words text-[15px] font-semibold leading-tight">{title}</h2>
         {status ? <span role="status" className="shrink-0 text-ink-muted">{status}</span> : null}
       </header>
       {body}

@@ -70,7 +70,11 @@ export function isRefusal(value: unknown): value is Refusal {
 
 export function isTrialOk(value: unknown): value is TrialOk {
   const answer = value as Partial<TrialOk> | null;
-  return typeof answer === "object" && answer !== null && answer.ok === true && Array.isArray(answer.changes);
+  // Save sends the trial's `base_hash` and reads a lost save by its `after_hash`: an answer without both is no trial.
+  return (
+    typeof answer === "object" && answer !== null && answer.ok === true && Array.isArray(answer.changes) &&
+    (answer.base_hash === null || typeof answer.base_hash === "string") && typeof answer.after_hash === "string"
+  );
 }
 
 /** A value's one plain number or text, whether given bare or as a literal expression; else undefined. */

@@ -69,8 +69,8 @@ export const SAMPLE_VALUE_MESSAGE = "Sample refusal: operation 0 (set_allocation
 export const SAMPLE_PROPOSAL_MESSAGE = "Sample refusal: operation 3 (remove_rule) names a rule alpha does not have.";
 export const SAMPLE_CONFLICT_MESSAGE = "Sample refusal: expectedHash is not the strategy's current hash.";
 
-/** The sample trial: what the sent operations do to the sample strategy. */
-export function sampleTrial(sent: EditOperation[], base: string | null = SAMPLE_HASH, name: string | undefined = SAMPLE_NAME): TrialOk | Refusal {
+/** The sample trial: what the sent operations do to the sample strategy. A null `name` is an answer without one. */
+export function sampleTrial(sent: EditOperation[], base: string | null = SAMPLE_HASH, name: string | null = SAMPLE_NAME): TrialOk | Refusal {
   const positions = sent.map((operation) => SAMPLE_OPERATIONS.findIndex((o) => o.op === operation.op && o.field === operation.field && JSON.stringify(o.rule) === JSON.stringify(operation.rule)));
   const limit = positions.indexOf(4);
   if (limit !== -1 && (sent[limit]!.value as number) > 1) {
@@ -94,7 +94,7 @@ export function sampleTrial(sent: EditOperation[], base: string | null = SAMPLE_
   return {
     ok: true,
     saved: false,
-    ...(name === undefined ? {} : { name }),
+    ...(name === null ? {} : { name }),
     base_hash: base,
     after_hash: `${base ?? "sample-document"}+${positions.join(".")}`,
     operations: sent,
@@ -187,7 +187,7 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
       return Promise.resolve(answer({ ok: false, code: "invalid_edit", message: SAMPLE_PROPOSAL_MESSAGE, index: 3 }));
     }
     if (sample === "nothingChanged") return Promise.resolve(answer({ ...sampleTrial([]), operations: sent }));
-    const name = sample === "nameUnknown" ? undefined : sample === "emptyName" ? "" : SAMPLE_NAME;
+    const name = sample === "nameUnknown" ? null : sample === "emptyName" ? "" : SAMPLE_NAME;
     const tried = sampleTrial(sent, current, name);
     if (sample === "noLinks" && tried.ok) {
       return Promise.resolve(answer({ ...tried, changes: tried.changes.map(({ operation_indexes: _, ...change }) => change) }));

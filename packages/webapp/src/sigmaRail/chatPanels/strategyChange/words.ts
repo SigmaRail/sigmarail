@@ -6,11 +6,15 @@
 const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 
 export const WORDS = {
+  /** The title before any answer has given a name. */
+  proposedChanges: "Proposed changes",
+  /** The title when an answer came without a name. */
   nameUnknown: "Name unknown",
   /** Studio's own words for a strategy whose name is empty. */
   untitled: "Untitled strategy",
   status: { notSaved: "Not saved", saving: "Saving…", saved: "Saved", discarded: "Discarded" },
-  region: (name: string, status: string | null) => `Proposed changes to ${[name, status].filter((part) => part).join(", ")}`,
+  region: (name: string | null, status: string | null) =>
+    [name ? `Proposed changes to ${name}` : "Proposed changes", status].filter((part) => part).join(", "),
   ticked: (t: number, n: number) => `${t} of ${changes(n)} ticked`,
   /** Studio's name for the tab that holds the name, schedule, parameters and definitions. */
   settingsGroup: "Settings",
@@ -23,8 +27,12 @@ export const WORDS = {
   unknown: "unknown",
   noDescription: "No description is available for this change.",
   showValue: "Show value",
+  /** A line with neither a title nor a description: `Added: a part of Risk`. */
+  partOf: (kind: string, group: string) => `${kind} a part of ${group}`,
   showAll: (n: number) => `Show all ${n} changes`,
+  showFewer: "Show fewer changes",
   include: (group: string, line: string) => `Include: ${group}, ${line}`,
+  includeSeveral: (n: number) => `Include these ${n} changes, which are made together`,
   fieldName: (title: string | null, unit: string | null) =>
     [title, "new value", unit].filter((part) => part).join(", "),
   percentOfEquity: (percent: number | string) => `${percent}% of equity`,
@@ -37,6 +45,7 @@ export const WORDS = {
   altered: (proposed: string) => `You changed this. Proposed: ${proposed}.`,
   undo: "Undo",
   emptied: "Enter a value, or untick this change.",
+  notANumber: "Enter a number, or untick this change.",
   askAssistant: "To change the proposal in words, ask the assistant.",
   help: "?",
 
@@ -72,6 +81,8 @@ export const WORDS = {
     "This change can't be made without one you unticked. Tick that change again, or untick this one.",
   lineRefusedAfterAlter:
     "This change can't be made with the value you entered. Enter another value, or use Undo to go back to the proposed one.",
+  lineRefusedOther:
+    "This change can't be made with the changes that are ticked. Untick it, or ask the assistant to correct the proposal.",
   trialRefused: {
     firstTrial:
       "The proposed changes could not be tried, because one of them can't be made to this strategy. Nothing was saved. Ask the assistant to correct the proposal.",

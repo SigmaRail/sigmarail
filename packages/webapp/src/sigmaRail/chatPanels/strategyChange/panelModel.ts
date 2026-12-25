@@ -40,11 +40,18 @@ export type Line = { unit: string; change: TrialChange };
 /** Why a trial was refused as a whole. `request` is a request error with no code, such as a permission. */
 export type TrialRefusal = "firstTrial" | "noLongerFits" | "shared" | "legacy" | "notFound" | "other" | "request";
 
+export type RefusalCause = "untick" | "alter" | "other" | "moved";
+
 export type Problem =
   | { kind: "trialRefused"; why: TrialRefusal; message: string }
   | { kind: "trialNoAnswer" }
-  /** The trial refused after an untick or an altered value; `operation` is the proposal's position to show it beside. */
-  | { kind: "lineRefused"; operation: number; cause: "untick" | "alter"; message: string }
+  /**
+   * The trial refused a list that is shown; `operation` is the proposal's position to show it beside.
+   * `cause` is what the person last did: an untick, a value, anything else, or a retry on a new version.
+   */
+  | { kind: "lineRefused"; operation: number; cause: RefusalCause; message: string }
+  /** The same, when the refusal names no line that is shown: the list stays, so a change can be ticked again. */
+  | { kind: "listRefused"; message: string }
   | { kind: "conflict"; message: string }
   /** A request error with no code on Save, such as a permission. */
   | { kind: "saveNotAllowed"; message: string }
@@ -53,6 +60,20 @@ export type Problem =
 
 /** The last trial that was answered: what Save would send, and what it would store. */
 export type Tried = { sent: number[]; operations: EditOperation[]; answer: TrialOk };
+
+/** What a save that got no answer sent, kept until a trial shows what became of it. */
+export type LostSave = {
+  /** The hash that save would have stored: its trial's `after_hash`. */
+  hash: string;
+  units: Unit[] | null;
+  lines: Line[];
+  unticked: string[];
+  altered: Record<number, Altered>;
+  tried: Tried;
+};
+
+/** A typed value, and whether it was typed as a percent: kept with it, so it is sent the same way later. */
+export type Altered = { text: string; percent: boolean };
 
 export type Pending = { kind: "trial" | "save"; seq: number; tool: PanelTool; args: Record<string, unknown>; sent: number[] };
 
@@ -65,19 +86,22 @@ export type PanelState = {
   units: Unit[] | null;
   lines: Line[];
   unticked: string[];
-  /** The text the person put in a value's field, by the operation's position in the proposal. */
-  altered: Record<number, string>;
+  /** What the person put in a value's field and had tried, by the operation's position in the proposal. */
+  altered: Record<number, Altered>;
+  /** Text in a field that has not been tried yet. Save is not offered while any is here. */
+  typing: Record<number, string>;
   tried: Tried | null;
   /** `held`: a save got no answer, and the strategy was then found to hold exactly these changes. */
   phase: "loading" | "trying" | "ready" | "saving" | "saved" | "held" | "discarded";
   problem: Problem | null;
   /** The strategy changed after the changes were first shown, and they were tried again on it. */
   movedOn: boolean;
-  /** A save got no answer, and the trial that follows reads what became of it. */
-  afterLostSave: string | null;
+  /** A save got no answer. Kept until a trial answers or says the strategy changed, which reads what became of it. */
+  afterLostSave: LostSave | null;
   /** A save got no answer, and the trial after it answered: the save did not land. */
   saveDidNotLand: boolean;
-  lastAction: "untick" | "alter" | "other";
+  /** `retry`: the changes were tried again on a newer version of the strategy. */
+  lastAction: "untick" | "alter" | "other" | "retry";
   lastAltered: number | null;
   saved: { count: number; unticked: number; hash: string | null } | null;
   seq: number;
@@ -86,6 +110,9 @@ export type PanelState = {
 
 export type PanelEvent =
   | { type: "toggle"; unit: string }
+  /** Text typed in a field, not yet tried. */
+  | { type: "typing"; operation: number; text: string }
+  /** Enter in a field, or leaving it: its text is tried. */
   | { type: "alter"; operation: number; text: string }
   | { type: "undo"; operation: number }
   | { type: "save" }
@@ -124,26 +151,38 @@ export function proposedText(state: PanelState, operation: number): string {
 
 const unitOf = (state: PanelState, id: string) => state.units?.find((unit) => unit.id === id);
 
-/** The value an altered field stands for, or `undefined` when it holds nothing that can be sent. */
-function alteredValue(proposed: unknown, text: string, percent: boolean): unknown {
+export type FieldFault = "empty" | "notNumber";
+
+/** The value an altered field stands for, or why it holds nothing that can be sent. */
+function alteredValue(proposed: unknown, { text, percent }: Altered): { value: unknown } | FieldFault {
   const typed = text.trim();
-  if (typeof plainValue(proposed) !== "number") return typed === "" ? undefined : inFormOf(proposed, text);
-  if (!DECIMAL.test(typed)) return undefined;
+  if (typed === "") return "empty";
+  if (typeof plainValue(proposed) !== "number") return { value: inFormOf(proposed, typed) };
+  if (!DECIMAL.test(typed)) return "notNumber";
   // A percent moves its decimal point two places in the text, so 7 is sent as 0.07 and not 0.07000000000000001.
-  return inFormOf(proposed, Number(percent ? `${typed}e-2` : typed));
+  const number = Number(percent ? `${typed}e-2` : typed);
+  return Number.isFinite(number) ? { value: inFormOf(proposed, number) } : "notNumber";
 }
 
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
-/** Ticked operations whose field holds nothing to send: nothing is tried until each is filled. */
-export function emptied(state: PanelState): number[] {
-  return positionsToSend(state).filter(
-    (i) => i in state.altered && sentValue(state, i) === undefined,
-  );
+const read = (state: PanelState, i: number) => alteredValue(state.request.operations[i]!.value, state.altered[i]!);
+
+/** Why an altered field's text can't be sent: it is empty, or a number field holds something else. */
+export function fieldFault(state: PanelState, operation: number): FieldFault | null {
+  if (!(operation in state.altered)) return null;
+  const value = read(state, operation);
+  return typeof value === "string" ? value : null;
 }
 
-const sentValue = (state: PanelState, i: number) =>
-  alteredValue(state.request.operations[i]!.value, state.altered[i]!, readsAsPercent(state, i));
+/** Ticked operations whose field holds nothing to send: nothing is tried until each is put right. */
+export function emptied(state: PanelState): number[] {
+  return positionsToSend(state).filter((i) => fieldFault(state, i) !== null);
+}
+
+/** The text a field holds once tried: what the person had tried, or the proposed value. */
+export const heldText = (state: PanelState, operation: number) =>
+  state.altered[operation]?.text ?? proposedText(state, operation);
 
 /**
  * The proposal's positions the next trial sends, in the proposal's order: every operation but
@@ -159,7 +198,9 @@ function positionsToSend(state: PanelState): number[] {
 function operationsFor(state: PanelState, positions: number[]): EditOperation[] {
   return positions.map((i) => {
     const operation = state.request.operations[i]!;
-    return i in state.altered ? { ...operation, value: sentValue(state, i) } : operation;
+    const value = i in state.altered ? read(state, i) : null;
+    // A field at fault is never tried or saved; where it is only reported, the operation reads as proposed.
+    return value !== null && typeof value !== "string" ? { ...operation, value: value.value } : operation;
   });
 }
 
@@ -170,6 +211,7 @@ export const strategyName = (state: PanelState): string | null => state.tried?.a
 
 /** Why Save is not offered at all, whatever is ticked. */
 export function noSave(state: PanelState): "nothingChanged" | "neverSaved" | "nameUnknown" | null {
+  if (state.request.operations.length === 0) return "nothingChanged";
   if (!state.tried) return null;
   if (state.lines.length === 0) return "nothingChanged";
   if (state.tried.answer.base_hash === null || state.request.irId === null) return "neverSaved";
@@ -180,7 +222,10 @@ export function canSave(state: PanelState): boolean {
   const blocking = state.problem && state.problem.kind !== "saveNotAllowed";
   return (
     state.phase === "ready" && !blocking && state.tried !== null && noSave(state) === null &&
-    tickedLines(state) > 0 && state.tried.operations.length > 0 && emptied(state).length === 0
+    tickedLines(state) > 0 && state.tried.operations.length > 0 && emptied(state).length === 0 &&
+    // Save sends the list the last trial tried, so it waits for text still in a field to be tried,
+    // and for a save that got no answer to be read.
+    Object.keys(state.typing).length === 0 && state.afterLostSave === null
   );
 }
 
@@ -191,7 +236,10 @@ export function report(state: PanelState): PanelReport {
       : state.phase === "held" ? "holds_changes"
       : state.phase === "discarded" ? "discarded"
       : "not_saved",
-    tickedOperations: state.phase === "discarded" || tickedLines(state) === 0 ? [] : (state.tried?.operations ?? []),
+    tickedOperations:
+      state.phase === "saved" || state.phase === "held" ? (state.tried?.operations ?? [])
+      : state.phase === "discarded" || tickedLines(state) === 0 ? []
+      : operationsFor(state, positionsToSend(state)),
     proposedOperations: state.request.operations.length,
     savedHash: state.saved?.hash ?? null,
   };
@@ -237,6 +285,7 @@ export function open(request: PanelRequest): PanelState {
     lines: [],
     unticked: [],
     altered: {},
+    typing: {},
     tried: null,
     phase: "loading",
     problem: null,
@@ -256,7 +305,9 @@ function trial(state: PanelState): PanelState {
   const sent = positionsToSend(state);
   const none = state.units !== null && state.units.every((unit) => !isTicked(state, unit.id));
   if (none || sent.length === 0 || emptied(state).length > 0) {
-    return { ...state, phase: state.units ? "ready" : state.phase, problem: null, pending: null, seq: state.seq + 1 };
+    // A proposal with no operations is never tried: there is nothing it could change.
+    const phase = state.units || sent.length === 0 ? "ready" : state.phase;
+    return { ...state, phase, problem: null, pending: null, seq: state.seq + 1 };
   }
   const { tenantContext, irId, document } = state.request;
   const base = irId === null ? { document } : { irId, expectedHash: state.hash };
@@ -298,6 +349,46 @@ function unitsFrom(changes: TrialChange[], sent: number[]): { units: Unit[]; lin
   return { units, lines: changes.map((change) => ({ unit: unitFor(change), change })) };
 }
 
+/**
+ * The checkboxes after a later answer: those there were, joined where this answer says one change
+ * is made by operations of two of them, and one more for an operation that makes a change for the
+ * first time. An unticked checkbox was not sent, so it keeps its operations and its last lines.
+ */
+function unitsAfter(state: PanelState, changes: TrialChange[], sent: number[]): { units: Unit[]; lines: Line[] } | null {
+  const fresh = unitsFrom(changes, sent);
+  const one = (units: Unit[]) => units.length === 1 && units[0]!.id === "all";
+  if (one(state.units!)) return fresh;
+  // Every line shared one checkbox only when an answer could not say which operations make which change.
+  if (one(fresh.units)) return null;
+  const root = new Map<number, number>();
+  const find = (i: number): number => (root.get(i) === undefined || root.get(i) === i ? i : find(root.get(i)!));
+  for (const { operations } of [...state.units!, ...fresh.units]) {
+    const first = find(operations[0]!);
+    root.set(first, first);
+    for (const other of operations.slice(1)) root.set(find(other), first);
+  }
+  const groups = new Map<number, number[]>();
+  for (const i of [...root.keys()].sort((a, b) => a - b)) groups.set(find(i), [...(groups.get(find(i)) ?? []), i]);
+  const units = [...groups.values()].map((operations) => ({ id: `u${operations[0]}`, operations }));
+  const unitFor = (operation: number) => units.find((unit) => unit.operations.includes(operation))!.id;
+  const lines: Line[] = fresh.lines.map((line) => ({
+    unit: unitFor(fresh.units.find((unit) => unit.id === line.unit)!.operations[0]!),
+    change: line.change,
+  }));
+  // An unticked line goes back after the line it followed.
+  let after = -1;
+  for (const line of state.lines) {
+    if (isTicked(state, line.unit)) {
+      const at = lines.findIndex((l) => l.change.item === line.change.item);
+      if (at !== -1) after = at;
+    } else {
+      after += 1;
+      lines.splice(after, 0, line);
+    }
+  }
+  return { units, lines };
+}
+
 const REFUSED: Record<string, TrialRefusal> = {
   strategy_shared_read_only: "shared",
   legacy_read_only: "legacy",
@@ -305,62 +396,62 @@ const REFUSED: Record<string, TrialRefusal> = {
 };
 
 function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer): PanelState {
-  const settled = { ...state, pending: null, phase: "ready" as const, afterLostSave: null, saveDidNotLand: false };
+  const settled = { ...state, pending: null, phase: "ready" as const, saveDidNotLand: false };
   const refused = (why: TrialRefusal, message: string): PanelState => ({
     ...settled,
     problem: { kind: "trialRefused", why, message },
   });
   if (answer.kind === "refused") return refused("request", answer.message);
   const value = answer.value;
+  const lost = state.afterLostSave;
   if (isTrialOk(value)) {
     const tried = { sent: pending.sent, operations: pending.args.operations as EditOperation[], answer: value };
-    const read = { ...settled, tried, saveDidNotLand: state.afterLostSave !== null };
+    // An answer on the hash a lost save was sent with: the strategy still has that hash, so the save did not land.
+    const read = { ...settled, tried, afterLostSave: null, saveDidNotLand: lost !== null };
     if (state.units === null) return { ...read, ...unitsFrom(value.changes, pending.sent) };
-    // Each ticked checkbox takes the lines this answer gives it; an unticked one keeps its last.
-    const fresh: Line[] = value.changes.flatMap((change) => {
-      const position = pending.sent[change.operation_indexes?.[0] ?? -1];
-      const unit = state.units!.length === 1 && state.units![0]!.id === "all"
-        ? state.units![0]
-        : state.units!.find((u) => position !== undefined && u.operations.includes(position));
-      return unit ? [{ unit: unit.id, change }] : [];
-    });
-    if (fresh.length !== value.changes.length) return { ...settled, problem: { kind: "trialNoAnswer" } };
-    const lines = [...fresh];
-    state.lines.forEach((line, at) => {
-      if (!isTicked(state, line.unit)) lines.splice(Math.min(at, lines.length), 0, line);
-    });
-    return { ...read, lines };
+    const next = unitsAfter(state, value.changes, pending.sent);
+    return next ? { ...read, ...next } : { ...settled, problem: { kind: "trialNoAnswer" } };
   }
   if (!isRefusal(value)) return { ...settled, problem: { kind: "trialNoAnswer" } };
   if (value.code === "conflict") {
-    // After a save that got no answer, a current hash equal to what the save would have stored
-    // proves the strategy holds exactly these changes.
-    if (state.afterLostSave !== null && value.currentHash === state.afterLostSave) {
-      return { ...settled, phase: "held", saved: { ...counts(state), hash: value.currentHash } };
-    }
-    if (state.afterLostSave !== null) {
-      return { ...settled, newHash: value.currentHash ?? null, problem: { kind: "conflict", message: value.message } };
+    if (lost !== null) {
+      // A current hash equal to what the lost save would have stored proves the strategy holds
+      // exactly what that save sent, whatever was ticked or typed since.
+      if (value.currentHash === lost.hash) {
+        const { hash, ...sent } = lost;
+        const held = { ...settled, ...sent, typing: {}, afterLostSave: null };
+        return { ...held, phase: "held", saved: { ...counts(held), hash } };
+      }
+      return {
+        ...settled,
+        afterLostSave: null,
+        newHash: value.currentHash ?? null,
+        problem: { kind: "conflict", message: value.message },
+      };
     }
     if (value.currentHash && value.currentHash !== state.hash) {
-      return trial({ ...state, hash: value.currentHash, movedOn: true });
+      return trial({ ...state, hash: value.currentHash, movedOn: true, lastAction: "retry" });
     }
   }
   if (value.code !== "invalid_edit") return refused(REFUSED[value.code] ?? "other", value.message);
+  const inPlace = () => refused(state.movedOn ? "noLongerFits" : "firstTrial", value.message);
+  if (state.units === null) return inPlace();
   // The refused operation, as a position in the proposal: the index counts in what this trial sent.
-  const named = value.index === undefined ? undefined : pending.sent[value.index];
+  const named = typeof value.index === "number" ? pending.sent[value.index] : undefined;
   const shown = (operation: number | undefined | null): operation is number =>
     typeof operation === "number" &&
     state.lines.some((line) => unitOf(state, line.unit)?.operations.includes(operation));
-  const altered = Object.keys(state.altered).map(Number);
-  const typed = state.lastAction === "alter" && state.lastAltered !== null ? state.lastAltered : altered[0];
-  const afterAlter = state.lastAction === "alter" || (state.unticked.length === 0 && altered.length > 0);
-  if (afterAlter && shown(typed)) {
-    return { ...settled, problem: { kind: "lineRefused", operation: typed, cause: "alter", message: value.message } };
+  const beside = (operation: number, cause: RefusalCause): PanelState => ({
+    ...settled,
+    problem: { kind: "lineRefused", operation, cause, message: value.message },
+  });
+  // The sentence names only what the person just did, never a cause worked out from older acts.
+  if (state.lastAction === "alter" && shown(state.lastAltered)) return beside(state.lastAltered, "alter");
+  if (shown(named)) {
+    return beside(named, state.lastAction === "untick" ? "untick" : state.lastAction === "retry" ? "moved" : "other");
   }
-  if (state.unticked.length > 0 && shown(named)) {
-    return { ...settled, problem: { kind: "lineRefused", operation: named, cause: "untick", message: value.message } };
-  }
-  return refused(state.movedOn ? "noLongerFits" : "firstTrial", value.message);
+  if (state.lastAction === "retry") return inPlace();
+  return { ...settled, problem: { kind: "listRefused", message: value.message } };
 }
 
 const counts = (state: PanelState) => ({
@@ -371,23 +462,27 @@ const counts = (state: PanelState) => ({
 function saveAnswered(state: PanelState, answer: ToolAnswer): PanelState {
   const settled = { ...state, pending: null, phase: "ready" as const };
   if (answer.kind === "refused") return { ...settled, problem: { kind: "saveNotAllowed", message: answer.message } };
-  const value = answer.value as { ok?: unknown; irContentHash?: unknown } | null;
+  const value = answer.value as { ok?: unknown; saved?: unknown; irContentHash?: unknown } | null;
   if (isRefusal(value)) {
     if (value.code !== "conflict") return { ...settled, problem: { kind: "saveRefused", message: value.message } };
     return { ...settled, newHash: value.currentHash ?? null, problem: { kind: "conflict", message: value.message } };
   }
-  if (typeof value !== "object" || value === null || value.ok !== true) return lostSave(settled);
+  // Only an answer that says it saved is read as saved; anything else is a save with no answer.
+  if (typeof value !== "object" || value === null || value.ok !== true || value.saved === false) return lostSave(settled);
   const hash = typeof value.irContentHash === "string" ? value.irContentHash : null;
   return { ...settled, phase: "saved", saved: { ...counts(state), hash } };
 }
 
-const lostSave = (state: PanelState): PanelState => ({
-  ...state,
-  pending: null,
-  phase: "ready",
-  problem: { kind: "saveNoAnswer" },
-  afterLostSave: state.tried?.answer.after_hash ?? null,
-});
+function lostSave(state: PanelState): PanelState {
+  const { units, lines, unticked, altered, tried } = state;
+  return {
+    ...state,
+    pending: null,
+    phase: "ready",
+    problem: { kind: "saveNoAnswer" },
+    afterLostSave: tried && { hash: tried.answer.after_hash, units, lines, unticked, altered, tried },
+  };
+}
 
 export function step(state: PanelState, event: PanelEvent): PanelState {
   const over = state.phase === "saved" || state.phase === "held" || state.phase === "discarded";
@@ -407,20 +502,34 @@ export function step(state: PanelState, event: PanelEvent): PanelState {
       if (!listShown || !unitOf(state, event.unit)) return state;
       const unticking = isTicked(state, event.unit);
       const unticked = unticking ? [...state.unticked, event.unit] : state.unticked.filter((id) => id !== event.unit);
-      return trial({ ...state, unticked, afterLostSave: null, lastAction: unticking ? "untick" : "other", lastAltered: null });
+      // An unticked change's field is closed, so text left in it is dropped.
+      const typing = { ...state.typing };
+      if (unticking) for (const i of unitOf(state, event.unit)!.operations) delete typing[i];
+      return trial({ ...state, unticked, typing, lastAction: unticking ? "untick" : "other", lastAltered: null });
+    }
+    case "typing": {
+      if (!listShown) return state;
+      const typing = { ...state.typing };
+      if (event.text === heldText(state, event.operation)) delete typing[event.operation];
+      else typing[event.operation] = event.text;
+      return typing[event.operation] === state.typing[event.operation] ? state : { ...state, typing };
     }
     case "alter":
     case "undo": {
       if (!listShown) return state;
       const altered = { ...state.altered };
+      const typing = { ...state.typing };
+      delete typing[event.operation];
       if (event.type === "undo" || event.text.trim() === proposedText(state, event.operation)) delete altered[event.operation];
-      else altered[event.operation] = event.text;
-      if (altered[event.operation] === state.altered[event.operation]) return state;
+      else altered[event.operation] = { text: event.text, percent: readsAsPercent(state, event.operation) };
+      if (altered[event.operation]?.text === state.altered[event.operation]?.text) {
+        return event.operation in state.typing ? { ...state, typing } : state;
+      }
       const typed = event.operation in altered;
       return trial({
         ...state,
         altered,
-        afterLostSave: null,
+        typing,
         lastAction: typed ? "alter" : "other",
         lastAltered: typed ? event.operation : null,
       });
@@ -436,7 +545,7 @@ export function step(state: PanelState, event: PanelEvent): PanelState {
     case "tryAgain": {
       if (over || state.phase === "saving") return state;
       if (state.problem?.kind === "conflict") {
-        return trial({ ...state, hash: state.newHash ?? state.hash, newHash: null, movedOn: true });
+        return trial({ ...state, hash: state.newHash ?? state.hash, newHash: null, movedOn: true, lastAction: "retry" });
       }
       const again =
         state.problem?.kind === "trialNoAnswer" || state.problem?.kind === "saveNoAnswer" ||
