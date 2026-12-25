@@ -1117,6 +1117,21 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 nested_input.pop("tenant_context", None)
         return mcp_request
 
+    # The same rule as the gateway's ``_app_query`` (packages/mcp-gateway/app.py).
+    PANEL_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+
+    @classmethod
+    def _panel_query(cls, query_string: str) -> str:
+        """The one query parameter passed on to the MCP server: the chat panel this address names.
+
+        The MCP server lists a panel only at an address that names it. The name is never decoded, so
+        an encoded one is dropped, and so are two names. Every other parameter is dropped as before.
+        """
+        names = [part[4:] for part in query_string.split("&") if part.startswith("app=")]
+        if len(names) != 1 or not cls.PANEL_NAME.fullmatch(names[0]):
+            return ""
+        return "?app=" + names[0]
+
     def _adapt_tool_list(self, response, request_method: str):
         """Advertise tenantContext as a proxy-only selector and explain discovery."""
         is_sse = response.headers.get("content-type", "").lower().startswith("text/event-stream")
@@ -1259,16 +1274,17 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 if isinstance(mcp_name, str) and mcp_name:
                     headers["Mcp-Name"] = mcp_name
 
+        upstream_url = f"{self.get_mcp_server_url()}/mcp" + self._panel_query(request.META.get("QUERY_STRING", ""))
         try:
             with httpx.Client(timeout=60.0) as client:
-                upstream = client.post(f"{self.get_mcp_server_url()}/mcp", json=mcp_request, headers=headers)
+                upstream = client.post(upstream_url, json=mcp_request, headers=headers)
                 if method == "initialize" and upstream.status_code < 400:
                     initialized_headers = dict(headers)
                     session_id = upstream.headers.get("Mcp-Session-Id")
                     if session_id:
                         initialized_headers["Mcp-Session-Id"] = session_id
                     initialized = client.post(
-                        f"{self.get_mcp_server_url()}/mcp",
+                        upstream_url,
                         json={"jsonrpc": "2.0", "method": "notifications/initialized"},
                         headers=initialized_headers,
                     )

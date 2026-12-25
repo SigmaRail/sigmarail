@@ -260,6 +260,59 @@ class TestChatGPTMCPProxyView:
 
 
 @pytest.mark.django_db
+class TestMCPProxyPassesOnThePanelName:
+    """A chat panel is listed only at an address that names it, so one plain name reaches the MCP server (#1502)."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, user_factory):
+        self.client = APIClient()
+        self.client.force_authenticate(user=user_factory())
+        self.url = reverse('ai_assistant_chatgpt_mcp_proxy')
+
+    def _post(self, mock_client_class, query, body):
+        mock_client = MagicMock()
+        mock_client.__enter__.return_value = mock_client
+        mock_client.__exit__.return_value = False
+        mock_client.post.return_value = httpx.Response(
+            200, json={'jsonrpc': '2.0', 'id': 1, 'result': {}}, headers={'Mcp-Session-Id': 'session-1'}
+        )
+        mock_client_class.return_value = mock_client
+        response = self.client.post(self.url + query, body, format='json')
+        assert response.status_code == status.HTTP_200_OK
+        return [call.args[0] for call in mock_client.post.call_args_list]
+
+    @pytest.mark.parametrize(
+        'query, upstream_url',
+        [
+            ('', 'http://test-mcp-server:4000/mcp'),
+            ('?app=panel-test', 'http://test-mcp-server:4000/mcp?app=panel-test'),
+            ('?x=1&app=strategy-change&appTarget=openai', 'http://test-mcp-server:4000/mcp?app=strategy-change'),
+            # Two names, an encoded name, a name with other characters, an empty name: none is passed on.
+            ('?app=panel-test&app=strategy-change', 'http://test-mcp-server:4000/mcp'),
+            ('?app=panel%2Dtest', 'http://test-mcp-server:4000/mcp'),
+            ('?app=Panel-Test', 'http://test-mcp-server:4000/mcp'),
+            ('?app=panel-test-', 'http://test-mcp-server:4000/mcp'),
+            ('?app=', 'http://test-mcp-server:4000/mcp'),
+            ('?appTarget=openai', 'http://test-mcp-server:4000/mcp'),
+        ],
+    )
+    @patch('apps.integrations.ai_assistant.views.httpx.Client')
+    @override_settings(MCP_SERVER_URL='http://test-mcp-server:4000')
+    def test_only_one_plain_panel_name_reaches_the_mcp_server(self, mock_client_class, query, upstream_url):
+        body = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list', 'params': {}}
+        assert self._post(mock_client_class, query, body) == [upstream_url]
+
+    @patch('apps.integrations.ai_assistant.views.httpx.Client')
+    @override_settings(MCP_SERVER_URL='http://test-mcp-server:4000')
+    def test_both_requests_that_open_a_session_name_the_panel(self, mock_client_class):
+        body = {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-11-25'}}
+        assert self._post(mock_client_class, '?app=panel-test&other=1', body) == [
+            'http://test-mcp-server:4000/mcp?app=panel-test',
+            'http://test-mcp-server:4000/mcp?app=panel-test',
+        ]
+
+
+@pytest.mark.django_db
 class TestMCPChatView:
     """Tests for the high-level chat endpoint."""
 
