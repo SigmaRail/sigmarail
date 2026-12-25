@@ -750,6 +750,34 @@ def test_a_fundamentals_check_that_fails_leaves_the_report_incomplete(broken):
     assert "\nRenames sigmarail-fundamentals-renames refuses today, for sf2: unknown, the check failed.\n" in ti.as_text(found)
 
 
+class NoCatalogueTwice(LocalClient):
+    """The second question about which tables exist fails, as a dropped connection would make it."""
+
+    asked = 0
+
+    def query(self, sql, *args, **kwargs):
+        if "system.tables" in sql:
+            self.asked += 1
+            if self.asked == 2:
+                raise ConnectionError("the server went away")
+        return super().query(sql, *args, **kwargs)
+
+
+def test_rename_checks_that_cannot_ask_which_tables_exist_leave_the_report_incomplete(local, monkeypatch, capsys):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: NoCatalogueTwice(local.folder))
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    assert ti.main(["--tables", "sep", "sf1", "--pieces", "1", "--today", "2026-12-01"]) == 1
+    out = capsys.readouterr().out
+    assert (
+        "INCOMPLETE: do not approve from these counts.\n"
+        "  - The rename check sigmarail-fundamentals-renames failed (ConnectionError: the server went away). For sf1, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones.\n"
+        "  - The rename check sigmarail-price-renames failed (ConnectionError: the server went away). For sep, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones.\n"
+    ) in out
+    assert "Traceback" not in out and "\nsep: " in out
+
+
 def test_identity_queries_that_fail_end_with_a_clear_line_and_a_report_marked_incomplete(tmp_path, monkeypatch, capsys):
     """No tickers table: nothing says who held a name, so nothing is counted, and nothing is raised."""
     folder = tmp_path / "db"
@@ -774,7 +802,7 @@ def test_identity_queries_that_fail_end_with_a_clear_line_and_a_report_marked_in
 # A second world for the rules the first one's rows do not separate.
 # 1000 gave BACK up in 2012 and holds it again today. 1100 was HA, then HB. 1200 has rows on and before
 # its first price day. 1300 was KA, then KB. 1400 took QA after the delisted 1401. 1500 was VA.
-# 1600 was RA. 1701 and 1702 both left MV, and no rename says when either took it.
+# 1800 was WB until 2012. 1600 was RA. 1701 and 1702 both left MV, and no rename says when either took it.
 EDGE_LISTED = [
     ("SEP", "1000", "BACK", "N", "2008-01-02", "2026-11-30", "2008-03-31"),
     ("SEP", "1100", "HC", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
@@ -786,17 +814,19 @@ EDGE_LISTED = [
     ("SEP", "1600", "RB", "N", "2010-06-01", "2026-11-30", "2010-06-30"),
     ("SEP", "1701", "MZ", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "1702", "MW", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1800", "WA", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
 ]
 EDGE_RENAMED = [
     ("2012-03-01", "BMID", "BACK"), ("2014-05-01", "BACK", "BMID"),
     ("2012-03-01", "HB", "HA"), ("2014-05-01", "HC", "HB"),
     ("2012-03-01", "KB", "KA"), ("2014-05-01", "KC", "KB"),
     ("2005-03-01", "QB", "QA"), ("2012-03-01", "VB", "VA"), ("2012-03-01", "RB", "RA"),
-    ("2012-03-01", "MZ", "MV"), ("2013-03-01", "MW", "MV"),
+    ("2012-03-01", "MZ", "MV"), ("2013-03-01", "MW", "MV"), ("2012-03-01", "WA", "WB"),
 ]
 EDGE_SEP = [
     ("BACK", "2011-01-03"), ("BMID", "2013-01-02"), ("BACK", "2016-01-04"),
     ("QA", "2003-06-30"), ("QB", "2003-06-30"),   # 1401's row, and one of the same day under 1400's later name
+    ("WA", "2013-01-02"), ("WB", "2013-01-02"),   # the WB row is dated over 92 days after 1800 gave WB up
     ("MV", "2010-06-01"),                         # a backup row says it was moved on the day both may have taken MV
 ]
 # ticker, date, dimension, period, revenue
@@ -840,9 +870,9 @@ def edge(tmp_path_factory):
     return client
 
 
-def _edge_piece(edge, name, old=(), day=()):
+def _edge_piece(edge, name, old=(), day=(), pieces=1, piece=0):
     parameters = {
-        "today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 20,
+        "today": TODAY.isoformat(), "pieces": pieces, "piece": piece, "examples": 20,
         "refused_old": list(old), "refused_day": list(day),
     }
     table = next(t for t in ti.TABLES if t.name == name)
@@ -857,7 +887,9 @@ def test_a_security_back_under_the_name_today_keeps_its_rows_when_the_rename_awa
     """1000 gave BACK up on 2012-03-01 and took it back: both BACK rows are under its name today."""
     piece = _edge_piece(edge, "sep", ["BACK"], ["2012-03-01"])
     assert piece["rows_refused_rename"] == 0
-    assert _piece_examples(piece, "one_owner") == [("BACK", 2, ["1000"]), ("BMID", 1, ["1000"]), ("QA", 1, ["1401"])]
+    assert _piece_examples(piece, "one_owner") == [
+        ("BACK", 2, ["1000"]), ("BMID", 1, ["1000"]), ("QA", 1, ["1401"]), ("WA", 1, ["1800"]),
+    ]
 
 
 def test_a_logged_move_two_holders_could_have_made_proves_neither(edge):
@@ -883,6 +915,23 @@ def test_same_key_rows_are_counted_under_any_two_names_and_on_the_whole_key(edge
     piece = _edge_piece(edge, "sf1")
     assert piece["rows_one_owner"] == 11
     assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (1, 1)
+
+
+def test_a_same_key_row_under_a_name_read_in_another_piece_still_counts(edge):
+    """Of two pieces, KA's rows are read in the first and KB's in the second: the pair is counted with KA."""
+    first, second = (_edge_piece(edge, "sf1", pieces=2, piece=piece) for piece in (0, 1))
+    assert "KA" in [e["ticker"] for e in first["examples_one_owner"]]
+    assert "KB" in [e["ticker"] for e in second["examples_one_owner"]]
+    assert (first["same_key_pairs"], first["tickers_same_key_pairs"]) == (1, 1)
+    assert (second["same_key_pairs"], second["tickers_same_key_pairs"]) == (0, 0)
+
+
+def test_a_same_key_row_dated_after_the_security_could_have_it_is_no_pair(edge):
+    """1800 gave WB up on 2012-03-01 and is WA today. The WB row of 2013-01-02 is past the 92 days, so not its own."""
+    piece = _edge_piece(edge, "sep")
+    assert ("WA", 1, ["1800"]) in _piece_examples(piece, "one_owner")
+    assert [(e["ticker"], e["first_date"]) for e in piece["examples_no_owner"]] == [("QB", "2003-06-30"), ("WB", "2013-01-02")]
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (0, 0)
 
 
 def test_the_two_year_start_counts_owned_rows_before_the_first_price_day_only(edge):

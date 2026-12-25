@@ -600,7 +600,16 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
     false and says why; the report then counts those tables without it and is not complete.
     """
     settings = _settings(memory)
-    here = _present(client, ["actions", "tickers", *TABLE_NAMES])
+    try:
+        here = _present(client, ["actions", "tickers", *TABLE_NAMES])
+    except Exception as error:  # neither check can say what it would read
+        return {
+            name: {
+                "ran": False, "why": _why(error), "refused": [],
+                "check": "sigmarail-price-renames" if name in PRICE_TABLES else "sigmarail-fundamentals-renames",
+            }
+            for name in tables
+        }
     found: Dict[str, Dict[str, Any]] = {}
     prices = [name for name in tables if name in PRICE_TABLES]
     if prices:
@@ -784,7 +793,7 @@ def report(
         shared = strings(conflicts)
         crowded = [{"ticker": t, "spans": int(n)} for t, n in ask(crowded_sql()).result_rows]
         unchecked = int(ask(unchecked_sql()).result_rows[0][0])
-        listed = strings(ask(f"SELECT * FROM ({identity_sql()}) LIMIT {MOST_SPANS}")) if spans else None
+        listed = strings(ask(f"SELECT * FROM ({identity_sql()}) ORDER BY ticker, held_to, permaticker LIMIT {MOST_SPANS}")) if spans else None
     except Exception as error:  # nothing can be counted without the names and their holders
         stop(f"The queries for the names and the securities that held them failed, so nothing is counted. {_why(error)}")
         say(f"identity: FAILED, {_why(error)}")
