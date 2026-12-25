@@ -1,0 +1,28 @@
+{
+  "format": "apollo-ai-app-manifest",
+  "version": "1",
+  "name": "strategy-change",
+  "description": "Shows a person the changes proposed to a SigmaRail strategy, lets them tick which to keep, and saves only when they press Save.",
+  "hash": "ac644f86e778dd38",
+  "resource": "index.html",
+  "operations": [
+    {
+      "body": "query TrySigmaRailStrategyEdit($tenantId: ID!, $operations: GenericScalar!, $irId: String, $expectedHash: String, $document: GenericScalar, $includeDocument: Boolean) { sigmarailStrategyTryEdit(tenantId: $tenantId, operations: $operations, irId: $irId, expectedHash: $expectedHash, document: $document, includeDocument: $includeDocument) }",
+      "tools": [
+        {
+          "name": "TrySigmaRailStrategyEdit",
+          "description": "Opens a panel that shows the person your proposed changes to a strategy, and tries them without saving anything. Send the edit operations with either the saved strategy's ID and its current hash, or a strategy document. The person ticks the changes to keep and presses Save in the panel; nothing is saved until they do. The panel tells you what is ticked and whether it was saved."
+        }
+      ]
+    },
+    {
+      "body": "mutation EditSigmaRailStrategy($tenantId: ID!, $irId: String!, $expectedHash: String!, $operations: GenericScalar!) { sigmarailEditStrategy(tenantId: $tenantId, irId: $irId, expectedHash: $expectedHash, operations: $operations) }",
+      "tools": [
+        {
+          "name": "EditSigmaRailStrategy",
+          "description": "Saves edit operations to a saved strategy when its hash still matches. When a person is choosing changes in the panel, leave the save to their Save button."
+        }
+      ]
+    }
+  ]
+}

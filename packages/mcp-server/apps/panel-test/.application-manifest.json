@@ -3,7 +3,7 @@
   "version": "1",
   "name": "panel-test",
   "description": "A throwaway test of SigmaRail panels in a chat, for the test account.",
-  "hash": "7bb6b89bcd68aa34",
+  "hash": "7e31a761fec0e8eb",
   "resource": "index.html",
   "operations": [
     {

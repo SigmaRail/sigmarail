@@ -10,6 +10,12 @@ GRAPHQL_ENDPOINT="${GRAPHQL_ENDPOINT:-http://backend:5001/api/graphql/}"
 # and mutations an app writes itself; the backend checks each field against what the app may do, ADR 0146)
 MUTATION_MODE="${MUTATION_MODE:-none}"
 
+# Each chat panel saves through a mutation, and the server does not start with a panel whose
+# mutation it may not publish. In none mode no panel is served.
+if [ "$MUTATION_MODE" = "none" ]; then
+  rm -rf /app/apps
+fi
+
 # Configure individual operation files so source-only/demo mutations are never
 # published accidentally. Only names in mutation-allowlist.txt are eligible.
 OPERATIONS_YAML=""

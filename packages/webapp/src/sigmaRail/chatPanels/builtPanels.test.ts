@@ -11,6 +11,7 @@ const APPS = join(WEBAPP, "..", "mcp-server", "apps");
 
 const TOOLS: Record<string, string[]> = {
   "panel-test": ["ShowSigmaRailPanelTest", "GetSigmaRailReadiness", "EditSigmaRailStrategy"],
+  "strategy-change": ["TrySigmaRailStrategyEdit", "EditSigmaRailStrategy"],
 };
 
 it("each committed panel is what its source builds", () => {
@@ -22,8 +23,12 @@ describe.each(Object.keys(TOOLS))("%s", (name) => {
   const manifest = JSON.parse(readFileSync(join(APPS, name, ".application-manifest.json"), "utf8"));
 
   it("loads nothing: one inline script, one inline style, and no element that fetches", () => {
-    const [page, script, ...rest] = html.split(/<script>|<\/script>/);
+    // The script may hold "<script>" as text; only "</script" could end it, and the build escapes that.
+    const start = html.indexOf("\n<script>");
+    const page = html.slice(0, start);
+    const [script, ...rest] = html.slice(start + "\n<script>".length).split("</script>");
     expect(rest).toEqual(["\n</body>\n</html>\n"]);
+    expect(script).not.toMatch(/<\/script/i);
     const elements = [...page.matchAll(/<([a-z]+)\b[^>]*>/gi)].map((match) => match[0]);
     expect(elements).toEqual([
       '<html lang="en">',

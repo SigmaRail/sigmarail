@@ -352,3 +352,10 @@ Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built f
 
 `apps/panel-test` is a throwaway test: it draws, and its two buttons call one read tool and one
 save tool that names a strategy that does not exist.
+
+`apps/strategy-change` is the strategy change panel. The assistant opens it with
+`TrySigmaRailStrategyEdit`, and the panel can call only that tool and `EditSigmaRailStrategy`.
+Until the backend serves the trial query, the server logs that the field is missing and still
+starts; the panel then shows the trial's refusal and saves nothing.
+
+Each panel saves through a mutation, so with `MUTATION_MODE=none` the server serves no panel.

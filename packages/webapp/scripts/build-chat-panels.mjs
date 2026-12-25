@@ -8,10 +8,13 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
+
+const require = createRequire(import.meta.url);
 
 const WEBAPP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const APPS = join(WEBAPP, "..", "mcp-server", "apps");
@@ -27,9 +30,31 @@ button { font: inherit; padding: 6px 12px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 `;
 
+/**
+ * Studio's own styles for the files the panel is built from, so the panel reads as Studio does:
+ * Studio's colours and Tailwind classes, without its fonts (files the page would have to fetch).
+ */
+async function studioStyle(files) {
+  const postcss = require("postcss");
+  const tailwind = require("tailwindcss");
+  const config = require("tailwindcss/loadConfig")(join(WEBAPP, "tailwind.config.ts"));
+  const source = readFileSync(join(WEBAPP, "src", "styles.css"), "utf8").replace(/@font-face\s*{[^}]*}/g, "");
+  // The chat app sizes the panel to its content; Studio's full-height page would hide that size.
+  const css = `${source}\nhtml, body, #root { height: auto; }\n`;
+  const built = await postcss([tailwind({ ...config, content: files })]).process(css, { from: undefined });
+  const minified = await transform(built.css, { loader: "css", minify: true, legalComments: "none" });
+  return minified.code;
+}
+
 /** name: the panel's folder under the MCP server's apps and the name its address carries. */
 const PANELS = [
   { name: "panel-test", title: "SigmaRail panel test", entry: "src/sigmaRail/chatPanels/panelTest/main.ts", style: async () => PLAIN_STYLE },
+  {
+    name: "strategy-change",
+    title: "SigmaRail strategy changes",
+    entry: "src/sigmaRail/chatPanels/strategyChange/main.tsx",
+    style: studioStyle,
+  },
 ];
 
 async function page(panel) {
@@ -42,12 +67,20 @@ async function page(panel) {
     legalComments: "none",
     target: "es2020",
     define: { "process.env.NODE_ENV": '"production"' },
+    jsx: "automatic",
+    tsconfig: join(WEBAPP, "..", "..", "tsconfig.base.json"),
+    metafile: true,
     write: false,
     logLevel: "silent",
   });
   // A closing tag inside the script or the styles would end the element early.
   const script = bundled.outputFiles[0].text.replace(/<\/(script)/gi, "<\\/$1");
-  const style = (await panel.style()).replace(/<\/(style)/gi, "<\\/$1");
+  // Only the panel's own source carries its classes; a package's code is not read for them.
+  const files = Object.keys(bundled.metafile.inputs)
+    .filter((input) => !input.includes("node_modules"))
+    .sort()
+    .map((input) => join(WEBAPP, input));
+  const style = (await panel.style(files)).replace(/<\/(style)/gi, "<\\/$1");
   return [
     "<!doctype html>",
     '<html lang="en">',
