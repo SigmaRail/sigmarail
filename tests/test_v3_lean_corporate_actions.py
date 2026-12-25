@@ -16,6 +16,9 @@ The synthetic ticker SYNSD holds the SPY buy-and-hold document's rule (buy once 
 - a $0.30 cash dividend, ex-date D6 (stored twice, with an empty and an ``N/A`` contra
   ticker, as Sharadar does).
 
+A second ticker, SYNPS, holds 949 shares through a 3-for-2 split: 1,423.5 shares, of which
+LEAN keeps the 1,423 whole ones and pays the half share in cash (#1499).
+
 Run with ``SIGMARAIL_LEAN_SMOKE=1 pytest --sigmarail-clickhouse tests/test_v3_lean_corporate_actions.py``
 and an image built from the Lean fork's ``fix/raw-prices-corporate-actions`` branch.
 """
@@ -71,23 +74,42 @@ RUN_SPEC = {
 }
 
 
-def _sharadar_prices() -> list[dict]:
+#: SYNPS: raw open and close per session around a 3-for-2 split on D3, and no dividend.
+PART_SHARE_DATABASE = "sigmarail_v3_part_share"
+PART_SHARE_TICKER = "SYNPS"
+PART_SHARE_SPLIT_DAY, PART_SHARE_SPLIT_RATIO = D3, 1.5
+PART_SHARE_RAW = {
+    D0: (100.00, 100.00),
+    D1: (101.00, 102.00),
+    D2: (102.00, 103.50),
+    D3: (69.00, 69.50),
+    D4: (69.50, 70.00),
+    D5: (70.00, 70.50),
+}
+
+
+def _sharadar_prices(
+    ticker: str = TICKER, raw: dict | None = None, split_day: str = SPLIT_DAY, split_ratio: float = SPLIT_RATIO,
+    dividends: dict | None = None,
+) -> list[dict]:
     """SEP rows as Sharadar publishes them after the split.
 
     ``open``/``high``/``low``/``close`` and ``volume`` are split-adjusted to today's share
     basis, ``closeunadj`` is the traded close, and ``closeadj`` is also dividend-adjusted.
     """
+    raw = RAW if raw is None else raw
+    dividends = DIVIDENDS if dividends is None else dividends
     rows = []
-    for day, (raw_open, raw_close) in RAW.items():
-        split = SPLIT_RATIO if day < SPLIT_DAY else 1
+    for day, (raw_open, raw_close) in raw.items():
+        split = split_ratio if day < split_day else 1
         later_dividends = 1.0
-        for ex_date, amount in DIVIDENDS.items():
+        for ex_date, amount in dividends.items():
             if ex_date > day:
-                previous = max(d for d in RAW if d < ex_date)
-                later_dividends *= 1 - amount / RAW[previous][1]
+                previous = max(d for d in raw if d < ex_date)
+                later_dividends *= 1 - amount / raw[previous][1]
         close = raw_close / split
         rows.append({
-            "ticker": TICKER, "date": day,
+            "ticker": ticker, "date": day,
             "open": raw_open / split, "high": max(raw_open, raw_close) / split,
             "low": min(raw_open, raw_close) / split, "close": close,
             "volume": RAW_VOLUME * split, "closeadj": round(close * later_dividends, 3),
@@ -107,6 +129,58 @@ def _sharadar_actions() -> list[dict]:
     ]
 
 
+def _buy_and_hold_package(ticker: str, days: list[str], run_spec: dict) -> tuple[dict, str]:
+    """The SPY buy-and-hold document on one synthetic ticker, as a run package and its hash."""
+    strategy = trade_at_the_open(json.loads(SPY_DOCUMENT.read_text(encoding="utf-8")))
+    strategy["name"] = f"{ticker} buy and hold"
+    strategy["universe"]["query"]["where"]["right"]["value"] = ticker
+    capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+               "members": {day: [{"ticker": ticker}] for day in days[:-1]}}
+    package = build_run_package(strategy, {"target": 0.95}, run_spec, capture)
+    return package, parse_run_package(package).package_hash
+
+
+def test_a_split_pays_the_part_share_it_leaves_at_the_price_after_the_split(pytestconfig, sigmarail_clickhouse_service, tmp_path):
+    """#1499. $99,900 buys floor(0.95 x 99,900 / 100.00) = 949 SYNPS at D1's open of $101.00,
+    leaving $4,051.00. The 3-for-2 split on D3 makes them 1,423.5: LEAN holds 1,423 and pays
+    the half share at the last close before the split in the new shares, $103.50 x 2/3 = $69.00:
+    0.5 x 69.00 = $34.50, so cash is $4,085.50."""
+    ch = sigmarail_clickhouse_service
+    assert ch is not None, "requires --sigmarail-clickhouse"
+    days = list(PART_SHARE_RAW)
+    seed_database(
+        ch, PART_SHARE_DATABASE,
+        _sharadar_prices(PART_SHARE_TICKER, PART_SHARE_RAW, PART_SHARE_SPLIT_DAY, PART_SHARE_SPLIT_RATIO, {}),
+        [{"date": PART_SHARE_SPLIT_DAY, "action": "split", "ticker": PART_SHARE_TICKER, "name": "Synthetic part share",
+          "value": PART_SHARE_SPLIT_RATIO, "contraticker": "N/A"}],
+        [{"table": "SEP", "permaticker": "SYN9002", "ticker": PART_SHARE_TICKER, "isdelisted": "N",
+          "firstpricedate": days[0], "lastpricedate": days[-1]}],
+    )
+    run_spec = {**RUN_SPEC, "end": days[-1], "cash": 99900.0, "benchmark": PART_SHARE_TICKER,
+                "data_snapshot": f"clickhouse:{PART_SHARE_DATABASE}.daily_prices"}
+    package, package_hash = _buy_and_hold_package(PART_SHARE_TICKER, days, run_spec)
+    artifact = run_v3_package(
+        pytestconfig=pytestconfig, ch=ch, tmp_path=tmp_path, database=PART_SHARE_DATABASE,
+        package=package, package_hash=package_hash,
+        job_id="sigmarail-v3-part-share", strategy_id="synps-buy-and-hold",
+    ).artifact
+
+    (order,) = artifact["orders"]
+    assert (order["status"], order["submitted_for"], order["fill_quantity"]) == ("filled", D1, 949), order
+    assert order["fill_price"] == pytest.approx(101.00, abs=1e-9)
+    (split,) = artifact["corporate_actions"]
+    assert (split["session"], split["type"]) == (PART_SHARE_SPLIT_DAY, "split"), split
+    assert split["split_factor"] == pytest.approx(2 / 3, abs=1e-6)
+    assert split["reference_price"] == pytest.approx(103.50, abs=1e-9)
+    assert split["quantity_after"] == 1423
+    assert split["cash_after"] == pytest.approx(4051.00 + 0.5 * 69.00, abs=0.005)
+    before, after = session_record(artifact, D2), session_record(artifact, PART_SHARE_SPLIT_DAY)
+    assert before["cash"] == pytest.approx(4051.00, abs=0.005)
+    assert before["positions"][PART_SHARE_TICKER]["quantity"] == 949
+    assert after["cash"] == pytest.approx(4085.50, abs=0.005)
+    assert after["positions"][PART_SHARE_TICKER]["quantity"] == 1423
+
+
 def test_raw_fills_split_and_dividends_in_lean(request, pytestconfig, sigmarail_clickhouse_service, tmp_path):
     ch = sigmarail_clickhouse_service
     assert ch is not None, "requires --sigmarail-clickhouse"
@@ -116,14 +190,7 @@ def test_raw_fills_split_and_dividends_in_lean(request, pytestconfig, sigmarail_
           "firstpricedate": D0, "lastpricedate": D7}],
     )
 
-    strategy = trade_at_the_open(json.loads(SPY_DOCUMENT.read_text(encoding="utf-8")))
-    strategy["name"] = f"{TICKER} buy and hold"
-    strategy["universe"]["query"]["where"]["right"]["value"] = TICKER
-    capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
-               "members": {day: [{"ticker": TICKER}] for day in list(RAW)[:-1]}}
-    package = build_run_package(strategy, {"target": 0.95}, RUN_SPEC, capture)
-    package_hash = parse_run_package(package).package_hash
-
+    package, package_hash = _buy_and_hold_package(TICKER, list(RAW), RUN_SPEC)
     run = run_v3_package(
         pytestconfig=pytestconfig, ch=ch, tmp_path=tmp_path, database=DATABASE,
         package=package, package_hash=package_hash,
