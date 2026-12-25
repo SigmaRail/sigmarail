@@ -206,7 +206,7 @@ def _backup_join(table: VendorTable) -> str:
             SELECT toString(new_ticker) AS t, {keys}, max(rename_date) AS b_day,
                    argMax(toString(reason), rename_date) AS b_kind
             FROM {table.backup}
-            WHERE {source}cityHash64(toString(new_ticker)) % {{pieces:UInt32}} = {{piece:UInt32}}
+            WHERE {source}modulo(cityHash64(toString(new_ticker)), {{pieces:UInt32}}) = {{piece:UInt32}}
               AND (reason = 'reassigned' OR (reason = 'moved' AND (toString(ticker), toString(new_ticker), rename_date) IN (
                   SELECT toString(old_ticker), toString(new_ticker), rename_date FROM {table.log}
                   WHERE source_table = '{table.name}')))
@@ -232,7 +232,7 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     stamp = f"if(lastupdated = toStartOfDay(lastupdated), toDate(lastupdated), {always})" if table.stamped else always
     keys = "".join(f", `{k}`" for k in table.key if k != "date") if backup else ""
     columns = f"toString(ticker) AS t, `date`{keys}, {stamp} AS stamp"
-    kept = f"cityHash64(toString(ticker)) % {{pieces:UInt32}} = {{piece:UInt32}}"
+    kept = f"modulo(cityHash64(toString(ticker)), {{pieces:UInt32}}) = {{piece:UInt32}}"
     if backup:
         rows = f"""
         SELECT r.t AS t, toDate(r.`date`) AS day, r.stamp AS stamp, b.b_kind AS b_kind, b.b_day AS b_day, count() AS c
