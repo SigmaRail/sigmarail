@@ -540,3 +540,237 @@ def test_merge_parameters():
     assert [c.key for c in result.conflicts] == ["params.exit_rs"]
     assert result.document["params"]["max_names"]["value"] == 12
     assert result.document["params"]["min_rs"]["value"] == 85
+
+
+# ----- describing a change (#1480) -----------------------------------------------------------
+
+A1 = ("when Relative strength rating (percentile 0-100) is at least parameter min_rs and "
+      "Close above the 200-day moving average (yes/no): emit an up insight for 1 sessions")
+P1 = ("when Position open and Relative strength rating (percentile 0-100) is known and (not (In the universe) or "
+      "Relative strength rating (percentile 0-100) is below parameter exit_rs): exit the whole position")
+P2 = "when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names"
+NO_TEXT = {"title": None, "unit": None, "display": None}
+
+
+def changes(operations, base=None):
+    base = base or leaders()
+    return edits.describe_changes(base, apply(base, operations).document)
+
+
+def test_equal_documents_have_no_changes():
+    assert edits.describe_changes(leaders(), leaders()) == []
+    assert changes([label("alpha", "a1", "Long while rated high enough and above the 200-day average")]) == []
+
+
+def test_an_added_a_removed_and_an_edited_rule_each_have_one_described_line():
+    after = apply(leaders(), [
+        {"op": "add_rule", "slot": "alpha", "after": "a1", "rule": RULE},
+        {"op": "remove_rule", "slot": "portfolio", "rule": "p2"},
+        {"op": "set_rule", "slot": "execution", "rule": "e1", "field": "then",
+         "value": [{"type": "order", "order_type": "market", "session": "open"}]},
+    ]).document
+    e1 = leaders()["execution"]["rules"][0]
+    assert edits.describe_changes(leaders(), after) == [
+        {"item": "alpha.rule.a2", "change": "added", "before": None, "after": RULE,
+         "described": [{"path": "alpha.rule.a2", "before": None,
+                        "after": "when true: emit an up insight for 1 sessions"}],
+         "title": "Second", "unit": None, "display": None},
+        {"item": "portfolio.rule.p2", "change": "removed", "before": leaders()["portfolio"]["rules"][1], "after": None,
+         "described": [{"path": "portfolio.rule.p2", "before": P2, "after": None}],
+         "title": "Enter at an equal weight", "unit": None, "display": None},
+        {"item": "execution.rule.e1", "change": "changed", "before": e1,
+         "after": {**e1, "then": [{"type": "order", "order_type": "market", "session": "open"}]},
+         "described": [{"path": "execution.rule.e1", "before": "when true: place a market order at the close",
+                        "after": "when true: place a market order at the open, good for the day"}],
+         "title": "Market on close", "unit": None, "display": None},
+    ]
+
+
+def test_a_moved_rule_is_one_change_to_the_rule_order():
+    assert changes([{"op": "move_rule", "slot": "portfolio", "rule": "p2", "after": None}]) == [
+        {"item": "portfolio.order", "change": "moved", "before": ["p1", "p2"], "after": ["p2", "p1"],
+         "described": [], **NO_TEXT}]
+
+
+def test_an_added_or_removed_rule_is_not_also_reported_as_moved():
+    first = {"op": "add_rule", "slot": "portfolio", "after": None, "rule": {**RULE, "id": "p0"}}
+    assert [(c["item"], c["change"]) for c in changes([first])] == [("portfolio.rule.p0", "added")]
+    removed = changes([{"op": "remove_rule", "slot": "portfolio", "rule": "p1"}])
+    assert [(c["item"], c["change"]) for c in removed] == [("portfolio.rule.p1", "removed")]
+    # Risk gaining its rule list is the mode's change, never a move.
+    assert [(c["item"], c["change"]) for c in changes([{"op": "set_risk_mode", "mode": "rules"}])] == [
+        ("risk.mode", "changed")]
+
+
+def test_parts_whose_value_is_the_description_have_no_described_lines():
+    regime = {"benchmark": "SPY"}
+    got = changes([
+        {"op": "set_name", "value": "Leaders"},
+        {"op": "set_param", "name": "min_rs", "value": {"type": "number", "value": 85, "min": 75, "max": 95}},
+        {"op": "set_param", "name": "fresh", "value": {"type": "bool", "value": True}},
+        {"op": "set_schedule", "value": {"decide": "at_open"}},
+        {"op": "set_regime", "value": regime},
+        {"op": "set_risk_mode", "mode": "rules"},
+    ])
+    assert got == [
+        {"item": "name", "change": "changed", "before": "Liquid relative-strength leaders", "after": "Leaders",
+         "described": [], **NO_TEXT},
+        {"item": "params.min_rs", "change": "changed", "before": {"type": "number", "value": 80, "min": 75, "max": 95},
+         "after": {"type": "number", "value": 85, "min": 75, "max": 95}, "described": [],
+         "title": "min_rs", "unit": None, "display": None},
+        {"item": "params.fresh", "change": "added", "before": None, "after": {"type": "bool", "value": True},
+         "described": [], "title": "fresh", "unit": None, "display": None},
+        {"item": "schedule", "change": "changed", "before": {"decide": "at_close"}, "after": {"decide": "at_open"},
+         "described": [], **NO_TEXT},
+        {"item": "regime", "change": "added", "before": None, "after": regime, "described": [], **NO_TEXT},
+        {"item": "risk.mode", "change": "changed", "before": "none", "after": "rules", "described": [], **NO_TEXT},
+    ]
+
+
+def test_a_changed_def_has_its_description_on_each_side():
+    close = {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "closeunadj"},
+             "right": {"type": "lit", "value": 5}}
+    assert changes([{"op": "set_def", "name": "liquid", "value": close}]) == [
+        {"item": "defs.liquid", "change": "changed", "before": leaders()["defs"]["liquid"], "after": close,
+         "described": [{
+             "path": "defs.liquid",
+             "before": 'Security type (category) equals "common_stock" and Close, unadjusted as traded (price) is at '
+                       "least 10 and Average daily dollar volume, 20 sessions (USD) is at least parameter "
+                       "min_dollar_volume",
+             "after": "Close, unadjusted as traded (price) is at least 5"}],
+         "title": "liquid", "unit": None, "display": None}]
+
+
+def test_an_allocation_limit_carries_its_served_title_unit_and_display():
+    got = changes([
+        {"op": "set_allocation", "field": "max_positions", "value": {"type": "lit", "value": 8}},
+        {"op": "set_allocation", "field": "max_weight", "value": {"type": "lit", "value": 0.08}},
+        {"op": "set_allocation", "field": "overflow", "value": "scale"},
+    ])
+    assert got == [
+        {"item": "portfolio.allocation.max_positions", "change": "changed",
+         "before": {"type": "ref", "ns": "param", "field": "max_names"}, "after": {"type": "lit", "value": 8},
+         "described": [{"path": "portfolio.allocation.max_positions", "before": "parameter max_names", "after": "8"}],
+         "title": "Most positions", "unit": "stocks", "display": None},
+        # The stored value stays a fraction; display only says how a person reads it.
+        {"item": "portfolio.allocation.max_weight", "change": "changed",
+         "before": {"type": "lit", "value": 0.1}, "after": {"type": "lit", "value": 0.08},
+         "described": [{"path": "portfolio.allocation.max_weight", "before": "0.1", "after": "0.08"}],
+         "title": "Largest position", "unit": "share of equity: 0.25 = 25%", "display": "percent_of_equity"},
+        {"item": "portfolio.allocation.overflow", "change": "changed", "before": "skip", "after": "scale",
+         "described": [], "title": "When buys don't fit", "unit": "choice", "display": None},
+    ]
+
+
+def test_group_limits_have_a_line_for_each_group_expression_that_differs():
+    group = {"by": {"type": "ref", "ns": "row", "field": "sector"}, "max_positions": {"type": "lit", "value": 2}}
+    base = apply(leaders(), [{"op": "set_allocation", "field": "groups", "value": [group]}]).document
+    wider = [{**group, "max_positions": {"type": "lit", "value": 3}}]
+    assert changes([{"op": "set_allocation", "field": "groups", "value": wider}], base) == [
+        {"item": "portfolio.allocation.groups", "change": "changed", "before": [group], "after": wider,
+         "described": [{"path": "portfolio.allocation.groups[0].max_positions", "before": "2", "after": "3"}],
+         "title": "Group limits", "unit": "optional", "display": None}]
+    removed = changes([{"op": "set_allocation", "field": "groups", "value": None}], base)
+    assert [(c["item"], c["change"], c["after"]) for c in removed] == [("portfolio.allocation.groups", "removed", None)]
+
+
+def test_a_query_whose_filter_changes_lists_that_filter_only():
+    query = leaders()["universe"]["query"]
+    where = {"type": "gte", "left": {"type": "ref", "ns": "row", "field": "rs_rating"},
+             "right": {"type": "lit", "value": 90}}
+    assert changes([{"op": "set_query", "value": {**query, "where": where}}]) == [
+        {"item": "universe.query", "change": "changed", "before": query, "after": {**query, "where": where},
+         "described": [{"path": "universe.query.where",
+                        "before": "liquid and Relative strength rating (percentile 0-100) is at least 50",
+                        "after": "Relative strength rating (percentile 0-100) is at least 90"}],
+         **NO_TEXT}]
+
+
+def test_a_rule_that_does_not_parse_is_listed_with_a_null_description_and_both_values():
+    broken = {"type": "no_such_node"}
+    got = changes([{"op": "set_rule", "slot": "alpha", "rule": "a1", "field": "when", "value": broken}])
+    a1 = leaders()["alpha"]["rules"][0]
+    assert got == [
+        {"item": "alpha.rule.a1", "change": "changed", "before": a1, "after": {**a1, "when": broken},
+         "described": [{"path": "alpha.rule.a1", "before": A1, "after": None}],
+         "title": "Long while rated high enough and above the 200-day average", "unit": None, "display": None}]
+
+
+def test_a_rule_with_no_label_is_titled_by_its_id():
+    bare = {"id": "a9", "when": {"type": "lit", "value": True}, "then": []}
+    got = changes([{"op": "add_rule", "slot": "alpha", "after": None, "rule": bare}])
+    assert [(c["item"], c["title"], c["described"]) for c in got] == [
+        ("alpha.rule.a9", "a9", [{"path": "alpha.rule.a9", "before": None, "after": None}])]
+
+
+def test_every_change_is_an_item_in_document_order():
+    base = apply(leaders(), [{"op": "set_risk_mode", "mode": "rules"},
+                             {"op": "add_rule", "slot": "risk", "after": None, "rule": {**RULE, "id": "r1"}}]).document
+    operations = [
+        {"op": "set_risk_mode", "mode": "none", "discard_rules": True},
+        {"op": "set_rule", "slot": "execution", "rule": "e1", "field": "label", "value": "At the close"},
+        {"op": "set_allocation", "field": "cash_buffer", "value": {"type": "lit", "value": 0.05}},
+        {"op": "move_rule", "slot": "portfolio", "rule": "p2", "after": None},
+        {"op": "remove_rule", "slot": "portfolio", "rule": "p1"},
+        {"op": "add_rule", "slot": "portfolio", "after": "p2", "rule": {**RULE, "id": "p3"}},
+        {"op": "set_query", "value": {**leaders()["universe"]["query"], "limit": {"type": "lit", "value": 5}}},
+        {"op": "set_def", "name": "liquid", "value": None},
+        {"op": "set_name", "value": "Leaders"},
+    ]
+    result = apply(base, operations)
+    got = edits.describe_changes(base, result.document)
+    assert [(c["item"], c["change"]) for c in got] == [
+        ("name", "changed"), ("defs.liquid", "removed"), ("universe.query", "changed"),
+        ("portfolio.rule.p3", "added"), ("portfolio.rule.p1", "removed"), ("portfolio.allocation.cash_buffer", "changed"),
+        ("risk.mode", "changed"), ("risk.rule.r1", "removed"), ("execution.rule.e1", "changed"),
+    ]
+    keys = set(edits.items(base)) | set(edits.items(result.document))
+    assert {c["item"] for c in got} <= keys
+    # Nothing that differs is left out, except a rule order that only gained or lost rules.
+    assert {c["item"] for c in got} == result.touched - {"portfolio.order", "risk.order"}
+
+
+# ----- which operation changed which item (#1502) --------------------------------------------
+
+
+def test_apply_names_the_operations_that_changed_each_item():
+    result = apply(leaders(), [
+        label("alpha", "a1", "First"),                                                    # 0
+        {"op": "set_rule", "slot": "alpha", "rule": "a1", "field": "priority", "value": 5},  # 1: same rule
+        {"op": "set_risk_mode", "mode": "rules"},                                          # 2
+        {"op": "add_rule", "slot": "risk", "after": None, "rule": {**RULE, "id": "r1"}},      # 3
+        {"op": "set_name", "value": "Liquid relative-strength leaders"},                   # 4: changes nothing
+    ])
+    assert result.changed_by == {"alpha.rule.a1": (0, 1), "risk.mode": (2,), "risk.rule.r1": (3,),
+                                 "risk.order": ()}
+    assert set(result.changed_by) == result.touched
+
+
+def test_an_operation_that_makes_two_changes_is_named_under_both():
+    base = apply(leaders(), [{"op": "set_risk_mode", "mode": "rules"},
+                             {"op": "add_rule", "slot": "risk", "after": None, "rule": {**RULE, "id": "r1"}}]).document
+    result = apply(base, [label("alpha", "a1", "First"),
+                          {"op": "set_risk_mode", "mode": "none", "discard_rules": True}])
+    assert result.changed_by == {"alpha.rule.a1": (0,), "risk.mode": (1,), "risk.rule.r1": (1,), "risk.order": ()}
+
+
+def test_rule_order_names_only_operations_that_reorder_rules_already_there():
+    result = apply(leaders(), [
+        {"op": "add_rule", "slot": "portfolio", "after": None, "rule": {**RULE, "id": "p0"}},  # 0: no reorder
+        {"op": "move_rule", "slot": "portfolio", "rule": "p2", "after": "p0"},                 # 1: p2 before p1
+    ])
+    assert result.document["portfolio"]["rules"][0]["id"] == "p0"
+    assert [r["id"] for r in result.document["portfolio"]["rules"]] == ["p0", "p2", "p1"]
+    assert result.changed_by == {"portfolio.rule.p0": (0,), "portfolio.order": (1,)}
+    added_only = apply(leaders(), [{"op": "add_rule", "slot": "portfolio", "after": None, "rule": {**RULE, "id": "p0"}}])
+    assert added_only.changed_by == {"portfolio.rule.p0": (0,), "portfolio.order": ()}
+
+
+def test_a_rule_removed_and_added_back_elsewhere_names_both_operations_for_the_order():
+    p1 = leaders()["portfolio"]["rules"][0]
+    result = apply(leaders(), [{"op": "remove_rule", "slot": "portfolio", "rule": "p1"},
+                               {"op": "add_rule", "slot": "portfolio", "after": "p2", "rule": p1}])
+    assert result.touched == {"portfolio.order"}
+    assert result.changed_by == {"portfolio.order": (0, 1)}
+    assert [(c["item"], c["change"]) for c in edits.describe_changes(leaders(), result.document)] == [
+        ("portfolio.order", "moved")]

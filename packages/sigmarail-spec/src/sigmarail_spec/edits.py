@@ -9,6 +9,8 @@ the shared contract for that:
 - :func:`requirements`: what the document leaves out or leaves unused; never blocks (ADR 0086).
 - :func:`items`: the document split into the smallest parts that change independently.
 - :func:`apply`: ID-addressed edit operations, applied all or nothing (ADR 0026 rule 5).
+- :func:`describe_changes`: each item that differs between two documents, with its description
+  on each side (#1480).
 - :func:`merge_documents`: the three-way merge Studio runs (design section 6.4). This is the
   reference implementation; Studio's TypeScript twin is tested against the same fixtures.
 """
@@ -601,6 +603,99 @@ def changed_items(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
     return {k for k in set(a) | set(b) if k not in a or k not in b or canonical(a[k]) != canonical(b[k])}
 
 
+# ----- describing a change (#1480) ---------------------------------------------------------
+
+
+def _moved(before: Sequence[str], after: Sequence[str]) -> bool:
+    """Whether the rules on both sides are in a different order; an added or removed rule is no move."""
+    return [r for r in before if r in after] != [r for r in after if r in before]
+
+
+def _change_order(before: dict[str, Any], after: dict[str, Any], a: dict[str, Any], b: dict[str, Any]) -> list[str]:
+    """Every item key of either document in document order: name, params, defs, schedule, regime,
+    the Universe query, then each slot (its Risk mode, its rules, their order, its allocation)."""
+
+    def both(prefix: str, first: Iterable[str], second: Iterable[str]) -> list[str]:
+        return [f"{prefix}{n}" for n in dict.fromkeys([*first, *second])]
+
+    keys = ["name", *both("params.", after["params"], before["params"]),
+            *both("defs.", after["defs"], before["defs"]), "schedule", "regime", "universe.query"]
+    for slot in SLOTS:
+        if slot == "risk":
+            keys.append("risk.mode")
+        keys += both(f"{slot}.rule.", b.get(f"{slot}.order", []), a.get(f"{slot}.order", []))
+        keys.append(f"{slot}.order")
+        if slot == "portfolio":
+            keys += both("portfolio.allocation.", ALLOCATION_FIELDS, OPTIONAL_ALLOCATION_FIELDS)
+    return keys
+
+
+def _item_text(item: str, value: Any) -> tuple[str | None, str | None, str | None]:
+    """``(title, unit, display)`` of an item as the Spec serves them; None where it has none.
+
+    An allocation setting has its field's served title, the words shown beside its value and its
+    display hint. A rule is titled by its label, or else its ID; a param or def by its name.
+    """
+    head, _, name = item.partition(".")
+    if item.startswith("portfolio.allocation."):
+        info = Allocation.model_fields.get(item.removeprefix("portfolio.allocation."))
+        extra = info.json_schema_extra if info is not None and isinstance(info.json_schema_extra, dict) else {}
+        return (info.title if info is not None else None) or None, extra.get("unit_text"), extra.get("display")
+    if head in ("params", "defs"):
+        return name, None, None
+    if name.startswith("rule."):
+        label = value.get("label") if isinstance(value, dict) else None
+        return (label if isinstance(label, str) and label else name.removeprefix("rule.")), None, None
+    return None, None, None
+
+
+def describe_changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
+    """One entry for each item (:func:`items`) that differs between two documents, in document order.
+
+    Both documents must pass :func:`check_outline`. An entry has ``item`` (the item key), ``change``
+    (``added``, ``removed``, ``changed`` or ``moved``), ``before`` and ``after`` (the item's stored
+    value on each side, None on the side without it), ``described`` and the served ``title``,
+    ``unit`` and ``display`` of the part (None where the Spec has none).
+
+    ``described`` is ``[{path, before, after}]``: the plain description on each side, from
+    :func:`describe_rules` and :func:`describe_expressions` with their paths. A rule has one line.
+    Any other item has a line for each of its expressions whose description differs. A description
+    is None when that side has no such part or the part doesn't parse; that never means the part
+    is unchanged, and a change is never left out because it can't be described. A name, a
+    schedule, a param, the regime and the Risk mode have no descriptions.
+
+    ``<slot>.order`` is listed, as ``moved``, only when rules on both sides are in a different
+    order. Two equal documents give an empty list.
+    """
+    a, b = items(before), items(after)
+    rules = (describe_rules(before), describe_rules(after))
+    expressions = (describe_expressions(before), describe_expressions(after))
+    out: list[dict[str, Any]] = []
+    for key in _change_order(before, after, a, b):
+        if key not in a and key not in b:
+            continue
+        if key in a and key in b and canonical(a[key]) == canonical(b[key]):
+            continue
+        described: list[dict[str, Any]] = []
+        if key.endswith(".order"):
+            if key not in a or key not in b or not _moved(a[key], b[key]):
+                continue
+            change = "moved"
+        else:
+            change = "added" if key not in a else "removed" if key not in b else "changed"
+            if ".rule." in key:
+                described = [{"path": key, "before": rules[0].get(key), "after": rules[1].get(key)}]
+            else:
+                paths = [p for p in dict.fromkeys([*expressions[0], *expressions[1]])
+                         if p == key or p.startswith((f"{key}.", f"{key}["))]
+                described = [{"path": p, "before": expressions[0].get(p), "after": expressions[1].get(p)}
+                             for p in paths if expressions[0].get(p) != expressions[1].get(p)]
+        title, unit, display = _item_text(key, b[key] if key in b else a[key])
+        out.append({"item": key, "change": change, "before": a.get(key), "after": b.get(key),
+                    "described": described, "title": title, "unit": unit, "display": display})
+    return out
+
+
 # ----- 3.4 edit operations -----------------------------------------------------------------
 
 SlotName = Literal["universe", "alpha", "portfolio", "risk", "execution"]
@@ -717,6 +812,11 @@ class EditError(ValueError):
 class EditResult:
     document: dict[str, Any]
     touched: frozenset[str] = field(default_factory=frozenset)
+    #: For each touched item, the positions in ``operations`` of the operations that changed it.
+    #: A slot's rule order counts an operation only when it reorders rules that were already
+    #: there. When no single operation did but those rules still end in a different order (one
+    #: removed and added back elsewhere), every operation that changed the slot's rule list is.
+    changed_by: dict[str, tuple[int, ...]] = field(default_factory=dict)
 
 
 def parse_operation(data: Any, index: int = 0) -> Any:
@@ -817,21 +917,46 @@ def _apply_one(doc: dict[str, Any], op: Any, index: int) -> None:
         insert_by_id(doc, op.method, index)
 
 
+def _snapshot(document: dict[str, Any]) -> dict[str, str]:
+    return {key: canonical(value) for key, value in items(document).items()}
+
+
 def apply(document: dict[str, Any], operations: Sequence[Any]) -> EditResult:
     """Apply ``operations`` in order to a copy of ``document``; all or nothing.
 
     The document must pass :func:`check_outline`. Operations don't check expression contents;
     :func:`diagnose` does, so a rule may be added before its condition is filled in.
-    ``touched`` is the set of item keys whose value changed.
+    ``touched`` is the set of item keys whose value changed, and ``changed_by`` names the
+    operations that changed each of them.
     """
     outline = check_outline(document)
     if outline:
         raise EditError(0, "invalid_outline", f"the document can't be edited: {outline[0].path}: {outline[0].message}")
     doc = copy.deepcopy(document)
+    steps: dict[str, list[int]] = {}
+    reorders: dict[str, list[int]] = {}
     for index, data in enumerate(operations):
         op = data if isinstance(data, _Op) else parse_operation(data, index)
+        was = _snapshot(doc)  # an operation changes rules in place, so compare canonical text
         _apply_one(doc, op, index)
-    return EditResult(doc, frozenset(changed_items(document, doc)))
+        now = _snapshot(doc)
+        for key in set(was) | set(now):
+            if was.get(key) == now.get(key):
+                continue
+            steps.setdefault(key, []).append(index)
+            if key.endswith(".order") and key in was and key in now and _moved(json.loads(was[key]),
+                                                                                json.loads(now[key])):
+                reorders.setdefault(key, []).append(index)
+    start, end = items(document), items(doc)
+    touched = frozenset(changed_items(document, doc))
+    changed_by: dict[str, tuple[int, ...]] = {}
+    for key in touched:
+        by = steps[key]
+        if key.endswith(".order"):
+            moved = key in start and key in end and _moved(start[key], end[key])
+            by = reorders.get(key) or (by if moved else [])
+        changed_by[key] = tuple(by)
+    return EditResult(doc, touched, changed_by)
 
 
 # ----- 6.4 three-way merge (reference for Studio) ------------------------------------------
@@ -905,6 +1030,6 @@ __all__ = [
     "OPTIONAL_TOP_LEVEL", "Operation", "RULE_FIELDS", "RemoveRule", "SetAllocation", "SetDef", "SetName", "SetParam",
     "SetQuery", "SetRegime",
     "SetRiskMode", "SetRule", "SetSchedule", "apply", "blank_document", "canonical", "changed_items",
-    "check_outline", "describe_expressions", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
+    "check_outline", "describe_changes", "describe_expressions", "describe_rules", "diagnose", "from_items", "items", "merge_documents", "parse_operation",
     "requirements",
 ]
