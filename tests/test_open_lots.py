@@ -13,9 +13,10 @@ from sigmarail.features.open_lots import (
     NO_SESSION_RECORDS,
     NO_SPLIT_RECORD,
     SHARES_NOT_MATCHED,
-    SPLIT_WHILE_HELD,
-    price_open_lots,
+    close_before_split,
     part_share_at_split,
+    part_share_price,
+    price_open_lots,
     recorded_splits,
 )
 
@@ -106,13 +107,12 @@ def test_a_lot_bought_on_a_splits_session_or_after_it_is_priced() -> None:
     assert (after["last_close"], after["profit_loss"], after["return_pct"], after["is_win"]) == (20.0, -20.0, -0.2, False)
 
 
-def test_a_lot_that_spans_a_split_keeps_the_split_reason_and_its_symbols_other_lots_dont_match() -> None:
+def test_lots_left_as_traded_across_a_split_dont_match_the_shares_the_run_held() -> None:
     """BBB split 2-for-1 on 20 Jan. The 3 bought on 5 Jan became 6, so the run held 6 + 10 + 4 = 20
-    while the lots hold 3 + 10 + 4 = 17. The first lot spans the split; the two bought after it
-    are not priced either, because the symbol's shares don't match."""
+    while lots given as traded hold 3 + 10 + 4 = 17: none of the symbol's lots is priced."""
     record = _record({"BBB": _position(20.0, "2026-03-31", 20)}, actions=[_split("BBB", "2026-01-20")])
     lots = [_lot("BBB", "2026-01-05", 748.0, 3), _lot("BBB", "2026-01-20", 19.0, 10), _lot("BBB", "2026-01-21", 25.0, 4)]
-    assert price_open_lots(lots, record) == [_unknown(SPLIT_WHILE_HELD), _unknown(SHARES_NOT_MATCHED), _unknown(SHARES_NOT_MATCHED)]
+    assert price_open_lots(lots, record) == [_unknown(SHARES_NOT_MATCHED)] * 3
 
 
 def test_lots_that_dont_add_up_to_the_shares_the_run_held_are_unknown_and_another_symbol_is_priced() -> None:
@@ -175,13 +175,14 @@ def test_a_close_with_no_recorded_date_prices_the_lot_and_claims_no_session() ->
 
 def test_symbols_are_matched_whatever_their_case() -> None:
     """A lot of "aaa" is priced from the record's "AAA" and a record's "bbb" prices a lot of "BBB";
-    a split recorded for "ccc" is a split of "CCC". (14.5 - 10) x 100 = $450.00; (20 - 16) x 5 = $20.00."""
+    a split recorded for "ccc" is a split of "CCC", whose close of 12 Jan is older than it.
+    (14.5 - 10) x 100 = $450.00; (20 - 16) x 5 = $20.00."""
     record = _record({"AAA": _position(14.5, "2026-03-31"), "bbb": _position(20.0, "2026-03-31", 5),
-                      "CCC": _position(7.0, "2026-03-31", 10)}, actions=[_split("ccc", "2026-02-02")])
+                      "CCC": _position(7.0, "2026-01-12", 10)}, actions=[_split("ccc", "2026-02-02")])
     aaa, bbb, ccc = price_open_lots(
         [_lot("aaa", "2026-01-05", 10.0, 100), _lot("BBB", "2026-01-05", 16.0, 5), _lot("CCC", "2026-01-05", 30.0, 5)], record)
     assert (aaa["profit_loss"], bbb["profit_loss"]) == (450.0, 20.0)
-    assert ccc == _unknown(SPLIT_WHILE_HELD)
+    assert ccc == _unknown("The run's last close for CCC is from before its split on 2 Feb 2026, so this lot can't be priced.")
 
 
 def test_another_symbols_split_and_a_dividend_leave_a_lot_priced() -> None:
@@ -191,10 +192,28 @@ def test_another_symbols_split_and_a_dividend_leave_a_lot_priced() -> None:
     assert price_open_lots([_lot("AAA", "2026-01-05", 10.0, 100)], record)[0]["profit_loss"] == 450.0
 
 
-def test_a_split_after_an_older_close_still_makes_the_lot_unknown() -> None:
-    """The close is from 12 Mar and the split from 20 Mar: the shares and the close are on different bases."""
-    record = _record({"AAA": _position(13.0, "2026-03-12")}, actions=[_split("AAA", "2026-03-20")])
-    assert price_open_lots([_lot("AAA", "2026-01-05", 10.0, 100)], record) == [_unknown(SPLIT_WHILE_HELD)]
+def test_a_close_older_than_the_symbols_last_split_prices_no_lot_of_it() -> None:
+    """The close is from 12 Mar and the last split from 20 Mar: the close is in the old shares
+    and the 200 held in the new ones. A lot bought before the earlier split of 20 Jan and one
+    bought on 2 Mar are both unknown, and the reason names the later split."""
+    record = _record({"AAA": _position(13.0, "2026-03-12", 200)}, actions=[_split("AAA", "2026-03-20"), _split("AAA", "2026-01-20")])
+    reason = "The run's last close for AAA is from before its split on 20 Mar 2026, so this lot can't be priced."
+    assert close_before_split("AAA", "2026-03-20") == reason
+    assert price_open_lots([_lot("AAA", "2026-01-05", 5.0, 100), _lot("AAA", "2026-03-02", 6.0, 100)], record) == [_unknown(reason)] * 2
+
+
+def test_a_close_on_the_last_splits_session_is_in_the_shares_held_now() -> None:
+    """The split and the close are both from 20 Mar: 200 held at $13.00, bought as 200 at $5.00
+    in today's shares. (13 - 5) x 200 = $1,600.00, 8 / 5 = 1.6."""
+    record = _record({"AAA": _position(13.0, "2026-03-20", 200)}, actions=[_split("AAA", "2026-03-20")])
+    lot = price_open_lots([_lot("AAA", "2026-01-05", 5.0, 200)], record)[0]
+    assert (lot["last_close"], lot["on_last_session"], lot["profit_loss"], lot["return_pct"], lot["reason"]) == (13.0, False, 1600.0, 1.6, None)
+
+
+def test_a_close_with_no_date_beside_a_split_cant_be_placed() -> None:
+    """Whether the close is in the old shares or the new isn't known, so the lot isn't priced."""
+    record = _record({"AAA": _position(13.0, None, 200)}, actions=[_split("AAA", "2026-03-20")])
+    assert price_open_lots([_lot("AAA", "2026-01-05", 5.0, 200)], record) == [_unknown(SHARES_NOT_MATCHED)]
 
 
 def test_a_record_without_a_list_of_splits_prices_no_lot() -> None:
@@ -215,9 +234,9 @@ def test_recorded_splits_are_read_by_symbol_oldest_first_with_the_factor_as_reco
         {"session": "2026-03-03", "symbol": "CCC", "type": "split", "split_factor": 0},
         {"session": "2026-03-04", "symbol": "CCC", "type": "split", "split_factor": "0.5"},
     ]
-    unsaid = {"quantity_after": None, "reference_price": None}
+    unsaid = {"quantity_after": None, "reference_price": None, "distribution": None}
     assert recorded_splits(_record({}, actions=actions)) == {
-        "BBB": [{"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 40.0},
+        "BBB": [{"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 40.0, "distribution": None},
                 {"session": "2026-02-10", "split_factor": 10.0, **unsaid}],
         "CCC": [{"session": "2026-03-02", "split_factor": None, **unsaid}, {"session": "2026-03-03", "split_factor": None, **unsaid},
                 {"session": "2026-03-04", "split_factor": None, **unsaid}],
@@ -236,10 +255,28 @@ def test_recorded_splits_carry_the_shares_held_after_and_the_price_before() -> N
          "quantity_after": 0},
     ]
     assert recorded_splits(_record({}, actions=actions))["FFF"] == [
-        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 10.0, "reference_price": 31.5},
-        {"session": "2026-02-10", "split_factor": 0.5, "quantity_after": None, "reference_price": None},
-        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 0.0, "reference_price": None},
+        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 10.0, "reference_price": 31.5, "distribution": None},
+        {"session": "2026-02-10", "split_factor": 0.5, "quantity_after": None, "reference_price": None, "distribution": None},
+        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 0.0, "reference_price": None, "distribution": None},
     ]
+
+
+def test_a_part_share_is_paid_at_the_price_after_the_split_less_a_dividend_of_the_same_session() -> None:
+    """#1499. LEAN pays a part share at the last close before the split, in the new shares:
+    $31.50 x 2/3 = $21.00. A $1.50 dividend with the same ex-date comes off first:
+    (31.50 - 1.50) x 2/3 = $20.00. Another session's or symbol's dividend doesn't, and a
+    dividend larger than the price leaves $0, never less. No reference price: not known."""
+    split = {"session": "2026-01-20", "symbol": "FFF", "type": "split", "split_factor": 2 / 3, "reference_price": 31.5, "quantity_after": 10}
+    def dividend(symbol: str, session: str, paid: float) -> dict:
+        return {"session": session, "symbol": symbol, "type": "dividend", "distribution": paid}
+    def price(*dividends: dict) -> float | None:
+        return part_share_price(recorded_splits(_record({}, actions=[split, *dividends]))["FFF"][0])
+    assert price() == pytest.approx(21.0, abs=1e-12)
+    assert price(dividend("FFF", "2026-01-20", 1.5)) == pytest.approx(20.0, abs=1e-12)
+    assert price(dividend("FFF", "2026-01-21", 1.5), dividend("GGG", "2026-01-20", 1.5)) == pytest.approx(21.0, abs=1e-12)
+    assert price(dividend("FFF", "2026-01-20", 40.0)) == 0.0
+    assert part_share_price({"split_factor": 0.5, "reference_price": None, "distribution": None}) is None
+    assert part_share_price({"split_factor": None, "reference_price": 31.5, "distribution": None}) is None
 
 
 def test_the_part_share_a_split_leaves_is_what_the_fills_make_less_the_recorded_count() -> None:
@@ -253,10 +290,21 @@ def test_the_part_share_a_split_leaves_is_what_the_fills_make_less_the_recorded_
     assert part_share_at_split(0.5, 0) == 0.5
 
 
+def test_a_whole_share_can_be_the_part_share_of_a_run_stored_before_the_engine_fix() -> None:
+    """#1499. 3 shares at 38-for-1 are 114, and a run of before 2026-12-08 recorded 113: it was
+    paid 0.99999 of a share in cash. Whether the fills make 114 exactly or a hair either side,
+    that share is the part share, not a mismatch."""
+    assert part_share_at_split(3 / (1 / 38), 113) == 1.0
+    assert part_share_at_split(114.00000205200004, 113) == pytest.approx(1.000002052, abs=1e-9)
+    assert part_share_at_split(113.99999999999999, 113) == pytest.approx(1.0, abs=1e-12)
+    assert part_share_at_split(200.0, 199) == 1.0
+
+
 def test_a_recorded_count_the_fills_dont_make_is_no_part_share() -> None:
-    """#1499. More held than the fills make, a whole share or more fewer, or no count."""
+    """#1499. More held than the fills make, more than a share fewer, or no count."""
     assert part_share_at_split(200.0, 201) is None
-    assert part_share_at_split(200.0, 199) is None
+    assert part_share_at_split(200.0, 198) is None
+    assert part_share_at_split(200.0, 198.9998) is None
     assert part_share_at_split(10.5, 9) is None
     assert part_share_at_split(200.0, None) is None
 
@@ -271,19 +319,28 @@ def test_a_record_with_no_list_of_splits_has_no_recorded_splits() -> None:
 
 def test_a_lot_restated_for_a_split_lets_its_symbols_other_lots_match() -> None:
     """#1499. BBB split 2-for-1 on 20 Jan: the 3 bought on 5 Jan are 6 shares now, so the lots are
-    6 + 10 + 4 = 20, the 20 the run held. The first lot still spans the split; the two bought
-    after it are priced at $20.00: (20 - 19) x 10 = $10.00, (20 - 25) x 4 = -$20.00."""
+    6 + 10 + 4 = 20, the 20 the run held, and cost $374.00 each. Every lot is priced at $20.00:
+    (20 - 374) x 6 = -$2,124.00, -354 / 374 = -0.9465; (20 - 19) x 10 = $10.00; (20 - 25) x 4 = -$20.00."""
     record = _record({"BBB": _position(20.0, "2026-03-31", 20)}, actions=[_split("BBB", "2026-01-20")])
-    lots = [{**_lot("BBB", "2026-01-05", 748.0, 3), "shares": 6.0}, _lot("BBB", "2026-01-20", 19.0, 10),
+    lots = [{**_lot("BBB", "2026-01-05", 374.0, 6.0), "shares": 6.0}, _lot("BBB", "2026-01-20", 19.0, 10),
             _lot("BBB", "2026-01-21", 25.0, 4)]
     spanning, on_the_day, after = price_open_lots(lots, record)
-    assert spanning == _unknown(SPLIT_WHILE_HELD)
+    assert (spanning["last_close"], spanning["profit_loss"], spanning["return_pct"], spanning["is_win"], spanning["reason"]) == (
+        20.0, -2124.0, -0.9465, False, None)
     assert (on_the_day["profit_loss"], after["profit_loss"]) == (10.0, -20.0)
 
 
+def test_a_lot_that_kept_part_of_a_share_is_priced_on_the_shares_it_is() -> None:
+    """#1499. 3 FFF at $40 through a 3-for-2 are 4.5 at $26.67 (40 x 2/3), and 7 more make the
+    11.5 the run held. At $30.00: (30 - 26.666667) x 4.5 = $15.00, 3.333333 / 26.666667 = 0.125."""
+    record = _record({"FFF": _position(30.0, "2026-03-31", 11.5)}, actions=[_split("FFF", "2026-01-20")])
+    kept, _ = price_open_lots([_lot("FFF", "2026-01-05", 40 * 2 / 3, 4.5), _lot("FFF", "2026-02-02", 28.0, 7)], record)
+    assert (kept["profit_loss"], kept["return_pct"], kept["reason"]) == (15.0, 0.125, None)
+
+
 def test_a_lot_whose_shares_now_arent_known_leaves_its_symbols_lots_unmatched() -> None:
-    """The split's size wasn't recorded, so what the first lot is now isn't known and the symbol's
-    shares can't be added up, whatever the run held."""
+    """What the first lot is now isn't known from the fills, so the symbol's shares can't be
+    added up, whatever the run held."""
     record = _record({"BBB": _position(20.0, "2026-03-31", 16)}, actions=[_split("BBB", "2026-01-20")])
     lots = [{**_lot("BBB", "2026-01-05", 748.0, 3), "shares": None}, _lot("BBB", "2026-01-21", 19.0, 10)]
-    assert price_open_lots(lots, record) == [_unknown(SPLIT_WHILE_HELD), _unknown(SHARES_NOT_MATCHED)]
+    assert price_open_lots(lots, record) == [_unknown(SHARES_NOT_MATCHED)] * 2
