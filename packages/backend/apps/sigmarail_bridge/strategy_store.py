@@ -331,18 +331,20 @@ def _apply_checked(reference: WorkspaceStrategyReference | None, workspace, user
     _check_hash(reference, expected_hash)
     result = _apply(reference.spec, operations)
     name = result.document["name"]
-    if name != reference.spec["name"] and len(name) > TITLE_MAX_LENGTH:
-        raise StoreError("invalid_request", f"A strategy name can have at most {TITLE_MAX_LENGTH} characters. Shorten "
-                         "the name and send the change again.", 400)
+    if name != reference.spec["name"] and len(name.strip()) > TITLE_MAX_LENGTH:
+        raise StoreError("invalid_request", f"A strategy name longer than {TITLE_MAX_LENGTH} characters can't be "
+                         "saved, and one longer than 200 can't be backtested. Shorten it to 200 or fewer and send the "
+                         "change again.", 400)
     return result
 
 
 def _title_after(reference: WorkspaceStrategyReference, document: dict[str, Any]) -> str:
-    """The title an edit stores: the document's name when the edit changed it, else the stored title,
-    which a whole save may have set to something else. A blank name is no title, so it leaves the
-    stored one (#1513)."""
-    name = document["name"]
-    return name if name != reference.spec["name"] and name.strip() else reference.title
+    """The title an edit stores: the document's name when the edit changed it, without spaces around
+    it as in a whole save, else the stored title, which a whole save may have set to
+    something else. A blank name is no title, so it leaves the stored one (#1513)."""
+    if document["name"] == reference.spec["name"]:
+        return reference.title
+    return document["name"].strip() or reference.title
 
 
 def _check_operations(operations: Any) -> None:

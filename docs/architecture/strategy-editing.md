@@ -129,7 +129,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 `edit_document(workspace, user, ir_id, expected_hash, operations, source)`:
 1. Lock the row, looked up in the caller's workspace, and check the hash, as in step 3. An ID that workspace doesn't have gives `not_found` (404).
 2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing `index` and the operation's error code as `reason`.
-3. When the operations changed the document's name, the new name is also the strategy's title. Otherwise, or when the new name is blank, the title stays as it was, even where the two differ. A new name longer than the 255 characters a title holds is refused with `invalid_request` (400) (#1513).
+3. When the operations changed the document's name, the new name is also the strategy's title, without spaces around it. Otherwise, or when the new name is blank, the title stays as it was, even where the two differ. A new name longer than the 255 characters a title holds is refused with `invalid_request` (400) (#1513).
 4. Save through steps 5–8 above, with the operations recorded.
 5. Return the same result plus `touched`.
 

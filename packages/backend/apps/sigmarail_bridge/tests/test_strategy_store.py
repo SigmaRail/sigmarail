@@ -359,7 +359,8 @@ def test_a_name_too_long_for_a_title_is_refused_by_the_edit_and_the_trial(user, 
     first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
     before = _stored()
     too_long = [{"op": "set_name", "value": "n" * 256}]
-    text = "A strategy name can have at most 255 characters. Shorten the name and send the change again."
+    text = ("A strategy name longer than 255 characters can't be saved, and one longer than 200 can't be backtested. "
+            "Shorten it to 200 or fewer and send the change again.")
     refusal = {"ok": False, "code": "invalid_request", "message": text}
 
     assert _try(client, tenant, too_long, irId="leaders", expectedHash=first) == refusal
@@ -370,8 +371,22 @@ def test_a_name_too_long_for_a_title_is_refused_by_the_edit_and_the_trial(user, 
 
     longest = [{"op": "set_name", "value": "n" * 255}]
     assert _try(client, tenant, longest, irId="leaders", expectedHash=first)["ok"] is True
-    assert _edit(client, tenant, longest, first)["ok"] is True
+    saved = _edit(client, tenant, longest, first)
+    assert (saved["ok"], saved["runnable"]) == (True, False)
     assert WorkspaceStrategyReference.objects.get(ir_id="leaders").title == "n" * 255
+    shorter = _edit(client, tenant, [{"op": "set_name", "value": "n" * 200}], saved["irContentHash"])
+    assert (shorter["ok"], shorter["runnable"]) == (True, True)
+
+
+def test_a_title_has_no_spaces_around_the_new_name(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+
+    edited = _edit(client, tenant, [{"op": "set_name", "value": "  Strong leaders "}], first)
+
+    assert edited["ok"] is True, edited
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert (reference.title, reference.spec["name"]) == ("Strong leaders", "  Strong leaders ")
 
 
 def test_an_edit_against_a_stale_hash_is_a_conflict(user, tenant, tenant_membership_factory):
