@@ -5,6 +5,7 @@ import { fetchTickerCandles } from "../api/backtests";
 import {
   CAMPAIGN_FILL_COLORS,
   campaignFillsForSymbol,
+  campaignSplitBasisKnown,
   campaignHoldingSignRuns,
   campaignMarkSeries,
   campaignPerformance,
@@ -134,22 +135,29 @@ export function TradeCandlestickModal({
     ...runOrdersQuery(runId ?? ""),
     enabled: Boolean(runId),
   });
-  const fills = useMemo(
-    () => campaignFillsForSymbol(ordersQuery.data?.orders ?? [], trade.symbol),
-    [ordersQuery.data?.orders, trade.symbol],
-  );
-  const shareTotals = useMemo(() => campaignShareTotals(fills), [fills]);
-  // The run's every open lot, not the rows the table is showing: the run page has loaded them
-  // under this same key, so opening the chart asks for nothing new.
+  // The run's every open lot, not the rows the table is showing, and the splits it recorded: the
+  // run page has loaded them under this same key, so opening the chart asks for nothing new.
   const openLotsQuery = useQuery({
     ...runClosedTradesQuery(runId ?? ""),
-    enabled: Boolean(runId) && isOpen,
+    enabled: Boolean(runId),
   });
   const runOpenLots = openLotsQuery.data?.open_trades;
+  // Null until they are read, and when the run has no record of splits: unknown, not none (#1499).
+  const recordedSplits = openLotsQuery.data?.splits;
+  const symbolSplits = useMemo(
+    () => (recordedSplits == null ? null : recordedSplits[tickerKey(trade.symbol)] ?? []),
+    [recordedSplits, trade.symbol],
+  );
+  const fills = useMemo(
+    () => campaignFillsForSymbol(ordersQuery.data?.orders ?? [], trade.symbol, symbolSplits),
+    [ordersQuery.data?.orders, trade.symbol, symbolSplits],
+  );
+  const shareTotals = useMemo(() => campaignShareTotals(fills), [fills]);
   const unknownOpenLot = isOpen && (trade.profit_loss == null || symbolHasUnknownOpenLot(runOpenLots ?? [], trade.symbol));
   // An open lot's campaign box values every share the symbol still holds, so it is priced only
   // when every open lot of the symbol is known to be; until the lots are read, that isn't known.
-  const campaignNotPriced = isOpen && (unknownOpenLot || runOpenLots == null);
+  // Nor is any campaign priced whose fills can't be put on one share basis (#1499).
+  const campaignNotPriced = (isOpen && (unknownOpenLot || runOpenLots == null)) || !campaignSplitBasisKnown(fills, symbolSplits);
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;

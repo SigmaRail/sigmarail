@@ -14,12 +14,43 @@ export type CampaignFillKind =
 export type CampaignFill = {
   date: string;
   side: "buy" | "sell";
+  /** The shares and the price as the fill traded. */
   qty: number;
   price: number;
   label: string;
   kind: CampaignFillKind;
+  /** The shares open after the fill, in the shares of the fill's own day. */
   openAfter: number;
+  /** What the fill's shares are at the end of the run, after every later split (#1499). */
+  shares: number;
 };
+
+/**
+ * A split the run recorded for the symbol: its session, and LEAN's factor on the price, 0.5 for
+ * a 2-for-1 and 10 for a 1-for-10 reverse split, so one old share is 1 / split_factor new ones.
+ * The factor is null when the run recorded no usable one.
+ */
+export type RecordedSplit = { session: string; split_factor: number | null };
+
+/** Shares closer than this are the same count: a 3-for-1 leaves 60.00000000000001, not 60. */
+const SHARE_TOLERANCE = 0.0001;
+
+function wholeIfClose(sharesCount: number): number {
+  const whole = Math.round(sharesCount);
+  return Math.abs(sharesCount - whole) < SHARE_TOLERANCE ? whole : sharesCount;
+}
+
+/**
+ * Whether the fills can be put on one share basis: the run recorded its splits, and none after
+ * the symbol's first fill lacks its size. When they can't, the campaign's shares left, average
+ * cost and gains are unknown, never a guess (#1499).
+ */
+export function campaignSplitBasisKnown(fills: CampaignFill[], splits: RecordedSplit[] | null): boolean {
+  const first = fills[0]?.date;
+  if (first == null) return true;
+  if (splits == null) return false;
+  return !splits.some((split) => split.session > first && split.split_factor == null);
+}
 
 export function tickerKey(raw: string): string {
   const tok = (raw || "").trim().split(/\s+/)[0] ?? "";
@@ -104,9 +135,16 @@ function sellLabel(kind: CampaignFillKind, qty: number): string {
   return `TRIM -${n}`;
 }
 
+/**
+ * The symbol's fills, oldest first. A split takes effect before the open of its session, so the
+ * shares open are restated at each of the run's recorded `splits` before a fill on or after it,
+ * and each fill carries what its shares are at the end of the run. A split whose size wasn't
+ * recorded restates nothing: ask `campaignSplitBasisKnown` before reading share totals.
+ */
 export function campaignFillsForSymbol(
   orders: unknown[],
   symbol: string,
+  splits: RecordedSplit[] | null = [],
 ): CampaignFill[] {
   const want = tickerKey(symbol);
   const parsed: Array<{
@@ -128,10 +166,20 @@ export function campaignFillsForSymbol(
   }
   parsed.sort((a, b) => a.date.localeCompare(b.date));
 
+  const sized = (splits ?? [])
+    .filter((split): split is { session: string; split_factor: number } => split.split_factor != null && split.split_factor > 0)
+    .sort((a, b) => a.session.localeCompare(b.session));
   const out: CampaignFill[] = [];
   let openQty = 0;
   let buyIndex = 0;
-  for (const fill of parsed) {
+  let nextSplit = 0;
+  for (const traded of parsed) {
+    while (nextSplit < sized.length && sized[nextSplit]!.session <= traded.date) {
+      openQty = wholeIfClose(openQty / sized[nextSplit]!.split_factor);
+      nextSplit += 1;
+    }
+    const later = sized.slice(nextSplit).reduce((each, split) => each / split.split_factor, 1);
+    const fill = { ...traded, shares: wholeIfClose(traded.qty * later) };
     if (fill.side === "buy") {
       const kind: CampaignFillKind =
         buyIndex === 0 ? "test" : buyIndex === 1 ? "add" : "full";
@@ -147,7 +195,7 @@ export function campaignFillsForSymbol(
     }
     const frac = openQty > 0 ? fill.qty / openQty : 1;
     const kind = sellKindFromFrac(frac);
-    openQty = Math.max(0, openQty - fill.qty);
+    openQty = wholeIfClose(Math.max(0, openQty - fill.qty));
     if (openQty === 0) {
       buyIndex = 0;
     }
@@ -161,6 +209,7 @@ export function campaignFillsForSymbol(
   return out;
 }
 
+/** Shares bought, sold and left, all in the shares of the end of the run (#1499). */
 export function campaignShareTotals(fills: CampaignFill[]): {
   bought: number;
   sold: number;
@@ -169,10 +218,12 @@ export function campaignShareTotals(fills: CampaignFill[]): {
   let bought = 0;
   let sold = 0;
   for (const f of fills) {
-    if (f.side === "buy") bought += f.qty;
-    else sold += f.qty;
+    if (f.side === "buy") bought += f.shares;
+    else sold += f.shares;
   }
-  return { bought, sold, remaining: Math.max(0, bought - sold) };
+  bought = wholeIfClose(bought);
+  sold = wholeIfClose(sold);
+  return { bought, sold, remaining: wholeIfClose(Math.max(0, bought - sold)) };
 }
 
 export type CampaignPerformance = {

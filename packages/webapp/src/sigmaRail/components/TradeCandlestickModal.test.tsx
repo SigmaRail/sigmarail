@@ -66,8 +66,8 @@ const UNKNOWN_SIBLING: ClosedTradeItem = {
 };
 
 /** What the run serves as its open lots: every one, whichever the chart was opened from. */
-function runHolds(lots: ClosedTradeItem[]) {
-  mockFetchRunClosedTrades.mockResolvedValue({ run_id: "run-abc", trades: [], open_trades: lots, count: 0, open_count: lots.length });
+function runHolds(lots: ClosedTradeItem[], splits: Record<string, { session: string; split_factor: number | null }[]> | null = {}) {
+  mockFetchRunClosedTrades.mockResolvedValue({ run_id: "run-abc", trades: [], open_trades: lots, splits, count: 0, open_count: lots.length });
 }
 
 /** The gain-by-bar line of the campaign. The dialog is drawn outside the test's container. */
@@ -341,5 +341,76 @@ describe("the trade chart writes values with the shared helper (#1003 step 4)", 
     expect(rows.map((r) => within(r).getAllByRole("cell")[0]!.textContent)).toEqual(["6 Feb 2024", "13 Feb 2024", "21 Feb 2024"]);
     expect(rows[2]).toHaveTextContent("−30$70.0030 shares");
     expect(within(fills).getAllByRole("row").at(-1)).toHaveTextContent("Bought 60 · sold 30 · 30 shares still open, not yet sold");
+  });
+});
+
+describe("a campaign whose symbol split during the run (#1499)", () => {
+  const order = (date: string, quantity: number, price: number) => ({
+    symbolValue: "NVDA", time: day(date), status: "filled", direction: quantity > 0 ? "buy" : "sell",
+    fillQuantity: quantity, fillPrice: price, quantity,
+  });
+  const TWO_FOR_ONE = { NVDA: [{ session: "2024-02-13", split_factor: 0.5 }] };
+  // 100 bought at $40, the 2-for-1 split, 200 sold at $21: $4,200 out for $4,000 in.
+  const BOUGHT_SPLIT_SOLD = [order("2024-02-06", 100, 40), order("2024-02-21", -200, 21)];
+  const CLOSED: ClosedTradeItem = {
+    ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 40, quantity: 100, exit_time: "2024-02-21T15:00:00Z",
+    exit_price: 21, current_price: null, profit_loss: 200, return_pct: 0.05, status: "CLOSED",
+  };
+
+  it("reads a closed campaign's $200 gain with nothing left", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
+    runHolds([], TWO_FOR_ONE);
+    renderModal(CLOSED);
+    const campaign = await screen.findByTestId("campaign-details");
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5.0%\)$/));
+    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$20\.00$/);
+    expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$200\.00$/);
+    expect(within(campaign).getByText("200 in / 200 out")).toBeInTheDocument();
+    expect(within(campaign).getByText("0 left · $4,000 in")).toBeInTheDocument();
+    expect(within(campaign).getByText("flat")).toBeInTheDocument();
+    // The fills stay as they traded; the totals beneath are in the shares the run ended in.
+    const rows = within(screen.getByTestId("campaign-fills")).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent(/\+100\$40\.00100 shares$/);
+    expect(rows[2]).toHaveTextContent(/−200\$21\.000 shares$/);
+    expect(rows[3]).toHaveTextContent(/^Bought 200 · sold 200 · flatNet 0 shares$/);
+    expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
+  });
+
+  it("gives a priced open lot's campaign its average cost, realized and still-open gain across an earlier split", async () => {
+    // Then 50 bought at $22 and held: the run's last close is $90.
+    const orders = [...BOUGHT_SPLIT_SOLD, order("2024-02-28", 50, 22)];
+    const held: ClosedTradeItem = { ...OPEN_LOT, entry_time: "2024-02-28T15:00:00Z", entry_price: 22, quantity: 50, profit_loss: 3400, return_pct: 3.0909 };
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: 3 });
+    runHolds([held], TWO_FOR_ONE);
+    renderModal(held);
+    const campaign = await screen.findByTestId("campaign-details");
+    // $5,100 in over 250 shares is $20.40; 4,200 − 20.4 × 200 = $120; 50 × (90 − 20.4) = $3,480;
+    // $3,600 in all, 3,600 / 5,100 = 70.6%.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$3,600\.00 \(\+70.6%\)$/));
+    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$20\.40$/);
+    expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$120\.00$/);
+    expect(within(campaign).getByText("Still open, at the last close").nextElementSibling).toHaveTextContent(/^\+\$3,480\.00$/);
+    expect(within(campaign).getByText("250 in / 200 out")).toBeInTheDocument();
+    expect(within(campaign).getByText("50 left · $5,100 in")).toBeInTheDocument();
+    expect(within(screen.getByTestId("campaign-fills")).getAllByRole("row").at(-1))
+      .toHaveTextContent(/^Bought 250 · sold 200 · 50 shares still open, not yet soldNet 50 shares$/);
+  });
+
+  it.each([
+    ["the run has no record of splits", null],
+    ["a split after the first fill has no recorded size", { NVDA: [{ session: "2024-02-13", split_factor: null }] }],
+  ])("shows a closed campaign's shares left, average cost and gains as unknown when %s", async (_why, splits) => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
+    runHolds([], splits);
+    renderModal(CLOSED);
+    const campaign = await screen.findByTestId("campaign-details");
+    await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    await waitFor(() => expect(mockFetchRunClosedTrades).toHaveBeenCalled());
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    for (const id of ["campaign-avg-cost", "campaign-realized"]) expect(within(campaign).getByTestId(id)).toHaveTextContent(/^—$/);
+    expect(within(campaign).getByText("— left · $4,000 in")).toBeInTheDocument();
+    expect(gainLine()).toBeNull();
+    // The clicked trade is the run's own record and stays.
+    expect(screen.getByTestId("trade-profit-loss")).toHaveTextContent(/^\+\$200\.00$/);
   });
 });

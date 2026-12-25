@@ -1104,6 +1104,12 @@ export type ClosedTradesResponse = {
   source?: string | null;
   trades: ClosedTradeItem[];
   open_trades?: ClosedTradeItem[];
+  /**
+   * The splits the run recorded, by symbol, oldest first (#1499). `split_factor` is the factor on
+   * the price: 0.5 for a 2-for-1; null when the run recorded no usable one. Null when the run
+   * has no record of splits: unknown, not none.
+   */
+  splits?: Record<string, { session: string; split_factor: number | null }[]> | null;
   count: number;
   open_count?: number;
   truncated: boolean;
