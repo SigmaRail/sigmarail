@@ -15,7 +15,9 @@ const TO_SEE: Partial<Record<SampleCase, string>> = {
   answers:
     "Untick the first Alpha change to see a refusal beside the change that needs it. Type 250 as the largest position to see a refusal after an altered value. Untick the Removed change to see a strategy that can be saved but can't run.",
   saveConflict: "Press Save.",
-  saveNotAllowed: "Press Save.",
+  saveError: "Press Save, then Try again: an error comes back from the save, and the sample strategy was not changed.",
+  saveErrorLong: "Press Save, then Try again: the error that comes back is 300 characters with no spaces.",
+  saveErrorLanded: "Press Save, then Try again: an error comes back from the save, and the sample strategy holds the changes.",
   saveRefused: "Press Save.",
   saveNoAnswer: "Press Save, then Try again: the sample strategy was not changed.",
   saveLandedUnseen: "Press Save, then Try again: the sample strategy holds the changes.",
@@ -28,6 +30,8 @@ const TO_SEE: Partial<Record<SampleCase, string>> = {
   saveLostThenIncomplete: "Press Save, then Try again: the sample refuses the trial as an incomplete request.",
   saveLostThenRefused:
     "Press Save, Try again, Try again on the new version, then Save: the first save got no answer, and the sample refuses the second.",
+  saveLostThenError:
+    "Press Save, Try again, Try again on the new version, Save, then Try again: the first save got no answer, and an error comes back from the second.",
   saveLostTwice:
     "Press Save, Try again, Try again on the new version, Save, then Try again: neither save got an answer, and the second was not stored.",
   refusalNamesNoChange: "Untick any change: the sample refuses the rest without naming one of them.",
@@ -104,7 +108,9 @@ export const OneCheckboxForEverything = story("noLinks");
 export const ChangedBeforeOpening = story("changedBeforeOpening");
 export const ChangedAndNoLongerFits = story("changedAndNoLongerFits");
 export const SaveConflict = story("saveConflict");
-export const SaveNotAllowed = story("saveNotAllowed");
+export const SaveCameBackAsAnError = story("saveError");
+export const SaveCameBackAsALongError = story("saveErrorLong");
+export const SaveCameBackAsAnErrorAndWasStored = story("saveErrorLanded");
 export const SaveRefused = story("saveRefused");
 export const SaveGotNoAnswer = story("saveNoAnswer");
 export const SaveLandedUnseen = story("saveLandedUnseen");
@@ -114,6 +120,7 @@ export const SaveLostAndEveryChangeAlreadyIn = story("saveLostAndAlreadyIn");
 export const SaveLostThenTrialGotNoAnswer = story("saveLostThenNoAnswer");
 export const SaveLostThenTrialRefusedAsIncomplete = story("saveLostThenIncomplete");
 export const SaveLostThenLaterSaveRefused = story("saveLostThenRefused");
+export const SaveLostThenLaterSaveCameBackAsAnError = story("saveLostThenError");
 export const SaveLostTwice = story("saveLostTwice");
 export const RefusalNamesNoChange = story("refusalNamesNoChange");
 export const LongStrategyName = story("longName");

@@ -1,8 +1,9 @@
 /**
- * SAMPLE DATA. Nothing here comes from SigmaRail: the trial edit is not built, and these answers
- * only follow its proposed shape so the panel's states can be seen and tested. `sampleHost` is a
- * stand-in for the chat app and the two tools; it is used by the stand-in page and by tests, and
- * by nothing that ships.
+ * SAMPLE DATA. Nothing here comes from SigmaRail: these answers only follow the shape the trial
+ * edit serves, so the panel's states can be seen and tested. The titles, the unit and the lines
+ * for the schedule, the Risk mode and a rule order are written as the trial serves them; the
+ * strategy, its rules and their descriptions are made up. `sampleHost` is a stand-in for the chat
+ * app and the two tools; it is used by the stand-in page and by tests, and by nothing that ships.
  */
 import { EDIT_TOOL, TRIAL_TOOL, type PanelHost, type PanelReport, type ToolAnswer } from "./panelHost";
 import type { PanelRequest } from "./panelModel";
@@ -21,30 +22,63 @@ export const SAMPLE_NEWER_HASH = "sample-hash-2";
  * is refused when its value is above 1.
  */
 export const SAMPLE_OPERATIONS: EditOperation[] = [
-  { op: "set_schedule", value: { at: "close" } },
-  { op: "add_rule", slot: "alpha", rule: { id: "buy-above-average" } },
+  { op: "set_schedule", value: { decide: "at_close" } },
+  { op: "add_rule", slot: "alpha", rule: { id: "buy-above-average" }, after: "exit-20" },
   { op: "add_rule", slot: "alpha", rule: { id: "add-on-strength" }, after: "buy-above-average" },
   { op: "remove_rule", slot: "alpha", rule: "exit-20" },
   { op: "set_allocation", field: "max_weight", value: 0.08 },
   { op: "insert_method", method: "trend-stop" },
-  { op: "move_rule", slot: "execution", rule: "limit-entry", to: 0 },
+  { op: "move_rule", slot: "execution", rule: "limit-entry", after: null },
 ];
 
 type Made = Omit<TrialChange, "operation_indexes">;
 
-/** The changes each sample operation makes, by its position in the proposal. */
+const TREND_STOP = { id: "trend-stop", when: { op: "lt", left: { field: "close" }, right: { def: "avg50" } }, then: { action: "exit" } };
+
+/**
+ * The changes each sample operation makes, by its position in the proposal. A rule with no label
+ * is titled by its ID; `described` is always a list, empty where the part has no description.
+ */
 const MADE: Made[][] = [
-  [{ item: "schedule", change: "changed", title: "When it trades", unit: null, display: null, described: [{ path: "schedule", before: "Trade at the open", after: "Trade at the close" }] }],
-  [{ item: "alpha.rule.buy-above-average", change: "added", title: null, unit: null, display: null, described: [{ path: "alpha.rule.buy-above-average", after: "Buy when the close is above its 50-day average." }] }],
-  [{ item: "alpha.rule.add-on-strength", change: "added", title: null, unit: null, display: null, described: [{ path: "alpha.rule.add-on-strength", after: "Buy more when the close is a 20-session high." }] }],
-  [{ item: "alpha.rule.exit-20", change: "removed", title: null, unit: null, display: null, described: [{ path: "alpha.rule.exit-20", before: "Sell after 20 sessions." }] }],
-  [{ item: "portfolio.allocation.max_weight", change: "changed", title: "Largest position", unit: "fraction of equity", display: "percent_of_equity", before: 0.1, after: 0.08 }],
+  [{ item: "schedule", change: "changed", title: "When it trades", unit: null, display: null, before: { decide: "before_open", minutes: 30 }, after: { decide: "at_close" }, described: [{ path: "schedule", before: "Trade at the open; Minutes before the open: 30", after: "Trade at the close" }] }],
+  [{ item: "alpha.rule.buy-above-average", change: "added", title: "buy-above-average", unit: null, display: null, before: null, after: { id: "buy-above-average" }, described: [{ path: "alpha.rule.buy-above-average", before: null, after: "Buy when the close is above its 50-day average." }] }],
+  [{ item: "alpha.rule.add-on-strength", change: "added", title: "add-on-strength", unit: null, display: null, before: null, after: { id: "add-on-strength" }, described: [{ path: "alpha.rule.add-on-strength", before: null, after: "Buy more when the close is a 20-session high." }] }],
+  [{ item: "alpha.rule.exit-20", change: "removed", title: "exit-20", unit: null, display: null, before: { id: "exit-20" }, after: null, described: [{ path: "alpha.rule.exit-20", before: "Sell after 20 sessions.", after: null }] }],
+  [{ item: "portfolio.allocation.max_weight", change: "changed", title: "Largest position", unit: "share of equity: 0.25 = 25%", display: "percent_of_equity", before: 0.1, after: 0.08, described: [] }],
   [
-    { item: "defs.avg50", change: "added", title: null, unit: null, display: null, described: [{ path: "defs.avg50", after: "The 50-session average of the close." }] },
-    { item: "risk.rule.trend-stop", change: "added", title: null, unit: null, display: null, after: { id: "trend-stop", when: { op: "lt", left: { field: "close" }, right: { def: "avg50" } }, then: { action: "exit" } } },
+    { item: "defs.avg50", change: "added", title: "avg50", unit: null, display: null, before: null, after: "sma(close, 50)", described: [{ path: "defs.avg50", before: null, after: "The 50-session average of the close." }] },
+    // A rule the trial can't describe: its one line has no words on either side.
+    { item: "risk.rule.trend-stop", change: "added", title: "trend-stop", unit: null, display: null, before: null, after: TREND_STOP, described: [{ path: "risk.rule.trend-stop", before: null, after: null }] },
   ],
-  [{ item: "execution.order", change: "moved", title: "Rule order", unit: null, display: null, described: [{ path: "execution.order", before: "Market order, then limit order.", after: "Limit order, then market order." }] }],
+  [{ item: "execution.order", change: "moved", title: "Rule order", unit: null, display: null, before: ["market-open", "limit-entry"], after: ["limit-entry", "market-open"], described: [{ path: "execution.order", before: "Market on open, then limit-entry", after: "limit-entry, then Market on open" }] }],
 ];
+
+/** A change of the Risk mode as the trial serves it: each side is the served title of the mode. */
+export const SAMPLE_RISK_MODE_CHANGE: Made = {
+  item: "risk.mode", change: "changed", title: "Risk mode", unit: null, display: null, before: "rules", after: "none",
+  described: [{ path: "risk.mode", before: "Risk rules", after: "No Risk rules" }],
+};
+
+/** Alpha's rules after the sent operations, in order: the sample strategy starts with `exit-20` alone. */
+function alphaOrder(positions: number[]): string[] {
+  let rules = ["exit-20"];
+  for (const position of positions) {
+    const operation = SAMPLE_OPERATIONS[position];
+    if (operation?.slot !== "alpha") continue;
+    if (operation.op === "remove_rule") rules = rules.filter((id) => id !== operation.rule);
+    if (operation.op === "add_rule") {
+      const at = rules.indexOf(operation.after as string);
+      rules.splice(at + 1, 0, (operation.rule as { id: string }).id);
+    }
+  }
+  return rules;
+}
+
+/** An added rule's entry also gives the slot's rule order after the change, when the slot then holds other rules. */
+function withOrder(made: Made, order: string[]): Made {
+  if (made.change !== "added" || !made.item.startsWith("alpha.rule.") || order.length < 2) return made;
+  return { ...made, described: [...(made.described ?? []), { path: "alpha.order", before: null, after: order.join(", then ") }] };
+}
 
 export const SAMPLE_EXIT_PROBLEM: Diagnostic = {
   code: "sample_unknown_definition",
@@ -57,12 +91,18 @@ export const SAMPLE_LIMIT_PROBLEM: Diagnostic = {
   message: "Sample problem: the largest position is more than the most invested allows.",
 };
 
+/** A requirement's text is written for the requirement not being met, and is served whether it is met or not. */
+const SAMPLE_REQUIREMENT_TEXT = {
+  sample_exit_rule: "Sample requirement: this strategy has no written exit, so a position is held until it is delisted.",
+  sample_position_limit: "Sample requirement: no largest position is set, so one stock can take all the equity.",
+};
+
 const SAMPLE_BEFORE: Checks = {
   runnable: false,
   diagnostics: [SAMPLE_EXIT_PROBLEM, SAMPLE_LIMIT_PROBLEM],
   requirements: [
-    { id: "sample_exit_rule", met: true, paths: [] },
-    { id: "sample_position_limit", met: false, paths: [] },
+    { id: "sample_exit_rule", met: true, paths: [], text: SAMPLE_REQUIREMENT_TEXT.sample_exit_rule },
+    { id: "sample_position_limit", met: false, paths: [], text: SAMPLE_REQUIREMENT_TEXT.sample_position_limit },
   ],
 };
 
@@ -84,9 +124,10 @@ export function sampleTrial(sent: EditOperation[], base: string | null = SAMPLE_
   if (needs !== -1 && !positions.includes(1)) {
     return { ok: false, code: "invalid_edit", message: SAMPLE_DEPENDENCY_MESSAGE, index: needs, reason: "after" };
   }
+  const order = alphaOrder(positions);
   const changes = positions.flatMap((position, index) =>
     (MADE[position] ?? []).map((made): TrialChange => ({
-      ...made,
+      ...withOrder(made, order),
       ...(position === 4 ? { after: sent[index]!.value } : {}),
       operation_indexes: [index],
     })),
@@ -108,8 +149,8 @@ export function sampleTrial(sent: EditOperation[], base: string | null = SAMPLE_
       runnable: diagnostics.length === 0,
       diagnostics,
       requirements: [
-        { id: "sample_exit_rule", met: !positions.includes(3), paths: [] },
-        { id: "sample_position_limit", met: positions.includes(4), paths: [] },
+        { id: "sample_exit_rule", met: !positions.includes(3), paths: [], text: SAMPLE_REQUIREMENT_TEXT.sample_exit_rule },
+        { id: "sample_position_limit", met: positions.includes(4), paths: [], text: SAMPLE_REQUIREMENT_TEXT.sample_position_limit },
       ],
     },
   };
@@ -124,6 +165,12 @@ export const SAMPLE_REQUEST: PanelRequest = {
 
 export const SAMPLE_PERMISSION_SENTENCE =
   "Sample app isn't allowed to do this: Save strategies and screens is off. You can turn it on in SigmaRail, in your profile under Connected apps.";
+
+/** What a server on the way says when it stops waiting for SigmaRail. */
+export const SAMPLE_TIMED_OUT = "Sample error: the request timed out. Please try again.";
+
+/** An error with no spaces, as an address or a token might be: 300 characters. */
+export const SAMPLE_LONG_ERROR = "SampleErrorWithNoSpaces/".repeat(12) + "end/".repeat(3);
 
 export const SAMPLE_SEE_SENTENCE =
   "Sample app isn't allowed to do this: See strategies and screens is off. You can turn it on in SigmaRail, in your profile under Connected apps.";
@@ -151,8 +198,12 @@ export type SampleCase =
   /** The same, and one of the changes no longer fits the current version. */
   | "changedAndNoLongerFits"
   | "saveConflict"
-  /** The app is not allowed to save: a request error with no code. */
-  | "saveNotAllowed"
+  /** An error comes back from every save, such as a permission turned off; nothing is stored. */
+  | "saveError"
+  /** The same, with an error of 300 characters and no spaces. */
+  | "saveErrorLong"
+  /** An error comes back from the save, and the save was stored. */
+  | "saveErrorLanded"
   | "saveRefused"
   | "saveNoAnswer"
   /** The save got no answer, and it did land. */
@@ -169,6 +220,8 @@ export type SampleCase =
   | "saveLostThenIncomplete"
   /** The save got no answer and the strategy was changed by someone else; the next save is refused. */
   | "saveLostThenRefused"
+  /** The same, and an error comes back from the next save, which stored nothing. */
+  | "saveLostThenError"
   /** The same, and the next save gets no answer either: it was not stored. */
   | "saveLostTwice"
   /** A trial of fewer changes is refused without naming one of them. */
@@ -201,7 +254,7 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     const sent = args.operations as EditOperation[];
     if (sample === "waiting") return new Promise(() => undefined);
     if (sample === "trialNoAnswer") return Promise.reject(new Error("sample: no answer"));
-    if (sample === "trialNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_SEE_SENTENCE });
+    if (sample === "trialNotAllowed") return Promise.resolve({ kind: "error", message: SAMPLE_SEE_SENTENCE });
     if (REFUSALS[sample]) return Promise.resolve(answer({ ok: false, ...REFUSALS[sample] }));
     if (sample === "neverSaved") return Promise.resolve(answer(sampleTrial(sent, null)));
     if (sample === "saveLostThenNoAnswer" && lostSaves > 0) return Promise.reject(new Error("sample: no answer"));
@@ -237,13 +290,20 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     }
     const changedToo =
       sample === "saveLostAndChanged" || sample === "saveLostAndNoLongerFits" || sample === "saveLostAndAlreadyIn" ||
-      sample === "saveLostThenRefused" || sample === "saveLostTwice";
+      sample === "saveLostThenRefused" || sample === "saveLostThenError" || sample === "saveLostTwice";
     // Only the first save is lost: one sent on the newer version is answered.
     if (sample === "saveLandedUnseen" || (changedToo && current === SAMPLE_HASH)) {
       current = sample === "saveLandedUnseen" && stored.ok ? stored.after_hash : SAMPLE_NEWER_HASH;
       return Promise.reject(new Error("sample: no answer"));
     }
-    if (sample === "saveNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_PERMISSION_SENTENCE });
+    if (sample === "saveErrorLanded" && stored.ok && current === SAMPLE_HASH) {
+      current = stored.after_hash;
+      return Promise.resolve({ kind: "error", message: SAMPLE_TIMED_OUT });
+    }
+    if (sample === "saveError" || sample === "saveLostThenError") {
+      return Promise.resolve({ kind: "error", message: SAMPLE_PERMISSION_SENTENCE });
+    }
+    if (sample === "saveErrorLong") return Promise.resolve({ kind: "error", message: SAMPLE_LONG_ERROR });
     // The second save is lost too, and was not stored.
     if (sample === "saveLostTwice" && ++lostSaves === 1) return Promise.reject(new Error("sample: no answer"));
     if (sample === "saveRefused" || sample === "saveLostThenRefused") {

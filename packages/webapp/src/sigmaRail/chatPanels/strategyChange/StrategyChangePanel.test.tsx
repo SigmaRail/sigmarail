@@ -9,9 +9,11 @@ import {
   SAMPLE_NAME,
   SAMPLE_NEWER_HASH,
   SAMPLE_OPERATIONS as OPS,
+  SAMPLE_LONG_ERROR,
   SAMPLE_PERMISSION_SENTENCE,
   SAMPLE_REQUEST,
   SAMPLE_SEE_SENTENCE,
+  SAMPLE_TIMED_OUT,
   SAMPLE_VALUE_MESSAGE,
   sampleHost,
   sampleTrial,
@@ -72,7 +74,7 @@ describe("opening the panel", () => {
     const both = box("Include these 2 changes, which are made together");
     const item = both.closest("li")!;
     expect(both).toHaveAccessibleDescription(
-      "Added: The 50-session average of the close. Risk Added: a part of Risk No description is available for this change. Now: Show value",
+      "Added: The 50-session average of the close. Risk Added: trend-stop No description is available for this change. Now: Show value",
     );
     // The line in another group carries that group's heading, under the checkbox.
     expect(within(item).getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["Risk"]);
@@ -82,7 +84,7 @@ describe("opening the panel", () => {
     await userEvent.click(within(item).getByRole("button", { name: "Show value" }));
     expect(within(item).getByText(/"id":\s*"trend-stop"/)).toBeInTheDocument();
     expect(screen.getByText("Changed: Rule order")).toBeInTheDocument();
-    expect(screen.getByText("Limit order, then market order.")).toBeInTheDocument();
+    expect(screen.getByText("limit-entry, then Market on open")).toBeInTheDocument();
   });
 
   it("reads a percent of equity as a percent in Was and in the field, with its words beside it", async () => {
@@ -92,7 +94,7 @@ describe("opening the panel", () => {
     const line = field.closest("li")!;
     expect(within(line).getByText("10% of equity")).toBeInTheDocument();
     expect(within(line).getByText("% of equity")).toBeInTheDocument();
-    expect(within(line).queryByText(/fraction of equity/)).toBeNull();
+    expect(within(line).queryByText(/share of equity/)).toBeNull();
   });
 });
 
@@ -181,7 +183,7 @@ describe("saving and discarding", () => {
       status: "saved",
       tickedOperations: [OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]],
       proposedOperations: 7,
-      savedHash: `${SAMPLE_HASH}+0.1.2.4.5.6`,
+      strategyHash: `${SAMPLE_HASH}+0.1.2.4.5.6`,
     });
   });
 
@@ -193,7 +195,7 @@ describe("saving and discarding", () => {
     expect(tools(host)).toEqual([TRIAL_TOOL]);
     expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Discarded" })).toBeInTheDocument();
     expect(host.reports.at(-1)).toEqual({
-      status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null,
+      status: "discarded", tickedOperations: [], proposedOperations: 7, strategyHash: null,
     });
   });
 
@@ -229,20 +231,12 @@ describe("saving and discarding", () => {
     expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
   });
 
-  it("shows a permission refusal as the server's sentence in full and keeps Save", async () => {
-    show("saveNotAllowed");
-    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(`Nothing was saved.${SAMPLE_PERMISSION_SENTENCE}`);
-    expect(within(alert).queryByText("What SigmaRail said")).toBeNull();
-    expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
-  });
 
   it("after a save that got no answer, finds out by a trial: the changes were not saved", async () => {
     const host = show("saveNoAnswer");
     await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.",
+      "The save was sent, but no answer came back that says whether the changes were saved. Try again to find out.",
     );
     expect(screen.queryByRole("button", { name: SAVE_ALL })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -269,11 +263,80 @@ describe("saving and discarding", () => {
   });
 });
 
+describe("a save that comes back as an error", () => {
+  const ERROR = "The save was sent, and an error came back that does not say whether the changes were saved. Try again to find out.";
+  const paragraphs = (box: HTMLElement) => within(box).getAllByText(/./).map((each) => each.textContent);
+
+  it("is a save not confirmed, with the error in full under its own label and no Save", async () => {
+    const host = show("saveError");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    const alert = await screen.findByRole("alert");
+    expect(paragraphs(alert)).toEqual([ERROR, "What came back:", SAMPLE_PERMISSION_SENTENCE]);
+    expect(screen.queryByText("What SigmaRail said")).toBeNull();
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Save not confirmed" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: SAVE_ALL })).toBeNull();
+    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", strategyHash: null });
+  });
+
+  it("reads what became of it by a trial that answers, and keeps the error below the result", async () => {
+    const host = show("saveError");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const found = await screen.findByText("The changes were not saved. You can save them now.");
+    expect(paragraphs(found.parentElement!)).toEqual([
+      "The changes were not saved. You can save them now.",
+      "What came back:",
+      SAMPLE_PERMISSION_SENTENCE,
+    ]);
+    expect(tools(host)).toEqual([TRIAL_TOOL, EDIT_TOOL, TRIAL_TOOL]);
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Not saved" })).toBeInTheDocument();
+    expect(host.reports.at(-1)).toMatchObject({ status: "not_saved", strategyHash: null });
+    // Save is offered again; pressing it takes the old error off the screen until the new answer.
+    await userEvent.click(screen.getByRole("button", { name: SAVE_ALL }));
+    expect(paragraphs(await screen.findByRole("alert"))).toEqual([ERROR, "What came back:", SAMPLE_PERMISSION_SENTENCE]);
+    expect(tools(host)).toEqual([TRIAL_TOOL, EDIT_TOOL, TRIAL_TOOL, EDIT_TOOL]);
+  });
+
+  it("says the strategy holds the changes when the trial finds the hash stored", async () => {
+    const host = show("saveErrorLanded");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    expect(paragraphs(await screen.findByRole("alert"))).toEqual([ERROR, "What came back:", SAMPLE_TIMED_OUT]);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The strategy now holds these changes. There is nothing to save.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Proposed changes to Momentum 20, Saved" })).toBeInTheDocument();
+    expect(screen.queryByText("What came back:")).toBeNull();
+    expect(host.reports.at(-1)).toEqual({
+      status: "holds_changes",
+      tickedOperations: OPS,
+      proposedOperations: 7,
+      strategyHash: (sampleTrial(OPS, SAMPLE_HASH) as { after_hash: string }).after_hash,
+    });
+  });
+
+  it("shows an error of 300 characters with no spaces in full, broken to the panel's width", async () => {
+    show("saveErrorLong");
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    const shown = await screen.findByText(SAMPLE_LONG_ERROR);
+    expect(SAMPLE_LONG_ERROR).toHaveLength(300);
+    expect(shown).toHaveClass("break-words");
+    expect(shown.previousElementSibling).toHaveTextContent("What came back:");
+  });
+
+  it("shows no label when the error that came back has no text", async () => {
+    const host = sampleHost("answers");
+    const callTool: PanelHost["callTool"] = (tool, args) =>
+      tool === EDIT_TOOL ? Promise.resolve<ToolAnswer>({ kind: "error", message: "" }) : host.callTool(tool, args);
+    render(<StrategyChangePanel request={SAMPLE_REQUEST} host={{ ...host, callTool }} />);
+    await userEvent.click(await screen.findByRole("button", { name: SAVE_ALL }));
+    expect(paragraphs(await screen.findByRole("alert"))).toEqual([ERROR]);
+  });
+});
+
 describe("a trial that fails", () => {
   it("is shown in place of the list, never as no change", async () => {
     show("trialNoAnswer");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The changes could not be tried, because SigmaRail did not answer. Nothing was saved.",
+      "The changes could not be tried, because no answer came back that this panel can read. Nothing was saved.",
     );
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
@@ -293,7 +356,13 @@ describe("a trial that fails", () => {
 
   it("shows a permission refusal as the server's sentence in full, with Try again", async () => {
     show("trialNotAllowed");
-    expect(await screen.findByRole("alert")).toHaveTextContent(`The changes could not be tried.${SAMPLE_SEE_SENTENCE}`);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getAllByText(/./).map((each) => each.textContent)).toEqual([
+      "The changes could not be tried.",
+      "What came back:",
+      SAMPLE_SEE_SENTENCE,
+    ]);
+    expect(within(alert).queryByText("What SigmaRail said")).toBeNull();
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again", "Discard"]);
   });
 });
@@ -514,7 +583,7 @@ describe("what the review and the design check found", () => {
 
 describe("while it is not known whether a save went through", () => {
   const NOT_KNOWN =
-    "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.";
+    "The save was sent, but no answer came back that says whether the changes were saved. Try again to find out.";
   const NOT_CONFIRMED = "Proposed changes to Momentum 20, Save not confirmed";
   const NONE = "No change is ticked, so there is nothing to save.";
   const lose = async (sample: SampleCase) => {
@@ -548,7 +617,7 @@ describe("while it is not known whether a save went through", () => {
     expect(screen.queryByText("Discarded")).toBeNull();
     expect(tools(host)).toEqual([TRIAL_TOOL, EDIT_TOOL]);
     expect(host.reports.at(-1)).toEqual({
-      status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, savedHash: null,
+      status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, strategyHash: null,
     });
   });
 
@@ -602,7 +671,7 @@ describe("while it is not known whether a save went through", () => {
     );
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
     expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
-    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", savedHash: null });
+    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", strategyHash: null });
     await userEvent.click(screen.getByRole("button", { name: "Try again on the new version" }));
     expect(
       await screen.findByText(
@@ -633,7 +702,7 @@ describe("while it is not known whether a save went through", () => {
     expect(box(REMOVED)).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
     expect(host.reports.at(-1)).toEqual({
-      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: `${SAMPLE_HASH}+0.1.2.3.4.5.6`,
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: `${SAMPLE_HASH}+0.1.2.3.4.5.6`,
     });
   });
 
@@ -664,7 +733,7 @@ describe("while it is not known whether a save went through", () => {
     expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Save/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull();
-    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", savedHash: null });
+    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", strategyHash: null });
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(screen.getByText(/^These changes were set aside here, but it is not known whether the save you pressed went through\./)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
@@ -686,7 +755,7 @@ describe("while it is not known whether a save went through", () => {
     for (const word of ["Saved", "Not saved", "Save not confirmed", "Discarded"]) expect(screen.queryByText(word)).toBeNull();
     // Neither saved nor discarded: the version holds the changes, and how they got there is not known.
     expect(host.reports.at(-1)).toEqual({
-      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: null,
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: null,
     });
   });
 });
@@ -821,13 +890,15 @@ describe("a Save that is off, and what else the second check found", () => {
 
 describe("while an earlier save is not confirmed: what the last check found", () => {
   const LOST =
-    "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.";
+    "The save was sent, but no answer came back that says whether the changes were saved. Try again to find out.";
+  const LOST_WITH_ERROR =
+    "The save was sent, and an error came back that does not say whether the changes were saved. Try again to find out.";
   const STILL = "It is still not known whether your earlier save went through.";
   const FIND_OUT = `${STILL} To find out, ask the assistant to show the strategy, or open it in SigmaRail Studio.`;
   const ABOVE =
     "This is what the changes would do to the current version. It is still not known whether your earlier save went through. A change that is already in the strategy is not listed, because saving it again would change nothing.";
   const INCOMPLETE = `The changes could not be tried, because the request was not complete. ${STILL} Before anything is proposed again, ask the assistant to show the strategy as it is now, or open it in SigmaRail Studio.`;
-  const NO_ANSWER = `The changes could not be tried, because SigmaRail did not answer. ${STILL}`;
+  const NO_ANSWER = `The changes could not be tried, because no answer came back that this panel can read. ${STILL}`;
   const NOT_CONFIRMED = "Proposed changes to Momentum 20, Save not confirmed";
   /** The sentences agreed earlier that say the save is not known in their own words. */
   const OWN_WORDS = [
@@ -835,6 +906,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     "These changes were set aside here, but it is not known whether the save you pressed went through.",
     "The strategy has changed since you pressed Save, and it is not known whether your changes were saved before that.",
     "It may already be in the strategy. It is not known whether your earlier save went through.",
+    LOST_WITH_ERROR,
   ];
   const NOTHING_SAVED = ["Nothing was saved", "were not saved", "Not saved", "Nothing has been saved"];
   const text = () => screen.getByTestId("strategy-change-panel").textContent ?? "";
@@ -847,7 +919,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(facts()).toBe(1);
   };
   /** How often the panel says a save is not known, in any of the agreed wordings. */
-  const facts = () => (text().match(/not known whether/gi) ?? []).length;
+  const facts = () => (text().match(/not known whether|says? whether/gi) ?? []).length;
   const noAnswer = () => Promise.reject<ToolAnswer>(new Error("no answer"));
   const answers = (value: unknown) => () => Promise.resolve<ToolAnswer>({ kind: "answer", value });
 
@@ -891,7 +963,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     saidOnce();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Try again", "Discard"]);
-    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null });
+    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null });
     await press("Try again");
     await waitFor(() => expect(host.calls).toHaveLength(4));
     expect(await screen.findByText(`${NO_ANSWER} Try again to find out.`)).toBeInTheDocument();
@@ -907,10 +979,10 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(await screen.findByText(INCOMPLETE)).toBeInTheDocument();
     saidOnce();
     expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["What SigmaRail said", "Discard"]);
-    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", tickedOperations: OPS, savedHash: null });
+    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", tickedOperations: OPS, strategyHash: null });
     await press("Discard");
     expect(screen.getByText(/^These changes were set aside here, but it is not known whether the save you pressed went through\./)).toBeInTheDocument();
-    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, savedHash: null });
+    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, strategyHash: null });
   });
 
   it.each([
@@ -934,7 +1006,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     ],
     [
       "not allowed, in the server's own sentence",
-      () => Promise.resolve<ToolAnswer>({ kind: "refused", message: SAMPLE_SEE_SENTENCE }),
+      () => Promise.resolve<ToolAnswer>({ kind: "error", message: SAMPLE_SEE_SENTENCE }),
       "The changes could not be tried.",
       FIND_OUT,
     ],
@@ -944,7 +1016,9 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     await press("Try again");
     const alert = await screen.findByRole("alert");
     const said = within(alert).getAllByText(/./).filter((each) => each.tagName === "P").map((each) => each.textContent);
-    expect(said).toEqual(sentence === "The changes could not be tried." ? [sentence, SAMPLE_SEE_SENTENCE, after] : [sentence, after]);
+    expect(said).toEqual(
+      sentence === "The changes could not be tried." ? [sentence, "What came back:", SAMPLE_SEE_SENTENCE, after] : [sentence, after],
+    );
     saidOnce();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
@@ -973,17 +1047,30 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(alert).not.toHaveTextContent(STILL);
     expect(screen.getByText(ABOVE)).toBeInTheDocument();
     saidOnce();
-    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null });
+    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null });
     // Try again tries the changes and offers Save again; nothing says nothing has been saved.
     await press("Try again");
     await waitFor(() => expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled());
     expect(screen.queryByRole("alert")).toBeNull();
     saidOnce();
-    // Refused in the server's own sentence: that sentence follows.
-    next.save = () => Promise.resolve<ToolAnswer>({ kind: "refused", message: SAMPLE_PERMISSION_SENTENCE });
+  });
+
+  it("keeps an error that came back from a later save on screen after the trial finds that save stored nothing", async () => {
+    const { host } = await loseAndTryOnNewer("saveLostThenError");
     await press(SAVE_ALL);
-    const second = await screen.findByRole("alert");
-    expect(within(second).getAllByText(/./).map((each) => each.textContent)).toEqual(["This save stored nothing.", SAMPLE_PERMISSION_SENTENCE]);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getAllByText(/./).map((each) => each.textContent)).toEqual([LOST_WITH_ERROR, "What came back:", SAMPLE_PERMISSION_SENTENCE]);
+    expect(screen.queryByText("What SigmaRail said")).toBeNull();
+    expect(screen.queryByRole("button", { name: SAVE_ALL })).toBeNull();
+    expect(host.reports.at(-1)).toMatchObject({ status: "save_not_confirmed", strategyHash: null });
+    // The trial answers on the same version: this save stored nothing, the first is still not known.
+    await press("Try again");
+    const found = await screen.findByText("Your last save stored nothing. You can save the changes now.");
+    expect(within(found.parentElement!).getAllByText(/./).map((each) => each.textContent)).toEqual([
+      "Your last save stored nothing. You can save the changes now.",
+      "What came back:",
+      SAMPLE_PERMISSION_SENTENCE,
+    ]);
     expect(screen.getByText(ABOVE)).toBeInTheDocument();
     saidOnce();
     expect(screen.getByRole("button", { name: SAVE_ALL })).toBeEnabled();
@@ -998,13 +1085,13 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(times(STILL)).toBe(1);
     expect(facts()).toBe(2);
     for (const words of NOTHING_SAVED) expect(text()).not.toContain(words);
-    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null });
+    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null });
     await press("Try again");
     const stored = await screen.findByText("Your last save stored nothing. You can save the changes now.");
     expect(stored).toHaveFocus();
     expect(screen.getByText(ABOVE)).toBeInTheDocument();
     saidOnce();
-    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null });
+    expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null });
     expect(host.calls.at(-1)).toEqual({ tool: TRIAL_TOOL, args: { ...SAMPLE_REQUEST_ARGS, expectedHash: SAMPLE_NEWER_HASH, operations: OPS } });
     // Saving now settles both.
     await press(SAVE_ALL);
@@ -1156,7 +1243,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
           if (roll === 5) return answer({ ok: false, code: "hash_required", message: "Sample refusal: hash." });
           if (roll === 6) return answer({ ok: false, code: "invalid_edit", message: "Sample refusal: no." });
           if (roll === 7) return answer({ ok: false, code: "invalid_edit", message: "Sample refusal: no.", index: 2 });
-          if (roll === 8) return Promise.resolve<ToolAnswer>({ kind: "refused", message: SAMPLE_SEE_SENTENCE });
+          if (roll === 8) return Promise.resolve<ToolAnswer>({ kind: "error", message: SAMPLE_SEE_SENTENCE });
           current = `${current}x`;
           return answer({ ok: false, code: "conflict", message: "changed", currentHash: current });
         }
@@ -1168,7 +1255,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
           return noAnswer();
         }
         if (roll === 6) return answer({ ok: false, code: "strategy_shared_read_only", message: "Sample refusal: shared." });
-        if (roll === 7) return Promise.resolve<ToolAnswer>({ kind: "refused", message: SAMPLE_PERMISSION_SENTENCE });
+        if (roll === 7) return Promise.resolve<ToolAnswer>({ kind: "error", message: SAMPLE_PERMISSION_SENTENCE });
         if (hash !== current) return answer({ ok: false, code: "conflict", message: "changed", currentHash: current });
         current = (sampleTrial(sent, hash) as { after_hash: string }).after_hash;
         return answer({ ok: true, irContentHash: current });
@@ -1195,7 +1282,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
         else seen.once += 1;
         // The fact is said once in whatever wording. The one state that says two: a save that just
         // got no answer, with an earlier save still not known above the list.
-        const two = text().includes(LOST) && text().includes(STILL);
+        const two = (text().includes(LOST) || text().includes(LOST_WITH_ERROR)) && text().includes(STILL);
         if (two) seen.two += 1;
         if (text().includes("Try again on the new version")) seen.changedAgain += 1;
         if (text().includes("SigmaRail refused the ticked changes")) seen.listRefused += 1;

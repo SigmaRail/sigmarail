@@ -1,0 +1,37 @@
+{
+  "format": "apollo-ai-app-manifest",
+  "version": "1",
+  "name": "panel-test",
+  "description": "A test that SigmaRail panels draw in a chat and that their buttons reach SigmaRail. It runs on the person's own SigmaRail connection.",
+  "hash": "b57c55a9d358668d",
+  "resource": "index.html",
+  "operations": [
+    {
+      "body": "query ShowSigmaRailPanelTest { __typename }",
+      "tools": [
+        {
+          "name": "ShowSigmaRailPanelTest",
+          "description": "Shows the SigmaRail panel test: a panel with a read button and a save button. Open it only when the person asks to test SigmaRail panels. Opening it reads and changes nothing. The save button asks to rename a strategy ID that should not exist, so a refusal there is the expected result."
+        }
+      ]
+    },
+    {
+      "body": "query GetSigmaRailReadiness($tenantId: ID!) { sigmarailReadiness(tenantId: $tenantId) }",
+      "tools": [
+        {
+          "name": "GetSigmaRailReadiness",
+          "description": "The panel test's read button calls this. It reads which data is ready and changes nothing."
+        }
+      ]
+    },
+    {
+      "body": "mutation EditSigmaRailStrategy($tenantId: ID!, $irId: String!, $expectedHash: String!, $operations: GenericScalar!) { sigmarailEditStrategy(tenantId: $tenantId, irId: $irId, expectedHash: $expectedHash, operations: $operations) }",
+      "tools": [
+        {
+          "name": "EditSigmaRailStrategy",
+          "description": "The panel test's save button calls this with a strategy ID that should not exist, so SigmaRail should refuse it. Sent a saved strategy's ID and current hash, it saves the edit, as the tool of the same name does. Don't call it to test the panel."
+        }
+      ]
+    }
+  ]
+}

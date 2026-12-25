@@ -32,6 +32,11 @@ COPY packages/mcp-server/mutation-allowlist.txt /app/mutation-allowlist.txt
 COPY packages/webapp-libs/webapp-api-client/graphql/schema /app/schema
 COPY packages/mcp-server/custom-scalars.json /app/custom-scalars.json
 
+# Chat panels (ADR 0144): each folder is one panel, served only at an address that names it
+# (/mcp?app=<name>). The server reads them from ./apps. They are built from packages/webapp by
+# its scripts/build-chat-panels.mjs and committed, so this image needs no Node stage.
+COPY packages/mcp-server/apps /app/apps
+
 # Copy entrypoint script
 COPY packages/mcp-server/docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh

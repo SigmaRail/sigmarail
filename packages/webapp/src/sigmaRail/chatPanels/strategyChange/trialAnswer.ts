@@ -2,13 +2,16 @@
  * The trial edit's answer, as the strategy change panel reads it (ADR 0144; the shape agreed on
  * the trial edit's issue). The panel only places these values: it never works one out.
  *
- * `name`, `operation_indexes`, `title`, `unit` and `display` are proposed additions to that shape, not yet
- * accepted. Without `operation_indexes` the panel can't tell which operations make a change, so
- * every line then shares one checkbox.
+ * Without `operation_indexes` the panel can't tell which operations make a change, so every line
+ * then shares one checkbox.
  */
 
 export type EditOperation = { op: string; [key: string]: unknown };
 
+/**
+ * One served line of description. A rule's entry has a line whose path is the rule's own item; an
+ * added rule's entry may have a second, whose path is the slot's rule order.
+ */
 export type Described = { path: string; before?: string | null; after?: string | null };
 
 export type TrialChange = {
@@ -19,7 +22,7 @@ export type TrialChange = {
   described?: Described[] | null;
   /** Positions, in the operations the trial was sent, of the operations that make this change. */
   operation_indexes?: number[];
-  /** The part's name as Studio shows it; null when the Spec has no title for the part. */
+  /** The part's name as served: a rule's label or else its ID, a param's or def's name, the Spec's title for any other part. */
   title?: string | null;
   /** The served unit text for the part's value; null when it has none. */
   unit?: string | null;
@@ -28,7 +31,8 @@ export type TrialChange = {
 };
 
 export type Diagnostic = { code: string; path?: string; message: string; rule_id?: string };
-export type Requirement = { id: string; met: boolean; paths?: string[] };
+/** `text` is written for a requirement that isn't met; the panel shows only how many are not met. */
+export type Requirement = { id: string; met: boolean; paths?: string[]; text?: string };
 
 /** A side's checks. A missing key was not checked, which is not the same as passing. */
 export type Checks = {
