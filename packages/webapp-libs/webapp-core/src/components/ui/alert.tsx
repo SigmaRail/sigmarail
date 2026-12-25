@@ -10,7 +10,9 @@ const alertVariants = cva(
       variant: {
         default: 'bg-background text-foreground',
         destructive: 'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
-        info: 'text-blue-700 border-blue-700/50 dark:border-blue-700 [&>svg]:text-blue-700',
+        // `text-destructive` and `text-info` paint with the theme's `--danger-text` and `--info-text`, which
+        // read at 4.5:1 in both themes; `--destructive` itself is a fill (#1491).
+        info: 'text-info border-blue-700/50 dark:border-blue-700 [&>svg]:text-info',
       },
     },
     defaultVariants: {
