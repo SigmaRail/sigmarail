@@ -318,6 +318,28 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
 CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
 
 
+def _take_shares(held: list[dict[str, Any]], shares: float) -> float:
+    """Take shares off the held lots, oldest first; the shares taken. A lot keeps ``qty`` in the
+    shares it was bought in, and ``each``: the shares one of those is now."""
+    left = shares
+    while left > 0 and held:
+        lot = held[0]
+        matched = min(left, lot["qty"] * lot["each"])
+        lot["qty"] -= matched / lot["each"]
+        left -= matched
+        # A lot's last shares can leave float dust: 100 shares after a 3-for-1 recorded as
+        # 0.3333333333333333 are 300.00000000000006.
+        if lot["qty"] * lot["each"] <= 0.0001:
+            held.pop(0)
+    return shares - left
+
+
+def _settle_part_share(held: list[dict[str, Any]], part: float) -> None:
+    """A split left the holding ``part`` of a share, which LEAN paid in cash: which lots lose it.
+    The oldest first, as a sale would. The one place that choice is made (#1499)."""
+    _take_shares(held, part)
+
+
 def _replay_filled_orders(
     payload: Any, splits: dict[str, list[dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], bool]:
@@ -326,25 +348,49 @@ def _replay_filled_orders(
     a lot still held (#1494).
 
     ``splits`` are the run's recorded splits (``open_lots.recorded_splits``). With them a sale is
-    taken off the held lots in the shares it was made in (#1499): each held lot is restated at
+    taken off the held lots in the shares it was made in (#1499): the held lots are restated at
     every split whose session is on or before the fill's day, and at the splits after the last
-    fill. A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now, or ``None``
-    when a split it was held through has no known size. Without ``splits`` nothing is restated.
+    fill. After a split the symbol's lots add up to the whole shares the run recorded holding:
+    the part share LEAN paid in cash leaves the lots (``_settle_part_share``), and a record of
+    no shares held leaves no lot.
+
+    A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now, or ``None`` when
+    the symbol's holding isn't known from the fills: a split it was held through has no known
+    size, or the restated lots and the recorded count disagree (``open_lots.part_share_at_split``).
+    That lasts until a later split records no shares held; a symbol the fills alone show sold
+    out stays unknown. Without ``splits`` nothing is restated.
     """
+    from sigmarail.features.open_lots import part_share_at_split
+
     lots: dict[str, list[dict[str, Any]]] = {}
     sale_reduced_lot = False
     pending: dict[str, list[dict[str, Any]]] = {}
-    size_unknown: set[str] = set()
+    holding_unknown: set[str] = set()
 
     def restate(sym: str, through: str | None) -> None:
         """Apply the symbol's splits not yet applied, up to a day (``None``: all of them)."""
         rows = pending.setdefault(sym, list((splits or {}).get(sym.upper(), ())))
+        held = lots.setdefault(sym, [])
         while rows and (through is None or rows[0]["session"] <= through):
-            factor = rows.pop(0)["split_factor"]
-            if factor is None and lots.get(sym):
-                size_unknown.add(sym)
-            for lot in lots.get(sym, ()) if factor is not None else ():
-                lot["each"] /= factor
+            split = rows.pop(0)
+            if split.get("quantity_after") == 0:
+                # The record says nothing was held: whatever the fills made of it is gone.
+                held.clear()
+                holding_unknown.discard(sym)
+                continue
+            if split["split_factor"] is None:
+                if held:
+                    holding_unknown.add(sym)
+                continue
+            for lot in held:
+                lot["each"] /= split["split_factor"]
+            if not held and split.get("quantity_after") is None:
+                continue
+            part = part_share_at_split(sum(lot["qty"] * lot["each"] for lot in held), split.get("quantity_after"))
+            if part is None:
+                holding_unknown.add(sym)
+            elif part:
+                _settle_part_share(held, part)
 
     orders = _extract_orders_from_payload(payload)
     for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
@@ -358,25 +404,16 @@ def _replay_filled_orders(
         px = float(o.get("price") or 0.0)
         t = str(o.get("lastFillTime") or o.get("time") or "")
 
-        held = lots.setdefault(sym, [])
         restate(sym, t[:10])
+        held = lots[sym]
         if qty > 0:  # Buy
-            # "each": the shares one share of this lot is now.
             held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or ""), "each": 1.0})
         elif qty < 0:  # Sell
-            sell_qty = abs(qty)
-            while sell_qty > 0 and held:
-                lot = held[0]
-                matched = min(sell_qty, lot["qty"] * lot["each"])
-                lot["qty"] -= matched / lot["each"]
-                sell_qty -= matched
-                sale_reduced_lot = sale_reduced_lot or matched > 0
-                if lot["qty"] * lot["each"] <= 0.0001:
-                    held.pop(0)
+            sale_reduced_lot = _take_shares(held, abs(qty)) > 0 or sale_reduced_lot
     for sym, held in lots.items():
         restate(sym, None)
         for lot in held:
-            lot["shares"] = None if sym in size_unknown else lot["qty"] * lot.pop("each")
+            lot["shares"] = None if sym in holding_unknown else lot["qty"] * lot.pop("each")
     return lots, sale_reduced_lot
 
 
@@ -448,7 +485,7 @@ def get_run_closed_trades(
         held = [
             {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
              "entry_price": lot["price"], "quantity": lot["qty"], "shares": lot["shares"]}
-            for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots if lot["qty"] > 0.0001
+            for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots
         ] if with_open_lots else []
         # Every held lot is priced, before the filters below: a symbol's lots are checked together.
         prices = price_open_lots(held, v3_sessions) if held else []

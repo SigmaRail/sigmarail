@@ -15,6 +15,7 @@ from sigmarail.features.open_lots import (
     SHARES_NOT_MATCHED,
     SPLIT_WHILE_HELD,
     price_open_lots,
+    part_share_at_split,
     recorded_splits,
 )
 
@@ -214,11 +215,50 @@ def test_recorded_splits_are_read_by_symbol_oldest_first_with_the_factor_as_reco
         {"session": "2026-03-03", "symbol": "CCC", "type": "split", "split_factor": 0},
         {"session": "2026-03-04", "symbol": "CCC", "type": "split", "split_factor": "0.5"},
     ]
+    unsaid = {"quantity_after": None, "reference_price": None}
     assert recorded_splits(_record({}, actions=actions)) == {
-        "BBB": [{"session": "2026-01-20", "split_factor": 0.5}, {"session": "2026-02-10", "split_factor": 10.0}],
-        "CCC": [{"session": "2026-03-02", "split_factor": None}, {"session": "2026-03-03", "split_factor": None},
-                {"session": "2026-03-04", "split_factor": None}],
+        "BBB": [{"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 40.0},
+                {"session": "2026-02-10", "split_factor": 10.0, **unsaid}],
+        "CCC": [{"session": "2026-03-02", "split_factor": None, **unsaid}, {"session": "2026-03-03", "split_factor": None, **unsaid},
+                {"session": "2026-03-04", "split_factor": None, **unsaid}],
     }
+
+
+def test_recorded_splits_carry_the_shares_held_after_and_the_price_before() -> None:
+    """#1499. LEAN holds whole shares after a split and pays the part share in cash, so the
+    record's count is the holding. A count or price that is text, or a price of 0, isn't known."""
+    actions = [
+        {"session": "2026-01-20", "symbol": "FFF", "type": "split", "split_factor": 0.5, "reference_price": 31.5,
+         "quantity_after": 10, "cash_after": 5000.0},
+        {"session": "2026-02-10", "symbol": "FFF", "type": "split", "split_factor": 0.5, "reference_price": 0,
+         "quantity_after": "20"},
+        {"session": "2026-03-10", "symbol": "FFF", "type": "split", "split_factor": 0.5, "reference_price": "9",
+         "quantity_after": 0},
+    ]
+    assert recorded_splits(_record({}, actions=actions))["FFF"] == [
+        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 10.0, "reference_price": 31.5},
+        {"session": "2026-02-10", "split_factor": 0.5, "quantity_after": None, "reference_price": None},
+        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 0.0, "reference_price": None},
+    ]
+
+
+def test_the_part_share_a_split_leaves_is_what_the_fills_make_less_the_recorded_count() -> None:
+    """#1499. 7 shares at a 3-for-2 are 10.5 and the run recorded 10: half a share. A count the
+    fills make exactly, or but for float dust, leaves none. 100 shares at 0.33333333333333337
+    are 299.99999999999994 and LEAN recorded 299: that is the part share, not a mismatch."""
+    assert part_share_at_split(10.5, 10) == 0.5
+    assert part_share_at_split(200.0, 200) == 0.0
+    assert part_share_at_split(60.00000000000001, 60) == 0.0
+    assert part_share_at_split(100 / 0.33333333333333337, 299) == 299.99999999999994 - 299
+    assert part_share_at_split(0.5, 0) == 0.5
+
+
+def test_a_recorded_count_the_fills_dont_make_is_no_part_share() -> None:
+    """#1499. More held than the fills make, a whole share or more fewer, or no count."""
+    assert part_share_at_split(200.0, 201) is None
+    assert part_share_at_split(200.0, 199) is None
+    assert part_share_at_split(10.5, 9) is None
+    assert part_share_at_split(200.0, None) is None
 
 
 def test_a_record_with_no_list_of_splits_has_no_recorded_splits() -> None:

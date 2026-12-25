@@ -51,16 +51,22 @@ def _last_session(v3_sessions: Any) -> dict[str, Any] | None:
 
 
 def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
-    """The splits the run recorded, by symbol, oldest first: each its ``session`` and its
-    ``split_factor`` as recorded. The record lists every split LEAN applied, as an empty list
-    when there were none; ``None`` when it has no such list, so whether a split happened isn't
-    known.
+    """The splits the run recorded, by symbol, oldest first: each its ``session``, its
+    ``split_factor``, and the ``quantity_after`` and ``reference_price`` recorded with it. The
+    record lists every split LEAN applied, as an empty list when there were none; ``None`` when
+    it has no such list, so whether a split happened isn't known.
 
     ``split_factor`` is LEAN's: one share's price after the split over its price before, so a
     2-for-1 is 0.5 and a 1-for-10 reverse split is 10. One share held before the split is
     ``1 / split_factor`` shares after it. LEAN applies a split before the open of its session,
     so a fill on that session is already in the new shares. A factor that is no number above 0
     is ``None``: that split's size isn't known.
+
+    ``quantity_after`` is the whole shares the run held of the symbol once LEAN had applied the
+    split: LEAN rounds the holding, not each lot, down to whole shares and pays the part share
+    in cash. ``reference_price`` is the price of one share before the split, so one share after
+    it is ``reference_price * split_factor``. Either is ``None`` when it wasn't recorded as a
+    number (and the price, as one above 0).
     """
     if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("corporate_actions"), list):
         return None
@@ -68,11 +74,34 @@ def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
     for action in v3_sessions["corporate_actions"]:
         if isinstance(action, dict) and action.get("type") == "split" and action.get("session"):
             factor = _number(action.get("split_factor"))
-            splits.setdefault(str(action.get("symbol") or "").upper(), []).append(
-                {"session": str(action["session"])[:10], "split_factor": factor if factor and factor > 0 else None})
+            price = _number(action.get("reference_price"))
+            splits.setdefault(str(action.get("symbol") or "").upper(), []).append({
+                "session": str(action["session"])[:10],
+                "split_factor": factor if factor and factor > 0 else None,
+                "quantity_after": _number(action.get("quantity_after")),
+                "reference_price": price if price and price > 0 else None,
+            })
     for rows in splits.values():
         rows.sort(key=lambda row: row["session"])
     return splits
+
+
+def part_share_at_split(restated: float, quantity_after: float | None) -> float | None:
+    """The part of a share a split left over: the shares the fills make of the holding once
+    restated, less the whole shares the run recorded holding after the split. 0 when they are
+    the same count.
+
+    ``None`` when the two disagree, so the holding isn't known from the fills: the record names
+    no count, holds more than the fills make, or holds a whole share or more fewer. LEAN rounds
+    with its own arithmetic (100 shares at a factor of 0.33333333333333337 are 299, not 300),
+    so the recorded count is the holding and no rounding is done here.
+    """
+    if quantity_after is None:
+        return None
+    part = restated - quantity_after
+    if part < -_SHARE_TOLERANCE or part >= 1:
+        return None
+    return part if part > _SHARE_TOLERANCE else 0.0
 
 
 def _lot_shares(lots: list[dict[str, Any]]) -> dict[str, float | None]:
