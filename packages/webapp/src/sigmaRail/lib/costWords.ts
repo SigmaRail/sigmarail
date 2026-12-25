@@ -20,8 +20,9 @@ export const SLIPPAGE_NOT_RECORDED =
 const dollarsOrNotRecorded = (v: number | null) => (v == null ? "not recorded" : dollars(v));
 
 /**
- * "Trading costs $X: fees $Y, slippage $Z (5 bps)", or the not-recorded sentence, or null.
- * A term the totals don't hold is not recorded, and so is any sum it is part of; a recorded 0 is $0.00.
+ * "Trading costs $X: fees $Y, slippage $Z (5 bps)", or a sentence saying what wasn't recorded, or null.
+ * Fees are commission and other fees together, so they are known only when both are. A term the
+ * totals don't hold is not recorded and there is no total; a recorded 0 is $0.00 (#1486).
  */
 export function tradingCostsLine(report: BacktestReport): { line: string; explanation?: string } | null {
   const costs = report.costs;
@@ -33,12 +34,19 @@ export function tradingCostsLine(report: BacktestReport): { line: string; explan
     const otherFees = finite(totals.fees);
     const fees = commission == null || otherFees == null ? null : commission + otherFees;
     const slippage = finite(totals.slippage);
-    const total = fees == null || slippage == null ? null : fees + slippage;
+    if (fees == null && slippage == null) {
+      // A stated rate of 0 applied no slippage, so there is none to mention.
+      return bps != null && bps > 0
+        ? { line: `Trading costs weren't recorded for this run (slippage of ${bps} bps was applied).`, explanation: SLIPPAGE_EXPLANATION }
+        : { line: "Trading costs weren't recorded for this run." };
+    }
     const rate = bps != null ? ` (${bps} bps)` : "";
-    return {
-      line: `Trading costs ${dollarsOrNotRecorded(total)}: fees ${dollarsOrNotRecorded(fees)}, slippage ${dollarsOrNotRecorded(slippage)}${rate}`,
-      explanation: SLIPPAGE_EXPLANATION,
-    };
+    const terms = `fees ${dollarsOrNotRecorded(fees)}, slippage ${dollarsOrNotRecorded(slippage)}${rate}`;
+    const line =
+      fees != null && slippage != null
+        ? `Trading costs ${dollars(fees + slippage)}: ${terms}`
+        : `Trading costs: ${terms}. No total, because ${fees == null ? "fees weren't" : "slippage wasn't"} recorded.`;
+    return { line, explanation: SLIPPAGE_EXPLANATION };
   }
   if (bps != null && bps > 0) return { line: SLIPPAGE_NOT_RECORDED };
   return null;

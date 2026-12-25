@@ -63,20 +63,48 @@ describe("the regime and sector attribution write values with the shared helper 
     expect(screen.getByText("Sectors traded").parentElement).toHaveTextContent(/^Sectors traded21 industry$/);
   });
 
-  it("gives no closed-trade figures for a run that didn't record them, and says why (#1486)", async () => {
-    const reason = "Closed trades weren't recorded for this run, so their count isn't known.";
+  it("tells closed trades that weren't recorded, in the server's words, from a run that recorded none (#1486)", async () => {
+    // Not the sentence the server serves today: only what is served can put it on the page.
+    const reason = "Served reason: this run's closed trades are not known.";
     mockFetchRunAttribution.mockResolvedValue({
       run_id: "run-1",
-      summary: { total_pnl: null, total_trades: null, top_sector: "—", top_sector_pnl: null, best_regime: "—" },
+      // A stray name on a run with no closed-trade record would be an invented value.
+      summary: { total_pnl: null, total_trades: null, top_sector: "Technology", top_sector_pnl: null, best_regime: "Bull (broad)" },
       regimes: [],
       sectors: [],
       industries: [],
       reason,
     });
-    renderPanel();
+    const view = renderPanel();
     const total = (await screen.findByText("Total closed-trade P/L")).parentElement!;
     expect(total).toHaveTextContent(`Total closed-trade P/L—${reason}`);
     expect(screen.getByText("Top sector").parentElement).toHaveTextContent(/^Top sector——$/);
+    expect(screen.getByText("Best market regime").parentElement).toHaveTextContent(/^Best market regime—Highest total P\/L of its closed trades$/);
+    // No count of sectors and no industries line: an empty list isn't a count of 0.
+    expect(screen.getByText("Sectors traded").parentElement).toHaveTextContent(/^Sectors traded—$/);
+    expect(screen.getByTestId("regime-not-recorded")).toHaveTextContent(new RegExp(`^${reason}$`));
+    expect(within(screen.getByTestId("sector-table")).getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText("No closed trades with a sector")).toBeNull();
+    expect(screen.queryByTestId("industry-table")).toBeNull();
+    view.unmount();
+
+    // A run that recorded none is a count of 0 with no reason, and reads as it always has.
+    mockFetchRunAttribution.mockResolvedValue({
+      run_id: "run-1",
+      summary: { total_pnl: 0, total_trades: 0, top_sector: "—", top_sector_pnl: 0, best_regime: "—" },
+      regimes: [],
+      sectors: [],
+      industries: [],
+      reason: null,
+    });
+    renderPanel();
+    const none = (await screen.findByText("Total closed-trade P/L")).parentElement!;
+    expect(none).toHaveTextContent(/^Total closed-trade P\/L\$0Across 0 closed trades$/);
+    expect(screen.getByText("Top sector").parentElement).toHaveTextContent(/^Top sector—\$0$/);
+    expect(screen.getByText("Sectors traded").parentElement).toHaveTextContent(/^Sectors traded00 industries$/);
+    expect(within(screen.getByTestId("sector-table")).getByText("No closed trades with a sector")).toBeInTheDocument();
+    expect(screen.queryByTestId("regime-not-recorded")).toBeNull();
+    expect(screen.getByTestId("regime-cards")).toBeEmptyDOMElement();
   });
 
   it("writes a regime's figures in words, with one trade singular and a missing ratio as the missing mark", async () => {

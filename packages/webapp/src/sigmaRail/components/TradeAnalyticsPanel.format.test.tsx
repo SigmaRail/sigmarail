@@ -53,4 +53,19 @@ describe("the trade analytics write values with the shared helper (#1003 step 4)
     fireEvent.click(container.querySelector("circle")!);
     expect(screen.getByText("AAA").parentElement).toHaveTextContent("AAA · −$2,100.00 (−4.2%)");
   });
+
+  it("gives the served reason when the run has no statistics, and its own sentence only when none is served (#1486)", () => {
+    // Not the sentence the server serves today: only what is served can put it on the page.
+    const reason = "Served reason: this run's closed trades are not known.";
+    const { rerender } = render(<TradeAnalyticsPanel data={{ run_id: "run-1", trade_statistics: null, excursions: [], count: 0, reason }} status={{ kind: "ready" }} />);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText("Trade analytics unavailable for this run.")).toBeNull();
+    // No results at all: no reason is served, and the page keeps its own sentence.
+    rerender(<TradeAnalyticsPanel data={{ run_id: "run-1", trade_statistics: null, excursions: [], count: 0, error: "trade statistics not recorded: the run has no backtest results" }} />);
+    expect(screen.getByText("Trade analytics unavailable for this run.")).toBeInTheDocument();
+    // A run with statistics shows its cards, and no such sentence.
+    rerender(<TradeAnalyticsPanel data={DATA} />);
+    expect(screen.queryByText("Trade analytics unavailable for this run.")).toBeNull();
+    expect(card("Largest win / loss")).toHaveTextContent(/^Largest win \/ loss\+\$4,310 \/ −\$2,100$/);
+  });
 });
