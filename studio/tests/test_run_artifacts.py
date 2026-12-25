@@ -904,6 +904,188 @@ def test_closed_trades_not_recorded_have_no_count(payload: dict | None) -> None:
     assert [t["quantity"] for t in out["open_trades"]] == ([60.0] if payload else [])
 
 
+def _run_with_sessions(payload: dict, v3_sessions: dict | None) -> MagicMock:
+    """A ClickHouse client that returns the run's stored result, and its session record to the
+    query that asks for the ``v3_sessions`` artifact (no row when the run has none)."""
+    def query(sql: str, parameters: dict | None = None) -> MagicMock:
+        if "'v3_sessions'" in sql:
+            return MagicMock(result_rows=[] if v3_sessions is None else [(json.dumps(v3_sessions),)])
+        return MagicMock(result_rows=[(json.dumps(payload),)])
+
+    client = MagicMock()
+    client.query.side_effect = query
+    return client
+
+
+def _session_record(positions: dict, actions: list | None = None) -> dict:
+    return {"kind": "sigmarail.v3.sessions", "corporate_actions": actions or [],
+            "sessions": [{"session": "2026-01-05", "positions": {}}, {"session": "2026-03-31", "positions": positions}]}
+
+
+def test_an_open_lot_is_priced_at_the_final_sessions_close_not_its_last_order() -> None:
+    """#1494. 100 AAA bought at $10 on 5 Jan, 40 sold at $12 on 6 Jan; nothing after. The last
+    session, 31 Mar, closed at $14.50: the 60 left gain (14.50 - 10) x 60 = $270.00, 0.45.
+    The last order's $12 would have read $120.00 and 0.20."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 60, "close": 14.5, "close_session": "2026-03-31"}})
+    out = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")
+    assert out["open_trades"] == [{
+        "id": "open_o-1", "symbol": "AAA", "entry_time": "2026-01-05T21:00:00Z", "entry_price": 10.0, "quantity": 60.0,
+        "exit_time": None, "exit_price": None, "current_price": 14.5, "current_price_session": "2026-03-31",
+        "current_price_on_last_session": True, "current_price_reason": None, "direction": "buy",
+        "profit_loss": 270.0, "profit_loss_reason": None, "return_pct": 0.45, "duration": "Open (2026-01-05)",
+        "is_win": True, "status": "OPEN",
+    }]
+
+
+@pytest.mark.parametrize(
+    "record, reason",
+    [
+        (None, "This run has no session records, so its open lots can't be priced."),
+        (_session_record({"AAA": {"quantity": 60, "close": None, "close_session": None}}),
+         "The run's last session recorded no close for this symbol."),
+        (_session_record({}), "The run's last session recorded no close for this symbol."),
+        (_session_record({"AAA": {"quantity": 120, "close": 7.0, "close_session": "2026-03-31"}},
+                         [{"session": "2026-02-02", "symbol": "AAA", "type": "split", "split_factor": 0.5}]),
+         "A split happened while this lot was held, so its entry price and the last close may not be on the same basis."),
+    ],
+)
+def test_an_open_lot_without_a_usable_close_is_unknown_with_the_reason(record: dict | None, reason: str) -> None:
+    """#1494: never a $0 gain, never the entry or last-order price, never a win."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    out = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")
+    (lot,) = out["open_trades"]
+    assert (lot["quantity"], lot["entry_price"]) == (60.0, 10.0)
+    assert [lot[key] for key in ("current_price", "exit_price", "profit_loss", "return_pct", "is_win")] == [None] * 5
+    assert (lot["current_price_reason"], lot["profit_loss_reason"]) == (reason, reason)
+    assert out["open_count"] == 1
+
+
+_SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it held at the end, so this lot can't be priced."
+
+
+def test_lots_that_dont_add_up_to_the_shares_the_run_held_are_not_priced() -> None:
+    """#1494. 100 BBB bought at $40 on 5 Jan, a 2-for-1 split on 20 Jan, 100 bought at $21 on
+    21 Jan, 150 sold on 2 Feb. The run held 200 + 100 - 150 = 150; the orders, with no split,
+    leave one lot of 50 bought after it. At the last close of $25 that lot would read
+    (25 - 21) x 50 = +$200.00; it is unknown, because 50 is not 150."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    orders = [_order("b-1", "BBB", 100, 40.0, "2026-01-05"), _order("b-2", "BBB", 100, 21.0, "2026-01-21"),
+              _order("b-3", "BBB", -150, 26.0, "2026-02-02")]
+    record = _session_record({"BBB": {"quantity": 150, "close": 25.0, "close_session": "2026-03-31"}},
+                             [{"session": "2026-01-20", "symbol": "BBB", "type": "split", "split_factor": 0.5}])
+    out = get_run_closed_trades(_run_with_sessions({"orders": orders}, record), "run-1")
+    (lot,) = out["open_trades"]
+    assert (lot["id"], lot["quantity"], lot["entry_price"]) == ("open_b-2", 50.0, 21.0)
+    assert [lot[key] for key in ("current_price", "profit_loss", "return_pct", "is_win")] == [None] * 4
+    assert (lot["current_price_reason"], lot["profit_loss_reason"]) == (_SHARES_NOT_MATCHED, _SHARES_NOT_MATCHED)
+
+
+#: 60 AAA at $10 and 40 at $12 held to the end, and 5 of a symbol the orders write in lower case.
+_TWO_LOTS_AND_A_LOWER_CASE_SYMBOL = [
+    _order("o-1", "AAA", 60, 10.0, "2026-01-05"), _order("o-2", "AAA", 40, 12.0, "2026-01-06"),
+    _order("o-3", "bbb", 5, 16.0, "2026-01-07"),
+]
+
+
+def test_one_lot_asked_for_by_id_is_checked_against_all_its_symbols_lots() -> None:
+    """The run held 100 AAA: the lots of 60 and 40 together. Asked for alone, the lot of 40 is still
+    priced: (14.5 - 12) x 40 = $100.00, 2.5 / 12 = 0.2083. Asked for by a lower-case symbol too."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 100, "close": 14.5, "close_session": "2026-03-31"}})
+    client = _run_with_sessions({"orders": _TWO_LOTS_AND_A_LOWER_CASE_SYMBOL}, record)
+    (lot,) = get_run_closed_trades(client, "run-1", trade_id="open_o-2")["open_trades"]
+    assert (lot["quantity"], lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (40.0, 100.0, 0.2083, None)
+    by_symbol = get_run_closed_trades(client, "run-1", symbol="aaa")["open_trades"]
+    assert [(t["id"], t["profit_loss"]) for t in by_symbol] == [("open_o-1", 270.0), ("open_o-2", 100.0)]
+
+
+def test_a_symbol_in_lower_case_in_the_orders_is_priced_from_the_record() -> None:
+    """5 "bbb" bought at $16; the record's "BBB" closed at $20: (20 - 16) x 5 = $20.00, 0.25."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"BBB": {"quantity": 5, "close": 20.0, "close_session": "2026-03-31"}})
+    out = get_run_closed_trades(_run_with_sessions({"orders": _TWO_LOTS_AND_A_LOWER_CASE_SYMBOL}, record), "run-1", symbol="BBB")
+    (lot,) = out["open_trades"]
+    assert (lot["current_price"], lot["profit_loss"], lot["return_pct"]) == (20.0, 20.0, 0.25)
+
+
+def test_a_record_with_no_list_of_splits_prices_no_lot_through_the_endpoint() -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 60, "close": 14.5, "close_session": "2026-03-31"}})
+    del record["corporate_actions"]
+    (lot,) = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")["open_trades"]
+    assert [lot[key] for key in ("current_price", "profit_loss", "return_pct", "is_win")] == [None] * 4
+    assert lot["current_price_reason"] == "This run has no record of splits, so its open lots can't be priced."
+
+
+@pytest.mark.parametrize("close_session, on_last_session", [("2026-03-12", False), (None, None)])
+def test_an_older_close_or_one_with_no_date_prices_the_lot_and_says_which(close_session: str | None, on_last_session: bool | None) -> None:
+    """60 AAA at $10; the record's close is $13.00: (13 - 10) x 60 = $180.00, 0.30. A close from
+    12 Mar is not the last session's; one with no date claims no session."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 60, "close": 13.0, "close_session": close_session}})
+    (lot,) = get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")["open_trades"]
+    assert (lot["current_price"], lot["current_price_session"], lot["current_price_on_last_session"]) == (13.0, close_session, on_last_session)
+    assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (180.0, 0.3, None)
+
+
+def test_a_lot_with_no_entry_price_keeps_its_close_and_says_why_it_has_no_gain() -> None:
+    """#1494: 60 AAA bought at a recorded $0. The last close, $14.50, is known; a gain isn't."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    record = _session_record({"AAA": {"quantity": 60, "close": 14.5, "close_session": "2026-03-31"}})
+    orders = [_order("o-1", "AAA", 60, 0.0, "2026-01-05")]
+    (lot,) = get_run_closed_trades(_run_with_sessions({"orders": orders}, record), "run-1")["open_trades"]
+    assert (lot["current_price"], lot["current_price_reason"]) == (14.5, None)
+    assert [lot[key] for key in ("profit_loss", "return_pct", "is_win")] == [None] * 3
+    assert lot["profit_loss_reason"] == "The run's orders show no entry price above $0 for this lot, so its gain and return are unknown."
+
+
+def _reads_of_the_session_record(client: MagicMock) -> int:
+    return len([call for call in client.query.call_args_list if "'v3_sessions'" in call.args[0]])
+
+
+def test_a_caller_that_wants_no_open_lots_reads_no_session_record() -> None:
+    """The closed trades and their count are the same; the open lots are not served as none held."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    payload = {"orders": _BOUGHT_THEN_SOLD_PART, "totalPerformance": {"closedTrades": [
+        {"id": "t-1", "symbol": "AAA", "entryPrice": 10, "exitPrice": 12, "quantity": 40, "profitLoss": 80}]}}
+    client = _run_with_sessions(payload, _session_record({"AAA": {"quantity": 60, "close": 14.5}}))
+    out = get_run_closed_trades(client, "run-1", with_open_lots=False)
+    assert ([t["id"] for t in out["trades"]], out["total"]) == (["t-1"], 1)
+    assert (out["open_trades"], out["open_count"]) == (None, None)
+    assert _reads_of_the_session_record(client) == 0
+
+
+def test_the_asset_treemap_reads_no_session_record() -> None:
+    """It adds up closed trades only: 40 AAA from $10 to $12 is $480 traded and $80 made."""
+    from screens.run_artifacts import get_run_asset_allocation_treemap
+
+    payload = {"orders": _BOUGHT_THEN_SOLD_PART, "totalPerformance": {"closedTrades": [
+        {"id": "t-1", "symbol": "AAA", "entryPrice": 10, "exitPrice": 12, "quantity": 40, "profitLoss": 80}]}}
+    client = _run_with_sessions(payload, _session_record({"AAA": {"quantity": 60, "close": 14.5}}))
+    out = get_run_asset_allocation_treemap(client, "run-1")
+    assert [(s["symbol"], s["traded_volume"], s["realized_pnl"]) for s in out["items"]] == [("AAA", 480.0, 80.0)]
+    assert _reads_of_the_session_record(client) == 0
+
+
+def test_the_session_record_is_not_read_when_no_lot_is_held() -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    sold_out = [_order("o-1", "AAA", 100, 10.0, "2026-01-05"), _order("o-2", "AAA", -100, 12.0, "2026-01-06")]
+    client = _run_with_sessions({"orders": sold_out}, _session_record({}))
+    assert get_run_closed_trades(client, "run-1")["open_trades"] == []
+    assert not [call for call in client.query.call_args_list if "'v3_sessions'" in call.args[0]]
+
+
 def test_a_filter_that_matches_nothing_is_not_an_unknown_count() -> None:
     from screens.run_artifacts import get_run_closed_trades
 
