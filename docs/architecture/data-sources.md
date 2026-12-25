@@ -49,11 +49,33 @@ Both writes hold the daily update's lock, copy each row to `price_history_backup
 
 ### Which security each stored row belongs to
 
-Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, how many stored rows have one possible owner, how many a rename backup or the vendor's stamp proves, how many two securities could own, how many no known security could own, and how many are already under a placeholder name, with example tickers for each. It also lists tickers that two securities held on one day. It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/08831b10f8a395955bdc6d7fb0c70f715cda10ae/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
 
-- **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables.
-- **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set). If a query runs out of memory, raise `--pieces`.
-- **What it does not check:** whether a rename's old rows pass their tests. `sigmarail-price-renames` and `sigmarail-fundamentals-renames` report that.
+Each row is counted under one outcome, with example tickers for each:
+
+| Outcome | Meaning |
+|---|---|
+| `one_owner` | One known security could own it. |
+| `one_owner_life_unknown` | One security could own it, but only because nothing dates that security's start. |
+| `proven_backup`, `proven_stamp` | Two could own it, and a logged rename's backup row, a reviewed list or the vendor's stamp says which. |
+| `refused_rename` | It is under the old name of a rename that `sigmarail-price-renames` or `sigmarail-fundamentals-renames` refuses today, so it gets a placeholder name. The refusals are those checks' own, read the way their dry runs read them. |
+| `two_could_own`, `proofs_disagree`, `no_owner` | Unmatched: nothing says which of two, the proofs name different securities, or no known security could own it. |
+| `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |
+| `placeholder` | Already under an `UNKNOWN:` name. |
+
+A proof only chooses among securities that could own the row. A logged move proves the owner only where exactly one known security took the name on the rename's date.
+
+It also reports:
+
+- Tickers two securities held on one day (none expected), all of them in the JSON.
+- Renames the vendor recorded under a name whose holder today started after the rename. Such a rename is given to nobody: its holder reads `unidentified`.
+- Per table: owned rows that only the two-year start covers, and owned rows whose key is also stored under the security's name today, which become one row after a re-key.
+- Per table, each rule it does not apply and which count that makes too high or too low.
+- Per table, the table's own row count beside the sum of the pieces. If they differ, or a table can't be read, the report starts with `INCOMPLETE`, keeps the tables that finished, and the command exits 1.
+
+- **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables. It prints a line per piece as it goes.
+- **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set). If a query runs out of memory, raise `--pieces`. A read-only client can't keep the name-and-holder list between queries, so each query works it out again; the first progress line says how long that takes.
+- **Rename checks:** the two checks run once at the start, read-only. `--skip-rename-checks` leaves them out; every table then says that `refused_rename` is too low and `one_owner` too high.
 
 ## TICKERS: one row per security per source table
 
