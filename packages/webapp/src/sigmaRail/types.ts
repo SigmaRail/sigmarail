@@ -1086,6 +1086,8 @@ export type ClosedTradeItem = {
   quantity: number;
   /** Null, with return_pct and is_win, for an open lot that can't be priced: unknown, never 0 or a win. */
   profit_loss: number | null;
+  /** The served sentence that says why an open lot has no gain or return: it has no price, or no entry price to compare. */
+  profit_loss_reason?: string | null;
   return_pct: number | null;
   total_fees?: number;
   mae?: number;

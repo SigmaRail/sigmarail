@@ -72,6 +72,12 @@ export function lastCloseHover(t: ClosedTradeItem): string | undefined {
   return day ? `${LAST_CLOSE_HOVER} The run has no bar for it after ${day}.` : LAST_CLOSE_HOVER;
 }
 
+/** What hovering an open lot's missing gain or return says: the served reason, never the last close's own hover. */
+export function gainHover(t: ClosedTradeItem): string | undefined {
+  if (t.profit_loss != null && t.return_pct != null) return undefined;
+  return t.profit_loss_reason ?? (t.current_price == null ? t.current_price_reason ?? undefined : undefined);
+}
+
 /** The open lots' total: the priced lots' sum and how many aren't in it; a dash when none is priced. */
 export function openTotalWords(pricedSum: number, priced: number, unpriced: number): string {
   if (!priced) return MISSING;
@@ -415,11 +421,11 @@ export function ClosedTradesTable({
                 <span className="text-muted-foreground">Shares</span>
                 <span className="text-right tabular-nums">{formatNumber(trade.quantity)}</span>
                 <span className="text-muted-foreground">Profit/loss</span>
-                <span className={`text-right font-semibold tabular-nums ${gainClass}`} title={trade.profit_loss == null ? lastCloseHover(trade) : undefined}>
+                <span className={`text-right font-semibold tabular-nums ${gainClass}`} title={trade.profit_loss == null ? gainHover(trade) : undefined}>
                   {trade.profit_loss == null ? MISSING : signedMoney(trade.profit_loss)}
                 </span>
                 <span className="text-muted-foreground">Return</span>
-                <span className={`text-right tabular-nums ${gainClass}`} title={trade.return_pct == null ? lastCloseHover(trade) : undefined}>
+                <span className={`text-right tabular-nums ${gainClass}`} title={trade.return_pct == null ? gainHover(trade) : undefined}>
                   {trade.return_pct == null ? MISSING : tradeReturn(trade.return_pct)}
                 </span>
                 {activeTab === "closed" ? (
@@ -556,13 +562,13 @@ export function ClosedTradesTable({
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
                     className={`px-2 py-1 font-mono font-semibold tabular-nums ${gainClass}`}
-                    title={t.profit_loss == null ? lastCloseHover(t) : undefined}
+                    title={t.profit_loss == null ? gainHover(t) : undefined}
                   >
                     {t.profit_loss == null ? MISSING : signedMoney(t.profit_loss)}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
                     className={`px-2 py-1 font-mono font-medium tabular-nums ${gainClass}`}
-                    title={t.return_pct == null ? lastCloseHover(t) : undefined}
+                    title={t.return_pct == null ? gainHover(t) : undefined}
                   >
                     {t.return_pct == null ? MISSING : tradeReturn(t.return_pct)}
                   </WorkspaceTableCell>

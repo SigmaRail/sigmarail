@@ -9,6 +9,8 @@ const NO_CLOSE = "The run's last session recorded no close for this symbol.";
 const NO_SESSION_RECORDS = "This run has no session records, so its open lots can't be priced.";
 const SPLIT_WHILE_HELD = "A split happened while this lot was held, so its entry price and the last close may not be on the same basis.";
 const NO_SPLIT_RECORD = "This run has no record of splits, so its open lots can't be priced.";
+const SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it held at the end, so this lot can't be priced.";
+const NO_ENTRY_PRICE = "The run's orders show no entry price above $0 for this lot, so its gain and return are unknown.";
 const LAST_CLOSE = "The last close the run recorded for this symbol.";
 
 const lot = (id: string, symbol: string, over: Partial<ClosedTradeItem>): ClosedTradeItem => ({
@@ -72,10 +74,10 @@ describe("an open lot is priced at the last close the run recorded, or not at al
     expect(cells.slice(6, 8).map((c) => c.textContent)).toEqual(["+$300.00", "+30.0%"]);
   });
 
-  it.each([NO_CLOSE, NO_SESSION_RECORDS, SPLIT_WHILE_HELD, NO_SPLIT_RECORD])(
+  it.each([NO_CLOSE, NO_SESSION_RECORDS, SPLIT_WHILE_HELD, NO_SPLIT_RECORD, SHARES_NOT_MATCHED])(
     "shows three dashes in the neutral colour, with the reason on hover: %s",
     async (reason) => {
-      await openLots([lot("u", "DDD", { current_price: null, current_price_reason: reason })]);
+      await openLots([lot("u", "DDD", { current_price: null, current_price_reason: reason, profit_loss_reason: reason })]);
       const cells = cellsOf("DDD").slice(4, 8);
       // Entry price stays; the last close is not the entry price and the gain is not $0.
       expect(cells.map((c) => c.textContent)).toEqual(["$10.00", "—", "—", "—"]);
@@ -86,6 +88,22 @@ describe("an open lot is priced at the last close the run recorded, or not at al
       }
     },
   );
+
+  it("shows the last close of a lot with no entry price, and says why its gain and return are unknown", async () => {
+    await openLots([
+      lot("z", "FFF", { entry_price: 0, current_price: 14.5, current_price_session: "2026-06-30", current_price_on_last_session: true, profit_loss_reason: NO_ENTRY_PRICE }),
+    ]);
+    const cells = cellsOf("FFF").slice(5, 8);
+    expect(cells.map((c) => c.textContent)).toEqual(["$14.50", "—", "—"]);
+    // The close keeps its own hover; the dashes say why there is no gain, not what a last close is.
+    expect(cells[0]).toHaveAttribute("title", LAST_CLOSE);
+    for (const cell of cells.slice(1)) {
+      expect(cell).toHaveAttribute("title", NO_ENTRY_PRICE);
+      expect(cell.className).toContain("text-ink-muted");
+    }
+    expect(screen.getByRole("button", { name: "Not priced (1)" })).toBeInTheDocument();
+    expect(screen.getByTestId("open-lots-total")).toHaveTextContent(/^—$/);
+  });
 
   it("counts an unpriced lot in neither In profit nor In drawdown, and leaves it out of the total", async () => {
     const user = await openLots([GAIN, LOSS, OLDER, UNPRICED, SPLIT]);
