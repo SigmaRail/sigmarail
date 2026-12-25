@@ -1,5 +1,8 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { resizeAll, stubBrowserLayout } from "../../../tests/mocks/browserLayout";
 import { fetchRunEquityCurve, fetchRunOrders } from "../../api/backtests";
 import { fetchAsOfRange } from "../../api/screens";
 import { DayZeroShiftedTimelinePanel, pct, returnTicks, sessionDates } from "./DayZeroShiftedTimelinePanel";
@@ -29,6 +32,7 @@ function renderPanel({
   sessions = SESSIONS,
   pointsNote = null,
   equity = (i) => 100_000 + i * 100,
+  curve = CURVE,
 }: {
   isV3: boolean;
   buyAt?: string;
@@ -36,10 +40,12 @@ function renderPanel({
   pointsNote?: string | null;
   /** The account's equity at the curve's i-th calendar day. */
   equity?: (i: number) => number;
+  /** The calendar days the equity curve has a point for. */
+  curve?: string[];
 }) {
   (fetchRunEquityCurve as jest.Mock).mockResolvedValue({
     points_note: pointsNote,
-    points: CURVE.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: equity(i) })),
+    points: curve.map((d, i) => ({ t: Date.parse(`${d}T21:00:00Z`) / 1000, equity: equity(i) })),
   });
   (fetchRunOrders as jest.Mock).mockResolvedValue({
     source: "order_events",
@@ -365,5 +371,150 @@ describe("returnTicks (#1467)", () => {
     expect(returnTicks(0, 0)).toEqual([-1, -0.5, 0, 0.5, 1]);
     expect(returnTicks(-0.01, 0.02)).toEqual([-1, -0.5, 0, 0.5, 1]);
     expect(returnTicks(0, 0).map((v) => pct(v))).toEqual(["−1.0%", "−0.5%", "0.0%", "+0.5%", "+1.0%"]);
+  });
+});
+
+describe("the chart reads in both themes and at any width (#1485)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    stubBrowserLayout();
+  });
+
+  const chart = () => document.querySelector("svg")!;
+  const labels = () => Array.from(chart().querySelectorAll("text"));
+  const label = (text: RegExp) => labels().find((el) => text.test(el.textContent!))!;
+  /** The day numbers under the chart: the centred labels that are whole numbers. */
+  const dayLabels = () =>
+    labels()
+      .filter((el) => el.getAttribute("text-anchor") === "middle" && /^\d+$/.test(el.textContent!))
+      .map((el) => el.textContent);
+
+  // The theme's colours as the stylesheet sets them, light (`:root`) and dark (`.dark`).
+  const css = readFileSync(join(__dirname, "../../../styles.css"), "utf8");
+  const theme = (selector: string) => {
+    const block = css.slice(css.indexOf(`${selector} {`)).split("}")[0]!;
+    return (token: string): [number, number, number] => {
+      const [, h, s, l] = block.match(new RegExp(`--${token}:\\s*([\\d.]+)\\s+([\\d.]+)%\\s+([\\d.]+)%`))!;
+      return [Number(h), Number(s) / 100, Number(l) / 100];
+    };
+  };
+  /** WCAG relative luminance of an HSL colour. */
+  const luminance = ([h, s, l]: [number, number, number]) => {
+    const a = s * Math.min(l, 1 - l);
+    const channel = (n: number) => {
+      const k = (n + h / 30) % 12;
+      const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+  };
+  const contrast = (a: [number, number, number], b: [number, number, number]) => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y) as [number, number];
+    return (light + 0.05) / (dark + 0.05);
+  };
+  // The stylesheet colour behind each class a label is coloured with (tailwind.config.ts).
+  const TOKEN: Record<string, string> = {
+    "fill-ink": "foreground",
+    "fill-ink-muted": "muted-foreground",
+    "fill-current text-warn": "warn-text",
+  };
+
+  it("works a contrast out the way WCAG does", () => {
+    // White on black is 21:1; mid grey (50% lightness, luminance 0.2140) on white is 1.05 / 0.2640.
+    expect(contrast([0, 0, 1], [0, 0, 0])).toBeCloseTo(21, 6);
+    expect(contrast([0, 0, 0.5], [0, 0, 1])).toBeCloseTo(3.98, 2);
+  });
+
+  it("colours every label, mark and line from the theme, with no fixed colour left", async () => {
+    // A schema 2 run, so the Day 10 mark is drawn too.
+    renderPanel({ isV3: false });
+    await waitFor(() => expect(dayRows().length).toBe(19));
+    expect(chart().querySelectorAll('[fill^="#"], [stroke^="#"], [stop-color^="#"]').length).toBe(0);
+
+    const axis = labels().filter((el) => el.getAttribute("text-anchor") === "end");
+    expect(axis.length).toBe(5);
+    for (const el of axis) expect(el.getAttribute("class")).toBe("fill-ink-muted");
+    expect(dayLabels()).toEqual(["0", "2", "4", "6", "8", "10", "12", "14", "16", "18"]);
+    for (const el of labels().filter((el) => /^\d+$/.test(el.textContent!))) {
+      expect(el.getAttribute("class")).toBe("fill-ink-muted");
+    }
+    expect(label(/^First buy$/).getAttribute("class")).toBe("fill-ink-muted");
+    expect(label(/^Best /).getAttribute("class")).toBe("fill-ink");
+    expect(label(/Time-Stop/).getAttribute("class")).toBe("fill-current text-warn");
+
+    const grid = Array.from(chart().querySelectorAll('line[stroke-dasharray="3 3"]'));
+    expect(grid.length).toBe(5);
+    for (const el of grid) expect(el.getAttribute("class")).toBe("stroke-line");
+    expect(chart().querySelector("polyline")!.getAttribute("class")).toBe("stroke-accent");
+    // The 0% line and the day 0 line are the only solid ones.
+    const solid = Array.from(chart().querySelectorAll("line:not([stroke-dasharray])"));
+    expect(solid.map((el) => el.getAttribute("class"))).toEqual(["stroke-ink-muted", "stroke-ink-muted"]);
+    expect(chart().querySelector('line[stroke-dasharray="4 4"]')!.getAttribute("class")).toBe("stroke-warn");
+    for (const el of Array.from(chart().querySelectorAll("circle"))) {
+      expect(el.getAttribute("class")).toBe("fill-accent stroke-surface");
+    }
+  });
+
+  it.each([
+    ["light", ":root"],
+    ["dark", ".dark"],
+  ])("gives every label at least 4.5:1 against the card in the %s theme", async (_name, selector) => {
+    renderPanel({ isV3: false });
+    await waitFor(() => expect(dayRows().length).toBe(19));
+    const colour = theme(selector);
+    // 5 return labels, 10 day numbers, "First buy", "Best" and the Day 10 mark.
+    expect(labels().length).toBe(18);
+    for (const el of labels()) {
+      const token = TOKEN[el.getAttribute("class") ?? ""];
+      expect({ label: el.textContent, token }).toEqual({ label: el.textContent, token: expect.any(String) });
+      expect(contrast(colour(token!), colour("background"))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("draws one unit to one pixel, so labels are 11 px at the narrowest and the widest width", async () => {
+    renderPanel({ isV3: false });
+    await waitFor(() => expect(dayRows().length).toBe(19));
+    // 247 wide leaves 168 for 18 steps, so day numbers 2 apart (18.7 px) would touch and every
+    // 5th is written: 4 of them, with 5 return labels and 3 marks. 1,100 wide has room for all 10.
+    for (const [width, count] of [[247, 12], [1100, 18]] as const) {
+      act(() => resizeAll(width, 208));
+      expect(chart().getAttribute("viewBox")).toBe(`0 0 ${width} 208`);
+      expect(labels().map((el) => el.getAttribute("font-size"))).toEqual(Array(count).fill("11"));
+    }
+    // Narrower than 200 px the chart scrolls sideways; it is never squeezed below that.
+    expect(chart().getAttribute("class")).toContain("min-w-[200px]");
+    expect(chart().parentElement!.className).toBe("overflow-x-auto");
+  });
+
+  it("writes fewer day numbers when 90 days share a narrow chart", async () => {
+    // 101 weekdays, all sessions; a flat run, so the return labels are −1.0% to +1.0%.
+    const curve = calendar("2025-02-07", "2025-06-27");
+    renderPanel({ isV3: true, curve, sessions: curve.filter(weekday), equity: () => 100_000 });
+    await waitFor(() => expect(dayRows().length).toBe(31));
+    fireEvent.click(screen.getByRole("button", { name: "90 days" }));
+    await waitFor(() => expect(dayRows().length).toBe(91));
+
+    // 247 wide: 43 for the return labels (5 characters at 6.6, rounded up, plus 10) and 36 on the
+    // right leave 168 for 90 steps, 1.87 px a day. A two-digit number needs 2 × 6.6 + 6 = 19.2 px,
+    // so every 5th (9.3 px) and every 10th (18.7 px) would touch; every 20th (37.3 px) doesn't.
+    act(() => resizeAll(247, 208));
+    expect(dayLabels()).toEqual(["0", "20", "40", "60", "80"]);
+
+    // 1,100 wide leaves 1,021: every 5th day is 56.7 px apart, as before.
+    act(() => resizeAll(1100, 208));
+    expect(dayLabels()).toEqual(Array.from({ length: 19 }, (_, i) => String(i * 5)));
+  });
+
+  it("keeps a \"Best\" label on the last day inside a narrow chart", async () => {
+    // Equity rises every day, so the best day is the last: +1.8% on day 11.
+    renderPanel({ isV3: true });
+    await waitFor(() => expect(dayRows().length).toBe(12));
+    act(() => resizeAll(247, 208));
+    const best = label(/^Best /);
+    expect(best.textContent).toBe("Best (+1.8%)");
+    // The last day is at 247 − 36 = 211. The label is 12 characters, 79.2 px, so centred there it
+    // would end at 250.6; it is centred at 247 − 39.6 instead.
+    expect(Number(best.getAttribute("x"))).toBeCloseTo(207.4, 6);
+    expect(best.getAttribute("text-anchor")).toBe("middle");
   });
 });
