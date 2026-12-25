@@ -19,7 +19,7 @@ import { TickerLink } from "./TickerLink";
 import { Learnable } from "../learn/Learnable";
 import { PanelState, type PanelStatus } from "./PanelState";
 import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
-import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
+import { BEST_WHILE_OPEN, NOT_RECORDED_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
@@ -74,6 +74,7 @@ export function ClosedTradesTable({
   trades,
   openTrades = [],
   total,
+  totalReason,
   openTotal,
   status,
   onSelectTrade,
@@ -81,7 +82,10 @@ export function ClosedTradesTable({
 }: {
   trades: ClosedTradeItem[];
   openTrades?: ClosedTradeItem[];
-  total?: number;
+  /** The run's closed-trade count; null when the run didn't record it (#1486): unknown, never 0. */
+  total?: number | null;
+  /** The served sentence that says why the count isn't known. */
+  totalReason?: string | null;
   openTotal?: number;
   /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
   status?: PanelStatus;
@@ -110,6 +114,9 @@ export function ClosedTradesTable({
   );
 
   const currentList = activeTab === "closed" ? trades : openTrades;
+  // #1486: an unknown count is not an empty log; the closed view says why in place of its table.
+  const countUnknown = total === null;
+  const closedNotRecorded = countUnknown && activeTab === "closed";
 
   const filtered = useMemo(() => {
     let list = [...currentList];
@@ -166,7 +173,7 @@ export function ClosedTradesTable({
     );
   }
 
-  if (trades.length === 0 && openTrades.length === 0) {
+  if (trades.length === 0 && openTrades.length === 0 && !countUnknown) {
     return null;
   }
 
@@ -180,8 +187,12 @@ export function ClosedTradesTable({
             <TabsList className="h-9">
             <TabsTrigger value="closed" className="gap-1.5 px-3 text-xs">
               <span>Closed Trades</span>
-              <span className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint">
-                {total ?? trades.length}
+              <span
+                data-testid="closed-trades-count"
+                className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint"
+                title={countUnknown ? NOT_RECORDED_HOVER : undefined}
+              >
+                {countUnknown ? MISSING : total ?? trades.length}
               </span>
             </TabsTrigger>
 
@@ -199,7 +210,7 @@ export function ClosedTradesTable({
           </Tabs>
 
           {/* Subfilters */}
-          {activeTab === "closed" ? (
+          {activeTab === "closed" && !countUnknown ? (
             <div className="flex gap-1 rounded bg-surface-sunk p-0.5 text-[10px]">
               <Button
                 type="button"
@@ -291,6 +302,12 @@ export function ClosedTradesTable({
         />
       </div>
 
+      {closedNotRecorded ? (
+        <p data-testid="closed-trades-not-recorded" className="mt-2 rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
+          {totalReason}
+        </p>
+      ) : (
+      <>
       {/* Trades Table */}
       <div className="mt-2 space-y-2 md:hidden">
         <div className="flex items-center gap-2">
@@ -540,6 +557,8 @@ export function ClosedTradesTable({
           </WorkspaceTableBody>
         </WorkspaceTable>
       </div>
+      </>
+      )}
     </section>
   );
 }

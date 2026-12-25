@@ -314,6 +314,58 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: Served as the reason wherever a run's closed-trade count is unknown (#1486).
+CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
+
+
+def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str, float], bool]:
+    """The purchase lots still held after the stored fills, oldest shares sold first, each symbol's
+    last price, and whether any filled sale reduced a held lot (so a trade closed)."""
+    lots: dict[str, list[dict[str, Any]]] = {}
+    last_prices: dict[str, float] = {}
+    sale_reduced_lot = False
+    orders = _extract_orders_from_payload(payload)
+    for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
+        if o.get("status") not in (3, "filled", "Filled", 2):
+            continue
+        sym_obj = o.get("symbol")
+        sym = sym_obj.get("value") if isinstance(sym_obj, dict) else str(sym_obj or "")
+        if not sym:
+            continue
+        qty = float(o.get("quantity") or 0.0)
+        px = float(o.get("price") or 0.0)
+        t = str(o.get("lastFillTime") or o.get("time") or "")
+        sub_data = o.get("orderSubmissionData")
+        if isinstance(sub_data, dict) and sub_data.get("lastPrice"):
+            last_prices[sym] = float(sub_data["lastPrice"])
+        elif px > 0:
+            last_prices[sym] = px
+
+        held = lots.setdefault(sym, [])
+        if qty > 0:  # Buy
+            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or "")})
+        elif qty < 0:  # Sell
+            sell_qty = abs(qty)
+            while sell_qty > 0 and held:
+                lot = held[0]
+                matched = min(sell_qty, lot["qty"])
+                lot["qty"] -= matched
+                sell_qty -= matched
+                sale_reduced_lot = sale_reduced_lot or matched > 0
+                if lot["qty"] <= 0.0001:
+                    held.pop(0)
+    return lots, last_prices, sale_reduced_lot
+
+
+def _closed_trades_recorded(payload: Any, recorded: int, sale_reduced_lot: bool) -> bool:
+    """Whether the stored result tells how many trades closed (#1486). It does when it lists closed
+    trades, or lists none and no filled sale reduced a held lot: then none closed. With no stored
+    result, or an empty list beside such a sale, the count isn't known."""
+    if payload is None:
+        return False
+    return recorded > 0 or not sale_reduced_lot
+
+
 def get_run_closed_trades(
     client: Any,
     run_id: str,
@@ -349,43 +401,13 @@ def get_run_closed_trades(
 
     normalized = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
 
-    # Reconstruct Open Trades from Orders via FIFO lot tracking
+    # Open lots rebuilt from the stored fills, oldest shares sold first.
     open_trades: list[dict[str, Any]] = []
+    sale_reduced_lot = False
     if payload is not None:
-        from collections import defaultdict
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        orders = _extract_orders_from_payload(payload)
-        lots = defaultdict(list)
-        last_prices: dict[str, float] = {}
-
-        for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
-            if o.get("status") not in (3, "filled", "Filled", 2):
-                continue
-            sym_obj = o.get("symbol")
-            sym = sym_obj.get("value") if isinstance(sym_obj, dict) else str(sym_obj or "")
-            if not sym:
-                continue
-            qty = float(o.get("quantity") or 0.0)
-            px = float(o.get("price") or 0.0)
-            t = str(o.get("lastFillTime") or o.get("time") or "")
-            sub_data = o.get("orderSubmissionData")
-            if isinstance(sub_data, dict) and sub_data.get("lastPrice"):
-                last_prices[sym] = float(sub_data["lastPrice"])
-            elif px > 0:
-                last_prices[sym] = px
-
-            if qty > 0:  # Buy
-                lots[sym].append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or "")})
-            elif qty < 0:  # Sell
-                sell_qty = abs(qty)
-                while sell_qty > 0 and lots[sym]:
-                    lot = lots[sym][0]
-                    matched = min(sell_qty, lot["qty"])
-                    lot["qty"] -= matched
-                    sell_qty -= matched
-                    if lot["qty"] <= 0.0001:
-                        lots[sym].pop(0)
+        lots, last_prices, sale_reduced_lot = _replay_filled_orders(payload)
 
         for sym, remaining_lots in sorted(lots.items()):
             cur_px = last_prices.get(sym, 0.0)
@@ -422,6 +444,10 @@ def get_run_closed_trades(
                         "status": "OPEN",
                     })
 
+    # Decided before the filters: a filter that matches nothing is not an unknown count (#1486).
+    recorded = _closed_trades_recorded(payload, len(normalized), sale_reduced_lot)
+    filtered = bool(symbol or trade_id)
+
     if symbol:
         sym_clean = symbol.strip().upper()
         normalized = [t for t in normalized if str(t.get("symbol") or "").upper() == sym_clean]
@@ -441,8 +467,10 @@ def get_run_closed_trades(
         "count": len(normalized[:limit]),
         "open_count": len(open_trades),
         "truncated": truncated,
-        "total": len(normalized),
-        "error": None if (normalized or open_trades) else "trades not found in backtest_results",
+        # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
+        "total": len(normalized) if recorded else None,
+        "total_reason": None if recorded else CLOSED_TRADES_NOT_RECORDED,
+        "error": "trades not found in backtest_results" if filtered and not (normalized or open_trades) else None,
     }
 
 
@@ -580,6 +608,17 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
         raw_trades = list(raw_trades.values())
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
+    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[2])
+    if not recorded and not _int_or_none(tstats.get("totalNumberOfTrades")):
+        # #1486: with no closed-trade record and no trade count of the engine's, no statistic of
+        # the closed trades is known; none reads 0.
+        return {
+            "run_id": run_id,
+            "trade_statistics": None,
+            "excursions": [],
+            "count": 0,
+            "reason": CLOSED_TRADES_NOT_RECORDED,
+        }
 
     excursions = []
     for t in normalized_trades:
@@ -876,18 +915,21 @@ def get_run_attribution(client: Any, run_id: str) -> dict[str, Any]:
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
     if not normalized_trades:
+        # #1486: none closed is 0 trades and $0.00; not recorded is neither figure, with the reason.
+        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[2])
         return {
             "run_id": run_id,
             "sectors": [],
             "industries": [],
             "regimes": [],
             "summary": {
-                "total_pnl": 0.0,
-                "total_trades": 0,
+                "total_pnl": 0.0 if recorded else None,
+                "total_trades": 0 if recorded else None,
                 "top_sector": "—",
-                "top_sector_pnl": 0.0,
+                "top_sector_pnl": 0.0 if recorded else None,
                 "best_regime": "—",
             },
+            "reason": None if recorded else CLOSED_TRADES_NOT_RECORDED,
         }
 
     symbols = list({t["symbol"].upper() for t in normalized_trades if t.get("symbol")})

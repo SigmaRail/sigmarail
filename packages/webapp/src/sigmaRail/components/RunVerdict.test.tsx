@@ -95,6 +95,16 @@ describe("The run report opens with the verdict and the run's settings (#550)", 
     expect(annualReturnLabel({ ...base, period: { start: "2020-01-02", end: "2023-12-29" } })).toBe("Annual return");
   });
 
+  it("has no total when a cost term wasn't recorded, and counts a recorded zero (#1486)", () => {
+    expect(totalCosts({ ...base, costs: { stated: true, totals: { slippage: 3, commission: 2, fees: 0 } } })?.value).toBe(5);
+    expect(totalCosts({ ...base, costs: { stated: true, totals: { slippage: 3, commission: 2, fees: null } } })?.value).toBeNull();
+    renderVerdict(<RunVerdict report={{ ...base, costs: { stated: true, totals: { slippage: 3, commission: 2, fees: null } } }} trades={0} />);
+    const cost = within(screen.getByText("Trading costs").closest("[data-testid=verdict-metric]") as HTMLElement).getByText("—");
+    expect(cost).toHaveAttribute("title", "Not recorded for this run");
+    // None closed is a real 0 beside it.
+    expect(screen.getByTestId("run-verdict")).toHaveTextContent(/Trades\W*0/);
+  });
+
   it("totals recorded cost terms, and names expression costs", () => {
     expect(totalCosts({ ...base, costs: { stated: true, totals: { slippage: 3, commission: 2, fees: 0.5 } } })).toEqual({
       value: 5.5,

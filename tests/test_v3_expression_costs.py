@@ -177,6 +177,27 @@ def test_the_report_totals_each_term_and_counts_partial_orders():
     assert v3_cost_totals({"orders": [{"events": [{"fill_quantity": 1}]}]}) is None
 
 
+def test_a_cost_term_a_fill_left_out_is_unknown_and_a_recorded_zero_is_zero():
+    """#1486: a missing term is never added as 0; a recorded 0.0 is a number."""
+    def run(*costs):
+        return {"orders": [{"order_id": i, "symbol": "AAA", "quantity": 100, "status": "filled",
+                            "events": [{"fill_quantity": 100, **({} if c is None else {"costs": c})}]}
+                           for i, c in enumerate(costs)]}
+
+    recorded_zero = v3_cost_totals(run({"slippage": 50.0, "commission": 1.0, "fees": 0.0},
+                                       {"slippage": 25.0, "commission": 1.0, "fees": 0.0}))
+    assert recorded_zero == {"fills": 2, "slippage": 75.0, "commission": 2.0, "fees": 0.0, "partial_orders": 0}
+
+    # One fill left fees out: fees aren't known; the terms every fill recorded still total.
+    missing_term = v3_cost_totals(run({"slippage": 50.0, "commission": 1.0, "fees": 0.0},
+                                      {"slippage": 25.0, "commission": 1.0}))
+    assert missing_term == {"fills": 2, "slippage": 75.0, "commission": 2.0, "fees": None, "partial_orders": 0}
+
+    # One fill recorded no costs at all: no term's total is known.
+    missing_block = v3_cost_totals(run({"slippage": 50.0, "commission": 1.0, "fees": 0.0}, None))
+    assert missing_block == {"fills": 1, "slippage": None, "commission": None, "fees": None, "partial_orders": 0}
+
+
 def test_a_capped_order_takes_no_second_fill_before_it_expires(harness):
     """#242's first LEAN run: LEAN offered the capped market order again the same session, and a
     second capped fill took it past its ordered quantity."""
