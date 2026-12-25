@@ -262,7 +262,7 @@ export function canSave(state: PanelState): boolean {
   );
 }
 
-export type SaveOff = "untried" | "missing" | "notNumber" | "refused" | "trying" | "noneTicked";
+export type SaveOff = "untried" | "missing" | "notNumber" | "refused" | "refusedList" | "trying" | "noneTicked";
 
 /** Why a Save that is shown is off: the first that applies, in the agreed order. */
 export function saveOff(state: PanelState): SaveOff | null {
@@ -271,7 +271,8 @@ export function saveOff(state: PanelState): SaveOff | null {
   const faults = emptied(state).map((i) => fieldFault(state, i));
   if (faults.includes("empty")) return "missing";
   if (faults.length > 0) return "notNumber";
-  if (state.problem?.kind === "lineRefused" || state.problem?.kind === "listRefused") return "refused";
+  if (state.problem?.kind === "lineRefused") return "refused";
+  if (state.problem?.kind === "listRefused") return "refusedList";
   if (state.phase === "trying") return "trying";
   return tickedLines(state) === 0 ? "noneTicked" : null;
 }

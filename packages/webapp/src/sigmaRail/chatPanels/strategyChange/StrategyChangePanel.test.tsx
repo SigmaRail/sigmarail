@@ -491,8 +491,13 @@ describe("what the review and the design check found", () => {
     const host = await hostRefusing(2, { ok: false, code: "invalid_edit", message: "Sample refusal: no operation named." });
     await userEvent.click(await screen.findByRole("checkbox", { name: REMOVED }));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Not checked, because a ticked change can't be made.");
+    expect(alert).toHaveTextContent(/^Not checked, because SigmaRail refused the ticked changes\.What SigmaRail said/);
     expect(within(alert).getByText("What SigmaRail said")).toBeInTheDocument();
+    // The sentence above Save names the fold by its label.
+    const off = "Save is off, because SigmaRail refused the ticked changes. Open “What SigmaRail said” above for the reason, then untick a change or ask the assistant to correct the proposal.";
+    expect(screen.getByRole("button", { name: /^Save 7 changes/ })).toHaveAccessibleDescription(off);
+    expect(off).toContain(`“${within(alert).getByText("What SigmaRail said").textContent}”`);
+    expect(screen.queryByText(/a ticked change can't be made/)).toBeNull();
     expect(screen.getAllByRole("checkbox")).toHaveLength(7);
     expect(box(REMOVED)).not.toBeChecked();
     expect(screen.getByRole("button", { name: /^Save 7 changes/ })).toBeDisabled();
@@ -839,7 +844,10 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
     for (const words of NOTHING_SAVED) expect(text()).not.toContain(words);
     expect(times(STILL)).toBe(1);
+    expect(facts()).toBe(1);
   };
+  /** How often the panel says a save is not known, in any of the agreed wordings. */
+  const facts = () => (text().match(/not known whether/gi) ?? []).length;
   const noAnswer = () => Promise.reject<ToolAnswer>(new Error("no answer"));
   const answers = (value: unknown) => () => Promise.resolve<ToolAnswer>({ kind: "answer", value });
 
@@ -986,7 +994,10 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     await press(SAVE_ALL);
     expect(await screen.findByRole("alert")).toHaveTextContent(LOST);
     expect(screen.getByText(ABOVE)).toBeInTheDocument();
-    saidOnce();
+    // Two saves are not known here, and each is said once: this one in the message, the earlier one above the list.
+    expect(times(STILL)).toBe(1);
+    expect(facts()).toBe(2);
+    for (const words of NOTHING_SAVED) expect(text()).not.toContain(words);
     expect(host.reports.at(-1)).toEqual({ status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null });
     await press("Try again");
     const stored = await screen.findByText("Your last save stored nothing. You can save the changes now.");
@@ -1013,11 +1024,55 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
+  it("leaves the sentence about the current version out when a later save finds the strategy changed again", async () => {
+    const { next } = await loseAndTryOnNewer("saveLostThenRefused");
+    next.save = answers({ ok: false, code: "conflict", message: "Sample: changed again.", currentHash: "sample-hash-3" });
+    await press(SAVE_ALL);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(OWN_WORDS[2]!, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(ABOVE)).toBeNull();
+    expect(text()).not.toContain("This is what the changes would do to the current version");
+    expect(facts()).toBe(1);
+    expect(screen.getByRole("region", { name: NOT_CONFIRMED })).toBeInTheDocument();
+  });
+
+  it("leaves it out too when Try again after a second lost save finds the strategy changed again", async () => {
+    const { next } = await loseAndTryOnNewer("saveLostTwice");
+    await press(SAVE_ALL);
+    await screen.findByRole("alert");
+    next.trial = answers({ ok: false, code: "conflict", message: "Sample: changed again.", currentHash: "sample-hash-3" });
+    await press("Try again");
+    expect(await screen.findByRole("button", { name: "Try again on the new version" })).toBeInTheDocument();
+    expect(text()).not.toContain("This is what the changes would do to the current version");
+    expect(facts()).toBe(1);
+  });
+
+  it("says only that the earlier save is not known above a list refused without naming a change", async () => {
+    const { next } = await loseAndTryOnNewer("saveLostThenRefused");
+    next.trial = answers({ ok: false, code: "invalid_edit", message: "Sample refusal: no operation named." });
+    await userEvent.click(box(REMOVED));
+    expect(await screen.findByText("Not checked, because SigmaRail refused the ticked changes.")).toBeInTheDocument();
+    expect(screen.getByText(STILL)).toHaveAttribute("role", "status");
+    expect(text()).not.toContain("This is what the changes would do to the current version");
+    saidOnce();
+  });
+
+  it("does not say Try again finds out when a trial gets no answer after a second lost save", async () => {
+    const { next } = await loseAndTryOnNewer("saveLostTwice");
+    await press(SAVE_ALL);
+    await screen.findByRole("alert");
+    next.trial = noAnswer;
+    await press("Try again");
+    expect(await screen.findByText(`${NO_ANSWER} Try again to see what they would change now.`)).toBeInTheDocument();
+    expect(text()).not.toContain("Try again to find out.");
+    saidOnce();
+  });
+
   it("shows a refusal that names no change in the sample for it", async () => {
     const host = await showAll("refusalNamesNoChange");
     await userEvent.click(box(REMOVED));
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Not checked, because a ticked change can't be made.");
+    expect(alert).toHaveTextContent("Not checked, because SigmaRail refused the ticked changes.");
     expect(screen.getAllByRole("checkbox")).toHaveLength(7);
     expect(screen.getByRole("button", { name: /^Save 7 changes/ })).toBeDisabled();
     // Ticking it again tries the whole proposal, which the sample answers.
@@ -1036,7 +1091,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     const flush = async () => {
       for (let turn = 0; turn < 4; turn += 1) await act(async () => { await Promise.resolve(); });
     };
-    const seen = { notConfirmed: 0, once: 0, ownWords: 0 };
+    const seen = { notConfirmed: 0, once: 0, ownWords: 0, two: 0, changedAgain: 0, listRefused: 0 };
     for (let path = 0; path < 60; path += 1) {
       let current = SAMPLE_HASH;
       let landed: string | null = null;
@@ -1087,12 +1142,17 @@ describe("while an earlier save is not confirmed: what the last check found", ()
         const where = `path ${path}, press ${at}: ${text()}`;
         for (const words of NOTHING_SAVED) expect(where).not.toContain(words);
         const own = OWN_WORDS.some((words) => text().includes(words));
-        if (own) {
-          seen.ownWords += 1;
-          expect([where, times(STILL) <= 1]).toEqual([where, true]);
-        } else {
-          seen.once += 1;
-          expect([where, times(STILL)]).toEqual([where, 1]);
+        if (own) seen.ownWords += 1;
+        else seen.once += 1;
+        // The fact is said once in whatever wording. The one state that says two: a save that just
+        // got no answer, with an earlier save still not known above the list.
+        const two = text().includes(LOST) && text().includes(STILL);
+        if (two) seen.two += 1;
+        if (text().includes("Try again on the new version")) seen.changedAgain += 1;
+        if (text().includes("SigmaRail refused the ticked changes")) seen.listRefused += 1;
+        expect([where, facts()]).toEqual([where, two ? 2 : 1]);
+        if (text().includes("Try again on the new version") || text().includes("SigmaRail refused the ticked changes")) {
+          expect(where).not.toContain("This is what the changes would do to the current version");
         }
       }
       unmount();
@@ -1101,5 +1161,8 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     expect(seen.notConfirmed).toBeGreaterThan(150);
     expect(seen.once).toBeGreaterThan(40);
     expect(seen.ownWords).toBeGreaterThan(40);
+    expect(seen.two).toBeGreaterThan(5);
+    expect(seen.changedAgain).toBeGreaterThan(5);
+    expect(seen.listRefused).toBeGreaterThan(5);
   }, 60000);
 });

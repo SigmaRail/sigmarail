@@ -330,7 +330,7 @@ function ChecksBlock({ state }: { state: PanelState }) {
   if (state.problem?.kind === "listRefused") {
     return (
       <div role="alert" className="space-y-1 rounded border border-line bg-warn-soft p-2">
-        <p>{WORDS.checksNotChecked}</p>
+        <p>{WORDS.checksListRefused}</p>
         <Fold message={state.problem.message} />
       </div>
     );
@@ -537,12 +537,15 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
     const folds = folded.length < ordered.length;
     const shown = showAll ? ordered : folded;
     // Above the list: that the strategy changed, and whether an earlier save is still not known.
-    // "This is what the changes would do" is left out where a refusal shows they can't all be made.
+    // "This is what the changes would do to the current version" is left out where that is no
+    // longer so: the strategy changed again, or a refusal shows the changes can't all be made.
+    // The first two say in their own words that the save is not known.
     const ownWords = problem?.kind === "conflict" || (problem?.kind === "lineRefused" && problem.cause === "movedUnknown");
+    const refusedNow = problem?.kind === "lineRefused" || problem?.kind === "listRefused";
     const above =
       !saveNeverRead(state) ? (state.movedOn ? WORDS.movedOn : null)
-      : state.movedOn && problem?.kind !== "lineRefused" ? WORDS.movedOnUnknown
       : ownWords ? null
+      : state.movedOn && !refusedNow ? WORDS.movedOnUnknown
       : WORDS.stillNotKnown;
     body = (
       <>

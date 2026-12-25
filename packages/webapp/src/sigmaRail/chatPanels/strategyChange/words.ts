@@ -8,6 +8,9 @@ const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 /** Said once wherever an earlier save is not confirmed and no sentence on screen says so in its own words. */
 const STILL_NOT_KNOWN = "It is still not known whether your earlier save went through.";
 
+/** The label of the fold that holds a refusal's own message; a sentence names it. */
+const WHAT_SIGMARAIL_SAID = "What SigmaRail said";
+
 export const WORDS = {
   /** The title before any answer has given a name. */
   proposedChanges: "Proposed changes",
@@ -41,7 +44,7 @@ export const WORDS = {
   percentOfEquity: (percent: number | string) => `${percent}% of equity`,
   percentUnit: "% of equity",
   percentUnitSpoken: "percent of equity",
-  whatSigmaRailSaid: "What SigmaRail said",
+  whatSigmaRailSaid: WHAT_SIGMARAIL_SAID,
 
   trying: "Trying the ticked changes…",
   loading: "Trying the changes…",
@@ -63,6 +66,8 @@ export const WORDS = {
   requirementsNeverBlock: "A requirement that isn't met never blocks a save or a run.",
   requirementsNotChecked: "Requirements: not checked.",
   checksNotChecked: "Not checked, because a ticked change can't be made.",
+  /** The refusal names no change. */
+  checksListRefused: "Not checked, because SigmaRail refused the ticked changes.",
   checksNoneTicked: "Not checked, because no change is ticked.",
   cannotRunAfter:
     "With these changes the strategy can be saved, but a backtest of it is refused until its problems are fixed.",
@@ -84,6 +89,8 @@ export const WORDS = {
     missing: "Save is off, because a value is missing. Enter the value marked above.",
     notNumber: "Save is off, because a value is not a number. Correct the value marked above.",
     refused: "Save is off, because a ticked change can't be made. Read the message beside that change.",
+    /** The refusal names no change: the reason is under the fold, named here by its label. */
+    refusedList: `Save is off, because SigmaRail refused the ticked changes. Open “${WHAT_SIGMARAIL_SAID}” above for the reason, then untick a change or ask the assistant to correct the proposal.`,
     trying: "Save is off while the changes are tried.",
     noneTicked: "No change is ticked, so there is nothing to save.",
   },
