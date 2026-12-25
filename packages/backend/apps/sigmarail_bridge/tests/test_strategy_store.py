@@ -309,6 +309,70 @@ def test_an_edit_applies_operations_and_records_them(user, tenant, tenant_member
     assert revision.source == "api" and revision.operations == operations
 
 
+def _titles(client, tenant):
+    """The title in the strategy list and in the saved strategy, as the MCP tools read them."""
+    query = """query($t: ID!) {
+      sigmarailStrategySavedSpecs(tenantId: $t)
+      sigmarailStrategySavedSpec(tenantId: $t, irId: "leaders")
+    }"""
+    data = _graphql(client, query, {"t": to_global_id("TenantType", tenant.id)}).json()["data"]
+    return [row["title"] for row in data["sigmarailStrategySavedSpecs"]["specs"]], data["sigmarailStrategySavedSpec"]["title"]
+
+
+def test_an_edit_that_changes_the_name_stores_it_as_the_title(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS), title="Leaders").json()["ir_content_hash"]
+    assert _titles(client, tenant) == (["Leaders"], "Leaders")
+
+    edited = _edit(client, tenant, [{"op": "set_name", "value": "Strong leaders"}], first)
+
+    assert edited["ok"] is True, edited
+    assert _titles(client, tenant) == (["Strong leaders"], "Strong leaders")
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert reference.spec["name"] == "Strong leaders"
+    assert [r.title for r in StrategyRevision.objects.order_by("created_at")] == ["Leaders", "Strong leaders"]
+
+
+def test_an_edit_that_keeps_the_name_leaves_a_title_that_differs_from_it(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    current = _save(client, tenant, example(LEADERS), title="Leaders").json()["ir_content_hash"]
+    same_name = {"op": "set_name", "value": "Liquid relative-strength leaders"}
+
+    for label, operations in (("one", [_label("alpha", "a1", "one")]), ("two", [same_name, _label("alpha", "a1", "two")])):
+        edited = _edit(client, tenant, operations, current)
+        assert edited["ok"] is True, edited
+        current = edited["irContentHash"]
+        reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+        assert (reference.title, reference.spec["name"], reference.spec["alpha"]["rules"][0]["label"]) == (
+            "Leaders", "Liquid relative-strength leaders", label)
+
+    # A blank name is no title: the edit saves it in the document and the title stays.
+    blank = _edit(client, tenant, [{"op": "set_name", "value": " "}], current)
+    assert blank["ok"] is True, blank
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert (reference.title, reference.spec["name"]) == ("Leaders", " ")
+
+
+def test_a_name_too_long_for_a_title_is_refused_by_the_edit_and_the_trial(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+    before = _stored()
+    too_long = [{"op": "set_name", "value": "n" * 256}]
+    text = "A strategy name can have at most 255 characters. Shorten the name and send the change again."
+    refusal = {"ok": False, "code": "invalid_request", "message": text}
+
+    assert _try(client, tenant, too_long, irId="leaders", expectedHash=first) == refusal
+    assert _edit(client, tenant, too_long, first) == refusal
+    rest = _post(client, tenant, "/api/backtests/specs/leaders/edit", {"expected_hash": first, "operations": too_long})
+    assert (rest.status_code, rest.json()) == (400, {"code": "invalid_request", "detail": text})
+    assert _stored() == before
+
+    longest = [{"op": "set_name", "value": "n" * 255}]
+    assert _try(client, tenant, longest, irId="leaders", expectedHash=first)["ok"] is True
+    assert _edit(client, tenant, longest, first)["ok"] is True
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").title == "n" * 255
+
+
 def test_an_edit_against_a_stale_hash_is_a_conflict(user, tenant, tenant_membership_factory):
     client = _client(user, tenant, tenant_membership_factory)
     first = _save(client, tenant, example(LEADERS)).json()

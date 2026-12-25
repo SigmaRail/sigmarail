@@ -25,6 +25,7 @@ SOURCES = frozenset(code for code, _ in StrategyRevision.SOURCES)
 # Optional descriptive fields a save may also set; they don't affect the content hash.
 METADATA_FIELDS = ("notes", "category", "tags", "is_template", "compiler_version", "changelog_notes",
                    "parent_ir_id", "parent_content_hash")
+TITLE_MAX_LENGTH = WorkspaceStrategyReference._meta.get_field("title").max_length
 
 
 class StoreError(Exception):
@@ -328,7 +329,20 @@ def _apply_checked(reference: WorkspaceStrategyReference | None, workspace, user
         raise StoreError("not_found", "Strategy spec not found.", 404)
     _check_access(reference, workspace, user)
     _check_hash(reference, expected_hash)
-    return _apply(reference.spec, operations)
+    result = _apply(reference.spec, operations)
+    name = result.document["name"]
+    if name != reference.spec["name"] and len(name) > TITLE_MAX_LENGTH:
+        raise StoreError("invalid_request", f"A strategy name can have at most {TITLE_MAX_LENGTH} characters. Shorten "
+                         "the name and send the change again.", 400)
+    return result
+
+
+def _title_after(reference: WorkspaceStrategyReference, document: dict[str, Any]) -> str:
+    """The title an edit stores: the document's name when the edit changed it, else the stored title,
+    which a whole save may have set to something else. A blank name is no title, so it leaves the
+    stored one (#1513)."""
+    name = document["name"]
+    return name if name != reference.spec["name"] and name.strip() else reference.title
 
 
 def _check_operations(operations: Any) -> None:
@@ -356,8 +370,9 @@ def edit_document(workspace, user, ir_id: str, expected_hash: str | None, operat
         reference = _locked(ir_id)
         result = _apply_checked(reference, workspace, user, expected_hash, operations)
         previous = (reference.spec, current_hash(reference))
-        written, reference = _write(reference, created=False, workspace=workspace, user=user, title=reference.title,
-                                    document=result.document, source=source, operations=operations, metadata={})
+        written, reference = _write(reference, created=False, workspace=workspace, user=user,
+                                    title=_title_after(reference, result.document), document=result.document,
+                                    source=source, operations=operations, metadata={})
     if written:
         _register_revision(reference, *previous)
     document = reference.spec

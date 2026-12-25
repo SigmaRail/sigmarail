@@ -129,10 +129,11 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 `edit_document(workspace, user, ir_id, expected_hash, operations, source)`:
 1. Lock the row and check the hash, as in step 3.
 2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing `index` and the operation's error code as `reason`.
-3. Save through steps 5–8 above, with the operations recorded.
-4. Return the same result plus `touched`.
+3. When the operations changed the document's name, the new name is also the strategy's title. Otherwise, or when the new name is blank, the title stays as it was, even where the two differ. A new name longer than the 255 characters a title holds is refused with `invalid_request` (400) (#1513).
+4. Save through steps 5–8 above, with the operations recorded.
+5. Return the same result plus `touched`.
 
-`edit_document` and `try_edit` share `_apply_checked(reference, workspace, user, expected_hash, operations)`: the ownership and shared read-only checks, the hash check and `apply`, in that order. Neither has its own copy of a check.
+`edit_document` and `try_edit` share `_apply_checked(reference, workspace, user, expected_hash, operations)`: the ownership and shared read-only checks, the hash check, `apply` and the new name's length, in that order. Neither has its own copy of a check.
 
 `try_edit(workspace, user, operations, ir_id=None, expected_hash=None, document=None, include_document=False)` (#1480) applies operations and writes nothing: no row, no revision, no lock.
 1. Exactly one base: `ir_id` with `expected_hash` for a saved strategy, or `document`. Anything else gives `invalid_request` (400).
