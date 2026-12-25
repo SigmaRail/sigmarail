@@ -1010,7 +1010,7 @@ def test_a_position_held_after_a_sale_across_a_split_has_its_open_row() -> None:
 
 def test_a_sale_after_a_split_is_taken_off_the_older_lot_in_the_new_shares() -> None:
     """#1499. 100 BBB at $40, a 2-for-1 split, 100 at $21, 150 sold. The first lot is 200 shares
-    at the sale and keeps 50 of them at $20 each: 25 of the shares it was bought as, at $40.
+    at the sale and keeps 50 of them at $20 each; it is still served as the 100 bought at $40.
     With the 100 bought after the split that is the 150 the run held. At the last close of $25
     the older lot gains (25 - 20) x 50 = $250.00, 5 / 20 = 0.25, and the newer one
     (25 - 21) x 100 = $400.00, 0.1905."""
@@ -1019,7 +1019,7 @@ def test_a_sale_after_a_split_is_taken_off_the_older_lot_in_the_new_shares() -> 
     older, newer = _open_lots(orders, {"BBB": {"quantity": 150, "close": 25.0, "close_session": "2026-03-31"}},
                               [_split_of("BBB", "2026-01-20", 0.5, 200)])
     assert (older["id"], older["quantity"], older["entry_price"]) == ("open_b-1", 50.0, 20.0)
-    assert older["restated_from"] == {"quantity": 25.0, "entry_price": 40.0, "splits": ["2026-01-20"], "paid_out": None}
+    assert older["restated_from"] == {"quantity": 100.0, "entry_price": 40.0, "splits": ["2026-01-20"], "paid_out": []}
     assert (older["current_price"], older["profit_loss"], older["return_pct"], older["current_price_reason"]) == (25.0, 250.0, 0.25, None)
     assert (newer["id"], newer["quantity"], newer["profit_loss"], newer["return_pct"]) == ("open_b-2", 100.0, 400.0, 0.1905)
     assert newer["restated_from"] is None
@@ -1030,14 +1030,14 @@ def test_a_reverse_split_leaves_no_lot_the_run_sold() -> None:
     and 100 are sold: nothing is held. With no split the sale left 900."""
     orders = [_order("c-1", "CCC", 1000, 1.0, "2026-01-05"), _order("c-2", "CCC", -100, 11.0, "2026-02-02")]
     assert _open_lots(orders, {}, [_split_of("CCC", "2026-01-20", 10, 100)]) == []
-    # 40 sold of the 100: 60 are left at $10 each, 600 of the shares the lot was bought as at $1.
+    # 40 sold of the 100: 60 are left at $10 each, of the 1,000 the lot was bought as at $1.
     # At the last close of $12: (12 - 10) x 60 = $120.00, 2 / 10 = 0.2.
     part = [orders[0], _order("c-2", "CCC", -40, 11.0, "2026-02-02")]
     (lot,) = _open_lots(part, {"CCC": {"quantity": 60, "close": 12.0, "close_session": "2026-03-31"}},
                         [_split_of("CCC", "2026-01-20", 10, 100)])
     assert (lot["quantity"], lot["entry_price"], lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (
         60.0, 10.0, 120.0, 0.2, None)
-    assert lot["restated_from"] == {"quantity": 600.0, "entry_price": 1.0, "splits": ["2026-01-20"], "paid_out": None}
+    assert lot["restated_from"] == {"quantity": 1000.0, "entry_price": 1.0, "splits": ["2026-01-20"], "paid_out": []}
 
 
 def test_a_fill_on_a_splits_session_is_already_in_the_new_shares() -> None:
@@ -1065,7 +1065,7 @@ def test_several_splits_are_applied_in_order() -> None:
     (lot,) = _open_lots(orders[:1], {"EEE": {"quantity": 60, "close": 120.0, "close_session": "2026-03-31"}},
                         [_split_of("EEE", "2026-02-10", 1 / 3, 60), _split_of("EEE", "2026-01-20", 0.5, 20)])
     assert (lot["quantity"], lot["entry_price"], lot["profit_loss"], lot["return_pct"]) == (60.0, 100.0, 1200.0, 0.2)
-    assert lot["restated_from"] == {"quantity": 10.0, "entry_price": 600.0, "splits": ["2026-01-20", "2026-02-10"], "paid_out": None}
+    assert lot["restated_from"] == {"quantity": 10.0, "entry_price": 600.0, "splits": ["2026-01-20", "2026-02-10"], "paid_out": []}
 
 
 def test_a_part_share_a_split_leaves_is_not_held() -> None:
@@ -1085,8 +1085,8 @@ def test_a_part_share_a_split_leaves_is_not_held() -> None:
 def test_a_reverse_split_that_leaves_a_part_share_holds_the_whole_shares_recorded() -> None:
     """#1499. 105 CCC bought at $1; a 1-for-10 reverse split makes them 10.5 and the run recorded
     10: the half share was paid in cash. All 10 sold: nothing is held. 4 sold instead: 6 are
-    held at $10 each. They are what is left of 63 of the shares bought, the other 0.3 of a
-    share of which was paid out. At the last close of $12: (12 - 10) x 6 = $12.00, 0.2."""
+    held at $10 each, served with the whole 105 bought and the whole half share the split took
+    from the lot, whatever was sold since. At the last close of $12: (12 - 10) x 6 = $12.00, 0.2."""
     bought = _order("c-1", "CCC", 105, 1.0, "2026-01-05")
     split = _split_of("CCC", "2026-01-20", 10, 10, 1.1)
     assert _open_lots([bought, _order("c-2", "CCC", -10, 11.0, "2026-02-02")], {}, [split]) == []
@@ -1094,8 +1094,8 @@ def test_a_reverse_split_that_leaves_a_part_share_holds_the_whole_shares_recorde
                         {"CCC": {"quantity": 6, "close": 12.0, "close_session": "2026-03-31"}}, [split])
     assert (lot["quantity"], lot["entry_price"], lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (
         6.0, 10.0, 12.0, 0.2, None)
-    assert lot["restated_from"] == {"quantity": pytest.approx(63.0, abs=1e-9), "entry_price": 1.0, "splits": ["2026-01-20"],
-                                    "paid_out": pytest.approx(0.3, abs=1e-9)}
+    assert lot["restated_from"] == {"quantity": 105.0, "entry_price": 1.0, "splits": ["2026-01-20"],
+                                    "paid_out": [{"session": "2026-01-20", "shares": pytest.approx(0.5, abs=1e-9)}]}
 
 
 def test_two_lots_that_share_one_part_share_add_up_to_the_whole_shares_recorded() -> None:
@@ -1120,10 +1120,10 @@ def test_the_oldest_lot_gives_up_the_part_share_and_no_lot_is_rounded() -> None:
     older, newer = _open_lots(orders, {"FFF": {"quantity": 10, "close": 25.0, "close_session": "2026-03-31"}},
                               [_split_of("FFF", "2026-01-20", 2 / 3, 10, 31.5)])
     assert (older["quantity"], older["entry_price"], older["profit_loss"], older["return_pct"]) == (4.0, pytest.approx(20.0, abs=1e-9), 20.0, 0.25)
-    assert older["restated_from"] == {"quantity": 3.0, "entry_price": 30.0, "splits": ["2026-01-20"], "paid_out": 0.5}
+    assert older["restated_from"] == {"quantity": 3.0, "entry_price": 30.0, "splits": ["2026-01-20"], "paid_out": [{"session": "2026-01-20", "shares": 0.5}]}
     assert (newer["quantity"], newer["entry_price"]) == (pytest.approx(6.0, abs=1e-9), pytest.approx(21.333333, abs=1e-6))
     assert (newer["profit_loss"], newer["return_pct"], newer["current_price_reason"]) == (22.0, 0.1719, None)
-    assert newer["restated_from"] == {"quantity": 4.0, "entry_price": 32.0, "splits": ["2026-01-20"], "paid_out": None}
+    assert newer["restated_from"] == {"quantity": 4.0, "entry_price": 32.0, "splits": ["2026-01-20"], "paid_out": []}
 
 
 def test_a_lot_that_keeps_part_of_a_share_is_served_with_it() -> None:
@@ -1135,8 +1135,8 @@ def test_a_lot_that_keeps_part_of_a_share_is_served_with_it() -> None:
                               [_split_of("FFF", "2026-01-20", 2 / 3, 15, 31.5)])
     assert (older["quantity"], older["entry_price"]) == (4.5, pytest.approx(26.666667, abs=1e-6))
     assert (older["profit_loss"], older["return_pct"], older["current_price_reason"]) == (15.0, 0.125, None)
-    assert older["restated_from"] == {"quantity": 3.0, "entry_price": 40.0, "splits": ["2026-01-20"], "paid_out": None}
-    assert (newer["quantity"], newer["restated_from"]["paid_out"]) == (10.5, None)
+    assert older["restated_from"] == {"quantity": 3.0, "entry_price": 40.0, "splits": ["2026-01-20"], "paid_out": []}
+    assert (newer["quantity"], newer["restated_from"]["paid_out"]) == (10.5, [])
 
 
 def test_a_whole_share_paid_out_by_a_run_stored_before_the_engine_fix_is_a_part_share() -> None:
@@ -1148,7 +1148,7 @@ def test_a_whole_share_paid_out_by_a_run_stored_before_the_engine_fix_is_a_part_
                         [_split_of("MMM", "2026-01-20", 1 / 38, 113, 380.0)])
     assert (lot["quantity"], lot["entry_price"]) == (113.0, pytest.approx(10.0, abs=1e-9))
     assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (226.0, 0.2, None)
-    assert lot["restated_from"] == {"quantity": 3.0, "entry_price": 380.0, "splits": ["2026-01-20"], "paid_out": 1.0}
+    assert lot["restated_from"] == {"quantity": 3.0, "entry_price": 380.0, "splits": ["2026-01-20"], "paid_out": [{"session": "2026-01-20", "shares": pytest.approx(1.0, abs=1e-9)}]}
 
 
 def test_a_lot_whose_symbols_last_close_is_older_than_its_split_is_restated_and_not_priced() -> None:
@@ -1235,7 +1235,7 @@ def test_a_part_share_larger_than_the_oldest_lot_takes_the_rest_from_the_next() 
                         [_split_of("PPP", "2026-01-20", 10, 1, 2.9)])
     assert (lot["id"], lot["quantity"], lot["entry_price"]) == ("open_p-2", pytest.approx(1.0, abs=1e-9), 30.0)
     assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (3.0, 0.1, None)
-    assert lot["restated_from"] == {"quantity": 14.0, "entry_price": 3.0, "splits": ["2026-01-20"], "paid_out": pytest.approx(0.4, abs=1e-9)}
+    assert lot["restated_from"] == {"quantity": 14.0, "entry_price": 3.0, "splits": ["2026-01-20"], "paid_out": [{"session": "2026-01-20", "shares": pytest.approx(0.4, abs=1e-9)}]}
 
 
 def test_a_sale_larger_than_the_older_lot_takes_the_rest_from_the_next() -> None:
@@ -1421,3 +1421,77 @@ def test_trade_analytics_and_attribution_do_not_turn_an_unknown_count_into_zero(
     assert (out["trade_statistics"]["total_trades"], out["trade_statistics"]["winning_trades"]) == (0, 0)
     out = get_run_attribution(_stored_result(none_closed), "run-1")
     assert (out["summary"]["total_trades"], out["summary"]["total_pnl"], out["reason"]) == (0, 0.0, None)
+
+
+def test_each_split_that_paid_a_part_share_is_served_with_what_it_took_in_its_own_shares() -> None:
+    """#1499. 5 NNN at $30 through a 3-for-2 are 7.5, the run recorded 7: half a share paid out.
+    A second 3-for-2 makes the 7 into 10.5, recorded 10: another half. Each is served with its
+    split's session, in the shares as they were after that split; the first is not restated.
+    The lot is 10 at 30 / 2.25 = $13.33; at the last close of $15: (15 - 13.333333) x 10 =
+    $16.67, 1.666667 / 13.333333 = 0.125."""
+    (lot,) = _open_lots([_order("n-1", "NNN", 5, 30.0, "2026-01-05")],
+                        {"NNN": {"quantity": 10, "close": 15.0, "close_session": "2026-03-31"}},
+                        [_split_of("NNN", "2026-01-20", 2 / 3, 7, 31.5), _split_of("NNN", "2026-02-20", 2 / 3, 10, 21.0)])
+    assert (lot["quantity"], lot["entry_price"]) == (pytest.approx(10.0, abs=1e-9), pytest.approx(13.333333, abs=1e-6))
+    assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (16.67, 0.125, None)
+    assert lot["restated_from"] == {"quantity": 5.0, "entry_price": 30.0, "splits": ["2026-01-20", "2026-02-20"],
+                                    "paid_out": [{"session": "2026-01-20", "shares": pytest.approx(0.5, abs=1e-9)},
+                                                 {"session": "2026-02-20", "shares": pytest.approx(0.5, abs=1e-9)}]}
+
+
+@pytest.mark.parametrize("split_factor", [0.5, None])
+def test_a_record_of_no_shares_after_a_split_of_shares_never_sold_keeps_the_lot_unknown(split_factor: float | None) -> None:
+    """#1499. 100 PPP at $40, never sold; a 2-for-1 (or a split of no recorded size) recorded as
+    holding 0. The fills make 200, which is not a part share: the record and the orders
+    disagree, so the lot stays, as traded and not priced. It is not dropped."""
+    (lot,) = _open_lots([_order("p-1", "PPP", 100, 40.0, "2026-01-05")],
+                        {"PPP": {"quantity": 200, "close": 25.0, "close_session": "2026-03-31"}},
+                        [_split_of("PPP", "2026-01-20", split_factor, 0)])
+    assert (lot["id"], lot["quantity"], lot["entry_price"], lot["restated_from"]) == ("open_p-1", 100.0, 40.0, None)
+    assert (lot["profit_loss"], lot["current_price_reason"]) == (None, _SHARES_NOT_MATCHED)
+
+
+def test_a_whole_share_a_split_leaves_of_a_holding_recorded_as_none_leaves_no_lot() -> None:
+    """#1499. 10 QQQ through a 1-for-10 are 1 share and the run recorded 0: a whole share paid
+    out in cash, as a run stored before the engine fix did. No lot is left."""
+    assert _open_lots([_order("q-1", "QQQ", 10, 1.0, "2026-01-05")], {}, [_split_of("QQQ", "2026-01-20", 10, 0, 1.2)]) == []
+
+
+def test_a_lot_bought_after_a_split_of_no_recorded_size_while_flat_is_priced() -> None:
+    """#1499. 100 RRR bought at $40 and sold at $44; then a split with no recorded size while
+    nothing was held; then 50 bought at $21 and held. The lot was bought after the split, so it
+    is the 50 the run holds: (25 - 21) x 50 = $200.00, 4 / 21 = 0.1905."""
+    orders = [_order("r-1", "RRR", 100, 40.0, "2026-01-05"), _order("r-2", "RRR", -100, 44.0, "2026-01-12"),
+              _order("r-3", "RRR", 50, 21.0, "2026-01-21")]
+    (lot,) = _open_lots(orders, {"RRR": {"quantity": 50, "close": 25.0, "close_session": "2026-03-31"}},
+                        [_split_of("RRR", "2026-01-20", None, None)])
+    assert (lot["id"], lot["quantity"], lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (
+        "open_r-3", 50.0, 200.0, 0.1905, None)
+
+
+def test_a_lot_partly_sold_after_its_splits_is_served_with_the_whole_purchase() -> None:
+    """#1499. 100 SSS at $40 through a 2-for-1 and a 3-for-2 are 300 at 40 / 3 = $13.33; 100
+    sold leaves 200. The lot is served as the 100 bought at $40, not the 66.67 the 200 once
+    were. At the last close of $15: (15 - 13.333333) x 200 = $333.33, 1.666667 / 13.333333 = 0.125."""
+    orders = [_order("s-1", "SSS", 100, 40.0, "2026-01-05"), _order("s-2", "SSS", -100, 14.0, "2026-03-02")]
+    (lot,) = _open_lots(orders, {"SSS": {"quantity": 200, "close": 15.0, "close_session": "2026-03-31"}},
+                        [_split_of("SSS", "2026-01-20", 0.5, 200), _split_of("SSS", "2026-02-20", 2 / 3, 300)])
+    assert (lot["quantity"], lot["entry_price"]) == (pytest.approx(200.0, abs=1e-9), pytest.approx(13.333333, abs=1e-6))
+    assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (333.33, 0.125, None)
+    assert lot["restated_from"] == {"quantity": 100.0, "entry_price": 40.0, "splits": ["2026-01-20", "2026-02-20"], "paid_out": []}
+
+
+def test_a_part_share_with_no_recorded_price_leaves_the_lot_priced() -> None:
+    """#1499. 7 TTT at $30 through a 3-for-2 are 10.5 and the run recorded 10, with no reference
+    price for the half share paid out. The lot's gain is its own 10 shares at its own $20.00
+    and doesn't use that payment: at the last close of $25, (25 - 20) x 10 = $50.00, 0.25."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    run = _run_with_sessions({"orders": [_order("t-1", "TTT", 7, 30.0, "2026-01-05")]}, _session_record(
+        {"TTT": {"quantity": 10, "close": 25.0, "close_session": "2026-03-31"}}, [_split_of("TTT", "2026-01-20", 2 / 3, 10)]))
+    out = get_run_closed_trades(run, "run-1")
+    (lot,) = out["open_trades"]
+    assert (lot["quantity"], lot["entry_price"]) == (pytest.approx(10.0, abs=1e-9), pytest.approx(20.0, abs=1e-9))
+    assert (lot["profit_loss"], lot["return_pct"], lot["current_price_reason"]) == (50.0, 0.25, None)
+    assert lot["restated_from"]["paid_out"] == [{"session": "2026-01-20", "shares": pytest.approx(0.5, abs=1e-9)}]
+    assert out["splits"]["TTT"][0]["part_share_price"] is None

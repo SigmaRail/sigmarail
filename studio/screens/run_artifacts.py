@@ -328,31 +328,33 @@ def _drop_spent_lot(held: list[dict[str, Any]]) -> None:
 def _take_shares(held: list[dict[str, Any]], shares: float) -> float:
     """Take shares off the held lots, oldest first; the shares taken. A lot's ``shares`` are
     what it is now and are never rounded; ``each`` is the shares one share it was bought as is
-    now, and ``qty`` what is left of it in the shares it was bought in."""
+    now, and ``qty`` what is left of it in the shares it was bought in. ``bought`` and
+    ``paid_out`` are the whole purchase and the part shares splits took from it, whatever was
+    sold later."""
     left = shares
     while left > 0 and held:
         lot = held[0]
         matched = min(left, lot["shares"])
-        # What is left is the same part of the shares bought, and of any part share paid out.
+        # What is left is the same part of the shares bought.
         kept = (lot["shares"] - matched) / lot["shares"]
         lot["shares"] -= matched
         lot["qty"] *= kept
-        lot["paid_out"] *= kept
         left -= matched
         _drop_spent_lot(held)
     return shares - left
 
 
-def _settle_part_share(held: list[dict[str, Any]], part: float) -> None:
+def _settle_part_share(held: list[dict[str, Any]], part: float, session: str) -> None:
     """A split left the holding ``part`` of a share, which LEAN paid in cash: which lots lose it.
     The oldest first, as a sale would (the ruling on #1499). A lot that gave some up and is
-    still held keeps count of it in ``paid_out``, and stays the shares it was bought as."""
+    still held keeps in ``paid_out`` the split's session and the shares it took, in the shares
+    as they were after that split."""
     left = part
     while left > 0 and held:
         lot = held[0]
         matched = min(left, lot["shares"])
         lot["shares"] -= matched
-        lot["paid_out"] += matched
+        lot["paid_out"].append({"session": session, "shares": matched})
         left -= matched
         _drop_spent_lot(held)
 
@@ -368,8 +370,9 @@ def _replay_filled_orders(
     taken off the held lots in the shares it was made in (#1499): the held lots are restated at
     every split whose session is on or before the fill's day, and at the splits after the last
     fill. After a split the symbol's lots add up to the whole shares the run recorded holding:
-    the part share LEAN paid in cash leaves the lots (``_settle_part_share``), and a record of
-    no shares held leaves no lot.
+    the part share LEAN paid in cash leaves the lots (``_settle_part_share``). A record that
+    differs from the restated lots by more than one share, a record of no shares included, is
+    not a part share: the lots stay and the symbol's holding is unknown.
 
     A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now and ``each`` the
     shares one share it was bought as is now, so its entry price now is ``price / each``.
@@ -393,26 +396,25 @@ def _replay_filled_orders(
         held = lots.setdefault(sym, [])
         while rows and (through is None or rows[0]["session"] <= through):
             split = rows.pop(0)
-            if split.get("quantity_after") == 0:
-                # The record says nothing was held: whatever the fills made of it is gone.
-                held.clear()
-                holding_unknown.discard(sym)
-                continue
+            if not held:
+                # Nothing to restate. A record of no shares held agrees with the fills, so what
+                # is bought from here on is known again.
+                if split.get("quantity_after") == 0:
+                    holding_unknown.discard(sym)
+                if split["split_factor"] is None or split.get("quantity_after") is None:
+                    continue
             if split["split_factor"] is None:
-                if held:
-                    holding_unknown.add(sym)
+                holding_unknown.add(sym)
                 continue
             for lot in held:
                 lot["each"] /= split["split_factor"]
                 lot["shares"] /= split["split_factor"]
                 lot["splits"].append(split["session"])
-            if not held and split.get("quantity_after") is None:
-                continue
             part = part_share_at_split(sum(lot["shares"] for lot in held), split.get("quantity_after"))
             if part is None:
                 holding_unknown.add(sym)
             elif part:
-                _settle_part_share(held, part)
+                _settle_part_share(held, part, split["session"])
 
     orders = _extract_orders_from_payload(payload)
     for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
@@ -430,7 +432,7 @@ def _replay_filled_orders(
         held = lots[sym]
         if qty > 0:  # Buy
             held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or ""), "each": 1.0,
-                         "shares": qty, "splits": [], "paid_out": 0.0})
+                         "shares": qty, "splits": [], "paid_out": [], "bought": qty})
         elif qty < 0:  # Sell
             sale_reduced_lot = _take_shares(held, abs(qty)) > 0 or sale_reduced_lot
     for sym, held in lots.items():
@@ -444,15 +446,16 @@ def _replay_filled_orders(
 def _open_lot(sym: str, lot: dict[str, Any]) -> dict[str, Any]:
     """A held lot as it is served: in the shares it is now, at its entry price in those shares
     (#1499). ``restated_from`` is what it was bought as, when it was held through a split: the
-    shares and price as traded, the splits' sessions, and any part share they paid out of it in
-    cash. A lot of a symbol whose holding isn't known stays as traded, with no ``shares``."""
+    whole purchase as traded (whatever was sold since), the splits' sessions, and each part
+    share a split paid out of it in cash, in the shares as they were after that split. A lot of
+    a symbol whose holding isn't known stays as traded, with no ``shares``."""
     row = {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
            "entry_price": lot["price"], "quantity": lot["qty"], "shares": lot["shares"], "restated_from": None}
     if lot["shares"] is not None and lot["splits"]:
         row.update({
             "entry_price": lot["price"] / lot["each"], "quantity": lot["shares"],
-            "restated_from": {"quantity": lot["qty"], "entry_price": lot["price"], "splits": list(lot["splits"]),
-                              "paid_out": lot["paid_out"] or None},
+            "restated_from": {"quantity": lot["bought"], "entry_price": lot["price"], "splits": list(lot["splits"]),
+                              "paid_out": list(lot["paid_out"])},
         })
     return row
 
