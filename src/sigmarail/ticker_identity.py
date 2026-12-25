@@ -61,6 +61,21 @@ EXAMPLES = 5
 MOST_HOLDERS = 64
 #: The most refused renames one table's queries are told of; they travel as one parameter.
 MOST_REFUSED = 1000
+#: Refused renames the text report lists for one check; the JSON has them all.
+REFUSED_SHOWN = 20
+#: Names and holders the JSON lists in full; a longer list is cut here, in ticker order, and the text says so.
+MOST_SPANS = 200_000
+#: What each fundamentals refusal was decided on. The check refuses the whole rename, for every table it covers.
+DECIDED_ON = {
+    "no_shared_period": "sf1", "values_disagree": "sf1",
+    "company_not_listed": "actions and tickers", "old_symbol_shared": "actions and tickers",
+    "old_rows_unexplained": "the tables the check covers, together",
+    "later_rename_applied": "fundamentals_rename_log",
+    "later_step_refused": "a later rename of the same company",
+    "waits_for_step": "an earlier rename of the same company",
+}
+RULE_6 = "Rule 6: rows under the old name of a refused rename get a placeholder name."
+UNCOUNTED = "refused_rename is too low, and the other outcomes (the proven ones included) too high, by the same rows"
 
 OUTCOMES = (
     "one_owner", "one_owner_life_unknown", "proven_backup", "proven_stamp", "refused_rename", "two_could_own",
@@ -272,22 +287,24 @@ def _backup_join(table: VendorTable) -> str:
 
 
 def _twin_join(table: VendorTable) -> str:
-    """For each row under a name a security gave up: who has a row of the same key under its name today.
+    """For each row: the securities that have a row of the same key under another of their names.
 
-    Only rows to 92 days after the name was given up are read, since no later row can be that security's.
+    ``other_names`` pairs each name of a security with its names later in the alphabet, so of the
+    rows one security has under one key, whatever names they are under, all but the last count.
+    A row dated more than 92 days after either name was given up is not read: it can't be that security's.
     """
     keys = ", ".join(f"`{k}`" for k in table.key)
     grouped = ", ".join(f"y.`{k}` AS `{k}`" for k in table.key)
     on = " AND ".join(f"w.`{k}` = r.`{k}`" for k in table.key)
     return f"""
         LEFT JOIN (
-            SELECT m.o AS t, {grouped}, arraySort(groupUniqArray(m.p)) AS twin
+            SELECT m.t AS t, {grouped}, arraySort(groupUniqArray(m.p)) AS twin
             FROM (
                 SELECT toString(ticker) AS n, {keys} FROM {table.name} FINAL
-                WHERE toString(ticker) IN (SELECT n FROM moved)
+                WHERE toString(ticker) IN (SELECT n FROM other_names)
             ) AS y
-            INNER JOIN moved AS m ON m.n = y.n
-            WHERE toDate(y.`date`) <= m.gave + {LATE_DAYS}
+            INNER JOIN other_names AS m ON m.n = y.n
+            WHERE toDate(y.`date`) <= m.reach
             GROUP BY t, {keys}
         ) AS w ON w.t = r.t AND {on}"""
 
@@ -386,17 +403,25 @@ names AS (
         FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
     )
 ),
-moved AS (
-    SELECT old.1 AS o, old.2 AS gave, n, p
+other_names AS (
+    SELECT p, a.1 AS t, b.1 AS n, least(a.2, b.2) AS reach
     FROM (
-        SELECT p, arrayJoin(olds) AS old, arrayJoin(curs) AS n
+        SELECT p, a, arrayJoin(names) AS b
         FROM (
-            SELECT p, groupUniqArrayIf((s, held_to), NOT current AND held_to != {never}) AS olds,
-                   groupUniqArrayIf(s, current) AS curs
-            FROM spans WHERE p != '' GROUP BY p
+            SELECT p, names, arrayJoin(names) AS a
+            FROM (
+                SELECT p, groupArray((s, reach)) AS names
+                FROM (
+                    SELECT p, s, max(if(gave_up = {never}, {never}, gave_up + {LATE_DAYS})) AS reach
+                    FROM spans WHERE p != '' GROUP BY p, s
+                    HAVING max(current) OR NOT max(has(
+                        arrayZip({{refused_old:Array(String)}}, {{refused_day:Array(Date)}}), (s, gave_up)))
+                )
+                GROUP BY p HAVING length(names) > 1
+            )
         )
     )
-    WHERE modulo(cityHash64(o), {{pieces:UInt32}}) = {{piece:UInt32}} AND o != n
+    WHERE modulo(cityHash64(t), {{pieces:UInt32}}) = {{piece:UInt32}} AND t < n
 )
 SELECT count() AS tickers, sum(n) AS rows, sum(n_margin) AS in_start_margin, sum(n_pair) AS same_key_pairs,
        countIf(n_pair > 0) AS tickers_same_key_pairs, {runs},
@@ -545,8 +570,20 @@ def read_piece(client: Any, table: VendorTable, backup: bool, parameters: Dict[s
     return piece
 
 
-def _refusal(rename: Any, check: str) -> Dict[str, str]:
-    return {"rename_date": rename.date.isoformat(), "old_ticker": rename.old, "new_ticker": rename.new, "check": check}
+def _refusal(rename: Any, check: str, decided_on: str, applied_for: Sequence[str] = ()) -> Dict[str, Any]:
+    """One refused rename: the test it failed (``check``), what that test read, and the tables it is logged as applied for."""
+    return {
+        "rename_date": rename.date.isoformat(), "old_ticker": rename.old, "new_ticker": rename.new,
+        "check": check, "decided_on": decided_on, "applied_for": sorted(applied_for),
+    }
+
+
+def _decided_on(result: Any) -> str:
+    """The tables one fundamentals refusal was decided on."""
+    by_table = {"new_symbol_shared": "shared", "rows_differ": "differing", "backup_outdated": "stale"}
+    if result.check in by_table:
+        return ", ".join(sorted(getattr(result, by_table[result.check]))) or "the tables the check covers"
+    return DECIDED_ON.get(result.check or "", "the tables the check covers, together")
 
 
 def _why(error: Exception) -> str:
@@ -556,10 +593,11 @@ def _why(error: Exception) -> str:
 def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]) -> Dict[str, Dict[str, Any]]:
     """The renames the two existing checks refuse today, for each of ``tables`` (ADR 0142 rule 6).
 
-    Nothing is typed here: ``PriceRenamer`` decides for ``sep`` and ``sfp``, ``FundamentalsRenamer``
-    for the other seven, both as their dry runs do and through this report's own client, which
-    cannot write. A check that cannot run leaves ``ran`` false and says why; the report then counts
-    those tables without it and says so under each.
+    Nothing is typed here: ``PriceRenamer`` decides for ``sep`` and ``sfp``, each on its own rows;
+    ``FundamentalsRenamer`` decides once for the other seven, since it refuses a whole rename, and
+    each refusal says which test it failed and what that test read. Both run as their dry runs do,
+    through this report's own client, which cannot write. A check that cannot run leaves ``ran``
+    false and says why; the report then counts those tables without it and is not complete.
     """
     settings = _settings(memory)
     here = _present(client, ["actions", "tickers", *TABLE_NAMES])
@@ -572,7 +610,9 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
                 raise LookupError(f"the price rename check reads {', '.join(missing)}, which this database lacks")
             results = PriceRenamer(client, settings=settings).run()
             for name in prices:
-                refused = [_refusal(r.rename, r.check or "") for r in results if r.status == REFUSED and r.table == name]
+                refused = [
+                    _refusal(r.rename, r.check or "", name) for r in results if r.status == REFUSED and r.table == name
+                ]
                 found[name] = {"ran": True, "check": "sigmarail-price-renames", "refused": refused}
         except Exception as error:  # the report goes on without the check, and says so
             for name in prices:
@@ -587,7 +627,11 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
             candidates = renamer.candidates()
             results = {(r.rename.date, r.rename.old, r.rename.new): r for r in renamer.check(renamer.unlogged(candidates))}
             hold_steps(candidates, results)
-            refused = [_refusal(r.rename, r.check or "") for r in results.values() if r.status == REFUSED]
+            logged = renamer.logged()
+            refused = [
+                _refusal(r.rename, r.check or "", _decided_on(r), logged.get(key, ()))
+                for key, r in results.items() if r.status == REFUSED
+            ]
             refused.sort(key=lambda r: (r["rename_date"], r["old_ticker"], r["new_ticker"]))
             for name in others:
                 found[name] = {"ran": True, "check": "sigmarail-fundamentals-renames", "refused": refused}
@@ -602,16 +646,31 @@ def not_applied(table: VendorTable, checked: Optional[Dict[str, Any]], merged: D
     notes = []
     if checked is None or not checked["ran"]:
         why = "the rename check was not run" if checked is None else f"the rename check failed ({checked['why']})"
-        notes.append({
-            "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
-            "effect": f"Not applied, because {why}: refused_rename is too low and one_owner too high by the same rows.",
-        })
+        notes.append({"rule": RULE_6, "effect": f"Not applied, because {why}: {UNCOUNTED}."})
     elif len(checked["refused"]) > MOST_REFUSED:
         notes.append({
-            "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
+            "rule": RULE_6,
             "effect": (
                 f"Not applied: the check refuses {len(checked['refused']):,} renames, more than the {MOST_REFUSED:,} "
-                "one query is told of. refused_rename is too low and one_owner too high by the same rows."
+                f"one query is told of. {UNCOUNTED}."
+            ),
+        })
+    elif table.name not in PRICE_TABLES and checked["refused"]:
+        refused = checked["refused"]
+        here = sum(1 for r in refused if table.name in r["decided_on"].split(", "))
+        applied = sum(1 for r in refused if table.name in r["applied_for"])
+        logged = f"None is logged as already applied for {table.name}, so no row is counted as refused that was moved."
+        if applied:
+            logged = (
+                f"Logged as already applied for {table.name}: {applied:,}. For those, refused_rename is too high, "
+                f"and the other outcomes too low, by {table.name}'s rows under their old names."
+            )
+        notes.append({
+            "rule": "Rule 6: a refused rename is refused for every table, whichever table its test failed on.",
+            "effect": (
+                f"Applied. Renames refused: {len(refused):,}, each decided once for the whole rename, on the table "
+                f"and by the test the list of refused renames gives; decided on {table.name}'s own rows: {here:,}. "
+                + logged
             ),
         })
     if not table.prices:
@@ -644,9 +703,11 @@ def not_applied(table: VendorTable, checked: Optional[Dict[str, Any]], merged: D
     notes.append({
         "rule": "Rule 3: two rows of one security with the same remaining key become one row at the re-key.",
         "effect": (
-            "Counted as same_key_pairs from the owned row under the name the security gave up. The row under its "
-            "name today is not checked to be its own, so same_key_pairs may be too high; the rows after the re-key "
-            "are fewer than the rows here by that count."
+            "Counted as same_key_pairs: of the rows one security has under one key, whatever names they are under, "
+            "all but one. Only the row counted is checked to be the security's own; the others are only known to be "
+            "under another of its names (not a refused one) and no later than 92 days after it gave that name up. "
+            "So same_key_pairs may be too high and is never too low; the rows after the re-key are fewer than the "
+            "rows here by that count."
         ),
     })
     return notes
@@ -685,49 +746,66 @@ def read_table(
 def report(
     client: Any, today: date, tables: Sequence[str] = TABLE_NAMES, pieces: int = PIECES,
     examples: int = EXAMPLES, memory: int = MEMORY_LIMIT, progress: Any = None, rename_checks: bool = True,
+    spans: bool = False,
 ) -> Dict[str, Any]:
     """Read everything and return the report. ``client`` only ever gets ``query`` calls.
 
     A table that fails is kept as failed and the tables read before it stay in the report, which
-    then has ``complete`` false. So does a table whose pieces do not add up to its own row count.
+    then has ``complete`` false. So does a table whose pieces do not add up to its own row count, a
+    rename check that fails or refuses more than one query is told of, and an identity query that
+    fails (nothing is counted then). ``incomplete`` says why, a line each. ``spans`` adds the whole
+    list of names and holders, to ``MOST_SPANS`` rows.
     """
     say = progress or (lambda message: None)
     day = {"today": today.isoformat()}
     settings = _settings(memory)
     wanted = [t for t in TABLES if t.name in tables]
-    present = _present(client, [n for t in wanted for n in (t.name, t.backup, t.log)])
+    found: Dict[str, Any] = {
+        "today": today.isoformat(), "pieces": pieces, "memory_limit": memory, "complete": True, "incomplete": [],
+        "rename_checks_run": rename_checks,
+    }
+
+    def stop(why: str) -> None:
+        found["complete"] = False
+        found["incomplete"].append(why)
 
     def ask(sql: str) -> Any:
         return client.query(sql, parameters=day, settings=settings)
 
+    def strings(result: Any) -> List[Dict[str, Optional[str]]]:
+        return [{k: (None if v is None else str(v)) for k, v in zip(result.column_names, row)} for row in result.result_rows]
+
     started = time.monotonic()
-    evidence = ask(summary_sql()).result_rows
-    identity_seconds = round(time.monotonic() - started, 1)
-    conflicts, aside = ask(conflicts_sql()), ask(set_aside_sql())
-    shared = [
-        {k: (None if v is None else str(v)) for k, v in zip(conflicts.column_names, row)}
-        for row in conflicts.result_rows
-    ]
-    crowded = [{"ticker": t, "spans": int(n)} for t, n in ask(crowded_sql()).result_rows]
-    unchecked = int(ask(unchecked_sql()).result_rows[0][0])
+    try:
+        present = _present(client, [n for t in wanted for n in (t.name, t.backup, t.log)])
+        evidence = ask(summary_sql()).result_rows
+        identity_seconds = round(time.monotonic() - started, 1)
+        conflicts, aside = ask(conflicts_sql()), ask(set_aside_sql())
+        shared = strings(conflicts)
+        crowded = [{"ticker": t, "spans": int(n)} for t, n in ask(crowded_sql()).result_rows]
+        unchecked = int(ask(unchecked_sql()).result_rows[0][0])
+        listed = strings(ask(f"SELECT * FROM ({identity_sql()}) LIMIT {MOST_SPANS}")) if spans else None
+    except Exception as error:  # nothing can be counted without the names and their holders
+        stop(f"The queries for the names and the securities that held them failed, so nothing is counted. {_why(error)}")
+        say(f"identity: FAILED, {_why(error)}")
+        return found
     say(f"identity: read in {round(time.monotonic() - started, 1)}s; each query works it out again ({identity_seconds}s)")
-    found: Dict[str, Any] = {
-        "today": today.isoformat(), "pieces": pieces, "memory_limit": memory, "complete": True,
+    found.update({
         "identity": [
             {"evidence": e, "spans": int(n), "securities": int(s), "unidentified_holders": int(u)}
             for e, n, s, u in evidence
         ],
         "identity_seconds": identity_seconds,
-        "renames_not_given_to_todays_holder": {
-            "count": len(aside.result_rows),
-            "all": [{k: str(v) for k, v in zip(aside.column_names, row)} for row in aside.result_rows],
-        },
+        "renames_not_given_to_todays_holder": {"count": len(aside.result_rows), "all": strings(aside)},
         "held_by_two": {
             "count": len(shared), "all": shared, "spans_not_checked": unchecked, "names_not_paired": crowded,
         },
         "refused_renames": {},
         "tables": {},
-    }
+    })
+    if listed is not None:
+        total = sum(int(n) for _, n, _, _ in evidence)
+        found["identity_spans"] = {"count": total, "listed": len(listed), "all": listed}
     checks: Dict[str, Dict[str, Any]] = {}
     if rename_checks:
         started = time.monotonic()
@@ -737,6 +815,21 @@ def report(
             name: {**{k: v for k, v in check.items() if k != "refused"}, "all": check["refused"]}
             for name, check in checks.items()
         }
+        for label in sorted({check["check"] for check in checks.values()}):
+            names = [name for name, check in checks.items() if check["check"] == label]
+            failed = [name for name in names if not checks[name]["ran"]]
+            over = [name for name in names if len(checks[name]["refused"]) > MOST_REFUSED]
+            if failed:
+                stop(
+                    f"The rename check {label} failed ({checks[failed[0]]['why']}). For {', '.join(failed)}, rows under "
+                    "the old name of a refused rename are counted under the other outcomes, including the proven ones."
+                )
+            if over:
+                stop(
+                    f"The rename check {label} refuses more than the {MOST_REFUSED:,} renames one query is told of. "
+                    f"For {', '.join(over)}, rows under the old name of a refused rename are counted under the other "
+                    "outcomes, including the proven ones."
+                )
     for table in wanted:
         if table.name not in present:
             found["tables"][table.name] = {"missing": True}
@@ -747,12 +840,12 @@ def report(
             merged = read_table(client, table, backup, checks.get(table.name), day, pieces, examples, memory, say)
         except Exception as error:  # the tables already read are kept; the report says it is incomplete
             found["tables"][table.name] = {"failed": _why(error)}
-            found["complete"] = False
+            stop(f"{table.name} failed: nothing is counted for it.")
             say(f"{table.name}: FAILED, {_why(error)}")
             continue
         found["tables"][table.name] = merged
         if not merged["rows_match"]:
-            found["complete"] = False
+            stop(f"{table.name}: the pieces do not add up to the table's rows.")
         say(f"{table.name}: {merged['rows']:,} rows in {merged['seconds']}s")
     return found
 
@@ -771,11 +864,43 @@ LABELS = {
 }
 
 
+def _refused_lines(checks: Dict[str, Dict[str, Any]]) -> List[str]:
+    """The refused renames with the test each failed. One list for a check that decides for several tables."""
+    lines: List[str] = []
+    groups: Dict[Tuple[str, str], List[str]] = {}
+    for name, check in checks.items():
+        groups.setdefault((check["check"], name if name in PRICE_TABLES else ""), []).append(name)
+    for (label, _), names in groups.items():
+        check = checks[names[0]]
+        if not check["ran"]:
+            lines += ["", f"Renames {label} refuses today, for {', '.join(names)}: unknown, the check failed."]
+            continue
+        refused = check["all"]
+        lines += ["", f"Renames {label} refuses today, for {', '.join(names)}: {len(refused):,}."]
+        for r in refused[:REFUSED_SHOWN]:
+            applied = f"; logged as applied for {', '.join(r['applied_for'])}" if r["applied_for"] else ""
+            lines.append(
+                f"  {r['rename_date']} {r['old_ticker']} to {r['new_ticker']}: {r['check']}, "
+                f"decided on {r['decided_on']}{applied}"
+            )
+        if len(refused) > REFUSED_SHOWN:
+            lines.append(f"  and {len(refused) - REFUSED_SHOWN:,} more, in the JSON (refused_renames).")
+    return lines
+
+
 def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
     lines = []
     if not found["complete"]:
-        lines += ["INCOMPLETE: at least one table below failed. Do not approve from these counts.", ""]
+        lines.append("INCOMPLETE: do not approve from these counts.")
+        lines += [f"  - {why}" for why in found["incomplete"]] + [""]
+    if not found["rename_checks_run"]:
+        lines += [
+            "The rename checks were not run (--skip-rename-checks): rows under the old name of a refused rename "
+            "are counted under the other outcomes, including the proven ones.", "",
+        ]
     lines += [f"Which security each stored row belongs to, as of {found['today']}. Nothing was changed.", ""]
+    if "identity" not in found:
+        return "\n".join(lines) + "\n"
     lines.append("Names and the securities that held them:")
     for row in found["identity"]:
         lines.append(
@@ -802,6 +927,13 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
         f"  Not checked, because the name has more than {MOST_HOLDERS} holders: {len(crowded):,} names"
         + (f" ({', '.join(c['ticker'] for c in crowded[:examples])})" if crowded else "") + "."
     )
+    listing = found.get("identity_spans")
+    if listing:
+        cut = "" if listing["listed"] == listing["count"] else (
+            f" The list is cut there: it is in ticker order and {listing['count'] - listing['listed']:,} rows are left out."
+        )
+        lines += ["", f"The JSON lists {listing['listed']:,} of the {listing['count']:,} names and holders (identity_spans).{cut}"]
+    lines += _refused_lines(found["refused_renames"])
     for name, table in found["tables"].items():
         lines.append("")
         if table.get("missing"):
@@ -841,7 +973,7 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
         if not table_prices(name):
             lines.append(f"  Owned rows only the two-year start covers: {table['in_start_margin']:,}.")
         lines.append(
-            f"  Owned rows with the same key under the security's name today: {table['same_key_pairs']:,}, "
+            f"  Owned rows with the same key under another of the security's names: {table['same_key_pairs']:,}, "
             f"under {table['tickers_same_key_pairs']:,} tickers."
         )
         lines.append("  Not in these counts:")
@@ -883,7 +1015,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--today", type=date.fromisoformat, default=None, help="Read renames up to this day (default: today)")
     parser.add_argument(
         "--skip-rename-checks", action="store_true",
-        help="Do not run the two rename checks. Rows under a refused rename's old name are then counted with their owner, and the report says so",
+        help="Do not run the two rename checks. Rows under a refused rename's old name are then counted under the other outcomes, and the report says so at the top",
     )
     parser.add_argument("--json", type=Path, help="Also write the whole report here, as JSON. It must be a new file")
     args = parser.parse_args(argv)
@@ -899,6 +1031,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     found = report(
         client, args.today or date.today(), args.tables, args.pieces, args.examples, args.max_memory,
         progress=lambda message: print(message, flush=True), rename_checks=not args.skip_rename_checks,
+        spans=bool(args.json),
     )
     if args.json:
         args.json.write_text(json.dumps(found, indent=2) + "\n", encoding="utf-8")

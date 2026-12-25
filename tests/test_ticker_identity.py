@@ -340,7 +340,11 @@ SEP_COUNTS = {
 # 29 days after its second); OLDA 2, 2, 1 (124 days apart); POLD 2, 2, 1 (210 days); EUP 2, 2, 2;
 # DUP 3 (owned rows part them); RCH, RCG, XYZ, ZOLD, TRI and TWO one each.
 SEP_RUNS = {"10": 17, "100": 16, "400": 14}
-REFUSED_FOLD = {"rename_date": "2015-06-01", "old_ticker": "FOLD", "new_ticker": "FNEW", "check": "values_disagree"}
+# FOLD and FNEW report one quarter with different revenue: decided on sf1, and refused for every table.
+REFUSED_FOLD = {
+    "rename_date": "2015-06-01", "old_ticker": "FOLD", "new_ticker": "FNEW", "check": "values_disagree",
+    "decided_on": "sf1", "applied_for": [],
+}
 
 
 @pytest.fixture(scope="module", params=["local", "server"])
@@ -402,8 +406,10 @@ def test_rows_under_a_refused_renames_old_name_are_counted_apart(found):
     """The refusals are the two rename checks' own, read the way their dry runs read them (rule 6)."""
     refused = found["refused_renames"]
     assert refused["sep"] == {"ran": True, "check": "sigmarail-price-renames", "all": [
-        {"rename_date": "2011-01-03", "old_ticker": "ZOLD", "new_ticker": "ZNEW", "check": "no_tickers_row"},
-        {"rename_date": "2015-06-01", "old_ticker": "POLD", "new_ticker": "PNEW", "check": "before_first_price"},
+        {"rename_date": "2011-01-03", "old_ticker": "ZOLD", "new_ticker": "ZNEW", "check": "no_tickers_row",
+         "decided_on": "sep", "applied_for": []},
+        {"rename_date": "2015-06-01", "old_ticker": "POLD", "new_ticker": "PNEW", "check": "before_first_price",
+         "decided_on": "sep", "applied_for": []},
     ]}
     # The price check's refusals are a table's own: sfp has no POLD rows to refuse.
     assert refused["sfp"]["all"] == []
@@ -413,6 +419,15 @@ def test_rows_under_a_refused_renames_old_name_are_counted_apart(found):
         assert table["refused_renames"] == 1
         assert table["outcomes"]["refused_rename"]["rows"] == 1
         assert table["outcomes"]["refused_rename"]["examples"][0]["ticker"] == "FOLD"
+        # Under every table the refusal reaches: where it was decided, and that no table has it logged as applied.
+        assert table["not_applied"][0] == {
+            "rule": "Rule 6: a refused rename is refused for every table, whichever table its test failed on.",
+            "effect": (
+                "Applied. Renames refused: 1, each decided once for the whole rename, on the table and by the test "
+                f"the list of refused renames gives; decided on {name}'s own rows: {1 if name == 'sf1' else 0}. "
+                f"None is logged as already applied for {name}, so no row is counted as refused that was moved."
+            ),
+        }
     sep = found["tables"]["sep"]
     assert sep["refused_renames"] == 2
     # Within ten days before PNEW's first price the row would be 810's; the refusal gives it a placeholder name.
@@ -511,9 +526,10 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
     ]
     notes = {name: [note["rule"][:6] for note in table["not_applied"]] for name, table in found["tables"].items()}
     assert notes["sep"] == ["Rule 5", "Rule 3"]
-    assert notes["sf1"] == ["Rule 4", "Rule 4", "Rule 5", "Rule 3"]
-    assert notes["sf3"] == ["Rule 4", "Rule 4", "Rule 6", "Rule 5", "Rule 3"]
-    assert "by at most the 2 rows" in found["tables"]["sf1"]["not_applied"][0]["effect"]
+    assert notes["daily"] == ["Rule 6", "Rule 5", "Rule 3"]
+    assert notes["sf1"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 5", "Rule 3"]
+    assert notes["sf3"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 6", "Rule 5", "Rule 3"]
+    assert "by at most the 2 rows" in found["tables"]["sf1"]["not_applied"][1]["effect"]
     # One example of each in the text; the JSON has them all.
     text = ti.as_text(found, examples=1)
     assert text.startswith("Which security each stored row belongs to, as of 2026-12-01. Nothing was changed.")
@@ -526,7 +542,17 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
     assert "      EUP: 1 rows, 2012-06-01 to 2012-06-01; could own: unidentified" in text
     assert "  Renames the rename check refuses today: 2." in text
     assert "  Owned rows only the two-year start covers: 2." in text
-    assert "  Owned rows with the same key under the security's name today: 1, under 1 tickers." in text
+    assert "  Owned rows with the same key under another of the security's names: 1, under 1 tickers." in text
+    # The refused renames with the test each failed: one list for a check that decides for several tables.
+    assert (
+        "\nRenames sigmarail-price-renames refuses today, for sep: 2.\n"
+        "  2011-01-03 ZOLD to ZNEW: no_tickers_row, decided on sep\n"
+        "  2015-06-01 POLD to PNEW: before_first_price, decided on sep\n"
+        "\nRenames sigmarail-price-renames refuses today, for sfp: 0.\n"
+        "\nRenames sigmarail-fundamentals-renames refuses today, for sf1, daily, metrics, sf2, sf3, sf3a, events: 1.\n"
+        "  2015-06-01 FOLD to FNEW: values_disagree, decided on sf1\n"
+    ) in text
+    assert "rename checks were not run" not in text and "identity_spans" not in text
     assert "    - Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms. Not applied:" in text
     assert "INCOMPLETE" not in text and "FAILED" not in text
 
@@ -547,9 +573,86 @@ def test_without_the_rename_checks_the_report_says_which_count_is_too_high(local
     assert (sep["refused_renames"], found["refused_renames"]) == (None, {})
     assert sep["not_applied"][0] == {
         "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
-        "effect": "Not applied, because the rename check was not run: refused_rename is too low and one_owner too high by the same rows.",
+        "effect": (
+            "Not applied, because the rename check was not run: refused_rename is too low, and the other outcomes "
+            "(the proven ones included) too high, by the same rows."
+        ),
     }
-    assert "Not applied, because the rename check was not run" in ti.as_text(found)
+    # Leaving the checks out is the person's choice: said first, and the report is still complete.
+    assert (found["complete"], found["incomplete"], found["rename_checks_run"]) == (True, [], False)
+    assert ti.as_text(found).startswith(
+        "The rename checks were not run (--skip-rename-checks): rows under the old name of a refused rename "
+        "are counted under the other outcomes, including the proven ones.\n\nWhich security each stored row"
+    )
+
+
+def test_leaving_the_rename_checks_out_is_not_a_failure(local, monkeypatch, capsys):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: LocalClient(local.folder))
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    assert ti.main(["--tables", "sep", "--pieces", "1", "--today", "2026-12-01", "--skip-rename-checks"]) == 0
+    assert "\nThe rename checks were not run (--skip-rename-checks)" in capsys.readouterr().out
+
+
+def test_more_refusals_than_one_query_is_told_of_leave_the_report_incomplete(local, monkeypatch):
+    """sep has two refusals. Told of at most one, the report applies none and says so first."""
+    monkeypatch.setattr(ti, "MOST_REFUSED", 1)
+    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1)
+    sep = found["tables"]["sep"]
+    assert _counts(sep) == {**{k: v for k, v in SEP_COUNTS.items() if k != "refused_rename"}, "one_owner": (18, 11)}
+    assert sep["refused_renames"] == 2
+    assert sep["not_applied"][0] == {
+        "rule": "Rule 6: rows under the old name of a refused rename get a placeholder name.",
+        "effect": (
+            "Not applied: the check refuses 2 renames, more than the 1 one query is told of. refused_rename is too "
+            "low, and the other outcomes (the proven ones included) too high, by the same rows."
+        ),
+    }
+    assert found["complete"] is False
+    assert found["incomplete"] == [
+        "The rename check sigmarail-price-renames refuses more than the 1 renames one query is told of. For sep, "
+        "rows under the old name of a refused rename are counted under the other outcomes, including the proven ones."
+    ]
+
+
+def test_a_refusal_counts_only_for_the_rename_of_its_own_day(local):
+    """Told of a rename of OLDA on another day than 100 gave the name up, the report refuses none of OLDA's rows."""
+    table = next(t for t in ti.TABLES if t.name == "sep")
+    parameters = {
+        "today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 5,
+        "refused_old": ["OLDA", "POLD"], "refused_day": ["2015-06-02", "2015-06-01"],
+    }
+    piece = ti.read_piece(ti.read_only(local), table, True, parameters, ti.MEMORY_LIMIT)
+    assert (piece["rows_refused_rename"], piece["rows_one_owner"]) == (1, 17)
+    assert [e["ticker"] for e in piece["examples_refused_rename"]] == ["POLD"]
+
+
+def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(found, monkeypatch):
+    monkeypatch.setattr(ti, "REFUSED_SHOWN", 1)
+    text = ti.as_text(found)
+    assert (
+        "\nRenames sigmarail-price-renames refuses today, for sep: 2.\n"
+        "  2011-01-03 ZOLD to ZNEW: no_tickers_row, decided on sep\n"
+        "  and 1 more, in the JSON (refused_renames).\n"
+    ) in text
+    assert "POLD to PNEW" not in text
+
+
+def test_the_names_and_holders_are_listed_in_full_or_cut_where_the_text_says(local, monkeypatch):
+    found = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+    spans = CROWD + 5 + 16 + 8 + CROWD + 12
+    assert (found["identity_spans"]["count"], found["identity_spans"]["listed"]) == (spans, spans)
+    assert found["identity_spans"]["all"][:2] == [
+        {"permaticker": "200", "ticker": "AAA", "held_from": None, "held_to": "2012-03-01", "evidence": "rename"},
+        {"permaticker": "200", "ticker": "BBB", "held_from": "2012-03-01", "held_to": "2014-05-01", "evidence": "rename"},
+    ]
+    assert f"\nThe JSON lists {spans} of the {spans} names and holders (identity_spans).\n" in ti.as_text(found)
+    monkeypatch.setattr(ti, "MOST_SPANS", 2)
+    cut = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+    assert [e["ticker"] for e in cut["identity_spans"]["all"]] == ["AAA", "BBB"]
+    assert (
+        f"\nThe JSON lists 2 of the {spans} names and holders (identity_spans). The list is cut there: "
+        f"it is in ticker order and {spans - 2} rows are left out.\n"
+    ) in ti.as_text(cut)
 
 
 def test_the_sessions_own_join_setting_does_not_change_the_counts(tmp_path_factory, local):
@@ -593,7 +696,9 @@ def test_a_table_whose_pieces_do_not_add_up_to_its_rows_fails_the_report(tmp_pat
     assert (sep["rows"], sep["stored_rows"], sep["rows_match"]) == (46, 46, True)
     assert (sfp["rows"], sfp["stored_rows"], sfp["rows_match"]) == (2, 3, False)
     text = ti.as_text(found)
-    assert text.startswith("INCOMPLETE: at least one table below failed. Do not approve from these counts.")
+    assert text.startswith(
+        "INCOMPLETE: do not approve from these counts.\n  - sfp: the pieces do not add up to the table's rows.\n\nWhich"
+    )
     assert "  FAILED: the pieces counted 2 rows and the table holds 3." in text
 
 
@@ -625,8 +730,216 @@ def test_a_table_that_fails_leaves_the_others_in_a_report_marked_incomplete(brok
     out = capsys.readouterr().out
     # Progress as it goes, then the report.
     assert "sep: piece 1 of 1" in out and "sep: 1 rows in" in out and "sf2: FAILED" in out and "sfp: 0 rows in" in out
-    assert "\nINCOMPLETE: at least one table below failed. Do not approve from these counts.\n" in out
+    assert "\nINCOMPLETE: do not approve from these counts.\n  - sf2 failed: nothing is counted for it.\n\nWhich" in out
     assert "sf2: FAILED, nothing is counted for it." in out
+
+
+def test_a_fundamentals_check_that_fails_leaves_the_report_incomplete(broken):
+    """A rename with a row under its old name makes the check read sf2, which lacks its key here."""
+    broken.command("INSERT INTO actions (date, ticker, contraticker, action) VALUES ('2015-06-01', 'NEWA', 'OLDA', 'tickerchangefrom')")
+    broken.command("INSERT INTO sf2 (ticker, date) VALUES ('OLDA', '2014-02-03')")
+    found = ti.report(ti.read_only(broken), TODAY, ("sep", "sf2"), pieces=1)
+    check = found["refused_renames"]["sf2"]
+    assert (check["ran"], check["check"], check["all"]) == (False, "sigmarail-fundamentals-renames", [])
+    assert found["refused_renames"]["sep"]["ran"] is True
+    assert found["complete"] is False
+    assert found["incomplete"][0] == (
+        f"The rename check sigmarail-fundamentals-renames failed ({check['why']}). For sf2, rows under the old name "
+        "of a refused rename are counted under the other outcomes, including the proven ones."
+    )
+    assert "\nRenames sigmarail-fundamentals-renames refuses today, for sf2: unknown, the check failed.\n" in ti.as_text(found)
+
+
+def test_identity_queries_that_fail_end_with_a_clear_line_and_a_report_marked_incomplete(tmp_path, monkeypatch, capsys):
+    """No tickers table: nothing says who held a name, so nothing is counted, and nothing is raised."""
+    folder = tmp_path / "db"
+    folder.mkdir()
+    client = LocalClient(folder)
+    client.command(raw_table_ddl("sep"))
+    monkeypatch.setattr("sigmarail.database.get_client", lambda: client)
+    monkeypatch.setattr("sigmarail.config.process_shared_args", lambda args: None)
+    kept = tmp_path / "report.json"
+    assert ti.main(["--tables", "sep", "--pieces", "1", "--today", "2026-12-01", "--json", str(kept)]) == 1
+    found = json.loads(kept.read_text())
+    assert found["complete"] is False and "tables" not in found
+    assert found["incomplete"][0].startswith(
+        "The queries for the names and the securities that held them failed, so nothing is counted. RuntimeError: "
+    )
+    out = capsys.readouterr().out
+    assert "identity: FAILED, RuntimeError" in out
+    assert "\nINCOMPLETE: do not approve from these counts.\n  - The queries for the names" in out
+    assert "Traceback" not in out and "sep:" not in out
+
+
+# A second world for the rules the first one's rows do not separate.
+# 1000 gave BACK up in 2012 and holds it again today. 1100 was HA, then HB. 1200 has rows on and before
+# its first price day. 1300 was KA, then KB. 1400 took QA after the delisted 1401. 1500 was VA.
+# 1600 was RA. 1701 and 1702 both left MV, and no rename says when either took it.
+EDGE_LISTED = [
+    ("SEP", "1000", "BACK", "N", "2008-01-02", "2026-11-30", "2008-03-31"),
+    ("SEP", "1100", "HC", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1200", "MRG", "N", "2010-01-04", "2026-11-30", "2010-03-31"),
+    ("SEP", "1300", "KC", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1400", "QB", "N", "2004-01-02", "2026-11-30", "2004-03-31"),
+    ("SEP", "1401", "QA1", "Y", "2000-01-03", "2003-12-30", "2000-03-31"),
+    ("SEP", "1500", "VB", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1600", "RB", "N", "2010-06-01", "2026-11-30", "2010-06-30"),
+    ("SEP", "1701", "MZ", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "1702", "MW", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+]
+EDGE_RENAMED = [
+    ("2012-03-01", "BMID", "BACK"), ("2014-05-01", "BACK", "BMID"),
+    ("2012-03-01", "HB", "HA"), ("2014-05-01", "HC", "HB"),
+    ("2012-03-01", "KB", "KA"), ("2014-05-01", "KC", "KB"),
+    ("2005-03-01", "QB", "QA"), ("2012-03-01", "VB", "VA"), ("2012-03-01", "RB", "RA"),
+    ("2012-03-01", "MZ", "MV"), ("2013-03-01", "MW", "MV"),
+]
+EDGE_SEP = [
+    ("BACK", "2011-01-03"), ("BMID", "2013-01-02"), ("BACK", "2016-01-04"),
+    ("QA", "2003-06-30"), ("QB", "2003-06-30"),   # 1401's row, and one of the same day under 1400's later name
+    ("MV", "2010-06-01"),                         # a backup row says it was moved on the day both may have taken MV
+]
+# ticker, date, dimension, period, revenue
+EDGE_SF1 = [
+    ("HA", "2012-02-15", "ARQ", "2011-12-31", 5), ("HB", "2012-04-15", "ARQ", "2011-12-31", 5),   # the two agree
+    ("HB", "2014-02-15", "ARQ", "2013-12-31", 9), ("HC", "2014-06-15", "ARQ", "2013-12-31", 8),   # the two disagree
+    ("MRG", "2010-01-04", "ARQ", "2010-01-04", 0),    # on its first price day
+    ("MRG", "2009-12-31", "ARQ", "2009-12-31", 0),    # before it: only the two-year start covers it
+    ("KA", "2012-04-30", "ARQ", "2012-03-31", 3), ("KB", "2012-04-30", "ARQ", "2012-03-31", 3),   # one key, none under KC
+    ("VA", "2012-04-30", "ARQ", "2012-03-31", 3), ("VB", "2012-04-30", "ART", "2012-03-31", 3),   # another dimension
+    ("RA", "2010-03-31", "ARQ", "2010-03-31", 0),     # before 1600's first price
+]
+
+
+@pytest.fixture(scope="module")
+def edge(tmp_path_factory):
+    """tickers, actions, sep, sf1 and daily. There is no sfp, so the price rename check cannot run here."""
+    client = LocalClient(tmp_path_factory.mktemp("edge"))
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sf1", "daily")]
+    for name in ("price_renames.sql", "fundamentals_renames.sql"):
+        statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        f"VALUES {_values(EDGE_LISTED)}",
+        "INSERT INTO actions (date, ticker, contraticker, action) VALUES "
+        + ", ".join(f"('{d}', '{n}', '{o}', 'tickerchangefrom')" for d, n, o in EDGE_RENAMED),
+        "INSERT INTO sep (ticker, date, lastupdated) VALUES " + ", ".join(f"('{t}', '{d}', '{LOADED}')" for t, d in EDGE_SEP),
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(f"('{t}', '{d}', '{m}', '{q}', '{q}', '{LOADED}', {r})" for t, d, m, q, r in EDGE_SF1),
+        "INSERT INTO daily (ticker, date) VALUES ('RA', '2011-12-30')",
+        "INSERT INTO price_history_backup (source_table, ticker, date, new_ticker, rename_date, reason) VALUES "
+        "('sep', 'MX', '2010-06-01', 'MV', '1970-01-01', 'moved')",
+        "INSERT INTO price_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES ('sep', '1970-01-01', 'MX', 'MV')",
+        # RA to RB is logged as applied for daily, and for no other table.
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('daily', '2012-03-01', 'RA', 'RB')",
+    ]
+    for statement in statements:
+        client.command(statement)
+    return client
+
+
+def _edge_piece(edge, name, old=(), day=()):
+    parameters = {
+        "today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 20,
+        "refused_old": list(old), "refused_day": list(day),
+    }
+    table = next(t for t in ti.TABLES if t.name == name)
+    return ti.read_piece(ti.read_only(edge), table, True, parameters, ti.MEMORY_LIMIT)
+
+
+def _piece_examples(piece, outcome):
+    return [(e["ticker"], e["rows"], e["owner"]) for e in piece[f"examples_{outcome}"]]
+
+
+def test_a_security_back_under_the_name_today_keeps_its_rows_when_the_rename_away_is_refused(edge):
+    """1000 gave BACK up on 2012-03-01 and took it back: both BACK rows are under its name today."""
+    piece = _edge_piece(edge, "sep", ["BACK"], ["2012-03-01"])
+    assert piece["rows_refused_rename"] == 0
+    assert _piece_examples(piece, "one_owner") == [("BACK", 2, ["1000"]), ("BMID", 1, ["1000"]), ("QA", 1, ["1401"])]
+
+
+def test_a_logged_move_two_holders_could_have_made_proves_neither(edge):
+    """The backup row was moved on the day both 1701 and 1702 are taken to have had MV from: it names neither.
+
+    A rename gives a name to one security, so two can only share the day they took a name where
+    that day is the unknown start.
+    """
+    piece = _edge_piece(edge, "sep")
+    assert piece["rows_proven_backup"] == 0
+    assert [(e["ticker"], e["could_own"]) for e in piece["examples_two_could_own"]] == [("MV", ["1701", "1702"])]
+
+
+def test_a_same_key_row_of_another_security_is_no_pair(edge):
+    """QA's 2003 row is 1401's; the row of that day under QB is under a later name of 1400, which also held QA."""
+    piece = _edge_piece(edge, "sep")
+    assert ("QA", 1, ["1401"]) in _piece_examples(piece, "one_owner")
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (0, 0)
+
+
+def test_same_key_rows_are_counted_under_any_two_names_and_on_the_whole_key(edge):
+    """KA and KB share a key and KC, the name today, has no row: one pair. VA and VB differ in dimension: none."""
+    piece = _edge_piece(edge, "sf1")
+    assert piece["rows_one_owner"] == 11
+    assert (piece["same_key_pairs"], piece["tickers_same_key_pairs"]) == (1, 1)
+
+
+def test_the_two_year_start_counts_owned_rows_before_the_first_price_day_only(edge):
+    """MRG's row before 2010-01-04 and RA's before 2010-06-01 count; MRG's row on the day does not."""
+    assert _edge_piece(edge, "sf1")["in_start_margin"] == 2
+    # RA's row under a refused rename gets a placeholder name: nobody owns it, so it is not counted.
+    refused = _edge_piece(edge, "sf1", ["RA"], ["2012-03-01"])
+    assert _piece_examples(refused, "refused_rename") == [("RA", 1, ["1600"])]
+    assert refused["in_start_margin"] == 1
+
+
+def test_a_failed_price_check_and_a_step_held_by_a_later_refusal(edge):
+    found = ti.report(ti.read_only(edge), TODAY, ("sep", "sf1", "daily"), pieces=1, examples=20)
+    # No sfp: the price check cannot run, and the report is not complete.
+    why = "LookupError: the price rename check reads sfp, which this database lacks"
+    assert found["refused_renames"]["sep"] == {"ran": False, "check": "sigmarail-price-renames", "why": why, "all": []}
+    assert found["complete"] is False
+    assert found["incomplete"] == [
+        f"The rename check sigmarail-price-renames failed ({why}). For sep, rows under the old name of a refused "
+        "rename are counted under the other outcomes, including the proven ones."
+    ]
+    assert found["tables"]["sep"]["not_applied"][0]["effect"] == (
+        f"Not applied, because the rename check failed ({why}): refused_rename is too low, and the other outcomes "
+        "(the proven ones included) too high, by the same rows."
+    )
+    # HB to HC disagrees on revenue, so HA to HB, which agrees, is held with it. KB and RA share no period
+    # with the name that followed.
+    def refusal(day, old, new, check, on, applied=()):
+        return {"rename_date": day, "old_ticker": old, "new_ticker": new, "check": check, "decided_on": on,
+                "applied_for": list(applied)}
+    refused = [
+        refusal("2012-03-01", "HA", "HB", "later_step_refused", "a later rename of the same company"),
+        refusal("2012-03-01", "RA", "RB", "no_shared_period", "sf1", ["daily"]),
+        refusal("2014-05-01", "HB", "HC", "values_disagree", "sf1"),
+        refusal("2014-05-01", "KB", "KC", "no_shared_period", "sf1"),
+    ]
+    assert found["refused_renames"]["sf1"]["all"] == refused
+    assert found["refused_renames"]["daily"]["all"] == refused
+    sf1 = found["tables"]["sf1"]
+    assert _counts(sf1) == {"one_owner": (6, 5), "refused_rename": (5, 4)}
+    assert sorted(e["ticker"] for e in sf1["outcomes"]["refused_rename"]["examples"]) == ["HA", "HB", "KB", "RA"]
+    # Where a refused rename is logged as applied for the table, the note gives the direction.
+    assert sf1["not_applied"][0]["effect"] == (
+        "Applied. Renames refused: 4, each decided once for the whole rename, on the table and by the test the list "
+        "of refused renames gives; decided on sf1's own rows: 3. None is logged as already applied for sf1, so no "
+        "row is counted as refused that was moved."
+    )
+    daily = found["tables"]["daily"]
+    assert _counts(daily) == {"refused_rename": (1, 1)}
+    assert daily["not_applied"][0]["effect"] == (
+        "Applied. Renames refused: 4, each decided once for the whole rename, on the table and by the test the list "
+        "of refused renames gives; decided on daily's own rows: 0. Logged as already applied for daily: 1. For "
+        "those, refused_rename is too high, and the other outcomes too low, by daily's rows under their old names."
+    )
+    text = ti.as_text(found)
+    assert text.startswith("INCOMPLETE: do not approve from these counts.\n  - The rename check sigmarail-price-renames failed")
+    assert "  2012-03-01 RA to RB: no_shared_period, decided on sf1; logged as applied for daily\n" in text
 
 
 def test_examples_are_the_largest_across_pieces():
