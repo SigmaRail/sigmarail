@@ -24,6 +24,13 @@ const TO_SEE: Partial<Record<SampleCase, string>> = {
     "Press Save, Try again, then Try again on the new version: the sample strategy was changed by someone else, and one change no longer fits.",
   saveLostAndAlreadyIn:
     "Press Save, Try again, then Try again on the new version: the sample strategy was changed by someone else, and already holds every change.",
+  saveLostThenNoAnswer: "Press Save, then Try again: the sample gives no answer to either.",
+  saveLostThenIncomplete: "Press Save, then Try again: the sample refuses the trial as an incomplete request.",
+  saveLostThenRefused:
+    "Press Save, Try again, Try again on the new version, then Save: the first save got no answer, and the sample refuses the second.",
+  saveLostTwice:
+    "Press Save, Try again, Try again on the new version, Save, then Try again: neither save got an answer, and the second was not stored.",
+  refusalNamesNoChange: "Untick any change: the sample refuses the rest without naming one of them.",
   saveSlow: "Press Save: the sample answer takes four seconds.",
 };
 
@@ -41,7 +48,7 @@ function StandIn({ sample, width }: { sample: SampleCase; width: number }) {
       },
       tellAssistant(report: PanelReport) {
         const ticked = `${report.tickedOperations.length} of ${report.proposedOperations} operations ticked`;
-        note(`Told the assistant: ${report.status}, ${ticked}${report.saveNotConfirmed ? ", save not confirmed" : ""}`);
+        note(`Told the assistant: ${report.status}, ${ticked}`);
       },
     };
   }, [sample]);
@@ -104,5 +111,10 @@ export const SaveLandedUnseen = story("saveLandedUnseen");
 export const SaveLostAndStrategyChanged = story("saveLostAndChanged");
 export const SaveLostAndAChangeNoLongerFits = story("saveLostAndNoLongerFits");
 export const SaveLostAndEveryChangeAlreadyIn = story("saveLostAndAlreadyIn");
+export const SaveLostThenTrialGotNoAnswer = story("saveLostThenNoAnswer");
+export const SaveLostThenTrialRefusedAsIncomplete = story("saveLostThenIncomplete");
+export const SaveLostThenLaterSaveRefused = story("saveLostThenRefused");
+export const SaveLostTwice = story("saveLostTwice");
+export const RefusalNamesNoChange = story("refusalNamesNoChange");
 export const LongStrategyName = story("longName");
 export const SavingWithADelayedAnswer = story("saveSlow");
