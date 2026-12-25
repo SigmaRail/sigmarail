@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from .document import (
     DOCUMENT_KIND, DOCUMENT_VERSION, EMPTY_SLOT_TEXT, MISSING_QUERY_TEXT, Allocation, DocumentError, ParamSpec,
-    RegimeBlock, Schedule, StrategyDocument, inline_defs, missing_limit_text, parse_document, validate_document,
+    DECIDE_VALUES, RegimeBlock, Schedule, StrategyDocument, inline_defs, missing_limit_text, parse_document, validate_document,
 )
 from .lang import Diagnostic, parse_expr
 from .lang.nodes import FIELD_TITLES
@@ -639,11 +639,57 @@ def _change_order(before: dict[str, Any], after: dict[str, Any], a: dict[str, An
     return keys
 
 
+#: Titles of the parts that have no title of their own (#1480, decision 3). The schedule's is the
+#: Spec's title for that setting and is read from there.
+_PART_TITLES = {"name": "Strategy name", "regime": "Market regime", "universe.query": "Universe query",
+                "risk.mode": "Risk mode"}
+_RULE_ORDER_TITLE = "Rule order"
+
+
+def _rule_name(rule: Any) -> tuple[str, str]:
+    """``(label, ID)`` of a stored rule; the label is empty when it is missing, empty or only spaces."""
+    label = rule.get("label") if isinstance(rule, dict) else None
+    rule_id = rule.get("id") if isinstance(rule, dict) else None
+    return (label if isinstance(label, str) and label.strip() else ""), str(rule_id)
+
+
+def _order_text(document: dict[str, Any], slot: str) -> str:
+    """The slot's rules in order, joined by ", then ". A rule is named by its label, or by its ID
+    when the label is blank. Where two rules would get the same name, each is written as its label
+    then its ID in brackets, or as its ID alone when its label is blank."""
+    named = [_rule_name(rule) for rule in _slot_rules(document, slot)]
+    names = [label or rule_id for label, rule_id in named]
+    return ", then ".join(
+        name if names.count(name) == 1 else (f"{label} ({rule_id})" if label else rule_id)
+        for name, (label, rule_id) in zip(names, named))
+
+
+def _schedule_text(value: Any) -> str | None:
+    """The served title of the time, then the minutes when they are stored: what the document
+    says, not what runs. None when the time has no served title or the minutes are not a whole number."""
+    if not isinstance(value, dict) or not isinstance(value.get("decide"), str):
+        return None
+    title = DECIDE_VALUES.get(value["decide"], {}).get("title")
+    minutes = value.get("minutes")
+    if title is None or minutes is None:
+        return title
+    if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes != int(minutes):
+        return None
+    return f"{title}; {Schedule.model_fields['minutes'].title}: {int(minutes)}"
+
+
+def _risk_mode_text(value: Any) -> str | None:
+    from .authoring_v3 import RISK_MODE_TEXT  # that module builds on this package's documents
+
+    return RISK_MODE_TEXT[value][0] if isinstance(value, str) and value in RISK_MODE_TEXT else None
+
+
 def _item_text(item: str, value: Any) -> tuple[str | None, str | None, str | None]:
     """``(title, unit, display)`` of an item as the Spec serves them; None where it has none.
 
     An allocation setting has its field's served title, the words shown beside its value and its
-    display hint. A rule is titled by its label, or else its ID; a param or def by its name.
+    display hint. A rule is titled by its label, or by its ID when the label is empty or only
+    spaces; a param or def by its name. The six parts with no title of their own have a fixed one.
     """
     head, _, name = item.partition(".")
     if item.startswith("portfolio.allocation."):
@@ -652,9 +698,15 @@ def _item_text(item: str, value: Any) -> tuple[str | None, str | None, str | Non
         return (info.title if info is not None else None) or None, extra.get("unit_text"), extra.get("display")
     if head in ("params", "defs"):
         return name, None, None
+    if _is_rule_order(item):
+        return _RULE_ORDER_TITLE, None, None
+    if item == "schedule":
+        return Schedule.model_fields["decide"].title, None, None
+    if item in _PART_TITLES:
+        return _PART_TITLES[item], None, None
     if name.startswith("rule."):
-        label = value.get("label") if isinstance(value, dict) else None
-        return (label if isinstance(label, str) and label else name.removeprefix("rule.")), None, None
+        label, _ = _rule_name(value)
+        return label or name.removeprefix("rule."), None, None
     return None, None, None
 
 
@@ -667,11 +719,14 @@ def describe_changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict
     ``unit`` and ``display`` of the part (None where the Spec has none).
 
     ``described`` is ``[{path, before, after}]``: the plain description on each side, from
-    :func:`describe_rules` and :func:`describe_expressions` with their paths. A rule has one line.
-    Any other item has a line for each of its expressions whose description differs. A description
-    is None when that side has no such part or the part doesn't parse; that never means the part
-    is unchanged, and a change is never left out because it can't be described. A name, a
-    schedule, a param, the regime and the Risk mode have no descriptions.
+    :func:`describe_rules` and :func:`describe_expressions` with their paths. A rule has one line,
+    its own description; a rule added to a slot that then holds other rules has a second, with path
+    ``<slot>.order``, ``before`` None and ``after`` the slot's rules in order after the change.
+    The schedule, the Risk mode and a rule order have one line, built from served titles and left
+    out when both sides read the same. Any other item has a line for each of its expressions whose
+    description differs. A description is None when that side has no such part or the part can't
+    be described; that never means the part is unchanged, and a change is never left out because
+    it can't be described. A name, a param and the regime have no descriptions.
 
     ``<slot>.order`` is listed, as ``moved``, only when rules on both sides are in a different
     order. Two equal documents give an empty list.
@@ -690,15 +745,27 @@ def describe_changes(before: dict[str, Any], after: dict[str, Any]) -> list[dict
             if key not in a or key not in b or not _moved(a[key], b[key]):
                 continue
             change = "moved"
+            slot = key.removesuffix(".order")
+            described = [{"path": key, "before": _order_text(before, slot), "after": _order_text(after, slot)}]
         else:
             change = "added" if key not in a else "removed" if key not in b else "changed"
             if ".rule." in key:
                 described = [{"path": key, "before": rules[0].get(key), "after": rules[1].get(key)}]
+                slot = key.partition(".")[0]
+                if change == "added" and len(b[f"{slot}.order"]) > 1:
+                    described.append({"path": f"{slot}.order", "before": None, "after": _order_text(after, slot)})
+            elif key in ("schedule", "risk.mode"):
+                text = _schedule_text if key == "schedule" else _risk_mode_text
+                described = [{"path": key, "before": text(a.get(key)), "after": text(b.get(key))}]
             else:
                 paths = [p for p in dict.fromkeys([*expressions[0], *expressions[1]])
                          if p == key or p.startswith((f"{key}.", f"{key}["))]
                 described = [{"path": p, "before": expressions[0].get(p), "after": expressions[1].get(p)}
                              for p in paths if expressions[0].get(p) != expressions[1].get(p)]
+        if not _is_rule_order(key) and ".rule." not in key:
+            described = [line for line in described if line["before"] != line["after"]]
+        elif _is_rule_order(key) and described[0]["before"] == described[0]["after"]:
+            described = []
         title, unit, display = _item_text(key, b[key] if key in b else a[key])
         out.append({"item": key, "change": change, "before": a.get(key), "after": b.get(key),
                     "described": described, "title": title, "unit": unit, "display": display})
@@ -821,10 +888,13 @@ class EditError(ValueError):
 class EditResult:
     document: dict[str, Any]
     touched: frozenset[str] = field(default_factory=frozenset)
-    #: For each touched item, the positions in ``operations`` of the operations that changed it.
-    #: A slot's rule order counts an operation only when it reorders rules that were already
-    #: there. When no single operation did but those rules still end in a different order (one
-    #: removed and added back elsewhere), every operation that changed the slot's rule list is.
+    #: For each touched item, the positions in ``operations`` of the operations named on it. An
+    #: operation is named on each item whose value it changed. One that adds, removes or moves a
+    #: rule is named on that rule's item when it is touched, on ``<slot>.order`` when
+    #: :func:`describe_changes` lists it (rules on both sides in a different order) and the rule is
+    #: in the slot on both sides, and otherwise on every rule added to that slot. Every item
+    #: ``describe_changes`` lists names at least one operation; a ``<slot>.order`` it doesn't list
+    #: names none.
     changed_by: dict[str, tuple[int, ...]] = field(default_factory=dict)
 
 
@@ -943,28 +1013,37 @@ def apply(document: dict[str, Any], operations: Sequence[Any]) -> EditResult:
         raise EditError(0, "invalid_outline", f"the document can't be edited: {outline[0].path}: {outline[0].message}")
     doc = copy.deepcopy(document)
     steps: dict[str, list[int]] = {}
-    reorders: dict[str, list[int]] = {}
+    rule_steps: list[tuple[int, str, str]] = []  # (operation, slot, rule ID) for each rule added, removed or moved
     for index, data in enumerate(operations):
         op = data if isinstance(data, _Op) else parse_operation(data, index)
         was = _snapshot(doc)  # an operation changes rules in place, so compare canonical text
         _apply_one(doc, op, index)
         now = _snapshot(doc)
-        for key in set(was) | set(now):
+        for key in dict.fromkeys([*was, *now]):
             if was.get(key) == now.get(key):
                 continue
-            steps.setdefault(key, []).append(index)
-            if _is_rule_order(key) and key in was and key in now and _moved(json.loads(was[key]),
-                                                                                json.loads(now[key])):
-                reorders.setdefault(key, []).append(index)
+            if not _is_rule_order(key):
+                steps.setdefault(key, []).append(index)
+            slot, _, rule_id = key.partition(".rule.")
+            if rule_id and slot in SLOTS and (key not in was or key not in now):
+                rule_steps.append((index, slot, rule_id))
+        if isinstance(op, MoveRule):
+            rule_steps.append((index, op.slot, op.rule))
     start, end = items(document), items(doc)
     touched = frozenset(changed_items(document, doc))
-    changed_by: dict[str, tuple[int, ...]] = {}
-    for key in touched:
-        by = steps[key]
-        if _is_rule_order(key):
-            moved = key in start and key in end and _moved(start[key], end[key])
-            by = reorders.get(key) or (by if moved else [])
-        changed_by[key] = tuple(by)
+    named: dict[str, set[int]] = {key: set(steps.get(key, ())) for key in touched}
+    for index, slot, rule_id in rule_steps:
+        rule_key, order_key = f"{slot}.rule.{rule_id}", f"{slot}.order"
+        before, after = start.get(order_key), end.get(order_key)
+        on = [rule_key] if rule_key in touched else []
+        if (before is not None and after is not None and _moved(before, after)
+                and rule_id in before and rule_id in after):
+            on.append(order_key)
+        if not on:
+            on = [f"{slot}.rule.{added}" for added in after or () if added not in (before or ())]
+        for key in on:
+            named[key].add(index)
+    changed_by = {key: tuple(sorted(by)) for key, by in named.items()}
     return EditResult(doc, touched, changed_by)
 
 

@@ -550,6 +550,12 @@ P1 = ("when Position open and Relative strength rating (percentile 0-100) is kno
       "Relative strength rating (percentile 0-100) is below parameter exit_rs): exit the whole position")
 P2 = "when not (Position open) and not (Order working): target a weight of 0.95 / parameter max_names"
 NO_TEXT = {"title": None, "unit": None, "display": None}
+A1_LABEL = "Long while rated high enough and above the 200-day average"
+P1_LABEL, P2_LABEL = "Exit leaders that lost leadership", "Enter at an equal weight"
+
+
+def titled(title):
+    return {"title": title, "unit": None, "display": None}
 
 
 def changes(operations, base=None):
@@ -562,7 +568,7 @@ def test_equal_documents_have_no_changes():
     assert changes([label("alpha", "a1", "Long while rated high enough and above the 200-day average")]) == []
 
 
-def test_an_added_a_removed_and_an_edited_rule_each_have_one_described_line():
+def test_an_added_a_removed_and_an_edited_rule_are_each_described():
     after = apply(leaders(), [
         {"op": "add_rule", "slot": "alpha", "after": "a1", "rule": RULE},
         {"op": "remove_rule", "slot": "portfolio", "rule": "p2"},
@@ -573,7 +579,8 @@ def test_an_added_a_removed_and_an_edited_rule_each_have_one_described_line():
     assert edits.describe_changes(leaders(), after) == [
         {"item": "alpha.rule.a2", "change": "added", "before": None, "after": RULE,
          "described": [{"path": "alpha.rule.a2", "before": None,
-                        "after": "when true: emit an up insight for 1 sessions"}],
+                        "after": "when true: emit an up insight for 1 sessions"},
+                       {"path": "alpha.order", "before": None, "after": f"{A1_LABEL}, then Second"}],
          "title": "Second", "unit": None, "display": None},
         {"item": "portfolio.rule.p2", "change": "removed", "before": leaders()["portfolio"]["rules"][1], "after": None,
          "described": [{"path": "portfolio.rule.p2", "before": P2, "after": None}],
@@ -589,7 +596,9 @@ def test_an_added_a_removed_and_an_edited_rule_each_have_one_described_line():
 def test_a_moved_rule_is_one_change_to_the_rule_order():
     assert changes([{"op": "move_rule", "slot": "portfolio", "rule": "p2", "after": None}]) == [
         {"item": "portfolio.order", "change": "moved", "before": ["p1", "p2"], "after": ["p2", "p1"],
-         "described": [], **NO_TEXT}]
+         "described": [{"path": "portfolio.order", "before": f"{P1_LABEL}, then {P2_LABEL}",
+                        "after": f"{P2_LABEL}, then {P1_LABEL}"}],
+         **titled("Rule order")}]
 
 
 def test_an_added_or_removed_rule_is_not_also_reported_as_moved():
@@ -602,7 +611,7 @@ def test_an_added_or_removed_rule_is_not_also_reported_as_moved():
         ("risk.mode", "changed")]
 
 
-def test_parts_whose_value_is_the_description_have_no_described_lines():
+def test_each_fixed_part_has_its_title_and_a_name_a_param_and_the_regime_have_no_described_lines():
     regime = {"benchmark": "SPY"}
     got = changes([
         {"op": "set_name", "value": "Leaders"},
@@ -614,16 +623,21 @@ def test_parts_whose_value_is_the_description_have_no_described_lines():
     ])
     assert got == [
         {"item": "name", "change": "changed", "before": "Liquid relative-strength leaders", "after": "Leaders",
-         "described": [], **NO_TEXT},
+         "described": [], **titled("Strategy name")},
         {"item": "params.min_rs", "change": "changed", "before": {"type": "number", "value": 80, "min": 75, "max": 95},
          "after": {"type": "number", "value": 85, "min": 75, "max": 95}, "described": [],
          "title": "min_rs", "unit": None, "display": None},
         {"item": "params.fresh", "change": "added", "before": None, "after": {"type": "bool", "value": True},
          "described": [], "title": "fresh", "unit": None, "display": None},
         {"item": "schedule", "change": "changed", "before": {"decide": "at_close"}, "after": {"decide": "at_open"},
-         "described": [], **NO_TEXT},
-        {"item": "regime", "change": "added", "before": None, "after": regime, "described": [], **NO_TEXT},
-        {"item": "risk.mode", "change": "changed", "before": "none", "after": "rules", "described": [], **NO_TEXT},
+         # at_open is no time the Spec knows, so that side has no description.
+         "described": [{"path": "schedule", "before": "Trade at the close", "after": None}],
+         **titled("When it trades")},
+        {"item": "regime", "change": "added", "before": None, "after": regime, "described": [],
+         **titled("Market regime")},
+        {"item": "risk.mode", "change": "changed", "before": "none", "after": "rules",
+         "described": [{"path": "risk.mode", "before": "No Risk rules", "after": "Risk rules"}],
+         **titled("Risk mode")},
     ]
 
 
@@ -683,7 +697,7 @@ def test_a_query_whose_filter_changes_lists_that_filter_only():
          "described": [{"path": "universe.query.where",
                         "before": "liquid and Relative strength rating (percentile 0-100) is at least 50",
                         "after": "Relative strength rating (percentile 0-100) is at least 90"}],
-         **NO_TEXT}]
+         **titled("Universe query")}]
 
 
 def test_a_rule_that_does_not_parse_is_listed_with_a_null_description_and_both_values():
@@ -700,7 +714,8 @@ def test_a_rule_with_no_label_is_titled_by_its_id():
     bare = {"id": "a9", "when": {"type": "lit", "value": True}, "then": []}
     got = changes([{"op": "add_rule", "slot": "alpha", "after": None, "rule": bare}])
     assert [(c["item"], c["title"], c["described"]) for c in got] == [
-        ("alpha.rule.a9", "a9", [{"path": "alpha.rule.a9", "before": None, "after": None}])]
+        ("alpha.rule.a9", "a9", [{"path": "alpha.rule.a9", "before": None, "after": None},
+                                 {"path": "alpha.order", "before": None, "after": f"a9, then {A1_LABEL}"}])]
 
 
 def test_every_change_is_an_item_in_document_order():
@@ -845,3 +860,269 @@ def test_merge_keeps_a_param_a_def_and_a_rule_named_order():
     assert merged.document["defs"]["order"] == {"type": "lit", "value": 1}
     assert [rule["id"] for rule in merged.document["alpha"]["rules"]] == ["order", "a1"]
     assert merged.document["portfolio"]["rules"][0]["label"] == "theirs"
+
+
+# ----- titles and the described lines built from served titles (#1480, decision 3) ---------------
+
+
+def test_a_rules_title_is_its_label_or_its_id_when_the_label_is_blank():
+    got = changes([label("alpha", "a1", "Named"), label("portfolio", "p1", "   "), label("portfolio", "p2", "")])
+    assert [(c["item"], c["title"]) for c in got] == [
+        ("alpha.rule.a1", "Named"), ("portfolio.rule.p1", "p1"), ("portfolio.rule.p2", "p2")]
+
+
+def test_a_removed_regime_and_a_changed_one_keep_the_title():
+    base = apply(leaders(), [{"op": "set_regime", "value": {"benchmark": "SPY"}}]).document
+    assert [(c["change"], c["title"], c["described"]) for c in changes(
+        [{"op": "set_regime", "value": None}], base)] == [("removed", "Market regime", [])]
+    assert [(c["change"], c["title"], c["described"]) for c in changes(
+        [{"op": "set_regime", "value": {"benchmark": "QQQ"}}], base)] == [("changed", "Market regime", [])]
+
+
+def schedule_line(before, after):
+    """The schedule's entry between two stored schedules, as (item, change, title, described)."""
+    one, two = leaders(), leaders()
+    one["schedule"], two["schedule"] = before, after
+    return [(c["item"], c["change"], c["title"], c["described"]) for c in edits.describe_changes(one, two)]
+
+
+SCHEDULE_STATES = [
+    # minutes absent: the time's served title alone
+    ({"decide": "at_close"}, {"decide": "before_open"}, "Trade at the close", "Trade at the open"),
+    # minutes null reads as minutes absent
+    ({"decide": "at_close"}, {"decide": "before_open", "minutes": None}, "Trade at the close", "Trade at the open"),
+    # minutes present: the title, then the minutes' served title and the number
+    ({"decide": "at_close"}, {"decide": "before_open", "minutes": 30},
+     "Trade at the close", "Trade at the open; Minutes before the open: 30"),
+    # a change to the minutes alone
+    ({"decide": "before_open", "minutes": 30}, {"decide": "before_open", "minutes": 45},
+     "Trade at the open; Minutes before the open: 30", "Trade at the open; Minutes before the open: 45"),
+    # what is stored, not what runs: minutes kept with a trade at the close
+    ({"decide": "before_open", "minutes": 30}, {"decide": "at_close", "minutes": 30},
+     "Trade at the open; Minutes before the open: 30", "Trade at the close; Minutes before the open: 30"),
+    # minutes that are not a whole number: that side is null, and the line is kept
+    ({"decide": "before_open", "minutes": 30}, {"decide": "before_open", "minutes": "30"},
+     "Trade at the open; Minutes before the open: 30", None),
+    ({"decide": "before_open", "minutes": 30}, {"decide": "before_open", "minutes": True},
+     "Trade at the open; Minutes before the open: 30", None),
+    ({"decide": "before_open", "minutes": 30}, {"decide": "before_open", "minutes": 30.5},
+     "Trade at the open; Minutes before the open: 30", None),
+    # a time the Spec doesn't know, or none: null on that side
+    ({"decide": "at_noon"}, {"decide": "at_close"}, None, "Trade at the close"),
+    ({}, {"decide": "at_close"}, None, "Trade at the close"),
+]
+
+
+@pytest.mark.parametrize(("before", "after", "was", "now"), SCHEDULE_STATES)
+def test_the_schedule_is_described_by_its_served_titles(before, after, was, now):
+    assert schedule_line(before, after) == [
+        ("schedule", "changed", "When it trades", [{"path": "schedule", "before": was, "after": now}])]
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    ({"decide": "at_noon"}, {"decide": "at_dusk"}),                                          # both null
+    ({"decide": "before_open", "minutes": 30.5}, {"decide": "before_open", "minutes": "x"}),  # both null
+    ({"decide": "at_close"}, {"decide": "at_close", "minutes": None}),                       # both read the same
+])
+def test_a_schedule_line_that_reads_the_same_on_both_sides_is_left_out(before, after):
+    assert schedule_line(before, after) == [("schedule", "changed", "When it trades", [])]
+
+
+def test_the_risk_mode_is_described_by_the_modes_served_title_both_ways():
+    base = apply(leaders(), [{"op": "set_risk_mode", "mode": "rules"}]).document
+    got = changes([{"op": "set_risk_mode", "mode": "none"}], base)
+    assert [(c["item"], c["title"], c["described"]) for c in got] == [
+        ("risk.mode", "Risk mode", [{"path": "risk.mode", "before": "Risk rules", "after": "No Risk rules"}])]
+
+
+def order_line(rules_before, rules_after):
+    """The rule order's title and lines for Portfolio rules given as ``(ID, label)`` in order on each side."""
+    def doc(rules):
+        document = leaders()
+        document["portfolio"]["rules"] = [
+            {"id": rule_id, "when": RULE["when"], "then": RULE["then"], **({} if text is None else {"label": text})}
+            for rule_id, text in rules]
+        return document
+    got = edits.describe_changes(doc(rules_before), doc(rules_after))
+    return [(c["title"], c["described"]) for c in got if c["item"] == "portfolio.order"]
+
+
+def test_a_rule_order_is_described_by_its_rules_names_joined_by_then():
+    assert order_line([("x1", "Sell, all"), ("x2", "Buy"), ("x3", None), ("x4", "  ")],
+                      [("x4", "  "), ("x3", None), ("x2", "Buy"), ("x1", "Sell, all")]) == [
+        ("Rule order", [{"path": "portfolio.order", "before": "Sell, all, then Buy, then x3, then x4",
+                         "after": "x4, then x3, then Buy, then Sell, all"}])]
+
+
+def test_rules_that_would_get_the_same_name_are_written_with_their_ids():
+    # Two equal labels on both sides: without the IDs both sides would read the same.
+    assert order_line([("exit-20", "Exit"), ("exit-50", "Exit"), ("b", "Buy")],
+                      [("exit-50", "Exit"), ("exit-20", "Exit"), ("b", "Buy")]) == [
+        ("Rule order", [{"path": "portfolio.order", "before": "Exit (exit-20), then Exit (exit-50), then Buy",
+                         "after": "Exit (exit-50), then Exit (exit-20), then Buy"}])]
+    # Decided for each side by itself: the labels are equal only after the change.
+    assert order_line([("x1", "Exit"), ("x2", "Trim")], [("x2", "Exit"), ("x1", "Exit")]) == [
+        ("Rule order", [{"path": "portfolio.order", "before": "Exit, then Trim",
+                         "after": "Exit (x2), then Exit (x1)"}])]
+    # A rule with no label whose ID is another rule's label is written as its ID alone.
+    assert order_line([("exit", None), ("x2", "exit")], [("x2", "exit"), ("exit", None)]) == [
+        ("Rule order", [{"path": "portfolio.order", "before": "exit, then exit (x2)",
+                         "after": "exit (x2), then exit"}])]
+
+
+def test_rules_that_swap_both_labels_and_places_leave_the_order_line_out():
+    assert order_line([("x1", "Exit"), ("x2", "Trim")], [("x2", "Exit"), ("x1", "Trim")]) == [("Rule order", [])]
+
+
+def test_an_added_rule_has_a_second_line_only_when_the_slot_then_holds_other_rules():
+    first = {**RULE, "id": "p0", "label": P2_LABEL}  # the same label as p2, so both are written with their IDs
+    got = changes([{"op": "add_rule", "slot": "portfolio", "after": "p1", "rule": first}])
+    assert [(c["item"], c["title"], c["described"][1:]) for c in got] == [
+        ("portfolio.rule.p0", P2_LABEL, [{"path": "portfolio.order", "before": None,
+                                          "after": f"{P1_LABEL}, then {P2_LABEL} (p0), then {P2_LABEL} (p2)"}])]
+    # The slot's only rule: one line, the rule's own description.
+    empty = apply(leaders(), [{"op": "remove_rule", "slot": "alpha", "rule": "a1"}]).document
+    alone = changes([{"op": "add_rule", "slot": "alpha", "after": None, "rule": RULE}], empty)
+    assert [(c["item"], c["described"]) for c in alone] == [
+        ("alpha.rule.a2", [{"path": "alpha.rule.a2", "before": None,
+                            "after": "when true: emit an up insight for 1 sessions"}])]
+    # A removed or a changed rule has no second line.
+    other = changes([{"op": "remove_rule", "slot": "portfolio", "rule": "p1"}, label("alpha", "a1", "x")])
+    assert [(c["item"], [line["path"] for line in c["described"]]) for c in other] == [
+        ("alpha.rule.a1", ["alpha.rule.a1"]), ("portfolio.rule.p1", ["portfolio.rule.p1"])]
+
+
+# ----- which operations an entry names when rules are added, removed and moved (#1480 ruling) ----
+
+
+def add(rule, after=None, slot="portfolio"):
+    return {"op": "add_rule", "slot": slot, "after": after,
+            "rule": rule if isinstance(rule, dict) else {**RULE, "id": rule}}
+
+
+def remove(rule, slot="portfolio"):
+    return {"op": "remove_rule", "slot": slot, "rule": rule}
+
+
+def move(rule, after=None, slot="portfolio"):
+    return {"op": "move_rule", "slot": slot, "rule": rule, "after": after}
+
+
+def named(operations, base=None):
+    """``{item: (change, operations named)}`` for each entry of the change list."""
+    base = base or leaders()
+    result = apply(base, operations)
+    return {c["item"]: (c["change"], result.changed_by[c["item"]])
+            for c in edits.describe_changes(base, result.document)}
+
+
+def one_rule():
+    """Leaders with Portfolio holding p1 alone."""
+    return apply(leaders(), [remove("p2")]).document
+
+
+def test_case_a_the_rule_order_names_the_moves_and_the_remove_and_add_that_cause_it():
+    p1 = leaders()["portfolio"]["rules"][0]
+    operations = [move("p2"), move("p2", "p1"), remove("p1"), add(p1, "p2")]
+    assert ids(apply(leaders(), operations).document, "portfolio") == ["p2", "p1"]
+    assert named(operations) == {"portfolio.order": ("moved", (0, 1, 2, 3))}
+
+
+def test_case_b_a_move_of_a_rule_added_in_the_same_list_is_named_on_that_rule():
+    operations = [add("p0", "p2"), move("p0")]
+    assert ids(apply(leaders(), operations).document, "portfolio") == ["p0", "p1", "p2"]
+    assert named(operations) == {"portfolio.rule.p0": ("added", (0, 1))}
+
+
+def test_a_set_rule_on_a_rule_added_in_the_same_list_is_named_on_that_rule():
+    assert named([add("p0"), label("portfolio", "p0", "New")]) == {"portfolio.rule.p0": ("added", (0, 1))}
+
+
+def test_a_move_no_entry_would_name_is_named_on_every_rule_added_to_the_slot():
+    # Only p1 is on both sides, so there is no order entry, and p1 itself is unchanged.
+    assert named([add("p0"), move("p1", "p0")], one_rule()) == {"portfolio.rule.p0": ("added", (0, 1))}
+    assert named([add("p0"), add("p9"), move("p1", "p9")], one_rule()) == {
+        "portfolio.rule.p0": ("added", (0, 2)), "portfolio.rule.p9": ("added", (1, 2))}
+    # A rule added to another slot is not named: the move is of a Portfolio rule.
+    assert named([add("a9", slot="alpha"), add("p0"), move("p1", "p0")], one_rule()) == {
+        "alpha.rule.a9": ("added", (0,)), "portfolio.rule.p0": ("added", (1, 2))}
+
+
+def test_a_rule_removed_and_added_back_changed_and_elsewhere_is_named_on_the_rule_and_the_order():
+    p1 = {**leaders()["portfolio"]["rules"][0], "label": "Changed"}
+    assert named([remove("p1"), add(p1, "p2")]) == {
+        "portfolio.rule.p1": ("changed", (0, 1)), "portfolio.order": ("moved", (0, 1))}
+
+
+def test_an_added_rule_and_a_separate_move_of_two_old_rules_share_no_operation():
+    assert named([add("p0"), move("p2", "p0")]) == {
+        "portfolio.rule.p0": ("added", (0,)), "portfolio.order": ("moved", (1,))}
+
+
+def test_moves_that_cancel_each_other_list_nothing():
+    result = apply(leaders(), [move("p2"), move("p2", "p1")])
+    assert edits.describe_changes(leaders(), result.document) == []
+    assert {key: by for key, by in result.changed_by.items() if by} == {}
+
+
+def test_an_operation_is_named_by_no_entry_only_when_nothing_it_touched_is_listed():
+    # Removed and added back as it was, in the same place: nothing is listed for it.
+    p1 = leaders()["portfolio"]["rules"][0]
+    assert named([remove("p1"), add(p1), label("alpha", "a1", "x")]) == {"alpha.rule.a1": ("changed", (2,))}
+    # A move that leaves the rule where it is, with no rule added to the slot.
+    assert named([move("p1"), label("alpha", "a1", "x")]) == {"alpha.rule.a1": ("changed", (1,))}
+
+
+def _generated_operations(seed):
+    """A base document and a list of Portfolio rule operations that all apply to it in turn."""
+    import random
+
+    rng = random.Random(seed)
+    base = leaders() if seed % 3 else one_rule()
+    doc, operations, spare = base, [], [f"n{i}" for i in range(4)]
+    removed: dict[str, dict] = {}
+    for _ in range(rng.randint(1, 7)):
+        here = ids(doc, "portfolio")
+        after = rng.choice([None, *here])
+        kind = rng.choice(["add", "add_back", "remove", "move", "move", "label"])
+        if kind == "add" and spare:
+            operation = add(spare.pop(), after)
+        elif kind == "add_back" and removed:
+            rule_id = rng.choice(sorted(removed))
+            operation = add({**removed.pop(rule_id), **({"label": "back"} if rng.random() < 0.5 else {})}, after)
+        elif kind == "remove" and here:
+            operation = remove(rng.choice(here))
+            removed[operation["rule"]] = next(r for r in doc["portfolio"]["rules"] if r["id"] == operation["rule"])
+        elif kind == "move" and here:
+            rule_id = rng.choice(here)
+            operation = move(rule_id, rng.choice([None, *[r for r in here if r != rule_id]]))
+        elif kind == "label" and here:
+            operation = label("portfolio", rng.choice(here), rng.choice(["one", "two"]))
+        else:
+            continue
+        doc = apply(doc, [operation]).document
+        operations.append(operation)
+    return base, operations
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_the_naming_rule_holds_over_generated_operation_lists(seed):
+    base, operations = _generated_operations(seed)
+    result = apply(base, operations)
+    entries = {c["item"]: c for c in edits.describe_changes(base, result.document)}
+    names = {item: set(result.changed_by[item]) for item in entries}
+    assert all(names.values()), ("every entry names at least one operation", operations)
+    assert all(index in range(len(operations)) for by in names.values() for index in by)
+
+    before, after = ids(base, "portfolio"), ids(result.document, "portfolio")
+    added = {f"portfolio.rule.{rule}" for rule in after if rule not in before}
+    for index, operation in enumerate(operations):
+        if operation["op"] == "set_rule":
+            continue  # it changes a rule's value only; the tests above pin where it is named
+        rule = operation["rule"]["id"] if operation["op"] == "add_rule" else operation["rule"]
+        expected = {f"portfolio.rule.{rule}"} & set(entries)                     # 1: the rule's own entry
+        if "portfolio.order" in entries and rule in before and rule in after:
+            expected.add("portfolio.order")                                      # 2: the slot's rule order
+        if not expected:
+            expected = added                                                     # 3: every rule added to the slot
+        assert {item for item, by in names.items() if index in by} == expected, (index, operations)
