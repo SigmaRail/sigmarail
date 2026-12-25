@@ -1255,19 +1255,20 @@ def get_ticker_candles(
     if not start_date or not end_date:
         raise ValueError("start_date and end_date are required")
 
-    # Try tables in order of coverage: daily_prices (ETFs & stocks) -> screener_price_tech_daily -> sep
+    # Tables in order of coverage, with the as-traded close each holds: the other prices are
+    # adjusted for every later split, and screener_price_tech_daily keeps no unadjusted close.
     candidate_tables = [
-        "daily_prices",
-        "screener_price_tech_daily",
-        "sep",
+        ("daily_prices", "closeunadj"),
+        ("screener_price_tech_daily", "NULL AS closeunadj"),
+        ("sep", "closeunadj"),
     ]
 
     rows = None
     resolved_table = "daily_prices"
-    for tbl in candidate_tables:
+    for tbl, closeunadj in candidate_tables:
         try:
             sql = (
-                f"SELECT date, open, high, low, close, volume, closeadj"
+                f"SELECT date, open, high, low, close, volume, closeadj, {closeunadj}"
                 f" FROM {tbl} FINAL"
                 f" WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s"
                 f" ORDER BY date ASC"
@@ -1293,6 +1294,7 @@ def get_ticker_candles(
                 "close": float(r[4] or 0.0),
                 "volume": float(r[5] or 0.0),
                 "closeadj": float(r[6] or 0.0),
+                "closeunadj": float(r[7]) if r[7] else None,
             })
 
     meta = {"name": "", "sector": "", "industry": "", "category": ""}

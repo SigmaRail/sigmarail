@@ -34,6 +34,7 @@ const CANDLES = ["2024-02-05", "2024-02-06", "2024-02-13", "2024-02-21", "2024-0
   high: 125,
   low: 45,
   close: i === 4 ? 120 : 55 + i,
+  closeunadj: i === 4 ? 120 : 55 + i,
   volume: 1000,
 }));
 
@@ -617,5 +618,87 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5\.0%\)$/));
     expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId("campaign-lots-not-loaded")).not.toBeInTheDocument();
+  });
+
+  describe("a bar's gain when the prices served are adjusted for splits after the campaign", () => {
+    const DATES = ["2024-02-05", "2024-02-06", "2024-02-13", "2024-02-21", "2024-02-28"];
+    /** Bars that traded at `raw`, served adjusted by `adjust` (one number, or one a bar). */
+    const served = (raw: number[], adjust: number | number[], unadjusted = true) =>
+      raw.map((close, i) => {
+        const by = Array.isArray(adjust) ? adjust[i]! : adjust;
+        return {
+          date: DATES[i]!, open: close * by, high: (close + 2) * by, low: (close - 2) * by, close: close * by,
+          volume: 1000, closeunadj: unadjusted ? close : null,
+        };
+      });
+    const BOUGHT_SOLD = [order("2024-02-06", 100, 40), order("2024-02-21", -100, 50)];
+    const RAW = [39, 41, 45, 50, 52];
+    const SPLIT_RAW = [39, 41, 20.5, 21, 22];
+    const open = async (orders: unknown[], candles: unknown[], splits: ClosedTradesResponse["splits"], trade: ClosedTradeItem) => {
+      mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: orders.length });
+      mockFetchTickerCandles.mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles });
+      runHolds([], splits);
+      renderModal(trade);
+      await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    };
+    const bar = (i: number) => document.querySelectorAll("svg g.cursor-pointer")[i]!;
+    /** Where the buy of 6 Feb is drawn, and the top and bottom of that day's bar. */
+    const buyMarker = () => {
+      const label = [...document.querySelectorAll("svg text")].find((text) => text.textContent === "TEST +100")!;
+      const y = Number(/, (.+)\)/.exec(label.parentElement!.getAttribute("transform")!)![1]);
+      const wick = bar(1).querySelector("line")!;
+      return { y, top: Number(wick.getAttribute("y1")), bottom: Number(wick.getAttribute("y2")) };
+    };
+    const TRADE: ClosedTradeItem = { ...CLOSED, exit_price: 50, profit_loss: 1000, return_pct: 0.25 };
+    // The run records a trade's entry in the shares of its exit: $40 for one is $20 for each of two.
+    const SPLIT_TRADE: ClosedTradeItem = { ...CLOSED, entry_price: 20, quantity: 200 };
+
+    it.each([
+      // 100 x $45 - $4,000 = $500, 12.5%, whatever split came later.
+      ["no split", BOUGHT_SOLD, served(RAW, 1), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      ["a 2-for-1 after the run ended", BOUGHT_SOLD, served(RAW, 0.5), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      ["a 1-for-10 reverse split after the run ended", BOUGHT_SOLD, served(RAW, 10), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      ["a 2-for-1 the run recorded after the campaign ended", BOUGHT_SOLD, served([39, 41, 45, 50, 26], [0.5, 0.5, 0.5, 0.5, 1]),
+        { NVDA: [split("2024-02-28", 0.5, 0)] }, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      // 200 x $20.50 - $4,000 = $100, 2.5%.
+      ["a 2-for-1 inside the campaign", BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.5, 0.5, 1, 1, 1]), TWO_FOR_ONE, SPLIT_TRADE,
+        /Gain:\+?\$100\.00\(\+2\.5%\)· 200 shares at \$20\.00/, "$20.50"],
+      ["a 2-for-1 inside the campaign and another after the run", BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.25, 0.25, 0.5, 0.5, 0.5]), TWO_FOR_ONE, SPLIT_TRADE,
+        /Gain:\+?\$100\.00\(\+2\.5%\)· 200 shares at \$20\.00/, "$20.50"],
+    ])("reads the gain in the campaign's shares and draws the buy on its bar: %s", async (_case, orders, candles, splits, trade, gain, close) => {
+      await open(orders, candles, splits, trade);
+      await waitFor(() => expect(gainLine()).not.toBeNull());
+      fireEvent.mouseEnter(bar(2));
+      const badge = screen.getByText("Gain:").parentElement!;
+      expect(badge).toHaveTextContent(gain);
+      expect(badge.parentElement).toHaveTextContent(`C: ${close}`);
+      const marker = buyMarker();
+      expect(marker.y).toBeGreaterThan(marker.top);
+      expect(marker.y).toBeLessThan(marker.bottom);
+      expect(screen.queryByText(/Synthetic Test Record/)).not.toBeInTheDocument();
+    });
+
+    it("values the shares a closed trade's campaign still holds at the last bar's price in its own shares", async () => {
+      // 100 at $40, 50 sold at $50, 50 left at $52: 2,500 + 2,600 - 4,000 = $1,100, 27.5%.
+      await open([order("2024-02-06", 100, 40), order("2024-02-21", -50, 50)], served(RAW, 0.5), {}, { ...TRADE, quantity: 50, profit_loss: 500 });
+      await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,100\.00 \(\+27\.5%\)$/));
+    });
+
+    it("reads a dash and draws no line when the prices have no as-traded close", async () => {
+      await open(BOUGHT_SOLD, served(RAW, 0.5, false), {}, TRADE);
+      await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,000\.00/));
+      fireEvent.mouseEnter(bar(2));
+      expect(screen.getByTestId("hover-gain-unknown")).toHaveTextContent(/^—$/);
+      expect(gainLine()).toBeNull();
+    });
+
+    it("draws the buy on its bar as it traded when the run has no record of splits", async () => {
+      await open(BOUGHT_SOLD, served(RAW, 0.5), null, TRADE);
+      expect(await screen.findByTestId("campaign-basis-unknown")).toHaveTextContent(NO_SPLIT_RECORD);
+      const marker = buyMarker();
+      expect(marker.y).toBeGreaterThan(marker.top);
+      expect(marker.y).toBeLessThan(marker.bottom);
+      expect(gainLine()).toBeNull();
+    });
   });
 });

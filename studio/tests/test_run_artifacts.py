@@ -409,8 +409,8 @@ def test_get_ticker_candles() -> None:
     client = MagicMock()
     sep_res = MagicMock()
     sep_res.result_rows = [
-        (date(2026, 1, 2), 100.0, 105.0, 99.0, 104.0, 1000000.0, 104.0),
-        (date(2026, 1, 5), 104.0, 108.0, 103.0, 107.0, 1200000.0, 107.0),
+        (date(2026, 1, 2), 100.0, 105.0, 99.0, 104.0, 1000000.0, 104.0, 208.0),
+        (date(2026, 1, 5), 104.0, 108.0, 103.0, 107.0, 1200000.0, 107.0, None),
     ]
 
     t_res = MagicMock()
@@ -423,6 +423,30 @@ def test_get_ticker_candles() -> None:
     assert out["count"] == 2
     assert out["candles"][0]["open"] == 100.0
     assert out["meta"]["name"] == "NVIDIA CORP"
+    # The close as it traded, before a later 2-for-1; a missing one is unknown, never 0 (#1499).
+    assert [c["closeunadj"] for c in out["candles"]] == [208.0, None]
+
+
+def test_get_ticker_candles_reads_the_table_with_no_unadjusted_close() -> None:
+    """screener_price_tech_daily has no closeunadj column: its bars still load, without one."""
+    from datetime import date
+    from screens.run_artifacts import get_ticker_candles
+
+    def query(sql, parameters=None):
+        res = MagicMock()
+        res.result_rows = []
+        if "FROM screener_price_tech_daily" in sql:
+            if "closeadj, closeunadj" in sql:
+                raise RuntimeError("Unknown expression identifier closeunadj")
+            res.result_rows = [(date(2026, 1, 2), 100.0, 105.0, 99.0, 104.0, 1000000.0, 104.0, None)]
+        return res
+
+    client = MagicMock()
+    client.query.side_effect = query
+    out = get_ticker_candles(client, "NVDA", "2026-01-01", "2026-01-10")
+    assert (out["source"], out["count"]) == ("screener_price_tech_daily", 1)
+    assert out["candles"][0]["close"] == 104.0
+    assert out["candles"][0]["closeunadj"] is None
 
 
 @pytest.mark.django_db

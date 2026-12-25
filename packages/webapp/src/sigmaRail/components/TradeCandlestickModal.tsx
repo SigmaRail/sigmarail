@@ -3,12 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { fetchTickerCandles } from "../api/backtests";
 import {
+  barsOnBasis,
   CAMPAIGN_FILL_COLORS,
   campaignForSymbol,
   campaignHoldingSignRuns,
   campaignMarkSeries,
   campaignPerformance,
   campaignShareTotals,
+  splitPriceFactor,
   tickerKey,
 } from "../lib/campaignFills";
 import type { ClosedTradeItem, StrategyDecisionEvent } from "../types";
@@ -210,7 +212,24 @@ export function TradeCandlestickModal({
     queryFn: () => fetchTickerCandles(trade.symbol, startWindow, endWindow),
   });
 
-  const candles = candlesQuery.data?.candles ?? [];
+  // The bars, the fills and the trade's own prices are drawn in one kind of share: the campaign's,
+  // or with no fills the trade's own. When that isn't known each stays as it traded (#1499).
+  const basisDay = fills.length > 0 ? symbolCampaign.basisDay : isOpen ? null : exitDate;
+  const basisSplits = basisUnknown ? null : symbolSplits;
+  const basisFrom = fillDates[0] ?? entryDate;
+  const basisTo = (isOpen ? trade.current_price_session : null) ?? (fills.length > 0 ? campaignEnd : isOpen ? entryDate : exitDate);
+  const { bars: candles, onBasis: barsKnown } = useMemo(
+    () => barsOnBasis(candlesQuery.data?.candles ?? [], { from: basisFrom, to: basisTo, through: basisDay, splits: basisSplits }),
+    [candlesQuery.data?.candles, basisFrom, basisTo, basisDay, basisSplits],
+  );
+  const chartFills = useMemo(
+    () => fills.map((fill) => ({ ...fill, level: fill.price * (barsKnown ? splitPriceFactor(basisSplits ?? [], fill.date, basisDay) : 1) })),
+    [fills, barsKnown, basisSplits, basisDay],
+  );
+  // A closed trade's prices are in the shares of its exit; an open lot's in those of the run's end.
+  const tradeFactor = barsKnown && !isOpen ? splitPriceFactor(basisSplits ?? [], exitDate, basisDay) : 1;
+  const entryLevel = trade.entry_price * tradeFactor;
+  const exitLevel = currentOrExitPrice == null ? null : currentOrExitPrice * tradeFactor;
   const candleSpanDays = axisSpanDays(candles[0]?.date, candles[candles.length - 1]?.date);
   let decisionAsOfIndex = candleIndexOnOrBefore(candles, entryDate);
   if (decisionAsOfIndex >= 0 && candles[decisionAsOfIndex]?.date === entryDate) decisionAsOfIndex -= 1;
@@ -229,7 +248,7 @@ export function TradeCandlestickModal({
   const lastCandle = candles.length > 0 ? candles[candles.length - 1]! : null;
   const markPrice = isOpen
     ? trade.current_price ?? null
-    : (lastCandle?.close ?? trade.exit_price ?? null);
+    : lastCandle ? (barsKnown ? lastCandle.close : null) : trade.exit_price ?? null;
   const lastCloseNote = isOpen ? openLastCloseNote(trade) : null;
   // In the campaign box, an opened lot with no close says why, as beneath its own Last close.
   const campaignLotReason = isOpen && trade.current_price == null ? lastCloseNote : null;
@@ -241,8 +260,8 @@ export function TradeCandlestickModal({
     [fills, markPrice, partShares],
   );
   // The gain by bar is the campaign's too: not drawn, with its shading, when the box isn't priced.
-  // It is in the shares of the end of the run, so nor when those aren't known (#1499).
-  const gainByBarUnknown = campaignNotPriced || !symbolCampaign.endBasisKnown;
+  // Nor when the bars can't be put in the campaign's shares (#1499).
+  const gainByBarUnknown = campaignNotPriced || !barsKnown;
   const markSeries = useMemo(
     () => (gainByBarUnknown ? [] : campaignMarkSeries(fills, candles, partShares)),
     [fills, candles, partShares, gainByBarUnknown],
@@ -272,12 +291,12 @@ export function TradeCandlestickModal({
     }
 
     // Include trade execution prices and campaign fills in vertical scale
-    minPrice = Math.min(minPrice, trade.entry_price, currentOrExitPrice ?? trade.entry_price);
-    maxPrice = Math.max(maxPrice, trade.entry_price, currentOrExitPrice ?? trade.entry_price);
-    for (const fill of fills) {
-      if (fill.price > 0) {
-        minPrice = Math.min(minPrice, fill.price);
-        maxPrice = Math.max(maxPrice, fill.price);
+    minPrice = Math.min(minPrice, entryLevel, exitLevel ?? entryLevel);
+    maxPrice = Math.max(maxPrice, entryLevel, exitLevel ?? entryLevel);
+    for (const fill of chartFills) {
+      if (fill.level > 0) {
+        minPrice = Math.min(minPrice, fill.level);
+        maxPrice = Math.max(maxPrice, fill.level);
       }
     }
 
@@ -347,7 +366,7 @@ export function TradeCandlestickModal({
       campaignStartIdx,
       campaignEndIdx,
     };
-  }, [candles, trade, entryDate, exitDate, currentOrExitPrice, fills]);
+  }, [candles, entryLevel, exitLevel, entryDate, exitDate, fills, chartFills]);
 
   const activeCandle =
     hoverIndex != null && candles[hoverIndex]
@@ -696,9 +715,9 @@ export function TradeCandlestickModal({
         ) : null}
 
         {/* Notice for Mock / Synthetic Price Divergence */}
-        {candles.length > 0 && (trade.entry_price < Math.min(...candles.map(c => c.low)) * 0.85 || trade.entry_price > Math.max(...candles.map(c => c.high)) * 1.15) ? (
+        {candles.length > 0 && (entryLevel < Math.min(...candles.map(c => c.low)) * 0.85 || entryLevel > Math.max(...candles.map(c => c.high)) * 1.15) ? (
           <div className="mx-5 mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
-            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(trade.entry_price)} → {atPrice(currentOrExitPrice)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
+            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(entryLevel)} → {atPrice(exitLevel)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
           </div>
         ) : null}
 
@@ -887,19 +906,19 @@ export function TradeCandlestickModal({
                     <>
                       <line
                         x1={chartMetrics.padding.left}
-                        y1={chartMetrics.scaleY(trade.entry_price)}
+                        y1={chartMetrics.scaleY(entryLevel)}
                         x2={chartMetrics.width - chartMetrics.padding.right}
-                        y2={chartMetrics.scaleY(trade.entry_price)}
+                        y2={chartMetrics.scaleY(entryLevel)}
                         stroke={isLong ? "#10b981" : "#a855f7"}
                         strokeWidth="1.5"
                         strokeDasharray="4 3"
                       />
-                      {currentOrExitPrice != null ? (
+                      {exitLevel != null ? (
                         <line
                           x1={chartMetrics.padding.left}
-                          y1={chartMetrics.scaleY(currentOrExitPrice)}
+                          y1={chartMetrics.scaleY(exitLevel)}
                           x2={chartMetrics.width - chartMetrics.padding.right}
-                          y2={chartMetrics.scaleY(currentOrExitPrice)}
+                          y2={chartMetrics.scaleY(exitLevel)}
                           stroke={isOpen ? "#06b6d4" : trade.is_win ? "#10b981" : "#f43f5e"}
                           strokeWidth="1.5"
                           strokeDasharray="4 3"
@@ -1041,12 +1060,12 @@ export function TradeCandlestickModal({
                       strokeWidth="1.4"
                       strokeDasharray="4 3"
                     />
-                  ) : currentOrExitPrice == null ? null : (
+                  ) : exitLevel == null ? null : (
                     <line
                       x1={chartMetrics.padding.left}
-                      y1={chartMetrics.scaleY(currentOrExitPrice)}
+                      y1={chartMetrics.scaleY(exitLevel)}
                       x2={chartMetrics.width - chartMetrics.padding.right}
-                      y2={chartMetrics.scaleY(currentOrExitPrice)}
+                      y2={chartMetrics.scaleY(exitLevel)}
                       stroke={isOpen ? "#06b6d4" : trade.is_win ? "#10b981" : "#f43f5e"}
                       strokeWidth="1.5"
                       strokeDasharray="4 3"
@@ -1071,7 +1090,7 @@ export function TradeCandlestickModal({
                         chartMetrics.padding.left +
                         chartMetrics.entryIdx * chartMetrics.slotWidth +
                         chartMetrics.slotWidth / 2;
-                      const y = chartMetrics.scaleY(trade.entry_price);
+                      const y = chartMetrics.scaleY(entryLevel);
                       const entryLabel = isLong
                         ? `Buy ${formatMoney(trade.entry_price, { digits: 2 })}`
                         : `Short ${formatMoney(trade.entry_price, { digits: 2 })}`;
@@ -1112,13 +1131,13 @@ export function TradeCandlestickModal({
                   ) : null}
 
                   {/* Exit Execution Badge Overlay (lot-only when no campaign fills) */}
-                  {fills.length < 2 && currentOrExitPrice != null && chartMetrics.exitIdx != null && chartMetrics.exitIdx >= 0 ? (
+                  {fills.length < 2 && currentOrExitPrice != null && exitLevel != null && chartMetrics.exitIdx != null && chartMetrics.exitIdx >= 0 ? (
                     (() => {
                       const x =
                         chartMetrics.padding.left +
                         chartMetrics.exitIdx * chartMetrics.slotWidth +
                         chartMetrics.slotWidth / 2;
-                      const y = chartMetrics.scaleY(currentOrExitPrice);
+                      const y = chartMetrics.scaleY(exitLevel);
                       const exitLabel = isOpen
                         ? `Last close ${formatMoney(currentOrExitPrice, { digits: 2 })}`
                         : isLong
@@ -1157,20 +1176,20 @@ export function TradeCandlestickModal({
                     })()
                   ) : null}
 
-                  {fills.map((fill, i) => {
+                  {chartFills.map((fill, i) => {
                     let idx = candles.findIndex((c) => c.date === fill.date);
                     if (idx < 0) {
                       idx = candles.findIndex((c) => c.date >= fill.date);
                     }
                     if (idx < 0) return null;
-                    const stack = fills
+                    const stack = chartFills
                       .filter((f) => f.date === fill.date)
                       .findIndex((f) => f === fill);
                     const x =
                       chartMetrics.padding.left +
                       idx * chartMetrics.slotWidth +
                       chartMetrics.slotWidth / 2;
-                    const y = chartMetrics.scaleY(fill.price);
+                    const y = chartMetrics.scaleY(fill.level);
                     const color = CAMPAIGN_FILL_COLORS[fill.kind];
                     const isBuy = fill.side === "buy";
                     const labelY = (isBuy ? -16 : 22) + (isBuy ? -1 : 1) * stack * 14;

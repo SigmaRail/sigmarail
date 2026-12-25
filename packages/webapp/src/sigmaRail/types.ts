@@ -1227,6 +1227,8 @@ export type CandleBar = {
   close: number;
   volume: number;
   closeadj?: number;
+  /** The close as it traded; the other prices are adjusted for every later split. Null when the source has none. */
+  closeunadj?: number | null;
 };
 
 export type TickerCandlesResponse = {
