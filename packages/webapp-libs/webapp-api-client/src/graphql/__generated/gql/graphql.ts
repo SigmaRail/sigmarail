@@ -3229,6 +3229,16 @@ export type Query = {
   sigmarailStrategySavedSpecs?: Maybe<Scalars['GenericScalar']['output']>;
   /** List canonical setup recipe packs used to compose strategy PipelineDocuments. */
   sigmarailStrategySetupRecipes?: Maybe<Scalars['GenericScalar']['output']>;
+  /**
+   * Try edit operations on a version 3 strategy without saving anything. Give either irId with expectedHash, to try them on a saved strategy, or document, to try them on a document you hold. The operations and the checks are the ones sigmarailEditStrategy uses. saved is always false.
+   *
+   * changes has one entry for each part of the strategy that differs between before and after: item names the part, and title is its name as Studio shows it, or null when it has none; change is added, removed, changed or moved; before and after are the part's value on each side, always as stored; unit says how to read them, and display how to show them to a person (percent_of_equity: 0.08 is shown as 8% of equity), each null when the part has none; and described gives the same in plain words. moved is used only when a slot's rules are in a different order. A null description means that side has no such part, or the part could not be described; the values are still given, and it never means the part is unchanged. An empty changes list means the operations change nothing.
+   *
+   * operation_indexes lists, for each entry, the positions in operations, counted from 0, of the operations that changed that part. An operation that adds, removes or moves a rule is listed on that rule's entry, if the rule has one, and on the slot's rule order entry, if there is one and the rule is in the slot both before and after. If neither lists it, it is listed on every rule added to that slot. For a rule added to a slot that then holds other rules, described has a second line, with the path of the slot's rule order: the slot's rules in order after the change. name is the strategy's name before the change.
+   *
+   * checks_before and checks_after each hold the diagnostics, runnable and requirements that Validate returns, for the strategy as it is and as it would be. Each requirement also has text. It is written for a requirement that isn't met, and says what the strategy leaves out and what then happens. Where met is true it does not describe the strategy. An empty requirements list means the strategy was not checked for them, never that it meets them all. base_hash is the content hash of the saved version the operations were applied to, or null for a document; after_hash is the content hash the result would have if saved. Set includeDocument to also get the resulting document. Read-only.
+   */
+  sigmarailStrategyTryEdit?: Maybe<Scalars['GenericScalar']['output']>;
   /** Validate a version 3 strategy document without saving it. Returns the diagnostics Save would return, runnable (no diagnostics), and each rule's and expression's description. Needs no irId or hash. A broken outline comes back as invalid_outline diagnostics; schema 2 as unsupported_version. Also returns requirements: [{id, met, paths}], notes on what the strategy leaves out or leaves unused, with the rules or actions each is about. A requirement that isn't met never changes runnable and never blocks a save or a run. Read each one's text by its id in GetSigmaRailStrategyAuthoring, and tell the user what it says before changing the strategy for it: it may be what they want. An empty requirements list means the strategy was not checked for them, never that it meets them all. */
   sigmarailStrategyValidate?: Maybe<Scalars['GenericScalar']['output']>;
   /** Validate a versioned SigmaRail PipelineDocument AST using the canonical strategy package. */
@@ -3928,6 +3938,16 @@ export type QuerySigmarailStrategySavedSpecsArgs = {
 
 
 export type QuerySigmarailStrategySetupRecipesArgs = {
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailStrategyTryEditArgs = {
+  document?: InputMaybe<Scalars['GenericScalar']['input']>;
+  expectedHash?: InputMaybe<Scalars['String']['input']>;
+  includeDocument?: InputMaybe<Scalars['Boolean']['input']>;
+  irId?: InputMaybe<Scalars['String']['input']>;
+  operations: Scalars['GenericScalar']['input'];
   tenantId: Scalars['ID']['input'];
 };
 

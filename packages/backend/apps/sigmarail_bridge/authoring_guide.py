@@ -37,6 +37,12 @@ METHODS = (
     "EditSigmaRailStrategy."
 )
 
+#: How a change to a strategy is shown before it is saved (#1480).
+TRY_FIRST = (
+    "Before you save a change, try it with TrySigmaRailStrategyEdit, show the person what would change, and tell "
+    "them that nothing is saved until they ask."
+)
+
 #: Expression positions outside rules, with the namespaces ``validate_document`` allows there.
 QUERY_POSITION_NAMESPACES = sorted(QUERY_NAMESPACES)
 ALLOCATION_LIMIT_NAMESPACES = ["def", "param"]
@@ -116,6 +122,7 @@ def guide() -> dict[str, Any]:
     return {
         "workflow": WORKFLOW,
         "methods": METHODS,
+        "trying": TRY_FIRST,
         "expressions": (
             "Every position marked expr takes an expression node object, never a bare value: write a number as "
             "{type: lit, value: 50} and a field as {type: ref, ns: <namespace>, field: <name>}. The nodes list "
