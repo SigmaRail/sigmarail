@@ -271,11 +271,12 @@ export function barsOnBasis<T extends PriceBar>(
  * Whether the bars as served show no adjustment between two days, so that a price in the shares
  * of one is a price in the shares of the other: known from the prices alone, without the run's
  * splits (#1499). Each day is read at its bar, or the last before it. False when either has no
- * as-traded close. Stored prices are rounded, so a difference under 2% counts as none.
+ * as-traded close or is after the last bar, where a split wouldn't show. Stored prices are rounded, so a difference under 2% counts as none.
  */
 export function sameSharesOnBars(bars: PriceBar[], day: string, other: string): boolean {
+  const lastBarDay = bars.at(-1)?.date ?? "";
   const scaleOn = (date: string) => {
-    const bar = bars.filter((each) => each.date <= date).at(-1);
+    const bar = date > lastBarDay ? null : bars.filter((each) => each.date <= date).at(-1);
     return bar?.closeunadj != null && bar.closeunadj > 0 && bar.close > 0 ? bar.closeunadj / bar.close : null;
   };
   const [a, b] = [scaleOn(day), scaleOn(other)];

@@ -642,5 +642,8 @@ describe("barsOnBasis (#1499)", () => {
     expect(sameSharesOnBars(served, "2026-01-05", "2026-01-18")).toBe(true);
     expect(sameSharesOnBars(served, "2026-01-20", "2026-02-02")).toBe(false);
     expect(sameSharesOnBars(served, "2026-01-02", "2026-01-05")).toBe(false);
+    // After the last bar a split wouldn't show, so nothing is known.
+    expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-01-06")).toBe(true);
+    expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-03-06")).toBe(false);
   });
 });
