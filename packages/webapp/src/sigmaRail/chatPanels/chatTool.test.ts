@@ -35,11 +35,27 @@ describe("callChatTool", () => {
     await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual({ kind: "answer", value: refusal });
   });
 
-  it("gives the server's own sentence when the request was refused before the tool ran", async () => {
-    const { app } = through({ isError: true, content: [{ type: "text", text: "Claude is disconnected from SigmaRail." }] });
-    await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual({
-      kind: "refused",
-      message: "Claude is disconnected from SigmaRail.",
+  describe("a result marked as an error", () => {
+    const REFUSAL = { ok: false, code: "not_found", message: "No strategy has this ID." };
+    it.each<[string, ChatToolResult, unknown]>([
+      ["a disconnected app's sentence", { isError: true, content: [{ type: "text", text: "Claude is disconnected from SigmaRail." }] }, { kind: "error", message: "Claude is disconnected from SigmaRail." }],
+      ["a timeout", { isError: true, content: [{ type: "text", text: "Request timed out" }] }, { kind: "error", message: "Request timed out" }],
+      ["text that looks like a refusal in words only", { isError: true, content: [{ type: "text", text: "SigmaRail refused: nothing was saved" }] }, { kind: "error", message: "SigmaRail refused: nothing was saved" }],
+      ["no content", { isError: true, content: [] }, { kind: "error", message: "" }],
+      ["content that is absent", { isError: true }, { kind: "error", message: "" }],
+      [
+        "an ok false with no code",
+        { isError: true, content: [{ type: "text", text: '{"data":{"sigmarailEditStrategy":{"ok":false}}}' }] },
+        { kind: "error", message: '{"data":{"sigmarailEditStrategy":{"ok":false}}}' },
+      ],
+      [
+        "SigmaRail's own refusal, told by ok false and a code",
+        { isError: true, structuredContent: { result: { data: { sigmarailEditStrategy: REFUSAL } }, toolName: "EditSigmaRailStrategy" } },
+        { kind: "answer", value: REFUSAL },
+      ],
+    ])("%s", async (_, result, expected) => {
+      const { app } = through(result);
+      await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual(expected);
     });
   });
 
@@ -48,9 +64,14 @@ describe("callChatTool", () => {
       structuredContent: { result: { data: null, errors: [{ message: "Saving strategies is turned off for Claude." }, { message: "Second." }] }, toolName: "EditSigmaRailStrategy" },
     });
     await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual({
-      kind: "refused",
+      kind: "error",
       message: "Saving strategies is turned off for Claude.\nSecond.",
     });
+  });
+
+  it("reads an errors list as an error even beside data, and when it has no sentence", async () => {
+    const { app } = through({ structuredContent: { data: { sigmarailEditStrategy: { ok: true, irContentHash: "h" } }, errors: [{}] } });
+    await expect(callChatTool(app, "EditSigmaRailStrategy", {})).resolves.toEqual({ kind: "error", message: "" });
   });
 
   it("rejects when no answer came", async () => {

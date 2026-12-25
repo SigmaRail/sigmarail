@@ -3,7 +3,7 @@
   "version": "1",
   "name": "strategy-change",
   "description": "Shows a person the changes proposed to a SigmaRail strategy, lets them tick which to keep, and saves only when they press Save.",
-  "hash": "4cc034af9dd07e9a",
+  "hash": "ac30edc24f4cbc09",
   "resource": "index.html",
   "operations": [
     {
@@ -11,7 +11,7 @@
       "tools": [
         {
           "name": "TrySigmaRailStrategyEdit",
-          "description": "Opens a panel that shows the person your proposed changes to a strategy, and tries them without saving anything. Send the edit operations with either the saved strategy's ID and its current hash, or a strategy document. The person ticks the changes to keep and presses Save in the panel; nothing is saved until they do. The panel tells you what is ticked and whether it was saved."
+          "description": "Opens a panel that shows the person your proposed changes to a strategy, and tries them without saving anything. Send the edit operations with either the saved strategy's ID and its current hash, or a strategy document. The person ticks the changes to keep and presses Save in the panel; nothing is saved until they do. The person may change a value in the panel before saving. The panel tells you which operations are ticked, as they would be sent, and whether they were saved, discarded, or sent with no answer."
         }
       ]
     },

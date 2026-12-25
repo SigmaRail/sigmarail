@@ -166,6 +166,12 @@ export const SAMPLE_REQUEST: PanelRequest = {
 export const SAMPLE_PERMISSION_SENTENCE =
   "Sample app isn't allowed to do this: Save strategies and screens is off. You can turn it on in SigmaRail, in your profile under Connected apps.";
 
+/** What a server on the way says when it stops waiting for SigmaRail. */
+export const SAMPLE_TIMED_OUT = "Sample error: the request timed out. Please try again.";
+
+/** An error with no spaces, as an address or a token might be: 300 characters. */
+export const SAMPLE_LONG_ERROR = "SampleErrorWithNoSpaces/".repeat(12) + "end/".repeat(3);
+
 export const SAMPLE_SEE_SENTENCE =
   "Sample app isn't allowed to do this: See strategies and screens is off. You can turn it on in SigmaRail, in your profile under Connected apps.";
 
@@ -192,8 +198,12 @@ export type SampleCase =
   /** The same, and one of the changes no longer fits the current version. */
   | "changedAndNoLongerFits"
   | "saveConflict"
-  /** The app is not allowed to save: a request error with no code. */
-  | "saveNotAllowed"
+  /** An error comes back from every save, such as a permission turned off; nothing is stored. */
+  | "saveError"
+  /** The same, with an error of 300 characters and no spaces. */
+  | "saveErrorLong"
+  /** An error comes back from the save, and the save was stored. */
+  | "saveErrorLanded"
   | "saveRefused"
   | "saveNoAnswer"
   /** The save got no answer, and it did land. */
@@ -210,6 +220,8 @@ export type SampleCase =
   | "saveLostThenIncomplete"
   /** The save got no answer and the strategy was changed by someone else; the next save is refused. */
   | "saveLostThenRefused"
+  /** The same, and an error comes back from the next save, which stored nothing. */
+  | "saveLostThenError"
   /** The same, and the next save gets no answer either: it was not stored. */
   | "saveLostTwice"
   /** A trial of fewer changes is refused without naming one of them. */
@@ -242,7 +254,7 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     const sent = args.operations as EditOperation[];
     if (sample === "waiting") return new Promise(() => undefined);
     if (sample === "trialNoAnswer") return Promise.reject(new Error("sample: no answer"));
-    if (sample === "trialNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_SEE_SENTENCE });
+    if (sample === "trialNotAllowed") return Promise.resolve({ kind: "error", message: SAMPLE_SEE_SENTENCE });
     if (REFUSALS[sample]) return Promise.resolve(answer({ ok: false, ...REFUSALS[sample] }));
     if (sample === "neverSaved") return Promise.resolve(answer(sampleTrial(sent, null)));
     if (sample === "saveLostThenNoAnswer" && lostSaves > 0) return Promise.reject(new Error("sample: no answer"));
@@ -278,13 +290,20 @@ export function sampleHost(sample: SampleCase = "answers"): PanelHost & { calls:
     }
     const changedToo =
       sample === "saveLostAndChanged" || sample === "saveLostAndNoLongerFits" || sample === "saveLostAndAlreadyIn" ||
-      sample === "saveLostThenRefused" || sample === "saveLostTwice";
+      sample === "saveLostThenRefused" || sample === "saveLostThenError" || sample === "saveLostTwice";
     // Only the first save is lost: one sent on the newer version is answered.
     if (sample === "saveLandedUnseen" || (changedToo && current === SAMPLE_HASH)) {
       current = sample === "saveLandedUnseen" && stored.ok ? stored.after_hash : SAMPLE_NEWER_HASH;
       return Promise.reject(new Error("sample: no answer"));
     }
-    if (sample === "saveNotAllowed") return Promise.resolve({ kind: "refused", message: SAMPLE_PERMISSION_SENTENCE });
+    if (sample === "saveErrorLanded" && stored.ok && current === SAMPLE_HASH) {
+      current = stored.after_hash;
+      return Promise.resolve({ kind: "error", message: SAMPLE_TIMED_OUT });
+    }
+    if (sample === "saveError" || sample === "saveLostThenError") {
+      return Promise.resolve({ kind: "error", message: SAMPLE_PERMISSION_SENTENCE });
+    }
+    if (sample === "saveErrorLong") return Promise.resolve({ kind: "error", message: SAMPLE_LONG_ERROR });
     // The second save is lost too, and was not stored.
     if (sample === "saveLostTwice" && ++lostSaves === 1) return Promise.reject(new Error("sample: no answer"));
     if (sample === "saveRefused" || sample === "saveLostThenRefused") {

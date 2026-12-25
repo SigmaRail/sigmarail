@@ -2,8 +2,8 @@
   "format": "apollo-ai-app-manifest",
   "version": "1",
   "name": "panel-test",
-  "description": "A throwaway test of SigmaRail panels in a chat, for the test account.",
-  "hash": "7e31a761fec0e8eb",
+  "description": "A test that SigmaRail panels draw in a chat and that their buttons reach SigmaRail. It runs on the person's own SigmaRail connection.",
+  "hash": "ec6536ca13410cb2",
   "resource": "index.html",
   "operations": [
     {
@@ -11,7 +11,7 @@
       "tools": [
         {
           "name": "ShowSigmaRailPanelTest",
-          "description": "Show the SigmaRail panel test: a panel with a read button and a save button. Opening it reads and changes nothing."
+          "description": "Shows the SigmaRail panel test: a panel with a read button and a save button. Open it only when the person asks to test SigmaRail panels. Opening it reads and changes nothing. The save button asks to rename a strategy ID that should not exist, so a refusal there is the expected result."
         }
       ]
     },
@@ -29,7 +29,7 @@
       "tools": [
         {
           "name": "EditSigmaRailStrategy",
-          "description": "The panel test's save button calls this for a strategy that does not exist, so it is refused. It edits a saved strategy, as the tool of the same name does."
+          "description": "The panel test's save button calls this with a strategy ID that should not exist, so SigmaRail should refuse it. Sent a saved strategy's ID and current hash, it saves the edit, as the tool of the same name does. Don't call it to test the panel."
         }
       ]
     }

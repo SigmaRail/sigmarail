@@ -54,8 +54,6 @@ export type Problem =
   /** The same, when the refusal names no line that is shown: the list stays, so a change can be ticked again. */
   | { kind: "listRefused"; message: string }
   | { kind: "conflict"; message: string }
-  /** A request error with no code on Save, such as a permission. */
-  | { kind: "saveNotAllowed"; message: string }
   | { kind: "saveRefused"; message: string }
   | { kind: "saveNoAnswer" };
 
@@ -121,6 +119,12 @@ export type PanelState = {
   movedOn: boolean;
   /** A save got no answer. Kept until a trial reads what became of it, or the person saves. */
   afterLostSave: LostSave | null;
+  /**
+   * What came back from the last save, when that was an error and not SigmaRail's own refusal: a
+   * permission turned off, a request that timed out on the way. It does not say whether the save
+   * was stored, so the save is read like one with no answer. Kept until Save is pressed again.
+   */
+  saveError: string | null;
   /** A save got no answer, and the trial after it answered: the save did not land. */
   saveDidNotLand: boolean;
   /** Try again after a refused save, and the trial passed. */
@@ -252,9 +256,8 @@ export const saveNeverRead = (state: PanelState) =>
   state.afterLostSave !== null && (state.afterLostSave.moved || state.afterLostSave.earlier !== null);
 
 export function canSave(state: PanelState): boolean {
-  const blocking = state.problem && state.problem.kind !== "saveNotAllowed";
   return (
-    state.phase === "ready" && !blocking && state.tried !== null && noSave(state) === null &&
+    state.phase === "ready" && !state.problem && state.tried !== null && noSave(state) === null &&
     tickedLines(state) > 0 && state.tried.operations.length > 0 && emptied(state).length === 0 &&
     // Save sends the list the last trial tried, so it waits for text still in a field to be tried.
     // A save that got no answer and can still be read always leaves a problem or a trial in flight.
@@ -291,7 +294,7 @@ export function report(state: PanelState): PanelReport {
       : state.phase === "discarded" || tickedLines(state) === 0 ? []
       : operationsFor(state, positionsToSend(state)),
     proposedOperations: state.request.operations.length,
-    savedHash: state.saved?.hash ?? null,
+    strategyHash: state.saved?.hash ?? null,
   };
 }
 
@@ -341,6 +344,7 @@ export function open(request: PanelRequest): PanelState {
     problem: null,
     movedOn: false,
     afterLostSave: null,
+    saveError: null,
     saveDidNotLand: false,
     triedAgain: false,
     lastAction: "other",
@@ -492,7 +496,7 @@ function trialAnswered(state: PanelState, pending: Pending, answer: ToolAnswer):
     ...settled,
     problem: { kind: "trialRefused", why, message },
   });
-  if (answer.kind === "refused") return refused("request", answer.message);
+  if (answer.kind === "error") return refused("request", answer.message);
   const value = answer.value;
   const lost = state.afterLostSave;
   const unread = lost !== null && !lost.moved;
@@ -581,9 +585,11 @@ const counts = (state: PanelState) => ({
 
 function saveAnswered(state: PanelState, answer: ToolAnswer): PanelState {
   const settled = { ...state, pending: null, phase: "ready" as const };
-  if (answer.kind === "refused") return { ...settled, problem: { kind: "saveNotAllowed", message: answer.message } };
+  // An error that came back is not SigmaRail's refusal: it may have come after the save was stored.
+  if (answer.kind === "error") return lostSave(settled, answer.message);
   const value = answer.value as { ok?: unknown; saved?: unknown; irContentHash?: unknown } | null;
-  if (isRefusal(value)) {
+  // SigmaRail's own refusal has `ok: false` and a code, and is raised before anything is stored.
+  if (isRefusal(value) && typeof value.code === "string" && value.code !== "") {
     if (value.code !== "conflict") return { ...settled, problem: { kind: "saveRefused", message: value.message } };
     // The strategy's hash is already what this save would store: it holds exactly these changes.
     if (state.tried && value.currentHash === state.tried.answer.after_hash) {
@@ -599,13 +605,15 @@ function saveAnswered(state: PanelState, answer: ToolAnswer): PanelState {
   return { ...settled, phase: "saved", afterLostSave: null, saved };
 }
 
-function lostSave(state: PanelState): PanelState {
+/** A save whose answer doesn't say whether it was stored; `error` is what came back, when something did. */
+function lostSave(state: PanelState, error: string | null = null): PanelState {
   const { units, lines, unticked, altered, tried } = state;
   return {
     ...state,
     pending: null,
     phase: "ready",
     problem: { kind: "saveNoAnswer" },
+    saveError: error,
     afterLostSave: tried && {
       hash: tried.answer.after_hash, units, lines, unticked, altered, tried, moved: false,
       // A save lost before this one was never read, or this one could not have been pressed.
@@ -671,7 +679,7 @@ export function step(state: PanelState, event: PanelEvent): PanelState {
       const { sent, operations, answer } = state.tried;
       const args = { tenantContext, irId, expectedHash: answer.base_hash, operations };
       const seq = state.seq + 1;
-      return { ...state, phase: "saving", problem: null, seq, pending: { kind: "save", seq, tool: EDIT_TOOL, args, sent } };
+      return { ...state, phase: "saving", problem: null, saveError: null, seq, pending: { kind: "save", seq, tool: EDIT_TOOL, args, sent } };
     }
     case "tryAgain": {
       if (over || state.phase === "saving") return state;

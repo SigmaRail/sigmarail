@@ -128,16 +128,16 @@ export const WORDS = {
       "The changes could not be tried, because the request was not complete. Nothing was saved. Ask the assistant to propose the changes again.",
     /** The same, while it is not known whether an earlier save went through. */
     otherUnknown: `The changes could not be tried, because the request was not complete. ${STILL_NOT_KNOWN} Before anything is proposed again, ask the assistant to show the strategy as it is now, or open it in SigmaRail Studio.`,
-    /** A request error with no code: the server's own sentence follows, in full. */
+    /** An error came back in place of an answer: it follows in full, under `whatCameBack`. */
     request: "The changes could not be tried.",
   },
-  trialNoAnswer: "The changes could not be tried, because SigmaRail did not answer. Nothing was saved.",
+  trialNoAnswer: "The changes could not be tried, because no answer came back that this panel can read. Nothing was saved.",
   /**
    * The same, while it is not known whether an earlier save went through. `reads`: Try again can
    * still read what became of that save.
    */
   trialNoAnswerUnknown: (reads: boolean) =>
-    `The changes could not be tried, because SigmaRail did not answer. ${STILL_NOT_KNOWN} ${
+    `The changes could not be tried, because no answer came back that this panel can read. ${STILL_NOT_KNOWN} ${
       reads ? "Try again to find out." : "Try again to see what they would change now."
     }`,
   stillNotKnown: STILL_NOT_KNOWN,
@@ -158,14 +158,15 @@ export const WORDS = {
   alreadyHolds:
     "The current version of the strategy already holds everything these changes would do, so there is nothing to save. It is not known whether your earlier save put them there.",
   tryAgainOnNew: "Try again on the new version",
-  /** A request error with no code on Save: the server's own sentence follows, in full. */
-  nothingSaved: "Nothing was saved.",
   saveRefused: "Nothing was saved, because SigmaRail refused the save.",
-  /** The same two, while it is not known whether an earlier save went through. */
-  thisSaveStoredNothing: "This save stored nothing.",
+  /** The same, while it is not known whether an earlier save went through. */
   saveRefusedUnknown: "SigmaRail refused this save, so it stored nothing.",
-  saveNoAnswer:
-    "The save did not finish, because SigmaRail did not answer. It is not known whether the changes were saved. Try again to find out.",
+  /** The call failed, or its answer can't be read. */
+  saveNoAnswer: "The save was sent, but no answer came back that says whether the changes were saved. Try again to find out.",
+  /** An error came back that is not SigmaRail's own refusal, which has a code. */
+  saveError: "The save was sent, and an error came back that does not say whether the changes were saved. Try again to find out.",
+  /** On its own line above an error that came back, which is shown in full. Never "What SigmaRail said". */
+  whatCameBack: "What came back:",
   notSavedAfterAll: "The changes were not saved. You can save them now.",
   /** The same, while it is not known whether a save before that one went through. */
   lastSaveStoredNothing: "Your last save stored nothing. You can save the changes now.",

@@ -4,7 +4,7 @@
  */
 import { callChatTool, type ChatToolCaller } from "../chatTool";
 import { reportText } from "./chatWords";
-import { onlyPanelTools, type PanelHost } from "./panelHost";
+import { onlyPanelTools, type PanelHost, type PanelReport } from "./panelHost";
 import type { PanelRequest } from "./panelModel";
 import type { EditOperation } from "./trialAnswer";
 
@@ -16,21 +16,44 @@ export type ChatApp = ChatToolCaller & {
   }): Promise<unknown>;
 };
 
+/** The panel's host in a chat app, and the page's way to say a later proposal was not shown. */
+export type ChatPanelHost = PanelHost & {
+  /**
+   * A proposal was sent to a page that already shows one. The page keeps what it shows, so the
+   * assistant is told so: the panel's last report again, and every later one, with one sentence
+   * added.
+   */
+  laterProposal(): void;
+};
+
 /** Only the panel's two tools can be called through the host this returns. */
-export function chatPanelHost(app: ChatApp): PanelHost {
-  return onlyPanelTools({
+export function chatPanelHost(app: ChatApp): ChatPanelHost {
+  let last: PanelReport | null = null;
+  let later = false;
+  const tell = (report: PanelReport) => {
+    // A chat app that takes no such message has nothing to answer; the panel carries on.
+    app
+      .updateModelContext({ content: [{ type: "text", text: reportText(report, later) }], structuredContent: report })
+      .catch(() => undefined);
+  };
+  const host = onlyPanelTools({
     callTool(name, args) {
       // No organization named: SigmaRail uses the person's only one, and refuses an empty name.
       const { tenantContext, ...rest } = args;
       return callChatTool(app, name, tenantContext ? { tenantContext, ...rest } : rest);
     },
     tellAssistant(report) {
-      // A chat app that takes no such message has nothing to answer; the panel carries on.
-      app
-        .updateModelContext({ content: [{ type: "text", text: reportText(report) }], structuredContent: report })
-        .catch(() => undefined);
+      last = report;
+      tell(report);
     },
   });
+  return {
+    ...host,
+    laterProposal() {
+      later = true;
+      if (last) tell(last);
+    },
+  };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

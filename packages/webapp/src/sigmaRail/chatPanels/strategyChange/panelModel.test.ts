@@ -270,7 +270,7 @@ describe("a trial refused as a whole", () => {
 
   it("keeps a request error's sentence and lets the person try again", () => {
     const first = open(SAMPLE_REQUEST);
-    const state = step(first, { type: "answered", seq: 1, answer: { kind: "refused", message: "Seeing is off." } });
+    const state = step(first, { type: "answered", seq: 1, answer: { kind: "error", message: "Seeing is off." } });
     expect(state.problem).toEqual({ kind: "trialRefused", why: "request", message: "Seeing is off." });
     const again = step(state, { type: "tryAgain" });
     expect([again.pending!.tool, again.pending!.seq, again.phase]).toEqual([TRIAL_TOOL, 2, "loading"]);
@@ -302,7 +302,7 @@ describe("saving", () => {
       status: "saved",
       tickedOperations: [OPS[0], OPS[1], OPS[2], OPS[4], OPS[5], OPS[6]],
       proposedOperations: 7,
-      savedHash: "stored",
+      strategyHash: "stored",
     });
   });
 
@@ -319,11 +319,64 @@ describe("saving", () => {
     expect(answerTrial(again).tried!.answer.base_hash).toBe(SAMPLE_NEWER_HASH);
   });
 
-  it("keeps Save for a request the server refused, with the server's sentence", () => {
-    const saving = step(opened(), { type: "save" });
-    const refused = step(saving, { type: "answered", seq: saving.pending!.seq, answer: { kind: "refused", message: "Saving is off." } });
-    expect(refused.problem).toEqual({ kind: "saveNotAllowed", message: "Saving is off." });
-    expect(canSave(refused)).toBe(true);
+  describe("what counts as a refused save", () => {
+    const afterSave = (answer: ToolAnswer) => {
+      const saving = step(opened(), { type: "save" });
+      return step(saving, { type: "answered", seq: saving.pending!.seq, answer });
+    };
+    const NOT_CONFIRMED = { status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null };
+
+    it("only SigmaRail's own refusal, ok false with a code: nothing was stored, and the status stays not saved", () => {
+      const refused = afterSave(answer({ ok: false, code: "strategy_shared_read_only", message: "shared" }));
+      expect([refused.problem, refused.afterLostSave, refused.saveError]).toEqual([{ kind: "saveRefused", message: "shared" }, null, null]);
+      expect(report(refused).status).toBe("not_saved");
+    });
+
+    it.each<[string, ToolAnswer, string | null]>([
+      ["an error whose text is a permission turned off", { kind: "error", message: "Saving strategies is turned off for Sample app." }, "Saving strategies is turned off for Sample app."],
+      ["an error whose text is a timeout", { kind: "error", message: "AI assistant request timed out. Please try again." }, "AI assistant request timed out. Please try again."],
+      ["an error with text nobody wrote for a person", { kind: "error", message: "502 Bad Gateway" }, "502 Bad Gateway"],
+      ["an error with no text", { kind: "error", message: "" }, ""],
+      ["ok false with no code", answer({ ok: false, message: "no" }), null],
+      ["ok false with an empty code", answer({ ok: false, code: "", message: "no" }), null],
+      ["ok true with no hash", answer({ ok: true }), null],
+      ["a value that is not an object", answer("saved"), null],
+      ["no value", answer(null), null],
+    ])("%s is a save with no answer, never a refusal", (_, got, error) => {
+      const lost = afterSave(got);
+      expect([lost.problem, lost.saveError, saveUnread(lost), canSave(lost)]).toEqual([{ kind: "saveNoAnswer" }, error, true, false]);
+      expect(report(lost)).toEqual(NOT_CONFIRMED);
+    });
+
+    it("a call that fails is a save with no answer too", () => {
+      const saving = step(opened(), { type: "save" });
+      const lost = step(saving, { type: "noAnswer", seq: saving.pending!.seq });
+      expect([lost.problem, lost.saveError, saveUnread(lost)]).toEqual([{ kind: "saveNoAnswer" }, null, true]);
+      expect(report(lost)).toEqual(NOT_CONFIRMED);
+    });
+
+    it("after an error, a trial that answers on the same version reads not saved, and keeps the error until Save is pressed", () => {
+      const lost = afterSave({ kind: "error", message: "off" });
+      const reading = step(lost, { type: "tryAgain" });
+      expect([reading.pending!.kind, reading.pending!.args.expectedHash]).toEqual(["trial", SAMPLE_HASH]);
+      const read = answerTrial(reading);
+      expect([read.problem, read.saveDidNotLand, read.saveError, read.afterLostSave, canSave(read)]).toEqual([null, true, "off", null, true]);
+      expect(report(read)).toEqual({ ...NOT_CONFIRMED, status: "not_saved" });
+      expect(step(read, { type: "save" }).saveError).toBeNull();
+    });
+
+    it("after an error, a trial that finds the save's hash stored reads holds the changes, with that hash", () => {
+      const lost = afterSave({ kind: "error", message: "timed out" });
+      const reading = step(lost, { type: "tryAgain" });
+      const landed = opened().tried!.answer.after_hash;
+      const held = step(reading, {
+        type: "answered",
+        seq: reading.pending!.seq,
+        answer: answer({ ok: false, code: "conflict", message: "changed", currentHash: landed }),
+      });
+      expect(held.phase).toBe("held");
+      expect(report(held)).toEqual({ ...NOT_CONFIRMED, status: "holds_changes", strategyHash: landed });
+    });
   });
 
   it("offers Try again, not Save, for a save refused with a code, and Try again runs the trial", () => {
@@ -377,7 +430,7 @@ describe("saving", () => {
       expect(state.phase).toBe("ready");
       // The save may have landed before the strategy was changed again: the record of it stays.
       expect(state.afterLostSave).toMatchObject({ hash: `${SAMPLE_HASH}+0.1.2.3.4.5.6`, moved: true });
-      expect(report(state)).toMatchObject({ status: "save_not_confirmed", savedHash: null });
+      expect(report(state)).toMatchObject({ status: "save_not_confirmed", strategyHash: null });
     });
   });
 
@@ -398,7 +451,7 @@ describe("saving", () => {
     const state = step(opened(), { type: "discard" });
     expect(state.pending).toBeNull();
     expect(report(state)).toEqual({
-      status: "discarded", tickedOperations: [], proposedOperations: 7, savedHash: null,
+      status: "discarded", tickedOperations: [], proposedOperations: 7, strategyHash: null,
     });
     expect(step(state, { type: "save" })).toBe(state);
   });
@@ -514,13 +567,13 @@ describe("what the review found", () => {
     expect(state.saved).toEqual({ count: 8, unticked: 0, hash: LANDED, changedAfter: true });
     expect(canSave(state)).toBe(false);
     expect(report(state)).toEqual({
-      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: LANDED,
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: LANDED,
     });
   });
 
   it("still reads a lost save as landed after a request error in between", () => {
     const again = step(lostSave(), { type: "tryAgain" });
-    const refused = step(again, { type: "answered", seq: again.pending!.seq, answer: { kind: "refused", message: "busy" } });
+    const refused = step(again, { type: "answered", seq: again.pending!.seq, answer: { kind: "error", message: "busy" } });
     expect(canSave(refused)).toBe(false);
     const state = ans(step(refused, { type: "tryAgain" }), { ...CONFLICT, currentHash: LANDED });
     expect(state.phase).toBe("held");
@@ -698,7 +751,7 @@ describe("what the review found", () => {
     expect(state.problem).toBeNull();
     expect(state.saved).toEqual({ count: 8, unticked: 0, hash: LANDED, changedAfter: false });
     expect(report(state)).toEqual({
-      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: LANDED,
+      status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: LANDED,
     });
   });
 
@@ -727,7 +780,7 @@ describe("what the review found", () => {
   });
 
   describe("while it is not known whether a save went through", () => {
-    const NOT_KNOWN = { status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null };
+    const NOT_KNOWN = { status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null };
     const untickAll = (from: PanelState) =>
       ["u0", "u1", "u2", "u3", "u4", "u5", "u6"].reduce((state, unit) => step(state, { type: "toggle", unit }), from);
     /** The lost save was read once the strategy had been changed to something else. */
@@ -742,7 +795,7 @@ describe("what the review found", () => {
       expect([state.phase, state.pending]).toEqual(["discarded", null]);
       expect(state.afterLostSave).not.toBeNull();
       expect(report(state)).toEqual({
-        status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, savedHash: null,
+        status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, strategyHash: null,
       });
     });
 
@@ -805,7 +858,7 @@ describe("what the review found", () => {
       const saved = ans(saving, { ok: true, irContentHash: "stored" });
       expect(saved.afterLostSave).toBeNull();
       expect(report(saved)).toEqual({
-        status: "saved", tickedOperations: OPS, proposedOperations: 7, savedHash: "stored",
+        status: "saved", tickedOperations: OPS, proposedOperations: 7, strategyHash: "stored",
       });
     });
 
@@ -815,7 +868,7 @@ describe("what the review found", () => {
       expect(beside.problem).toEqual({ kind: "lineRefused", operation: 3, cause: "movedUnknown", message: "gone" });
       expect(report(beside)).toEqual(NOT_KNOWN);
       expect(report(step(beside, { type: "discard" }))).toEqual({
-        status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, savedHash: null,
+        status: "save_not_confirmed", tickedOperations: [], proposedOperations: 7, strategyHash: null,
       });
       // Unticking the named change tries the rest as usual.
       const rest = step(beside, { type: "toggle", unit: "u3" });
@@ -832,7 +885,7 @@ describe("what the review found", () => {
       expect([state.phase, state.problem, state.pending]).toEqual(["alreadyHeld", null, null]);
       // Not saved by this panel and not discarded: the version holds the changes, and the save is still not known.
       expect(report(state)).toEqual({
-        status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: null,
+        status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: null,
       });
       expect(step(state, { type: "save" })).toBe(state);
       expect(step(state, { type: "discard" })).toBe(state);
@@ -857,7 +910,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
   const onNewer = () => answerTrial(step(moved(), { type: "tryAgain" }));
   /** Then saved there, and that save got no answer either. */
   const lostTwice = () => noAnswer(step(onNewer(), { type: "save" }));
-  const NOT_KNOWN = { status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, savedHash: null };
+  const NOT_KNOWN = { status: "save_not_confirmed", tickedOperations: OPS, proposedOperations: 7, strategyHash: null };
 
   it("keeps the person's ticks, the lines and the last trial when Try again only reads the save", () => {
     // Unticking the exit rule after the lost save is refused beside the change that needs it.
@@ -984,9 +1037,9 @@ describe("while an earlier save is not confirmed: what the last check found", ()
     const again = answerTrial(step(refused, { type: "tryAgain" }));
     expect([again.problem, canSave(again), saveNeverRead(again)]).toEqual([null, true, true]);
     expect(report(again)).toEqual(NOT_KNOWN);
-    const notAllowed = step(saving, { type: "answered", seq: saving.pending!.seq, answer: { kind: "refused", message: "off" } });
-    expect(notAllowed.problem).toEqual({ kind: "saveNotAllowed", message: "off" });
-    expect(report(notAllowed)).toEqual(NOT_KNOWN);
+    const error = step(saving, { type: "answered", seq: saving.pending!.seq, answer: { kind: "error", message: "off" } });
+    expect([error.problem, error.saveError]).toEqual([{ kind: "saveNoAnswer" }, "off"]);
+    expect(report(error)).toEqual(NOT_KNOWN);
   });
 
   describe("a second save that gets no answer", () => {
@@ -1016,13 +1069,13 @@ describe("while an earlier save is not confirmed: what the last check found", ()
       // Saving then settles both.
       const saved = ans(step(tried, { type: "save" }), { ok: true, irContentHash: "stored" });
       expect(saved.afterLostSave).toBeNull();
-      expect(report(saved)).toEqual({ status: "saved", tickedOperations: OPS, proposedOperations: 7, savedHash: "stored" });
+      expect(report(saved)).toEqual({ status: "saved", tickedOperations: OPS, proposedOperations: 7, strategyHash: "stored" });
     });
 
     it("reads the strategy as holding the changes when the second is found stored", () => {
       const held = ans(step(lostTwice(), { type: "tryAgain" }), { ...CONFLICT, currentHash: LANDED_ON_NEWER });
       expect([held.phase, held.afterLostSave]).toEqual(["held", null]);
-      expect(report(held)).toEqual({ status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, savedHash: LANDED_ON_NEWER });
+      expect(report(held)).toEqual({ status: "holds_changes", tickedOperations: OPS, proposedOperations: 7, strategyHash: LANDED_ON_NEWER });
     });
 
     it("keeps both when the strategy is then found changed again", () => {
@@ -1057,7 +1110,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
         () => ans(state, { ok: false, code: "invalid_edit", message: "no" }),
         () => ans(state, { ok: false, code: "hash_required", message: "hash" }),
         () => ans(state, { ok: false, code: "not_found", message: "none" }),
-        () => step(state, { type: "answered", seq: state.pending!.seq, answer: { kind: "refused", message: "off" } }),
+        () => step(state, { type: "answered", seq: state.pending!.seq, answer: { kind: "error", message: "off" } }),
         () => noAnswer(state),
       ];
     };
@@ -1068,7 +1121,7 @@ describe("while an earlier save is not confirmed: what the last check found", ()
       () => noAnswer(state),
       () => ans(state, { ...CONFLICT, currentHash: "third" }),
       () => ans(state, { ok: false, code: "strategy_shared_read_only", message: "shared" }),
-      () => step(state, { type: "answered", seq: state.pending!.seq, answer: { kind: "refused", message: "off" } }),
+      () => step(state, { type: "answered", seq: state.pending!.seq, answer: { kind: "error", message: "off" } }),
     ];
     const events: PanelEvent[] = [
       { type: "save" }, { type: "save" }, { type: "save" }, { type: "tryAgain" }, { type: "tryAgain" }, { type: "tryAgain" },
@@ -1097,12 +1150,12 @@ describe("while an earlier save is not confirmed: what the last check found", ()
         const told = report(state);
         const settled = state.phase === "saved" || state.phase === "held" || state.phase === "alreadyHeld";
         if (state.afterLostSave !== null && !settled) {
-          expect([told.status, told.savedHash]).toEqual(["save_not_confirmed", null]);
+          expect([told.status, told.strategyHash]).toEqual(["save_not_confirmed", null]);
           expect(told.tickedOperations.length === 0 || state.phase !== "discarded").toBe(true);
         } else {
           expect(told.status).not.toBe("save_not_confirmed");
         }
-        if (state.phase === "alreadyHeld") expect([told.status, told.savedHash]).toEqual(["holds_changes", null]);
+        if (state.phase === "alreadyHeld") expect([told.status, told.strategyHash]).toEqual(["holds_changes", null]);
       }
     }
     // The walk did reach what it checks.

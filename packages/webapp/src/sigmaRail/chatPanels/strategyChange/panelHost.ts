@@ -12,29 +12,34 @@ export type ToolAnswer =
   /** The tool ran; `value` is its answer, which may itself be a refusal (`ok: false`). */
   | { kind: "answer"; value: unknown }
   /**
-   * The request was refused before the tool ran, with the server's own sentence: a permission
-   * turned off, a disconnected app. No code tells these apart, so the panel shows the sentence.
+   * An error came back in place of the tool's answer: a permission turned off, a disconnected
+   * app, a request that timed out on the way. No code tells these apart, and none says whether
+   * the tool ran, so on a save it is not a refusal: only `ok: false` with a code is.
    */
-  | { kind: "refused"; message: string };
+  | { kind: "error"; message: string };
 
 /** What the assistant is told after each change of the panel (ADR 0144, rule 7). */
 export type PanelReport = {
   /**
    * `not_saved` and `discarded` are told only when the panel knows no save is unanswered.
    *
-   * `save_not_confirmed`: a save was sent and no answer came back, so the strategy may or may not
-   * hold these changes. The assistant reads the strategy before it says what was saved, and before
-   * it sends any edit. After Discard the status stays, with no operations ticked.
+   * `save_not_confirmed`: a save was sent and no answer said whether it was stored, so the strategy
+   * may or may not hold these changes. The assistant reads the strategy before it says what was
+   * saved, and before it sends any edit. After Discard the status stays, with no operations ticked.
    *
-   * `holds_changes`: the strategy already holds these changes. Where `savedHash` is null, no save
-   * from this panel was seen to store them, so the assistant doesn't say who saved them.
+   * `holds_changes`: the strategy holds exactly these changes. No answer said that a save from this
+   * panel stored them, so the assistant doesn't say who saved them.
    */
   status: "not_saved" | "saved" | "discarded" | "holds_changes" | "save_not_confirmed";
   /** The operations ticked now, as they would be sent. */
   tickedOperations: unknown[];
   proposedOperations: number;
-  /** The hash the save returned, when it gave one. */
-  savedHash: string | null;
+  /**
+   * The strategy's hash, when the panel knows the strategy holds these operations: the hash a save
+   * returned, or the current hash SigmaRail gave when the strategy was found to hold them. Null
+   * otherwise.
+   */
+  strategyHash: string | null;
 };
 
 export type PanelHost = {

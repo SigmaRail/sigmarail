@@ -33,22 +33,37 @@ function structured(result: ChatToolResult): unknown {
   }
 }
 
-/** Rejects when no answer came, as the chat app's own call does. */
+/** The tool's own value in a result, or the errors that came in its place. */
+function read(result: ChatToolResult): ToolAnswer {
+  const outer = structured(result);
+  const body = isRecord(outer) && isRecord(outer.result) ? outer.result : outer;
+  if (!isRecord(body)) return { kind: "answer", value: body };
+  if (Array.isArray(body.errors) && body.errors.length > 0) {
+    const messages = body.errors.flatMap((error) => (isRecord(error) && typeof error.message === "string" ? [error.message] : []));
+    return { kind: "error", message: messages.join("\n") };
+  }
+  if (!isRecord(body.data)) return { kind: "answer", value: body };
+  const fields = Object.values(body.data);
+  return { kind: "answer", value: fields.length === 1 ? fields[0] : body.data };
+}
+
+/** SigmaRail's own refusal: a value with `ok: false` and a code. Told by its shape, never its words. */
+const isOwnRefusal = (value: unknown) =>
+  isRecord(value) && value.ok === false && typeof value.code === "string" && value.code !== "";
+
+/**
+ * Rejects when no answer came, as the chat app's own call does. A result marked as an error is an
+ * error whatever its text says, unless it carries SigmaRail's own refusal: the text may come from
+ * the chat app or from a server on the way, after the tool ran.
+ */
 export async function callChatTool(
   app: ChatToolCaller,
   name: string,
   args: Record<string, unknown>,
 ): Promise<ToolAnswer> {
   const result = await app.callServerTool({ name, arguments: args });
-  if (result.isError) return { kind: "refused", message: textOf(result.content) };
-  const outer = structured(result);
-  const body = isRecord(outer) && isRecord(outer.result) ? outer.result : outer;
-  if (!isRecord(body)) return { kind: "answer", value: body };
-  const messages = Array.isArray(body.errors)
-    ? body.errors.flatMap((error) => (isRecord(error) && typeof error.message === "string" ? [error.message] : []))
-    : [];
-  if (messages.length > 0) return { kind: "refused", message: messages.join("\n") };
-  if (!isRecord(body.data)) return { kind: "answer", value: body };
-  const fields = Object.values(body.data);
-  return { kind: "answer", value: fields.length === 1 ? fields[0] : body.data };
+  if (!result.isError) return read(result);
+  const carried = read(result);
+  if (carried.kind === "answer" && isOwnRefusal(carried.value)) return carried;
+  return { kind: "error", message: textOf(result.content) };
 }

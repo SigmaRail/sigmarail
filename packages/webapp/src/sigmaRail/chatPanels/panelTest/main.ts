@@ -16,8 +16,9 @@ drawPanelTest(document.getElementById("root")!, {
     await app.connect();
     const context = app.getHostContext();
     return {
-      buttons: app.getHostCapabilities()?.serverTools ? "yes" : "not said",
-      shownAs: `${context?.displayMode ?? "not said"}, ${context?.platform ?? "not said"}`,
+      buttonsMayCall: Boolean(app.getHostCapabilities()?.serverTools),
+      display: context?.displayMode,
+      platform: context?.platform,
     };
   },
   callTool: (name, args) => callChatTool(app, name, args),

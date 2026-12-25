@@ -5,7 +5,7 @@ function open(answer: () => Promise<ToolAnswer>, tenantContext?: string, connect
   const callTool = jest.fn((_name: string, _args: Record<string, unknown>) => answer());
   const root = document.createElement("div");
   drawPanelTest(root, {
-    connect: connect ?? (async () => ({ buttons: "yes", shownAs: "inline, web" })),
+    connect: connect ?? (async () => ({ buttonsMayCall: true, display: "inline", platform: "web" })),
     callTool,
     tenantContext: () => tenantContext,
   });
@@ -16,9 +16,9 @@ function open(answer: () => Promise<ToolAnswer>, tenantContext?: string, connect
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const HINTS = [
-  "This panel checks that SigmaRail can draw in this chat and that its buttons reach SigmaRail. Opening it asked SigmaRail for nothing.",
+  "This panel checks that SigmaRail can draw in this chat and that its buttons reach SigmaRail. It uses your own SigmaRail connection. Opening it asked SigmaRail for nothing.",
   "Asks SigmaRail which data is ready. It changes nothing.",
-  "Asks SigmaRail to rename a strategy called “panel-test-no-such-strategy”. No strategy should have that name, so SigmaRail should refuse and save nothing. No other strategy is named.",
+  "Asks SigmaRail to rename the strategy with the ID “panel-test-no-such-strategy” to “Panel test”. No strategy should have that ID, so SigmaRail should refuse and save nothing. That refusal is the result that shows the button works. The request names no other strategy.",
 ];
 
 describe("the panel test", () => {
@@ -29,7 +29,7 @@ describe("the panel test", () => {
     expect([read.textContent, write.textContent]).toEqual(["Read data readiness", "Try a save"]);
     expect(texts()).toEqual([
       HINTS[0],
-      "Connected to the chat app. It says buttons may call tools: yes. Shown as: inline, web.",
+      "Connected to the chat app. Buttons may call SigmaRail: yes. Display: inline. Platform: web.",
       HINTS[1], "", "",
       HINTS[2], "", "",
     ]);
@@ -44,8 +44,8 @@ describe("the panel test", () => {
     expect(texts().slice(3, 5)).toEqual(["SigmaRail answered:", '{\n  "ready": true,\n  "tables": [\n    "a",\n    "b"\n  ]\n}']);
   });
 
-  it("the save button names only the throwaway strategy and shows the whole refusal", async () => {
-    const { callTool, write, texts } = open(async () => ({ kind: "refused", message: "Saving strategies is turned off for Claude." }));
+  it("the save button names only the throwaway strategy and shows the whole of an error that came back", async () => {
+    const { callTool, write, texts } = open(async () => ({ kind: "error", message: "Saving strategies is turned off for Claude." }));
     write.click();
     await settle();
     expect(callTool.mock.calls).toEqual([
@@ -58,7 +58,10 @@ describe("the panel test", () => {
         },
       ],
     ]);
-    expect(texts().slice(6, 8)).toEqual(["SigmaRail refused the request:", "Saving strategies is turned off for Claude."]);
+    expect(texts().slice(6, 8)).toEqual([
+      "Not the expected result: the request came back as an error, not as SigmaRail's refusal. It can save nothing unless a strategy has the ID “panel-test-no-such-strategy”. What came back:",
+      "Saving strategies is turned off for Claude.",
+    ]);
   });
 
   it("says so when no answer came back, and when the chat app did not connect", async () => {
@@ -70,7 +73,59 @@ describe("the panel test", () => {
     read.click();
     await settle();
     expect(texts()[1]).toBe("This panel could not connect to the chat app, so its buttons can do nothing: no chat app answered");
-    expect(texts()[3]).toBe("No answer came back, so this button did not reach SigmaRail: Request timed out");
+    expect(texts()[3]).toBe("No answer came back, so it is not known whether this button reached SigmaRail: Request timed out");
     expect(read.disabled).toBe(false);
+  });
+});
+
+describe("the panel test's save button, by the shape of the answer", () => {
+  const ERROR =
+    "Not the expected result: the request came back as an error, not as SigmaRail's refusal. It can save nothing unless a strategy has the ID “panel-test-no-such-strategy”. What came back:";
+  const UNREADABLE = "SigmaRail answered, but not in a form this panel can read. It is not known whether anything was saved:";
+  it.each<[string, ToolAnswer, string, string]>([
+    [
+      "SigmaRail's refusal that no strategy has the ID",
+      { kind: "answer", value: { ok: false, code: "not_found" } },
+      "The expected result: SigmaRail refused, because no strategy has this ID. Nothing was saved. This button reaches SigmaRail.",
+      '{\n  "ok": false,\n  "code": "not_found"\n}',
+    ],
+    [
+      "SigmaRail's refusal with another code",
+      { kind: "answer", value: { ok: false, code: "legacy_read_only" } },
+      "SigmaRail refused, but not for the expected reason. Nothing was saved. This button reaches SigmaRail. What SigmaRail said:",
+      '{\n  "ok": false,\n  "code": "legacy_read_only"\n}',
+    ],
+    [
+      "a save",
+      { kind: "answer", value: { ok: true } },
+      "Not the expected result: SigmaRail saved the change. A strategy has the ID “panel-test-no-such-strategy” and is now named “Panel test”.",
+      '{\n  "ok": true\n}',
+    ],
+    ["an error that is a permission turned off", { kind: "error", message: "Saving strategies is turned off for Claude." }, ERROR, "Saving strategies is turned off for Claude."],
+    ["an error that is a timeout", { kind: "error", message: "Request timed out" }, ERROR, "Request timed out"],
+    ["an error with text nobody wrote for a person", { kind: "error", message: "502 Bad Gateway" }, ERROR, "502 Bad Gateway"],
+    ["an error with no text", { kind: "error", message: "" }, ERROR, ""],
+    ["ok false with no code", { kind: "answer", value: { ok: false } }, UNREADABLE, '{\n  "ok": false\n}'],
+    ["a value that is not an object", { kind: "answer", value: "done" }, UNREADABLE, '"done"'],
+  ])("%s", async (_, got, line, shown) => {
+    const { write, texts } = open(async () => got);
+    write.click();
+    await settle();
+    expect(texts().slice(6, 8)).toEqual([line, shown]);
+  });
+
+  it("a call that fails", async () => {
+    const { write, texts } = open(() => Promise.reject(new Error("Request timed out")));
+    write.click();
+    await settle();
+    expect(texts().slice(6, 8)).toEqual(["No answer came back, so it is not known whether this button reached SigmaRail: Request timed out", ""]);
+  });
+
+  it("the read button calls an error an error, not SigmaRail's refusal, and a chat app that says little reads not said", async () => {
+    const { read, texts } = open(async () => ({ kind: "error", message: "off" }), undefined, async () => ({ buttonsMayCall: false }));
+    read.click();
+    await settle();
+    expect(texts()[1]).toBe("Connected to the chat app. Buttons may call SigmaRail: the chat app did not say. Display: not said. Platform: not said.");
+    expect(texts().slice(3, 5)).toEqual(["The request came back as an error:", "off"]);
   });
 });

@@ -320,6 +320,17 @@ function Checkbox({
 
 const GROUP_HEADING = "text-xs font-semibold uppercase tracking-wide text-ink-muted";
 
+/** An error that came back in place of an answer, in full under its label. It may not be SigmaRail's. */
+function CameBack({ error }: { error: string | null }) {
+  if (!error?.trim()) return null;
+  return (
+    <>
+      <p>{WORDS.whatCameBack}</p>
+      <p className="break-words">{error}</p>
+    </>
+  );
+}
+
 /** The sentence beside a refused change: it names only a cause the person just saw. */
 const REFUSED = {
   untick: WORDS.lineRefusedAfterUntick,
@@ -525,7 +536,7 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
       <>
         <div role="alert" className={`space-y-1 ${RING}`} {...said}>
           <p>{WORDS.trialRefused[lost && problem.why === "other" ? "otherUnknown" : problem.why]}</p>
-          {problem.why === "request" ? <p className="break-words">{problem.message}</p> : null}
+          {problem.why === "request" ? <CameBack error={problem.message} /> : null}
           {!lost || problem.why === "other" || problem.why === "noLongerFitsUnknown" ? null
             : problem.why === "notFound" ? still
             : <p>{WORDS.stillNotKnownFindOut}</p>}
@@ -622,21 +633,31 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
             <p>{lost ? WORDS.conflictUnknown : WORDS.conflict}</p>
             <Fold message={problem.message} />
           </div>
-        ) : problem?.kind === "saveNotAllowed" ? (
-          <div role="alert" className={warn} {...said}>
-            <p>{lost ? WORDS.thisSaveStoredNothing : WORDS.nothingSaved}</p>
-            <p className="break-words">{problem.message}</p>
-          </div>
         ) : problem?.kind === "saveRefused" ? (
           <div role="alert" className={warn} {...said}>
             <p>{lost ? WORDS.saveRefusedUnknown : WORDS.saveRefused}</p>
             <Fold message={problem.message} />
           </div>
         ) : unread ? (
-          <p role="alert" className={warn} {...said}>{WORDS.saveNoAnswer}</p>
+          state.saveError === null ? (
+            <p role="alert" className={warn} {...said}>{WORDS.saveNoAnswer}</p>
+          ) : (
+            <div role="alert" className={warn} {...said}>
+              <p>{WORDS.saveError}</p>
+              <CameBack error={state.saveError} />
+            </div>
+          )
         ) : state.saveDidNotLand && state.phase === "ready" ? (
           // A save before that one is still not known: the sentence above the list says so.
-          <p role="status" className={warn} {...said}>{lost ? WORDS.lastSaveStoredNothing : WORDS.notSavedAfterAll}</p>
+          state.saveError?.trim() ? (
+            // Save may bring the same error again, and the person needs it to tell the assistant.
+            <div className="space-y-1 border border-line bg-warn-soft p-2">
+              <p role="status" className={RING} {...said}>{lost ? WORDS.lastSaveStoredNothing : WORDS.notSavedAfterAll}</p>
+              <CameBack error={state.saveError} />
+            </div>
+          ) : (
+            <p role="status" className={warn} {...said}>{lost ? WORDS.lastSaveStoredNothing : WORDS.notSavedAfterAll}</p>
+          )
         ) : state.triedAgain && state.phase === "ready" && !lost ? (
           <p role="status" className={warn} {...said}>{WORDS.triedAgain}</p>
         ) : null}

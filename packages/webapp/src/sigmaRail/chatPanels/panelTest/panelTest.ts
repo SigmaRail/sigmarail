@@ -1,16 +1,16 @@
 /**
  * The panel test (ADR 0144 rule 7): it draws, one button calls a named read tool and one a named
- * write tool, and each answer or refusal is shown in full. Nothing is called on opening.
+ * write tool, and each answer or error is shown in full. Nothing is called on opening.
  */
 import type { ToolAnswer } from "../strategyChange/panelHost";
-import { THROWAWAY_STRATEGY, WORDS } from "./words";
+import { THROWAWAY_NAME, THROWAWAY_STRATEGY, WORDS } from "./words";
 
 export const READ_TOOL = "GetSigmaRailReadiness";
 export const WRITE_TOOL = "EditSigmaRailStrategy";
 
 export type PanelTestHost = {
   /** Resolves with what the chat app says of itself once connected. */
-  connect(): Promise<{ buttons: string; shownAs: string }>;
+  connect(): Promise<{ buttonsMayCall: boolean; display?: string | undefined; platform?: string | undefined }>;
   callTool(name: string, args: Record<string, unknown>): Promise<ToolAnswer>;
   /** The tenant the assistant opened the panel for, when it named one. */
   tenantContext(): string | undefined;
@@ -30,9 +30,24 @@ export function writeArguments(tenantContext: string | undefined): Record<string
     ...(tenantContext ? { tenantContext } : {}),
     irId: THROWAWAY_STRATEGY,
     expectedHash: "0".repeat(64),
-    operations: [{ op: "set_name", name: "Panel test" }],
+    operations: [{ op: "set_name", name: THROWAWAY_NAME }],
   };
 }
+
+/**
+ * The sentence for the save button's answer. Only SigmaRail's own refusal, a value with `ok: false`
+ * and a code, shows that nothing was saved; an error that came back does not say whose it is.
+ */
+export function saveResult(got: ToolAnswer): string {
+  if (got.kind === "error") return WORDS.save.error;
+  const value = got.value as { ok?: unknown; code?: unknown } | null;
+  if (typeof value !== "object" || value === null) return WORDS.save.unreadable;
+  if (value.ok === true) return WORDS.save.saved;
+  if (value.ok !== false || typeof value.code !== "string" || value.code === "") return WORDS.save.unreadable;
+  return value.code === "not_found" ? WORDS.save.expected : WORDS.save.refusedOtherwise;
+}
+
+const readResult = (got: ToolAnswer) => (got.kind === "answer" ? WORDS.answered : WORDS.readError);
 
 export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
   element(root, "h1", WORDS.title);
@@ -40,7 +55,13 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
   const connection = element(root, "p", WORDS.connecting);
   connection.setAttribute("role", "status");
 
-  const button = (label: string, hint: string, name: string, args: () => Record<string, unknown>) => {
+  const button = (
+    label: string,
+    hint: string,
+    name: string,
+    args: () => Record<string, unknown>,
+    result: (got: ToolAnswer) => string,
+  ) => {
     const section = element(root, "section");
     const pressed = element(section, "button", label);
     pressed.type = "button";
@@ -54,7 +75,7 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
       answer.textContent = "";
       try {
         const got = await host.callTool(name, args());
-        state.textContent = got.kind === "answer" ? WORDS.answered : WORDS.refused;
+        state.textContent = result(got);
         answer.textContent = got.kind === "answer" ? JSON.stringify(got.value, null, 2) : got.message;
       } catch (error) {
         state.textContent = WORDS.noAnswer(reason(error));
@@ -63,11 +84,16 @@ export function drawPanelTest(root: HTMLElement, host: PanelTestHost): void {
     });
   };
   const tenant = () => host.tenantContext();
-  button(WORDS.read, WORDS.readHint, READ_TOOL, () => (tenant() ? { tenantContext: tenant() } : {}));
-  button(WORDS.write, WORDS.writeHint, WRITE_TOOL, () => writeArguments(tenant()));
+  button(WORDS.read, WORDS.readHint, READ_TOOL, () => (tenant() ? { tenantContext: tenant() } : {}), readResult);
+  button(WORDS.write, WORDS.writeHint, WRITE_TOOL, () => writeArguments(tenant()), saveResult);
 
   host.connect().then(
-    ({ buttons, shownAs }) => (connection.textContent = WORDS.connected(buttons, shownAs)),
+    ({ buttonsMayCall, display, platform }) =>
+      (connection.textContent = WORDS.connected(
+        buttonsMayCall ? WORDS.mayCall.yes : WORDS.mayCall.notSaid,
+        display || WORDS.notSaid,
+        platform || WORDS.notSaid,
+      )),
     (error) => (connection.textContent = WORDS.notConnected(reason(error))),
   );
 }

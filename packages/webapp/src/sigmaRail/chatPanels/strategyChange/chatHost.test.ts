@@ -44,14 +44,14 @@ describe("the panel's host in a chat app", () => {
 
   it("tells the assistant what is ticked, as text and as the report itself", () => {
     const { app, told } = chatApp();
-    const report: PanelReport = { status: "not_saved", tickedOperations: OPERATIONS, proposedOperations: 3, savedHash: null };
+    const report: PanelReport = { status: "not_saved", tickedOperations: OPERATIONS, proposedOperations: 3, strategyHash: null };
     chatPanelHost(app).tellAssistant(report);
     expect(told).toEqual([
       {
         content: [
           {
             type: "text",
-            text: 'Strategy change panel: 1 of 3 proposed operations is ticked. Nothing has been saved. Ticked operations, as they would be sent: [{"op":"set_name","name":"Momentum 21"}]',
+            text: `Strategy change panel: 1 of 3 proposed operations is ticked. Where the person changed a value in the panel and the panel tried it, the list has their value, not the one you proposed. Where they are still typing, or typed a value the panel can't send, the list does not have what they typed. Nothing has been saved from this panel. Ticked operations, as they would be sent: [{"op":"set_name","name":"Momentum 21"}]`,
           },
         ],
         structuredContent: report,
@@ -62,25 +62,64 @@ describe("the panel's host in a chat app", () => {
   it("carries on when the chat app takes no such message", async () => {
     const { app } = chatApp();
     app.updateModelContext = () => Promise.reject(new Error("not supported"));
-    expect(() => chatPanelHost(app).tellAssistant({ status: "discarded", tickedOperations: [], proposedOperations: 1, savedHash: null })).not.toThrow();
+    expect(() => chatPanelHost(app).tellAssistant({ status: "discarded", tickedOperations: [], proposedOperations: 1, strategyHash: null })).not.toThrow();
     await Promise.resolve();
   });
 });
 
 describe("what the assistant is told", () => {
   const told = (report: Partial<PanelReport>) =>
-    reportText({ status: "not_saved", tickedOperations: [], proposedOperations: 2, savedHash: null, ...report });
+    reportText({ status: "not_saved", tickedOperations: [], proposedOperations: 2, strategyHash: null, ...report });
+
+  const FIRST = "Strategy change panel: 1 of 2 proposed operations is ticked.";
+  const NONE = "Strategy change panel: 0 of 2 proposed operations are ticked.";
+  const THEIRS = "Where the person changed a value in the panel and the panel tried it, the list has their value, not the one you proposed.";
+  const TYPING = "Where they are still typing, or typed a value the panel can't send, the list does not have what they typed.";
+  const LIST = '[{"op":"set_name","name":"Momentum 21"}]';
+  const NOT_CONFIRMED =
+    "A save was sent from the panel and no answer said whether it was stored, so the strategy may or may not hold these changes. Read the strategy before you say what was saved, and before you send any edit.";
 
   it.each([
-    [{ status: "saved", tickedOperations: OPERATIONS, savedHash: "h2" }, "Strategy change panel: 1 of 2 proposed operations is ticked. The person saved the ticked operations from the panel. The strategy's hash is now h2."],
-    [{ status: "discarded" }, "Strategy change panel: 0 of 2 proposed operations are ticked. The person discarded the proposal in the panel. Nothing was saved."],
-    [{ status: "holds_changes" }, "Strategy change panel: 0 of 2 proposed operations are ticked. The strategy already holds these changes. No save from this panel was seen to store them, so don't say who saved them."],
+    [{ status: "not_saved", tickedOperations: OPERATIONS }, `${FIRST} ${THEIRS} ${TYPING} Nothing has been saved from this panel. Ticked operations, as they would be sent: ${LIST}`],
+    [{ status: "not_saved" }, `${NONE} ${THEIRS} ${TYPING} Nothing has been saved from this panel. No operation is ticked.`],
     [
-      { status: "save_not_confirmed" },
-      "Strategy change panel: 0 of 2 proposed operations are ticked. A save was sent from the panel and no answer came back, so the strategy may or may not hold these changes. Read the strategy before you say what was saved, and before you send any edit.",
+      { status: "saved", tickedOperations: OPERATIONS, strategyHash: "h2" },
+      `${FIRST} ${THEIRS} The person saved these operations from the panel. The strategy's hash is now h2; use it for any later edit. The operations saved: ${LIST}`,
     ],
+    [{ status: "saved", tickedOperations: OPERATIONS }, `${FIRST} ${THEIRS} The person saved these operations from the panel. The operations saved: ${LIST}`],
+    [{ status: "discarded" }, `${NONE} The person discarded the proposal in the panel. Nothing was saved from this panel.`],
+    [
+      { status: "holds_changes", tickedOperations: OPERATIONS },
+      `${FIRST} ${THEIRS} The strategy holds exactly these changes. No save from this panel was seen to store them, so don't say who saved them. The operations tried: ${LIST}`,
+    ],
+    [
+      { status: "holds_changes", tickedOperations: OPERATIONS, strategyHash: "h3" },
+      `${FIRST} ${THEIRS} The strategy holds exactly these changes. Its hash is h3; use it for any later edit. A save was sent from this panel, but no answer said it stored them, so don't say who saved them. The operations tried: ${LIST}`,
+    ],
+    [{ status: "save_not_confirmed", tickedOperations: OPERATIONS }, `${FIRST} ${THEIRS} ${TYPING} ${NOT_CONFIRMED} Ticked operations, as they would be sent: ${LIST}`],
+    [{ status: "save_not_confirmed" }, `${NONE} ${THEIRS} ${TYPING} ${NOT_CONFIRMED} No operation is ticked now. That does not show that nothing was saved.`],
   ] as [Partial<PanelReport>, string][])("%j", (report, sentence) => {
-    expect(told(report)).toBe(`${sentence} Ticked operations, as they would be sent: ${JSON.stringify(report.tickedOperations ?? [])}`);
+    expect(told(report)).toBe(sentence);
+  });
+
+  it("after a later proposal, sends the last report again and every later one with one sentence added after the first", () => {
+    const LATER =
+      "This panel still shows the proposal it was opened with. A later proposal sent to it was not shown, so the person has not seen it. Don't describe it as shown. If sending it again does not open a new panel, describe those changes in the chat.";
+    const { app, told: sent } = chatApp();
+    const host = chatPanelHost(app);
+    host.laterProposal();
+    expect(sent).toEqual([]);
+    const report: PanelReport = { status: "discarded", tickedOperations: [], proposedOperations: 2, strategyHash: null };
+    const fresh = chatApp();
+    const second = chatPanelHost(fresh.app);
+    second.tellAssistant(report);
+    second.laterProposal();
+    second.tellAssistant(report);
+    const plain = `${NONE} The person discarded the proposal in the panel. Nothing was saved from this panel.`;
+    const added = `${NONE} ${LATER} The person discarded the proposal in the panel. Nothing was saved from this panel.`;
+    expect(fresh.told).toEqual(
+      [plain, added, added].map((text) => ({ content: [{ type: "text", text }], structuredContent: report })),
+    );
   });
 });
 
