@@ -678,6 +678,421 @@ def test_the_mcp_allowlist_and_operations_include_the_edit_tool():
         mcp / "operations" / "get-sigmarail-strategy-authoring.graphql").read_text()
 
 
+
+# --- the trial edit (#1480) --------------------------------------------------------------------
+
+A1_SAYS = ("when Relative strength rating (percentile 0-100) is at least parameter min_rs and "
+           "Close above the 200-day moving average (yes/no): emit an up insight for 1 sessions")
+NARROWER = {"op": "set_allocation", "field": "max_weight", "value": {"type": "lit", "value": 0.08}}
+NOT_RUN = "The trial was not run, because "
+EXIT_EXISTS = (
+    "This strategy has no written exit: no rule has an exit, a partial exit, a target written as the number 0 or a "
+    "stop attached to a buy. Any other Portfolio target can still trim a holding or close it. The strategy places no "
+    "order for a holding that no rule changes. For buy and hold, nothing needs to change. To add an exit, use a "
+    "Portfolio rule that exits, a Risk rule that sells, or an attached stop in Execution."
+)
+
+
+def _trial_operation():
+    path = Path(__file__).resolve().parents[4] / "mcp-server" / "operations" / "try-sigmarail-strategy-edit.graphql"
+    if not path.parent.is_dir():
+        pytest.skip("the MCP server package is not in this checkout")
+    return path.read_text(encoding="utf-8")
+
+
+def _try(client, tenant, operations, **variables):
+    """The MCP tool's own operation file, run through the API."""
+    variables |= {"tenantId": to_global_id("TenantType", tenant.id), "operations": operations}
+    body = _graphql(client, _trial_operation(), variables).json()
+    assert "errors" not in body, body
+    return body["data"]["sigmarailStrategyTryEdit"]
+
+
+def _edit(client, tenant, operations, expected_hash, ir_id="leaders"):
+    return _graphql(client, EDIT, {
+        "tenantId": to_global_id("TenantType", tenant.id), "irId": ir_id, "expectedHash": expected_hash,
+        "operations": operations,
+    }).json()["data"]["sigmarailEditStrategy"]
+
+
+def _stored():
+    """Everything a trial must leave alone: each strategy's document and hash, and the history."""
+    return ([(r.ir_id, r.content_hash, r.spec, r.title) for r in WorkspaceStrategyReference.objects.order_by("ir_id")],
+            [(r.content_hash, r.source) for r in StrategyRevision.objects.order_by("created_at")])
+
+
+def _validated(client, tenant, document):
+    query = "query($t: ID!, $d: GenericScalar!) { sigmarailStrategyValidate(tenantId: $t, document: $d) }"
+    variables = {"t": to_global_id("TenantType", tenant.id), "d": document}
+    return _graphql(client, query, variables).json()["data"]["sigmarailStrategyValidate"]
+
+
+def _without_text(requirements):
+    return [{key: value for key, value in requirement.items() if key != "text"} for requirement in requirements]
+
+
+def test_a_trial_lists_each_change_and_saves_nothing(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()
+    before = _stored()
+    a1 = example(LEADERS)["alpha"]["rules"][0]
+    operations = [_label("alpha", "a1", "agent"), NARROWER]
+
+    trial = _try(client, tenant, operations, irId="leaders", expectedHash=first["ir_content_hash"])
+
+    assert _stored() == before and len(before[1]) == 1
+    assert set(trial) == {"ok", "saved", "name", "base_hash", "after_hash", "operations", "changes", "checks_before",
+                          "checks_after"}
+    assert (trial["ok"], trial["saved"]) == (True, False)
+    assert trial["name"] == "Liquid relative-strength leaders"
+    assert trial["base_hash"] == first["ir_content_hash"]
+    assert trial["operations"] == operations
+    assert trial["changes"] == [
+        {"item": "alpha.rule.a1", "change": "changed", "before": a1, "after": {**a1, "label": "agent"},
+         "described": [{"path": "alpha.rule.a1", "before": A1_SAYS, "after": A1_SAYS}],
+         "title": "agent", "unit": None, "display": None, "operation_indexes": [0]},
+        # Largest position: the stored values stay fractions; display says a person reads them as percent.
+        {"item": "portfolio.allocation.max_weight", "change": "changed",
+         "before": {"type": "lit", "value": 0.1}, "after": {"type": "lit", "value": 0.08},
+         "described": [{"path": "portfolio.allocation.max_weight", "before": "0.1", "after": "0.08"}],
+         "title": "Largest position", "unit": "share of equity: 0.25 = 25%", "display": "percent_of_equity",
+         "operation_indexes": [1]},
+    ]
+
+
+def test_a_trial_and_the_edit_that_follows_give_the_same_hash_checks_and_document(
+    user, tenant, tenant_membership_factory
+):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example("spy-buy-and-hold")).json()
+    # 4.0 is stored as 4 (#828): the trial's hash must be the hash of what the edit stores.
+    operations = [ADD_EXIT, {"op": "set_param", "name": "sessions", "value": {"type": "number", "value": 4.0}}]
+
+    trial = _try(client, tenant, operations, irId="leaders", expectedHash=first["ir_content_hash"],
+                 includeDocument=True)
+    edited = _edit(client, tenant, operations, trial["base_hash"])
+
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert edited["ok"] is True
+    assert trial["after_hash"] == edited["irContentHash"] == reference.content_hash != first["ir_content_hash"]
+    assert trial["document"] == reference.spec
+    assert trial["document"]["params"]["sessions"] == {"type": "number", "value": 4}
+    assert trial["checks_after"]["diagnostics"] == edited["diagnostics"] == []
+    assert trial["checks_after"]["runnable"] is edited["runnable"] is True
+    assert _without_text(trial["checks_before"]["requirements"]) == NO_EXIT
+    assert _without_text(trial["checks_after"]["requirements"]) == edited["requirements"] == WITH_EXIT
+    assert [c["item"] for c in trial["changes"]] == ["params.sessions", "portfolio.rule.p2"]
+    # The edit's touched also names the rule order, which an added rule lengthens; the trial lists a
+    # change of order only when rules that were already there change places.
+    assert edited["touched"] == ["params.sessions", "portfolio.order", "portfolio.rule.p2"]
+    assert [c["operation_indexes"] for c in trial["changes"]] == [[1], [0]]
+
+
+def test_a_trials_checks_are_validates_with_each_requirements_text(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example("spy-buy-and-hold")).json()
+    trial = _try(client, tenant, [ADD_EXIT], irId="leaders", expectedHash=first["ir_content_hash"],
+                 includeDocument=True)
+    for checks, document in ((trial["checks_before"], example("spy-buy-and-hold")),
+                             (trial["checks_after"], trial["document"])):
+        validated = _validated(client, tenant, document)
+        assert set(checks) == {"runnable", "diagnostics", "requirements"}
+        assert checks["runnable"] is validated["runnable"] is True
+        assert checks["diagnostics"] == validated["diagnostics"]
+        assert _without_text(checks["requirements"]) == validated["requirements"]
+    exit_exists = trial["checks_before"]["requirements"][3]
+    assert exit_exists == {"id": "exit_exists", "met": False, "paths": ["risk"], "text": EXIT_EXISTS}
+
+
+def test_a_trial_that_breaks_the_strategy_says_so_in_checks_after(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()
+    trial = _try(client, tenant, [{"op": "remove_rule", "slot": "execution", "rule": "e1"}], irId="leaders",
+                 expectedHash=first["ir_content_hash"], includeDocument=True)
+    assert trial["ok"] is True and trial["checks_before"] == {**trial["checks_before"], "runnable": True,
+                                                              "diagnostics": []}
+    assert trial["checks_after"]["runnable"] is False
+    assert trial["checks_after"]["diagnostics"] == _validated(client, tenant, trial["document"])["diagnostics"] != []
+    assert [(c["item"], c["change"], c["operation_indexes"]) for c in trial["changes"]] == [
+        ("execution.rule.e1", "removed", [0])]
+
+
+def test_the_document_comes_only_when_asked_and_no_change_is_an_empty_list(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()
+    same = [{"op": "set_name", "value": "Liquid relative-strength leaders"}]
+    trial = _try(client, tenant, same, irId="leaders", expectedHash=first["ir_content_hash"])
+    assert "document" not in trial
+    assert trial["changes"] == []
+    assert trial["after_hash"] == trial["base_hash"] == first["ir_content_hash"]
+    asked = _try(client, tenant, same, irId="leaders", expectedHash=first["ir_content_hash"], includeDocument=True)
+    assert asked["document"] == WorkspaceStrategyReference.objects.get(ir_id="leaders").spec
+
+
+def test_a_trial_on_a_document_that_was_never_saved(user, tenant, tenant_membership_factory):
+    from sigmarail_spec.edits import blank_document
+
+    client = _client(user, tenant, tenant_membership_factory)
+    trial = _try(client, tenant, [{"op": "set_name", "value": "Mine"}], document=blank_document(),
+                 includeDocument=True)
+    assert (trial["ok"], trial["saved"], trial["base_hash"]) == (True, False, None)
+    assert trial["name"] == "Untitled strategy"
+    assert trial["changes"] == [{"item": "name", "change": "changed", "before": "Untitled strategy", "after": "Mine",
+                                 "described": [], "title": "Strategy name", "unit": None, "display": None,
+                                 "operation_indexes": [0]}]
+    assert trial["document"] == {**blank_document(), "name": "Mine"}
+    assert trial["after_hash"] == strategy_store.content_hash(trial["document"])
+    before = trial["checks_before"]
+    assert set(before) == {"runnable", "diagnostics", "requirements"}
+    assert before["runnable"] is False
+    assert before["diagnostics"] == _validated(client, tenant, blank_document())["diagnostics"] != []
+    # A blank document has no rule to break the first three, and neither an exit nor a candidate order.
+    assert _without_text(before["requirements"]) == [
+        {"id": "stop_acted_on", "met": True, "paths": []},
+        {"id": "cooldown_read", "met": True, "paths": []},
+        {"id": "holdings_sizing_read", "met": True, "paths": []},
+        {"id": "exit_exists", "met": False, "paths": ["risk"]},
+        {"id": "candidate_order_set", "met": False, "paths": ["portfolio.allocation.order_by"]},
+    ]
+    assert before["requirements"][3]["text"] == EXIT_EXISTS
+    # A whole number written as 4.0 is stored as 4 (#828), which is not a change to list.
+    floated = {**blank_document(), "params": {"sessions": {"type": "number", "value": 4.0}}}
+    assert _try(client, tenant, [{"op": "set_name", "value": "Untitled strategy"}], document=floated)["changes"] == []
+    assert _stored() == ([], [])
+
+
+def test_a_trial_names_the_operations_that_add_and_move_rules_as_its_description_says(
+        user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    document = example(LEADERS)
+    exits, enters = (rule["label"] for rule in document["portfolio"]["rules"])
+    assert (exits, enters) == ("Exit leaders that lost leadership", "Enter at an equal weight")
+    trims = {**document["portfolio"]["rules"][0], "id": "p0", "label": "Trim"}
+    second = {**document["alpha"]["rules"][0], "id": "a2", "label": "Second"}
+
+    def add(slot, rule):
+        return {"op": "add_rule", "slot": slot, "after": None, "rule": rule}
+
+    def move(slot, rule, after):
+        return {"op": "move_rule", "slot": slot, "rule": rule, "after": after}
+
+    def answer(operations):
+        trial = _try(client, tenant, operations, document=document)
+        # A rule's first line is the rule itself, which other tests pin; the rest is what is checked here.
+        return {c["item"]: (c["operation_indexes"], c["described"][1:] if ".rule." in c["item"] else c["described"])
+                for c in trial["changes"]}
+
+    # On the rule's entry, if it has one, and on the rule order, if the rule is in the slot on both sides.
+    # The added rule's second line is the slot's order after the change.
+    assert answer([add("portfolio", trims), move("portfolio", "p0", "p2"), move("portfolio", "p2", None)]) == {
+        "portfolio.rule.p0": ([0, 1], [{"path": "portfolio.order", "before": None,
+                                        "after": f"{enters}, then {exits}, then Trim"}]),
+        "portfolio.order": ([2], [{"path": "portfolio.order", "before": f"{exits}, then {enters}",
+                                   "after": f"{enters}, then {exits}, then Trim"}])}
+    # If neither lists it, on every rule added to that slot: a1 is unchanged and no rule order is listed.
+    assert answer([add("alpha", second), move("alpha", "a1", "a2")]) == {
+        "alpha.rule.a2": ([0, 1], [{"path": "alpha.order", "before": None, "after": (
+            "Second, then Long while rated high enough and above the 200-day average")}])}
+    # No second line for a rule added to a slot that then holds no other rule.
+    assert answer([{"op": "remove_rule", "slot": "alpha", "rule": "a1"}, add("alpha", second)]) == {
+        "alpha.rule.a1": ([0], []), "alpha.rule.a2": ([1], [])}
+
+
+def test_a_trial_is_refused_as_the_edit_is_and_writes_nothing(
+    user, user_factory, tenant, tenant_factory, tenant_membership_factory
+):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="old", spec={"SchemaVersion": 2},
+        spec_schema_version=2, content_hash="c" * 64, synced=True,
+    )
+    before = _stored()
+    change = [_label("alpha", "a1", "agent")]
+    colleague = user_factory()
+    colleague_client = _client(colleague, tenant, tenant_membership_factory)
+    elsewhere = tenant_factory()
+    stranger_client = _client(user_factory(), elsewhere, tenant_membership_factory)
+
+    def both(who, where, operations, expected_hash, ir_id="leaders"):
+        """The trial's refusal, after checking the edit refuses with the same code and extras."""
+        trial = _try(who, where, operations, irId=ir_id, expectedHash=expected_hash)
+        edit = _edit(who, where, operations, expected_hash, ir_id)
+        assert trial["ok"] is edit["ok"] is False
+        assert {k: v for k, v in trial.items() if k != "message"} == {k: v for k, v in edit.items() if k != "message"}
+        return trial, edit["message"]
+
+    stale, edits_text = both(client, tenant, change, "1" * 64)
+    assert stale == {"ok": False, "code": "conflict", "currentHash": first,
+                     "message": "The strategy changed since it was read; re-read it and apply the change again."}
+    assert stale["message"] == edits_text
+
+    missing = _try(client, tenant, change, irId="leaders")
+    assert missing == {"ok": False, "code": "hash_required", "currentHash": first, "message": (
+        NOT_RUN + "trying operations on a saved strategy needs expectedHash. Send the ir_content_hash that "
+        "GetSigmaRailSavedStrategy returns.")}
+
+    hidden, edits_text = both(colleague_client, tenant, change, first)
+    assert hidden == {"ok": False, "code": "not_found", "message": "Strategy spec not found."}
+    assert hidden["message"] == edits_text
+    absent, _ = both(client, tenant, change, first, ir_id="no-such-strategy")
+    assert absent == hidden
+
+    # In another workspace the trial answers as the read does, and as it does for no strategy at
+    # all, with or without the right hash. The edit's own answer is unchanged.
+    saved_query = "query($t: ID!) { sigmarailStrategySavedSpec(tenantId: $t, irId: \"leaders\") }"
+    read = _graphql(stranger_client, saved_query, {"t": to_global_id("TenantType", elsewhere.id)}).json()
+    assert read["data"]["sigmarailStrategySavedSpec"] == {"error": "Strategy spec not found.", "code": "not_found"}
+    for expected_hash in (first, "1" * 64, None):
+        assert _try(stranger_client, elsewhere, change, irId="leaders", expectedHash=expected_hash) == absent
+    assert _try(stranger_client, elsewhere, change, irId="no-such-strategy", expectedHash=first) == absent
+    foreign = _edit(stranger_client, elsewhere, change, first)
+    assert foreign == {"ok": False, "code": "conflict",
+                       "message": "This strategy ID is already owned by another workspace."}
+
+    legacy, _ = both(client, tenant, change, "c" * 64, ir_id="old")
+    assert legacy == {"ok": False, "code": "legacy_read_only", "message": (
+        NOT_RUN + "this strategy is in the older format and only version 3 strategies can be tried. It can still be "
+        "read with GetSigmaRailSavedStrategy.")}
+
+    bad = [change[0], {"op": "remove_rule", "slot": "alpha", "rule": "nope"}]
+    refused, edits_text = both(client, tenant, bad, first)
+    assert refused == {"ok": False, "code": "invalid_edit", "index": 1, "reason": "unknown_rule",
+                       "message": refused["message"]}
+    assert refused["message"] == edits_text and "nope" in refused["message"]
+    empty, edits_text = both(client, tenant, [], first)
+    assert empty == {"ok": False, "code": "invalid_edit", "index": None,
+                     "message": "operations must be a non-empty list"}
+
+    assert _stored() == before
+
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    before = _stored()
+    shared, _ = both(colleague_client, tenant, change, first)
+    assert shared == {"ok": False, "code": "strategy_shared_read_only", "message": (
+        NOT_RUN + "a shared strategy can't be edited. To try the change, send the strategy's document as document; "
+        "to keep the result, save it under a new irId with SaveSigmaRailStrategy.")}
+    assert _stored() == before
+
+
+def test_a_trial_needs_exactly_one_base_and_a_readable_version_3_document(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+    before = _stored()
+    change = [_label("alpha", "a1", "agent")]
+    one_base = {"ok": False, "code": "invalid_request", "message": (
+        NOT_RUN + "it needs exactly one strategy to start from. Send irId with expectedHash for a saved strategy, or "
+        "document for one that isn't saved, and not both.")}
+
+    assert _try(client, tenant, change) == one_base
+    assert _try(client, tenant, change, irId="leaders", expectedHash=first, document=example(LEADERS)) == one_base
+    assert _try(client, tenant, change, irId="leaders", document=example(LEADERS)) == one_base
+    # A hash with a document and no irId has its own sentence: there is no saved strategy to check it against.
+    assert _try(client, tenant, change, expectedHash=first, document=example(LEADERS)) == {
+        "ok": False, "code": "invalid_request", "message": (
+            NOT_RUN + "expectedHash was sent with document. A document is compared with no saved strategy, so there "
+            "is no hash to check. Send document alone, or send irId with expectedHash to try a saved strategy.")}
+
+    assert _try(client, tenant, change, document={"SchemaVersion": 2}) == {
+        "ok": False, "code": "unsupported_version", "message": (
+            NOT_RUN + "this document is not a version 3 strategy and only version 3 strategies can be tried. Send a "
+            "document with kind sigmarail.strategy and version 3.")}
+
+    no_slots = {"kind": "sigmarail.strategy", "version": 3}
+    outline = _try(client, tenant, change, document=no_slots)
+    assert outline["code"] == "invalid_outline"
+    assert outline["message"] == (NOT_RUN + "the document can't be read as a strategy: name: name is required. "
+                                  "Correct the document and send it again.")
+    assert outline["diagnostics"][0] == {"code": "invalid_outline", "path": "name", "message": "name is required"}
+    assert outline["diagnostics"] == _validated(client, tenant, no_slots)["diagnostics"]
+    assert len(outline["diagnostics"]) > 1
+
+    not_an_object = _try(client, tenant, change, document=["a", "list"])
+    assert not_an_object == {"ok": False, "code": "invalid_outline", "message": (
+        NOT_RUN + "the document can't be read as a strategy: $: a strategy document must be a JSON object. Correct "
+        "the document and send it again."), "diagnostics": not_an_object["diagnostics"]}
+    assert [d["path"] for d in not_an_object["diagnostics"]] == ["$"]
+
+    bad = _try(client, tenant, [{"op": "remove_rule", "slot": "alpha", "rule": "nope"}], document=example(LEADERS))
+    assert (bad["code"], bad["index"], bad["reason"]) == ("invalid_edit", 0, "unknown_rule")
+    assert _stored() == before
+
+
+def test_the_trial_is_a_read_tool_and_the_edit_tool_points_to_it():
+    mcp = Path(__file__).resolve().parents[4] / "mcp-server"
+    if not mcp.is_dir():
+        pytest.skip("the MCP server package is not in this checkout")
+    operation = _trial_operation()
+    assert "\nquery TrySigmaRailStrategyEdit(" in operation and "sigmarailStrategyTryEdit(" in operation
+    assert "TrySigmaRailStrategyEdit" not in (mcp / "mutation-allowlist.txt").read_text()
+    edit = (mcp / "operations" / "edit-sigmarail-strategy.graphql").read_text()
+    comment = [line for line in edit.splitlines() if line.startswith("#")]
+    assert comment[-1] == ("# To see what operations would do before saving them, send them to "
+                           "TrySigmaRailStrategyEdit first.")
+    sentence = ("Before you save a change, try it with TrySigmaRailStrategyEdit, show the person what would change, "
+                "and tell them that nothing is saved until they ask.")
+    assert sentence in (mcp / "docker-entrypoint.sh").read_text()
+    from apps.sigmarail_bridge import authoring_guide
+
+    assert authoring_guide.guide()["trying"] == sentence
+
+
+
+def test_a_param_named_order_can_be_edited_and_tried(user, tenant, tenant_membership_factory):
+    """A param may be named order; it is not a slot's rule order, whatever its stored value is."""
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, {**example(LEADERS), "params": {**example(LEADERS)["params"], "order": 5}}).json()
+    number = {"type": "number", "value": 5}
+    operations = [{"op": "set_param", "name": "order", "value": number}]
+
+    trial = _try(client, tenant, operations, irId="leaders", expectedHash=first["ir_content_hash"])
+    assert [(c["item"], c["change"], c["before"], c["after"], c["operation_indexes"]) for c in trial["changes"]] == [
+        ("params.order", "changed", 5, number, [0])]
+
+    edited = _edit(client, tenant, operations, first["ir_content_hash"])
+    assert (edited["ok"], edited["touched"]) == (True, ["params.order"])
+    assert edited["irContentHash"] == trial["after_hash"]
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["order"] == number
+
+
+
+def test_a_trial_on_a_strategy_stored_with_a_whole_float_lists_only_what_the_operations_change(
+    user, tenant, tenant_membership_factory
+):
+    """A row stored before #828 can hold 80.0. An edit stores 80, which no operation asked for and
+    which reads the same, so the trial compares against the document as a save would store it."""
+    client = _client(user, tenant, tenant_membership_factory)
+    _save(client, tenant, example(LEADERS))
+    older = example(LEADERS)
+    older["params"]["min_rs"]["value"] = 80.0
+    stored_hash = strategy_store.content_hash(older)
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(spec=older, content_hash=stored_hash)
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["min_rs"]["value"] == 80.0
+    assert isinstance(WorkspaceStrategyReference.objects.get(ir_id="leaders").spec["params"]["min_rs"]["value"], float)
+    before = _stored()
+
+    trial = _try(client, tenant, [_label("alpha", "a1", "agent")], irId="leaders", expectedHash=stored_hash)
+    assert [(c["item"], c["change"], c["operation_indexes"]) for c in trial["changes"]] == [
+        ("alpha.rule.a1", "changed", [0])]
+    assert all(c["operation_indexes"] for c in trial["changes"])
+    assert trial["base_hash"] == stored_hash  # the hash the edit checks against, not the hash of 80
+
+    # Operations that change nothing list nothing, yet the hash moves: the edit stores 80.
+    same = [{"op": "set_param", "name": "max_names", "value": {"type": "number", "value": 10, "min": 5, "max": 20}}]
+    nothing = _try(client, tenant, same, irId="leaders", expectedHash=stored_hash)
+    assert nothing["changes"] == []
+    assert nothing["base_hash"] == stored_hash
+    assert nothing["after_hash"] == strategy_store.content_hash(example(LEADERS)) != stored_hash
+    assert _stored() == before
+
+    edited = _edit(client, tenant, same, stored_hash)
+    assert (edited["ok"], edited["touched"], edited["irContentHash"]) == (True, [], nothing["after_hash"])
+    row = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert row.spec == example(LEADERS) and isinstance(row.spec["params"]["min_rs"]["value"], int)
+    assert [(r.content_hash, r.source) for r in StrategyRevision.objects.order_by("created_at")][1:] == [
+        (nothing["after_hash"], "mcp")]
+
+
 # --- migration 0012 ---------------------------------------------------------------------------
 
 @pytest.mark.django_db(transaction=True)

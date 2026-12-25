@@ -290,6 +290,32 @@ class TestWhatAnAppMayDo:
         query = "query($t: ID!) { sigmarailStrategySavedSpecs(tenantId: $t) }"
         assert "You are not a member of this tenant." in messages(send(person, app, query, {"t": other}))[0]
 
+    def test_trying_an_edit_needs_see_strategies_and_saving_it_needs_save(self, person, app):
+        save = """mutation($t: ID!, $d: GenericScalar!) { sigmarailSaveStrategy(
+            tenantId: $t, irId: "app-strategy", title: "Buy and hold", pipelineDocument: $d) }"""
+        trial = """query($t: ID!, $h: String!, $o: GenericScalar!) { sigmarailStrategyTryEdit(
+            tenantId: $t, irId: "app-strategy", expectedHash: $h, operations: $o) }"""
+        edit = """mutation($t: ID!, $h: String!, $o: GenericScalar!) { sigmarailEditStrategy(
+            tenantId: $t, irId: "app-strategy", expectedHash: $h, operations: $o) }"""
+        off = (
+            "Claude isn't allowed to do this: {} is off. "
+            "You can turn it on in SigmaRail, in your profile under Connected apps."
+        )
+        saved = send(person, app, save, {"t": person.tenant_gid, "d": example("spy-buy-and-hold")})
+        first = saved["data"]["sigmarailSaveStrategy"]["irContentHash"]
+        variables = {"t": person.tenant_gid, "h": first, "o": [{"op": "set_name", "value": "Mine"}]}
+
+        ConnectedApp.objects.update(permissions=["strategies.write"])
+        assert messages(send(person, app, trial, variables)) == [off.format("See strategies and backtests")]
+
+        ConnectedApp.objects.update(permissions=["strategies.read"])
+        tried = send(person, app, trial, variables)["data"]["sigmarailStrategyTryEdit"]
+        assert (tried["ok"], tried["saved"], tried["base_hash"]) == (True, False, first)
+        assert [(c["item"], c["after"]) for c in tried["changes"]] == [("name", "Mine")]
+        assert messages(send(person, app, edit, variables)) == [off.format("Save strategies and screens")]
+        assert strategy_hash("app-strategy") == first
+        assert "sigmarailStrategyTryEdit" not in app_access.WRITE_LOG
+
 
 @pytest.mark.django_db
 class TestActivityLog:
