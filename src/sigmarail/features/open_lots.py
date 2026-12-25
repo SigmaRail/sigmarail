@@ -65,7 +65,7 @@ def _last_session(v3_sessions: Any) -> dict[str, Any] | None:
 def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
     """The splits the run recorded, by symbol, oldest first: each its ``session``, its
     ``split_factor``, the ``quantity_after`` and ``reference_price`` recorded with it, and the
-    ``distribution`` of a cash dividend the run recorded for the symbol on that session. The
+    ``part_share_price`` LEAN paid for one share of a part share the split left. The
     record lists every split LEAN applied, as an empty list when there were none; ``None`` when
     it has no such list, so whether a split happened isn't known.
 
@@ -79,8 +79,7 @@ def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
     split: LEAN rounds the holding, not each lot, down to whole shares and pays the part share
     in cash. ``reference_price`` is the price of one share before the split, so one share after
     it is ``reference_price * split_factor``. Either is ``None`` when it wasn't recorded as a
-    number (and the price, as one above 0). ``distribution`` is ``None`` when the run recorded
-    no dividend for the symbol on the split's session (``part_share_price`` uses it).
+    number (and the price, as one above 0).
     """
     if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("corporate_actions"), list):
         return None
@@ -102,7 +101,7 @@ def recorded_splits(v3_sessions: Any) -> dict[str, list[dict[str, Any]]] | None:
                 "split_factor": factor if factor and factor > 0 else None,
                 "quantity_after": _number(action.get("quantity_after")),
                 "reference_price": price if price and price > 0 else None,
-                "distribution": dividends.get((symbol, session)),
+                "part_share_price": part_share_price(price, factor, dividends.get((symbol, session))),
             })
     for rows in splits.values():
         rows.sort(key=lambda row: row["session"])
@@ -129,14 +128,14 @@ def part_share_at_split(restated: float, quantity_after: float | None) -> float 
     return part if part > _SHARE_TOLERANCE else 0.0
 
 
-def part_share_price(split: dict[str, Any]) -> float | None:
+def part_share_price(reference_price: float | None, split_factor: float | None, distribution: float | None) -> float | None:
     """What LEAN paid for one share of the part share a split left: the last close before the
-    split, less a cash dividend with the same ex-date, in the new shares, never below 0.
-    ``None`` when the split's reference price or factor wasn't recorded."""
-    price, factor = split.get("reference_price"), split.get("split_factor")
-    if price is None or factor is None:
+    split, less the cash dividends the run recorded for the symbol on the split's session, in
+    the new shares, never below 0. ``None`` when the split's reference price or factor wasn't
+    recorded as a number above 0."""
+    if not reference_price or reference_price <= 0 or not split_factor or split_factor <= 0:
         return None
-    return max(0.0, price - (split.get("distribution") or 0.0)) * factor
+    return max(0.0, reference_price - (distribution or 0.0)) * split_factor
 
 
 def _lot_shares(lots: list[dict[str, Any]]) -> dict[str, float | None]:

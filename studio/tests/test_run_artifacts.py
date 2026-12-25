@@ -1264,7 +1264,9 @@ def test_a_split_with_no_recorded_size_prices_none_of_its_symbols_lots() -> None
 
 
 def test_the_runs_recorded_splits_are_served_with_its_trades() -> None:
-    """#1499: the trade chart puts a symbol's fills on one share basis with them. A run with no
+    """#1499: the trade chart puts a symbol's fills on one share basis with them. A part share
+    is paid at the price before the split in the new shares, $42 x 0.5 = $21.00, less a dividend
+    of the same session: (30 - 0.25) x 0.5 = $14.875. A run with no
     list of splits serves none, and so does a caller that asked for no open lots."""
     from screens.run_artifacts import get_run_closed_trades
 
@@ -1274,8 +1276,8 @@ def test_the_runs_recorded_splits_are_served_with_its_trades() -> None:
         {"session": "2026-02-10", "symbol": "AAA", "type": "dividend", "distribution": 1.0}])
     client = _run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record)
     assert get_run_closed_trades(client, "run-1")["splits"] == {"BBB": [
-        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 42.0, "distribution": None},
-        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 400.0, "reference_price": 30.0, "distribution": 0.25}]}
+        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 42.0, "part_share_price": 21.0},
+        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 400.0, "reference_price": 30.0, "part_share_price": 14.875}]}
     assert get_run_closed_trades(client, "run-1", with_open_lots=False)["splits"] is None
     del record["corporate_actions"]
     assert get_run_closed_trades(_run_with_sessions({"orders": _BOUGHT_THEN_SOLD_PART}, record), "run-1")["splits"] is None

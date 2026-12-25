@@ -234,9 +234,9 @@ def test_recorded_splits_are_read_by_symbol_oldest_first_with_the_factor_as_reco
         {"session": "2026-03-03", "symbol": "CCC", "type": "split", "split_factor": 0},
         {"session": "2026-03-04", "symbol": "CCC", "type": "split", "split_factor": "0.5"},
     ]
-    unsaid = {"quantity_after": None, "reference_price": None, "distribution": None}
+    unsaid = {"quantity_after": None, "reference_price": None, "part_share_price": None}
     assert recorded_splits(_record({}, actions=actions)) == {
-        "BBB": [{"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 40.0, "distribution": None},
+        "BBB": [{"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 40.0, "part_share_price": 20.0},
                 {"session": "2026-02-10", "split_factor": 10.0, **unsaid}],
         "CCC": [{"session": "2026-03-02", "split_factor": None, **unsaid}, {"session": "2026-03-03", "split_factor": None, **unsaid},
                 {"session": "2026-03-04", "split_factor": None, **unsaid}],
@@ -255,28 +255,30 @@ def test_recorded_splits_carry_the_shares_held_after_and_the_price_before() -> N
          "quantity_after": 0},
     ]
     assert recorded_splits(_record({}, actions=actions))["FFF"] == [
-        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 10.0, "reference_price": 31.5, "distribution": None},
-        {"session": "2026-02-10", "split_factor": 0.5, "quantity_after": None, "reference_price": None, "distribution": None},
-        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 0.0, "reference_price": None, "distribution": None},
+        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 10.0, "reference_price": 31.5, "part_share_price": 15.75},
+        {"session": "2026-02-10", "split_factor": 0.5, "quantity_after": None, "reference_price": None, "part_share_price": None},
+        {"session": "2026-03-10", "split_factor": 0.5, "quantity_after": 0.0, "reference_price": None, "part_share_price": None},
     ]
 
 
 def test_a_part_share_is_paid_at_the_price_after_the_split_less_a_dividend_of_the_same_session() -> None:
     """#1499. LEAN pays a part share at the last close before the split, in the new shares:
     $31.50 x 2/3 = $21.00. A $1.50 dividend with the same ex-date comes off first:
-    (31.50 - 1.50) x 2/3 = $20.00. Another session's or symbol's dividend doesn't, and a
+    (31.50 - 1.50) x 2/3 = $20.00, as do two of $1.00 and $0.50. Another session's or symbol's dividend doesn't, and a
     dividend larger than the price leaves $0, never less. No reference price: not known."""
     split = {"session": "2026-01-20", "symbol": "FFF", "type": "split", "split_factor": 2 / 3, "reference_price": 31.5, "quantity_after": 10}
     def dividend(symbol: str, session: str, paid: float) -> dict:
         return {"session": session, "symbol": symbol, "type": "dividend", "distribution": paid}
     def price(*dividends: dict) -> float | None:
-        return part_share_price(recorded_splits(_record({}, actions=[split, *dividends]))["FFF"][0])
+        return recorded_splits(_record({}, actions=[split, *dividends]))["FFF"][0]["part_share_price"]
     assert price() == pytest.approx(21.0, abs=1e-12)
     assert price(dividend("FFF", "2026-01-20", 1.5)) == pytest.approx(20.0, abs=1e-12)
     assert price(dividend("FFF", "2026-01-21", 1.5), dividend("GGG", "2026-01-20", 1.5)) == pytest.approx(21.0, abs=1e-12)
     assert price(dividend("FFF", "2026-01-20", 40.0)) == 0.0
-    assert part_share_price({"split_factor": 0.5, "reference_price": None, "distribution": None}) is None
-    assert part_share_price({"split_factor": None, "reference_price": 31.5, "distribution": None}) is None
+    assert price(dividend("FFF", "2026-01-20", 1.0), dividend("FFF", "2026-01-20", 0.5)) == pytest.approx(20.0, abs=1e-12)
+    assert part_share_price(31.5, 0.5, None) == 15.75
+    assert part_share_price(None, 0.5, None) is None
+    assert part_share_price(31.5, None, 1.5) is None
 
 
 def test_the_part_share_a_split_leaves_is_what_the_fills_make_less_the_recorded_count() -> None:
