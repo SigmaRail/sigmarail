@@ -175,7 +175,8 @@ def test_another_workspace_or_member_cannot_save_over_a_strategy(
     elsewhere = tenant_factory()
     stranger_client = _client(colleague, elsewhere, tenant_membership_factory)
     foreign = _save(stranger_client, elsewhere, example(LEADERS), expected_hash=first["ir_content_hash"])
-    assert foreign.status_code == 409 and "current_hash" not in foreign.json()
+    assert (foreign.status_code, foreign.json()) == (409, {
+        "code": "conflict", "detail": "This strategy ID is already owned by another workspace."})
     assert StrategyRevision.objects.count() == 1
 
 
@@ -307,6 +308,85 @@ def test_an_edit_applies_operations_and_records_them(user, tenant, tenant_member
     assert body["runnable"] is True and "alpha.rule.a1" in body["rules"]
     revision = reference.revisions.order_by("-created_at").first()
     assert revision.source == "api" and revision.operations == operations
+
+
+def _titles(client, tenant):
+    """The title in the strategy list and in the saved strategy, as the MCP tools read them."""
+    query = """query($t: ID!) {
+      sigmarailStrategySavedSpecs(tenantId: $t)
+      sigmarailStrategySavedSpec(tenantId: $t, irId: "leaders")
+    }"""
+    data = _graphql(client, query, {"t": to_global_id("TenantType", tenant.id)}).json()["data"]
+    return [row["title"] for row in data["sigmarailStrategySavedSpecs"]["specs"]], data["sigmarailStrategySavedSpec"]["title"]
+
+
+def test_an_edit_that_changes_the_name_stores_it_as_the_title(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS), title="Leaders").json()["ir_content_hash"]
+    assert _titles(client, tenant) == (["Leaders"], "Leaders")
+
+    edited = _edit(client, tenant, [{"op": "set_name", "value": "Strong leaders"}], first)
+
+    assert edited["ok"] is True, edited
+    assert _titles(client, tenant) == (["Strong leaders"], "Strong leaders")
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert reference.spec["name"] == "Strong leaders"
+    assert [r.title for r in StrategyRevision.objects.order_by("created_at")] == ["Leaders", "Strong leaders"]
+
+
+def test_an_edit_that_keeps_the_name_leaves_a_title_that_differs_from_it(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    current = _save(client, tenant, example(LEADERS), title="Leaders").json()["ir_content_hash"]
+    same_name = {"op": "set_name", "value": "Liquid relative-strength leaders"}
+
+    for label, operations in (("one", [_label("alpha", "a1", "one")]), ("two", [same_name, _label("alpha", "a1", "two")])):
+        edited = _edit(client, tenant, operations, current)
+        assert edited["ok"] is True, edited
+        current = edited["irContentHash"]
+        reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+        assert (reference.title, reference.spec["name"], reference.spec["alpha"]["rules"][0]["label"]) == (
+            "Leaders", "Liquid relative-strength leaders", label)
+
+    # A blank name is no title: the edit saves it in the document and the title stays.
+    blank = _edit(client, tenant, [{"op": "set_name", "value": " "}], current)
+    assert blank["ok"] is True, blank
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert (reference.title, reference.spec["name"]) == ("Leaders", " ")
+
+
+def test_a_name_too_long_for_a_title_is_refused_by_the_edit_and_the_trial(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+    before = _stored()
+    too_long = [{"op": "set_name", "value": "n" * 256}]
+    text = ("A strategy name longer than 255 characters can't be saved, and one longer than 200 can't be backtested. "
+            "Shorten it to 200 or fewer and send the change again.")
+    refusal = {"ok": False, "code": "invalid_request", "message": text}
+
+    assert _try(client, tenant, too_long, irId="leaders", expectedHash=first) == refusal
+    assert _edit(client, tenant, too_long, first) == refusal
+    rest = _post(client, tenant, "/api/backtests/specs/leaders/edit", {"expected_hash": first, "operations": too_long})
+    assert (rest.status_code, rest.json()) == (400, {"code": "invalid_request", "detail": text})
+    assert _stored() == before
+
+    longest = [{"op": "set_name", "value": "n" * 255}]
+    assert _try(client, tenant, longest, irId="leaders", expectedHash=first)["ok"] is True
+    saved = _edit(client, tenant, longest, first)
+    assert (saved["ok"], saved["runnable"]) == (True, False)
+    assert WorkspaceStrategyReference.objects.get(ir_id="leaders").title == "n" * 255
+    shorter = _edit(client, tenant, [{"op": "set_name", "value": "n" * 200}], saved["irContentHash"])
+    assert (shorter["ok"], shorter["runnable"]) == (True, True)
+
+
+def test_a_title_has_no_spaces_around_the_new_name(user, tenant, tenant_membership_factory):
+    client = _client(user, tenant, tenant_membership_factory)
+    first = _save(client, tenant, example(LEADERS)).json()["ir_content_hash"]
+
+    edited = _edit(client, tenant, [{"op": "set_name", "value": "  Strong leaders "}], first)
+
+    assert edited["ok"] is True, edited
+    reference = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    assert (reference.title, reference.spec["name"]) == ("Strong leaders", "  Strong leaders ")
 
 
 def test_an_edit_against_a_stale_hash_is_a_conflict(user, tenant, tenant_membership_factory):
@@ -938,17 +1018,20 @@ def test_a_trial_is_refused_as_the_edit_is_and_writes_nothing(
     absent, _ = both(client, tenant, change, first, ir_id="no-such-strategy")
     assert absent == hidden
 
-    # In another workspace the trial answers as the read does, and as it does for no strategy at
-    # all, with or without the right hash. The edit's own answer is unchanged.
+    # In another workspace the trial and the edit answer as the read does, and as they do for no
+    # strategy at all, with or without the right hash.
     saved_query = "query($t: ID!) { sigmarailStrategySavedSpec(tenantId: $t, irId: \"leaders\") }"
     read = _graphql(stranger_client, saved_query, {"t": to_global_id("TenantType", elsewhere.id)}).json()
     assert read["data"]["sigmarailStrategySavedSpec"] == {"error": "Strategy spec not found.", "code": "not_found"}
     for expected_hash in (first, "1" * 64, None):
         assert _try(stranger_client, elsewhere, change, irId="leaders", expectedHash=expected_hash) == absent
     assert _try(stranger_client, elsewhere, change, irId="no-such-strategy", expectedHash=first) == absent
-    foreign = _edit(stranger_client, elsewhere, change, first)
-    assert foreign == {"ok": False, "code": "conflict",
-                       "message": "This strategy ID is already owned by another workspace."}
+    for expected_hash in (first, "1" * 64):
+        assert _edit(stranger_client, elsewhere, change, expected_hash) == absent
+    assert _edit(stranger_client, elsewhere, change, first, ir_id="no-such-strategy") == absent
+    rest = _post(stranger_client, elsewhere, "/api/backtests/specs/leaders/edit",
+                 {"expected_hash": first, "operations": change})
+    assert (rest.status_code, rest.json()) == (404, {"code": "not_found", "detail": "Strategy spec not found."})
 
     legacy, _ = both(client, tenant, change, "c" * 64, ir_id="old")
     assert legacy == {"ok": False, "code": "legacy_read_only", "message": (
