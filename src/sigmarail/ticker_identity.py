@@ -609,7 +609,7 @@ def _refusal(rename: Any, check: str, decided_on: str, applied_for: Sequence[str
 
 def _decided_on(result: Any) -> str:
     """The tables one fundamentals refusal was decided on."""
-    by_table = {"new_symbol_shared": "shared", "rows_differ": "differing", "backup_outdated": "stale"}
+    by_table = {"new_symbol_shared": "shared", "rows_differ": "differing", "backup_outdated": "stale", "started_unfinished": "moved"}
     if result.check in by_table:
         return ", ".join(sorted(getattr(result, by_table[result.check]))) or "the tables the check covers"
     return DECIDED_ON.get(result.check or "", "the tables the check covers, together")
@@ -669,7 +669,8 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
     Nothing is typed here: ``PriceRenamer`` decides for ``sep`` and ``sfp``, each on its own rows;
     ``FundamentalsRenamer`` decides once for the other seven, since it refuses a whole rename, and
     each refusal says which test it failed and what that test read. It is asked about a few renames
-    at a time (``check_in_batches``), to stay within ``memory``. Both run as their dry runs do,
+    at a time (``check_in_batches``), to stay within ``memory``, and about the same ones the command
+    checks: those a stopped run left unfinished too (``to_check``, ``unfinished``). Both run as their dry runs do,
     through this report's own client, which cannot write. A check that cannot run leaves ``ran``
     false and says why; the report then counts those tables without it and is not complete.
     """
@@ -708,9 +709,14 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
                 raise LookupError("the fundamentals rename check reads actions and tickers, which this database lacks")
             renamer = FundamentalsRenamer(client, settings=settings, tables=covered, today=today)
             candidates = renamer.candidates()
-            checked = check_in_batches(renamer, renamer.unlogged(candidates))
+            checked = check_in_batches(renamer, renamer.to_check(candidates))
             results = {(r.rename.date, r.rename.old, r.rename.new): r for r in checked}
             hold_steps(candidates, results)
+            # The command lists a rename its checks refuse and a stopped run left twice; here its check says why.
+            for r in renamer.unfinished(results):
+                key = (r.rename.date, r.rename.old, r.rename.new)
+                if key not in results or results[key].status != REFUSED:
+                    results[key] = r
             logged = renamer.logged()
             refused = [
                 _refusal(r.rename, r.check or "", _decided_on(r), logged.get(key, ()))

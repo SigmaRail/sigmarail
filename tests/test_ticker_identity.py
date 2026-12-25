@@ -618,7 +618,8 @@ def test_a_piece_that_needs_more_refusals_than_one_query_is_told_of_leaves_the_r
 def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(tmp_path):
     """1,100 renames, each with one old row a week before its security's first price: the price check refuses them all.
 
-    Each of two pieces needs about half of them.
+    Each of two pieces needs about three quarters of them: the half whose old names it reads, and half of the
+    others, whose new names it reads.
     """
     client = LocalClient(tmp_path)
     for statement in [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
@@ -1067,6 +1068,67 @@ def test_a_fundamentals_check_split_to_fit_in_memory_refuses_what_the_command_re
     assert check["ran"] is True, check["why"]
     assert {(r["old_ticker"], r["new_ticker"]): r["check"] for r in check["refused"]} == refused
     assert max(client.named) > 1 and 1 in client.named
+
+
+@pytest.fixture()
+def stopped(tmp_path):
+    """Renames a stopped run left, as sf1 and its backup hold them.
+
+    1100 was HA, then HB: HA's row agrees with HC's, and HB has a backup row, no log entry and no stored row.
+    1200 is LB. LA to LB is logged for daily only, ACTIONS no longer has it, and sf1 still holds LA's row.
+    1300 was MA: one of its two rows was backed up and copied to MB, and MB has since sent another value for the other.
+    """
+    client = LocalClient(tmp_path)
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sf1", "daily")]
+    statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    row = "('{}', '{}', 'ARQ', '{}', '{}', '" + LOADED + "', {})"
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) VALUES "
+        + _values([
+            ("SEP", p, t, "N", "2000-01-03", "2026-11-30", "2000-03-31") for p, t in (("1100", "HC"), ("1200", "LB"), ("1300", "MB"))
+        ]),
+        "INSERT INTO actions (date, ticker, contraticker, action) VALUES ('2012-03-01', 'HB', 'HA', 'tickerchangefrom'), "
+        "('2014-05-01', 'HC', 'HB', 'tickerchangefrom'), ('2012-03-01', 'MB', 'MA', 'tickerchangefrom')",
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(row.format(t, d, q, q, r) for t, d, q, r in [
+            ("HA", "2012-02-15", "2011-12-31", 5), ("HC", "2012-02-15", "2011-12-31", 5),
+            ("LA", "2012-02-15", "2011-12-31", 5),
+            ("MA", "2011-02-15", "2010-12-31", 3), ("MB", "2011-02-15", "2010-12-31", 3),
+            ("MA", "2012-02-15", "2011-12-31", 5), ("MB", "2012-02-15", "2011-12-31", 6),
+        ]),
+        "INSERT INTO sf1_rename_backup (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue, "
+        "new_ticker, rename_date, reason) VALUES "
+        f"('HB', '2014-02-15', 'ARQ', '2013-12-31', '2013-12-31', '{LOADED}', 9, 'HC', '2014-05-01', 'moved'), "
+        f"('MA', '2011-02-15', 'ARQ', '2010-12-31', '2010-12-31', '{LOADED}', 3, 'MB', '2012-03-01', 'moved')",
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        "('daily', '2012-03-01', 'LA', 'LB')",
+    ]
+    for statement in statements:
+        client.command(statement)
+    return client
+
+
+def test_renames_a_stopped_run_left_are_refused_as_the_command_refuses_them(stopped):
+    """HB holds no row, so only its backup shows it was started; HA must then wait for it."""
+    tables = [t for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    command = fr.FundamentalsRenamer(ti.read_only(LocalClient(stopped.folder)), tables=tables, today=TODAY).run()
+    assert sorted((r.rename.old, r.rename.new, r.check) for r in command if r.status == fr.REFUSED) == [
+        ("HA", "HB", "later_step_refused"), ("HB", "HC", "backup_outdated"), ("LA", "LB", "started_unfinished"),
+        ("MA", "MB", "started_unfinished"), ("MA", "MB", "values_disagree"),
+    ]
+    found = ti.report(ti.read_only(stopped), TODAY, ("sf1",), pieces=1)
+    check = found["refused_renames"]["sf1"]
+    assert (check["ran"], found["complete"]) == (True, True)
+    # MA to MB is one rename: listed once, with the test it failed.
+    assert [(r["old_ticker"], r["new_ticker"], r["check"], r["decided_on"], r["applied_for"]) for r in check["all"]] == [
+        ("HA", "HB", "later_step_refused", "a later rename of the same company", []),
+        ("LA", "LB", "started_unfinished", "sf1", ["daily"]),
+        ("MA", "MB", "values_disagree", "sf1", []),
+        ("HB", "HC", "backup_outdated", "sf1", []),
+    ]
+    # HA's one row and MA's two. No rename gives LA a holder any more.
+    assert _counts(found["tables"]["sf1"]) == {"refused_rename": (3, 2), "one_owner": (3, 2), "no_owner": (1, 1)}
 
 
 def test_a_rename_too_large_to_check_alone_leaves_the_report_incomplete(edge):
