@@ -338,3 +338,17 @@ Example response when user lacks access:
    executor or an older AppTension tool set, check the configured server URL and refresh/recreate
    the client's cached tool catalog; do not assume a successful OAuth login means tool discovery
    succeeded.
+
+## Chat panels
+
+`apps/` holds the panels a chat app can draw (ADR 0144). Each folder is one panel: its manifest
+(`.application-manifest.json`) names the tools it may call, and `index.html` is the whole panel in
+one file that loads nothing else. The server serves a panel only at an address that names it,
+`/mcp?app=<folder name>`, one panel per address; the plain `/mcp` address is unchanged.
+
+Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built from
+`packages/webapp/src/sigmaRail/chatPanels/` by `node scripts/build-chat-panels.mjs`, run in
+`packages/webapp`; `--check` fails when a committed file is not what the source builds.
+
+`apps/panel-test` is a throwaway test: it draws, and its two buttons call one read tool and one
+save tool that names a strategy that does not exist.
