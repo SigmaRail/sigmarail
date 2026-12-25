@@ -16,18 +16,27 @@ export const SLIPPAGE_EXPLANATION =
 export const SLIPPAGE_NOT_RECORDED =
   "Slippage was applied to the fill prices, but its dollars weren't recorded for this run.";
 
-/** "Trading costs $X: fees $Y, slippage $Z (5 bps)", or the not-recorded sentence, or null. */
+/** A cost in dollars; "not recorded" when a fill left the term out, never $0.00 (#1486). */
+const dollarsOrNotRecorded = (v: number | null) => (v == null ? "not recorded" : dollars(v));
+
+/**
+ * "Trading costs $X: fees $Y, slippage $Z (5 bps)", or the not-recorded sentence, or null.
+ * A term the totals don't hold is not recorded, and so is any sum it is part of; a recorded 0 is $0.00.
+ */
 export function tradingCostsLine(report: BacktestReport): { line: string; explanation?: string } | null {
   const costs = report.costs;
   if (!costs || costs.stated !== true) return null;
   const bps = finite(costs.slippage_bps);
   const totals = costs.totals;
   if (totals) {
-    const fees = (finite(totals.commission) ?? 0) + (finite(totals.fees) ?? 0);
-    const slippage = finite(totals.slippage) ?? 0;
+    const commission = finite(totals.commission);
+    const otherFees = finite(totals.fees);
+    const fees = commission == null || otherFees == null ? null : commission + otherFees;
+    const slippage = finite(totals.slippage);
+    const total = fees == null || slippage == null ? null : fees + slippage;
     const rate = bps != null ? ` (${bps} bps)` : "";
     return {
-      line: `Trading costs ${dollars(fees + slippage)}: fees ${dollars(fees)}, slippage ${dollars(slippage)}${rate}`,
+      line: `Trading costs ${dollarsOrNotRecorded(total)}: fees ${dollarsOrNotRecorded(fees)}, slippage ${dollarsOrNotRecorded(slippage)}${rate}`,
       explanation: SLIPPAGE_EXPLANATION,
     };
   }

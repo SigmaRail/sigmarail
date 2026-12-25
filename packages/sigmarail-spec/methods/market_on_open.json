@@ -3,7 +3,7 @@
   "version": 1,
   "id": "market_on_open",
   "title": "Every order at the open",
-  "summary": "Every order is a market order at the next open (ADR 0015).",
+  "summary": "Places every order as a market order at the next open. It matches every order, so an Execution rule below it never places one.",
   "slots": [
     "execution"
   ],

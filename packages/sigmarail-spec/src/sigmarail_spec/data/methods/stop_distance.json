@@ -1,0 +1,95 @@
+{
+  "kind": "sigmarail.method",
+  "version": 1,
+  "id": "stop_distance",
+  "title": "Stop distance: the tighter of a percentage and an ATR multiple",
+  "summary": "Sets how far the stop sits below the price: a percentage or a multiple of the ATR, whichever is closer. It adds no rule; sizing and stop methods read it.",
+  "slots": [
+    "portfolio",
+    "risk"
+  ],
+  "verification": "unverified",
+  "sources": [],
+  "differs_from_sources": "Until the position has a stop, the initial stop uses the latest ATR, not the ATR on the entry day.",
+  "requires": [],
+  "reads_fields": [
+    "atr_raw"
+  ],
+  "provides_fields": [],
+  "params": [
+    "stop_distance_pct",
+    "stop_distance_atr_mult"
+  ],
+  "operations": [
+    {
+      "op": "set_param",
+      "name": "stop_distance_pct",
+      "value": {
+        "max": 0.08,
+        "min": 0.05,
+        "type": "number",
+        "value": 0.08
+      }
+    },
+    {
+      "op": "set_param",
+      "name": "stop_distance_atr_mult",
+      "value": {
+        "max": 3,
+        "min": 1.5,
+        "type": "number",
+        "value": 2
+      }
+    },
+    {
+      "op": "set_def",
+      "name": "stop_distance_initial_stop",
+      "value": {
+        "args": [
+          {
+            "left": {
+              "field": "entry_price",
+              "ns": "pos",
+              "type": "ref"
+            },
+            "right": {
+              "left": {
+                "type": "lit",
+                "value": 1
+              },
+              "right": {
+                "field": "stop_distance_pct",
+                "ns": "param",
+                "type": "ref"
+              },
+              "type": "sub"
+            },
+            "type": "mul"
+          },
+          {
+            "left": {
+              "field": "entry_price",
+              "ns": "pos",
+              "type": "ref"
+            },
+            "right": {
+              "left": {
+                "field": "stop_distance_atr_mult",
+                "ns": "param",
+                "type": "ref"
+              },
+              "right": {
+                "field": "atr_raw",
+                "ns": "row",
+                "type": "ref"
+              },
+              "type": "mul"
+            },
+            "type": "sub"
+          }
+        ],
+        "type": "max"
+      }
+    }
+  ]
+}

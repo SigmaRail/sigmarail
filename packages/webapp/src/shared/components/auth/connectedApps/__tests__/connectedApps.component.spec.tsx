@@ -53,6 +53,20 @@ describe('ConnectedApps', () => {
     expect(await screen.findByText(/No app is listed yet/)).toBeInTheDocument();
   });
 
+  it('leaves out the note about names when no app is listed, and keeps the other two notes', async () => {
+    show([listed([])]);
+    expect(await screen.findByText(/No app is listed yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Each app gives its own name/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Every connected app can see your name/)).toBeInTheDocument();
+    expect(screen.getByText(/^No app can change these permissions/)).toBeInTheDocument();
+  });
+
+  it('shows the note about names once, under the apps, when an app is listed', async () => {
+    show([listed([app('1', 'Claude'), app('2', 'ChatGPT')])]);
+    await card('Claude');
+    expect(screen.getAllByText("Each app gives its own name. SigmaRail doesn't check it.")).toHaveLength(1);
+  });
+
   it('shows each app with its dates and what it may do', async () => {
     show([listed([app('1', 'Claude'), app('2', 'ChatGPT', true, false)])]);
     expect((await card('Claude')).getByRole('switch', { name: 'Run backtests' })).toBeChecked();

@@ -54,6 +54,7 @@
    - It never replaces a named part. It is refused when a rule id, param or def the method writes is already there, or when the document already has the query, regime or allocation field the method sets.
    - It is refused when the method is unknown, or when a method it requires isn't inserted. Any declared regime, the author's own included, meets a requirement for `regime_gate`.
    - A missing `reads_fields` field is not refused: diagnostics report it, and they block the run.
+   - One exception to never replacing: a method that adds Risk rules switches Risk from none to rules. Nothing is lost, since that form holds no rules.
    - The `set_*` operations are unchanged. They are the author's explicit edits and may replace a value.
 6. **Agent proposals are operations shown as a diff.** This record adds no agent runtime. A plain-language request goes to the person's own Claude through SigmaRail MCP. The agent's 0026 operations appear in Studio as a diff on the shared document, and Studio applies them only when the person accepts. An in-app chat panel would need its own record.
 

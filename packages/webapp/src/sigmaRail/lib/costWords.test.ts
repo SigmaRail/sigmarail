@@ -8,6 +8,15 @@ describe("trading costs (#865)", () => {
     expect(tradingCostsLine(report)?.explanation).toMatch(/already in the returns/);
   });
 
+  it("shows a recorded zero as $0.00 and a term no fill recorded as not recorded (#1486)", () => {
+    const recordedZero = { costs: { stated: true, slippage_bps: 25, totals: { commission: 0, fees: 0, slippage: 61.5 } } } as BacktestReport;
+    expect(tradingCostsLine(recordedZero)?.line).toBe("Trading costs $61.50: fees $0.00, slippage $61.50 (25 bps)");
+    const feesMissing = { costs: { stated: true, slippage_bps: 25, totals: { commission: 120, fees: null, slippage: 61.5 } } } as BacktestReport;
+    expect(tradingCostsLine(feesMissing)?.line).toBe("Trading costs not recorded: fees not recorded, slippage $61.50 (25 bps)");
+    const slippageMissing = { costs: { stated: true, slippage_bps: 25, totals: { commission: 120, fees: 20.95 } } } as BacktestReport;
+    expect(tradingCostsLine(slippageMissing)?.line).toBe("Trading costs not recorded: fees $140.95, slippage not recorded (25 bps)");
+  });
+
   it("says an older run's slippage was applied but its dollars weren't recorded", () => {
     const report = { costs: { stated: true, slippage_bps: 5 } } as BacktestReport;
     expect(tradingCostsLine(report)?.line).toBe(SLIPPAGE_NOT_RECORDED);

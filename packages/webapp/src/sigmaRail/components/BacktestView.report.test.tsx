@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
+import { fetchBacktestReport, fetchBacktestRuns, fetchRunClosedTrades } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
 import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
@@ -262,5 +262,47 @@ describe("a run outside the list's rows still names its version by save time (#1
     expect(await screen.findByText(/version saved 10 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/save time not on record/)).toBeNull();
     expect(fetchBacktestRuns).toHaveBeenCalledWith({ limit: 1, irId: "ir-1", irContentHash: "abc12345def" });
+  });
+});
+
+describe("a run that didn't record its closed trades (#1486)", () => {
+  const NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known.";
+  const LOT = { id: "open_1", symbol: "BBB", direction: "Long", entry_time: "2024-03-01T00:00:00Z", exit_time: null, entry_price: 10, exit_price: null, quantity: 5, pnl: 0, pnl_pct: 0, status: "OPEN" };
+  const UNKNOWN = { trades: [], open_trades: [LOT], total: null, total_reason: NOT_RECORDED, open_count: 1 };
+  const NONE_CLOSED = { trades: [], open_trades: [LOT], total: 0, total_reason: null, open_count: 1 };
+  function renderRunTab(tab: "overview" | "trades", closed: Record<string, unknown>) {
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    (fetchRunClosedTrades as jest.Mock).mockResolvedValue({ run_id: "run-1", limit: 50, offset: 0, error: null, ...closed });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/en/backtests/run-1/${tab}`]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={jest.fn()} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const headerTrades = async () => {
+    const verdict = await screen.findByTestId("run-verdict");
+    return within(verdict).getByText("Trades").closest("[data-testid=verdict-metric]") as HTMLElement;
+  };
+
+  it("shows no count in the header, with the hover other unrecorded figures have", async () => {
+    renderRunTab("overview", UNKNOWN);
+    const trades = await headerTrades();
+    await waitFor(() => expect(trades).toHaveTextContent(/^Tradesⓘ—$/));
+    expect(within(trades).getByText("—")).toHaveAttribute("title", "Not recorded for this run");
+  });
+
+  it("says why in place of the closed-trades table, and still shows the open lots", async () => {
+    renderRunTab("trades", UNKNOWN);
+    expect(await screen.findByTestId("closed-trades-not-recorded")).toHaveTextContent(NOT_RECORDED);
+    expect(screen.getByRole("tab", { name: /Open lots\s*1/ })).toBeInTheDocument();
+  });
+
+  it("shows Trades 0 when no trade closed", async () => {
+    renderRunTab("overview", NONE_CLOSED);
+    const trades = await headerTrades();
+    await waitFor(() => expect(trades).toHaveTextContent(/^Tradesⓘ0$/));
   });
 });
