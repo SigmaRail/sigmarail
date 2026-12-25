@@ -30,8 +30,8 @@ const colors = (variant: 'destructive' | 'info') => {
   const alert = screen.getByRole('alert');
   return {
     alert,
-    text: token(alert.className, /(?:^| )text-([\w-]+)/),
-    icon: token(alert.className, /\[&>svg\]:text-(?!foreground)([\w-]+)/),
+    text: token(alert.className, /(?:^| )text-([\w/-]+)/),
+    icon: token(alert.className, /\[&>svg\]:text-(?!foreground)([\w/-]+)/),
   };
 };
 
