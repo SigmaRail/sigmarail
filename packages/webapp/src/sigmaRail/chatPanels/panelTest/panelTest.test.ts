@@ -1,37 +1,43 @@
 import type { ToolAnswer } from "../strategyChange/panelHost";
 import { drawPanelTest, type PanelTestHost } from "./panelTest";
 
-function open(answer: () => Promise<ToolAnswer>, tenantContext?: string, connect?: PanelTestHost["connect"]) {
+function open(answer: () => Promise<ToolAnswer>, tenantContext?: string, connect?: PanelTestHost["connect"], post: PanelTestHost["postMessage"] = async () => ({})) {
   const callTool = jest.fn((_name: string, _args: Record<string, unknown>) => answer());
+  const postMessage = jest.fn(post);
   const root = document.createElement("div");
   drawPanelTest(root, {
-    connect: connect ?? (async () => ({ buttonsMayCall: true, display: "inline", platform: "web" })),
+    connect: connect ?? (async () => ({ buttonsMayCall: true, mayPost: true, display: "inline", platform: "web" })),
     callTool,
+    postMessage,
     tenantContext: () => tenantContext,
   });
-  const [read, write] = Array.from(root.querySelectorAll("button"));
+  const [read, write, postIt] = Array.from(root.querySelectorAll("button"));
   const texts = () => Array.from(root.querySelectorAll("p, pre"), (node) => node.textContent);
-  return { root, callTool, read, write, texts };
+  return { root, callTool, postMessage, read, write, postIt, texts };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const HINTS = [
-  "This panel checks that SigmaRail can draw in this chat and that its buttons reach SigmaRail. It uses your own SigmaRail connection. Opening it asked SigmaRail for nothing.",
+  "This panel checks that SigmaRail can draw in this chat and that its buttons reach SigmaRail. It also tests whether a panel can post a message into the chat. It uses your own SigmaRail connection. Opening it asked SigmaRail for nothing.",
   "Asks SigmaRail which data is ready. It changes nothing.",
   "Asks SigmaRail to rename the strategy with the ID “panel-test-no-such-strategy” to “Panel test”. No strategy should have that ID, so SigmaRail should refuse and save nothing. That refusal is the result that shows the button works. The request names no other strategy.",
+  "Asks the app to post this message into the chat as yours: “The panel test posted this message. Please reply with the word received.” The expected result is that the message appears in the chat and Claude replies to it.",
 ];
 
 describe("the panel test", () => {
   it("calls nothing on opening, and says before the save button is pressed which strategy it names", async () => {
-    const { callTool, texts, read, write } = open(async () => ({ kind: "answer", value: 1 }));
+    const { root, callTool, postMessage, texts, read, write, postIt } = open(async () => ({ kind: "answer", value: 1 }));
     await settle();
     expect(callTool).not.toHaveBeenCalled();
-    expect([read.textContent, write.textContent]).toEqual(["Read data readiness", "Try a save"]);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect([read.textContent, write.textContent, postIt.textContent]).toEqual(["Read data readiness", "Try a save", "Post it"]);
+    expect(root.querySelector("h2")?.textContent).toBe("Post a message");
     expect(texts()).toEqual([
       HINTS[0],
       "Connected to the chat app. Buttons may call SigmaRail: yes. Display: inline. Platform: web.",
       HINTS[1], "", "",
       HINTS[2], "", "",
+      "The app says panels can post messages.", HINTS[3], "", "",
     ]);
   });
 
@@ -124,7 +130,7 @@ describe("the panel test's save button, by the shape of the answer", () => {
   });
 
   it("the read button calls an error an error, not SigmaRail's refusal, and a chat app that says little reads not said", async () => {
-    const { read, texts } = open(async () => ({ kind: "error", message: "off" }), undefined, async () => ({ buttonsMayCall: false }));
+    const { read, texts } = open(async () => ({ kind: "error", message: "off" }), undefined, async () => ({ buttonsMayCall: false, mayPost: false }));
     read.click();
     await settle();
     expect(texts()[1]).toBe("Connected to the chat app. Buttons may call SigmaRail: the chat app did not say. Display: not said. Platform: not said.");
@@ -147,5 +153,49 @@ describe("the panel test's read button, when what came back is not a readiness a
     read.click();
     await settle();
     expect(texts().slice(3, 5)).toEqual([line, below]);
+  });
+});
+
+describe("the panel test's message button", () => {
+  const answer = async (): Promise<ToolAnswer> => ({ kind: "answer", value: 1 });
+  const silent = async () => ({ buttonsMayCall: true, mayPost: false });
+  const NOT_SAID = "The app does not say that panels can post messages. You can still try.";
+
+  it("posts the message, and says only that the app accepted it", async () => {
+    const { callTool, postMessage, postIt, texts } = open(answer);
+    postIt.click();
+    expect(texts()[10]).toBe("Waiting for the app.");
+    await settle();
+    expect(postMessage.mock.calls).toEqual([["The panel test posted this message. Please reply with the word received."]]);
+    expect(callTool).not.toHaveBeenCalled();
+    expect(texts().slice(10)).toEqual(["The app accepted the message. Look for it in the chat.", ""]);
+  });
+
+  it("shows a refusal with the app's whole answer, and still asks when the app did not say it can", async () => {
+    const { postMessage, postIt, texts } = open(answer, undefined, silent, async () => ({ isError: true }));
+    await settle();
+    expect(texts()[8]).toBe(NOT_SAID);
+    expect(postIt.disabled).toBe(false);
+    postIt.click();
+    await settle();
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(texts().slice(10)).toEqual(["The app refused the message. What the app answered:", '{\n  "isError": true\n}']);
+  });
+
+  it("shows an error, and can be pressed again", async () => {
+    const { postIt, texts } = open(answer, undefined, silent, () => Promise.reject(new Error("Method not found")));
+    postIt.click();
+    await settle();
+    expect(texts().slice(10)).toEqual([
+      "The request ended in an error, so it is not known whether the message was posted: Method not found",
+      "",
+    ]);
+    expect(postIt.disabled).toBe(false);
+  });
+
+  it("does not claim to know what the app supports when it did not connect", async () => {
+    const { texts } = open(answer, undefined, () => Promise.reject(new Error("no chat app answered")));
+    await settle();
+    expect(texts()[8]).toBe("It is not known whether the app lets panels post messages.");
   });
 });

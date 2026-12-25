@@ -356,8 +356,9 @@ Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built f
 `packages/webapp/src/sigmaRail/chatPanels/` by `node scripts/build-chat-panels.mjs`, run in
 `packages/webapp`; `--check` fails when a committed file is not what the source builds.
 
-`apps/panel-test` is a throwaway test: it draws, and its two buttons call one read tool and one
-save tool that names a strategy that does not exist.
+`apps/panel-test` is a throwaway test: it draws, one button calls a read tool, one calls a save
+tool that names a strategy that does not exist, and one asks the chat app to post a message into the
+chat.
 
 `apps/strategy-change` is the strategy change panel. The assistant opens it with
 `TrySigmaRailStrategyEdit`, and the panel can call only that tool and `EditSigmaRailStrategy`.
