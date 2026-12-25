@@ -842,10 +842,19 @@ def test_a_trial_on_a_document_that_was_never_saved(user, tenant, tenant_members
                                  "operation_indexes": [0]}]
     assert trial["document"] == {**blank_document(), "name": "Mine"}
     assert trial["after_hash"] == strategy_store.content_hash(trial["document"])
-    assert trial["checks_before"] == {
-        "runnable": False, "diagnostics": _validated(client, tenant, blank_document())["diagnostics"],
-        "requirements": trial["checks_before"]["requirements"]}
-    assert trial["checks_before"]["diagnostics"] != []
+    before = trial["checks_before"]
+    assert set(before) == {"runnable", "diagnostics", "requirements"}
+    assert before["runnable"] is False
+    assert before["diagnostics"] == _validated(client, tenant, blank_document())["diagnostics"] != []
+    # A blank document has no rule to break the first three, and neither an exit nor a candidate order.
+    assert _without_text(before["requirements"]) == [
+        {"id": "stop_acted_on", "met": True, "paths": []},
+        {"id": "cooldown_read", "met": True, "paths": []},
+        {"id": "holdings_sizing_read", "met": True, "paths": []},
+        {"id": "exit_exists", "met": False, "paths": ["risk"]},
+        {"id": "candidate_order_set", "met": False, "paths": ["portfolio.allocation.order_by"]},
+    ]
+    assert before["requirements"][3]["text"] == EXIT_EXISTS
     # A whole number written as 4.0 is stored as 4 (#828), which is not a change to list.
     floated = {**blank_document(), "params": {"sessions": {"type": "number", "value": 4.0}}}
     assert _try(client, tenant, [{"op": "set_name", "value": "Untitled strategy"}], document=floated)["changes"] == []
