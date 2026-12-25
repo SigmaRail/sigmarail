@@ -436,7 +436,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [order("2024-02-06", 3, 380)], count: 1 });
     const held: ClosedTradeItem = {
       ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 10, quantity: 113, current_price: 12, profit_loss: 226, return_pct: 0.2,
-      restated_from: { quantity: 3, entry_price: 380, splits: ["2024-02-13"], paid_out: 1 },
+      restated_from: { quantity: 3, entry_price: 380, splits: ["2024-02-13"], paid_out: [{ session: "2024-02-13", shares: 1 }] },
     };
     runHolds([held], { NVDA: [split("2024-02-13", 1 / 38, 113, 10)] });
     renderModal(held);
@@ -451,7 +451,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     // The opened lot says what it was bought as, beneath its entry figures.
     const lot = screen.getByTestId("trade-details");
     expect(within(lot).getByTestId("restated-lot-note").textContent).toBe(
-      "Bought as 3 shares at $380.00. After the split on 13 Feb 2024 they are 113 shares at $10.00 each. The other 1 share was paid out in cash.",
+      "Bought as 3 shares at $380.00. The split on 13 Feb 2024 made that $10.00 a share, and 113 shares of this lot are still held. The split on 13 Feb 2024 paid out 1 share of this lot in cash.",
     );
     expect(within(lot).getByText("113 shares")).toBeInTheDocument();
   });
@@ -519,5 +519,53 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
     expect(within(campaign).getByText("— in / — out")).toBeInTheDocument();
     expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("campaign-lots-not-loaded")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  it("says a part share was paid at a price the run didn't record, and keeps the lot priced", async () => {
+    // 7 at $30 through a 3-for-2 are 10.5 and the run recorded 10: half a share, no price recorded.
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [order("2024-02-06", 7, 30)], count: 1 });
+    const held: ClosedTradeItem = {
+      ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 20, quantity: 10, current_price: 25, profit_loss: 50, return_pct: 0.25,
+      restated_from: { quantity: 7, entry_price: 30, splits: ["2024-02-13"], paid_out: [{ session: "2024-02-13", shares: 0.5 }] },
+    };
+    runHolds([held], { NVDA: [split("2024-02-13", 2 / 3, 10)] });
+    renderModal(held);
+    const campaign = await screen.findByTestId("campaign-details");
+    await waitFor(() =>
+      expect(screen.getByTestId("campaign-basis-unknown").textContent).toBe(
+        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+      ),
+    );
+    expect(screen.queryByText(NOT_MATCHED)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("campaign-part-share")).not.toBeInTheDocument();
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    expect(within(campaign).getByText("— in / — out")).toBeInTheDocument();
+    // The lot is the run's own record: 10 x (25 - 20) = $50.00.
+    expect(screen.getByTestId("trade-profit-loss")).toHaveTextContent(/^\+\$50\.00$/);
+    expect(within(screen.getByTestId("trade-details")).getByTestId("restated-lot-note").textContent).toBe(
+      "Bought as 7 shares at $30.00. The split on 13 Feb 2024 made that $20.00 a share, and 10 shares of this lot are still held. The split on 13 Feb 2024 paid out 0.5 of a share of this lot in cash.",
+    );
+  });
+
+  it("says the run's open lots and splits couldn't be loaded, and asks again on Retry", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
+    mockFetchRunClosedTrades.mockReset();
+    mockFetchRunClosedTrades.mockRejectedValueOnce(new Error("503"));
+    mockFetchRunClosedTrades.mockResolvedValue({ run_id: "run-abc", trades: [], open_trades: [], splits: TWO_FOR_ONE, count: 0, open_count: 0 });
+    renderModal(CLOSED);
+    const failed = await screen.findByTestId("campaign-lots-not-loaded");
+    expect(failed.querySelector("span")!.textContent).toBe(
+      "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+    );
+    expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+    // Read this time: $4,200 out for $4,000 in over the 200 shares the 100 became.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5\.0%\)$/));
+    expect(mockFetchRunClosedTrades).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("campaign-lots-not-loaded")).not.toBeInTheDocument();
   });
 });

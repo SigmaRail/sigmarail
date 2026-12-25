@@ -78,13 +78,19 @@ export type Campaign = {
   splits: CampaignSplit[];
   /**
    * Whether the fills are on one share basis. False when the run has no record of splits, a
-   * split while shares were open has no recorded size, or the shares the fills make at a split
-   * are not the count the run recorded holding. The campaign's share counts, average cost and
+   * split after the first fill has no recorded size (shares open or not: the fills on either
+   * side of it can't be added up), the shares the fills make at a split are not the count the
+   * run recorded holding, or a part share was paid at a price the run didn't record. The campaign's share counts, average cost and
    * gains are then unknown, never a guess.
    */
   basisKnown: boolean;
   /** Whether `sharesAtEnd` is known too: also false when any split after the first fill has no size. */
   endBasisKnown: boolean;
+  /**
+   * The oldest part share the run recorded no price for, when that alone is why the basis isn't
+   * known: the shares match the record, and only what the payment was is missing. Null otherwise.
+   */
+  unpricedPartShare: PartShare | null;
 };
 
 /** Shares closer than this are the same count: a 3-for-1 leaves 60.00000000000001, not 60. */
@@ -245,9 +251,11 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   const applySplit = (split: RecordedSplit) => {
     const factor = split.split_factor != null && split.split_factor > 0 ? split.split_factor : null;
     if (factor == null) {
-      if (openQty > 0) basisKnown = false;
+      // Fills before and after it are in shares of two kinds, whether or not any were open.
+      if (fills.length > 0) basisKnown = false;
       return;
     }
+    // Nothing held and no count recorded: nothing to compare.
     if (openQty === 0 && split.quantity_after == null) return;
     const restated = openQty / factor;
     const part = partShareAtSplit(restated, split.quantity_after);
@@ -319,7 +327,9 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     sharesAtEnd: wholeIfClose(row.qty * restatedFrom(row.date, null)),
   });
   const partShares = parts.map(onBases);
-  if (partShares.some((part) => partShareCash(part) == null)) basisKnown = false;
+  const unpriced = partShares.find((part) => partShareCash(part) == null) ?? null;
+  const unpricedPartShare = fills.length > 0 && basisKnown ? unpriced : null;
+  if (unpriced) basisKnown = false;
   const applied = recorded.filter(
     (split) =>
       fills.length > 0 &&
@@ -342,6 +352,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     endBasisKnown:
       fills.length === 0 ||
       (basisKnown && !recorded.some((split) => split.session > firstFill && !(split.split_factor != null && split.split_factor > 0))),
+    unpricedPartShare,
   };
 }
 

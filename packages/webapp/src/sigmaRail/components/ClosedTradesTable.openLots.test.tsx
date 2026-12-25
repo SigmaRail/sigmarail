@@ -159,44 +159,74 @@ describe("an open lot is priced at the last close the run recorded, or not at al
 
 describe("an open lot held through a split is shown in the shares it is now (#1499)", () => {
   const SPLIT_DAY = "2026-03-20";
+  const SECOND_SPLIT = "2026-04-17";
   // 100 bought at $40.00 are 200 at $20.00 after a 2-for-1; at $22.50 that is +$500.00 (+12.5%).
   const RESTATED = lot("restated", "GGG", {
     quantity: 200, entry_price: 20, current_price: 22.5, profit_loss: 500, return_pct: 0.125, is_win: true,
-    restated_from: { quantity: 100, entry_price: 40, splits: [SPLIT_DAY], paid_out: null },
+    restated_from: { quantity: 100, entry_price: 40, splits: [SPLIT_DAY], paid_out: [] },
   });
   const underlined = (cell: HTMLElement) => cell.querySelector("span.underline.decoration-dotted");
 
   it("underlines its shares and entry price, and says on hover what it was bought as", async () => {
     await openLots([RESTATED]);
     const [sharesCell, entry] = cellsOf("GGG").slice(3, 5);
-    const words = "Bought as 100 shares at $40.00. After the split on 20 Mar 2026 they are 200 shares at $20.00 each.";
+    const words = "Bought as 100 shares at $40.00. The split on 20 Mar 2026 made that $20.00 a share, and 200 shares of this lot are still held.";
     expect([sharesCell!.textContent, entry!.textContent]).toEqual(["200", "$20.00"]);
     for (const cell of [sharesCell!, entry!]) expect(underlined(cell)).toHaveAttribute("title", words);
     expect(cellsOf("GGG").slice(5, 8).map((c) => c.textContent)).toEqual(["$22.50", "+$500.00", "+12.5%"]);
   });
 
-  it("adds the part of a share the split paid out of the lot in cash", async () => {
-    // 3 bought at $40.00 are 4.5 at $26.67 after a 3-for-2; the run held 4 of them.
-    await openLots([lot("part", "HHH", { quantity: 4, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: 0.5 } })]);
-    const [sharesCell, entry] = cellsOf("HHH").slice(3, 5);
-    expect([sharesCell!.textContent, entry!.textContent]).toEqual(["4", "$26.67"]);
+  it("gives the whole purchase and every split for a lot partly sold since", async () => {
+    // 100 at $40.00 through a 2-for-1 and a 3-for-2 are 300 at $13.33; 100 sold leaves 200.
+    await openLots([lot("sold", "LLL", { quantity: 200, entry_price: 40 / 3, restated_from: { quantity: 100, entry_price: 40, splits: [SPLIT_DAY, SECOND_SPLIT], paid_out: [] } })]);
+    const [sharesCell, entry] = cellsOf("LLL").slice(3, 5);
+    expect([sharesCell!.textContent, entry!.textContent]).toEqual(["200", "$13.33"]);
     expect(underlined(sharesCell!)).toHaveAttribute(
       "title",
-      "Bought as 3 shares at $40.00. After the split on 20 Mar 2026 they are 4 shares at $26.67 each. The other 0.5 of a share was paid out in cash.",
+      "Bought as 100 shares at $40.00. The splits on 20 Mar 2026 and 17 Apr 2026 made that $13.33 a share, and 200 shares of this lot are still held.",
     );
   });
 
-  it("says a whole share paid out as 1 share, and names every split", async () => {
-    await openLots([lot("whole", "III", { quantity: 113, entry_price: 10, restated_from: { quantity: 3, entry_price: 380, splits: ["2026-03-20", "2026-04-17"], paid_out: 1 } })]);
+  it("adds the part of a share the split paid out of the lot in cash, whatever was sold later", async () => {
+    // 105 at $1.00 through a 1-for-10 are 10.5 at $10.00; the run held 10 and sold 4.
+    await openLots([
+      lot("part", "HHH", { quantity: 6, entry_price: 10, restated_from: { quantity: 105, entry_price: 1, splits: [SPLIT_DAY], paid_out: [{ session: SPLIT_DAY, shares: 0.5 }] } }),
+    ]);
+    const [sharesCell, entry] = cellsOf("HHH").slice(3, 5);
+    expect([sharesCell!.textContent, entry!.textContent]).toEqual(["6", "$10.00"]);
+    expect(underlined(sharesCell!)).toHaveAttribute(
+      "title",
+      "Bought as 105 shares at $1.00. The split on 20 Mar 2026 made that $10.00 a share, and 6 shares of this lot are still held. The split on 20 Mar 2026 paid out 0.5 of a share of this lot in cash.",
+    );
+  });
+
+  it("has one sentence for each split that paid a part share, in that split's own shares", async () => {
+    // 5 at $30.00: a 3-for-2 holding 7, then a second holding 10. Each paid out half a share.
+    await openLots([
+      lot("twice", "MMM", {
+        quantity: 10, entry_price: 150 / 11.25,
+        restated_from: { quantity: 5, entry_price: 30, splits: [SPLIT_DAY, SECOND_SPLIT], paid_out: [{ session: SPLIT_DAY, shares: 0.5 }, { session: SECOND_SPLIT, shares: 0.5 }] },
+      }),
+    ]);
+    expect(underlined(cellsOf("MMM")[3]!)).toHaveAttribute(
+      "title",
+      "Bought as 5 shares at $30.00. The splits on 20 Mar 2026 and 17 Apr 2026 made that $13.33 a share, and 10 shares of this lot are still held. The split on 20 Mar 2026 paid out 0.5 of a share of this lot in cash. The split on 17 Apr 2026 paid out 0.5 of a share of this lot in cash.",
+    );
+  });
+
+  it("says a whole share paid out as 1 share", async () => {
+    await openLots([
+      lot("whole", "III", { quantity: 113, entry_price: 10, restated_from: { quantity: 3, entry_price: 380, splits: [SPLIT_DAY], paid_out: [{ session: SPLIT_DAY, shares: 1 }] } }),
+    ]);
     expect(underlined(cellsOf("III")[3]!)).toHaveAttribute(
       "title",
-      "Bought as 3 shares at $380.00. After the splits on 20 Mar 2026 and 17 Apr 2026 they are 113 shares at $10.00 each. The other 1 share was paid out in cash.",
+      "Bought as 3 shares at $380.00. The split on 20 Mar 2026 made that $10.00 a share, and 113 shares of this lot are still held. The split on 20 Mar 2026 paid out 1 share of this lot in cash.",
     );
   });
 
   it("prints a part share a lot keeps, and leaves a lot no split touched as it is", async () => {
     await openLots([
-      lot("kept", "JJJ", { quantity: 4.5, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: null } }),
+      lot("kept", "JJJ", { quantity: 4.5, entry_price: 80 / 3, restated_from: { quantity: 3, entry_price: 40, splits: [SPLIT_DAY], paid_out: [] } }),
       lot("plain", "KKK", { restated_from: null }),
     ]);
     expect(cellsOf("JJJ")[3]).toHaveTextContent(/^4\.5$/);

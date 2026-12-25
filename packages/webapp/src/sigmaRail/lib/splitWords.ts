@@ -32,6 +32,15 @@ export const NO_SPLIT_RECORD_BOX =
 export const SHARES_NOT_MATCHED_BOX =
   "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average cost, gains or total.";
 
+/** Beneath the campaign box, with a Retry button, when the run's open lots and splits failed to load. */
+export const LOTS_NOT_LOADED_BOX =
+  "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average cost, gains or total.";
+
+/** Beneath the campaign box when a split's shares match but its part share has no recorded price. */
+export function partShareNoPriceBox(part: Pick<PartShare, "date" | "qty">): string {
+  return `The split on ${formatDate(part.date)} paid out ${partShareWords(part.qty)} in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.`;
+}
+
 /** A part share a split paid out in cash: beneath the priced campaign box, and the hover on the split's row. */
 export function partSharePaidWords(part: Pick<PartShare, "date" | "qty" | "price">): string {
   return `The split on ${formatDate(part.date)} left ${partShareWords(part.qty)}, which the run paid out in cash at ${price(part.price)} a share. That payment is not a fill, and it is counted in the gains here.`;
@@ -39,16 +48,22 @@ export function partSharePaidWords(part: Pick<PartShare, "date" | "qty" | "price
 
 function splitDates(sessions: string[]): string {
   const dates = sessions.map((session) => formatDate(session));
-  if (dates.length <= 1) return `split on ${dates[0] ?? formatDate(null)}`;
-  return `splits on ${dates.slice(0, -1).join(", ")} and ${dates[dates.length - 1]}`;
+  if (dates.length <= 1) return `The split on ${dates[0] ?? formatDate(null)}`;
+  return `The splits on ${dates.slice(0, -1).join(", ")} and ${dates[dates.length - 1]}`;
 }
 
-/** An open lot held through a split: what it was bought as and what it is now. Null for any other lot. */
+/**
+ * An open lot held through a split: the whole purchase as it was made, its price per share now and
+ * the shares still held, then one sentence for each split that paid a part share out of it, in
+ * that split's own shares. Null for any other lot.
+ */
 export function restatedLotWords(lot: Pick<ClosedTradeItem, "quantity" | "entry_price" | "restated_from">): string | null {
   const from = lot.restated_from;
   if (!from) return null;
-  const words = `Bought as ${sharesWords(from.quantity)} at ${price(from.entry_price)}. After the ${splitDates(from.splits)} they are ${sharesWords(lot.quantity)} at ${price(lot.entry_price)} each.`;
-  return from.paid_out != null && from.paid_out > 0 ? `${words} The other ${partShareWords(from.paid_out)} was paid out in cash.` : words;
+  return [
+    `Bought as ${sharesWords(from.quantity)} at ${price(from.entry_price)}. ${splitDates(from.splits)} made that ${price(lot.entry_price)} a share, and ${sharesWords(lot.quantity)} of this lot are still held.`,
+    ...(from.paid_out ?? []).map((paid) => `The split on ${formatDate(paid.session)} paid out ${partShareWords(paid.shares)} of this lot in cash.`),
+  ].join(" ");
 }
 
 /** Beneath the fills table when it lists a split; `paidOut` is the part shares counted as sold. */

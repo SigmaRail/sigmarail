@@ -34,7 +34,17 @@ import { runClosedTradesQuery, runOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
 import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
 import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration } from "../lib/format";
-import { fillsSplitNote, NO_SPLIT_RECORD_BOX, partSharePaidWords, restatedLotWords, shareCount, sharesWords, SHARES_NOT_MATCHED_BOX } from "../lib/splitWords";
+import {
+  fillsSplitNote,
+  LOTS_NOT_LOADED_BOX,
+  NO_SPLIT_RECORD_BOX,
+  partShareNoPriceBox,
+  partSharePaidWords,
+  restatedLotWords,
+  shareCount,
+  sharesWords,
+  SHARES_NOT_MATCHED_BOX,
+} from "../lib/splitWords";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
 function formatCurrency(val: number | null | undefined): string {
@@ -165,7 +175,16 @@ export function TradeCandlestickModal({
   const paidOutShares = symbolCampaign.splits.reduce((sum, split) => sum + (split.partShare?.shares ?? 0), 0);
   const restatedNote = isOpen ? restatedLotWords(trade) : null;
   // Until the run's lots and splits are read, why the box isn't priced isn't known either.
-  const basisReason = openLotsQuery.data == null ? null : symbolSplits == null ? NO_SPLIT_RECORD_BOX : SHARES_NOT_MATCHED_BOX;
+  const basisReason =
+    openLotsQuery.data == null
+      ? null
+      : symbolSplits == null
+        ? NO_SPLIT_RECORD_BOX
+        : symbolCampaign.unpricedPartShare
+          ? partShareNoPriceBox(symbolCampaign.unpricedPartShare)
+          : SHARES_NOT_MATCHED_BOX;
+  // A request that failed is not one still running: it says so, and can be asked again.
+  const lotsNotLoaded = openLotsQuery.isError && openLotsQuery.data == null;
   // Fills that can't be put on one share basis have no share totals, average cost or gains (#1499).
   const basisUnknown = !symbolCampaign.basisKnown;
   const shareTotals = useMemo(() => campaignShareTotals(fills, partShares), [fills, partShares]);
@@ -645,7 +664,14 @@ export function TradeCandlestickModal({
                 </span>
               </div>
             </div>
-            {unknownOpenLot ? (
+            {lotsNotLoaded ? (
+              <p data-testid="campaign-lots-not-loaded" className="mt-1.5 flex items-center gap-2 text-[10.5px] text-ink-muted">
+                <span>{LOTS_NOT_LOADED_BOX}</span>
+                <Button type="button" variant="outline" size="sm" disabled={openLotsQuery.isFetching} onClick={() => void openLotsQuery.refetch()}>
+                  Retry
+                </Button>
+              </p>
+            ) : unknownOpenLot ? (
               <p data-testid="campaign-not-priced" className="mt-1.5 text-[10.5px] text-ink-muted">
                 {campaignNotPricedWords(trade.symbol)}
               </p>
