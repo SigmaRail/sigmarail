@@ -828,3 +828,111 @@ def test_the_benchmark_comparison_and_rolling_statistics_say_why_they_are_missin
     rolling = get_run_rolling_statistics(_run_client(**run), "run-1")
     assert rolling["reason"] == rolling_reason
     assert len(rolling["rolling_series"]) == (0 if rolling_reason else 4)
+
+
+# ----- #1486: a closed-trade count that wasn't recorded is unknown, not 0 -------------------------
+
+NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
+
+
+def _stored_result(payload: dict | None) -> MagicMock:
+    """A ClickHouse client whose every query returns the run's stored result, or no row."""
+    client = MagicMock()
+    client.query.return_value = MagicMock(result_rows=[] if payload is None else [(json.dumps(payload),)])
+    return client
+
+
+def _order(order_id: str, symbol: str, quantity: int, price: float, day: str, status: str = "filled") -> dict:
+    return {"id": order_id, "symbol": {"value": symbol}, "quantity": quantity, "price": price,
+            "status": status, "lastFillTime": f"{day}T21:00:00Z"}
+
+
+#: 100 AAA bought at $10, 40 sold at $12: one trade closed and a lot of 60 is still held.
+_BOUGHT_THEN_SOLD_PART = [_order("o-1", "AAA", 100, 10.0, "2026-01-05"), _order("o-2", "AAA", -40, 12.0, "2026-01-06")]
+
+
+def test_closed_trades_recorded_are_counted() -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    payload = {
+        "orders": _BOUGHT_THEN_SOLD_PART,
+        "totalPerformance": {"closedTrades": [
+            {"id": "t-1", "symbol": "AAA", "entryPrice": 10, "exitPrice": 12, "quantity": 40, "profitLoss": 80},
+        ]},
+    }
+    out = get_run_closed_trades(_stored_result(payload), "run-1")
+    assert (out["total"], out["total_reason"], out["error"]) == (1, None, None)
+    assert [t["id"] for t in out["trades"]] == ["t-1"]
+    assert [(t["symbol"], t["quantity"]) for t in out["open_trades"]] == [("AAA", 60.0)]
+
+
+@pytest.mark.parametrize(
+    "orders, open_lots",
+    [
+        ([_order("o-1", "AAA", 100, 10.0, "2026-01-05")], 1),  # bought, never sold
+        ([_order("o-1", "AAA", 100, 10.0, "2026-01-05"), _order("o-2", "AAA", -40, 12.0, "2026-01-06", "canceled")], 1),
+        ([_order("o-1", "AAA", -40, 12.0, "2026-01-06")], 0),  # a sale with nothing held reduces no lot
+        ([], 0),
+    ],
+)
+def test_no_trade_closed_reads_zero(orders: list, open_lots: int) -> None:
+    """No filled sale reduced a held lot, so the empty list means none closed: a real 0, and no error."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    out = get_run_closed_trades(_stored_result({"orders": orders, "totalPerformance": {"closedTrades": []}}), "run-1")
+    assert (out["total"], out["total_reason"], out["error"]) == (0, None, None)
+    assert out["open_count"] == open_lots
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"orders": _BOUGHT_THEN_SOLD_PART, "totalPerformance": {"closedTrades": []}},
+        {"orders": _BOUGHT_THEN_SOLD_PART},  # no list at all
+        None,  # no stored result
+    ],
+)
+def test_closed_trades_not_recorded_have_no_count(payload: dict | None) -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    out = get_run_closed_trades(_stored_result(payload), "run-1")
+    assert out["total"] is None
+    assert out["total_reason"] == NOT_RECORDED
+    assert out["error"] is None  # an unknown is not a failure
+    assert out["trades"] == []
+    # The open lot is still rebuilt from the fills: 100 bought, 40 sold.
+    assert [t["quantity"] for t in out["open_trades"]] == ([60.0] if payload else [])
+
+
+def test_a_filter_that_matches_nothing_is_not_an_unknown_count() -> None:
+    from screens.run_artifacts import get_run_closed_trades
+
+    recorded = {"totalPerformance": {"closedTrades": [{"id": "t-1", "symbol": "AAA", "profitLoss": 80}]}}
+    out = get_run_closed_trades(_stored_result(recorded), "run-1", symbol="ZZZ")
+    assert (out["total"], out["total_reason"]) == (0, None)
+    assert out["error"] == "trades not found in backtest_results"
+    out = get_run_closed_trades(_stored_result(recorded), "run-1", trade_id="t-9")
+    assert (out["total"], out["total_reason"]) == (0, None)
+
+    # And a filter never makes an unknown count known: the run's list is still missing.
+    missing = {"orders": _BOUGHT_THEN_SOLD_PART, "totalPerformance": {"closedTrades": []}}
+    for symbol in ("AAA", "ZZZ"):
+        out = get_run_closed_trades(_stored_result(missing), "run-1", symbol=symbol)
+        assert (out["total"], out["total_reason"]) == (None, NOT_RECORDED)
+
+
+def test_trade_analytics_and_attribution_do_not_turn_an_unknown_count_into_zero() -> None:
+    from screens.run_artifacts import get_run_attribution, get_run_trade_analytics
+
+    missing = {"orders": _BOUGHT_THEN_SOLD_PART, "totalPerformance": {"closedTrades": [], "tradeStatistics": {"totalNumberOfTrades": 0}}}
+    out = get_run_trade_analytics(_stored_result(missing), "run-1")
+    assert (out["trade_statistics"], out["excursions"], out["reason"]) == (None, [], NOT_RECORDED)
+    out = get_run_attribution(_stored_result(missing), "run-1")
+    assert (out["summary"]["total_trades"], out["summary"]["total_pnl"], out["summary"]["top_sector_pnl"]) == (None, None, None)
+    assert out["reason"] == NOT_RECORDED
+
+    none_closed = {"orders": _BOUGHT_THEN_SOLD_PART[:1], "totalPerformance": {"closedTrades": []}}
+    out = get_run_trade_analytics(_stored_result(none_closed), "run-1")
+    assert (out["trade_statistics"]["total_trades"], out["trade_statistics"]["winning_trades"]) == (0, 0)
+    out = get_run_attribution(_stored_result(none_closed), "run-1")
+    assert (out["summary"]["total_trades"], out["summary"]["total_pnl"], out["reason"]) == (0, 0.0, None)
