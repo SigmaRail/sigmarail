@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import shutil
 import signal
 import sys
 import time
@@ -349,6 +350,10 @@ def daily(port, native, tmp_path, monkeypatch):
             monkeypatch.setenv(f"SIGMARAIL_{name}", str(value))
         monkeypatch.setattr(sys, "argv", ["load", "--download", "--backup", "--mode", "prod", "--apply-renames"])
         assert (get_database_config().http_port, get_database_config().database) == (port, client.database)
+        # The load runs ``clickhouse-client``. The binary is that program when it is called by that name.
+        native_client = tmp_path / "clickhouse-client"
+        native_client.symlink_to(shutil.which("clickhouse"))
+        monkeypatch.setenv("CLICKHOUSE_CLIENT", str(native_client))
         seen, judge = [], load.report_row_owners
 
         def watched(*args):
