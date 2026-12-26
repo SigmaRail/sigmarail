@@ -128,14 +128,7 @@ TABLE_NAMES = tuple(t.name for t in TABLES)
 
 
 def identity_ctes() -> str:
-    """``owners_sql`` with three more parts: ``chains``, ``lives`` and ``spans``. It needs the parameter ``today``.
-
-    ``chains`` is ``owned``, each rename with the security it is filed under, with one
-    correction: where that security's start (two years before its first price or quarter) is
-    after the path's last rename, it cannot be the company that was renamed (``early``). The
-    vendor sometimes records a delisted company's rename under the bare name another security
-    holds today; nothing in TICKERS or ACTIONS says whose rename it was, so its holder is
-    unidentified (``p`` is empty) and ``listed_p`` keeps the security it was not given to.
+    """``owners_sql`` with two more parts: ``lives`` and ``spans``. It needs the parameter ``today``.
 
     ``lives`` has one row per security: its first price (``first_price``), the day its fundamentals
     can start (``first_fund``: two years before its first price or quarter, a fund at its first
@@ -146,16 +139,11 @@ def identity_ctes() -> str:
     (``held_to``, not included; open is 2149-06-06). ``held_from`` is the day a rename gave it the
     name, or 1970-01-01 where none is recorded. A rename gives the symbol taken that day, which can
     differ from the ticker it is filed under (``n``). ``p`` is empty where a rename's company is not
-    known: somebody held the name, and nobody can say who.
+    known: somebody held the name, and nobody can say who. A rename whose name taken can't be read
+    leaves such a holder under every name it may have given (``perhaps``).
     """
     never, always = NEVER, ALWAYS
     return f"""{owners_sql()},
-chains AS (
-    SELECT w.o AS o, w.n AS n, w.d AS d, w.path AS path, w.listed_as AS listed_as, w.p AS listed_p,
-           w.p != '' AND w.first != {always} AND w.first > w.path[length(w.path)].1 AS early,
-           if(early, '', w.p) AS p
-    FROM owned AS w
-),
 lives AS (
     SELECT p, coalesce(min(fp), {always}) AS first_price, coalesce(min(ff), {always}) AS first_fund,
            if(min(gone), coalesce(max(lp), {never}), {never}) AS last, coalesce(min(fr), {always}) AS recorded
@@ -180,10 +168,14 @@ spans AS (
         SELECT p, x.1 AS s, x.2 AS f, x.3 AS t, '{RENAME}' AS e
         FROM (
             SELECT c.p AS p, arrayJoin([
-                (c.path[1].2, c.d, if(length(c.path) > 1, c.path[2].1, {never})), (c.o, {always}, c.d)
+                (c.path[1].2, c.d, if(length(c.path) > 1, c.path[2].1, {never})), (c.o, {always}, c.d),
+                -- The bare name of a numbered key: the key itself says so below when the security is known.
+                (if(c.p = '' AND c.path[1].2 != c.took, c.took, ''), c.d, {never})
             ]) AS x
-            FROM chains AS c
+            FROM owned AS c
         ) WHERE s != ''
+        UNION ALL
+        SELECT '', arrayJoin(perhaps), d, {never}, '{RENAME}' FROM taken
         UNION ALL
         SELECT toString(permaticker), extract(toString(ticker), '{NUMBERED_KEY}'), {always},
                coalesce(max(toDateOrNull(toString(lastpricedate))) + 1, {never}), '{NUMBERED}'
@@ -263,7 +255,7 @@ def set_aside_sql() -> str:
     return f"""{identity_ctes()}
 SELECT c.d AS rename_date, c.o AS old_ticker, c.n AS new_ticker, c.listed_p AS not_given_to,
        c.listed_as AS todays_name
-FROM chains AS c WHERE c.early ORDER BY rename_date, old_ticker, new_ticker"""
+FROM owned AS c WHERE c.early ORDER BY rename_date, old_ticker, new_ticker"""
 
 
 def summary_sql() -> str:
@@ -394,7 +386,7 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     owned = ", ".join(f"'{o}'" for o in OWNED)
     margin = "0" if table.prices else f"outcome IN ({owned}) AND mine.9 != {always} AND day < mine.9"
     return f"""{identity_ctes()},
-filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM chains GROUP BY n),
+filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM owned GROUP BY n),
 names AS (
     SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
            arrayMap(h -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, if(h.6 = {never}, {never}, arrayMin(arrayPushBack(

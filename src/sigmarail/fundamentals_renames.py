@@ -487,6 +487,8 @@ def owners_sql() -> str:
     not the symbol it took that day. That is ``contraticker`` of the ``tickerchangeto`` row of the
     same date and ticker (``took``): MHP to MHFI is filed under SPGI. ``took`` is empty, and the
     company unknown, unless that date and ticker name exactly one symbol given up and one taken.
+    The company of such a rename may have taken the ticker it is filed under or any symbol a
+    ``tickerchangeto`` row names (``perhaps``), so each has an unknown holder and an arrival that day.
 
     ``path`` is the rename and the company's later ones, as (date, symbol taken). A later rename is
     the company's when it gives up the symbol taken, no other company arrived there in between,
@@ -494,14 +496,16 @@ def owners_sql() -> str:
     later rename away from ``n`` (the vendor files only some of a company's rows again after its
     next rename), and any ticker after a row filed under the very symbol it took. A delisted
     company's numbered key (HQ1) stands for the bare symbol at the path's end, which another
-    company may hold today. ``route`` is where the command moves the rows: to ``n``, then on with
-    each later rename of that symbol.
+    company may hold today; the company is a holder of both. ``route`` is where the command moves
+    the rows: to ``n``, then on with each later rename of that symbol.
 
     The company (``p``) is the one TICKERS lists under the ticker the path's last rename is filed
     under (``listed_as``). It is empty when that ticker was given up or taken by another company
     later, or when a later rename filed there doesn't join the path: TICKERS may then list another
-    company. ``first`` is the day it can have started and ``recorded`` the first quarter or price
-    TICKERS has for it.
+    company. It is also empty when the company listed there can't have started by the path's last
+    rename (``early``; ``listed_p`` keeps that company): the vendor files some delisted companies'
+    renames under the bare symbol another company holds today. ``first`` is the day it can have
+    started and ``recorded`` the first quarter or price TICKERS has for it.
     ``holders`` has every company known to have held a symbol, from its own start to the day it
     left, and the ``name`` the vendor gives with the rename.
     """
@@ -516,18 +520,24 @@ changes AS (
       AND toDate(date) <= {{today:Date}}
 ),
 taken AS (
-    SELECT n, d, if(uniqExactIf(symbol, way = 'tickerchangefrom') = 1 AND uniqExactIf(symbol, way = 'tickerchangeto') = 1,
-                    anyIf(symbol, way = 'tickerchangeto'), '') AS took
+    SELECT n, d, groupArrayIf((symbol, new_name, old_name), way = 'tickerchangefrom') AS gave,
+           groupUniqArrayIf(symbol, way = 'tickerchangeto') AS named,
+           if(uniqExactIf(symbol, way = 'tickerchangefrom') = 1 AND length(named) = 1, named[1], '') AS took,
+           if(took = '', arrayDistinct(arrayPushBack(named, n)), []) AS perhaps, min(new_name) AS name
     FROM changes GROUP BY n, d
 ),
 renames AS (
-    SELECT c.symbol AS o, c.n AS n, c.d AS d, any(t.took) AS took, min(c.new_name) AS new_name, min(c.old_name) AS old_name
-    FROM changes AS c INNER JOIN taken AS t ON t.n = c.n AND t.d = c.d
-    WHERE c.way = 'tickerchangefrom' AND c.symbol != t.took
-    GROUP BY o, n, d
+    SELECT x.1 AS o, n, d, took, min(x.2) AS new_name, min(x.3) AS old_name
+    FROM (SELECT n, d, took, arrayJoin(gave) AS x FROM taken) WHERE x.1 != took
+    GROUP BY o, n, d, took
 ),
 departures AS (SELECT o AS s, groupArray((d, took, n)) AS gone FROM renames GROUP BY o),
-arrivals AS (SELECT took AS s, groupArray((d, o)) AS came FROM renames WHERE took != '' GROUP BY took),
+arrivals AS (
+    -- An empty old symbol is an incomplete rename's: it is never the company of a known one.
+    SELECT x.1 AS s, groupArray((d, x.2)) AS came
+    FROM (SELECT d, arrayJoin(if(took != '', [(took, gave[1].1)], arrayMap(s -> (s, ''), perhaps))) AS x FROM taken)
+    WHERE x.1 != x.2 GROUP BY s
+),
 filings AS (SELECT n AS s, max(d) AS last_filed FROM renames GROUP BY n),
 steps AS (
     SELECT r.o AS o, r.n AS n, r.d AS d,
@@ -580,9 +590,10 @@ owned AS (
     SELECT e.o AS o, e.n AS n, e.d AS d, e.path AS path, e.route AS route, e.last.2 AS listed_as,
            if(path[-1].2 = '' OR f.last_filed > e.last_day
               OR arrayExists(x -> x.1 > e.last_day AND x.2 != e.last.1, a.came)
-              OR arrayExists(x -> x.1 > e.last_day, g.gone), '', c.p) AS p,
+              OR arrayExists(x -> x.1 > e.last_day, g.gone), '', c.p) AS listed_p,
+           listed_p != '' AND c.start != {always} AND c.start > path[-1].1 AS early, if(early, '', listed_p) AS p,
            if(p = '', {always}, c.start) AS first, if(p = '', {always}, c.recorded) AS recorded,
-           r.new_name AS name
+           r.new_name AS name, r.took AS took
     FROM ends AS e
     INNER JOIN renames AS r ON r.o = e.o AND r.n = e.n AND r.d = e.d
     INNER JOIN filings AS f ON f.s = e.last.2
@@ -594,8 +605,13 @@ holders AS (
     SELECT s, groupArray((p, first, until, name)) AS held FROM (
         SELECT s, p, coalesce(first, {always}) AS first, {never} AS until, '' AS name FROM listed
         UNION ALL
-        SELECT path[1].2, p, first, if(length(path) > 1, path[2].1, {never}), name FROM owned WHERE path[1].2 != ''
-        UNION ALL SELECT o, p, first, d, name FROM owned
+        SELECT x.1, p, first, x.2, name FROM (
+            SELECT p, first, name, arrayJoin([
+                (path[1].2, if(length(path) > 1, path[2].1, {never})), (o, d),
+                (if(path[1].2 != took, took, ''), {never})  -- the bare symbol of a numbered key
+            ]) AS x FROM owned
+        ) WHERE x.1 != ''
+        UNION ALL SELECT arrayJoin(perhaps), '', {always}, {never}, name FROM taken
     ) GROUP BY s
 )"""
 

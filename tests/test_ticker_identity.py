@@ -1113,6 +1113,7 @@ FILED_RENAMED = [
     ("2026-10-06", "SK", "PK", "SK"),
     ("2023-12-15", "PA", "VI", "BN"), ("2026-08-07", "PA", "BN", "PA"),
     ("2010-03-01", "EN", "EP", "EM"), ("2013-03-01", "EN", "EM", "EN"),
+    ("2004-03-01", "NK1", "NO", "NK"),
     # Not yet a rename: the day after TODAY.
     ("2026-12-02", "FU", "SP", "FU"),
 ]
@@ -1179,11 +1180,16 @@ def filed(tmp_path_factory):
         ("80", "PK", "2025-08-07", "2026-10-06", "rename"), ("80", "SK", "2026-10-06", None, "rename+tickers"),
         ("80", "VC", "2019-12-06", "2022-02-17", "rename"), ("81", "VI", None, "2023-12-15", "rename"),
     ], id="renames left filed under a ticker the company has since given up"),
-    # What the rename to MN or DN gave is not known: somebody held MO and DO, and nobody can say who.
+    # What the rename to MN or DN gave is not known: somebody held MO and DO, and may have taken MN, DN or DX.
     pytest.param(["50", "60", ""], [
-        ("60", "DN", None, None, "tickers"), ("", "DO", None, "2012-03-01", "rename"),
-        ("50", "MN", None, None, "tickers"), ("", "MO", None, "2012-03-01", "rename"),
-    ], id="no name taken, or two"),
+        ("", "DN", "2012-03-01", None, "rename"), ("60", "DN", None, None, "tickers"),
+        ("", "DO", None, "2012-03-01", "rename"), ("", "DX", "2012-03-01", None, "rename"),
+        ("", "MN", "2012-03-01", None, "rename"), ("50", "MN", None, None, "tickers"),
+        ("", "MO", None, "2012-03-01", "rename"),
+        # NK1 is on no list: its company held NK too.
+        ("", "NK", "2004-03-01", None, "rename"), ("", "NK1", "2004-03-01", None, "rename"),
+        ("", "NO", None, "2004-03-01", "rename"),
+    ], id="no name taken, or two, or a company on no list"),
 ])
 def test_a_rename_gives_the_name_taken_that_day_not_the_ticker_it_is_filed_under(filed, permatickers, expected):
     assert [row for row in _rows(filed, ti.identity_sql()) if row[0] in permatickers] == expected
