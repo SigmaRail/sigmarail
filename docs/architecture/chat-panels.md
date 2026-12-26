@@ -1,6 +1,6 @@
 # Panels in the chat: where they help and in what order
 
-Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md). Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
+Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md); the second has a proposed record, [0147](../adr/0147-backtest-report-panel.md), for a finished run and the trades in it. The order of the rest is the owner's, 2026-12-25. Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
 
 A chat app that supports MCP Apps can draw a small interactive panel from an MCP tool's answer. Today every SigmaRail tool answers in text, so the person reads Claude's retelling of a table, a chart or a change.
 
@@ -8,7 +8,8 @@ A chat app that supports MCP Apps can draw a small interactive panel from an MCP
 
 1. The small test in 0144 rule 7 passed in the Claude desktop app on 2026-12-25. Panels don't draw in Claude Code on a phone; the web and the phone app's normal chat are still to be tried.
 2. The strategy change panel is built (0144).
-3. Leave the other panels until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
+3. The backtest report and trade explainer come next, if the owner accepts [0147](../adr/0147-backtest-report-panel.md).
+4. Leave the rest until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
 
 ## How far to go: panels, or Studio itself
 
@@ -28,16 +29,20 @@ Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigm
 
 A panel earns its place when the person has to **look, compare, choose or adjust**. If Claude only needs the answer to carry on, text is better: it is cheaper and Claude can reason over it.
 
-One panel serves a job, not a tool. Six panels would cover the product, from about 60 tools. Panel 1 has a design; 2 and 3 have working data tools; 4 to 6 are ideas until what blocks them is gone.
+One panel serves a job, not a tool. Eight panels would cover the product, from about 60 tools. Panel 1 is built and 2 has a proposed record. Each of 3 to 8 needs its own record first.
 
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|
 | **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | trial edit, edit | built (0144) |
-| **2. Backtest** | watch a run, read its verdict and equity curve, compare a few runs | job, report, run facts, compare | wrong figures fixed: [#1238](https://github.com/SigmaRail/sigmarail/issues/1238), [#1394](https://github.com/SigmaRail/sigmarail/issues/1394), [#1450](https://github.com/SigmaRail/sigmarail/issues/1450) |
-| **3. Screen results** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts, stock snapshot and summary | nothing known |
-| **4. Paper trading** | check state, positions, today's orders and which rule made them | deployment, performance | a deployment to watch (M3) |
-| **5. Evidence** | read what supports a version, then record a decision | evidence, risk sign-off, Validator decision | a rule on who may click: roles are declared, not proven ([0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md)) |
-| **6. Market** | see trend, breadth and regime, and what they mean for new entries | market regime, entry gate, allocation | those tools fail today: [#1203](https://github.com/SigmaRail/sigmarail/issues/1203), [#1204](https://github.com/SigmaRail/sigmarail/issues/1204) |
+| **2. Backtest report and trade explainer** | read a finished run's verdict and equity curve, compare two runs, open one trade and see why it was made | report, run facts, compare | the owner's acceptance of [0147](../adr/0147-backtest-report-panel.md) |
+| **3. Screen results with a funnel** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts | nothing known |
+| **4. Stock chart** | see one stock's price with the facts a rule would read | stock snapshot and summary | nothing known |
+| **5. Market conditions** | see trend, breadth, McClellan, the 2-year yield and the entry gate, and what they mean for new entries | market regime, entry gate, allocation | a read for McClellan and the 2-year yield, which the regime tool doesn't return; and two open faults in these tools: [#1203](https://github.com/SigmaRail/sigmarail/issues/1203), [#1204](https://github.com/SigmaRail/sigmarail/issues/1204) |
+| **6. Strategy comparison** | see what changed between two versions, beside its effect on results | compare runs; the strategy diff reads only the old format | the owner's yes to [#438](https://github.com/SigmaRail/sigmarail/issues/438), a diff for version 3 |
+| **7. Paper against backtest** | see where paper trading departs from the backtest; whether it also shows state, positions and today's orders is for its record | deployment, performance | a deployment to watch (M3) |
+| **8. Data health** | see the last good date of each table | readiness, which covers prices and market data only | a read that covers every table |
+
+**An idea, not in the order:** an evidence panel, to read what supports a version and record a decision. It needs a rule on who may click first, because roles are declared, not proven ([0036](../adr/0036-risk-sign-off.md), [0037](../adr/0037-validator-gate.md)).
 
 Two ideas join panel 1 rather than becoming panels: choosing a method to fill a slot ([#683](https://github.com/SigmaRail/sigmarail/issues/683)), and showing what a rule would admit over time ([0123](../adr/0123-alpha-portfolio-rule-results-over-time.md)).
 
@@ -45,13 +50,19 @@ Two ideas join panel 1 rather than becoming panels: choosing a method to fill a 
 
 The gain is in the chain, not in any one panel. Each panel tells Claude what the person picked, so the next request can be short.
 
-- **Building a strategy.** Screen results → "use this as my universe" → strategy change → "backtest it" → backtest → "the drawdown is too deep, tighten the exits" → strategy change again.
-- **Evening review.** Market → paper trading → tomorrow's plan. The plan is a product goal with no tool yet.
-- **Away from the desk.** Paper trading and backtest are the two worth reading on a phone. Alerts stay with the phone alerts already planned; a panel only appears when the person asks.
+- **Building a strategy.** Screen results → "use this as my universe" → strategy change → "backtest it" → backtest report → open the worst trade → "it held too long, tighten the exits" → strategy change again.
+- **Evening review.** Data health → market conditions → paper against backtest → tomorrow's plan. The plan is a product goal with no tool yet.
+- **Away from the desk.** The backtest report and paper against backtest are the two worth reading on a phone. Alerts stay with the phone alerts already planned; a panel only appears when the person asks.
+
+## Guided steps
+
+A panel can lead the person through a job one step at a time. Two parts work in the strategy change panel: a button [calls a named SigmaRail tool](../../packages/webapp/src/sigmaRail/chatPanels/chatTool.ts), and the panel [tells Claude what was picked](../../packages/webapp/src/sigmaRail/chatPanels/strategyChange/chatHost.ts), so the next message can be short.
+
+The MCP Apps standard also lets a panel ask the chat app to post a message (`ui/message`), so a button could start Claude's next step. We haven't tried that in Claude. A guided flow needs that test first, then its own record.
 
 ## Rules for every panel
 
-- **Text first.** The tool's text answer is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
+- **Text first.** The tool's answer holds the panel's data and the same facts as text (0147 rule 15, proposed). The text is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
 - **Same numbers as Studio.** A panel's tools use the same backend functions as Studio, and it shares Studio's components. It calculates nothing, and an unknown value reads unknown.
 - **The person clicks to write.** A panel writes only through the existing named tools, and only on a click. The button says exactly what it will do, because Claude shows no prompt of its own for it. Claude may adjust what a panel shows, never press its write button. Generic GraphQL execution stays off.
 - **High-stakes actions are never in a panel:** starting a deployment, liquidating, and overriding a rejection. They belong to Studio, and a panel links there.
@@ -72,7 +83,7 @@ The gain is in the chain, not in any one panel. Each panel tells Claude what the
 
 ## What it costs and what could go wrong
 
-- Each panel is one more view to keep in step with Studio. Sharing components limits that but doesn't remove it. This is the main reason for six panels and not one per tool.
+- Each panel is one more view to keep in step with Studio. Sharing components limits that but doesn't remove it. This is the main reason for eight panels and not one per tool.
 - Chat apps differ and are changing. A panel that fails to draw must leave the text answer usable.
 - Panel code runs in the chat app and its data passes through it, as every tool's text answer already does.
 - A panel keeps nothing when it is reopened. Anything worth keeping is saved on our server.
