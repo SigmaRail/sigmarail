@@ -227,6 +227,10 @@ class LocalClient:
     def command(self, sql, parameters=None, settings=None):
         self._run(self._set(settings, parameters) + sql.rstrip().rstrip(";") + ";")
 
+    def script(self, statements):
+        """Many statements in one run of the binary, which costs more to start than most of them to do."""
+        self._run(self._set(None, None) + "".join(s.rstrip().rstrip(";") + ";\n" for s in statements))
+
     def query(self, sql, parameters=None, settings=None):
         out = json.loads(self._run(
             self._set(settings, parameters) + "SET output_format_json_quote_64bit_integers = 0;\n"
@@ -1208,6 +1212,81 @@ def test_rows_under_a_middle_name_and_todays_have_the_one_owner(filed):
         ("C", 1, ["20", "21"]), ("EN", 1, ["90", "91"]),
     ]
     assert piece["rows"] == 8
+
+
+# A fourth world: how a delisted security's life ends. Each name was a delisted company's, whose key is
+# the name with a 1 added, and is a listed company's today unless said.
+# table, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, lastquarter
+ENDED_LISTED = [
+    # No last price. NL's last quarter is before NL changed hands, TK's is after, NQ has none.
+    ("SEP", "1", "NL1", "Y", "2000-01-03", "", "2000-03-31", "2005-06-30"),
+    ("SEP", "2", "NL", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
+    ("SEP", "3", "TK1", "Y", "2000-01-03", "", "2000-03-31", "2012-06-30"),
+    ("SEP", "4", "TK", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
+    ("SEP", "5", "NQ1", "Y", "2000-01-03", "", "2000-03-31", ""),
+    ("SEP", "6", "NQ", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
+]
+ENDED_SEP = [
+    ("NL", "2007-01-03"), ("NL", "2010-01-03"), ("NL", "2010-01-04"),
+    ("TK", "2009-01-05"), ("TK", "2013-01-02"), ("NQ", "2009-01-05"), ("NQ", "2013-01-02"),
+]
+ENDED_SF1 = [
+    ("NL", "2007-01-03"), ("NL", "2010-04-06"), ("NL", "2010-04-07"),
+    ("TK", "2013-01-02"), ("NQ", "2013-01-02"),
+]
+
+
+@pytest.fixture(scope="module")
+def ended(tmp_path_factory):
+    client = LocalClient(tmp_path_factory.mktemp("ended"))
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", "sf1")]
+    statements += [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, "
+        f"lastquarter) VALUES {_values(ENDED_LISTED)}",
+        f"INSERT INTO sep (ticker, date) VALUES {_values(ENDED_SEP)}",
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}')" for t, d in ENDED_SF1),
+    ]
+    client.script(statements)
+    return client
+
+
+@pytest.fixture(scope="module")
+def ended_could(ended):
+    """For each name and table, its rows as (outcome, first day, last day, who could own them), by day."""
+    found = {}
+    for table in (t for t in ti.TABLES if t.name in ("sep", "sf1")):
+        parameters = {"today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 50, "refused_old": [], "refused_day": []}
+        piece = ti.read_piece(ti.read_only(ended), table, False, parameters, ti.MEMORY_LIMIT)
+        for outcome in ti.OUTCOMES:
+            for e in piece[f"examples_{outcome}"]:
+                found.setdefault((e["ticker"], table.name), []).append((outcome, e["first_date"], e["last_date"], e["could_own"]))
+    return {name: sorted(rows, key=lambda row: row[1]) for name, rows in found.items()}
+
+
+def test_a_delisted_security_with_no_last_price_ends_when_another_takes_its_name(ended_could):
+    """1's last quarter is 2005-06-30 and 2 took NL on 2010-01-04.
+
+    1's prices end the day before, and its filings 92 days after (2010-04-06). NL's prices before that
+    day don't end its life: they may be its own. 2's filings can start two years before its first price.
+    """
+    assert ended_could["NL", "sep"] == [
+        ("one_owner", "2007-01-03", "2010-01-04", ["1", "2"]),
+    ]
+    assert ended_could["NL", "sf1"] == [
+        ("one_owner", "2007-01-03", "2010-04-07", ["1", "2"]), ("two_could_own", "2010-04-06", "2010-04-06", ["1", "2"]),
+    ]
+
+
+@pytest.mark.parametrize("name, both", [
+    pytest.param("TK", ["3", "4"], id="the name was taken before its last quarter"),
+    pytest.param("NQ", ["5", "6"], id="TICKERS has no last quarter"),
+])
+def test_a_delisted_security_whose_end_is_unknown_could_own_every_later_row(ended_could, name, both):
+    assert ended_could[name, "sep"] == [
+        ("one_owner", "2009-01-05", "2009-01-05", both[:1]), ("two_could_own", "2013-01-02", "2013-01-02", both),
+    ]
+    assert ended_could[name, "sf1"] == [("two_could_own", "2013-01-02", "2013-01-02", both)]
 
 
 @pytest.fixture()

@@ -49,7 +49,7 @@ Both writes hold the daily update's lock, copy each row to `price_history_backup
 
 ### Which security each stored row belongs to
 
-Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/08831b10f8a395955bdc6d7fb0c70f715cda10ae/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/2bee8f22b43328905292930ac1d2db0e748ce466/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
 
 Each row is counted under one outcome, with example tickers for each:
 
@@ -62,6 +62,8 @@ Each row is counted under one outcome, with example tickers for each:
 | `two_could_own`, `proofs_disagree`, `no_owner` | Unmatched: nothing says which of two, the proofs name different securities, or no known security could own it. |
 | `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |
 | `placeholder` | Already under an `UNKNOWN:` name. |
+
+A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
 
 A proof only chooses among securities that could own the row. A logged move proves the owner only where exactly one known security took the name on the rename's date.
 

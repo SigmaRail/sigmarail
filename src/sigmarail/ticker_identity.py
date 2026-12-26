@@ -132,8 +132,10 @@ def identity_ctes() -> str:
 
     ``lives`` has one row per security: its first price (``first_price``), the day its fundamentals
     can start (``first_fund``: two years before its first price or quarter, a fund at its first
-    price), that first price or quarter itself (``recorded``) and its last price if it is delisted
-    (``last``). An unknown start is 1970-01-01 and an unknown or open end 2149-06-06.
+    price), that first price or quarter itself (``recorded``), its last price if it is delisted
+    (``last``), and the last day it is known to have been alive if it is delisted (``alive``: that last
+    price, or its last quarter where TICKERS has no last price). An unknown start is 1970-01-01 and an
+    unknown or open end 2149-06-06.
 
     ``spans`` has one row per security (``p``), name (``s``) and the day it gave the name up
     (``held_to``, not included; open is 2149-06-06). ``held_from`` is the day a rename gave it the
@@ -146,10 +148,12 @@ def identity_ctes() -> str:
     return f"""{owners_sql()},
 lives AS (
     SELECT p, coalesce(min(fp), {always}) AS first_price, coalesce(min(ff), {always}) AS first_fund,
-           if(min(gone), coalesce(max(lp), {never}), {never}) AS last, coalesce(min(fr), {always}) AS recorded
+           if(min(gone), coalesce(max(lp), {never}), {never}) AS last, coalesce(min(fr), {always}) AS recorded,
+           if(min(gone), coalesce(max(lp), max(lq), {never}), {never}) AS alive
     FROM (
         SELECT toString(permaticker) AS p, toDateOrNull(toString(firstpricedate)) AS fp,
                toDateOrNull(toString(firstquarter)) AS fq, toDateOrNull(toString(lastpricedate)) AS lp,
+               toDateOrNull(toString(lastquarter)) AS lq,
                toString(isdelisted) = 'Y' AS gone,
                if(`table` IN ('SFP', 'funds'), fp, coalesce(least(fp, fq), fp, fq)) AS fr,
                if(`table` IN ('SFP', 'funds'), fp,
@@ -320,7 +324,10 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     ``sfp``, ``daily`` and ``metrics`` a life runs from the first price to the last; where no other
     security held the name, it reaches back over earlier rows with no gap over ten days. In the
     other tables it starts at ``first_fund`` and, for a delisted security, ends 92 days after
-    another security takes the name.
+    another security takes the name. A delisted security with no last price in TICKERS ends when
+    another first takes the name after its last quarter: the day before in the four price and
+    valuation tables, 92 days after in the others. With no such taking, or no last quarter, its end
+    is unknown and it could own any later row.
 
     A proof only chooses among those who could own the row. A backup row says a logged rename
     moved the row here on its rename date: it proves the owner where the renames filed under
@@ -357,12 +364,11 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
                 LEFT JOIN names AS k ON k.s = x.t
             )
         ) AS n ON n.t = g.t"""
-        covers = f"g.day >= if(n.solo AND n.back != {always}, least(h.4, n.back), h.4) AND g.day <= h.6"
+        covers = f"g.day >= if(n.solo AND n.back != {always}, least(h.4, n.back), h.4) AND g.day <= h.10"
         start = "4"
     else:
         names = "names AS n ON n.s = g.t"
-        # ``h.10``: a delisted security's later rows stay its own until 92 days after another takes the name.
-        covers = "g.day >= h.5 AND g.day <= h.10"
+        covers = "g.day >= h.5 AND g.day <= h.11"
         start = "5"
     sums = ",\n       ".join(
         f"sum(n_{o}) AS rows_{o}, countIf(n_{o} > 0) AS tickers_{o}, "
@@ -385,18 +391,23 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     to_placeholder = ", ".join(f"'{o}'" for o in TO_PLACEHOLDER)
     owned = ", ".join(f"'{o}'" for o in OWNED)
     margin = "0" if table.prices else f"outcome IN ({owned}) AND mine.9 != {always} AND day < mine.9"
+    # In ``held``: ``h.10`` is the last day of the security's prices and ``h.11`` of its fundamentals.
+    # ``taken`` is the day another security first took the name after ``alive`` (``x.7 > h.10`` in ``held0``).
     return f"""{identity_ctes()},
 filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM owned GROUP BY n),
 names AS (
     SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
-           arrayMap(h -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, if(h.6 = {never}, {never}, arrayMin(arrayPushBack(
-               arrayMap(x -> x.7 + {LATE_DAYS}, arrayFilter(x -> x.1 != h.1 AND x.7 > h.6, held0)), {never})))), held0) AS held
+           arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
+                                   multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
+                                   if(taken = {never}, {never}, taken + {LATE_DAYS})),
+                    held0, arrayMap(h -> arrayMin(arrayPushBack(
+                        arrayMap(x -> x.7, arrayFilter(x -> x.1 != h.1 AND x.7 > h.10, held0)), {never})), held0)) AS held
     FROM (
         SELECT s.s AS s, uniqExact(s.p) = 1 AS solo, count() > {MOST_HOLDERS} AS crowded,
                groupArray({MOST_HOLDERS})((s.p, s.held_from, s.gave_up, if(l.p = '', {always}, l.first_price),
                            if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, l.last),
                            if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
-                           s.current, if(l.p = '', {always}, l.recorded))) AS held0
+                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, l.alive))) AS held0
         FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
     ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
 ),
