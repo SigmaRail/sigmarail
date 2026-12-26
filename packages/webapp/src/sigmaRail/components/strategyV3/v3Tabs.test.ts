@@ -6,6 +6,12 @@ import { describeItemKey } from "./v3Merge";
 
 const SPEC = join(__dirname, "../../../../../sigmarail-spec");
 const example = JSON.parse(readFileSync(join(SPEC, "examples/v3/liquid-rs-leaders.json"), "utf-8")) as V3Document;
+/** `base` has a param, a def and an Alpha rule that are each named `order`. */
+const namedOrder = JSON.parse(readFileSync(join(SPEC, "tests/fixtures/editing/merge-named-order.json"), "utf-8")) as {
+  base: V3Document;
+  mine: V3Document;
+  theirs: V3Document;
+};
 const withParam = (doc: V3Document, name: string, value: number): V3Document =>
   ({ ...doc, params: { ...doc.params, [name]: { ...doc.params[name]!, value } } }) as V3Document;
 
@@ -35,6 +41,28 @@ describe("describeTabChanges (issue #476)", () => {
     expect(describeTabChanges(example, withParam(example, "min_rs", 85), withParam(example, "min_rs", 82))).toBe(
       "min_rs 82 → 85",
     );
+  });
+});
+
+describe("items named order (#1511)", () => {
+  const { base, mine, theirs } = namedOrder;
+
+  it("names another tab's change to a param, a def and a rule named order", () => {
+    expect(describeTabChanges(base, mine, base)).toBe("Alpha rule “order”, order 90 → 95");
+    expect(describeTabChanges(base, theirs, base)).toBe("Definition order, Portfolio rule “p2”");
+  });
+
+  it("still leaves out a slot's own rule order", () => {
+    const moved = { ...base, alpha: { rules: [...base.alpha.rules].reverse() } } as V3Document;
+    expect(describeTabChanges(base, moved, base)).toBe("");
+  });
+
+  it("keeps all three when another tab's edits are loaded into this one", () => {
+    const { document, conflicts } = mergeOtherTab(mine, base, theirs);
+    expect(conflicts).toEqual([]);
+    expect(document.params.order).toMatchObject({ value: 95 });
+    expect(document.defs.order).toMatchObject({ type: "gt" });
+    expect(document.alpha.rules.map((r) => r.id)).toEqual(["a1", "order"]);
   });
 });
 

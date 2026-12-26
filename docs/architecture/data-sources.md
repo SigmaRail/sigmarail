@@ -47,6 +47,47 @@ Some stored SEP and SFP rows belong to an earlier company whose ticker was later
 
 Both writes hold the daily update's lock, copy each row to `price_history_backup` before changing it, and need a populate afterwards.
 
+### Which security each stored row belongs to
+
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/3632744fc397665878c00edae104cadc8ab0b6e8/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+
+Each row is counted under one outcome, with example tickers for each:
+
+| Outcome | Meaning |
+|---|---|
+| `one_owner` | One known security could own it. |
+| `one_owner_life_unknown` | One security could own it, but only because nothing dates that security's start. |
+| `proven_backup`, `proven_stamp` | Two could own it, and a logged rename's backup row, a reviewed list or the vendor's stamp says which. |
+| `proven_elsewhere` | Only in `sep`, `sfp` and `daily`: every other security that could own it has a row of its own that day, in the same table, under another ticker, at a different `closeunadj` (`daily`: `marketcap`), and none at the same one, blank or 0. Different means by more than $0.01 and more than 0.1%. |
+| `proven_prices` | Only in `sf1`, `sf2`, `sf3`, `sf3a` and `events`: every `sep` and `sfp` row under the ticker within ten days of the row's date is the same security's. A price row without a proven owner, one only the stamp proves, or one under a name that isn't its owner's ticker today, stops this proof. So does a price from before its owner last took the name, if another security that could own that price held the name that day. It settles no row from before the first price of another security that could own it. A possible owner that isn't known, or has no first price in TICKERS, counts against the proof both ways. |
+| `refused_rename` | One security owns it, but it is under the old name of a rename that is refused in this table, or a name before that one, so it gets a placeholder name. |
+| `two_could_own`, `proofs_disagree`, `no_owner` | Unmatched: nothing says which of two, the proofs name different securities, or no known security could own it. |
+| `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |
+| `placeholder` | Already under an `UNKNOWN:` name. |
+
+A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name, or until `sep` or `sfp` has a price under the name that no known security explains. Where TICKERS' date is too early, the prices that carry straight on are its own too, and its life ends with them in every table: rows in `sep` or `sfp` with no gap over ten days, the first within ten times the price on that last day, under a name it never gave up, or had taken back by the first of them, and nobody else could own then, with no placeholder's row among them. The report works these carry-ons out from the stored rows on every run and lists them. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
+
+A proof only chooses among securities that could own the row. A logged move proves the owner only where exactly one known security took the name on the rename's date.
+
+It also reports:
+
+- Tickers two securities held on one day (none expected), all of them in the JSON.
+- Renames the vendor recorded under a name whose holder today started after the rename. Such a rename is given to nobody: its holder reads `unidentified`.
+- Per table: owned rows that only the two-year start covers.
+- Per table, `backed_up`: the rows under an old name that a rename would move to the backup, because the security has the same row under its ticker today, or under a later of its old names. Names of a refused rename are left out.
+- For `sf3`, `not_resent`: holdings under an old name, in a quarter the vendor has sent again under the ticker of today, that were not among what it sent. A row a rename moved there doesn't count as sent.
+- The refused renames, with the test each failed: 20 in the text, all in the JSON. They are worked out from the stored rows of the security itself, so another company's rows under either name refuse nothing, and having no day or filing in common refuses nothing. In `sep` and `sfp`: `closeunadj` disagrees on more than half of the days both names have; a split has no ratio to rescale by; or the factor on the last of those days is more than 1% from what the splits in ACTIONS give, under any name the security had (`splits_disagree`). Splits listed on one date with ratios within 1% are one split; one listed with ratios further apart, or with none, has no usable ratio. A split dated while another known security held the name is left out if this one had given the name up by then or its life had ended. Otherwise it counts only if ACTIONS has a split that day under another name this security held then, and has no usable ratio if not. In the other seven tables, together: the `sf1` filings disagree on more than half of the periods both names have, or no company that had the old name explains some of its rows. The name a delisted security had before its key was numbered (XYZ of XYZ1) is tested too, without a rename in ACTIONS. Its date is the day after the last price in TICKERS, or missing where there is none. In those seven tables it is refused for any row no known security could own, unless the row is dated within 92 days after the security's life ends.
+- With `--json`, every name and holder (`identity_spans`), up to 200,000; the text says where a longer list is cut.
+- Per table, the runs of unmatched rows at gaps of 10, 100 and 400 days. A run becomes one placeholder: 10 days is the rule for `sep`, `sfp`, `daily` and `metrics`, and 100 is proposed for the other five.
+- Per table, each rule it does not apply and which count that makes too high or too low.
+- Per table, the table's own row count beside the sum of the pieces.
+
+The report starts with `INCOMPLETE`, names each reason, and the command exits 1 when: a table's pieces don't add up to its rows; a table can't be read (the tables that finished are kept); the refused renames can't be worked out, so that refused rows are counted under the other outcomes, the proven ones included; the prices' owners can't be worked out, so that the other five tables are not read; one piece needs more price spans than one query is told of (9,000; raise `--pieces`), which has the same effect; more than 9,000 names are under refused renames; or the queries for the names and their holders fail, or one piece needs more than 9,000 of them, in which case nothing is counted and the JSON is still written.
+
+- **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables. It prints a line per piece as it goes.
+- **Memory:** each table is read in pieces, a range of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set) and 1 thread. The heaviest piece measured on staging on 2026-12-26 took 0.8 GB, the same on a second run. If a query runs out of memory, raise `--pieces` or `--max-memory`. A read-only client can't store the names and holders between queries, so the command reads them once and sends each piece its share as query parameters.
+- **Order:** the owners of the `sep` and `sfp` prices come first, for the five tables they prove rows in, then the refused renames, then each table. A row's other possible owner may have its row under a ticker of another piece, so each query also reads the other names of the securities its own tickers could belong to, and no more. `--skip-rename-checks` leaves the refused renames out: the report says so first, every table says that `refused_rename` is too low and the other outcomes too high by the same rows, and the command still exits 0.
+
 ## TICKERS: one row per security per source table
 
 TICKERS has one row for each Sharadar table a security appears in. The `table` column says which: `stocks`, `funds`, `fundamentals`, `insiders` and `holdings_investor` (older rows use `SEP`, `SFP`, `SF1`). Each row has its own `lastupdated`. `holdings_investor` rows are investment managers, not securities.

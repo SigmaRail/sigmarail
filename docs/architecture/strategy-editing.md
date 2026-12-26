@@ -64,6 +64,8 @@ Diagnostics use code `invalid_outline`. A non-empty result means the document ca
 
 `edits.describe_expressions(document) -> dict[str, str]` holds `describe()` for every expression Studio's editor shows, keyed by the editor's path (`universe.query.where`, `defs.<name>`, `<slot>.rules[id=<id>].when`, `<slot>.rules[id=<id>].then[<i>].<field>`, `portfolio.allocation.<field>`, ...). It omits expressions that do not parse. Studio shows each expression collapsed to this one line and opens the form on demand (issue #152).
 
+`edits.describe_changes(before, after) -> list[dict]` lists every item whose stored value differs between two documents, in document order (#1480). Each entry has `item`, `change` (`added`, `removed`, `changed`, or `moved` for a slot's rule order), `before`, `after`, `described` (`[{path, before, after}]`; a rule's own line and an expression's line come from the two functions above, while the lines for the schedule, the Risk mode and a rule order, and the second line of a rule added to a slot with other rules, are built from served titles and rule labels; a side that has no such part, or can't be described, is null), `title` (the Spec's title for the part, a rule's label or else its ID, or null), and `unit` and `display` from the Spec's setting where it has them. A rule order appears only when rules present on both sides are in a different order. An item it can't describe is still listed with both values.
+
 ### 3.4 Edit operations (ADR 0026 rule 5)
 
 Pydantic models with `extra="forbid"`, discriminated by `op`. Rules are named by `slot` and `rule` (the rule ID), never by position.
@@ -125,10 +127,18 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 8. Return `{ir_id, ir_content_hash, diagnostics, runnable, rules}`, where `rules` comes from `describe_rules`.
 
 `edit_document(workspace, user, ir_id, expected_hash, operations, source)`:
-1. Lock the row and check the hash, as in step 3.
+1. Lock the row, looked up in the caller's workspace, and check the hash, as in step 3. An ID that workspace doesn't have gives `not_found` (404).
 2. Run `apply`. An `EditError` gives `invalid_edit` (400) with the failing `index` and the operation's error code as `reason`.
-3. Save through steps 5–8 above, with the operations recorded.
-4. Return the same result plus `touched`.
+3. When the operations changed the document's name, the new name is also the strategy's title, without spaces around it. Otherwise, or when the new name is blank, the title stays as it was, even where the two differ. A new name longer than the 255 characters a title holds is refused with `invalid_request` (400) (#1513).
+4. Save through steps 5–8 above, with the operations recorded.
+5. Return the same result plus `touched`.
+
+`edit_document` and `try_edit` share `_apply_checked(reference, workspace, user, expected_hash, operations)`: the ownership and shared read-only checks, the hash check, `apply` and the new name's length, in that order. Neither has its own copy of a check.
+
+`try_edit(workspace, user, operations, ir_id=None, expected_hash=None, document=None, include_document=False)` (#1480) applies operations and writes nothing: no row, no revision, no lock.
+1. Exactly one base: `ir_id` with `expected_hash` for a saved strategy, or `document`. Anything else gives `invalid_request` (400).
+2. A saved base goes through `_apply_checked`, so it is refused as an edit is, with the same code and extras. A document base is refused with `unsupported_version` or `invalid_outline` as a save is.
+3. Return `{ok, saved: false, name, base_hash, after_hash, operations, changes, checks_before, checks_after}`, and `document` when asked. `changes` is `describe_changes` with each entry's `operation_indexes`, from `EditResult.changed_by`. An operation is named on each item whose value it changed. One that adds, removes or moves a rule is named on that rule's item when it is listed, on `<slot>.order` when that is listed and the rule is in the slot on both sides, and otherwise on every rule added to that slot. Every entry names at least one operation. `touched` includes `<slot>.order` whenever a rule is added, removed or moved; `changes` lists it only when rules present on both sides are in a different order. Each of the checks is `validate_document` reduced to `diagnostics`, `runnable` and `requirements`, with each requirement's `text`. `after_hash` is the hash an edit with the same operations stores.
 
 ### 4.3 REST
 
@@ -155,6 +165,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 | Tool | Change |
 |---|---|
 | `EditSigmaRailStrategy` | New mutation `sigmarailEditStrategy(tenantId, irId, expectedHash!, operations: GenericScalar!)`. Calls `edit_document` with source `mcp`. Added to `mutation-allowlist.txt`. Returns `ok`, `irContentHash`, `touched`, `diagnostics`, `runnable`, `rules`, or on failure `code`, `message` and `currentHash`. |
+| `TrySigmaRailStrategyEdit` | Query `sigmarailStrategyTryEdit(tenantId, operations, irId, expectedHash, document, includeDocument)` (#1480). Calls `try_edit`. A query, so not in `mutation-allowlist.txt`; it needs the `strategies.read` permission (ADR 0146). Returns `ok`, `saved` (always false), `name`, `base_hash`, `after_hash`, `operations`, `changes`, `checks_before`, `checks_after` and, when asked, `document`; or on failure `code`, `message` and, by code, `currentHash`, `index`, `reason` or `diagnostics`. |
 | `SaveSigmaRailStrategy` | Calls `save_document` with source `mcp`. `expectedHash` is required for an existing strategy. Version 3 only. Returns diagnostics instead of refusing an incomplete document. |
 | `GetSigmaRailSavedStrategy` | Includes `ir_content_hash` and `last_saved`. |
 | `GetSigmaRailStrategyAuthoring` | New query returning `v3_authoring()`: slots, actions, nodes, and fields with types and descriptions. It replaces `GetSigmaRailStrategyPositionFields` for version 3. |

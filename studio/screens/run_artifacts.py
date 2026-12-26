@@ -318,12 +318,104 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
 CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
 
 
-def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]], dict[str, float], bool]:
-    """The purchase lots still held after the stored fills, oldest shares sold first, each symbol's
-    last price, and whether any filled sale reduced a held lot (so a trade closed)."""
+def _drop_spent_lot(held: list[dict[str, Any]]) -> None:
+    """Drop the oldest lot once its shares are gone. Its last shares can leave float dust:
+    0.3 sold of lots of 0.1 and 0.2 leaves 0.00000000000000003 of a share."""
+    if held[0]["shares"] <= 0.0001:
+        held.pop(0)
+
+
+def _take_shares(held: list[dict[str, Any]], shares: float) -> float:
+    """Take shares off the held lots, oldest first; the shares taken. A lot's ``shares`` are
+    what it is now and are never rounded; ``each`` is the shares one share it was bought as is
+    now, and ``qty`` what is left of it in the shares it was bought in. ``bought`` and
+    ``paid_out`` are the whole purchase and the part shares splits took from it, whatever was
+    sold later."""
+    left = shares
+    while left > 0 and held:
+        lot = held[0]
+        matched = min(left, lot["shares"])
+        # What is left is the same part of the shares bought.
+        kept = (lot["shares"] - matched) / lot["shares"]
+        lot["shares"] -= matched
+        lot["qty"] *= kept
+        left -= matched
+        _drop_spent_lot(held)
+    return shares - left
+
+
+def _settle_part_share(held: list[dict[str, Any]], part: float, session: str) -> None:
+    """A split left the holding ``part`` of a share, which LEAN paid in cash: which lots lose it.
+    The oldest first, as a sale would (the ruling on #1499). A lot that gave some up and is
+    still held keeps in ``paid_out`` the split's session and the shares it took, in the shares
+    as they were after that split."""
+    left = part
+    while left > 0 and held:
+        lot = held[0]
+        matched = min(left, lot["shares"])
+        lot["shares"] -= matched
+        lot["paid_out"].append({"session": session, "shares": matched})
+        left -= matched
+        _drop_spent_lot(held)
+
+
+def _replay_filled_orders(
+    payload: Any, splits: dict[str, list[dict[str, Any]]] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """The purchase lots still held after the stored fills, oldest shares sold first, and whether
+    any filled sale reduced a held lot (so a trade closed). A symbol's last order is no price for
+    a lot still held (#1494).
+
+    ``splits`` are the run's recorded splits (``open_lots.recorded_splits``). With them a sale is
+    taken off the held lots in the shares it was made in (#1499): the held lots are restated at
+    every split whose session is on or before the fill's day, and at the splits after the last
+    fill. After a split the symbol's lots add up to the whole shares the run recorded holding:
+    the part share LEAN paid in cash leaves the lots (``_settle_part_share``). A record that
+    differs from the restated lots by more than one share, a record of no shares included, is
+    not a part share: the lots stay and the symbol's holding is unknown.
+
+    A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now and ``each`` the
+    shares one share it was bought as is now, so its entry price now is ``price / each``.
+    ``splits`` are the sessions of the splits it was held through and ``paid_out`` the part
+    share those took from it. ``shares`` is ``None`` when the symbol's holding isn't known from
+    the fills: a split it was held through has no usable size, or the restated lots and the
+    recorded count disagree (``open_lots.part_share_at_split``). That lasts until a later split
+    records no shares held; a symbol the fills alone show sold out stays unknown. Without
+    ``splits`` nothing is restated.
+    """
+    from sigmarail.features.open_lots import part_share_at_split
+
     lots: dict[str, list[dict[str, Any]]] = {}
-    last_prices: dict[str, float] = {}
     sale_reduced_lot = False
+    pending: dict[str, list[dict[str, Any]]] = {}
+    holding_unknown: set[str] = set()
+
+    def restate(sym: str, through: str | None) -> None:
+        """Apply the symbol's splits not yet applied, up to a day (``None``: all of them)."""
+        rows = pending.setdefault(sym, list((splits or {}).get(sym.upper(), ())))
+        held = lots.setdefault(sym, [])
+        while rows and (through is None or rows[0]["session"] <= through):
+            split = rows.pop(0)
+            if not held:
+                # Nothing to restate. A record of no shares held agrees with the fills, so what
+                # is bought from here on is known again.
+                if split.get("quantity_after") == 0:
+                    holding_unknown.discard(sym)
+                if split["split_factor"] is None or split.get("quantity_after") is None:
+                    continue
+            if split["split_factor"] is None:
+                holding_unknown.add(sym)
+                continue
+            for lot in held:
+                lot["each"] /= split["split_factor"]
+                lot["shares"] /= split["split_factor"]
+                lot["splits"].append(split["session"])
+            part = part_share_at_split(sum(lot["shares"] for lot in held), split.get("quantity_after"))
+            if part is None:
+                holding_unknown.add(sym)
+            elif part:
+                _settle_part_share(held, part, split["session"])
+
     orders = _extract_orders_from_payload(payload)
     for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
         if o.get("status") not in (3, "filled", "Filled", 2):
@@ -335,26 +427,37 @@ def _replay_filled_orders(payload: Any) -> tuple[dict[str, list[dict[str, Any]]]
         qty = float(o.get("quantity") or 0.0)
         px = float(o.get("price") or 0.0)
         t = str(o.get("lastFillTime") or o.get("time") or "")
-        sub_data = o.get("orderSubmissionData")
-        if isinstance(sub_data, dict) and sub_data.get("lastPrice"):
-            last_prices[sym] = float(sub_data["lastPrice"])
-        elif px > 0:
-            last_prices[sym] = px
 
-        held = lots.setdefault(sym, [])
+        restate(sym, t[:10])
+        held = lots[sym]
         if qty > 0:  # Buy
-            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or "")})
+            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or ""), "each": 1.0,
+                         "shares": qty, "splits": [], "paid_out": [], "bought": qty})
         elif qty < 0:  # Sell
-            sell_qty = abs(qty)
-            while sell_qty > 0 and held:
-                lot = held[0]
-                matched = min(sell_qty, lot["qty"])
-                lot["qty"] -= matched
-                sell_qty -= matched
-                sale_reduced_lot = sale_reduced_lot or matched > 0
-                if lot["qty"] <= 0.0001:
-                    held.pop(0)
-    return lots, last_prices, sale_reduced_lot
+            sale_reduced_lot = _take_shares(held, abs(qty)) > 0 or sale_reduced_lot
+    for sym, held in lots.items():
+        restate(sym, None)
+        if sym in holding_unknown:
+            for lot in held:
+                lot["shares"] = None
+    return lots, sale_reduced_lot
+
+
+def _open_lot(sym: str, lot: dict[str, Any]) -> dict[str, Any]:
+    """A held lot as it is served: in the shares it is now, at its entry price in those shares
+    (#1499). ``restated_from`` is what it was bought as, when it was held through a split: the
+    whole purchase as traded (whatever was sold since), the splits' sessions, and each part
+    share a split paid out of it in cash, in the shares as they were after that split. A lot of
+    a symbol whose holding isn't known stays as traded, with no ``shares``."""
+    row = {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
+           "entry_price": lot["price"], "quantity": lot["qty"], "shares": lot["shares"], "restated_from": None}
+    if lot["shares"] is not None and lot["splits"]:
+        row.update({
+            "entry_price": lot["price"] / lot["each"], "quantity": lot["shares"],
+            "restated_from": {"quantity": lot["bought"], "entry_price": lot["price"], "splits": list(lot["splits"]),
+                              "paid_out": list(lot["paid_out"])},
+        })
+    return row
 
 
 def _closed_trades_recorded(payload: Any, recorded: int, sale_reduced_lot: bool) -> bool:
@@ -373,8 +476,13 @@ def get_run_closed_trades(
     limit: int = 500,
     symbol: str | None = None,
     trade_id: str | None = None,
+    with_open_lots: bool = True,
 ) -> dict[str, Any]:
-    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id."""
+    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id.
+
+    ``with_open_lots=False`` is for a caller that reads only the closed trades: the open lots
+    aren't priced, so the run's session record isn't read, and ``open_trades`` and ``open_count``
+    are ``None``."""
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -401,48 +509,44 @@ def get_run_closed_trades(
 
     normalized = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
 
-    # Open lots rebuilt from the stored fills, oldest shares sold first.
+    # Open lots rebuilt from the stored fills, oldest shares sold first, each priced at the close
+    # the run's last session stored for its symbol, or unknown with the reason (#1494).
     open_trades: list[dict[str, Any]] = []
     sale_reduced_lot = False
+    splits: dict[str, list[dict[str, Any]]] | None = None
     if payload is not None:
-        from datetime import datetime
+        from sigmarail.features.backtest_report import _read_v3_sessions
+        from sigmarail.features.open_lots import price_open_lots, recorded_splits
 
-        lots, last_prices, sale_reduced_lot = _replay_filled_orders(payload)
-
-        for sym, remaining_lots in sorted(lots.items()):
-            cur_px = last_prices.get(sym, 0.0)
-            for lot in remaining_lots:
-                if lot["qty"] > 0.0001:
-                    e_px = lot["price"]
-                    pnl = (cur_px - e_px) * lot["qty"] if cur_px > 0 and e_px > 0 else 0.0
-                    ret_pct = (cur_px - e_px) / e_px if e_px > 0 and cur_px > 0 else 0.0
-
-                    dur_str = ""
-                    if lot["time"]:
-                        try:
-                            t_clean = lot["time"].replace("Z", "+00:00")
-                            dt_entry = datetime.fromisoformat(t_clean)
-                            # Approximate duration to backtest end
-                            dur_str = f"Open ({lot['time'][:10]})"
-                        except Exception:
-                            dur_str = "Open"
-
-                    open_trades.append({
-                        "id": f"open_{lot['id'] or sym}",
-                        "symbol": sym,
-                        "entry_time": lot["time"],
-                        "exit_time": None,
-                        "entry_price": e_px,
-                        "current_price": cur_px,
-                        "exit_price": cur_px,
-                        "direction": "buy",
-                        "quantity": lot["qty"],
-                        "profit_loss": round(pnl, 2),
-                        "return_pct": round(ret_pct, 4),
-                        "duration": dur_str,
-                        "is_win": pnl >= 0,
-                        "status": "OPEN",
-                    })
+        # The session record is read only when the caller wants the lots and the run has orders or
+        # closed trades: its splits decide which lots are still held, and put a trade's chart on
+        # one share basis, with or without orders (#1499). Whether a sale reduced a lot doesn't
+        # depend on them.
+        wants_splits = with_open_lots and bool(raw_trades or _extract_orders_from_payload(payload))
+        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_splits else None
+        splits = recorded_splits(v3_sessions)
+        lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
+        held = [_open_lot(sym, lot) for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots
+                ] if with_open_lots else []
+        # Every held lot is priced, before the filters below: a symbol's lots are checked together.
+        prices = price_open_lots(held, v3_sessions) if held else []
+        for lot, priced in zip(held, prices):
+            open_trades.append({
+                **{key: value for key, value in lot.items() if key != "shares"},
+                "exit_time": None,
+                "exit_price": None,
+                "current_price": priced["last_close"],
+                "current_price_session": priced["last_close_session"],
+                "current_price_on_last_session": priced["on_last_session"],
+                "current_price_reason": priced["reason"],
+                "direction": "buy",
+                "profit_loss": priced["profit_loss"],
+                "profit_loss_reason": priced["gain_reason"],
+                "return_pct": priced["return_pct"],
+                "duration": f"Open ({lot['entry_time'][:10]})" if lot["entry_time"] else "",
+                "is_win": priced["is_win"],
+                "status": "OPEN",
+            })
 
     # Decided before the filters: a filter that matches nothing is not an unknown count (#1486).
     recorded = _closed_trades_recorded(payload, len(normalized), sale_reduced_lot)
@@ -463,9 +567,12 @@ def get_run_closed_trades(
         "run_id": run_id,
         "source": source,
         "trades": normalized[:limit],
-        "open_trades": open_trades,
+        "open_trades": open_trades if with_open_lots else None,
         "count": len(normalized[:limit]),
-        "open_count": len(open_trades),
+        "open_count": len(open_trades) if with_open_lots else None,
+        # The splits the run recorded, by symbol, for the trade chart's campaign (#1499); None
+        # when the run has no record of splits, or the caller asked for no open lots.
+        "splits": splits,
         "truncated": truncated,
         # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
         "total": len(normalized) if recorded else None,
@@ -608,7 +715,7 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
         raw_trades = list(raw_trades.values())
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
-    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[2])
+    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[1])
     if not recorded and not _int_or_none(tstats.get("totalNumberOfTrades")):
         # #1486: with no closed-trade record and no trade count of the engine's, no statistic of
         # the closed trades is known; none reads 0.
@@ -916,7 +1023,7 @@ def get_run_attribution(client: Any, run_id: str) -> dict[str, Any]:
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
     if not normalized_trades:
         # #1486: none closed is 0 trades and $0.00; not recorded is neither figure, with the reason.
-        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[2])
+        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[1])
         return {
             "run_id": run_id,
             "sectors": [],
@@ -1149,7 +1256,8 @@ def get_ticker_candles(
     if not start_date or not end_date:
         raise ValueError("start_date and end_date are required")
 
-    # Try tables in order of coverage: daily_prices (ETFs & stocks) -> screener_price_tech_daily -> sep
+    # Tables in order of coverage. Each keeps the close as traded (closeunadj) beside prices
+    # adjusted for every later split.
     candidate_tables = [
         "daily_prices",
         "screener_price_tech_daily",
@@ -1161,7 +1269,7 @@ def get_ticker_candles(
     for tbl in candidate_tables:
         try:
             sql = (
-                f"SELECT date, open, high, low, close, volume, closeadj"
+                f"SELECT date, open, high, low, close, volume, closeadj, closeunadj"
                 f" FROM {tbl} FINAL"
                 f" WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s"
                 f" ORDER BY date ASC"
@@ -1187,6 +1295,7 @@ def get_ticker_candles(
                 "close": float(r[4] or 0.0),
                 "volume": float(r[5] or 0.0),
                 "closeadj": float(r[6] or 0.0),
+                "closeunadj": float(r[7]) if r[7] else None,
             })
 
     meta = {"name": "", "sector": "", "industry": "", "category": ""}
@@ -1514,7 +1623,7 @@ def get_run_asset_allocation_treemap(client: Any, run_id: str) -> dict[str, Any]
     raw_trades = trade_res.get("excursions") or []
 
     # Also fetch closed trades for full volume
-    ct_res = get_run_closed_trades(client, run_id, limit=2000)
+    ct_res = get_run_closed_trades(client, run_id, limit=2000, with_open_lots=False)
     trades = ct_res.get("trades") or []
 
     # Symbol-level aggregation

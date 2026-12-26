@@ -3,12 +3,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { fetchTickerCandles } from "../api/backtests";
 import {
+  barsOnBasis,
   CAMPAIGN_FILL_COLORS,
-  campaignFillsForSymbol,
+  campaignForSymbol,
   campaignHoldingSignRuns,
   campaignMarkSeries,
   campaignPerformance,
   campaignShareTotals,
+  sameSharesOnBars,
+  splitPriceFactor,
+  tickerKey,
 } from "../lib/campaignFills";
 import type { ClosedTradeItem, StrategyDecisionEvent } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
@@ -29,10 +33,22 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@sb/webapp-core/components/ui/dialog";
-import { runOrdersQuery } from "../lib/runDetailQueries";
-import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
+import { runClosedTradesQuery, runOrdersQuery } from "../lib/runDetailQueries";
+import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
 import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
-import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
+import { TryAgainButton } from "./TryAgainButton";
+import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration } from "../lib/format";
+import {
+  fillsSplitNote,
+  LOTS_NOT_LOADED_BOX,
+  NO_SPLIT_RECORD_BOX,
+  partShareNoPriceBox,
+  partSharePaidWords,
+  restatedLotWords,
+  shareCount,
+  sharesWords,
+  SHARES_NOT_MATCHED_BOX,
+} from "../lib/splitWords";
 
 /** A trade's money, signed as in the trade log: "+$600.00", "−$6,000.00" (#1003). */
 function formatCurrency(val: number | null | undefined): string {
@@ -45,7 +61,37 @@ function formatPct(val: number | null | undefined): string {
 }
 
 const atPrice = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
-const shares = (n: number) => plural(n, "share");
+
+/** The colour of a gain or loss; neutral when it isn't known. */
+const gainColour = (v: number | null | undefined) => (v == null ? "text-ink-muted" : v >= 0 ? "text-accent" : "text-danger");
+
+/**
+ * What sits beneath an open lot's last close: which session the close is from, or the served
+ * reason the lot has none. A close with no recorded date claims no session.
+ */
+export function openLastCloseNote(trade: ClosedTradeItem): string | null {
+  if (trade.current_price == null) return trade.current_price_reason ?? null;
+  if (trade.current_price_on_last_session === true) return "close on the run's last session";
+  if (trade.current_price_on_last_session === false && trade.current_price_session) {
+    return `close on ${formatDate(trade.current_price_session)}, the last the run recorded`;
+  }
+  return LAST_CLOSE_HOVER;
+}
+const shares = sharesWords;
+
+/**
+ * Whether any open lot of the symbol, among the run's open lots, has no gain: one unknown lot
+ * makes the whole campaign's open part unknown, whichever lot the chart was opened from (#1494).
+ */
+export function symbolHasUnknownOpenLot(openLots: ClosedTradeItem[], symbol: string): boolean {
+  const key = tickerKey(symbol);
+  return openLots.some((lot) => tickerKey(lot.symbol) === key && lot.profit_loss == null);
+}
+
+/** Beneath the campaign box when it isn't priced. The words are agreed in #1494. */
+export function campaignNotPricedWords(symbol: string): string {
+  return `Not every open lot of ${symbol} can be priced, so this box doesn't show the campaign's shares left, average cost, gains or total. The Open lots table gives each lot's reason.`;
+}
 
 /** LEAN's "days.hours:minutes:seconds" as the page writes durations (#1003). */
 function heldFor(duration: string | null | undefined): string | null {
@@ -94,17 +140,63 @@ export function TradeCandlestickModal({
   const entryDate = trade.entry_time.slice(0, 10);
   const cost = Math.abs(trade.quantity) * trade.entry_price;
   const exitDate = trade.exit_time ? trade.exit_time.slice(0, 10) : addDays(entryDate, 20);
-  const currentOrExitPrice = trade.current_price ?? trade.exit_price ?? trade.entry_price;
+  // An open lot's price is its last close or nothing: never its entry price (#1494).
+  const currentOrExitPrice: number | null = isOpen
+    ? trade.current_price ?? null
+    : trade.exit_price ?? trade.entry_price;
 
   const ordersQuery = useQuery({
     ...runOrdersQuery(runId ?? ""),
     enabled: Boolean(runId),
   });
-  const fills = useMemo(
-    () => campaignFillsForSymbol(ordersQuery.data?.orders ?? [], trade.symbol),
-    [ordersQuery.data?.orders, trade.symbol],
+  // The run's every open lot, not the rows the table is showing, and the splits it recorded: the
+  // run page has loaded them under this same key, so opening the chart asks for nothing new.
+  const openLotsQuery = useQuery({
+    ...runClosedTradesQuery(runId ?? ""),
+    enabled: Boolean(runId),
+  });
+  const runOpenLots = openLotsQuery.data?.open_trades;
+  // Null until they are read, and when the run has no record of splits: unknown, not none (#1499).
+  const recordedSplits = openLotsQuery.data?.splits;
+  const symbolSplits = useMemo(
+    () => (recordedSplits == null ? null : recordedSplits[tickerKey(trade.symbol)] ?? []),
+    [recordedSplits, trade.symbol],
   );
-  const shareTotals = useMemo(() => campaignShareTotals(fills), [fills]);
+  const symbolCampaign = useMemo(
+    () => campaignForSymbol(ordersQuery.data?.orders ?? [], trade.symbol, symbolSplits),
+    [ordersQuery.data?.orders, trade.symbol, symbolSplits],
+  );
+  const { fills, partShares } = symbolCampaign;
+  // The fills table in date order, each split before the fills of its own session.
+  const fillRows = useMemo(
+    () =>
+      [
+        ...symbolCampaign.splits.map((split) => ({ date: split.date, split, fill: null })),
+        ...symbolCampaign.fills.map((fill) => ({ date: fill.date, split: null, fill })),
+      ].sort((a, b) => a.date.localeCompare(b.date) || Number(b.split != null) - Number(a.split != null)),
+    [symbolCampaign],
+  );
+  const paidOutShares = symbolCampaign.splits.reduce((sum, split) => sum + (split.partShare?.shares ?? 0), 0);
+  const restatedNote = isOpen ? restatedLotWords(trade) : null;
+  // Until the run's lots and splits are read, why the box isn't priced isn't known either.
+  const basisReason =
+    openLotsQuery.data == null
+      ? null
+      : symbolSplits == null
+        ? NO_SPLIT_RECORD_BOX
+        : symbolCampaign.unpricedPartShare
+          ? partShareNoPriceBox(symbolCampaign.unpricedPartShare)
+          : SHARES_NOT_MATCHED_BOX;
+  // A request that failed is not one still running: it says so, and can be asked again.
+  const lotsNotLoaded = openLotsQuery.isError && openLotsQuery.data == null;
+  // Fills that can't be put on one share basis have no share totals, average cost or gains (#1499).
+  const basisUnknown = !symbolCampaign.basisKnown;
+  const shareTotals = useMemo(() => campaignShareTotals(fills, partShares), [fills, partShares]);
+  const unknownOpenLot = isOpen && (trade.profit_loss == null || symbolHasUnknownOpenLot(runOpenLots ?? [], trade.symbol));
+  // An open lot's campaign box values every share the symbol still holds, so it is priced only
+  // when every open lot of the symbol is known to be; until the lots are read, that isn't known.
+  // Nor is any campaign priced whose fills can't be put on one share basis.
+  const campaignNotPriced = (isOpen && (unknownOpenLot || runOpenLots == null)) || basisUnknown;
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;
@@ -121,7 +213,30 @@ export function TradeCandlestickModal({
     queryFn: () => fetchTickerCandles(trade.symbol, startWindow, endWindow),
   });
 
-  const candles = candlesQuery.data?.candles ?? [];
+  // The bars, the fills and the trade's own prices are drawn in one kind of share: the campaign's,
+  // or with no fills the trade's own. When that isn't known each stays as it traded (#1499).
+  const basisDay = fills.length > 0 ? symbolCampaign.basisDay : isOpen ? null : exitDate;
+  const basisSplits = basisUnknown ? null : symbolSplits;
+  const basisFrom = fillDates[0] ?? entryDate;
+  const basisTo = (isOpen ? trade.current_price_session : null) ?? (fills.length > 0 ? campaignEnd : isOpen ? entryDate : exitDate);
+  const { bars: candles, onBasis: barsKnown } = useMemo(
+    () => barsOnBasis(candlesQuery.data?.candles ?? [], { from: basisFrom, to: basisTo, through: basisDay, splits: basisSplits }),
+    [candlesQuery.data?.candles, basisFrom, basisTo, basisDay, basisSplits],
+  );
+  const chartFills = useMemo(
+    () => fills.map((fill) => ({ ...fill, level: fill.price * (barsKnown ? splitPriceFactor(basisSplits ?? [], fill.date, basisDay) : 1) })),
+    [fills, barsKnown, basisSplits, basisDay],
+  );
+  // A closed trade's prices are in the shares of its exit; an open lot's in those of the run's end.
+  const tradeFactor = barsKnown && !isOpen ? splitPriceFactor(basisSplits ?? [], exitDate, basisDay) : 1;
+  // With the bars as they traded, a price is drawn only where it is in the shares of its own day:
+  // an entry price restated to a later day only when the bars show no adjustment between the two.
+  const servedBars = candlesQuery.data?.candles ?? [];
+  const lastDay = isOpen ? trade.current_price_session ?? entryDate : exitDate;
+  const entryBasisDay = isOpen && !trade.restated_from ? entryDate : lastDay;
+  const entryLevel = barsKnown || sameSharesOnBars(servedBars, entryDate, entryBasisDay) ? trade.entry_price * tradeFactor : null;
+  const exitLevel =
+    currentOrExitPrice != null && (barsKnown || sameSharesOnBars(servedBars, lastDay, lastDay)) ? currentOrExitPrice * tradeFactor : null;
   const candleSpanDays = axisSpanDays(candles[0]?.date, candles[candles.length - 1]?.date);
   let decisionAsOfIndex = candleIndexOnOrBefore(candles, entryDate);
   if (decisionAsOfIndex >= 0 && candles[decisionAsOfIndex]?.date === entryDate) decisionAsOfIndex -= 1;
@@ -134,21 +249,29 @@ export function TradeCandlestickModal({
     event.as_of.slice(0, 10) <= latestBound,
   );
   const meta = candlesQuery.data?.meta;
-  // An open trade's P&L is valued at LEAN's last price for the run, so the mark is that same
-  // price (#597). Otherwise the last close on the chart, named by its date.
+  // An open lot is valued at the last close the run recorded for its symbol, and the campaign at
+  // that same price (#597, #1494); with no such close neither is priced. A closed trade's campaign
+  // uses the last close on the chart, named by its date.
   const lastCandle = candles.length > 0 ? candles[candles.length - 1]! : null;
-  const markFromRun = isOpen && trade.current_price != null;
-  const markPrice = markFromRun
-    ? trade.current_price!
-    : (lastCandle?.close ?? trade.current_price ?? trade.exit_price ?? null);
-  const markNote = markFromRun ? "the run's last price" : lastCandle ? `close on ${formatDate(lastCandle.date)}` : "last price";
+  const markPrice = isOpen
+    ? trade.current_price ?? null
+    : lastCandle ? (barsKnown ? lastCandle.close : null) : trade.exit_price ?? null;
+  const lastCloseNote = isOpen ? openLastCloseNote(trade) : null;
+  // In the campaign box, an opened lot with no close says why, as beneath its own Last close.
+  const campaignLotReason = isOpen && trade.current_price == null ? lastCloseNote : null;
+  const markNote = isOpen
+    ? trade.current_price != null && trade.current_price_on_last_session != null ? `${lastCloseNote}; still open` : "still open"
+    : `${lastCandle ? `close on ${formatDate(lastCandle.date)}` : "last price"}; still open`;
   const campaign = useMemo(
-    () => campaignPerformance(fills, markPrice),
-    [fills, markPrice],
+    () => campaignPerformance(fills, markPrice, partShares),
+    [fills, markPrice, partShares],
   );
+  // The gain by bar is the campaign's too: not drawn, with its shading, when the box isn't priced.
+  // Nor when the bars can't be put in the campaign's shares (#1499).
+  const gainByBarUnknown = campaignNotPriced || !barsKnown;
   const markSeries = useMemo(
-    () => campaignMarkSeries(fills, candles),
-    [fills, candles],
+    () => (gainByBarUnknown ? [] : campaignMarkSeries(fills, candles, partShares)),
+    [fills, candles, partShares, gainByBarUnknown],
   );
   const holdingRuns = useMemo(
     () => campaignHoldingSignRuns(markSeries),
@@ -175,12 +298,15 @@ export function TradeCandlestickModal({
     }
 
     // Include trade execution prices and campaign fills in vertical scale
-    minPrice = Math.min(minPrice, trade.entry_price, currentOrExitPrice);
-    maxPrice = Math.max(maxPrice, trade.entry_price, currentOrExitPrice);
-    for (const fill of fills) {
-      if (fill.price > 0) {
-        minPrice = Math.min(minPrice, fill.price);
-        maxPrice = Math.max(maxPrice, fill.price);
+    for (const level of [entryLevel, exitLevel]) {
+      if (level == null) continue;
+      minPrice = Math.min(minPrice, level);
+      maxPrice = Math.max(maxPrice, level);
+    }
+    for (const fill of chartFills) {
+      if (fill.level > 0) {
+        minPrice = Math.min(minPrice, fill.level);
+        maxPrice = Math.max(maxPrice, fill.level);
       }
     }
 
@@ -250,7 +376,7 @@ export function TradeCandlestickModal({
       campaignStartIdx,
       campaignEndIdx,
     };
-  }, [candles, trade, entryDate, exitDate, currentOrExitPrice, fills]);
+  }, [candles, entryLevel, exitLevel, entryDate, exitDate, fills, chartFills]);
 
   const activeCandle =
     hoverIndex != null && candles[hoverIndex]
@@ -263,11 +389,16 @@ export function TradeCandlestickModal({
     trade.direction.toLowerCase() === "long";
   const isShort = !isLong;
   const isWin = trade.is_win;
+  // A campaign with shares left and no last close has no total: its open part is unknown, not $0.
+  // Nor has an open lot's campaign when any open lot of its symbol is unknown (#1494).
+  const campaignUnpriced = campaign != null && (campaignNotPriced || (campaign.remaining > 0 && campaign.markPrice == null));
+  // Why the opened lot has a close and no gain; a lot with no close says why beneath Last close.
+  const gainReason = isOpen && trade.profit_loss == null && trade.current_price != null ? trade.profit_loss_reason ?? null : null;
 
   const [copiedLink, setCopiedLink] = useState(false);
 
   const hoverGainLoss = useMemo(() => {
-    if (!activeCandle) return null;
+    if (!activeCandle || gainByBarUnknown) return null;
     if (hoverMark) {
       const isClosed = hoverMark.remaining === 0;
       const dollars = hoverMark.totalPnl;
@@ -298,7 +429,7 @@ export function TradeCandlestickModal({
         isCampaign: false,
       };
     }
-    if (isPostExit) {
+    if (isPostExit && trade.profit_loss != null && trade.return_pct != null) {
       return {
         dollars: trade.profit_loss,
         pct: trade.return_pct * 100,
@@ -309,7 +440,10 @@ export function TradeCandlestickModal({
       };
     }
     return null;
-  }, [activeCandle, hoverMark, entryDate, exitDate, trade, isLong]);
+  }, [activeCandle, hoverMark, entryDate, exitDate, trade, isLong, gainByBarUnknown]);
+  // A bar inside the campaign whose gain isn't known reads as unknown, not as a bar before it.
+  const hoverGainUnknown = activeCandle != null && gainByBarUnknown && activeCandle.date >= campaignStart;
+
 
   const handleShareLink = async () => {
     try {
@@ -388,15 +522,20 @@ export function TradeCandlestickModal({
               <span className="text-[10px] uppercase font-semibold text-ink-faint">
                 {isOpen ? "This trade, still open" : "This trade"}
               </span>
-              <p className={`font-mono text-base font-bold ${trade.profit_loss >= 0 ? "text-accent" : "text-danger"}`}>
+              <p data-testid="trade-profit-loss" className={`font-mono text-base font-bold ${gainColour(trade.profit_loss)}`}>
                 {formatCurrency(trade.profit_loss)}
               </p>
-              <span className={`font-mono text-[11px] font-semibold ${trade.return_pct >= 0 ? "text-accent" : "text-danger"}`}>
+              <span data-testid="trade-return" className={`font-mono text-[11px] font-semibold ${gainColour(trade.return_pct)}`}>
                 {formatPct(trade.return_pct)}
               </span>
+              {gainReason ? (
+                <p data-testid="trade-gain-reason" className="mt-0.5 max-w-[16rem] text-[9.5px] text-ink-muted">{gainReason}</p>
+              ) : null}
               {campaign ? (
                 <p data-testid="campaign-total" className="mt-0.5 font-mono text-[9.5px] text-ink-muted">
-                  Whole campaign {formatCurrency(campaign.totalPnl)} ({formatPct(campaign.returnPct)})
+                  {campaignUnpriced
+                    ? `Whole campaign ${MISSING}`
+                    : `Whole campaign ${formatCurrency(campaign.totalPnl)} (${formatPct(campaign.returnPct)})`}
                 </p>
               ) : null}
             </div>
@@ -438,17 +577,20 @@ export function TradeCandlestickModal({
             <span className="text-[9.5px] text-ink-muted">
               {formatDate(entryDate)}
             </span>
+            {restatedNote ? (
+              <p data-testid="restated-lot-note" className="mt-0.5 text-[9.5px] text-ink-muted">{restatedNote}</p>
+            ) : null}
           </div>
 
           <div>
             <span className="text-[10px] text-ink-faint">
-              {isOpen ? "Mark" : (isLong ? "Exit (sell)" : "Exit (cover)")}
+              {isOpen ? "Last close" : (isLong ? "Exit (sell)" : "Exit (cover)")}
             </span>
-            <p className="font-mono font-semibold text-ink">
-              {atPrice(currentOrExitPrice ?? 0)}
+            <p className={`font-mono font-semibold ${currentOrExitPrice == null ? "text-ink-muted" : "text-ink"}`}>
+              {atPrice(currentOrExitPrice)}
             </p>
-            <span className="font-mono text-[9.5px] text-ink-muted">
-              {isOpen ? (trade.current_price != null ? "the run's last price" : "no price yet; entry shown") : formatDate(exitDate)}
+            <span data-testid={isOpen ? "last-close-note" : undefined} className={isOpen ? "text-[9.5px] text-ink-muted" : "font-mono text-[9.5px] text-ink-muted"}>
+              {isOpen ? lastCloseNote : formatDate(exitDate)}
             </span>
           </div>
 
@@ -500,8 +642,8 @@ export function TradeCandlestickModal({
 
               <div>
                 <span className="text-[10px] text-ink-faint">Avg cost</span>
-                <p className="font-mono font-semibold text-ink">
-                  {atPrice(campaign.avgEntry)}
+                <p data-testid="campaign-avg-cost" className={`font-mono font-semibold ${campaignNotPriced ? "text-ink-muted" : "text-ink"}`}>
+                  {campaignNotPriced ? MISSING : atPrice(campaign.avgEntry)}
                 </p>
                 <span className="text-[9.5px] text-ink-muted">
                   {formatDate(campaign.firstDate)}
@@ -509,22 +651,23 @@ export function TradeCandlestickModal({
               </div>
               <div>
                 <span className="text-[10px] text-ink-faint">
-                  {campaign.remaining > 0 ? "Mark" : "Last sell"}
+                  {campaign.remaining > 0 ? "Last close" : "Last sell"}
                 </span>
                 <p className="font-mono font-semibold text-ink">
                   {atPrice(campaign.remaining > 0 ? campaign.markPrice : campaign.lastSellPrice)}
                 </p>
-                <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining > 0 ? `${markNote}; still open` : formatDate(campaign.lastFillDate)}
+                {/* The opened lot's own close and note, or its own reason for having none. */}
+                <span data-testid="campaign-last-close-note" className={campaignLotReason ? "text-[9.5px] text-ink-muted" : "font-mono text-[9.5px] text-ink-muted"}>
+                  {campaign.remaining > 0 ? campaignLotReason ?? markNote : formatDate(campaign.lastFillDate)}
                 </span>
               </div>
               <div>
                 <span className="text-[10px] text-ink-faint">Shares</span>
                 <p className="font-mono font-semibold text-ink">
-                  {formatNumber(campaign.bought)} in / {formatNumber(campaign.sold)} out
+                  {basisUnknown ? MISSING : shareCount(campaign.bought)} in / {basisUnknown ? MISSING : shareCount(campaign.sold)} out
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
-                  {formatNumber(campaign.remaining)} left · {formatMoney(campaign.cashIn)} in
+                  {campaignNotPriced ? MISSING : shareCount(campaign.remaining)} left · {formatMoney(campaign.cashIn)} in
                 </span>
               </div>
               <div>
@@ -536,35 +679,55 @@ export function TradeCandlestickModal({
               </div>
               <div>
                 <span className="text-[10px] text-ink-faint">Realized</span>
-                <p className={`font-mono font-semibold ${campaign.realizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
-                  {formatCurrency(campaign.realizedPnl)}
+                <p data-testid="campaign-realized" className={`font-mono font-semibold ${gainColour(campaignNotPriced ? null : campaign.realizedPnl)}`}>
+                  {campaignNotPriced ? MISSING : formatCurrency(campaign.realizedPnl)}
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">from sells vs avg cost</span>
               </div>
               <div>
-                <span className="text-[10px] text-ink-faint">Still open, at the mark</span>
-                <p className={`font-mono font-semibold ${campaign.unrealizedPnl >= 0 ? "text-accent" : "text-danger"}`}>
-                  {campaign.remaining > 0 ? formatCurrency(campaign.unrealizedPnl) : "—"}
+                <span className="text-[10px] text-ink-faint">Still open, at the last close</span>
+                <p className={`font-mono font-semibold ${gainColour(campaignUnpriced ? null : campaign.unrealizedPnl)}`}>
+                  {campaign.remaining > 0 && !campaignUnpriced ? formatCurrency(campaign.unrealizedPnl) : "—"}
                 </p>
                 <span className="font-mono text-[9.5px] text-ink-muted">
-                  {campaign.remaining > 0 ? "not a stop — test ended" : "flat"}
+                  {campaignNotPriced ? "not priced" : campaign.remaining > 0 ? "not a stop — test ended" : "flat"}
                 </span>
               </div>
             </div>
+            {lotsNotLoaded ? (
+              <p data-testid="campaign-lots-not-loaded" className="mt-1.5 flex items-center gap-2 text-[10.5px] text-ink-muted">
+                <span>{LOTS_NOT_LOADED_BOX}</span>
+                <TryAgainButton retrying={openLotsQuery.isFetching} onClick={() => void openLotsQuery.refetch()} />
+              </p>
+            ) : unknownOpenLot ? (
+              <p data-testid="campaign-not-priced" className="mt-1.5 text-[10.5px] text-ink-muted">
+                {campaignNotPricedWords(trade.symbol)}
+              </p>
+            ) : basisUnknown ? (
+              basisReason ? (
+                <p data-testid="campaign-basis-unknown" className="mt-1.5 text-[10.5px] text-ink-muted">{basisReason}</p>
+              ) : null
+            ) : campaignNotPriced ? null : (
+              partShares.map((part) => (
+                <p key={part.date} data-testid="campaign-part-share" className="mt-1.5 text-[10.5px] text-ink-muted">
+                  {partSharePaidWords(part)}
+                </p>
+              ))
+            )}
           </section>
         ) : null}
 
         {/* Educational Callout for Short Trades */}
-        {isShort ? (
+        {isShort && trade.return_pct != null ? (
           <div className="mx-5 mt-2.5 rounded border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-[11px] text-purple-300">
-            <span className="font-semibold">ℹ️ Short Position Mechanics:</span> Opened SHORT at {atPrice(trade.entry_price)} and COVERED at {atPrice(currentOrExitPrice ?? 0)}. Price {trade.return_pct >= 0 ? "fell" : "rose"} by {formatPercent(Math.abs(trade.return_pct))} during the holding window, resulting in a {trade.is_win ? "profit" : "loss"}.
+            <span className="font-semibold">ℹ️ Short Position Mechanics:</span> Opened SHORT at {atPrice(trade.entry_price)} and COVERED at {atPrice(currentOrExitPrice)}. Price {trade.return_pct >= 0 ? "fell" : "rose"} by {formatPercent(Math.abs(trade.return_pct))} during the holding window, resulting in a {trade.is_win ? "profit" : "loss"}.
           </div>
         ) : null}
 
         {/* Notice for Mock / Synthetic Price Divergence */}
-        {candles.length > 0 && (trade.entry_price < Math.min(...candles.map(c => c.low)) * 0.85 || trade.entry_price > Math.max(...candles.map(c => c.high)) * 1.15) ? (
+        {candles.length > 0 && entryLevel != null && (entryLevel < Math.min(...candles.map(c => c.low)) * 0.85 || entryLevel > Math.max(...candles.map(c => c.high)) * 1.15) ? (
           <div className="mx-5 mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
-            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(trade.entry_price)} → {atPrice(currentOrExitPrice ?? 0)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
+            <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(entryLevel)} → {atPrice(exitLevel)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
           </div>
         ) : null}
 
@@ -628,6 +791,8 @@ export function TradeCandlestickModal({
                         </span>
                       )}
                     </span>
+                  ) : hoverGainUnknown ? (
+                    <span data-testid="hover-gain-unknown" className="text-ink-muted">{MISSING}</span>
                   ) : activeCandle ? (
                     <span className="text-ink-faint italic text-[10px]">
                       Pre-entry base setup candle
@@ -738,8 +903,8 @@ export function TradeCandlestickModal({
                             y={chartMetrics.padding.top}
                             width={Math.max(12, x2 - x1)}
                             height={chartMetrics.priceHeight}
-                            fill={lotWin ? "url(#holdingSpanPos)" : "url(#holdingSpanNeg)"}
-                            stroke={lotWin ? "#10b981" : "#f43f5e"}
+                            fill={lotWin == null ? "none" : lotWin ? "url(#holdingSpanPos)" : "url(#holdingSpanNeg)"}
+                            stroke={lotWin == null ? "#64748b" : lotWin ? "#10b981" : "#f43f5e"}
                             strokeOpacity="0.35"
                             strokeDasharray="2 2"
                           />
@@ -749,24 +914,30 @@ export function TradeCandlestickModal({
                   {/* FIFO lot levels — hidden when campaign MTM is on the chart */}
                   {markSeries.length === 0 ? (
                     <>
-                      <line
-                        x1={chartMetrics.padding.left}
-                        y1={chartMetrics.scaleY(trade.entry_price)}
-                        x2={chartMetrics.width - chartMetrics.padding.right}
-                        y2={chartMetrics.scaleY(trade.entry_price)}
-                        stroke={isLong ? "#10b981" : "#a855f7"}
-                        strokeWidth="1.5"
-                        strokeDasharray="4 3"
-                      />
-                      <line
-                        x1={chartMetrics.padding.left}
-                        y1={chartMetrics.scaleY(currentOrExitPrice)}
-                        x2={chartMetrics.width - chartMetrics.padding.right}
-                        y2={chartMetrics.scaleY(currentOrExitPrice)}
-                        stroke={isOpen ? "#06b6d4" : trade.is_win ? "#10b981" : "#f43f5e"}
-                        strokeWidth="1.5"
-                        strokeDasharray="4 3"
-                      />
+                      {entryLevel != null ? (
+                        <line
+                          data-testid="entry-level"
+                          x1={chartMetrics.padding.left}
+                          y1={chartMetrics.scaleY(entryLevel)}
+                          x2={chartMetrics.width - chartMetrics.padding.right}
+                          y2={chartMetrics.scaleY(entryLevel)}
+                          stroke={isLong ? "#10b981" : "#a855f7"}
+                          strokeWidth="1.5"
+                          strokeDasharray="4 3"
+                        />
+                      ) : null}
+                      {exitLevel != null ? (
+                        <line
+                          data-testid="exit-level"
+                          x1={chartMetrics.padding.left}
+                          y1={chartMetrics.scaleY(exitLevel)}
+                          x2={chartMetrics.width - chartMetrics.padding.right}
+                          y2={chartMetrics.scaleY(exitLevel)}
+                          stroke={isOpen ? "#06b6d4" : trade.is_win ? "#10b981" : "#f43f5e"}
+                          strokeWidth="1.5"
+                          strokeDasharray="4 3"
+                        />
+                      ) : null}
                     </>
                   ) : null}
 
@@ -903,12 +1074,12 @@ export function TradeCandlestickModal({
                       strokeWidth="1.4"
                       strokeDasharray="4 3"
                     />
-                  ) : (
+                  ) : exitLevel == null ? null : (
                     <line
                       x1={chartMetrics.padding.left}
-                      y1={chartMetrics.scaleY(currentOrExitPrice)}
+                      y1={chartMetrics.scaleY(exitLevel)}
                       x2={chartMetrics.width - chartMetrics.padding.right}
-                      y2={chartMetrics.scaleY(currentOrExitPrice)}
+                      y2={chartMetrics.scaleY(exitLevel)}
                       stroke={isOpen ? "#06b6d4" : trade.is_win ? "#10b981" : "#f43f5e"}
                       strokeWidth="1.5"
                       strokeDasharray="4 3"
@@ -927,13 +1098,13 @@ export function TradeCandlestickModal({
                   />
 
                   {/* Entry Execution Badge Overlay (lot-only when no campaign fills) */}
-                  {fills.length < 2 && chartMetrics.entryIdx != null && chartMetrics.entryIdx >= 0 ? (
+                  {fills.length < 2 && entryLevel != null && chartMetrics.entryIdx != null && chartMetrics.entryIdx >= 0 ? (
                     (() => {
                       const x =
                         chartMetrics.padding.left +
                         chartMetrics.entryIdx * chartMetrics.slotWidth +
                         chartMetrics.slotWidth / 2;
-                      const y = chartMetrics.scaleY(trade.entry_price);
+                      const y = chartMetrics.scaleY(entryLevel);
                       const entryLabel = isLong
                         ? `Buy ${formatMoney(trade.entry_price, { digits: 2 })}`
                         : `Short ${formatMoney(trade.entry_price, { digits: 2 })}`;
@@ -974,15 +1145,15 @@ export function TradeCandlestickModal({
                   ) : null}
 
                   {/* Exit Execution Badge Overlay (lot-only when no campaign fills) */}
-                  {fills.length < 2 && chartMetrics.exitIdx != null && chartMetrics.exitIdx >= 0 ? (
+                  {fills.length < 2 && currentOrExitPrice != null && exitLevel != null && chartMetrics.exitIdx != null && chartMetrics.exitIdx >= 0 ? (
                     (() => {
                       const x =
                         chartMetrics.padding.left +
                         chartMetrics.exitIdx * chartMetrics.slotWidth +
                         chartMetrics.slotWidth / 2;
-                      const y = chartMetrics.scaleY(currentOrExitPrice);
+                      const y = chartMetrics.scaleY(exitLevel);
                       const exitLabel = isOpen
-                        ? `Mark ${formatMoney(currentOrExitPrice, { digits: 2 })}`
+                        ? `Last close ${formatMoney(currentOrExitPrice, { digits: 2 })}`
                         : isLong
                         ? `Sell ${formatMoney(currentOrExitPrice, { digits: 2 })}`
                         : `Cover ${formatMoney(currentOrExitPrice, { digits: 2 })}`;
@@ -997,9 +1168,9 @@ export function TradeCandlestickModal({
                             fill={borderCol}
                           />
                           <rect
-                            x="-30"
+                            x={isOpen ? "-42" : "-30"}
                             y={isLong ? "9" : "-22"}
-                            width="60"
+                            width={isOpen ? "84" : "60"}
                             height="14"
                             rx="3"
                             fill={bgFill}
@@ -1019,20 +1190,20 @@ export function TradeCandlestickModal({
                     })()
                   ) : null}
 
-                  {fills.map((fill, i) => {
+                  {chartFills.map((fill, i) => {
                     let idx = candles.findIndex((c) => c.date === fill.date);
                     if (idx < 0) {
                       idx = candles.findIndex((c) => c.date >= fill.date);
                     }
                     if (idx < 0) return null;
-                    const stack = fills
+                    const stack = chartFills
                       .filter((f) => f.date === fill.date)
                       .findIndex((f) => f === fill);
                     const x =
                       chartMetrics.padding.left +
                       idx * chartMetrics.slotWidth +
                       chartMetrics.slotWidth / 2;
-                    const y = chartMetrics.scaleY(fill.price);
+                    const y = chartMetrics.scaleY(fill.level);
                     const color = CAMPAIGN_FILL_COLORS[fill.kind];
                     const isBuy = fill.side === "buy";
                     const labelY = (isBuy ? -16 : 22) + (isBuy ? -1 : 1) * stack * 14;
@@ -1141,7 +1312,23 @@ export function TradeCandlestickModal({
                       </WorkspaceTableRow>
                     </WorkspaceTableHeader>
                     <WorkspaceTableBody>
-                      {fills.map((f, i) => (
+                      {fillRows.map(({ split, fill: f }, i) => f == null ? (
+                        <WorkspaceTableRow
+                          key={`${split.date}-split`}
+                          data-testid="campaign-split-row"
+                          className="border-t border-line/70"
+                          title={split.partShare ? partSharePaidWords(split.partShare) : undefined}
+                        >
+                          <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-ink">{formatDate(split.date)}</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1 text-ink-muted">Split</WorkspaceTableCell>
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1" />
+                          <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
+                            {split.quantityAfter == null ? MISSING : shares(split.quantityAfter)}
+                          </WorkspaceTableCell>
+                        </WorkspaceTableRow>
+                      ) : (
                         <WorkspaceTableRow key={`${f.date}-${f.kind}-${i}`} className="border-t border-line/70">
                           <WorkspaceTableCell className="whitespace-nowrap px-2 py-1 text-ink">{formatDate(f.date)}</WorkspaceTableCell>
                           <WorkspaceTableCell
@@ -1161,7 +1348,7 @@ export function TradeCandlestickModal({
                             {atPrice(f.price)}
                           </WorkspaceTableCell>
                           <WorkspaceTableCell className="px-2 py-1 text-right tabular-nums text-ink">
-                            {shares(f.openAfter)}
+                            {campaignNotPriced ? MISSING : shares(f.openAfter)}
                           </WorkspaceTableCell>
                         </WorkspaceTableRow>
                       ))}
@@ -1169,15 +1356,24 @@ export function TradeCandlestickModal({
                     <WorkspaceTableFooter className="border-t border-line bg-surface-sunk/60 text-ink">
                       <WorkspaceTableRow>
                         <WorkspaceTableCell className="px-2 py-1.5" colSpan={3}>
-                          Bought {formatNumber(shareTotals.bought)} · sold {formatNumber(shareTotals.sold)}
-                          {shareTotals.remaining > 0 ? ` · ${shares(shareTotals.remaining)} still open, not yet sold` : " · flat"}
+                          Bought {basisUnknown ? MISSING : shareCount(shareTotals.bought)} · sold {basisUnknown ? MISSING : shareCount(shareTotals.sold)}
+                          {campaignNotPriced
+                            ? null
+                            : shareTotals.remaining > 0
+                              ? ` · ${shares(shareTotals.remaining)} still open, not yet sold`
+                              : " · flat"}
                         </WorkspaceTableCell>
                         <WorkspaceTableCell className="px-2 py-1.5 text-right tabular-nums" colSpan={3}>
-                          Net {shares(shareTotals.remaining)}
+                          Net {campaignNotPriced ? MISSING : shares(shareTotals.remaining)}
                         </WorkspaceTableCell>
                       </WorkspaceTableRow>
                     </WorkspaceTableFooter>
                   </WorkspaceTable>
+                  {symbolCampaign.splits.length > 0 ? (
+                    <p data-testid="campaign-fills-split-note" className="border-t border-line/70 px-2 py-1.5 font-sans text-[10.5px] text-ink-muted">
+                      {fillsSplitNote(paidOutShares)}
+                    </p>
+                  ) : null}
                 </div>
               ) : ordersQuery.isFetching ? (
                 <p className="px-1 font-mono text-[10px] text-ink-faint">

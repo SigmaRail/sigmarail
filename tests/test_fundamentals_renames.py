@@ -283,9 +283,11 @@ class _World:
             row = {k: date.fromisoformat(v) if k in DATES else v for k, v in row.items()}
             self.client.insert(table, [list(row.values())], column_names=list(row))
 
-    def renames(self, *renames):
+    def renames(self, *renames, filed=""):
+        """The two ACTIONS rows of each rename, under the symbol it took or the company's latest (``filed``)."""
         for day, old, new in renames:
-            self.put("actions", {"date": day, "action": "tickerchangefrom", "ticker": new, "contraticker": old})
+            for action, symbol in (("tickerchangefrom", old), ("tickerchangeto", new)):
+                self.put("actions", {"date": day, "action": action, "ticker": filed or new, "contraticker": symbol})
 
     def listed(self, ticker, company, first="2000-01-03", *, table="stocks"):
         """TICKERS lists the company under this symbol, with its first price."""
@@ -378,6 +380,189 @@ def test_a_company_that_took_its_old_symbol_back_is_left_out_until_it_gives_it_u
     found = world.candidates()
     assert ("A", "B") not in found
     assert (found["A", "C"].since, found["A", "C"].problem) == (date(2004, 1, 3), ""), "its rows from before the trip too"
+
+
+@needs_local
+def test_a_rename_is_read_with_the_name_taken_and_moves_to_the_ticker_it_is_filed_under(world):
+    # As MHP, MHFI and SPGI: both renames are filed under C. Each moves by itself, straight to C.
+    world.renames(("2013-05-17", "A", "B"), ("2016-04-28", "B", "C"), filed="C")
+    world.listed("C", "X")
+    found = world.candidates()
+    assert found["A", "C"].path == ((date(2013, 5, 17), "B"), (date(2016, 4, 28), "C"))
+    assert (found["A", "C"].symbols, found["A", "C"].later, found["A", "C"].problem) == (("C",), (), "")
+    assert (found["B", "C"].symbols, found["B", "C"].problem) == (("C",), "")
+    for ticker, period, filed in (("A", "2012-09-30", "2012-11-01"), ("B", "2015-09-30", "2015-11-02")):
+        world.filing(ticker, period, filed)
+        world.filing("C", period, filed)
+    world.cap("A", "2012-01-03", 1.0)
+    world.cap("B", "2015-01-05", 2.0)
+    results = world.run(apply=True)
+    assert {k: r.status for k, r in results.items()} == {"A": APPLIED, "B": APPLIED}
+    assert world.daily("A", "B", "C") == [("C", "2012-01-03", 1.0), ("C", "2015-01-05", 2.0)]
+
+
+@needs_local
+def test_a_name_taken_after_another_company_gave_it_up_has_one_company_from_then_on(world):
+    # As Travelers and Citicorp: T took I on the day the other company, now C1, gave C up, and C weeks later.
+    world.renames(("1998-11-12", "C", "C1"))
+    world.renames(("1998-11-12", "T", "I"), ("1998-12-04", "I", "C"), filed="C")
+    world.renames(("2001-03-01", "Z", "T"))
+    world.listed("C1", "OTHER", "1996-01-02")
+    world.listed("C", "X", "1996-01-02")
+    world.listed("T", "Y", "1999-01-04")
+    found = world.candidates()
+    assert {k: c.problem for k, c in found.items()} == {
+        ("C", "C1"): OLD_SYMBOL_SHARED, ("T", "C"): OLD_SYMBOL_SHARED, ("I", "C"): "", ("Z", "T"): ""}
+    # Y may have started in 1997, before T was given up, and X may have been C's holder in 1998.
+    assert found["T", "C"].path == ((date(1998, 11, 12), "I"), (date(1998, 12, 4), "C"))
+
+
+@needs_local
+def test_a_name_taken_back_after_another_company_held_it_moves_nothing_of_either(world):
+    world.renames(("2010-01-04", "A", "B"), ("2015-01-02", "B", "A"), filed="A")
+    world.renames(("2011-01-03", "Q", "A"), ("2014-01-03", "A", "D"), filed="D")
+    world.listed("A", "X")
+    world.listed("D", "Y", "2005-01-03")
+    found = world.candidates()
+    # A to B would bring the rows back to A, so it is left out; the rename away from A is Y's, and X holds A today.
+    assert {k: (c.symbols, c.problem) for k, c in found.items()} == {
+        ("B", "A"): (("A",), ""), ("Q", "D"): (("D",), ""), ("A", "D"): (("D",), OLD_SYMBOL_SHARED)}
+    assert found["Q", "D"].path == ((date(2011, 1, 3), "A"), (date(2014, 1, 3), "D"))
+
+
+@needs_local
+def test_a_delisted_companys_renames_end_at_its_numbered_key_not_at_todays_holder(world):
+    # The company of HQ1 took the bare name HQ last. Another company holds HQ today.
+    world.renames(("2001-03-01", "A", "B"), ("2004-03-01", "B", "HQ"), filed="HQ1")
+    world.listed("HQ1", "X", "1999-01-04")
+    world.listed("HQ", "Y", "2010-01-04")
+    for ticker, period, filed in (("A", "2000-09-30", "2000-11-01"), ("B", "2003-09-30", "2003-11-03")):
+        world.filing(ticker, period, filed)
+        world.filing("HQ1", period, filed)
+    world.cap("A", "2000-06-01", 1.0)
+    world.cap("B", "2003-06-02", 2.0)
+    assert {k: r.status for k, r in world.run(apply=True).items()} == {"A": APPLIED, "B": APPLIED}
+    assert world.daily("A", "B", "HQ", "HQ1") == [("HQ1", "2000-06-01", 1.0), ("HQ1", "2003-06-02", 2.0)]
+
+
+@needs_local
+def test_a_rename_left_filed_under_a_former_ticker_goes_on_with_the_company(world):
+    # A to B to C stayed filed under C when C became D. B is another company's name today.
+    world.renames(("2019-12-06", "A", "B"), ("2022-02-17", "B", "C"), filed="C")
+    world.renames(("2025-08-07", "C", "D"), ("2026-08-07", "Q", "B"))
+    world.listed("D", "X")
+    world.listed("B", "Y", "2024-06-03")
+    found = world.candidates()
+    assert found["A", "C"].path == (
+        (date(2019, 12, 6), "B"), (date(2022, 2, 17), "C"), (date(2025, 8, 7), "D"))
+    assert (found["A", "C"].symbols, found["A", "C"].problem) == (("C", "D"), "")
+    assert (found["B", "C"].symbols, found["B", "C"].problem) == (("C", "D"), "")
+
+
+@needs_local
+@pytest.mark.parametrize("given, taken", [
+    pytest.param(["A"], [], id="no name taken"),
+    pytest.param(["A"], ["B", "E"], id="two names taken"),
+    pytest.param(["A", "E"], ["B"], id="two names given up"),
+])
+def test_a_rename_whose_date_does_not_name_one_symbol_each_way_has_no_known_company(world, given, taken):
+    for action, symbols in (("tickerchangefrom", given), ("tickerchangeto", taken)):
+        for symbol in symbols:
+            world.put("actions", {"date": "2015-01-02", "action": action, "ticker": "B", "contraticker": symbol})
+    world.listed("B", "X")
+    assert {k: c.problem for k, c in world.candidates().items()} == {(o, "B"): COMPANY_NOT_LISTED for o in given}
+
+
+def _incomplete(world, day, old, filed, *taken):
+    """A rename whose "to" rows are missing (``taken`` empty) or name several symbols."""
+    world.put("actions", {"date": day, "action": "tickerchangefrom", "ticker": filed, "contraticker": old})
+    for symbol in taken:
+        world.put("actions", {"date": day, "action": "tickerchangeto", "ticker": filed, "contraticker": symbol})
+
+
+@needs_local
+@pytest.mark.parametrize("filed, taken", [
+    pytest.param("C", (), id="filed under the symbol"),
+    pytest.param("F", ("C", "E"), id="named as one of two symbols taken"),
+])
+def test_a_company_that_may_have_taken_a_symbol_shares_it_with_a_later_holder(world, filed, taken):
+    # Nobody knows whose the rename of 2005 was. It may have taken C, so the rows of 2006 may be its own, not X's.
+    _incomplete(world, "2005-01-03", "A", filed, *taken)
+    world.renames(("2015-01-02", "Q", "C"), ("2020-01-02", "C", "D"))
+    world.listed("D", "X", "1999-01-04")
+    world.filing("C", "2006-09-30", "2006-11-01", revenue=7.0)
+    for ticker in ("C", "D"):
+        world.filing(ticker, "2018-09-30", "2018-11-01")
+    world.cap("C", "2006-06-01", 7.0)
+    world.cap("C", "2018-06-01", 2.0)
+    result = world.run(apply=True)["C"]
+    assert (result.status, result.check) == (REFUSED, OLD_SYMBOL_SHARED)
+    assert world.daily("C", "D") == [("C", "2006-06-01", 7.0), ("C", "2018-06-01", 2.0)]
+
+
+@needs_local
+def test_a_symbol_taken_with_no_symbol_given_up_has_an_unknown_holder(world):
+    world.put("actions", {"date": "2005-01-03", "action": "tickerchangeto", "ticker": "F", "contraticker": "C"})
+    world.renames(("2015-01-02", "Q", "C"), ("2020-01-02", "C", "D"))
+    world.listed("D", "X", "1999-01-04")
+    assert world.candidates()["C", "D"].problem == OLD_SYMBOL_SHARED
+
+
+@needs_local
+@pytest.mark.parametrize("filed, taken", [
+    pytest.param("C", (), id="filed under the symbol"),
+    pytest.param("F", ("C", "E"), id="named as one of two symbols taken"),
+])
+def test_a_path_does_not_go_on_past_a_company_that_may_have_taken_the_symbol(world, filed, taken):
+    # P's company took C in 2000. Someone unknown may have taken it in 2005, so the step to D may not be P's company's.
+    world.renames(("2000-01-03", "P", "C"), ("2010-01-04", "C", "D"))
+    _incomplete(world, "2005-01-03", "A", filed, *taken)
+    world.listed("D", "X", "1999-01-04")
+    found = world.candidates()
+    assert found["P", "C"].path == ((date(2000, 1, 3), "C"),)
+    assert (found["P", "C"].problem, found["C", "D"].problem) == (COMPANY_NOT_LISTED, OLD_SYMBOL_SHARED)
+
+
+@needs_local
+def test_a_delisted_company_shares_the_bare_symbol_of_its_numbered_key(world):
+    # HQ1's company took HQ in 2004. Y, which gave HQ up in 2020, can have started on 2004-06-01.
+    world.renames(("2004-03-01", "A", "HQ"), filed="HQ1")
+    world.renames(("2020-01-02", "HQ", "NEW"))
+    world.listed("HQ1", "X", "1999-01-04")
+    world.listed("NEW", "Y", "2006-06-01")
+    world.filing("HQ", "2004-12-31", "2005-02-01", revenue=7.0)
+    for ticker in ("HQ", "NEW"):
+        world.filing(ticker, "2018-09-30", "2018-11-01")
+    result = world.run(apply=True)["HQ"]
+    assert (result.status, result.check) == (REFUSED, OLD_SYMBOL_SHARED)
+    assert world.rows("SELECT ticker, date FROM sf1 FINAL ORDER BY ticker, date") == [
+        ("HQ", "2005-02-01"), ("HQ", "2018-11-01"), ("NEW", "2018-11-01")]
+
+
+@needs_local
+def test_a_rename_before_todays_holder_can_have_started_has_no_known_company(world):
+    # Y holds LM today and can have started on 2010-01-04, so the company that became LM in 2007 is another one.
+    world.renames(("2007-03-01", "LC", "LM"))
+    world.listed("LM", "Y", "2012-01-04")
+    assert world.candidates()["LC", "LM"].problem == COMPANY_NOT_LISTED
+    # When Y gives LM up, the rows there may be that other company's.
+    world.client.command("TRUNCATE TABLE tickers")
+    world.renames(("2020-01-02", "Q", "LM"), ("2022-01-03", "LM", "LN"))
+    world.listed("LM", "Z", "2021-01-04", table="funds")
+    world.listed("LN", "Y", "2012-01-04")
+    found = world.candidates()
+    assert (found["LC", "LM"].problem, found["LM", "LN"].problem) == (COMPANY_NOT_LISTED, OLD_SYMBOL_SHARED)
+
+
+@needs_local
+def test_a_rename_that_does_not_reach_its_ticker_is_not_given_to_a_later_holder_of_it(world):
+    # How the company got from B to C is not in ACTIONS, and it gave C up in 2020. Y lists C today.
+    world.renames(("2015-01-02", "A", "B"), filed="C")
+    world.renames(("2020-01-02", "C", "D"))
+    world.listed("D", "X")
+    world.listed("C", "Y", "2010-01-04")
+    found = world.candidates()
+    assert (found["A", "C"].problem, found["C", "D"].problem) == (COMPANY_NOT_LISTED, OLD_SYMBOL_SHARED)
 
 
 @needs_local
@@ -1529,8 +1714,9 @@ def test_a_holder_not_known_is_the_same_company_a_quarter_before_the_window_only
              "OLDER": ("NEW CO", "2011-03-31")}
     for case, (name, day) in cases.items():
         world.put("actions", *(
-            {"date": on, "action": "tickerchangefrom", "ticker": f"N{case}", "contraticker": old, "name": named}
-            for on, old, named in (("2012-01-04", f"F{case}", name), ("2023-05-01", f"O{case}", "NEW CO"))))
+            {"date": on, "action": action, "ticker": f"N{case}", "contraticker": symbol, "name": named}
+            for on, old, named in (("2012-01-04", f"F{case}", name), ("2023-05-01", f"O{case}", "NEW CO"))
+            for action, symbol in (("tickerchangefrom", old), ("tickerchangeto", f"N{case}"))))
         world.listed(f"N{case}", f"X{case}")
         for symbol in (f"O{case}", f"N{case}"):
             world.filing(symbol, "2014-09-30", "2014-11-03")

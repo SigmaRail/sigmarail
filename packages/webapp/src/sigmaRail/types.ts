@@ -1074,16 +1074,32 @@ export type ClosedTradeItem = {
   exit_time?: string | null;
   entry_price: number;
   exit_price?: number | null;
+  /** An open lot's last close: the close in the run's final session record for its symbol. Null when it has none. */
   current_price?: number | null;
+  /** The date of that close, when the run recorded it. */
+  current_price_session?: string | null;
+  /** False when the close is older than the run's last session: the run has no bar for the symbol after it. */
+  current_price_on_last_session?: boolean | null;
+  /** The served sentence that says why an open lot has no price. */
+  current_price_reason?: string | null;
   direction: string;
   quantity: number;
-  profit_loss: number;
-  return_pct: number;
+  /**
+   * For an open lot held through a split and shown in the shares it is now (#1499): the whole
+   * purchase as traded, whatever was sold since; the sessions of the splits since, oldest first;
+   * and each part share a split paid out of it in cash, in the shares as they were after that split.
+   */
+  restated_from?: { quantity: number; entry_price: number; splits: string[]; paid_out: { session: string; shares: number }[] } | null;
+  /** Null, with return_pct and is_win, for an open lot that can't be priced: unknown, never 0 or a win. */
+  profit_loss: number | null;
+  /** The served sentence that says why an open lot has no gain or return: it has no price, or no entry price to compare. */
+  profit_loss_reason?: string | null;
+  return_pct: number | null;
   total_fees?: number;
   mae?: number;
   mfe?: number;
   duration?: string;
-  is_win: boolean;
+  is_win: boolean | null;
   status?: "CLOSED" | "OPEN";
 };
 
@@ -1094,6 +1110,12 @@ export type ClosedTradesResponse = {
   source?: string | null;
   trades: ClosedTradeItem[];
   open_trades?: ClosedTradeItem[];
+  /**
+   * The splits the run recorded, by symbol, oldest first (#1499). `split_factor` is the factor on
+   * the price: 0.5 for a 2-for-1; null when the run recorded no usable one. Null when the run
+   * has no record of splits: unknown, not none.
+   */
+  splits?: Record<string, { session: string; split_factor: number | null; quantity_after: number | null; reference_price?: number | null; part_share_price: number | null }[]> | null;
   count: number;
   open_count?: number;
   truncated: boolean;
@@ -1205,6 +1227,8 @@ export type CandleBar = {
   close: number;
   volume: number;
   closeadj?: number;
+  /** The close as it traded; the other prices are adjusted for every later split. Null when the source has none. */
+  closeunadj?: number | null;
 };
 
 export type TickerCandlesResponse = {

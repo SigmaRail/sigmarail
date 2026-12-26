@@ -89,7 +89,10 @@ def private_server(folder: Path) -> Iterator[int]:
 
 @contextmanager
 def own_database(port: int, name: str) -> Iterator[Any]:
-    """A client on a new, empty database, dropped at the end."""
+    """A client on a new, empty database, dropped at the end.
+
+    The drop does not wait for the files to go (``SYNC``): a table with a partition for each day took nine
+    seconds, and the files go with the server's folder."""
     admin = _connect(port)
     try:
         admin.command(f"CREATE DATABASE {name}")
@@ -98,6 +101,6 @@ def own_database(port: int, name: str) -> Iterator[Any]:
             yield client
         finally:
             client.close()
-            admin.command(f"DROP DATABASE {name} SYNC")
+            admin.command(f"DROP DATABASE {name}")
     finally:
         admin.close()

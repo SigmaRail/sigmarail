@@ -12,6 +12,7 @@ import {
   changedItems,
   describeItemKey,
   fromItems,
+  isRuleOrder,
   items,
   mergeDocuments,
   type V3MergeResult,
@@ -65,7 +66,7 @@ function describeQueryChange(before: unknown, after: unknown): string[] {
 }
 
 /**
- * "min_rs 80 → 85, limit 50 → 40, Alpha rule a2": what the other tab changed that this tab does
+ * "min_rs 80 → 85, limit 50 → 40, Alpha rule “a2”": what the other tab changed that this tab does
  * not have. Each change reads from the value this tab holds now, saved or not, to theirs (#548).
  */
 export function describeTabChanges(
@@ -75,7 +76,7 @@ export function describeTabChanges(
   limit = 3,
   allocationFields?: V3FieldMeta[],
 ): string {
-  const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !k.endsWith(".order"));
+  const keys = otherTabEdits(theirBase, theirs, mine).filter((k) => !isRuleOrder(k));
   const before = items(mine);
   const after = items(theirs);
   const all = keys.flatMap((key) => {

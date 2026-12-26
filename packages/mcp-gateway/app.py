@@ -42,6 +42,10 @@ CLAUDE_CALLBACK_HOSTS = {"claude.ai", "claude.com"}
 CLAUDE_CALLBACK_PATH = "/api/mcp/auth_callback"
 LOOPBACK_CALLBACK_HOSTS = {"localhost", "127.0.0.1"}
 LOOPBACK_CALLBACK_PATH = "/callback"
+# The one query parameter the MCP route passes on: which panel the connection asks SigmaRail MCP
+# to list (ADR 0144). Lower-case letters, digits and inner hyphens only, so a name can't carry a
+# path, an encoded character, a second parameter or a header.
+APP_NAME = re.compile(rb"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
 logger = logging.getLogger(__name__)
 HOP_BY_HOP = {
     b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization",
@@ -173,11 +177,14 @@ async def _proxy(
         headers.append((key.decode("latin-1"), value.decode("latin-1")))
     if identity:
         headers.append(("X-MCP-Gateway-Identity", identity))
-    query = scope.get("query_string", b"").decode("latin-1")
     path = scope.get("path", "/")
     if target == UPSTREAM:
-        url = target
+        # The MCP route keeps the upstream's own address. Of the caller's query only a plain
+        # app name is passed on (ADR 0144); every other parameter is dropped.
+        app_query = _app_query(scope.get("query_string", b""))
+        url = target + (("&" if "?" in target else "?") + app_query if app_query else "")
     else:
+        query = scope.get("query_string", b"").decode("latin-1")
         url = f"{target}{path}" + (f"?{query}" if query else "")
     timeout = httpx.Timeout(connect=10.0, read=None, write=30.0, pool=10.0)
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -193,6 +200,19 @@ async def _proxy(
         finally:
             await response.aclose()
         await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+
+def _app_query(query_string: bytes) -> str:
+    """``app=<name>`` when the query names exactly one plain app, else nothing.
+
+    Read from the raw bytes and never decoded: an encoded key or value doesn't match and is
+    dropped with the rest. Two ``app`` parameters are dropped too, because which one a later
+    reader would take is not ours to guess.
+    """
+    names = [part[4:] for part in query_string.split(b"&") if part.startswith(b"app=")]
+    if len(names) != 1 or not APP_NAME.fullmatch(names[0]):
+        return ""
+    return "app=" + names[0].decode("ascii")
 
 
 def _is_allowed_callback(scheme: str, host: str | None, port: int | None, path: str) -> bool:
