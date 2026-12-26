@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+# The suite's autouse fixtures use the database; these cases don't.
+pytestmark = pytest.mark.django_db
+
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # Port 9 on this machine: a valid address with nothing behind it. No case here captures an event
