@@ -49,7 +49,15 @@ Both writes hold the daily update's lock, copy each row to `price_history_backup
 
 ### Which security each stored row belongs to
 
-Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](../adr/0142-vendor-tables-keyed-by-permaticker.md), step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](../adr/0142-vendor-tables-keyed-by-permaticker.md), step 1). The report stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+
+**`ticker_identity`** stores which security held which ticker, and when: one row per security, ticker and span (rule 2 of the same record). No transform reads it.
+
+- **When it is built:** at the end of each full daily load (`--download` without `--tables`, `--tickers` or `--years`, with every table arrived), from TICKERS, ACTIONS, the numbered keys and the stored prices. The load prints `TICKER IDENTITY:` with the counts.
+- **If it fails:** the load prints `TICKER IDENTITY FAILED:` and goes on; the rows before it stay. It also refuses to replace them when the ticker list is empty, a listed security would have no row, or a row would repeat. The table must exist first: the schema creates it, the load never does.
+- **`held_from` and `held_to`** are the first and last day the security held the name, empty where unknown or still held. For a delisted security the last day is its last price, or the end of the prices that carry straight on after it. One name can have two rows that end a day apart, where a rename and the numbered key give different days.
+- **`window_fetched`** is the day a rename fetch last downloaded the name's served window. The load notes it in `renamed_windows_fetched.json` in its data folder until the table has it, so a failed build loses nothing. It stays with the security that held the name on that day.
+- **A row with no `permaticker`** is a holder ACTIONS shows and no list identifies. A stored `UNKNOWN:` name has a row of its own, with evidence `unidentified`.
 
 Each row is counted under one outcome, with example tickers for each:
 
@@ -71,6 +79,7 @@ A proof only chooses among securities that could own the row. A logged move prov
 
 It also reports:
 
+- Per table, the rows given to a delisted security more than 92 days after its last price, or with no last price (`after_last_price`). A later holder that TICKERS and ACTIONS don't name can't be seen there. Only the fundamentals tables can have any.
 - Tickers two securities held on one day (none expected), all of them in the JSON.
 - Renames the vendor recorded under a name whose holder today started after the rename. Such a rename is given to nobody: its holder reads `unidentified`.
 - Per table: owned rows that only the two-year start covers.

@@ -2,6 +2,7 @@
 Command-line interface for loading data into ClickHouse.
 """
 
+import json
 import logging
 import argparse
 import os
@@ -771,6 +772,72 @@ def symbols_to_fetch(renames: Sequence[Any], logged: set, first_stored: Dict[str
     })
 
 
+# The symbols whose served window a rename step downloaded, with the day, until ``ticker_identity`` has them
+# (ADR 0142 rule 2). It isn't a CSV, so the backup of the day's downloads leaves it in place.
+WINDOWS_FETCHED = "renamed_windows_fetched.json"
+
+
+def windows_fetched(loader: "DataLoader") -> Dict[str, str]:
+    """The fetched windows ``ticker_identity`` doesn't have yet: symbol to ISO day."""
+    path = loader.data_dir / WINDOWS_FETCHED
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _write_windows_fetched(loader: "DataLoader", fetched: Dict[str, str]) -> None:
+    path = loader.data_dir / WINDOWS_FETCHED
+    if not fetched:
+        path.unlink(missing_ok=True)
+        return
+    # Replaced whole, so a crash leaves the old file or the new one.
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(fetched, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    partial.replace(path)
+
+
+def _record_windows(loader: "DataLoader", paths: Sequence[Path], today: date) -> None:
+    """Note the symbols the loaded files have rows for. The rows are stored by now, so a failure here is only logged."""
+    try:
+        symbols = {str(s) for path in paths for s in read_vendor_csv(path, usecols=["ticker"], dtype=str)["ticker"].dropna()}
+        if symbols:
+            known = windows_fetched(loader)
+            day = today.isoformat()
+            _write_windows_fetched(loader, {**known, **{s: max(day, known.get(s, day)) for s in symbols}})
+    except Exception as e:
+        logger.error("The renamed symbols' fetched windows were not recorded: %s", _redact_sensitive_text(e))
+
+
+def should_build_ticker_identity(args: argparse.Namespace, successful_downloads: bool) -> bool:
+    """Only a full daily download whose every table arrived: not ``--tables``, ``--tickers`` or ``--years``."""
+    return bool(args.download and successful_downloads and not (args.tables or args.tickers or args.years))
+
+
+def build_ticker_identity(loader: "DataLoader", today: Optional[date] = None) -> bool:
+    """Bring ``ticker_identity`` up to date (ADR 0142 rule 2). A failure is reported and leaves the rows before it.
+
+    No transform reads the table, so a failure doesn't fail the load. The recorded windows are cleared only once
+    the new rows are in place; one whose name has no row there stays recorded.
+    """
+    from sigmarail.ticker_identity import build_table
+
+    try:
+        built = build_table(loader.client, today or date.today(), windows_fetched(loader))
+        _write_windows_fetched(loader, built["not_kept"])
+    except Exception as e:
+        print(f"TICKER IDENTITY FAILED: {_redact_sensitive_text(e)}", flush=True)
+        logger.error("ticker_identity was not brought up to date: %s", _redact_sensitive_text(e))
+        return False
+    print(
+        f"TICKER IDENTITY: {built['rows']:,} rows for {built['securities']:,} securities; {built['carried_on']:,} with prices "
+        f"after their last price in TICKERS; {built['windows_fetched']:,} with a fetched window",
+        flush=True,
+    )
+    if built["not_kept"]:
+        logger.warning(
+            "No security held %s, whose window was fetched; kept for the next build", ", ".join(sorted(built["not_kept"]))
+        )
+    return True
+
+
 def apply_new_renames(
     loader: "DataLoader",
     *,
@@ -805,7 +872,7 @@ def apply_new_renames(
         )
         if to_fetch:
             logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
-            fetched = 0
+            fetched, loaded = 0, []
             for table in ("SEP", "SFP"):
                 path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
                 if not count or path is None:
@@ -814,6 +881,8 @@ def apply_new_renames(
                 inserted = True
                 if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
                     raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
+                loaded.append(path)
+            _record_windows(loader, loaded, today)
             if not fetched:
                 logger.warning(
                     "The vendor served no SEP or SFP rows for renamed symbol(s) %s; their renames are checked "
@@ -859,10 +928,12 @@ def fundamentals_symbols_to_fetch(
 
 def _load_download(
     loader: "DataLoader", table: str, *, tickers: Optional[Sequence[str]] = None, loading: Optional[List[str]] = None,
+    loaded: Optional[List[Path]] = None,
 ) -> int:
     """Download one source table and load the file. Returns its row count.
 
     ``loading`` collects the tables whose load began, so a caller that fails knows rows may be written.
+    ``loaded`` collects the files that did load.
     """
     path, count, _ = loader.download_data(table.upper(), incremental=False, tickers=tickers)
     if not count or path is None:
@@ -871,6 +942,8 @@ def _load_download(
         loading.append(table)
     if not load_single_csv(str(path.relative_to(loader.data_dir)), table):
         raise RuntimeError(f"loading {path.name} into {table} failed")
+    if loaded is not None:
+        loaded.append(path)
     return count
 
 
@@ -884,7 +957,12 @@ def fetch_renamed_fundamentals(
     if not to_fetch:
         return
     logger.info("Fetching the served fundamentals of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
-    if not sum(_load_download(loader, table.name, tickers=to_fetch, loading=loading) for table in COVERED_TABLES):
+    loaded: List[Path] = []
+    fetched = sum(
+        _load_download(loader, table.name, tickers=to_fetch, loading=loading, loaded=loaded) for table in COVERED_TABLES
+    )
+    _record_windows(loader, loaded, today)
+    if not fetched:
         logger.warning("The vendor served no fundamentals for renamed symbol(s) %s; their renames are "
                        "checked against stored rows only", ", ".join(to_fetch))
 
@@ -1291,6 +1369,10 @@ def main() -> int:
                         "previous basis: %s", table, _redact_sensitive_text(e),
                     )
                     return 1
+
+        # ADR 0142 rule 2: which security held which ticker, from the lists and prices just loaded.
+        if should_build_ticker_identity(args, successful_downloads):
+            build_ticker_identity(loader)
 
         # Backup files if requested
         if args.backup:

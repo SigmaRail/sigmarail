@@ -1,8 +1,11 @@
-"""Which security each stored vendor row belongs to: a report that changes nothing (ADR 0142, step 1).
+"""Which security held each ticker, and which one each stored vendor row belongs to (ADR 0142).
 
-Only TICKERS carries ``permaticker``. This module works out, in one query and with nothing stored,
-which security held each ticker over which dates (``identity_sql``), from the ticker list, the
-renames ACTIONS records and the vendor's numbered keys. The command then reads each of the nine
+Only TICKERS carries ``permaticker``. This module works out which security held each ticker over
+which dates (``identity_sql``), from the ticker list, the renames ACTIONS records and the vendor's
+numbered keys. A full daily load stores that in ``ticker_identity`` (``build_table``), the only table
+this module writes; no transform reads it.
+
+The command is a report that changes nothing and doesn't read that table. It reads each of the nine
 vendor tables and counts what ADR 0142 rule 4 says of every row:
 
 - ``one_owner``: one known security could own it;
@@ -68,6 +71,7 @@ from sigmarail.price_renames import (
     is_memory_limit_error,
 )
 
+
 #: A gap in a ticker's price rows longer than this ends a run (ADR 0142 rules 4 and 5).
 GAP_DAYS = 10
 #: A carry-on's first price is within this many times, either way, of the one before it (rule 4, **Life**).
@@ -118,6 +122,11 @@ UNMATCHED = ("two_could_own", "proofs_disagree", "start_unproven", "no_owner", "
 TO_PLACEHOLDER = (*UNMATCHED, "refused_rename")
 
 RENAME, TICKERS, NUMBERED = "rename", "tickers", "numbered_key"
+#: The evidence of a stored placeholder's row in ``ticker_identity`` (ADR 0142 rule 2).
+UNIDENTIFIED = "unidentified"
+
+IDENTITY = "ticker_identity"
+IDENTITY_NEW = f"{IDENTITY}_new"
 
 
 @dataclass(frozen=True)
@@ -162,8 +171,8 @@ def identity_ctes() -> str:
     can start (``first_fund``: two years before its first price or quarter, a fund at its first
     price), that first price or quarter itself (``recorded``), its last price if it is delisted
     (``last``), and the last day it is known to have been alive if it is delisted (``alive``: that last
-    price, or its last quarter where TICKERS has no last price). An unknown start is 1970-01-01 and an
-    unknown or open end 2149-06-06.
+    price, or its last quarter where TICKERS has no last price). ``delisted`` is 1 if it is. An unknown
+    start is 1970-01-01 and an unknown or open end 2149-06-06.
 
     ``spans`` has one row per security (``p``), name (``s``) and the day it gave the name up
     (``held_to``, not included; open is 2149-06-06). ``held_from`` is the day a rename gave it the
@@ -177,7 +186,8 @@ def identity_ctes() -> str:
 lives AS (
     SELECT p, coalesce(min(fp), {always}) AS first_price, coalesce(min(ff), {always}) AS first_fund,
            if(min(gone), coalesce(max(lp), {never}), {never}) AS last, coalesce(min(fr), {always}) AS recorded,
-           if(min(gone), coalesce(max(lp), max(lq), {never}), {never}) AS alive
+           if(min(gone), coalesce(max(lp), max(lq), {never}), {never}) AS alive,
+           min(gone) AS delisted
     FROM (
         SELECT toString(permaticker) AS p, toDateOrNull(toString(firstpricedate)) AS fp,
                toDateOrNull(toString(firstquarter)) AS fq, toDateOrNull(toString(lastpricedate)) AS lp,
@@ -239,6 +249,132 @@ def identity_sql() -> str:
 SELECT s.p AS permaticker, s.s AS ticker, nullIf(s.held_from, {ALWAYS}) AS held_from,
        nullIf(if(s.evidence = '{NUMBERED}', greatest(s.held_to, e.until + 1), s.held_to), {NEVER}) AS held_to, s.evidence AS evidence
 FROM {_carried("spans AS s")} ORDER BY ticker, held_to, permaticker"""
+
+
+def _fetched_facts() -> str:
+    """The days windows were fetched, as ``t``, ``known``, ``p`` and ``day``: those stored, and those the load tells of.
+
+    A stored one is its row's security's (``known``). The load knows only the symbol it downloaded.
+    """
+    return f"""SELECT ticker AS t, 1 AS known, permaticker AS p, assumeNotNull(window_fetched) AS day
+               FROM {IDENTITY} WHERE window_fetched IS NOT NULL
+               UNION ALL
+               SELECT x.1, 0, '', x.2
+               FROM (SELECT arrayJoin(arrayZip({{fetched_s:Array(String)}}, {{fetched_day:Array(Date)}})) AS x)"""
+
+
+def table_sql(prices: Sequence[str]) -> str:
+    """The rows of ``ticker_identity`` (ADR 0142 rule 2), one per security, ticker and span.
+
+    They are ``identity_sql``'s spans with ``held_to`` as the last day the name was held: the day before a rename
+    took it away, and no later than a delisted security's last price or the end of its carry-on. A security
+    ACTIONS says took a name after its last price has no known last day under it. Spans of one security and
+    name that end on one day are one row, with the evidence of each. A stored placeholder in ``prices`` (those
+    of ``sep`` and ``sfp`` that exist) has a row from its first to its last day.
+
+    A window that was fetched counts for the holder it was stored with, and otherwise for the holder on that
+    day, the latest one where several fit. Two holders alike in all of that both have it.
+
+    Parameters: ``today``; the carry-ons (``carried_parameters``); ``fetched_s`` and ``fetched_day``, the symbols
+    whose windows the load fetched and the days, in step.
+    """
+    never, always = NEVER, ALWAYS
+    placeholders = "".join(
+        f"""
+        UNION ALL SELECT toString(ticker), toDate(`date`), toDate(`date`) FROM {name} FINAL
+        WHERE ticker LIKE '{PLACEHOLDER}%'"""
+        for name in prices
+    )
+    # ``h`` is a holder and ``f`` a fetch, as ``held`` and ``facts`` have them: the holder with the greatest has the fetch.
+    fits = "({f}.1 = 1 AND {f}.2 = {h}.1, {h}.2 <= {f}.3, {h}.3, {h}.2)"
+    better = f"{fits.format(h='x', f='f')} > {fits.format(h='h', f='f')}"
+    return f"""{identity_ctes()},
+dated AS (
+    SELECT s.p AS p, s.s AS s, s.held_from AS day_from, s.evidence AS evidence,
+           if(l.p = '', {never}, greatest(l.last, e.until)) AS last,
+           multiIf(s.held_to = {never}, {never}, s.evidence = '{NUMBERED}', last, s.held_to - 1) AS name_to,
+           if(last < day_from, name_to, least(name_to, last)) AS day_to
+    FROM {_carried("spans AS s LEFT JOIN lives AS l ON l.p = s.p")}
+),
+holdings AS (
+    SELECT p, s, max(day_from) AS day_from, day_to,
+           arrayStringConcat(arraySort(groupUniqArrayArray(splitByChar('+', evidence))), '+') AS evidence
+    FROM dated GROUP BY p, s, day_to
+    UNION ALL
+    SELECT t, t, min(first), max(last), '{UNIDENTIFIED}'
+    FROM (
+        SELECT '' AS t, {always} AS first, {always} AS last WHERE 0{placeholders}
+    ) GROUP BY t
+),
+named AS (SELECT s, groupArray((p, day_from, day_to, evidence)) AS held FROM holdings GROUP BY s),
+fetched AS (
+    SELECT t, groupArray((known, p, day)) AS facts FROM (
+               {_fetched_facts()}
+    ) GROUP BY t
+)
+SELECT h.1 AS permaticker, s AS ticker, nullIf(h.2, {always}) AS held_from, nullIf(h.3, {never}) AS held_to,
+       h.4 AS evidence, nullIf(day, {always}) AS window_fetched
+FROM (
+    SELECT n.s AS s, arrayJoin(n.held) AS h,
+           arrayMax(arrayPushBack(arrayMap(f -> f.3, arrayFilter(
+               f -> NOT arrayExists(x -> {better}, n.held), w.facts)), {always})) AS day
+    FROM named AS n LEFT JOIN fetched AS w ON w.t = n.s
+)"""
+
+
+def build_table(client: Any, today: date, fetched: Mapping[str, str]) -> Dict[str, Any]:
+    """Bring ``ticker_identity`` up to date (ADR 0142 rule 2), and write nothing else.
+
+    ``fetched`` is the symbols whose windows the load downloaded after a rename, with the days. The rows are
+    built in a second table, checked, and swapped in by one statement: a build that fails raises, and the
+    rows before it stay. ``not_kept`` in the result has the fetches, stored or told, whose name has no
+    row any more: the caller keeps them for the next build.
+    """
+    settings = _settings(MEMORY_LIMIT)
+    prices = [name for name in PRICE_TABLES if name in _present(client, PRICE_TABLES)]
+    if IDENTITY not in _present(client, [IDENTITY]):
+        raise RuntimeError(f"{IDENTITY} does not exist: apply the schema first")
+    carried: List[Tuple[str, str]] = []
+    if prices:
+        found = client.query(carried_on_sql(prices), parameters={"today": today}, settings=settings).result_rows
+        carried = [(row[0], str(row[3])) for row in found]
+    told = {"fetched_s": list(fetched), "fetched_day": list(fetched.values())}
+    client.command(f"DROP TABLE IF EXISTS {IDENTITY_NEW}")
+    client.command(f"CREATE TABLE {IDENTITY_NEW} AS {IDENTITY}")
+    client.command(
+        f"INSERT INTO {IDENTITY_NEW} (permaticker, ticker, held_from, held_to, evidence, window_fetched)\n{table_sql(prices)}",
+        parameters={"today": today, **carried_parameters(carried), **told}, settings=settings,
+    )
+
+    def one(sql: str) -> Tuple[Any, ...]:
+        (row,) = client.query(sql, settings=settings).result_rows
+        return tuple(row)
+
+    rows, securities, spans, windows = one(
+        f"SELECT count(), uniqExactIf(permaticker, evidence != '{UNIDENTIFIED}' AND permaticker != ''), "
+        f"uniqExact((permaticker, ticker, ifNull(held_to, {NEVER}))), countIf(window_fetched IS NOT NULL) FROM {IDENTITY_NEW}"
+    )
+    listed, missing = one(
+        f"SELECT uniqExact(p), uniqExactIf(p, p NOT IN (SELECT permaticker FROM {IDENTITY_NEW})) FROM ("
+        f"SELECT toString(permaticker) AS p FROM (SELECT * FROM tickers FINAL WHERE `table` IN ({COMPANY_LISTS})) AS t "
+        "WHERE ticker != '' AND permaticker != '')"
+    )
+    if not listed or missing or rows != spans:
+        raise RuntimeError(
+            f"{IDENTITY} was not replaced: {listed} securities on the ticker list, {missing} of them without a row, "
+            f"and {rows - spans} rows repeat another's security, ticker and last day"
+        )
+    not_kept = client.query(
+        f"SELECT t, toString(max(day)) FROM ({_fetched_facts()}) WHERE t NOT IN (SELECT ticker FROM {IDENTITY_NEW}) "
+        "GROUP BY t ORDER BY t",
+        parameters=told, settings=settings,
+    ).result_rows
+    client.command(f"EXCHANGE TABLES {IDENTITY_NEW} AND {IDENTITY}")
+    client.command(f"DROP TABLE {IDENTITY_NEW}")
+    return {
+        "rows": int(rows), "securities": int(securities), "windows_fetched": int(windows),
+        "carried_on": len(carried), "not_kept": {ticker: day for ticker, day in not_kept},
+    }
 
 
 def conflicts_sql() -> str:
@@ -329,6 +465,8 @@ HOLDER = {
     "start": "Date", "current": "UInt8", "recorded": "Date", "end_prices": "Date", "end_fund": "Date",
     # The security's rows under this name fail the ownership terms (``failing_terms``): 0 until those are read.
     "fails_terms": "UInt8",
+    # TICKERS says it is delisted. ``last`` can't say so where TICKERS has no last price.
+    "delisted": "UInt8",
 }
 
 
@@ -449,7 +587,7 @@ def _names_cte(name: str, carried: bool) -> str:
     SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
            arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
                                    multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
-                                   if(taken = {never}, {never}, taken + {LATE_DAYS}), toUInt8(0)),
+                                   if(taken = {never}, {never}, taken + {LATE_DAYS}), toUInt8(0), h.11),
                     held0, arrayMap(h -> arrayMin(arrayPushBack(
                         arrayMap(x -> x.7, arrayFilter(x -> x.1 != h.1 AND x.7 > h.10, held0)), {never})), held0)) AS held
     FROM (
@@ -457,7 +595,8 @@ def _names_cte(name: str, carried: bool) -> str:
                groupArray({MOST_HOLDERS})((s.p, s.held_from, s.gave_up, if(l.p = '', {always}, l.first_price),
                            if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, {last}),
                            if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
-                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, {alive}))) AS held0
+                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, {alive}),
+                           if(l.p = '', 0, l.delisted))) AS held0
         FROM {joined} GROUP BY s
     ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
 )"""
@@ -561,7 +700,7 @@ names AS (
     SELECT s, any(solo) AS solo, any(crowded) AS crowded, any(moves) AS moves,
            minForEach(arrayMap(h -> if(unexplained AND h.6 != {never} AND day > h.6, day, {never}), held0)) AS stops,
            arrayMap((h, stop) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10,
-                                  if(stop = {never}, h.11, least(h.11, stop - 1)), h.12), any(held0), stops) AS held
+                                  if(stop = {never}, h.11, least(h.11, stop - 1)), h.12, h.13), any(held0), stops) AS held
     FROM (
         SELECT k.s AS s, k.solo AS solo, k.crowded AS crowded, k.moves AS moves, k.held AS held0, r.day AS day,
                r.unknown OR NOT arrayExists(
@@ -812,18 +951,20 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
     )
     to_placeholder = ", ".join(f"'{o}'" for o in TO_PLACEHOLDER)
     owned = ", ".join(f"'{o}'" for o in OWNED)
+    # Rule 4, **Life**: rows a delisted security is given with no limit. A price table's end with its prices.
+    late = "0" if table.prices else f"mine.13 AND (mine.6 = {NEVER} OR day > mine.6 + {LATE_DAYS})"
     return f"""{_ctes(table, prices)}
-SELECT count() AS tickers, sum(n) AS rows, sum(n_margin) AS in_start_margin, {runs},
+SELECT count() AS tickers, sum(n) AS rows, sum(n_margin) AS in_start_margin, sum(n_late) AS after_last_price, {runs},
        {sums}
 FROM (
     -- ``begun``: for each row in ``seq``, the last day up to it on which ACTIONS ends a run under the name.
     SELECT a.*, arrayMap(x -> arrayMax(arrayPushBack(arrayFilter(d -> d <= x.1, e.days), {always})), a.seq) AS begun
     FROM (
-    SELECT t, sum(c) AS n, sum(mc) AS n_margin,
+    SELECT t, sum(c) AS n, sum(mc) AS n_margin, sum(lc) AS n_late,
            arraySort(groupArrayIf((day, unmatched), NOT ph)) AS seq,
            {per_ticker}
     FROM (
-        SELECT t, day, ph, outcome, could, owner, sum(c) AS c, sum(mc) AS mc,
+        SELECT t, day, ph, outcome, could, owner, sum(c) AS c, sum(mc) AS mc, sum(lc) AS lc,
                toUInt8(max(outcome IN ({to_placeholder})) OVER (PARTITION BY t, day)) AS unmatched
         FROM (
             SELECT t, day, c, ph, could,
@@ -833,7 +974,8 @@ FROM (
                        found = 'one_owner' AND mine.{start} = {always}, 'one_owner_life_unknown',
                        found) AS outcome,
                    if(outcome = 'refused_rename', owned_by, owner) AS owner,
-                   c * (outcome IN ({owned}) AND in_margin) AS mc
+                   c * (outcome IN ({owned}) AND in_margin) AS mc,
+                   c * (outcome IN ({owned}) AND {late}) AS lc
             FROM ({_owned_sql(table, _in_piece, backup)}
             )
         )
@@ -1163,7 +1305,7 @@ def _example(row: Sequence[Any]) -> Dict[str, Any]:
     }
 
 
-COUNTS = ("rows", "tickers", "in_start_margin")
+COUNTS = ("rows", "tickers", "in_start_margin", "after_last_price")
 
 
 def merge_pieces(pieces: Sequence[Dict[str, Any]], examples: int) -> Dict[str, Any]:
@@ -1899,6 +2041,10 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
             lines.append(f"  Renames refused: {table['refused_renames']:,}.")
         if not table_prices(name):
             lines.append(f"  Owned rows only the two-year start covers: {table['in_start_margin']:,}.")
+            lines.append(
+                f"  Owned rows more than {LATE_DAYS} days after a delisted owner's last price, or with no last price: "
+                f"{table['after_last_price']:,}. A later holder that TICKERS and ACTIONS don't name can't be seen there."
+            )
         lines.append(
             f"  Rows that go to the backup because their security has the key under a later name: {table['backed_up']:,}, "
             f"under {table['tickers_backed_up']:,} old names."

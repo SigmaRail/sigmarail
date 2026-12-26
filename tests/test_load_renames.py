@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 
 import sigmarail.load as load
 import sigmarail.price_renames as price_renames
+from sigmarail import fundamentals_renames, ticker_identity
 from sigmarail.price_renames import Rename
 
 TODAY = date(2026, 12, 2)
@@ -55,12 +57,14 @@ class _Loader:
     def __init__(self, tmp_path: Path, client, rows=None):
         self.client, self.data_dir = client, tmp_path
         self.rows = rows or {"SEP": 1250, "SFP": 0}
+        self.served = {}  # table -> the tickers its file has rows for
         self.calls = []
 
     def download_data(self, table_name, start_date=None, end_date=None, incremental=True, *, years=None, tickers=None):
         self.calls.append(("download", table_name, incremental, tuple(tickers or ())))
         path = self.data_dir / f"SHARADAR_{table_name}_{'_'.join(tickers)}.csv"
-        path.write_text("ticker,date\n", encoding="utf-8")
+        served = [f"{ticker},2026-12-01\n" for ticker in self.served.get(table_name, ())]
+        path.write_text("".join(["ticker,date\n", *served]), encoding="utf-8")
         return path, self.rows[table_name], None
 
 
@@ -232,6 +236,84 @@ def test_only_a_full_successful_download_checks_renames(overrides, ok, expected)
     assert load.should_check_renames(_args(**overrides), ok) is expected
 
 
+@pytest.mark.parametrize(
+    "overrides, ok, expected",
+    [
+        ({}, True, True),
+        ({"no_renames": True}, True, True),
+        ({"tables": ["actions", "tickers"]}, True, False),
+        ({"tickers": ["IESC"]}, True, False),
+        ({"years": "5"}, True, False),
+        ({"download": False}, True, False),
+        ({}, False, False),
+    ],
+)
+def test_only_a_full_successful_download_builds_ticker_identity(overrides, ok, expected):
+    assert load.should_build_ticker_identity(_args(**overrides), ok) is expected
+
+
+def _recorded(loader):
+    path = loader.data_dir / load.WINDOWS_FETCHED
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def test_a_fetched_window_is_recorded_even_if_the_rename_then_fails(tmp_path, renamer, monkeypatch):
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    loader = _Loader(tmp_path, _Client(), rows={"SEP": 1, "SFP": 1})
+    # ECHO was asked for too, and nothing was served for it. NA is a symbol, not a missing value.
+    loader.served = {"SEP": ["MERCQ"], "SFP": ["NA"]}
+    (tmp_path / load.WINDOWS_FETCHED).write_text('{"MERCQ": "2026-11-01", "WAIT": "2026-11-02"}')
+    monkeypatch.setattr(renamer, "run", MagicMock(side_effect=RuntimeError("Read timed out")))
+    with pytest.raises(load.RenameStepError):
+        load.apply_new_renames(loader, today=TODAY)
+    assert _recorded(loader) == {"MERCQ": TODAY.isoformat(), "NA": TODAY.isoformat(), "WAIT": "2026-11-02"}
+
+
+def test_a_window_that_did_not_load_is_not_recorded(tmp_path, renamer, monkeypatch):
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: False)
+    loader = _Loader(tmp_path, _Client())
+    loader.served = {"SEP": ["MERCQ"]}
+    with pytest.raises(load.RenameStepError):
+        load.apply_new_renames(loader, today=TODAY)
+    assert _recorded(loader) is None
+
+
+def test_the_fundamentals_fetch_is_recorded_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "fundamentals_symbols_to_fetch", lambda *_: ["MERCQ", "ECHO"])
+    tables = [t.name.upper() for t in fundamentals_renames.COVERED_TABLES]
+    loader = _Loader(tmp_path, _Client(), rows={**dict.fromkeys(tables, 0), "DAILY": 1})
+    loader.served = {"DAILY": ["ECHO"], "SF1": ["MERCQ"]}  # SF1's count is 0, so its file was not loaded
+    load.fetch_renamed_fundamentals(loader, MagicMock(), TODAY)
+    assert _recorded(loader) == {"ECHO": TODAY.isoformat()}
+
+
+BUILT = {"rows": 49000, "securities": 21000, "windows_fetched": 3, "carried_on": 30, "not_kept": {}}
+
+
+def test_the_recorded_windows_are_cleared_only_after_the_build(tmp_path, monkeypatch, capsys):
+    loader = _Loader(tmp_path, _Client())
+    (tmp_path / load.WINDOWS_FETCHED).write_text('{"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"}')
+    build = MagicMock(side_effect=RuntimeError("Memory limit exceeded"))
+    monkeypatch.setattr(ticker_identity, "build_table", build)
+    assert load.build_ticker_identity(loader, today=TODAY) is False
+    assert "TICKER IDENTITY FAILED: Memory limit exceeded" in capsys.readouterr().out
+    assert _recorded(loader) == {"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"}
+
+    build.side_effect, build.return_value = None, {**BUILT, "not_kept": {"ZZZ": "2026-11-02"}}
+    assert load.build_ticker_identity(loader, today=TODAY) is True
+    assert build.call_args.args == (loader.client, TODAY, {"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"})
+    assert capsys.readouterr().out == (
+        "TICKER IDENTITY: 49,000 rows for 21,000 securities; 30 with prices after their last price in TICKERS; "
+        "3 with a fetched window\n"
+    )
+    assert _recorded(loader) == {"ZZZ": "2026-11-02"}, "a fetch with no row waits for the next build"
+
+    build.return_value = BUILT
+    assert load.build_ticker_identity(loader, today=TODAY) is True
+    assert _recorded(loader) is None
+
+
 def _run_main(monkeypatch, argv, step, *, load_ok=True, fundamentals=None):
     calls = MagicMock()  # records the order of load, rename step and backup
     loader = calls.loader
@@ -266,6 +348,27 @@ def test_the_daily_load_runs_the_rename_step_read_only_after_the_load_and_before
     step = MagicMock(return_value=[])
     assert _run_main(monkeypatch, [*DAILY, "--apply-renames"], step)[0] == 0
     assert step.call_args.kwargs["apply"] is True
+
+
+def test_ticker_identity_is_built_after_the_renames_and_the_heal_and_never_fails_the_load(monkeypatch):
+    table = MagicMock(side_effect=RuntimeError("Memory limit exceeded"))
+    monkeypatch.setattr(ticker_identity, "build_table", table)
+    monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
+    order = MagicMock()
+    order.fundamentals.return_value, order.edges.return_value = [], {}
+    build = MagicMock(side_effect=load.build_ticker_identity)
+    order.attach_mock(build, "build")
+    monkeypatch.setattr(load, "build_ticker_identity", build)
+    monkeypatch.setattr(load, "edges_in_downloads", order.edges)
+    step = MagicMock(return_value=[])
+    code, steps = _run_main(monkeypatch, ["--download", "--backup"], step, fundamentals=order.fundamentals)
+    called = [c[0] for c in order.mock_calls]
+    assert [name for name in called if name in ("fundamentals", "edges", "build")] == ["fundamentals", "edges", "build"]
+    table.assert_called_once()
+    assert code == 0 and steps[-1] == "loader.backup_csv_files"
+    build.reset_mock()
+    assert _run_main(monkeypatch, DAILY, step)[0] == 0
+    build.assert_not_called()
 
 
 def test_the_fundamentals_step_follows_the_price_step_under_the_same_switches(monkeypatch, capsys):
