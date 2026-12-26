@@ -12,14 +12,17 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
 # A stand-in for docker: it records each call, names a container per Compose service, and
-# answers the running-job probe from BUSY_<container>.
+# answers the running-job probe from BUSY_<container>. `compose config` names the ClickHouse
+# address in ADDRESS.
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
     # A one-off container is listed only when the caller did not filter one-off ones out.
-    for service in data-dev data-updater; do
+    # A restarting one is listed unless the caller asked for running ones only.
+    for service in data-dev data-updater clickhouse-route; do
       if [[ "$*" == *"service=$service"* ]]; then
+        [[ "${RESTARTING:-}" == "$service" && "$*" != *status=running* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service-oneoff "* && "$*" != *oneoff=False* ]] && echo "id-$service-oneoff"
       fi
@@ -28,6 +31,8 @@ case "$1" in
     if [[ "$3" == python && "$4" == -c ]]; then
       name="BUSY_${2//-/_}"; [[ -n "${!name:-}" ]] && echo "${@: -1} 7 ${!name}"
     fi ;;
+  compose)
+    [[ "$*" == *" config data-dev" ]] && echo "      SIGMARAIL_DATABASE_HOST: ${ADDRESS:-clickhouse-route}" ;;
 esac
 exit 0
 """
@@ -93,6 +98,12 @@ def _run(folder: Path, tmp_path: Path, *command: str, running: str = "data-dev d
     return result, log.read_text().splitlines()
 
 
+def _compose_changes(calls: list[str]) -> list[str]:
+    """The Compose calls that change a container; `config` only reads."""
+    commands = [call.split(" --profile data-dev ")[1] for call in calls if call.startswith("compose ")]
+    return [command for command in commands if not command.startswith("config ")]
+
+
 @pytest.mark.parametrize("command", [["up"], ["run", "sigmarail.populate"]])
 def test_a_secondary_worktree_is_refused_before_docker_is_touched(work: Path, tmp_path: Path, command):
     second = tmp_path / "second"
@@ -135,12 +146,35 @@ def test_run_needs_the_development_container(work: Path, tmp_path: Path):
 
 
 def test_up_starts_only_the_development_service(work: Path, tmp_path: Path):
-    result, calls = _run(work, tmp_path, "up", running="data-updater")
+    result, calls = _run(work, tmp_path, "up", running="data-updater clickhouse-route")
 
     assert result.returncode == 0, result.stderr
-    compose = [call for call in calls if call.startswith("compose ")]
-    assert len(compose) == 1
-    assert compose[0].endswith(" --profile data-dev up -d --no-build --no-deps data-dev")
+    assert _compose_changes(calls) == ["up -d --no-build --no-deps data-dev"]
+
+
+def test_up_refuses_while_the_clickhouse_route_is_down(work: Path, tmp_path: Path):
+    result, calls = _run(work, tmp_path, "up", running="data-updater")
+
+    assert result.returncode == 1
+    assert "clickhouse-route is not running" in result.stderr
+    assert "up -d --no-deps clickhouse-route" in result.stderr
+    assert _compose_changes(calls) == []
+
+
+def test_up_refuses_while_the_clickhouse_route_keeps_restarting(work: Path, tmp_path: Path):
+    result, calls = _run(work, tmp_path, "up", running="data-updater", RESTARTING="clickhouse-route")
+
+    assert result.returncode == 1
+    assert "clickhouse-route is not running" in result.stderr
+    assert "docker logs sigmarail-clickhouse-route-1" in result.stderr
+    assert _compose_changes(calls) == []
+
+
+def test_up_needs_no_route_when_another_address_is_set(work: Path, tmp_path: Path):
+    result, calls = _run(work, tmp_path, "up", running="data-updater", ADDRESS="host.docker.internal")
+
+    assert result.returncode == 0, result.stderr
+    assert _compose_changes(calls) == ["up -d --no-build --no-deps data-dev"]
 
 
 def test_without_the_lead_variable_nothing_runs(work: Path, tmp_path: Path):
@@ -174,10 +208,16 @@ def test_stop_is_not_held_up_by_a_job_in_the_nightly_container(work: Path, tmp_p
 
 @pytest.mark.parametrize("command", ["up", "stop"])
 def test_a_job_in_the_development_container_is_not_killed(work: Path, tmp_path: Path, command):
-    result, calls = _run(work, tmp_path, command, BUSY_id_data_dev="sigmarail-populate")
+    result, calls = _run(
+        work,
+        tmp_path,
+        command,
+        running="data-dev data-updater clickhouse-route",
+        BUSY_id_data_dev="sigmarail-populate",
+    )
 
     assert result.returncode == 3
-    assert not any(call.startswith("compose ") for call in calls)
+    assert _compose_changes(calls) == []
 
 
 def test_every_script_that_looks_for_a_running_job_looks_for_the_same_ones():

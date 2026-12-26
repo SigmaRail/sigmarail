@@ -36,5 +36,5 @@ def test_the_data_updater_script_stamps_origin_main_before_it_builds():
     up = script.index("\n  up)\n")
     exported = script.index("export_main", up)
     build = script.index("compose_main build data-updater", up)
-    recreate = script.index("compose_main up -d --no-build data-updater", up)
+    recreate = script.index("compose_main up -d --no-build --no-deps data-updater", up)
     assert exported < build < recreate, "up exports main before it builds, and recreates the image it built"

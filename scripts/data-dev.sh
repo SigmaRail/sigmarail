@@ -119,6 +119,7 @@ case "${1:-}" in
     source "$SCRIPT_DIR/data-secrets.sh"
     [[ -x "$PYTHON_BIN" ]] || { echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2; exit 1; }
     load_keychain_secrets
+    refuse_without_route compose data-dev
     # A changed setting or secret recreates the container, which would kill a job in it.
     refuse_if_busy data-dev
     # Only this service: the nightly updater and every other container are left as they are.

@@ -192,6 +192,22 @@ compose_up() {
       docker compose -p sigmarail -f "$COMPOSE_FILE" up -d "$@" )
 }
 
+route_running() {
+  [ -n "$(docker ps -q --filter status=running \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter label=com.docker.compose.service=clickhouse-route \
+      --filter label=com.docker.compose.oneoff=False)" ]
+}
+
+# Services are recreated with --no-deps, so their route to ClickHouse is started here if it is
+# down (#1269). A running one is left alone: recreating it cuts every query.
+ensure_route() {
+  route_running && return 0
+  compose_up "$1" --no-deps --no-recreate clickhouse-route || return 1
+  sleep 3  # long enough for a bad configuration to stop it
+  route_running
+}
+
 log_issue() {
   [ "$DRY_RUN" = 1 ] && { say "(dry run, not posted) $1"; return; }
   gh issue comment "$OPERATOR_ISSUE" --repo "$GH_REPO" --body "$1" >/dev/null 2>&1 \
@@ -315,6 +331,12 @@ for svc in $SERVICES; do
   fi
   say "$svc: $old -> $NEW; changed: $(echo $changed)"
   [ "$DRY_RUN" = 1 ] && { done_list="$done_list $svc"; continue; }
+
+  if ! ensure_route "$NEW"; then
+    failed=1; failed_list="$failed_list $svc"
+    log_issue "Deploy $NEW: \`clickhouse-route\` is not running; \`$svc\` still runs $old."
+    continue
+  fi
 
   image="$(image_of "$svc")"
   before="$(docker inspect "$(container_of "$svc")" --format '{{.Image}}' 2>/dev/null)"
