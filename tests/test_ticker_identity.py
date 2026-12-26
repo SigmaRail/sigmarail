@@ -119,14 +119,15 @@ SF1 = [
     ("FNEW", "2014-03-31", LOADED, 200), ("FOLD", "2014-03-31", LOADED, 100),   # the two disagree
     ("EUP", "2013-03-01", "2013-03-02 00:00:00", 0),   # stamped before 511's first price
 ]
-# XYZ: 300's alone; either's, to 92 days after 301 took the name (2020-09-01); 301's alone.
-SF2 = [("XYZ", "2012-01-03"), ("XYZ", "2019-01-02"), ("XYZ", "2020-09-01"), ("XYZ", "2020-09-02"), ("FOLD", "2014-02-03")]
+# XYZ: nobody's, because sep has a price of 2012-01-03 no known security explains; then 301's alone.
+SF2 = [("XYZ", "2012-01-03"), ("XYZ", "2019-01-02"), ("XYZ", "2020-09-01"), ("XYZ", "2020-09-02"), ("FOLD", "2014-02-03"),
+       ("DIS", "2012-02-01"), ("DIS", "2012-04-04")]
 DAILY = [("FOLD", "2014-02-03"), ("NOFP", "1999-01-04")]
 METRICS = [("FOLD", "2014-02-03"), ("RCG", "2015-01-02"), ("RCG", "2014-12-22")]
 # ticker, date, investorid. A fund's rows start at its first price, with no two years before it.
 SF3 = [("FND", "2014-06-02", "I1"), ("FND", "2015-03-31", "I1"), ("FND", "2015-03-31", "I2"), ("FOLD", "2014-03-31", "I1")]
 SF3A = [("FOLD", "2014-03-31"), ("NEWA", "2009-06-30")]
-EVENTS = [("FOLD", "2014-02-03"), ("XYZ", "2020-09-01"), ("XYZ", "2020-09-02")]
+EVENTS = [("FOLD", "2014-02-03"), ("XYZ", "2020-09-02"), ("DIS", "2012-04-04")]
 ALL = ("sep", "sfp", "sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events")
 
 
@@ -477,10 +478,11 @@ def test_fundamentals_rows_use_the_two_year_start_and_both_proofs(found):
         _example("OLDA", 1, "2014-03-31", "2014-03-31", ["100"], ["100"]),
     ]
     # EUP: 511's stamp is from before its first price, so it proves nothing, and the 2009 rename
-    # is not 511's: the row is not given to today's holder.
+    # is not 511's: the row is not given to today's holder. It is not 510's either: sep's price of
+    # 2012-06-01, which no known security explains, ended 510's life under the name.
     assert outcomes["two_could_own"]["examples"] == [
         _example("DIS", 1, "2012-03-01", "2012-03-01", could=["700", "701"]),
-        _example("EUP", 1, "2013-03-01", "2013-03-01", could=["unidentified", "510", "511"]),
+        _example("EUP", 1, "2013-03-01", "2013-03-01", could=["unidentified", "511"]),
     ]
     assert outcomes["no_owner"]["examples"] == [_example("NEWA", 1, "2007-12-31", "2007-12-31")]
     # DIS's two unmatched rows are 29 days apart.
@@ -505,14 +507,18 @@ def test_valuation_tables_follow_prices(found):
 
 
 def test_a_table_with_no_stamp_and_no_backup_row_leaves_two_possible_owners_unmatched(found):
-    """300 is delisted, so its later rows stay its own until 92 days after 301 takes XYZ (2020-09-01)."""
+    """DIS: 701 may have rows from 2011, and 700's reach 92 days past the day it gave the name up (2012-04-04).
+
+    XYZ's price of 2012-01-03 ends 300's life before that day, so its rows are 301's or nobody's.
+    """
     sf2 = found["tables"]["sf2"]
-    assert (sf2["rows"], sf2["backup_read"], sf2["stamped"]) == (5, "sf2_rename_backup", False)
-    assert _counts(sf2) == {"one_owner": (2, 1), "refused_rename": (1, 1), "two_could_own": (2, 1)}
-    assert sf2["outcomes"]["one_owner"]["examples"] == [_example("XYZ", 2, "2012-01-03", "2020-09-02", ["300", "301"], ["300", "301"])]
-    assert sf2["outcomes"]["two_could_own"]["examples"] == [_example("XYZ", 2, "2019-01-02", "2020-09-01", could=["300", "301"])]
-    # 2019 and 2020 are 608 days apart: two runs, whatever the gap. FOLD's refused row is a third.
-    assert sf2["unmatched_runs"] == {"10": 3, "100": 3, "400": 3}
+    assert (sf2["rows"], sf2["backup_read"], sf2["stamped"]) == (7, "sf2_rename_backup", False)
+    assert _counts(sf2) == {"one_owner": (3, 1), "refused_rename": (1, 1), "two_could_own": (2, 1), "no_owner": (1, 1)}
+    assert sf2["outcomes"]["one_owner"]["examples"] == [_example("XYZ", 3, "2019-01-02", "2020-09-02", ["301"], ["301"])]
+    assert sf2["outcomes"]["no_owner"]["examples"] == [_example("XYZ", 1, "2012-01-03", "2012-01-03")]
+    assert sf2["outcomes"]["two_could_own"]["examples"] == [_example("DIS", 2, "2012-02-01", "2012-04-04", could=["700", "701"])]
+    # DIS's two are 63 days apart. XYZ's one and FOLD's refused row are a run each.
+    assert sf2["unmatched_runs"] == {"10": 4, "100": 3, "400": 3}
     events = found["tables"]["events"]
     assert _counts(events) == {"one_owner": (1, 1), "refused_rename": (1, 1), "two_could_own": (1, 1)}
     assert events["outcomes"]["one_owner"]["examples"] == [_example("XYZ", 1, "2020-09-02", "2020-09-02", ["301"], ["301"])]
@@ -538,8 +544,8 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
     notes = {name: [note["rule"][:6] for note in table["not_applied"]] for name, table in found["tables"].items()}
     assert notes["sep"] == ["Rule 5", "Rule 3"]
     assert notes["daily"] == ["Rule 6", "Rule 5", "Rule 3"]
-    assert notes["sf1"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 5", "Rule 3"]
-    assert notes["sf3"] == ["Rule 6", "Rule 4", "Rule 4", "Rule 6", "Rule 5", "Rule 3"]
+    assert notes["sf1"] == ["Rule 6", "Rule 4", "Rule 5", "Rule 3"]
+    assert notes["sf3"] == ["Rule 6", "Rule 4", "Rule 6", "Rule 5", "Rule 3"]
     assert "by at most the 2 rows" in found["tables"]["sf1"]["not_applied"][1]["effect"]
     # One example of each in the text; the JSON has them all.
     text = ti.as_text(found, examples=1)
@@ -915,7 +921,7 @@ def _edge_piece(edge, name, old=(), day=(), pieces=1, piece=0):
         "refused_old": list(old), "refused_day": list(day),
     }
     table = next(t for t in ti.TABLES if t.name == name)
-    return ti.read_piece(ti.read_only(edge), table, True, parameters, ti.MEMORY_LIMIT)
+    return ti.read_piece(ti.read_only(edge), table, True, parameters, ti.MEMORY_LIMIT, prices=("sep",))
 
 
 def _piece_examples(piece, outcome):
@@ -1018,6 +1024,17 @@ def test_a_failed_price_check_and_a_step_held_by_a_later_refusal(edge):
         "of refused renames gives; decided on sf1's own rows: 3. None is logged as already applied for sf1, so no "
         "row is counted as refused that was moved."
     )
+    # Prices in sep that nobody known explains end a delisted security's life. sfp can't be read here.
+    assert sf1["not_applied"][2] == {
+        "rule": (
+            "Rule 4: a delisted security's later rows stop being its own where prices no known security explains "
+            "appear under the name."
+        ),
+        "effect": (
+            "Not applied to prices in sfp, which this database lacks: one_owner and two_could_own may be too high "
+            "and no_owner too low; the report can't say by how many rows."
+        ),
+    }
     daily = found["tables"]["daily"]
     assert _counts(daily) == {"refused_rename": (1, 1)}
     assert daily["not_applied"][0]["effect"] == (
@@ -1203,7 +1220,8 @@ def test_rows_under_a_middle_name_and_todays_have_the_one_owner(filed):
     """C to 1999-02-12, 92 days after 20 gave it up, may be 20's or 21's. EN before 2013 may be 90's or 91's:
     only the logged move, by a rename that gave 90 another name than EN, proves one of the two rows."""
     parameters = {"today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 20, "refused_old": [], "refused_day": []}
-    piece = ti.read_piece(ti.read_only(filed), next(t for t in ti.TABLES if t.name == "sf1"), True, parameters, ti.MEMORY_LIMIT)
+    table = next(t for t in ti.TABLES if t.name == "sf1")
+    piece = ti.read_piece(ti.read_only(filed), table, True, parameters, ti.MEMORY_LIMIT, prices=())
     assert sorted(_piece_examples(piece, "one_owner")) == [
         ("C", 1, ["21"]), ("CI", 1, ["21"]), ("MF", 1, ["10"]), ("MH", 1, ["10"]), ("SP", 1, ["10"]),
     ]
@@ -1225,14 +1243,25 @@ ENDED_LISTED = [
     ("SEP", "4", "TK", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
     ("SEP", "5", "NQ1", "Y", "2000-01-03", "", "2000-03-31", ""),
     ("SEP", "6", "NQ", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
+    # Last prices known. EX, PS, PF and PU have later prices; PF's are in sfp and PU's under a placeholder.
+    ("SEP", "7", "EX1", "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30"),
+    ("SEP", "8", "EX", "N", "2010-01-04", "2026-11-30", "2010-03-31", "2026-09-30"),
+    ("SEP", "9", "PS1", "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30"),
+    ("SEP", "10", "PF1", "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30"),
+    ("SEP", "11", "PU1", "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30"),
 ]
 ENDED_SEP = [
     ("NL", "2007-01-03"), ("NL", "2010-01-03"), ("NL", "2010-01-04"),
     ("TK", "2009-01-05"), ("TK", "2013-01-02"), ("NQ", "2009-01-05"), ("NQ", "2013-01-02"),
+    ("EX", "2005-12-30"), ("EX", "2010-01-04"), ("EX", "2012-01-03"),
+    ("PS", "2005-12-30"), ("PS", "2008-06-02"), ("PS", "2008-06-03"), ("UNKNOWN:SEP:PU:2008-06-02", "2008-06-02"),
 ]
+ENDED_SFP = [("PF", "2008-06-02")]
 ENDED_SF1 = [
     ("NL", "2007-01-03"), ("NL", "2010-04-06"), ("NL", "2010-04-07"),
     ("TK", "2013-01-02"), ("NQ", "2013-01-02"),
+    ("EX", "2009-01-05"), ("EX", "2010-04-06"), ("EX", "2010-04-07"),
+    *((name, day) for name in ("PS", "PF", "PU") for day in ("2008-06-01", "2008-06-02")),
 ]
 
 
@@ -1244,6 +1273,7 @@ def ended(tmp_path_factory):
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, "
         f"lastquarter) VALUES {_values(ENDED_LISTED)}",
         f"INSERT INTO sep (ticker, date) VALUES {_values(ENDED_SEP)}",
+        f"INSERT INTO sfp (ticker, date) VALUES {_values(ENDED_SFP)}",
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate) VALUES "
         + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}')" for t, d in ENDED_SF1),
     ]
@@ -1287,6 +1317,25 @@ def test_a_delisted_security_whose_end_is_unknown_could_own_every_later_row(ende
         ("one_owner", "2009-01-05", "2009-01-05", both[:1]), ("two_could_own", "2013-01-02", "2013-01-02", both),
     ]
     assert ended_could[name, "sf1"] == [("two_could_own", "2013-01-02", "2013-01-02", both)]
+
+
+@pytest.mark.parametrize("name, owner", [
+    pytest.param("PS", "9", id="in sep"),
+    pytest.param("PF", "10", id="in sfp"),
+    pytest.param("PU", "11", id="moved to a placeholder"),
+])
+def test_a_delisted_securitys_filings_stop_being_its_own_at_prices_nobody_known_explains(ended_could, name, owner):
+    """It was last priced on 2005-12-30, and prices no known security could own start on 2008-06-02."""
+    assert ended_could[name, "sf1"] == [
+        ("one_owner", "2008-06-01", "2008-06-01", [owner]), ("no_owner", "2008-06-02", "2008-06-02", []),
+    ]
+
+
+def test_prices_a_known_security_explains_leave_the_92_days(ended_could):
+    """8's prices start the day it took EX (2010-01-04), so 7's filings under EX last to 2010-04-06."""
+    assert ended_could["EX", "sf1"] == [
+        ("two_could_own", "2009-01-05", "2010-04-06", ["7", "8"]), ("one_owner", "2010-04-07", "2010-04-07", ["8"]),
+    ]
 
 
 @pytest.fixture()

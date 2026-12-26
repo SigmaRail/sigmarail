@@ -63,7 +63,7 @@ Each row is counted under one outcome, with example tickers for each:
 | `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |
 | `placeholder` | Already under an `UNKNOWN:` name. |
 
-A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
+A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name, or until `sep` or `sfp` has a price under the name that no known security explains. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
 
 A proof only chooses among securities that could own the row. A logged move proves the owner only where exactly one known security took the name on the rename's date.
 

@@ -309,7 +309,64 @@ def _twin_join(table: VendorTable) -> str:
         ) AS w ON w.t = r.t AND {on}"""
 
 
-def piece_sql(table: VendorTable, backup: bool = True) -> str:
+def _held_ctes(table: VendorTable, prices: Sequence[str]) -> str:
+    """``names``: each name of this piece's table with its holders and the dates each could own a row between.
+
+    In ``held``, ``h.10`` is the last day of a security's prices and ``h.11`` of its fundamentals. Both
+    rest on ``taken``: the day another security first took the name after the last day this one is known to
+    have been alive.
+
+    For a fundamentals table, a delisted security's later rows also stop being its own where prices no
+    known security explains appear under the name (rule 4, **Life**). ``stops`` has the first such day after
+    each last price, from the ``prices`` tables (those of ``sep`` and ``sfp`` that exist): a row that no
+    identified holder could own by the price tables' rule, or that was moved from this name to a placeholder
+    (ADR 0145). A security with no last price has no stop: those prices could be its own.
+    """
+    never, always = NEVER, ALWAYS
+    held = f"""{'names' if table.prices or not prices else 'holders_of'} AS (
+    SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
+           arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
+                                   multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
+                                   if(taken = {never}, {never}, taken + {LATE_DAYS})),
+                    held0, arrayMap(h -> arrayMin(arrayPushBack(
+                        arrayMap(x -> x.7, arrayFilter(x -> x.1 != h.1 AND x.7 > h.10, held0)), {never})), held0)) AS held
+    FROM (
+        SELECT s.s AS s, uniqExact(s.p) = 1 AS solo, count() > {MOST_HOLDERS} AS crowded,
+               groupArray({MOST_HOLDERS})((s.p, s.held_from, s.gave_up, if(l.p = '', {always}, l.first_price),
+                           if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, l.last),
+                           if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
+                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, l.alive))) AS held0
+        FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
+    ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
+)"""
+    if table.prices or not prices:
+        return held
+    stored = " UNION ALL ".join(f"SELECT toString(ticker) AS t, `date` AS day FROM {name}" for name in prices)
+    return f"""{held},
+names AS (
+    -- ``stops``: for each holder in ``held``, in that order, the first unexplained day after its last price.
+    SELECT s, any(solo) AS solo, any(crowded) AS crowded, any(moves) AS moves,
+           minForEach(arrayMap(h -> if(unexplained AND h.6 != {never} AND day > h.6, day, {never}), held0)) AS stops,
+           arrayMap((h, stop) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10,
+                                  if(stop = {never}, h.11, least(h.11, stop - 1))), any(held0), stops) AS held
+    FROM (
+        SELECT k.s AS s, k.solo AS solo, k.crowded AS crowded, k.moves AS moves, k.held AS held0, r.day AS day,
+               r.unknown OR NOT arrayExists(
+                   h -> h.1 != '' AND day >= h.4 AND day <= h.10 AND (h.3 = {never} OR day <= h.3 + {LATE_DAYS}), k.held
+               ) AS unexplained
+        FROM (
+            SELECT startsWith(t, '{PLACEHOLDER}') AS unknown, if(unknown, splitByChar(':', t)[3], t) AS s, day
+            FROM ({stored})
+            WHERE t LIKE '{PLACEHOLDER}%' OR t IN (
+                SELECT s FROM spans WHERE modulo(cityHash64(s), {{pieces:UInt32}}) = {{piece:UInt32}}
+                AND p IN (SELECT p FROM lives WHERE last != {never})
+            )
+        ) AS r RIGHT JOIN holders_of AS k ON k.s = r.s
+    ) GROUP BY s
+)"""
+
+
+def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = PRICE_TABLES) -> str:
     """One piece of one table, as one row of counts.
 
     Parameters: ``today``, ``pieces``, ``piece``, ``examples``, and the refused renames this piece
@@ -317,14 +374,15 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
 
     A piece is the tickers whose hash leaves ``piece`` when divided by ``pieces``, so a ticker's
     whole history is read together and ClickHouse picks the tickers itself. ``backup`` is whether
-    the table's rename backup and log exist.
+    the table's rename backup and log exist, and ``prices`` which of ``sep`` and ``sfp`` do.
 
     Who could own a row (rule 4): a security known to have held the name whose life covers the
     row's date and which had not given the name up more than 92 days before it. In ``sep``,
     ``sfp``, ``daily`` and ``metrics`` a life runs from the first price to the last; where no other
     security held the name, it reaches back over earlier rows with no gap over ten days. In the
     other tables it starts at ``first_fund`` and, for a delisted security, ends 92 days after
-    another security takes the name. A delisted security with no last price in TICKERS ends when
+    another security takes the name, or the day before prices no known security explains appear
+    under it (``_held_ctes``). A delisted security with no last price in TICKERS ends when
     another first takes the name after its last quarter: the day before in the four price and
     valuation tables, 92 days after in the others. With no such taking, or no last quarter, its end
     is unknown and it could own any later row.
@@ -391,26 +449,9 @@ def piece_sql(table: VendorTable, backup: bool = True) -> str:
     to_placeholder = ", ".join(f"'{o}'" for o in TO_PLACEHOLDER)
     owned = ", ".join(f"'{o}'" for o in OWNED)
     margin = "0" if table.prices else f"outcome IN ({owned}) AND mine.9 != {always} AND day < mine.9"
-    # In ``held``: ``h.10`` is the last day of the security's prices and ``h.11`` of its fundamentals.
-    # ``taken`` is the day another security first took the name after ``alive`` (``x.7 > h.10`` in ``held0``).
     return f"""{identity_ctes()},
 filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM owned GROUP BY n),
-names AS (
-    SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
-           arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
-                                   multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
-                                   if(taken = {never}, {never}, taken + {LATE_DAYS})),
-                    held0, arrayMap(h -> arrayMin(arrayPushBack(
-                        arrayMap(x -> x.7, arrayFilter(x -> x.1 != h.1 AND x.7 > h.10, held0)), {never})), held0)) AS held
-    FROM (
-        SELECT s.s AS s, uniqExact(s.p) = 1 AS solo, count() > {MOST_HOLDERS} AS crowded,
-               groupArray({MOST_HOLDERS})((s.p, s.held_from, s.gave_up, if(l.p = '', {always}, l.first_price),
-                           if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, l.last),
-                           if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
-                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, l.alive))) AS held0
-        FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
-    ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
-),
+{_held_ctes(table, prices)},
 other_names AS (
     SELECT p, a.1 AS t, b.1 AS n, least(a.2, b.2) AS reach
     FROM (
@@ -588,8 +629,11 @@ def merge_pieces(pieces: Sequence[Dict[str, Any]], examples: int) -> Dict[str, A
     }
 
 
-def read_piece(client: Any, table: VendorTable, backup: bool, parameters: Dict[str, Any], memory: int) -> Dict[str, Any]:
-    result = client.query(piece_sql(table, backup), parameters=parameters, settings=_settings(memory))
+def read_piece(
+    client: Any, table: VendorTable, backup: bool, parameters: Dict[str, Any], memory: int,
+    prices: Sequence[str] = PRICE_TABLES,
+) -> Dict[str, Any]:
+    result = client.query(piece_sql(table, backup, prices), parameters=parameters, settings=_settings(memory))
     (row,) = result.result_rows
     piece = dict(zip(result.column_names, row))
     for outcome in OUTCOMES:
@@ -737,10 +781,12 @@ def refused_renames(client: Any, today: date, memory: int, tables: Sequence[str]
 
 def not_applied(
     table: VendorTable, checked: Optional[Dict[str, Any]], merged: Dict[str, Any], over: str = "",
+    prices: Sequence[str] = PRICE_TABLES,
 ) -> List[Dict[str, str]]:
     """What ADR 0142 asks that these counts leave out, and which count that makes too high or too low.
 
-    ``over`` says which piece needs more refused renames than one query is told of, if one does.
+    ``over`` says which piece needs more refused renames than one query is told of, if one does, and
+    ``prices`` which of ``sep`` and ``sfp`` exist.
     """
     notes = []
     if checked is None or not checked["ran"]:
@@ -774,16 +820,18 @@ def not_applied(
                 f"by at most the {merged['in_start_margin']:,} rows counted as only the two-year start covering them."
             ),
         })
-        notes.append({
-            "rule": (
-                "Rule 4: a delisted security's later rows stop being its own where prices no known security "
-                "explains appear under the name."
-            ),
-            "effect": (
-                "Not applied: only another known security taking the name ends them. one_owner and two_could_own "
-                "may be too high and no_owner too low; the report can't say by how many rows."
-            ),
-        })
+        unread = [name for name in PRICE_TABLES if name not in prices]
+        if unread:
+            notes.append({
+                "rule": (
+                    "Rule 4: a delisted security's later rows stop being its own where prices no known security "
+                    "explains appear under the name."
+                ),
+                "effect": (
+                    f"Not applied to prices in {' and '.join(unread)}, which this database lacks: one_owner and "
+                    "two_could_own may be too high and no_owner too low; the report can't say by how many rows."
+                ),
+            })
     if table.name == "sf3":
         notes.append({
             "rule": "Rule 6: an old holding missing from a quarter the vendor sent again goes to the backup (not_resent).",
@@ -808,7 +856,7 @@ def not_applied(
 
 def read_table(
     client: Any, table: VendorTable, backup: bool, checked: Optional[Dict[str, Any]], day: Dict[str, Any],
-    pieces: int, examples: int, memory: int, say: Any,
+    pieces: int, examples: int, memory: int, say: Any, prices: Sequence[str] = PRICE_TABLES,
 ) -> Dict[str, Any]:
     """Read one table piece by piece, then check the pieces' rows against the table's own count."""
     refused = checked["refused"] if checked and checked["ran"] else []
@@ -827,7 +875,7 @@ def read_table(
             **day, "pieces": pieces, "piece": piece, "examples": examples,
             "refused_old": [old for old, _ in told[piece]], "refused_day": [on for _, on in told[piece]],
         }
-        read = read_piece(client, table, backup, parameters, memory)
+        read = read_piece(client, table, backup, parameters, memory, prices)
         most_rows, most_bytes = max(most_rows, read["read_rows"]), max(most_bytes, read["read_bytes"])
         done.append(read)
         say(f"{table.name}: piece {piece + 1} of {pieces}, {round(time.monotonic() - started, 1)}s")
@@ -839,7 +887,7 @@ def read_table(
         "rename_check": None if checked is None else {k: v for k, v in checked.items() if k != "refused"},
         "refused_renames": None if checked is None or not checked["ran"] else len(checked["refused"]),
         "refused_renames_not_told": over or None,
-        "not_applied": not_applied(table, checked, merged, over),
+        "not_applied": not_applied(table, checked, merged, over, prices),
         "seconds": round(time.monotonic() - started, 1),
         "largest_piece": {"read_rows": most_rows, "read_bytes": most_bytes},
     })
@@ -880,7 +928,7 @@ def report(
 
     started = time.monotonic()
     try:
-        present = _present(client, [n for t in wanted for n in (t.name, t.backup, t.log)])
+        present = _present(client, [*PRICE_TABLES, *(n for t in wanted for n in (t.name, t.backup, t.log))])
         evidence = ask(summary_sql()).result_rows
         identity_seconds = round(time.monotonic() - started, 1)
         conflicts, aside = ask(conflicts_sql()), ask(set_aside_sql())
@@ -926,6 +974,7 @@ def report(
                     f"The rename check {label} failed ({checks[failed[0]]['why']}). For {', '.join(failed)}, rows under "
                     "the old name of a refused rename are counted under the other outcomes, including the proven ones."
                 )
+    prices = [name for name in PRICE_TABLES if name in present]
     for table in wanted:
         if table.name not in present:
             found["tables"][table.name] = {"missing": True}
@@ -933,7 +982,7 @@ def report(
             continue
         backup = table.backup in present and table.log in present
         try:
-            merged = read_table(client, table, backup, checks.get(table.name), day, pieces, examples, memory, say)
+            merged = read_table(client, table, backup, checks.get(table.name), day, pieces, examples, memory, say, prices)
         except Exception as error:  # the tables already read are kept; the report says it is incomplete
             found["tables"][table.name] = {"failed": _why(error)}
             stop(f"{table.name} failed: nothing is counted for it.")
