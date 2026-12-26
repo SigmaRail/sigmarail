@@ -1350,23 +1350,23 @@ def unexplained_names(reading: Reading) -> Dict[Tuple[str, str], int]:
 def failing_terms(reading: Reading, unexplained: Mapping[Tuple[str, str], int]) -> set:
     """Each security and name whose rows fail ADR 0132 rule 2's ownership terms, wherever only the two-year start covers them.
 
-    Where a rename took the name from the security, those are the rename's own terms: TICKERS lists one company under the
-    symbol it leads to, and every other holder of the old one started after it (``problem``). A rename whose old name has
-    unexplained rows is refused by rule 6 instead. Under any other name, ``unexplained`` (``unexplained_names``)
-    must have none. The third term, the 92 days after another holder left, rests on the row's date: ``_owned_sql``.
+    The name has no rows in ``unexplained`` (``unexplained_names``). Where a rename took it from the security, the rename's
+    own terms hold too: TICKERS lists one company under the symbol it leads to, and every other holder of the old one
+    started after it (``problem``). Rule 6 also refuses a rename whose old name has unexplained rows, but only one not yet
+    logged for every table; its rows stay counted as ``refused_rename``. The third term, the 92 days after another
+    holder left, rests on the row's date: ``_owned_sql``.
     """
     problems = {
         (str(row["o"]), str(row["n"]), str(row["d"])) for row in reading.ask(f"SELECT o, n, d, problem FROM ({candidates_sql()})")
         if row["problem"]
     }
-    renamed, failing = set(), set()
+    failing = set(unexplained)
     for r in reading.ask(old_names_sql()):
         if not r["bare"]:
             pair = (str(r["permaticker"]), str(r["old_ticker"]))
-            renamed.add(pair)
             if (pair[1], str(r["new_ticker"]), str(r["rename_date"])) in problems:
                 failing.add(pair)
-    return failing | (set(unexplained) - renamed)
+    return failing
 
 
 def with_terms(reading: Reading, failing: set) -> Reading:
@@ -1537,6 +1537,12 @@ def not_applied(
                 "one_owner and the proven outcomes are too high, and start_unproven too low, by at most the "
                 f"{merged['in_start_margin']:,} rows counted as only the two-year start covering them."
             )})
+        elif terms.get("missing"):
+            notes.append({"rule": TERMS, "effect": (
+                f"Applied without the rows of {', '.join(terms['missing'])}, which this database lacks: one_owner and the "
+                "proven outcomes may be too high, and start_unproven too low, by at most the "
+                f"{merged['in_start_margin']:,} rows counted as only the two-year start covering them."
+            )})
         if unread:
             notes.append({
                 "rule": "Rule 4: a security's prices prove its fundamentals rows of the ten days around them.",
@@ -1700,7 +1706,13 @@ def report(
         try:
             by_holder = unexplained_names(reading)
             reading = with_terms(reading, failing_terms(reading, by_holder))
-            terms = {"ran": True}
+            missing = [t.name for t in TABLES if not t.prices and t.name not in present]
+            terms = {"ran": True, "missing": missing}
+            if missing:
+                stop(
+                    f"The ownership terms were read without {', '.join(missing)}, which this database lacks. Rows that only "
+                    "those tables would leave unproven are counted under the other outcomes, including the proven ones."
+                )
             say(f"ownership terms: read in {round(time.monotonic() - started, 1)}s")
         except Exception as error:  # the counts go on without them, and say so
             terms = {"ran": False, "why": _why(error)}

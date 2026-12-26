@@ -942,11 +942,11 @@ EDGE_SF1 = [
 
 @pytest.fixture(scope="module")
 def edge(port):
-    """tickers, actions, sep, sf1 and daily. There is no sfp, so the price rename check cannot run here."""
-    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sf1", "daily")]
+    """There is no sfp, so the price rename check cannot run here."""
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", *(t.name for t in fr.COVERED_TABLES))]
     for name in ("price_renames.sql", "fundamentals_renames.sql"):
         statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
-    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES]
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(EDGE_LISTED)}",
@@ -1653,7 +1653,7 @@ PROVE_SF3 = [
 
 @pytest.fixture(scope="module")
 def prove(port):
-    names = ("tickers", "actions", "sep", "sfp", "sf1", "sf3", "daily", "events")
+    names = ("tickers", "actions", *ALL)
     statements = [raw_table_ddl(t) for t in names]
     for name in ("price_renames.sql", "fundamentals_renames.sql"):
         statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
@@ -1951,9 +1951,9 @@ def stopped(port):
     1200 is LB. LA to LB is logged for daily only, ACTIONS no longer has it, and sf1 still holds LA's row.
     1300 was MA: one of its two rows was backed up and copied to MB, and MB has since sent another value for the other.
     """
-    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sf1", "daily")]
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", *(t.name for t in fr.COVERED_TABLES))]
     statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
-    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES]
     row = "('{}', '{}', 'ARQ', '{}', '{}', '" + LOADED + "', {})"
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) VALUES "
@@ -2077,11 +2077,17 @@ TERMS_LISTED = [
     ("SFP", "21", "MIDO", "N", "2011-12-01", "2026-11-30", ""),               # a fund, MID until 2012-01-03
     ("SEP", "22", "TOD", "N", "2013-01-02", "2026-11-30", "2013-03-31"),
     ("SFP", "23", "TODO", "N", "2011-12-01", "2026-11-30", ""),               # a fund, TOD until 2012-01-03
+    ("SEP", "24", "TWON", "N", "2010-01-04", "2026-11-30", "2010-03-31"),     # was TWO until 2011-06-01
+    ("SEP", "25", "TWOX", "N", "2014-01-02", "2026-11-30", "2014-03-31"),     # was TWO until 2016
+    ("SEP", "26", "LNEW", "N", "2010-01-04", "2026-11-30", "2010-03-31"),     # was LOLD: logged for every table
+    ("SEP", "27", "UNEW", "N", "2010-01-04", "2026-11-30", "2010-03-31"),     # was UOLD: the same, but not logged
+    ("SEP", "28", "CNEW", "N", "2010-01-04", "2026-11-30", "2010-03-31"),     # was COLD; events has a CNEW row of 2001
 ]
 TERMS_RENAMED = [
     ("2012-01-03", "HADN", "HAD"), ("2011-06-01", "RNEW", "ROLD"), ("2011-06-01", "SNEW", "SOLD"),
     ("2016-01-04", "MIDN", "MID"), ("2012-01-03", "MIDO", "MID"),
-    ("2012-01-03", "TODO", "TOD"),
+    ("2012-01-03", "TODO", "TOD"), ("2011-06-01", "TWON", "TWO"), ("2016-01-04", "TWOX", "TWO"),
+    ("2011-06-01", "LNEW", "LOLD"), ("2011-06-01", "UNEW", "UOLD"), ("2011-06-01", "CNEW", "COLD"),
 ]
 STAMPED = "2014-01-01 00:00:00"
 TERMS_SF1 = [
@@ -2092,21 +2098,30 @@ TERMS_SF1 = [
     ("ROLD", "2009-03-31", LOADED), ("SOLD", "2007-12-31", LOADED),
     # Before the fund's first price, so not the fund's.
     ("MID", "2011-06-30", LOADED), ("TOD", "2011-06-30", LOADED),
+    ("TWO", "2009-03-31", LOADED),
+    # 2001 is nobody's.
+    ("LOLD", "2001-03-31", LOADED), ("LOLD", "2009-03-31", LOADED), ("UOLD", "2001-03-31", LOADED), ("UOLD", "2009-03-31", LOADED),
+    ("COLD", "2009-03-31", LOADED), ("CNEW", "2009-03-31", LOADED),
 ]
 
 
 @pytest.fixture(scope="module")
 def terms(port):
-    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sf1", "daily", "events")]
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", *(t.name for t in fr.COVERED_TABLES))]
+    statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
+    statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES]
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(TERMS_LISTED)}",
         _renames_insert(TERMS_RENAMED),
         f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('PRC', '2001-05-01', '{LOADED}')",
-        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated) VALUES "
-        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{u}')" for t, d, u in TERMS_SF1),
+        # The revenue differs between COLD and CNEW.
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{u}', {6 if t == 'CNEW' else 5})" for t, d, u in TERMS_SF1),
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        + ", ".join(f"('{t.name}', '2011-06-01', 'LOLD', 'LNEW')" for t in fr.COVERED_TABLES),
         "INSERT INTO daily (ticker, date) VALUES ('LTE', '2015-09-30'), ('LTF', '2015-10-01')",
-        "INSERT INTO events (ticker, date) VALUES ('BAD', '2001-05-01')",
+        "INSERT INTO events (ticker, date) VALUES ('BAD', '2001-05-01'), ('CNEW', '2001-05-01')",
     ]
     with _world(port, statements) as client:
         found = ti.report(ti.read_only(client), TODAY, ("sf1", "daily", "events"), pieces=2, examples=20)
@@ -2128,6 +2143,11 @@ def terms(port):
     # A rename moves rows only from 92 days after the fund left. Without one, the rows before it left are not in doubt.
     ("MID", [("start_unproven", 1, "2011-06-30", "2011-06-30", [])]),
     ("TOD", [("one_owner", 1, "2011-06-30", "2011-06-30", ["22"])]),
+    # Another holder gave the name up too, but only after its owner had.
+    ("TWO", [("one_owner", 1, "2009-03-31", "2009-03-31", ["24"])]),
+    # A row nobody could own. Rule 6 refuses the rename for it, but not one logged for every table: its rows are unproven too.
+    ("LOLD", [("no_current_holder", 1, "2001-03-31", "2001-03-31", []), ("start_unproven", 1, "2009-03-31", "2009-03-31", [])]),
+    ("UOLD", [("no_current_holder", 1, "2001-03-31", "2001-03-31", []), ("refused_rename", 1, "2009-03-31", "2009-03-31", ["27"])]),
 ])
 def test_a_row_only_the_two_year_start_covers_needs_the_ownership_terms(terms, ticker, rows):
     assert sorted(_of(terms, "sf1", ticker)) == rows
@@ -2137,9 +2157,39 @@ def test_a_security_that_fails_the_ownership_terms_could_still_own_the_row(terms
     sf1 = terms["tables"]["sf1"]
     assert {e["ticker"]: e["could_own"] for e in sf1["outcomes"]["start_unproven"]["examples"]} == {
         "BAD": ["11"], "LTF": ["14"], "HAD": ["15", "16"], "SOLD": ["18"], "MID": ["20"],
+        "LOLD": ["26"], "CNEW": ["28"],
     }
-    # OWN, PRC, LTE, HAD's second row, ROLD and TOD: the rows that pass.
-    assert sf1["in_start_margin"] == 6
+    # OWN, PRC, LTE, HAD's second row, ROLD, TOD, TWO and COLD: the rows that pass.
+    assert sf1["in_start_margin"] == 8
+
+
+def test_rows_that_fail_the_ownership_terms_are_not_compared_as_the_securitys_own(terms):
+    """CNEW's row differs from COLD's of the same period, but it isn't proven to be 28's, so it doesn't refuse the rename."""
+    assert _refused(terms, "sf1") == [("UOLD", "old_rows_unexplained", 0, 0, ["UOLD"])]
+    assert _of(terms, "sf1", "COLD") == [("one_owner", 1, "2009-03-31", "2009-03-31", ["28"])]
+
+
+def test_a_missing_table_leaves_the_ownership_terms_incomplete(port):
+    """``events`` holds the one row that would leave BAD's unproven."""
+    names = [t.name for t in fr.COVERED_TABLES if t.name != "events"]
+    with _world(port, [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", *names)] + [
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        f"VALUES {_values([row for row in TERMS_LISTED if row[2] == 'BAD'])}",
+        f"INSERT INTO sf1 (ticker, date, dimension, lastupdated) VALUES ('BAD', '2009-03-31', 'ARQ', '{LOADED}')",
+    ]) as client:
+        found = ti.report(ti.read_only(client), TODAY, ("sf1",), pieces=1)
+    assert (found["complete"], found["incomplete"]) == (False, [
+        "The ownership terms were read without events, which this database lacks. Rows that only those tables would leave "
+        "unproven are counted under the other outcomes, including the proven ones.",
+    ])
+    assert _counts(found["tables"]["sf1"]) == {"one_owner": (1, 1)}
+    assert found["tables"]["sf1"]["not_applied"] == [{
+        "rule": "Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms.",
+        "effect": (
+            "Applied without the rows of events, which this database lacks: one_owner and the proven outcomes may be too "
+            "high, and start_unproven too low, by at most the 1 rows counted as only the two-year start covering them."
+        ),
+    }]
 
 
 def test_a_delisted_security_is_still_a_current_holder(terms):
