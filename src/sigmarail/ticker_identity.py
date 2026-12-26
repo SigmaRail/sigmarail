@@ -875,7 +875,8 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
     what those splits predict for that date's row. Both read the splits under every name the security had
     (``chain_splits``). One dated while another known security held the name (``contested``) is left out if this one had
     given the name up by then, or its life had ended. Otherwise it could be either's: it counts if ACTIONS has a split
-    that day under another name this security held then, and has no usable ratio if not. Listings on one date with
+    that day under another name this security held then, and has no usable ratio if not. Another security holds the
+    name from its first price or the day ACTIONS says it took it; with neither date it is not counted. Listings on one date with
     ratios within 1% are one split. If they are further apart, or one is blank or 0, the split has no usable ratio
     either: it predicts nothing, and gives no factor.
 
@@ -911,7 +912,8 @@ chain_splits AS (
             FROM (
                 SELECT r.p AS p, a.s AS s, a.day AS day, a.ratio AS ratio,
                        arrayFilter(h -> a.day >= greatest(h.4, h.2) AND a.day <= h.6 AND a.day < h.3, n.held) AS holding,
-                       arrayExists(h -> h.1 NOT IN ('', r.p) AND h.4 != {always}, holding) AS contested,
+                       arrayExists(h -> h.1 NOT IN ('', r.p) AND (h.4 != {always} OR h.2 != {always}), holding)
+                           AS contested,
                        arrayExists(h -> h.1 = r.p, holding) AS holds,
                        NOT holds AND arrayExists(h -> h.1 = r.p AND (h.3 <= a.day OR h.6 < a.day), n.held) AS given
                 FROM (
