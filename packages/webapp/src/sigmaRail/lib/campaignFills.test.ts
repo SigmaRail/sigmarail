@@ -1,4 +1,5 @@
 import {
+  barsOnBasis,
   campaignFillsForSymbol,
   campaignForSymbol,
   campaignHoldingSignRuns,
@@ -6,6 +7,8 @@ import {
   campaignPerformance,
   campaignShareTotals,
   partShareAtSplit,
+  sameSharesOnBars,
+  splitPriceFactor,
   tickerKey,
 } from "./campaignFills";
 
@@ -278,24 +281,24 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(perf.totalPnl).toBeCloseTo(17, 8);
   });
 
-  it("takes a part share off the gain-by-bar line in the shares of the end of the run", () => {
+  it("takes a part share off the gain-by-bar line in the campaign's own shares, whatever split came after", () => {
     // 7 at $30, a 3-for-2 recorded as 10 (half a share at $21), 10 sold at $22, then a 2-for-1
-    // after the campaign closed. In the shares of the end the buy is 21 and the half share is 1.
+    // after the campaign closed. In the shares of its last fill the buy is 10.5.
     const campaign = campaignForSymbol(
       [fill("2026-01-05", 7, 30), fill("2026-02-02", -10, 22)],
       "BBB",
       [split("2026-01-20", 2 / 3, 10, 21), split("2026-03-20", 0.5, 0)],
     );
-    expect(campaign.partShares.map((part) => [part.shares, part.sharesAtEnd])).toEqual([[0.5, 1]]);
+    expect([campaign.basisDay, campaign.partShares.map((part) => part.shares)]).toEqual(["2026-02-02", [0.5]]);
     const marks = campaignMarkSeries(
       campaign.fills,
-      [{ date: "2026-01-05", close: 10 }, { date: "2026-01-20", close: 10.5 }, { date: "2026-02-02", close: 11 }],
+      [{ date: "2026-01-05", close: 20 }, { date: "2026-01-20", close: 21 }, { date: "2026-02-02", close: 22 }],
       campaign.partShares,
     );
-    // 21 x 10 - 210 = 0; 10.5 paid + 20 x 10.5 - 210 = 10.5; 10.5 + 220 - 210 = 20.5.
+    // 10.5 x 20 - 210 = 0; 10.5 paid + 10 x 21 - 210 = 10.5; 10.5 + 220 - 210 = 20.5.
     expect(marks.map((m) => [m.date, m.remaining, m.totalPnl])).toEqual([
-      ["2026-01-05", 21, 0],
-      ["2026-01-20", 20, 10.5],
+      ["2026-01-05", 10.5, 0],
+      ["2026-01-20", 10, 10.5],
       ["2026-02-02", 0, 20.5],
     ]);
   });
@@ -312,7 +315,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     // 100 are 200 of the shares held now, so 250 in, 200 out, 50 left.
     const orders = [fill("2026-01-05", 100, 40), fill("2026-01-10", -100, 44), fill("2026-02-03", 50, 21)];
     const campaign = campaignForSymbol(orders, "BBB", [split("2026-01-20", 0.5, null)]);
-    expect([campaign.basisKnown, campaign.endBasisKnown]).toEqual([true, true]);
+    expect([campaign.basisKnown, campaign.basisDay]).toEqual([true, null]);
     expect(campaignShareTotals(campaign.fills)).toEqual({ bought: 250, sold: 200, remaining: 50 });
   });
 
@@ -320,7 +323,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     // 100 at $40 sold at $44, a split of no recorded size, 50 at $21: 150 in would add shares of two kinds.
     const orders = [fill("2026-01-05", 100, 40), fill("2026-01-10", -100, 44), fill("2026-02-03", 50, 21)];
     const campaign = campaignForSymbol(orders, "BBB", [split("2026-01-20", null, null)]);
-    expect([campaign.basisKnown, campaign.endBasisKnown, campaign.splits, campaign.unpricedPartShare]).toEqual([false, false, [], null]);
+    expect([campaign.basisKnown, campaign.splits, campaign.unpricedPartShare]).toEqual([false, [], null]);
     // One before the campaign's first fill touches none of its shares.
     const later = campaignForSymbol([fill("2026-02-03", 50, 21)], "BBB", [split("2026-01-20", null, null)]);
     expect(later.basisKnown).toBe(true);
@@ -360,7 +363,7 @@ describe("a campaign whose symbol split (#1499)", () => {
       [100, 40, 200, 100, "test"],
       [200, 21, 200, 0, "stop"],
     ]);
-    expect([campaign.basisKnown, campaign.endBasisKnown, campaign.partShares]).toEqual([true, true, []]);
+    expect([campaign.basisKnown, campaign.basisDay, campaign.partShares]).toEqual([true, "2026-02-02", []]);
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 200, partShare: null }]);
     expect(campaignShareTotals(fills)).toEqual({ bought: 200, sold: 200, remaining: 0 });
     // $4,000 in over 200 shares is $20.00 a share; $4,200 out - $20 x 200 = $200; 200 / 4,000 = 5%.
@@ -410,7 +413,7 @@ describe("a campaign whose symbol split (#1499)", () => {
   it("pays out the half share a 3-for-2 leaves of 7 shares: the 10 then sold close the campaign", () => {
     // 7 at $30 are 10.5; the run held 10 and was paid 0.5 x $21.00 = $10.50.
     const campaign = campaignForSymbol([fill("2026-01-05", 7, 30), fill("2026-02-02", -10, 21)], "BBB", threeForTwo);
-    const part = { date: "2026-01-20", qty: 0.5, price: 21, shares: 0.5, sharesAtEnd: 0.5 };
+    const part = { date: "2026-01-20", qty: 0.5, price: 21, shares: 0.5 };
     expect(campaign.partShares).toEqual([part]);
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 10, partShare: part }]);
     expect(campaign.fills.map((f) => [f.shares, f.openAfter, f.kind])).toEqual([[10.5, 7, "test"], [10, 0, "stop"]]);
@@ -436,7 +439,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     // 105 at $1.00 are 10.5 at $10.00; the run held 10 and was paid 0.5 x $10.00 = $5.00: no gain.
     const campaign = campaignForSymbol([fill("2026-01-05", 105, 1)], "BBB", [split("2026-01-20", 10, 10, 10)]);
     expect(campaign.partShares.map((p) => [p.qty, p.price])).toEqual([[0.5, 10]]);
-    expect(campaign.fills.map((f) => [f.shares, f.sharesAtEnd, f.openAfter])).toEqual([[10.5, 10.5, 105]]);
+    expect(campaign.fills.map((f) => [f.shares, f.openAfter])).toEqual([[10.5, 105]]);
     expect(campaign.splits.map((s) => [s.date, s.quantityAfter])).toEqual([["2026-01-20", 10]]);
     const perf = campaignPerformance(campaign.fills, 12, campaign.partShares)!;
     // 10 left at $12.00: 10 x (12 - 10) = $20.00.
@@ -478,7 +481,7 @@ describe("a campaign whose symbol split (#1499)", () => {
 
   it.each([[201], [198], [null]])("can't put the fills on one basis when 100 shares in a 2-for-1 were recorded as %s", (after) => {
     const campaign = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-02-02", -200, 21)], "BBB", [split("2026-01-20", 0.5, after)]);
-    expect([campaign.basisKnown, campaign.endBasisKnown, campaign.splits]).toEqual([false, false, []]);
+    expect([campaign.basisKnown, campaign.splits]).toEqual([false, []]);
   });
 
   it("can't put the fills on one basis when a part share was paid at a price the run didn't record", () => {
@@ -490,8 +493,8 @@ describe("a campaign whose symbol split (#1499)", () => {
   it("leaves a campaign that ended before a later split as it traded", () => {
     // 100 bought at $40 and sold at $50: $1,000. The 2-for-1 a week later touched none of it.
     const campaign = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-01-12", -100, 50)], "BBB", [split("2026-01-20", 0.5, 0)]);
-    expect(campaign.fills.map((f) => [f.shares, f.sharesAtEnd])).toEqual([[100, 200], [100, 200]]);
-    expect([campaign.basisKnown, campaign.endBasisKnown, campaign.splits]).toEqual([true, true, []]);
+    expect(campaign.fills.map((f) => f.shares)).toEqual([100, 100]);
+    expect([campaign.basisKnown, campaign.basisDay, campaign.splits]).toEqual([true, "2026-01-12", []]);
     const perf = campaignPerformance(campaign.fills, null)!;
     expect([perf.bought, perf.sold, perf.remaining, perf.avgEntry, perf.realizedPnl]).toEqual([100, 100, 0, 40, 1000]);
   });
@@ -506,8 +509,8 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(closedThatDay.fills.map((f) => f.shares)).toEqual([200, 200]);
   });
 
-  it("marks each bar in the shares of the end of the run, whatever basis the box is on", () => {
-    // Closes are adjusted for the split: 100 at $40 are 200 at $20.00 against a close of $20.50.
+  it("marks each bar in the campaign's shares, as its box counts them", () => {
+    // The bars are in the shares after the split: 100 at $40 are 200 at $20.00 against a close of $20.50.
     const campaign = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-02-02", -200, 21)], "BBB", twoForOne);
     const marks = campaignMarkSeries(campaign.fills, [
       { date: "2026-01-06", close: 20.5 }, { date: "2026-02-02", close: 21 }, { date: "2026-02-03", close: 30 },
@@ -516,9 +519,9 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(marks.map((m) => [m.date, m.remaining, m.totalPnl, m.returnPct])).toEqual([
       ["2026-01-06", 200, 100, 2.5], ["2026-02-02", 0, 200, 5],
     ]);
-    // A campaign that ended before the split is marked in the later shares too: 200 x 20.50 - 4,000.
+    // A campaign that ended before the split is marked in the 100 shares it held: 100 x 41 - 4,000.
     const earlier = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-01-12", -100, 50)], "BBB", [split("2026-01-20", 0.5, 0)]);
-    expect(campaignMarkSeries(earlier.fills, [{ date: "2026-01-06", close: 20.5 }]).map((m) => [m.remaining, m.totalPnl])).toEqual([[200, 100]]);
+    expect(campaignMarkSeries(earlier.fills, [{ date: "2026-01-06", close: 41 }]).map((m) => [m.remaining, m.totalPnl])).toEqual([[100, 100]]);
   });
 
   it("takes a part share out of the marks at its split, with the cash it paid", () => {
@@ -532,7 +535,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     // Placed on 5 Jan, filled on 21 Jan, the day after the split: the 100 are already the new shares.
     const order = { ...fill("2026-01-05", 100, 20), lastFillTime: "2026-01-21T14:30:00Z" };
     const campaign = campaignForSymbol([order], "BBB", [split("2026-01-20", 0.5, 0)]);
-    expect(campaign.fills.map((f) => [f.date, f.shares, f.sharesAtEnd])).toEqual([["2026-01-21", 100, 100]]);
+    expect(campaign.fills.map((f) => [f.date, f.shares])).toEqual([["2026-01-21", 100]]);
     expect(campaign.splits).toEqual([]);
   });
 
@@ -544,21 +547,103 @@ describe("a campaign whose symbol split (#1499)", () => {
 
   it("can't put the fills on one basis without the run's record of splits, or with a split of no recorded size", () => {
     const orders = [fill("2026-01-05", 100, 40), fill("2026-02-02", -200, 21)];
-    const known = (splits: Parameters<typeof campaignForSymbol>[2]) => {
-      const campaign = campaignForSymbol(orders, "BBB", splits);
-      return [campaign.basisKnown, campaign.endBasisKnown];
-    };
+    const known = (splits: Parameters<typeof campaignForSymbol>[2]) => campaignForSymbol(orders, "BBB", splits).basisKnown;
     expect(campaignForSymbol(orders, "BBB", null).fills.map((f) => f.shares)).toEqual([100, 200]);
-    expect(known(null)).toEqual([false, false]);
-    expect(known([split("2026-01-20", null, 200)])).toEqual([false, false]);
+    expect(known(null)).toBe(false);
+    expect(known([split("2026-01-20", null, 200)])).toBe(false);
     // A split before the symbol's first fill, or on its session, restates none of them.
-    expect(known([split("2026-01-05", null, null)])).toEqual([true, true]);
-    expect(known([])).toEqual([true, true]);
-    expect(known(twoForOne)).toEqual([true, true]);
-    // A split of no recorded size after the campaign closed leaves its box known, not its marks.
-    expect(known([...twoForOne, split("2026-03-01", null, 0)])).toEqual([true, false]);
+    expect(known([split("2026-01-05", null, null)])).toBe(true);
+    expect(known([])).toBe(true);
+    expect(known(twoForOne)).toBe(true);
+    // A split of no recorded size after the campaign closed touches none of its shares.
+    expect(known([...twoForOne, split("2026-03-01", null, 0)])).toBe(true);
     // No fills: nothing to restate.
-    const none = campaignForSymbol([], "BBB", null);
-    expect([none.basisKnown, none.endBasisKnown]).toEqual([true, true]);
+    expect(campaignForSymbol([], "BBB", null).basisKnown).toBe(true);
+  });
+});
+
+describe("barsOnBasis (#1499)", () => {
+  /** A bar as served: every price adjusted for later splits, and the close as it traded. */
+  const bar = (date: string, close: number, closeunadj: number | null) => ({
+    date, open: close - 1, high: close + 2, low: close - 2, close, volume: 1000, closeunadj,
+  });
+  const split = (session: string, split_factor: number | null) => ({ session, split_factor, quantity_after: null, part_share_price: null });
+  const period = { from: "2026-01-05", to: "2026-02-02", through: "2026-02-02" };
+  const closes = (bars: Array<{ close: number }>) => bars.map((b) => b.close);
+
+  it("undoes a 2-for-1 that came after the run, on every bar and its volume", () => {
+    // As stored for AFL: 12.52 adjusted is 25.04 as traded, and 14.72 is 29.44.
+    const served = [bar("2026-01-02", 12, 24), bar("2026-01-05", 12.52, 25.04), bar("2026-02-02", 14.72, 29.44), bar("2026-02-10", 30, 30)];
+    const { bars, onBasis } = barsOnBasis(served, { ...period, splits: [] });
+    expect(onBasis).toBe(true);
+    expect(bars[1]).toEqual({ date: "2026-01-05", open: 23.04, high: 29.04, low: 21.04, close: 25.04, volume: 500, closeunadj: 25.04 });
+    // The bar after the split keeps the campaign's shares: 30 for a new share is 60 for an old one.
+    expect(closes(bars)).toEqual([24, 25.04, 29.44, 60]);
+  });
+
+  it("undoes a 1-for-10 reverse split that came after the run", () => {
+    // As stored for ODP: 192 adjusted is 19.20 as traded.
+    const { bars } = barsOnBasis([bar("2026-01-05", 192, 19.2)], { ...period, splits: [] });
+    expect(bars[0]!.close).toBeCloseTo(19.2, 10);
+    expect(bars[0]!.volume).toBeCloseTo(10000, 8);
+  });
+
+  it("carries a recorded split inside the campaign, with or without another after the run", () => {
+    const splits = [split("2026-01-20", 0.5)];
+    // $41 before the 2-for-1 is $20.50 in the shares after it.
+    const served = [bar("2026-01-05", 20.5, 41), bar("2026-01-20", 20, 20), bar("2026-02-02", 21, 21)];
+    const alone = barsOnBasis(served, { ...period, splits });
+    expect(closes(alone.bars)).toEqual([20.5, 20, 21]);
+    // A later 2-for-1 halves what is served and changes nothing here.
+    const halved = [bar("2026-01-05", 10.25, 41), bar("2026-01-20", 10, 20), bar("2026-02-02", 10.5, 21)];
+    expect(closes(barsOnBasis(halved, { ...period, splits }).bars)).toEqual([20.5, 20, 21]);
+  });
+
+  it("leaves bars with no later split as served", () => {
+    const served = [bar("2026-01-02", 40, 40), bar("2026-01-05", 41, 41), bar("2026-02-10", 45, 45)];
+    expect(barsOnBasis(served, { ...period, splits: [] })).toEqual({ bars: served, onBasis: true });
+  });
+
+  it("gives a bar with no as-traded close the scale of the bar before it", () => {
+    const served = [bar("2026-01-05", 20, 40), bar("2026-01-06", 21, null), bar("2026-02-02", 25, 50)];
+    expect(closes(barsOnBasis(served, { ...period, splits: [] }).bars)).toEqual([40, 42, 50]);
+  });
+
+  it("can't be known without the run's splits, a split's size or an as-traded close, and draws the bars as traded", () => {
+    const served = [bar("2026-01-05", 20, 40), bar("2026-02-02", 25, 25)];
+    for (const splits of [null, [split("2026-01-20", null)]]) {
+      const { bars, onBasis } = barsOnBasis(served, { ...period, splits });
+      expect([onBasis, closes(bars)]).toEqual([false, [40, 25]]);
+    }
+    const none = [bar("2026-01-05", 20, null)];
+    expect(barsOnBasis(none, { ...period, splits: [] })).toEqual({ bars: none, onBasis: false });
+    // A split of no recorded size after the campaign's basis day touches nothing.
+    expect(barsOnBasis(served, { ...period, splits: [split("2026-02-03", null)] }).onBasis).toBe(true);
+  });
+
+  it("multiplies a price by the splits after its day and up to the basis day", () => {
+    const splits = [split("2026-01-20", 0.5), split("2026-02-10", 10)];
+    expect(splitPriceFactor(splits, "2026-01-05", "2026-02-02")).toBe(0.5);
+    expect(splitPriceFactor(splits, "2026-01-05", null)).toBe(5);
+    expect(splitPriceFactor(splits, "2026-01-20", "2026-02-02")).toBe(1);
+  });
+
+  it("keeps each bar's own as-traded close when they were adjusted for more than splits", () => {
+    // A spin-off adjusted the closes before 20 Jan by 0.8: $40 and $42 are stored as $32 and $33.60.
+    const served = [bar("2026-01-05", 32, 40), bar("2026-01-12", 33.6, 42), bar("2026-01-20", 35, 35), bar("2026-02-02", 36, 36)];
+    expect(closes(barsOnBasis(served, { ...period, splits: [] }).bars)).toEqual([40, 42, 35, 36]);
+  });
+
+  it("knows two days hold the same shares only from the prices' own adjustments", () => {
+    const served = [bar("2026-01-05", 20, 40), bar("2026-01-06", 10.004, 20), bar("2026-01-20", 21, 21), bar("2026-02-02", 22, null)];
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-06")).toBe(true);
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-20")).toBe(false);
+    // 18 Jan has no bar: it is read at 6 Jan's.
+    expect(sameSharesOnBars(served, "2026-01-05", "2026-01-18")).toBe(true);
+    expect(sameSharesOnBars(served, "2026-01-20", "2026-02-02")).toBe(false);
+    expect(sameSharesOnBars(served, "2026-01-02", "2026-01-05")).toBe(false);
+    // After the last bar a split wouldn't show, so nothing is known.
+    expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-01-06")).toBe(true);
+    expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-03-06")).toBe(false);
   });
 });

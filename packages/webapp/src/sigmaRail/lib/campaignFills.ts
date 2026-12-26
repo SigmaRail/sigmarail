@@ -1,4 +1,5 @@
 /** Classify a symbol's filled orders into pyramid adds vs scale-out tranches. */
+import type { CandleBar } from "../types";
 
 export type CampaignFillKind =
   | "test"
@@ -26,8 +27,6 @@ export type CampaignFill = {
    * fill when that fill left none open, the shares of the end of the run when some are open.
    */
   shares: number;
-  /** What the fill's shares are at the end of the run, after every later split it recorded. */
-  sharesAtEnd: number;
 };
 
 /**
@@ -62,9 +61,8 @@ export type PartShare = {
   /** The part share, in the shares after that split, and the price of one of them if recorded. */
   qty: number;
   price: number | null;
-  /** As `CampaignFill.shares` and `CampaignFill.sharesAtEnd`. */
+  /** As `CampaignFill.shares`. */
   shares: number;
-  sharesAtEnd: number;
 };
 
 export type Campaign = {
@@ -84,8 +82,8 @@ export type Campaign = {
    * gains are then unknown, never a guess.
    */
   basisKnown: boolean;
-  /** Whether `sharesAtEnd` is known too: also false when any split after the first fill has no size. */
-  endBasisKnown: boolean;
+  /** The day whose shares are the campaign's basis: its last fill's, or null for the end of the run. */
+  basisDay: string | null;
   /**
    * The oldest part share the run recorded no price for, when that alone is why the basis isn't
    * known: the shares match the record, and only what the payment was is missing. Null otherwise.
@@ -213,6 +211,79 @@ function sellLabel(kind: CampaignFillKind, qty: number): string {
 }
 
 /**
+ * What a price of `day` is multiplied by to be a price in the shares of `through` (null: the end
+ * of the run): the factors of the run's recorded splits between them. A split on `day` itself is
+ * already in that day's prices and shares. A split of no recorded size counts for nothing here;
+ * the caller checks for one.
+ */
+export function splitPriceFactor(splits: RecordedSplit[], day: string, through: string | null): number {
+  return splits.reduce(
+    (factor, split) =>
+      split.session > day && (through == null || split.session <= through) && split.split_factor != null && split.split_factor > 0
+        ? factor * split.split_factor
+        : factor,
+    1,
+  );
+}
+
+type PriceBar = Pick<CandleBar, "date" | "open" | "high" | "low" | "close" | "volume" | "closeunadj">;
+
+/**
+ * The chart's bars in the shares the campaign is counted in (#1499). They are served adjusted for
+ * every split up to today, also those after the run or the campaign ended, while fills are as
+ * traded. A bar from `from` to `to` is worth its as-traded close (`closeunadj`) times the run's
+ * recorded splits after it, up to `through`. The adjusted closes have no step at a split, so one
+ * scale holds for the whole chart: a bar outside those days, or with no as-traded close, takes the
+ * scale of the nearest such bar before it, or else of the first.
+ *
+ * `onBasis` is false when that can't be known: `splits` is null (the basis is unknown), a split
+ * in the period has no recorded size, or no bar in it has an as-traded close. The bars are then
+ * as they traded, beside the fills of their own day, and value nothing.
+ */
+export function barsOnBasis<T extends PriceBar>(
+  bars: T[],
+  { from, to, through, splits }: { from: string; to: string; through: string | null; splits: RecordedSplit[] | null },
+): { bars: T[]; onBasis: boolean } {
+  const asTraded = (bar: T) => (bar.closeunadj != null && bar.closeunadj > 0 && bar.close > 0 ? bar.closeunadj / bar.close : null);
+  const scaled = (bar: T, scale: number): T =>
+    scale === 1
+      ? bar
+      : { ...bar, open: bar.open * scale, high: bar.high * scale, low: bar.low * scale, close: bar.close * scale, volume: bar.volume / scale };
+  const sized =
+    splits != null &&
+    !splits.some((split) => split.session > from && (through == null || split.session <= through) && !(split.split_factor != null && split.split_factor > 0));
+  const scales = bars.map((bar) => {
+    const own = asTraded(bar);
+    return !sized || own == null || bar.date < from || bar.date > to ? null : own * splitPriceFactor(splits, bar.date, through);
+  });
+  let scale = scales.find((each) => each != null) ?? null;
+  if (scale == null) return { bars: bars.map((bar) => scaled(bar, asTraded(bar) ?? 1)), onBasis: false };
+  return {
+    bars: bars.map((bar, i) => {
+      scale = scales[i] ?? scale;
+      return scaled(bar, scale!);
+    }),
+    onBasis: true,
+  };
+}
+
+/**
+ * Whether the bars as served show no adjustment between two days, so that a price in the shares
+ * of one is a price in the shares of the other: known from the prices alone, without the run's
+ * splits (#1499). Each day is read at its bar, or the last before it. False when either has no
+ * as-traded close or is after the last bar, where a split wouldn't show. Stored prices are rounded, so a difference under 2% counts as none.
+ */
+export function sameSharesOnBars(bars: PriceBar[], day: string, other: string): boolean {
+  const lastBarDay = bars.at(-1)?.date ?? "";
+  const scaleOn = (date: string) => {
+    const bar = date > lastBarDay ? null : bars.filter((each) => each.date <= date).at(-1);
+    return bar?.closeunadj != null && bar.closeunadj > 0 && bar.close > 0 ? bar.closeunadj / bar.close : null;
+  };
+  const [a, b] = [scaleOn(day), scaleOn(other)];
+  return a != null && b != null && Math.abs(a / b - 1) < 0.02;
+}
+
+/**
  * The symbol's fills, oldest first, with the part shares its splits left. A split takes effect
  * before the open of its session, so the shares open are restated at each of the run's recorded
  * `splits` before a fill on or after it, and become the whole shares the run recorded holding.
@@ -242,7 +313,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   parsed.sort((a, b) => a.date.localeCompare(b.date));
 
   const recorded = [...(splits ?? [])].sort((a, b) => a.session.localeCompare(b.session));
-  const fills: Array<Omit<CampaignFill, "shares" | "sharesAtEnd">> = [];
+  const fills: Array<Omit<CampaignFill, "shares">> = [];
   const parts: Array<Pick<PartShare, "date" | "qty" | "price">> = [];
   let basisKnown = splits != null;
   let openQty = 0;
@@ -311,22 +382,11 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   }
 
   const firstFill = fills[0]?.date ?? "";
-  // One share of `day` in the shares after every later split, up to `through` (null: all of them).
-  // A split on `day` itself has already been applied to that day's fills and part share.
-  const restatedFrom = (day: string, through: string | null) =>
-    recorded.reduce(
-      (each, split) =>
-        split.session > day && (through == null || split.session <= through) && split.split_factor != null && split.split_factor > 0
-          ? each / split.split_factor
-          : each,
-      1,
-    );
-  const onBases = <T extends { date: string; qty: number }>(row: T) => ({
+  const onBasis = <T extends { date: string; qty: number }>(row: T) => ({
     ...row,
-    shares: wholeIfClose(row.qty * restatedFrom(row.date, basisDay)),
-    sharesAtEnd: wholeIfClose(row.qty * restatedFrom(row.date, null)),
+    shares: wholeIfClose(row.qty / splitPriceFactor(recorded, row.date, basisDay)),
   });
-  const partShares = parts.map(onBases);
+  const partShares = parts.map(onBasis);
   const unpriced = partShares.find((part) => partShareCash(part) == null) ?? null;
   const unpricedPartShare = fills.length > 0 && basisKnown ? unpriced : null;
   if (unpriced) basisKnown = false;
@@ -339,7 +399,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       split.split_factor > 0,
   );
   return {
-    fills: fills.map(onBases),
+    fills: fills.map(onBasis),
     partShares,
     splits: basisKnown
       ? applied.map((split) => ({
@@ -349,9 +409,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
         }))
       : [],
     basisKnown: fills.length === 0 || basisKnown,
-    endBasisKnown:
-      fills.length === 0 ||
-      (basisKnown && !recorded.some((split) => split.session > firstFill && !(split.split_factor != null && split.split_factor > 0))),
+    basisDay,
     unpricedPartShare,
   };
 }
@@ -454,8 +512,7 @@ export type CampaignMarkPoint = {
 
 /**
  * Mark-to-market of the whole campaign at each bar close (fills dated that day or earlier). The
- * bars' closes are adjusted for every split, so the shares are those of the end of the run,
- * whatever basis the campaign's box is on (#1499).
+ * bars are on the campaign's share basis, as its fills' `shares` are: see `barsOnBasis` (#1499).
  */
 export function campaignMarkSeries(
   fills: CampaignFill[],
@@ -465,8 +522,8 @@ export function campaignMarkSeries(
   if (fills.length === 0 || bars.length === 0) return [];
   // A part share leaves at its split, before that session's fills.
   const events = [
-    ...partShares.map((part) => ({ date: part.date, side: "sell" as const, cash: partShareCash(part) ?? 0, shares: part.sharesAtEnd })),
-    ...fills.map((f) => ({ date: f.date, side: f.side, cash: f.qty * f.price, shares: f.sharesAtEnd })),
+    ...partShares.map((part) => ({ date: part.date, side: "sell" as const, cash: partShareCash(part) ?? 0, shares: part.shares })),
+    ...fills.map((f) => ({ date: f.date, side: f.side, cash: f.qty * f.price, shares: f.shares })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   let ei = 0;
   let cashIn = 0;

@@ -409,8 +409,8 @@ def test_get_ticker_candles() -> None:
     client = MagicMock()
     sep_res = MagicMock()
     sep_res.result_rows = [
-        (date(2026, 1, 2), 100.0, 105.0, 99.0, 104.0, 1000000.0, 104.0),
-        (date(2026, 1, 5), 104.0, 108.0, 103.0, 107.0, 1200000.0, 107.0),
+        (date(2026, 1, 2), 100.0, 105.0, 99.0, 104.0, 1000000.0, 104.0, 208.0),
+        (date(2026, 1, 5), 104.0, 108.0, 103.0, 107.0, 1200000.0, 107.0, None),
     ]
 
     t_res = MagicMock()
@@ -423,6 +423,30 @@ def test_get_ticker_candles() -> None:
     assert out["count"] == 2
     assert out["candles"][0]["open"] == 100.0
     assert out["meta"]["name"] == "NVIDIA CORP"
+    # The close as it traded, before a later 2-for-1; a missing one is unknown, never 0 (#1499).
+    assert [c["closeunadj"] for c in out["candles"]] == [208.0, None]
+
+
+def test_get_ticker_candles_reads_the_close_as_traded_from_the_second_table_too() -> None:
+    """With no row in daily_prices the bars come from screener_price_tech_daily, whose closeunadj
+    is served as stored: $208 as traded beside $104 adjusted for a later 2-for-1 (#1499)."""
+    from datetime import date
+    from screens.run_artifacts import get_ticker_candles
+
+    row = {"date": date(2026, 1, 2), "open": 100.0, "high": 105.0, "low": 99.0, "close": 104.0,
+           "volume": 1000000.0, "closeadj": 103.0, "closeunadj": 208.0}
+
+    def query(sql, parameters=None):
+        if "FROM screener_price_tech_daily" not in sql:
+            return MagicMock(result_rows=[])
+        columns = sql.split("SELECT ")[1].split(" FROM ")[0].split(",")
+        return MagicMock(result_rows=[tuple(row.get(column.strip()) for column in columns)])
+
+    client = MagicMock()
+    client.query.side_effect = query
+    out = get_ticker_candles(client, "NVDA", "2026-01-01", "2026-01-10")
+    assert (out["source"], out["count"]) == ("screener_price_tech_daily", 1)
+    assert (out["candles"][0]["close"], out["candles"][0]["closeunadj"]) == (104.0, 208.0)
 
 
 @pytest.mark.django_db
@@ -1387,6 +1411,22 @@ def test_the_session_record_is_read_once_for_a_run_with_orders_and_not_for_one_w
     no_orders = _run_with_sessions({"orders": []}, _session_record({}))
     assert get_run_closed_trades(no_orders, "run-1")["open_trades"] == []
     assert _reads_of_the_session_record(no_orders) == 0
+
+
+def test_a_run_with_closed_trades_and_no_orders_serves_the_splits_it_recorded() -> None:
+    """#1499: the trade chart needs them to value the bars of such a trade. An empty list is no
+    split; no record at all is unknown."""
+    from screens.run_artifacts import get_run_closed_trades
+
+    payload = {"totalPerformance": {"closedTrades": [
+        {"id": "t-1", "symbol": "BBB", "entryPrice": 20, "exitPrice": 21, "quantity": 200, "profitLoss": 200}]}}
+    split = _split_of("BBB", "2026-01-20", 0.5, 200, 42.0)
+    client = _run_with_sessions(payload, _session_record({}, [split]))
+    assert get_run_closed_trades(client, "run-1")["splits"] == {"BBB": [
+        {"session": "2026-01-20", "split_factor": 0.5, "quantity_after": 200.0, "reference_price": 42.0, "part_share_price": 21.0}]}
+    assert _reads_of_the_session_record(client) == 1
+    assert get_run_closed_trades(_run_with_sessions(payload, _session_record({})), "run-1")["splits"] == {}
+    assert get_run_closed_trades(_run_with_sessions(payload, None), "run-1")["splits"] is None
 
 
 def test_a_filter_that_matches_nothing_is_not_an_unknown_count() -> None:

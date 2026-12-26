@@ -518,11 +518,12 @@ def get_run_closed_trades(
         from sigmarail.features.backtest_report import _read_v3_sessions
         from sigmarail.features.open_lots import price_open_lots, recorded_splits
 
-        # The session record is read only when the caller wants the lots and the run has orders:
-        # its splits decide which lots are still held (#1499). Whether a sale reduced a lot
-        # doesn't depend on them.
-        wants_lots = with_open_lots and bool(_extract_orders_from_payload(payload))
-        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_lots else None
+        # The session record is read only when the caller wants the lots and the run has orders or
+        # closed trades: its splits decide which lots are still held, and put a trade's chart on
+        # one share basis, with or without orders (#1499). Whether a sale reduced a lot doesn't
+        # depend on them.
+        wants_splits = with_open_lots and bool(raw_trades or _extract_orders_from_payload(payload))
+        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_splits else None
         splits = recorded_splits(v3_sessions)
         lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
         held = [_open_lot(sym, lot) for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots
@@ -1255,7 +1256,8 @@ def get_ticker_candles(
     if not start_date or not end_date:
         raise ValueError("start_date and end_date are required")
 
-    # Try tables in order of coverage: daily_prices (ETFs & stocks) -> screener_price_tech_daily -> sep
+    # Tables in order of coverage. Each keeps the close as traded (closeunadj) beside prices
+    # adjusted for every later split.
     candidate_tables = [
         "daily_prices",
         "screener_price_tech_daily",
@@ -1267,7 +1269,7 @@ def get_ticker_candles(
     for tbl in candidate_tables:
         try:
             sql = (
-                f"SELECT date, open, high, low, close, volume, closeadj"
+                f"SELECT date, open, high, low, close, volume, closeadj, closeunadj"
                 f" FROM {tbl} FINAL"
                 f" WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s"
                 f" ORDER BY date ASC"
@@ -1293,6 +1295,7 @@ def get_ticker_candles(
                 "close": float(r[4] or 0.0),
                 "volume": float(r[5] or 0.0),
                 "closeadj": float(r[6] or 0.0),
+                "closeunadj": float(r[7]) if r[7] else None,
             })
 
     meta = {"name": "", "sector": "", "industry": "", "category": ""}
