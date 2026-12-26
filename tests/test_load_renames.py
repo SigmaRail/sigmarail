@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
+import socket
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -214,7 +217,7 @@ def test_the_nightly_log_gets_one_summary_line_with_would_apply_and_refused_coun
 
 
 def _args(**overrides):
-    base = dict(no_renames=False, download=True, tickers=None, years=None, tables=None)
+    base = dict(no_renames=False, download=True, tickers=None, years=None, tables=None, start_date=None, end_date=None)
     base.update(overrides)
     return argparse.Namespace(**base)
 
@@ -237,19 +240,21 @@ def test_only_a_full_successful_download_checks_renames(overrides, ok, expected)
 
 
 @pytest.mark.parametrize(
-    "overrides, ok, expected",
+    "overrides, ok, why_not",
     [
-        ({}, True, True),
-        ({"no_renames": True}, True, True),
-        ({"tables": ["actions", "tickers"]}, True, False),
-        ({"tickers": ["IESC"]}, True, False),
-        ({"years": "5"}, True, False),
-        ({"download": False}, True, False),
-        ({}, False, False),
+        ({}, True, ""),
+        ({"no_renames": True}, True, ""),
+        ({"tables": ["actions", "tickers"]}, True, "it isn\'t a full daily load: it has --tables"),
+        ({"tickers": ["IESC"]}, True, "it isn\'t a full daily load: it has --tickers"),
+        ({"years": "5"}, True, "it isn\'t a full daily load: it has --years"),
+        ({"start_date": "2026-11-01"}, True, "it isn\'t a full daily load: it has --start-date"),
+        ({"end_date": "2026-11-30"}, True, "it isn\'t a full daily load: it has --end-date"),
+        ({"download": False}, True, "nothing was downloaded"),
+        ({}, False, "a download failed"),
     ],
 )
-def test_only_a_full_successful_download_builds_ticker_identity(overrides, ok, expected):
-    assert load.should_build_ticker_identity(_args(**overrides), ok) is expected
+def test_only_a_full_successful_download_builds_ticker_identity(overrides, ok, why_not):
+    assert load.ticker_identity_not_due(_args(**overrides), ok) == why_not
 
 
 def _recorded(loader):
@@ -278,6 +283,36 @@ def test_a_window_that_did_not_load_is_not_recorded(tmp_path, renamer, monkeypat
     assert _recorded(loader) is None
 
 
+def test_a_window_is_recorded_as_it_loads_so_a_later_download_that_fails_does_not_lose_it(tmp_path, renamer, monkeypatch):
+    """The next night has the rows, so it doesn't fetch the symbol again."""
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    loader = _Loader(tmp_path, _Client(), rows={"SEP": 1})  # no SFP: its download raises
+    loader.served = {"SEP": ["MERCQ"]}
+    with pytest.raises(load.RenameStepError):
+        load.apply_new_renames(loader, today=TODAY)
+    assert _recorded(loader) == {"MERCQ": TODAY.isoformat()}
+
+
+def test_a_fundamentals_window_is_recorded_as_it_loads(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "fundamentals_symbols_to_fetch", lambda *_: ["ECHO"])
+    first = fundamentals_renames.COVERED_TABLES[0].name.upper()
+    loader = _Loader(tmp_path, _Client(), rows={first: 1})  # the second table's download raises
+    loader.served = {first: ["ECHO"]}
+    with pytest.raises(KeyError):
+        load.fetch_renamed_fundamentals(loader, MagicMock(), TODAY)
+    assert _recorded(loader) == {"ECHO": TODAY.isoformat()}
+
+
+def test_a_later_recorded_day_is_not_replaced_by_an_earlier_one(tmp_path, renamer, monkeypatch):
+    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    loader = _Loader(tmp_path, _Client(), rows={"SEP": 1, "SFP": 0})
+    loader.served = {"SEP": ["MERCQ", "ECHO"]}
+    (tmp_path / load.WINDOWS_FETCHED).write_text('{"MERCQ": "2026-12-05", "ECHO": "2026-11-30"}')
+    load.apply_new_renames(loader, today=TODAY)
+    assert _recorded(loader) == {"MERCQ": "2026-12-05", "ECHO": "2026-12-02"}
+
+
 def test_the_fundamentals_fetch_is_recorded_too(tmp_path, monkeypatch):
     monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
     monkeypatch.setattr(load, "fundamentals_symbols_to_fetch", lambda *_: ["MERCQ", "ECHO"])
@@ -295,14 +330,15 @@ def test_the_recorded_windows_are_cleared_only_after_the_build(tmp_path, monkeyp
     loader = _Loader(tmp_path, _Client())
     (tmp_path / load.WINDOWS_FETCHED).write_text('{"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"}')
     build = MagicMock(side_effect=RuntimeError("Memory limit exceeded"))
-    monkeypatch.setattr(ticker_identity, "build_table", build)
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", build)
+    monkeypatch.setattr(load.app_config, "mode", "prod")
     assert load.build_ticker_identity(loader, today=TODAY) is False
     assert "TICKER IDENTITY FAILED: Memory limit exceeded" in capsys.readouterr().out
     assert _recorded(loader) == {"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"}
 
     build.side_effect, build.return_value = None, {**BUILT, "not_kept": {"ZZZ": "2026-11-02"}}
     assert load.build_ticker_identity(loader, today=TODAY) is True
-    assert build.call_args.args == (loader.client, TODAY, {"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"})
+    assert build.call_args.args == ("prod", TODAY, {"MERCQ": "2026-11-01", "ZZZ": "2026-11-02"})
     assert capsys.readouterr().out == (
         "TICKER IDENTITY: 49,000 rows for 21,000 securities; 30 with prices after their last price in TICKERS; "
         "3 with a fetched window\n"
@@ -350,9 +386,44 @@ def test_the_daily_load_runs_the_rename_step_read_only_after_the_load_and_before
     assert step.call_args.kwargs["apply"] is True
 
 
+def test_a_dated_load_does_not_build_ticker_identity_and_says_why(monkeypatch, capsys):
+    build = MagicMock()
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", build)
+    argv = ["--download", "--no-heal", "--start-date", "2026-11-01", "--end-date", "2026-11-30"]
+    assert _run_main(monkeypatch, argv, MagicMock(return_value=[]))[0] == 0
+    build.assert_not_called()
+    assert (
+        "TICKER IDENTITY: not built, because it isn't a full daily load: it has --start-date and --end-date\n"
+        in capsys.readouterr().out
+    )
+
+
+def test_a_build_that_runs_over_is_stopped_and_the_load_finishes(tmp_path, monkeypatch, capsys):
+    """The database takes the connection and never answers, so no limit of the server's can end the build."""
+    monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
+    monkeypatch.setattr(load, "edges_in_downloads", MagicMock(return_value={}))
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        # An empty folder for the config, and a password and key, so that no stored credential is looked up.
+        for name, value in {
+            "HOME": tmp_path, "SHARADAR_API_KEY": "none", "DATABASE_HOST": "127.0.0.1", "DATABASE_USER": "nobody",
+            "DATABASE_HTTP_PORT": silent.getsockname()[1], "DATABASE_PASSWORD": "none", "DATABASE_NAME": "none",
+        }.items():
+            monkeypatch.setenv(f"SIGMARAIL_{name}", str(value))
+        monkeypatch.setattr(ticker_identity, "BUILD_SECONDS", 6)
+        begun = time.monotonic()
+        code, steps = _run_main(monkeypatch, ["--download", "--backup"], MagicMock(return_value=[]))
+        took = time.monotonic() - begun
+        silent.settimeout(1)
+        silent.accept()  # the build had connected: it was not stopped before it began
+    assert code == 0 and steps[-1] == "loader.backup_csv_files"
+    assert "TICKER IDENTITY FAILED: the build was stopped after 6 seconds" in capsys.readouterr().out
+    assert 6 <= took < 20
+    assert multiprocessing.active_children() == []
+
+
 def test_ticker_identity_is_built_after_the_renames_and_the_heal_and_never_fails_the_load(monkeypatch):
     table = MagicMock(side_effect=RuntimeError("Memory limit exceeded"))
-    monkeypatch.setattr(ticker_identity, "build_table", table)
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", table)
     monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
     order = MagicMock()
     order.fundamentals.return_value, order.edges.return_value = [], {}

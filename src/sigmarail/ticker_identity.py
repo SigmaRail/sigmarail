@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import time
 from dataclasses import dataclass, replace
 from datetime import date
@@ -85,6 +86,13 @@ MEMORY_LIMIT = 1_500_000_000
 #: Threads one query may use. A second one saves a quarter to a third of the time and takes twice the memory: with it,
 #: pieces of ``sep`` and ``daily`` don't fit in ``MEMORY_LIMIT``.
 THREADS = 1
+#: Seconds one query of the ``ticker_identity`` build may run before the server stops it. Reading the names and their
+#: holders took 36 to 38 seconds on staging. Below the client's own wait of 300 (``send_receive_timeout``), so that the
+#: server is the one to stop it.
+BUILD_QUERY_SECONDS = 240
+#: Seconds the whole build may take before its process is stopped. Provisional: it is fixed once a load that brings a
+#: quarter of ``sf3`` has been measured (#1531).
+BUILD_SECONDS = 900
 PIECES = 32
 EXAMPLES = 5
 #: The most holders of one name the report works with. A name with more is listed and its rows
@@ -254,7 +262,7 @@ FROM {_carried("spans AS s")} ORDER BY ticker, held_to, permaticker"""
 def _fetched_facts() -> str:
     """The days windows were fetched, as ``t``, ``known``, ``p`` and ``day``: those stored, and those the load tells of.
 
-    A stored one is its row's security's (``known``). The load knows only the symbol it downloaded.
+    A stored one is its row's security's (``known``). The load tells only the symbol it downloaded.
     """
     return f"""SELECT ticker AS t, 1 AS known, permaticker AS p, assumeNotNull(window_fetched) AS day
                FROM {IDENTITY} WHERE window_fetched IS NOT NULL
@@ -272,8 +280,9 @@ def table_sql(prices: Sequence[str]) -> str:
     name that end on one day are one row, with the evidence of each. A stored placeholder in ``prices`` (those
     of ``sep`` and ``sfp`` that exist) has a row from its first to its last day.
 
-    A window that was fetched counts for the holder it was stored with, and otherwise for the holder on that
-    day, the latest one where several fit. Two holders alike in all of that both have it.
+    One holder has each fetch: the one it was stored with, and otherwise the security whose rename caused it. That
+    is the last holder a rename gave the name to by that day, or, where no rename dates one, the security on the
+    ticker list under the name. A stored one whose security has no row under the name any more goes to nobody.
 
     Parameters: ``today``; the carry-ons (``carried_parameters``); ``fetched_s`` and ``fetched_day``, the symbols
     whose windows the load fetched and the days, in step.
@@ -286,7 +295,10 @@ def table_sql(prices: Sequence[str]) -> str:
         for name in prices
     )
     # ``h`` is a holder and ``f`` a fetch, as ``held`` and ``facts`` have them: the holder with the greatest has the fetch.
-    fits = "({f}.1 = 1 AND {f}.2 = {h}.1, {h}.2 <= {f}.3, {h}.3, {h}.2)"
+    # The security renamed can have been delisted by then, so the ticker list counts as much as a last day after the
+    # fetch. No two are equal: a security has one row per name and last day.
+    listed = f"has(splitByChar('+', {{h}}.4), '{TICKERS}')"
+    fits = "({f}.1 = 1 AND {f}.2 = {h}.1, {h}.2 <= {f}.3, " f"{{h}}.3 >= {{f}}.3 OR {listed}, {{h}}.2, {listed}, {{h}}.3, {{h}}.1)"
     better = f"{fits.format(h='x', f='f')} > {fits.format(h='h', f='f')}"
     return f"""{identity_ctes()},
 dated AS (
@@ -317,7 +329,7 @@ SELECT h.1 AS permaticker, s AS ticker, nullIf(h.2, {always}) AS held_from, null
 FROM (
     SELECT n.s AS s, arrayJoin(n.held) AS h,
            arrayMax(arrayPushBack(arrayMap(f -> f.3, arrayFilter(
-               f -> NOT arrayExists(x -> {better}, n.held), w.facts)), {always})) AS day
+               f -> (f.1 = 0 OR f.2 = h.1) AND NOT arrayExists(x -> {better}, n.held), w.facts)), {always})) AS day
     FROM named AS n LEFT JOIN fetched AS w ON w.t = n.s
 )"""
 
@@ -328,19 +340,22 @@ def build_table(client: Any, today: date, fetched: Mapping[str, str]) -> Dict[st
     ``fetched`` is the symbols whose windows the load downloaded after a rename, with the days. The rows are
     built in a second table, checked, and swapped in by one statement: a build that fails raises, and the
     rows before it stay. ``not_kept`` in the result has the fetches, stored or told, whose name has no
-    row any more: the caller keeps them for the next build.
+    row any more: the caller keeps them for the next build. The server stops a query that runs past
+    ``BUILD_QUERY_SECONDS``.
     """
-    settings = _settings(MEMORY_LIMIT)
-    prices = [name for name in PRICE_TABLES if name in _present(client, PRICE_TABLES)]
-    if IDENTITY not in _present(client, [IDENTITY]):
+    # A server set to end a query at its limit with the rows it has so far would give a table that lacks some.
+    settings = {**_settings(MEMORY_LIMIT), "max_execution_time": BUILD_QUERY_SECONDS, "timeout_overflow_mode": "throw"}
+    present = _present(client, [*PRICE_TABLES, IDENTITY], settings)
+    prices = [name for name in PRICE_TABLES if name in present]
+    if IDENTITY not in present:
         raise RuntimeError(f"{IDENTITY} does not exist: apply the schema first")
     carried: List[Tuple[str, str]] = []
     if prices:
         found = client.query(carried_on_sql(prices), parameters={"today": today}, settings=settings).result_rows
         carried = [(row[0], str(row[3])) for row in found]
     told = {"fetched_s": list(fetched), "fetched_day": list(fetched.values())}
-    client.command(f"DROP TABLE IF EXISTS {IDENTITY_NEW}")
-    client.command(f"CREATE TABLE {IDENTITY_NEW} AS {IDENTITY}")
+    client.command(f"DROP TABLE IF EXISTS {IDENTITY_NEW}", settings=settings)
+    client.command(f"CREATE TABLE {IDENTITY_NEW} AS {IDENTITY}", settings=settings)
     client.command(
         f"INSERT INTO {IDENTITY_NEW} (permaticker, ticker, held_from, held_to, evidence, window_fetched)\n{table_sql(prices)}",
         parameters={"today": today, **carried_parameters(carried), **told}, settings=settings,
@@ -369,12 +384,55 @@ def build_table(client: Any, today: date, fetched: Mapping[str, str]) -> Dict[st
         "GROUP BY t ORDER BY t",
         parameters=told, settings=settings,
     ).result_rows
-    client.command(f"EXCHANGE TABLES {IDENTITY_NEW} AND {IDENTITY}")
-    client.command(f"DROP TABLE {IDENTITY_NEW}")
+    client.command(f"EXCHANGE TABLES {IDENTITY_NEW} AND {IDENTITY}", settings=settings)
+    client.command(f"DROP TABLE {IDENTITY_NEW}", settings=settings)
     return {
         "rows": int(rows), "securities": int(securities), "windows_fetched": int(windows),
         "carried_on": len(carried), "not_kept": {ticker: day for ticker, day in not_kept},
     }
+
+
+def _send_build(answer: Any, mode: str, today: date, fetched: Mapping[str, str]) -> None:
+    """The build's own process: send ``build_table``'s result, or why it failed."""
+    from sigmarail.config import app_config
+    from sigmarail.database import get_client
+
+    app_config.mode = mode
+    try:
+        answer.send((build_table(get_client(), today, fetched), ""))
+    except Exception as e:
+        answer.send((None, str(e) or type(e).__name__))
+
+
+def build_in_own_process(mode: str, today: date, fetched: Mapping[str, str]) -> Dict[str, Any]:
+    """``build_table`` in a process of its own, on the database of ``mode``, stopped after ``BUILD_SECONDS``.
+
+    It raises if the build fails or is stopped. The build swaps its table in itself, so a stopped one leaves the
+    rows before it, unless the swap was already made; the next build drops what it left.
+    """
+    # A new interpreter, not a copy of this one: a copy would share the load's open connections.
+    context = multiprocessing.get_context("spawn")
+    answer, sending = context.Pipe(duplex=False)
+    process = context.Process(target=_send_build, args=(sending, mode, today, dict(fetched)), daemon=True)
+    try:
+        process.start()
+        # The process has its own end now. With this one closed, a process that dies ends the wait.
+        sending.close()
+        if not answer.poll(BUILD_SECONDS):
+            raise RuntimeError(f"the build was stopped after {BUILD_SECONDS} seconds")
+        try:
+            built, failure = answer.recv()
+        except EOFError:
+            process.join()
+            raise RuntimeError(f"the build's process ended early, with exit code {process.exitcode}") from None
+    finally:
+        answer.close()
+        if process.pid is not None:
+            process.kill()
+            process.join()
+    if built is None:
+        raise RuntimeError(failure)
+    return built
 
 
 def conflicts_sql() -> str:
@@ -1289,10 +1347,10 @@ def _settings(memory: int) -> Dict[str, Any]:
     }
 
 
-def _present(client: Any, names: Sequence[str]) -> set:
+def _present(client: Any, names: Sequence[str], settings: Optional[Mapping[str, Any]] = None) -> set:
     found = client.query(
         "SELECT name FROM system.tables WHERE database = currentDatabase() AND name IN {names:Array(String)}",
-        parameters={"names": list(names)},
+        parameters={"names": list(names)}, settings=settings,
     )
     return {row[0] for row in found.result_rows}
 

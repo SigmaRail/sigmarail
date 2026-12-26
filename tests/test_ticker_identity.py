@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from sigmarail import fundamentals_renames as fr, ticker_identity as ti
+from sigmarail import fundamentals_renames as fr, load, ticker_identity as ti
 from sigmarail.sql_script import split_sql_statements
 from tests.support.clickhouse_server import own_database, private_server
 from tests.support.fundamentals_local import needs_local
@@ -1467,7 +1469,9 @@ def test_a_second_build_changes_nothing_and_neither_writes_another_table(stored)
     assert _contents(stored) == before
     comment = "SELECT comment FROM system.tables WHERE database = currentDatabase() AND name = 'ticker_identity'"
     assert stored.query(comment).result_rows == [(
-        "Which security held each ticker, and when: one row per permaticker, ticker and span (ADR 0142 rule 2).",
+        "Which security held each ticker, and when: one row per permaticker, ticker and span (ADR 0142 rule 2). "
+        "It says who held a name, not who owns a stored row: a reader also applies rule 4 (Life, from the first price "
+        "in TICKERS) and counts each security once.",
     )]
 
 
@@ -1511,6 +1515,54 @@ def test_a_fetched_day_stays_when_nothing_dates_the_next_holder(stored):
     ]
 
 
+def _windows(client, ticker):
+    """The holders of a name with the day each has: (permaticker, held_from, window_fetched)."""
+    return [(p, first, day) for p, _, first, _, _, day in _stored(client, ticker)]
+
+
+def test_a_fetch_no_rename_dates_goes_to_the_security_on_the_ticker_list_only(stored):
+    """Nothing dates either holder of NL: 2 is listed under it, and a delisted one held it by its numbered key."""
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("1", None, None), ("2", None, "2026-11-10")]
+    # The order of the numbers doesn't matter.
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '1' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate) VALUES ('SEP', '9', 'NL1', 'Y', '2000-01-03')"
+    )
+    stored.command("TRUNCATE TABLE ticker_identity")
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("2", None, "2026-11-10"), ("9", None, None)]
+
+
+def test_a_stored_day_stays_even_where_another_security_fits_it_better(stored):
+    ti.build_table(stored, TODAY, {})
+    stored.command(
+        "ALTER TABLE ticker_identity UPDATE window_fetched = '2026-11-10' WHERE permaticker = '1' AND ticker = 'NL' "
+        "SETTINGS mutations_sync = 1"
+    )
+    ti.build_table(stored, TODAY, {})
+    assert _windows(stored, "NL") == [("1", None, "2026-11-10"), ("2", None, None)]
+
+
+def test_a_fetch_goes_to_the_security_on_the_ticker_list_even_if_its_prices_ended_before_it(stored):
+    """2 was delisted just after its rename. No last day is known for 1 under the name, so by the dates it would fit better."""
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '2' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '2', 'NL', 'Y', '2010-01-04', '2026-11-05')"
+    )
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("1", None, None), ("2", None, "2026-11-10")]
+
+
+def test_a_stored_day_is_not_passed_to_another_security(stored):
+    """The ticker list no longer names 2 under NL, so its day goes to nobody, not to 1."""
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '2' SETTINGS mutations_sync = 1")
+    ti.build_table(stored, TODAY, {})
+    assert _windows(stored, "NL") == [("1", None, None)]
+
+
 def test_a_fetch_whose_name_has_no_row_is_handed_back(stored):
     """ZZZ was never held, and TA's rows go when neither list names it any more."""
     assert ti.build_table(stored, TODAY, {"TA": "2026-11-10", "ZZZ": "2026-11-11"})["not_kept"] == {"ZZZ": "2026-11-11"}
@@ -1537,6 +1589,64 @@ def test_a_build_that_fails_leaves_the_rows_before_it(stored, monkeypatch, broke
     monkeypatch.undo()
     ti.build_table(stored, TODAY, {})
     assert _stored(stored) == before
+
+
+class _Settings:
+    """The client, noting the statement and settings of every call."""
+
+    def __init__(self, client):
+        self.client, self.calls = client, []
+
+    def __getattr__(self, name):
+        def call(sql, *args, settings=None, **kwargs):
+            self.calls.append((sql, settings or {}))
+            return getattr(self.client, name)(sql, *args, settings=settings, **kwargs)
+        return call
+
+
+def test_the_server_stops_a_slow_query_of_the_build_and_the_load_goes_on(stored, monkeypatch, tmp_path, capsys):
+    ti.build_table(stored, TODAY, {"TA": "2026-11-10"})
+    before = _stored(stored)
+    table_sql = ti.table_sql
+    columns = "permaticker, ticker, held_from, held_to, evidence, window_fetched"
+    # Minutes of work, were it left to finish.
+    slow = "(SELECT sum(cityHash64(number)) FROM numbers(1000000000000)) != 1"
+    monkeypatch.setattr(ti, "table_sql", lambda prices: f"SELECT {columns} FROM ({table_sql(prices)}) WHERE {slow}")
+    monkeypatch.setattr(ti, "BUILD_QUERY_SECONDS", 2)
+    monkeypatch.setattr(ti, "build_in_own_process", lambda mode, today, fetched: ti.build_table(stored, today, fetched))
+    begun = time.monotonic()
+    assert load.build_ticker_identity(SimpleNamespace(data_dir=tmp_path), TODAY) is False
+    assert time.monotonic() - begun < 30
+    printed = capsys.readouterr().out
+    assert printed.startswith("TICKER IDENTITY FAILED: ") and "TIMEOUT_EXCEEDED" in printed
+    assert _stored(stored) == before
+
+
+def test_every_call_of_the_build_has_the_time_limit(stored):
+    client = _Settings(stored)
+    ti.build_table(client, TODAY, {})
+    assert [sql.split()[0] for sql, _ in client.calls] == [
+        "SELECT", "WITH", "DROP", "CREATE", "INSERT", "SELECT", "SELECT", "SELECT", "EXCHANGE", "DROP",
+    ]
+    assert {(s.get("max_execution_time"), s.get("timeout_overflow_mode")) for _, s in client.calls} == {(240, "throw")}
+
+
+def test_the_build_runs_in_a_process_of_its_own(stored, port, monkeypatch, tmp_path):
+    database = stored.query("SELECT currentDatabase()").result_rows[0][0]
+    # Test mode looks up no stored credential, and refuses the production database.
+    (tmp_path / "config-test.yaml").write_text(json.dumps({"database": {
+        "host": "127.0.0.1", "http_port": port, "port": 9001, "user": "default", "password": "", "database": database,
+    }}))
+    monkeypatch.setenv("SIGMARAIL_HOME", str(tmp_path))
+    # Only this process has the patch, so a build made here would fail.
+    monkeypatch.setattr(ti, "table_sql", None)
+    built = ti.build_in_own_process("test", TODAY, {"TA": "2026-11-10", "ZZZ": "2026-11-11"})
+    assert built == {"rows": 59, "securities": 32, "windows_fetched": 1, "carried_on": 7, "not_kept": {"ZZZ": "2026-11-11"}}
+    assert _windows(stored, "TA") == [("34", None, None), ("35", "2006-01-05", "2026-11-10")]
+    # Its failure comes back too.
+    stored.command("DROP TABLE ticker_identity SYNC")
+    with pytest.raises(RuntimeError, match="ticker_identity does not exist: apply the schema first"):
+        ti.build_in_own_process("test", TODAY, {})
 
 
 def test_an_empty_ticker_list_does_not_empty_the_table(stored):
