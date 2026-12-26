@@ -14,7 +14,9 @@ vendor tables and counts what ADR 0142 rule 4 says of every row:
 - ``placeholder``: it is already stored under an ``UNKNOWN:`` name (ADR 0145).
 
 An owner that isn't proven is never guessed: those rows are counted as unmatched, and the report
-says how many unbroken runs they would form (rule 5). The rename tests of rule 6 are not repeated
+says how many unbroken runs they would form (rule 5). Where a delisted security's prices carry on
+after its last price in TICKERS, its life ends with them (rule 4): the report works those out first,
+from the stored rows, afresh on every run (``carried_on_sql``). The rename tests of rule 6 are not repeated
 here; ``sigmarail-price-renames`` and ``sigmarail-fundamentals-renames`` report them.
 
 The command cannot write: every query carries ClickHouse's ``readonly`` setting, so the server
@@ -53,9 +55,13 @@ from sigmarail.price_renames import PRICE_TABLES, PriceRenamer, ReadOnlyClient, 
 
 #: A gap in a ticker's price rows longer than this ends a run (ADR 0142 rules 4 and 5).
 GAP_DAYS = 10
-#: Gaps the report counts runs of unmatched rows at. Rule 5 sets ten days for prices; the gap for
-#: the fundamentals tables is the owner's to choose, and a quarter or a year between rows is usual there.
-RUN_GAPS = (GAP_DAYS, 100, 400)
+#: A carry-on's first price is within this many times, either way, of the one before it (rule 4, **Life**).
+MOST_MOVE = 10
+#: The gap rule 5 proposes for the fundamentals tables, enough to bridge a quarter. The owner has not answered yet.
+PROPOSED_GAP_DAYS = 100
+#: Gaps the report counts runs of unmatched rows at: rule 5's for prices, the one it proposes for the
+#: fundamentals tables, and one that bridges a year.
+RUN_GAPS = (GAP_DAYS, PROPOSED_GAP_DAYS, 400)
 #: Bytes one query may use. The server stops a query at about 1.86 GiB.
 MEMORY_LIMIT = 1_500_000_000
 PIECES = 32
@@ -190,19 +196,27 @@ spans AS (
 )"""
 
 
+def _carried(sql: str) -> str:
+    """``sql`` joined, as ``e`` on ``s.p``, to the carry-ons the query is told of (``carried_on_sql``)."""
+    return f"""{sql} LEFT JOIN (
+        SELECT x.1 AS p, max(x.2) AS until
+        FROM (SELECT arrayJoin(arrayZip({{carried_p:Array(String)}}, {{carried_to:Array(Date)}})) AS x) GROUP BY p
+    ) AS e ON e.p = s.p"""
+
+
 def identity_sql() -> str:
     """Which security held each ticker, and when: one row per ``permaticker``, ``ticker`` and span.
 
     ``held_from`` is NULL where no rename records the day the security took the name, ``held_to``
     (the first day it no longer held it) where it still holds it. ``evidence`` names what the row
     rests on: ``tickers`` (its name on the ticker list), ``rename`` (ACTIONS), ``numbered_key`` (a
-    delisted security's key is the name with a number added; it held the name through its last price).
-    An empty ``permaticker`` is a holder ACTIONS shows and no list identifies.
+    delisted security's key is the name with a number added; it held the name through its last price,
+    or through the end of its carry-on). An empty ``permaticker`` is a holder ACTIONS shows and no list identifies.
     """
     return f"""{identity_ctes()}
-SELECT p AS permaticker, s AS ticker, nullIf(held_from, {ALWAYS}) AS held_from,
-       nullIf(held_to, {NEVER}) AS held_to, evidence
-FROM spans ORDER BY ticker, held_to, permaticker"""
+SELECT s.p AS permaticker, s.s AS ticker, nullIf(s.held_from, {ALWAYS}) AS held_from,
+       nullIf(if(s.evidence = '{NUMBERED}', greatest(s.held_to, e.until + 1), s.held_to), {NEVER}) AS held_to, s.evidence AS evidence
+FROM {_carried("spans AS s")} ORDER BY ticker, held_to, permaticker"""
 
 
 def conflicts_sql() -> str:
@@ -309,21 +323,19 @@ def _twin_join(table: VendorTable) -> str:
         ) AS w ON w.t = r.t AND {on}"""
 
 
-def _held_ctes(table: VendorTable, prices: Sequence[str]) -> str:
-    """``names``: each name of this piece's table with its holders and the dates each could own a row between.
+def _names_cte(name: str, carried: bool) -> str:
+    """``name``: each name with its holders (``held``) and the dates each could own a row between.
 
-    In ``held``, ``h.10`` is the last day of a security's prices and ``h.11`` of its fundamentals. Both
-    rest on ``taken``: the day another security first took the name after the last day this one is known to
-    have been alive.
-
-    For a fundamentals table, a delisted security's later rows also stop being its own where prices no
-    known security explains appear under the name (rule 4, **Life**). ``stops`` has the first such day after
-    each last price, from the ``prices`` tables (those of ``sep`` and ``sfp`` that exist): a row that no
-    identified holder could own by the price tables' rule, or that was moved from this name to a placeholder
-    (ADR 0145). A security with no last price has no stop: those prices could be its own.
+    ``h.6`` is a delisted security's last price and ``h.10`` the last day of its prices, ``h.11`` of its
+    fundamentals. The last two rest on ``taken``: the day another security first took the name after the
+    last day this one is known to have been alive. With ``carried``, the end of a carry-on replaces TICKERS' last price.
     """
+    joined = "spans AS s LEFT JOIN lives AS l ON l.p = s.p"
+    last, alive = "l.last", "l.alive"
+    if carried:
+        joined, last, alive = _carried(joined), "greatest(l.last, e.until)", "greatest(l.alive, e.until)"
     never, always = NEVER, ALWAYS
-    held = f"""{'names' if table.prices or not prices else 'holders_of'} AS (
+    return f"""{name} AS (
     SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
            arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
                                    multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
@@ -333,12 +345,89 @@ def _held_ctes(table: VendorTable, prices: Sequence[str]) -> str:
     FROM (
         SELECT s.s AS s, uniqExact(s.p) = 1 AS solo, count() > {MOST_HOLDERS} AS crowded,
                groupArray({MOST_HOLDERS})((s.p, s.held_from, s.gave_up, if(l.p = '', {always}, l.first_price),
-                           if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, l.last),
+                           if(l.p = '', {always}, l.first_fund), if(l.p = '', {never}, {last}),
                            if(s.held_from != {always}, s.held_from, if(l.p = '', {always}, l.first_price)),
-                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, l.alive))) AS held0
-        FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
+                           s.current, if(l.p = '', {always}, l.recorded), if(l.p = '', {never}, {alive}))) AS held0
+        FROM {joined} GROUP BY s
     ) AS h0 LEFT JOIN filed AS m ON m.s = h0.s
 )"""
+
+
+def carried_on_sql(prices: Sequence[str]) -> str:
+    """The delisted securities whose prices carry on after their last price in TICKERS (rule 4, **Life**).
+
+    Parameter: ``today``. The report asks this once, from ``prices`` (those of ``sep`` and ``sfp`` that
+    exist), and tells every other query the answer: the end counts for all nine tables, under every name
+    the security held. A carry-on is the rows in one of the two tables that follow that last price with no gap
+    over ten days, under the name TICKERS lists the security by, or the bare name of its numbered key.
+    There is none where the security gave that name up and no rename gave it back, where another
+    holder could own a price from the first of those rows to ten days after the last (``others``, by the
+    dates TICKERS and ACTIONS give it), where a row stored under a placeholder lies among them, or
+    where the price moves more than ten times from the row on that last day to the next one.
+    """
+    never, always = NEVER, ALWAYS
+    stored = " UNION ALL ".join(
+        f"SELECT '{name}' AS source, toString(ticker) AS t, `date` AS day, toFloat64(ifNull(close, 0)) AS adjusted, "
+        f"toFloat64(ifNull(closeunadj, 0)) AS unadjusted FROM {name} FINAL "
+        f"WHERE ticker LIKE '{PLACEHOLDER}%' OR ticker IN (SELECT s FROM delisted_names)"
+        for name in prices
+    )
+    level = " OR ".join(
+        f"(before.{i} > 0 AND after.{i} > 0 AND after.{i} <= {MOST_MOVE} * before.{i} AND before.{i} <= {MOST_MOVE} * after.{i})"
+        for i in (1, 2)
+    )
+    return f"""{identity_ctes()},
+filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM owned GROUP BY n),
+{_names_cte("tickers_held", False)},
+delisted_names AS (
+    SELECT p, arrayJoin([s, extract(s, '{NUMBERED_KEY}')]) AS s FROM listed
+    WHERE p IN (SELECT p FROM lives WHERE last != {never})
+),
+ending AS (
+    SELECT s, p, mine[1].6 AS last,
+           arrayMap(x -> (x.4, if(x.3 = {never}, x.10, least(x.10, x.3 + {LATE_DAYS}))), arrayFilter(x -> x.1 != p, held)) AS others
+    FROM (
+        SELECT s, held, arrayJoin(arrayDistinct(arrayMap(h -> h.1, arrayFilter(h -> h.3 = {never} AND h.6 != {never}, held)))) AS p,
+               arrayFilter(h -> h.1 = p, held) AS mine
+        FROM tickers_held WHERE NOT crowded
+    )
+    WHERE (p, s) IN (SELECT p, s FROM delisted_names)
+      -- The last day it gave the name up is no later than the last day it took it.
+      AND arrayMax(h -> if(h.3 = {never}, {always}, h.3), mine) <= arrayMax(h -> if(h.3 = {never}, h.2, {always}), mine)
+)
+SELECT p AS permaticker, name AS ticker, last AS last_price, run_end AS carried_to, arrayCount(d -> d <= run_end, days) AS prices
+FROM (
+    SELECT e.p AS p, e.s AS name, e.last AS last, any(e.others) AS others, arraySort(groupUniqArrayIf(r.day, r.day > e.last AND NOT r.unknown)) AS days,
+           arrayFirstIndex((day, prior) -> day - prior > {GAP_DAYS}, days, arrayPopBack(arrayPushFront(days, e.last))) AS stop,
+           if(stop = 0, days[-1], days[stop - 1]) AS run_end,
+           arraySort(groupArrayIf(r.day, r.unknown AND r.day > e.last))[1] AS placed,
+           -- 0 where there is no such row, or the vendor sent no price: within ten times of nothing.
+           anyIf((r.adjusted, r.unadjusted), r.day = e.last AND NOT r.unknown) AS before,
+           argMinIf((r.adjusted, r.unadjusted), r.day, r.day > e.last AND NOT r.unknown) AS after
+    FROM (
+        SELECT source, startsWith(t, '{PLACEHOLDER}') AS unknown, if(unknown, splitByChar(':', t)[3], t) AS s,
+               day, adjusted, unadjusted
+        FROM ({stored})
+    ) AS r INNER JOIN ending AS e ON e.s = r.s
+    WHERE r.day >= e.last
+    GROUP BY p, name, last, r.source
+)
+WHERE length(days) > 0 AND stop != 1 AND (placed = {always} OR placed > run_end) AND ({level})
+  AND NOT arrayExists(x -> x.1 <= run_end + {GAP_DAYS} AND x.2 >= days[1], others)
+ORDER BY ticker, permaticker"""
+
+
+def _held_ctes(table: VendorTable, prices: Sequence[str]) -> str:
+    """``names``: each name of this piece's table with its holders (``_names_cte``).
+
+    For a fundamentals table, a delisted security's later rows also stop being its own where prices no
+    known security explains appear under the name (rule 4, **Life**). ``stops`` has the first such day after
+    each last price or carry-on, from the ``prices`` tables (those of ``sep`` and ``sfp`` that exist): a row that no
+    identified holder could own by the price tables' rule, or that was moved from this name to a placeholder
+    (ADR 0145). A security with no last price has no stop: those prices could be its own.
+    """
+    never = NEVER
+    held = _names_cte("names" if table.prices or not prices else "holders_of", True)
     if table.prices or not prices:
         return held
     stored = " UNION ALL ".join(f"SELECT toString(ticker) AS t, `date` AS day FROM {name}" for name in prices)
@@ -370,7 +459,8 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
     """One piece of one table, as one row of counts.
 
     Parameters: ``today``, ``pieces``, ``piece``, ``examples``, and the refused renames this piece
-    needs (``refused_pieces_sql``) as ``refused_old`` and ``refused_day`` (old name and rename date, in step).
+    needs (``refused_pieces_sql``) as ``refused_old`` and ``refused_day`` (old name and rename date, in step),
+    and the carry-ons (``carried_on_sql``) as ``carried_p`` and ``carried_to`` (security and last day, in step).
 
     A piece is the tickers whose hash leaves ``piece`` when divided by ``pieces``, so a ticker's
     whole history is read together and ClickHouse picks the tickers itself. ``backup`` is whether
@@ -378,9 +468,9 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
 
     Who could own a row (rule 4): a security known to have held the name whose life covers the
     row's date and which had not given the name up more than 92 days before it. In ``sep``,
-    ``sfp``, ``daily`` and ``metrics`` a life runs from the first price to the last; where no other
-    security held the name, it reaches back over earlier rows with no gap over ten days. In the
-    other tables it starts at ``first_fund`` and, for a delisted security, ends 92 days after
+    ``sfp``, ``daily`` and ``metrics`` a life runs from the first price to the last, or to the end of
+    its carry-on; where no other security held the name, it reaches back over earlier rows with no
+    gap over ten days. In the other tables it starts at ``first_fund`` and, for a delisted security, ends 92 days after
     another security takes the name, or the day before prices no known security explains appear
     under it (``_held_ctes``). A delisted security with no last price in TICKERS ends when
     another first takes the name after its last quarter: the day before in the four price and
@@ -629,11 +719,18 @@ def merge_pieces(pieces: Sequence[Dict[str, Any]], examples: int) -> Dict[str, A
     }
 
 
+def carried_parameters(carried: Sequence[Tuple[str, str]]) -> Dict[str, List[str]]:
+    return {"carried_p": [p for p, _ in carried], "carried_to": [until for _, until in carried]}
+
+
 def read_piece(
     client: Any, table: VendorTable, backup: bool, parameters: Dict[str, Any], memory: int,
-    prices: Sequence[str] = PRICE_TABLES,
+    prices: Sequence[str] = PRICE_TABLES, carried: Sequence[Tuple[str, str]] = (),
 ) -> Dict[str, Any]:
-    result = client.query(piece_sql(table, backup, prices), parameters=parameters, settings=_settings(memory))
+    """One piece's counts. ``carried`` is each carry-on's security and last day; with none, TICKERS' last prices stand."""
+    result = client.query(
+        piece_sql(table, backup, prices), parameters={**parameters, **carried_parameters(carried)}, settings=_settings(memory)
+    )
     (row,) = result.result_rows
     piece = dict(zip(result.column_names, row))
     for outcome in OUTCOMES:
@@ -812,6 +909,15 @@ def not_applied(
                 + logged
             ),
         })
+    unread = [name for name in PRICE_TABLES if name not in prices]
+    if unread:
+        notes.append({
+            "rule": "Rule 4: a delisted security's life ends with the prices that carry on after its last price in TICKERS.",
+            "effect": (
+                f"Not applied to prices in {' and '.join(unread)}, which this database lacks: no_owner may be too high, "
+                "and one_owner and two_could_own too low; the report can't say by how many rows."
+            ),
+        })
     if not table.prices:
         notes.append({
             "rule": "Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms.",
@@ -820,7 +926,6 @@ def not_applied(
                 f"by at most the {merged['in_start_margin']:,} rows counted as only the two-year start covering them."
             ),
         })
-        unread = [name for name in PRICE_TABLES if name not in prices]
         if unread:
             notes.append({
                 "rule": (
@@ -857,6 +962,7 @@ def not_applied(
 def read_table(
     client: Any, table: VendorTable, backup: bool, checked: Optional[Dict[str, Any]], day: Dict[str, Any],
     pieces: int, examples: int, memory: int, say: Any, prices: Sequence[str] = PRICE_TABLES,
+    carried: Sequence[Tuple[str, str]] = (),
 ) -> Dict[str, Any]:
     """Read one table piece by piece, then check the pieces' rows against the table's own count."""
     refused = checked["refused"] if checked and checked["ran"] else []
@@ -875,7 +981,7 @@ def read_table(
             **day, "pieces": pieces, "piece": piece, "examples": examples,
             "refused_old": [old for old, _ in told[piece]], "refused_day": [on for _, on in told[piece]],
         }
-        read = read_piece(client, table, backup, parameters, memory, prices)
+        read = read_piece(client, table, backup, parameters, memory, prices, carried)
         most_rows, most_bytes = max(most_rows, read["read_rows"]), max(most_bytes, read["read_bytes"])
         done.append(read)
         say(f"{table.name}: piece {piece + 1} of {pieces}, {round(time.monotonic() - started, 1)}s")
@@ -920,8 +1026,8 @@ def report(
         found["complete"] = False
         found["incomplete"].append(why)
 
-    def ask(sql: str) -> Any:
-        return client.query(sql, parameters=day, settings=settings)
+    def ask(sql: str, more: Optional[Dict[str, Any]] = None) -> Any:
+        return client.query(sql, parameters={**day, **(more or {})}, settings=settings)
 
     def strings(result: Any) -> List[Dict[str, Optional[str]]]:
         return [{k: (None if v is None else str(v)) for k, v in zip(result.column_names, row)} for row in result.result_rows]
@@ -929,13 +1035,18 @@ def report(
     started = time.monotonic()
     try:
         present = _present(client, [*PRICE_TABLES, *(n for t in wanted for n in (t.name, t.backup, t.log))])
+        priced = [name for name in PRICE_TABLES if name in present]
         evidence = ask(summary_sql()).result_rows
         identity_seconds = round(time.monotonic() - started, 1)
         conflicts, aside = ask(conflicts_sql()), ask(set_aside_sql())
         shared = strings(conflicts)
+        carried = strings(ask(carried_on_sql(priced))) if priced else []
+        until = [(str(c["permaticker"]), str(c["carried_to"])) for c in carried]
         crowded = [{"ticker": t, "spans": int(n)} for t, n in ask(crowded_sql()).result_rows]
         unchecked = int(ask(unchecked_sql()).result_rows[0][0])
-        listed = strings(ask(f"SELECT * FROM ({identity_sql()}) ORDER BY ticker, held_to, permaticker LIMIT {MOST_SPANS}")) if spans else None
+        listed = strings(ask(
+            f"SELECT * FROM ({identity_sql()}) ORDER BY ticker, held_to, permaticker LIMIT {MOST_SPANS}", carried_parameters(until),
+        )) if spans else None
     except Exception as error:  # nothing can be counted without the names and their holders
         stop(f"The queries for the names and the securities that held them failed, so nothing is counted. {_why(error)}")
         say(f"identity: FAILED, {_why(error)}")
@@ -950,6 +1061,9 @@ def report(
         "renames_not_given_to_todays_holder": {"count": len(aside.result_rows), "all": strings(aside)},
         "held_by_two": {
             "count": len(shared), "all": shared, "spans_not_checked": unchecked, "names_not_paired": crowded,
+        },
+        "carry_ons": {
+            "count": len({p for p, _ in until}), "prices": sum(int(c["prices"] or 0) for c in carried), "all": carried,
         },
         "refused_renames": {},
         "tables": {},
@@ -974,7 +1088,6 @@ def report(
                     f"The rename check {label} failed ({checks[failed[0]]['why']}). For {', '.join(failed)}, rows under "
                     "the old name of a refused rename are counted under the other outcomes, including the proven ones."
                 )
-    prices = [name for name in PRICE_TABLES if name in present]
     for table in wanted:
         if table.name not in present:
             found["tables"][table.name] = {"missing": True}
@@ -982,7 +1095,7 @@ def report(
             continue
         backup = table.backup in present and table.log in present
         try:
-            merged = read_table(client, table, backup, checks.get(table.name), day, pieces, examples, memory, say, prices)
+            merged = read_table(client, table, backup, checks.get(table.name), day, pieces, examples, memory, say, priced, until)
         except Exception as error:  # the tables already read are kept; the report says it is incomplete
             found["tables"][table.name] = {"failed": _why(error)}
             stop(f"{table.name} failed: nothing is counted for it.")
@@ -1064,6 +1177,13 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
     )]
     for e in aside["all"][:examples]:
         lines.append(f"  {e['rename_date']} {e['old_ticker']} to {e['new_ticker']}: not {e['not_given_to']}'s")
+    carry = found["carry_ons"]
+    lines += ["", (
+        f"Delisted securities whose prices carry on after their last price in TICKERS: {carry['count']:,}, with "
+        f"{carry['prices']:,} prices. Each one's life ends with them."
+    )]
+    for e in carry["all"][:examples]:
+        lines.append(f"  {e['ticker']} ({e['permaticker']}): {e['last_price']} to {e['carried_to']}, {int(e['prices']):,} prices")
     two = found["held_by_two"]
     lines += ["", f"Tickers two securities held on one day: {two['count']:,} (none expected)."]
     for e in two["all"][:examples]:
@@ -1115,7 +1235,11 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
                 lines.append(
                     f"      {e['ticker']}: {e['rows']:,} rows, {e['first_date']} to {e['last_date']}{who}{could}"
                 )
-        runs = ", ".join(f"{n:,} if a gap over {gap} days ends a run" for gap, n in table["unmatched_runs"].items())
+        # Rule 5's gap for this table. For a fundamentals table it is proposed and not yet accepted.
+        ruled = {str(GAP_DAYS): " (rule 5)"} if table_prices(name) else {str(PROPOSED_GAP_DAYS): " (proposed)"}
+        runs = ", ".join(
+            f"{n:,} if a gap over {gap} days{ruled.get(str(gap), '')} ends a run" for gap, n in table["unmatched_runs"].items()
+        )
         lines.append(f"  Placeholder names stored today: {table['stored_placeholders']:,}.")
         lines.append(f"  Runs the rows needing a placeholder name would form: {runs}.")
         if table["refused_renames"] is not None:
