@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import subprocess
 import uuid
+from contextlib import contextmanager
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -243,18 +245,29 @@ class LocalClient:
 @pytest.fixture(scope="module")
 def local(tmp_path_factory):
     client = LocalClient(tmp_path_factory.mktemp("local"))
-    for statement in setup_statements():
-        client.command(statement)
+    client.script(setup_statements())
     return client
 
 
 @pytest.fixture(scope="module")
-def server(tmp_path_factory):
+def port(tmp_path_factory):
+    """One server for the module. It answers a report's queries sooner than ``clickhouse local``."""
     with private_server(tmp_path_factory.mktemp("clickhouse")) as port:
-        with own_database(port, f"t_{uuid.uuid4().hex}") as client:
-            for statement in setup_statements():
-                client.command(statement)
-            yield client
+        yield port
+
+
+@contextmanager
+def _world(port, statements):
+    with own_database(port, f"t_{uuid.uuid4().hex}") as client:
+        for statement in statements:
+            client.command(statement)
+        yield client
+
+
+@pytest.fixture(scope="module")
+def server(port):
+    with _world(port, setup_statements()) as client:
+        yield client
 
 
 def _rows(client, sql):
@@ -575,15 +588,15 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
 
 
 @pytest.mark.parametrize("pieces", [1, 7])
-def test_pieces_add_up_to_the_same_counts(local, pieces):
+def test_pieces_add_up_to_the_same_counts(server, pieces):
     """Each ticker is in exactly one piece, whatever their number."""
-    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=pieces, examples=5)["tables"]["sep"]
+    found = ti.report(ti.read_only(server), TODAY, ("sep",), pieces=pieces, examples=5)["tables"]["sep"]
     assert _counts(found) == SEP_COUNTS
     assert found["unmatched_runs"] == SEP_RUNS
 
 
-def test_without_the_rename_checks_the_report_says_which_count_is_too_high(local):
-    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1, rename_checks=False)
+def test_without_the_rename_checks_the_report_says_which_count_is_too_high(server):
+    found = ti.report(ti.read_only(server), TODAY, ("sep",), pieces=1, rename_checks=False)
     sep = found["tables"]["sep"]
     # POLD's row is counted with 810 again.
     assert _counts(sep) == {**{k: v for k, v in SEP_COUNTS.items() if k != "refused_rename"}, "one_owner": (18, 11)}
@@ -610,10 +623,10 @@ def test_leaving_the_rename_checks_out_is_not_a_failure(local, monkeypatch, caps
     assert "\nThe rename checks were not run (--skip-rename-checks)" in capsys.readouterr().out
 
 
-def test_a_piece_that_needs_more_refusals_than_one_query_is_told_of_leaves_the_report_incomplete(local, monkeypatch):
+def test_a_piece_that_needs_more_refusals_than_one_query_is_told_of_leaves_the_report_incomplete(server, monkeypatch):
     """The one piece needs both of sep's refusals. Told of at most one, the report applies none and says so first."""
     monkeypatch.setattr(ti, "MOST_REFUSED", 1)
-    found = ti.report(ti.read_only(local), TODAY, ("sep",), pieces=1)
+    found = ti.report(ti.read_only(server), TODAY, ("sep",), pieces=1)
     sep = found["tables"]["sep"]
     assert _counts(sep) == {**{k: v for k, v in SEP_COUNTS.items() if k != "refused_rename"}, "one_owner": (18, 11)}
     assert sep["refused_renames"] == 2
@@ -632,14 +645,13 @@ def test_a_piece_that_needs_more_refusals_than_one_query_is_told_of_leaves_the_r
     ]
 
 
-def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(tmp_path):
+def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(port):
     """1,100 renames, each with one old row a week before its security's first price: the price check refuses them all.
 
     Each of two pieces needs about three quarters of them: the half whose old names it reads, and half of the
     others, whose new names it reads.
     """
-    client = LocalClient(tmp_path)
-    for statement in [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
+    with _world(port, [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
         s + ";\n" for s in split_sql_statements((OPERATIONS / "price_renames.sql").read_text())
     ] + [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
@@ -652,22 +664,21 @@ def test_more_refusals_than_one_query_is_told_of_are_all_applied_across_pieces(t
         f"SELECT concat('OLD', toString(number)), '2009-12-28', '{LOADED}' FROM numbers(1100)",
         # NEW1100 was never renamed.
         f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEW1100', '2014-01-02', '{LOADED}')",
-    ]:
-        client.command(statement)
-    found = ti.report(ti.read_only(client), TODAY, ("sep",), pieces=2)
+    ]) as client:
+        found = ti.report(ti.read_only(client), TODAY, ("sep",), pieces=2)
     assert (found["complete"], found["incomplete"]) == (True, [])
     assert found["tables"]["sep"]["refused_renames"] == 1100
     assert _counts(found["tables"]["sep"]) == {"refused_rename": (1100, 1100), "one_owner": (1, 1)}
 
 
-def test_a_refusal_counts_only_for_the_rename_of_its_own_day(local):
+def test_a_refusal_counts_only_for_the_rename_of_its_own_day(server):
     """Told of a rename of OLDA on another day than 100 gave the name up, the report refuses none of OLDA's rows."""
     table = next(t for t in ti.TABLES if t.name == "sep")
     parameters = {
         "today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 5,
         "refused_old": ["OLDA", "POLD"], "refused_day": ["2015-06-02", "2015-06-01"],
     }
-    piece = ti.read_piece(ti.read_only(local), table, True, parameters, ti.MEMORY_LIMIT)
+    piece = ti.read_piece(ti.read_only(server), table, True, parameters, ti.MEMORY_LIMIT)
     assert (piece["rows_refused_rename"], piece["rows_one_owner"]) == (1, 17)
     assert [e["ticker"] for e in piece["examples_refused_rename"]] == ["POLD"]
 
@@ -683,8 +694,8 @@ def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(found, m
     assert "POLD to PNEW" not in text
 
 
-def test_the_names_and_holders_are_listed_in_full_or_cut_where_the_text_says(local, monkeypatch):
-    found = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+def test_the_names_and_holders_are_listed_in_full_or_cut_where_the_text_says(server, monkeypatch):
+    found = ti.report(ti.read_only(server), TODAY, ("sfp",), pieces=1, spans=True)
     spans = CROWD + 5 + 16 + 8 + CROWD + 12
     assert (found["identity_spans"]["count"], found["identity_spans"]["listed"]) == (spans, spans)
     assert found["identity_spans"]["all"][:2] == [
@@ -693,7 +704,7 @@ def test_the_names_and_holders_are_listed_in_full_or_cut_where_the_text_says(loc
     ]
     assert f"\nThe JSON lists {spans} of the {spans} names and holders (identity_spans).\n" in ti.as_text(found)
     monkeypatch.setattr(ti, "MOST_SPANS", 2)
-    cut = ti.report(ti.read_only(local), TODAY, ("sfp",), pieces=1, spans=True)
+    cut = ti.report(ti.read_only(server), TODAY, ("sfp",), pieces=1, spans=True)
     assert [e["ticker"] for e in cut["identity_spans"]["all"]] == ["AAA", "BBB"]
     assert (
         f"\nThe JSON lists 2 of the {spans} names and holders (identity_spans). The list is cut there: "
@@ -734,8 +745,7 @@ class _WritesMeanwhile:
 
 def test_a_table_whose_pieces_do_not_add_up_to_its_rows_fails_the_report(tmp_path):
     world = LocalClient(tmp_path)
-    for statement in setup_statements():
-        world.command(statement)
+    world.script(setup_statements())
     found = ti.report(ti.read_only(_WritesMeanwhile(LocalClient(tmp_path), world)), TODAY, ("sep", "sfp"), pieces=1)
     assert found["complete"] is False
     sep, sfp = found["tables"]["sep"], found["tables"]["sfp"]
@@ -749,17 +759,15 @@ def test_a_table_whose_pieces_do_not_add_up_to_its_rows_fails_the_report(tmp_pat
 
 
 @pytest.fixture()
-def broken(tmp_path):
+def broken(port):
     """sep and sfp as they are, and an sf2 that lacks the columns of its key."""
-    client = LocalClient(tmp_path)
-    for statement in [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
+    with _world(port, [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp")] + [
         "CREATE TABLE sf2 (ticker String, date Date) ENGINE = ReplacingMergeTree ORDER BY (ticker, date)",
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         "VALUES ('SEP', '100', 'NEWA', 'N', '2010-01-04', '2026-11-30', '2010-03-31')",
         f"INSERT INTO sep (ticker, date, lastupdated) VALUES ('NEWA', '2010-01-04', '{LOADED}')",
-    ]:
-        client.command(statement)
-    return client
+    ]) as client:
+        yield client
 
 
 def test_a_table_that_fails_leaves_the_others_in_a_report_marked_incomplete(broken, tmp_path, monkeypatch, capsys):
@@ -888,9 +896,8 @@ EDGE_SF1 = [
 
 
 @pytest.fixture(scope="module")
-def edge(tmp_path_factory):
+def edge(port):
     """tickers, actions, sep, sf1 and daily. There is no sfp, so the price rename check cannot run here."""
-    client = LocalClient(tmp_path_factory.mktemp("edge"))
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sf1", "daily")]
     for name in ("price_renames.sql", "fundamentals_renames.sql"):
         statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / name).read_text())]
@@ -910,18 +917,23 @@ def edge(tmp_path_factory):
         "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
         "('daily', '2012-03-01', 'RA', 'RB')",
     ]
-    for statement in statements:
-        client.command(statement)
-    return client
+    with _world(port, statements) as client:
+        yield client
 
 
-def _edge_piece(edge, name, old=(), day=(), pieces=1, piece=0):
+@lru_cache(maxsize=None)
+def _edge_read(edge, name, old, day, pieces, piece):
     parameters = {
         "today": TODAY.isoformat(), "pieces": pieces, "piece": piece, "examples": 20,
         "refused_old": list(old), "refused_day": list(day),
     }
     table = next(t for t in ti.TABLES if t.name == name)
     return ti.read_piece(ti.read_only(edge), table, True, parameters, ti.MEMORY_LIMIT, prices=("sep",))
+
+
+def _edge_piece(edge, name, old=(), day=(), pieces=1, piece=0):
+    """One piece of the edge world. Tests that ask for the same piece share one read of it."""
+    return _edge_read(edge, name, tuple(old), tuple(day), pieces, piece)
 
 
 def _piece_examples(piece, outcome):
@@ -1085,13 +1097,13 @@ class _RoomFor:
 def test_a_fundamentals_check_split_to_fit_in_memory_refuses_what_the_command_refuses(edge):
     """HA to HB is held by HB to HC, which is then checked by itself: the split must not lose that."""
     tables = [t for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
-    command = fr.FundamentalsRenamer(ti.read_only(LocalClient(edge.folder)), tables=tables, today=TODAY).run()
+    command = fr.FundamentalsRenamer(ti.read_only(edge), tables=tables, today=TODAY).run()
     refused = {(r.rename.old, r.rename.new): r.check for r in command if r.status == fr.REFUSED}
     assert refused == {
         ("HA", "HB"): "later_step_refused", ("HB", "HC"): "values_disagree",
         ("KB", "KC"): "no_shared_period", ("RA", "RB"): "no_shared_period",
     }
-    client = _RoomFor(LocalClient(edge.folder), 1)
+    client = _RoomFor(edge, 1)
     check = ti.refused_renames(ti.read_only(client), TODAY, ti.MEMORY_LIMIT, ("sf1",))["sf1"]
     assert check["ran"] is True, check["why"]
     assert {(r["old_ticker"], r["new_ticker"]): r["check"] for r in check["refused"]} == refused
@@ -1146,8 +1158,7 @@ FILED_SF1 = [
 
 
 @pytest.fixture(scope="module")
-def filed(tmp_path_factory):
-    client = LocalClient(tmp_path_factory.mktemp("filed"))
+def filed(port):
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sf1")]
     statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
     statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name == "sf1"]
@@ -1166,9 +1177,8 @@ def filed(tmp_path_factory):
         "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
         "('sf1', '2010-03-01', 'EP', 'EN')",
     ]
-    for statement in statements:
-        client.command(statement)
-    return client
+    with _world(port, statements) as client:
+        yield client
 
 
 @pytest.mark.parametrize("permatickers, expected", [
@@ -1266,8 +1276,7 @@ ENDED_SF1 = [
 
 
 @pytest.fixture(scope="module")
-def ended(tmp_path_factory):
-    client = LocalClient(tmp_path_factory.mktemp("ended"))
+def ended(port):
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", "sf1")]
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, "
@@ -1277,8 +1286,8 @@ def ended(tmp_path_factory):
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate) VALUES "
         + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}')" for t, d in ENDED_SF1),
     ]
-    client.script(statements)
-    return client
+    with _world(port, statements) as client:
+        yield client
 
 
 @pytest.fixture(scope="module")
@@ -1339,14 +1348,13 @@ def test_prices_a_known_security_explains_leave_the_92_days(ended_could):
 
 
 @pytest.fixture()
-def stopped(tmp_path):
+def stopped(port):
     """Renames a stopped run left, as sf1 and its backup hold them.
 
     1100 was HA, then HB: HA's row agrees with HC's, and HB has a backup row, no log entry and no stored row.
     1200 is LB. LA to LB is logged for daily only, ACTIONS no longer has it, and sf1 still holds LA's row.
     1300 was MA: one of its two rows was backed up and copied to MB, and MB has since sent another value for the other.
     """
-    client = LocalClient(tmp_path)
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sf1", "daily")]
     statements += [s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())]
     statements += [fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
@@ -1371,15 +1379,14 @@ def stopped(tmp_path):
         "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
         "('daily', '2012-03-01', 'LA', 'LB')",
     ]
-    for statement in statements:
-        client.command(statement)
-    return client
+    with _world(port, statements) as client:
+        yield client
 
 
 def test_renames_a_stopped_run_left_are_refused_as_the_command_refuses_them(stopped):
     """HB holds no row, so only its backup shows it was started; HA must then wait for it."""
     tables = [t for t in fr.COVERED_TABLES if t.name in ("sf1", "daily")]
-    command = fr.FundamentalsRenamer(ti.read_only(LocalClient(stopped.folder)), tables=tables, today=TODAY).run()
+    command = fr.FundamentalsRenamer(ti.read_only(stopped), tables=tables, today=TODAY).run()
     assert sorted((r.rename.old, r.rename.new, r.check) for r in command if r.status == fr.REFUSED) == [
         ("HA", "HB", "later_step_refused"), ("HB", "HC", "backup_outdated"), ("LA", "LB", "started_unfinished"),
         ("MA", "MB", "started_unfinished"), ("MA", "MB", "values_disagree"),
@@ -1399,7 +1406,7 @@ def test_renames_a_stopped_run_left_are_refused_as_the_command_refuses_them(stop
 
 
 def test_a_rename_too_large_to_check_alone_leaves_the_report_incomplete(edge):
-    found = ti.report(ti.read_only(_RoomFor(LocalClient(edge.folder), 0)), TODAY, ("sf1",), pieces=1)
+    found = ti.report(ti.read_only(_RoomFor(edge, 0)), TODAY, ("sf1",), pieces=1)
     check = found["refused_renames"]["sf1"]
     assert (check["ran"], check["all"]) == (False, [])
     assert "MEMORY_LIMIT_EXCEEDED" in check["why"]
