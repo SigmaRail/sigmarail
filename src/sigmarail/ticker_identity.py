@@ -282,7 +282,8 @@ def table_sql(prices: Sequence[str]) -> str:
 
     One holder has each fetch: the one it was stored with, and otherwise the security whose rename caused it. That
     is the last holder a rename gave the name to by that day, or, where no rename dates one, the security on the
-    ticker list under the name. A stored one whose security has no row under the name any more goes to nobody.
+    ticker list under the name. A stored one whose security has no row under the name any more goes to nobody, but
+    one of a holder no list identified, which TICKERS has since named, is placed again by its day.
 
     Parameters: ``today``; the carry-ons (``carried_parameters``); ``fetched_s`` and ``fetched_day``, the symbols
     whose windows the load fetched and the days, in step.
@@ -330,7 +331,10 @@ FROM (
     SELECT n.s AS s, arrayJoin(n.held) AS h,
            arrayMax(arrayPushBack(arrayMap(f -> f.3, arrayFilter(
                f -> (f.1 = 0 OR f.2 = h.1) AND NOT arrayExists(x -> {better}, n.held), w.facts)), {always})) AS day
-    FROM named AS n LEFT JOIN fetched AS w ON w.t = n.s
+    FROM named AS n LEFT JOIN (
+        SELECT f.t AS t, arrayMap(x -> if(x.2 = '' AND NOT arrayExists(o -> o.1 = '', o.held), (0, '', x.3), x), f.facts) AS facts
+        FROM fetched AS f INNER JOIN named AS o ON o.s = f.t
+    ) AS w ON w.t = n.s
 )"""
 
 

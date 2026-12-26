@@ -1563,6 +1563,31 @@ def test_a_stored_day_is_not_passed_to_another_security(stored):
     assert _windows(stored, "NL") == [("1", None, None)]
 
 
+def test_a_fetch_goes_to_the_holder_of_that_day_not_to_a_later_starting_one_whose_time_was_over(stored):
+    """35 gave TA up on 2026-11-16. No rename dates 60's start, so by the starts alone 35 would have the fetch."""
+    stored.command("ALTER TABLE tickers DELETE WHERE ticker = 'TA' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '35', 'TAN', 'N', '2007-06-01', '2026-11-30'), ('SEP', '60', 'TA', 'N', '2015-01-02', '2026-11-30')"
+    )
+    stored.command(_renames_insert([("2026-11-16", "TAN", "TA")]))
+    ti.build_table(stored, TODAY, {"TA": "2026-11-20"})
+    assert _windows(stored, "TA") == [("34", None, None), ("35", "2006-01-05", None), ("60", None, "2026-11-20")]
+
+
+def test_a_fetched_day_passes_to_the_security_the_ticker_list_names_later(stored):
+    """No list knows who took UH in 2006 when it is fetched. Then TICKERS lists it as 77's."""
+    ti.build_table(stored, TODAY, {"UH": "2026-11-10"})
+    assert _windows(stored, "UH") == [("", "2006-01-10", "2026-11-10"), ("32", None, None)]
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '77', 'UH', 'N', '2006-01-10', '2026-11-30')"
+    )
+    for _ in range(2):
+        assert ti.build_table(stored, TODAY, {})["not_kept"] == {}
+        assert _windows(stored, "UH") == [("32", None, None), ("77", "2006-01-10", "2026-11-10")]
+
+
 def test_a_fetch_whose_name_has_no_row_is_handed_back(stored):
     """ZZZ was never held, and TA's rows go when neither list names it any more."""
     assert ti.build_table(stored, TODAY, {"TA": "2026-11-10", "ZZZ": "2026-11-11"})["not_kept"] == {"ZZZ": "2026-11-11"}
