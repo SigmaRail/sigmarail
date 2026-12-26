@@ -1152,6 +1152,16 @@ class FundamentalsRenamer:
             if _key(c.rename) not in done and c.rename.old in stored
         ]
 
+    def to_check(self, found: Sequence[Candidate]) -> List[Candidate]:
+        """The renames of ``found`` a run checks: the ``unlogged`` ones, and those a stopped run left.
+
+        A stopped run's rename is checked even when its old symbol holds nothing any more.
+        """
+        logged, backed_up = self.logged(), self._started()
+        listed = {_key(c.rename) for c in self.unlogged(found)}
+        listed |= {key for key, tables in backed_up.items() if tables.keys() - logged.get(key, {}).keys()}
+        return [c for c in found if _key(c.rename) in listed]
+
     def run(
         self, *, tickers: Optional[Set[str]] = None, approved: Optional[Mapping[Key, Approved]] = None,
     ) -> List[FundamentalsResult]:
@@ -1166,11 +1176,7 @@ class FundamentalsRenamer:
         if self.apply:
             self._ensure_tables()
             kept = self._finish(found)
-        # A stopped run's rename is checked even when its old symbol holds nothing any more.
-        logged, backed_up = self.logged(), self._started()
-        listed = {_key(c.rename) for c in self.unlogged(found)}
-        listed |= {key for key, tables in backed_up.items() if tables.keys() - logged.get(key, {}).keys()}
-        items = [c for c in found if _key(c.rename) in listed]
+        items = self.to_check(found)
         wanted: Optional[Set[Key]] = None
         if tickers:
             named = [c for c in found if tickers & {c.rename.old, *c.symbols}]
@@ -1195,7 +1201,7 @@ class FundamentalsRenamer:
                     self._recheck_approved(checked, approved)
                 self._write([c for c, r in zip(batch, checked) if r.status == APPLIED], checked)
                 results.update((_key(r.rename), r) for r in checked)
-        kept += self._unfinished(results, tickers, wanted)
+        kept += self.unfinished(results, tickers, wanted)
         return kept + sorted(results.values(), key=lambda r: (r.rename.date, r.rename.new, r.rename.old))
 
     def _hold_unapproved(
@@ -1270,8 +1276,9 @@ class FundamentalsRenamer:
             "GROUP BY ticker, new_ticker, rename_date"
         ))
 
-    def _unfinished(
-        self, results: Mapping[Key, FundamentalsResult], tickers: Optional[Set[str]], wanted: Optional[Set[Key]],
+    def unfinished(
+        self, results: Mapping[Key, FundamentalsResult], tickers: Optional[Set[str]] = None,
+        wanted: Optional[Set[Key]] = None,
     ) -> List[FundamentalsResult]:
         """The renames a stopped run started that no longer pass, or that no record names any more.
 
