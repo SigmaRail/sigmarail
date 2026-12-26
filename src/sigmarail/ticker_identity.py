@@ -665,7 +665,9 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
       in, and count where only their security could own them or a backup or stamp proves it. With every possible
       owner elsewhere, each is proven by the others, so the proofs disagree. One that isn't known never is.
     - **The prices' owner** (``by_prices``; the fundamentals tables), from the spans the query is told of
-      (``price_owners_sql``) as ``priced_t``, ``priced_p``, ``priced_from`` and ``priced_to``, in step.
+      (``price_owners_sql``) as ``priced_t``, ``priced_p``, ``priced_from`` and ``priced_to``, in step. They prove no
+      row dated before the first price of another security that could own it, or that has none: a company files
+      before it is listed, when no price can show it.
 
     A row with several proofs that agree is counted under the first of: backup, others elsewhere,
     prices, stamp. So ``proven_stamp`` is a row that rests on the stamp alone.
@@ -673,7 +675,7 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
     never, always = NEVER, ALWAYS
     carry = dict(carry or {})
     names_of = "".join(f", {name}" for name in carry)
-    elsewhere, prices, joined = "CAST([], 'Array(String)')", "''", ""
+    elsewhere, prices, listed, joined = "CAST([], 'Array(String)')", "''", "0", ""
     if table.value:
         carry["v"] = f"toFloat64(ifNull({table.value}, 0))"
         joined = f"""
@@ -701,6 +703,7 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
                                             {priced_from:Array(Date)}, {priced_to:Array(Date)})) AS x) GROUP BY t
         ) AS w ON w.t = a.t"""
         prices = "arrayFirst(x -> a.day >= x.2 AND a.day <= x.3, w.spans_of).1"
+        listed = f"NOT arrayExists(h -> h.1 != priced AND has(could, h.1) AND (h.4 = {always} OR day < h.4), held)"
     away = f"arrayDistinct(arrayMap(x -> x.1, arrayFilter(x -> {differs('x.2', 'v')}, w.own)))" if table.value else "''"
     return f"""
     SELECT t, day, c, ph, could, held, b_kind{names_of}, found,
@@ -710,7 +713,7 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
         SELECT a.t AS t, a.day AS day, a.c AS c, a.ph AS ph, a.could AS could, a.held AS held, a.b_kind AS b_kind
                {"".join(f", a.{name} AS {name}" for name in carry)},
                {away} AS away, {elsewhere} AS by_elsewhere,
-               {prices} AS priced, if(length(could) > 1 AND has(could, priced), priced, '') AS by_prices,
+               {prices} AS priced, if(length(could) > 1 AND has(could, priced) AND {listed}, priced, '') AS by_prices,
                arrayDistinct(arrayFilter(p -> p != '', arrayConcat([a.by_backup, a.by_stamp, by_prices], by_elsewhere))) AS proofs,
                multiIf(
                    a.ph, 'placeholder',
@@ -800,8 +803,10 @@ def price_owners_sql(table_backups: Mapping[str, bool]) -> str:
 
     One row per span: on each of its days there is a ``sep`` or ``sfp`` row under the ticker within ten days, and
     every such row is this one security's. A row nobody owns, one that rests on the stamp alone, one stored under a
-    name that isn't its owner's current ticker, and two owners on one day all block it. Whether rule 6 refuses the
-    row's rename doesn't matter. Only names several held are read: the others need no proof.
+    name that isn't its owner's current ticker, and two owners on one day all block it. So does a row dated before its
+    owner last took the name, if another security that could own it held the name that day: the row came to the name
+    later, and doesn't show whose filings were there. A holder with no first price held it from the start. Whether
+    rule 6 refuses the row's rename doesn't matter. Only names several held are read: the others need no proof.
 
     Parameters: those of ``piece_sql`` but ``examples`` and the refused names. ``table_backups`` has each price table
     that exists, and whether its backup and log do.
@@ -811,8 +816,13 @@ def price_owners_sql(table_backups: Mapping[str, bool]) -> str:
     def shared(column: str) -> str:
         return f"{column} IN {{sibling_t:Array(String)}}"
 
+    held_then = (
+        f"h.1 != owner AND has(could, h.1) AND (h.4 = {ALWAYS} OR day >= greatest(h.4, h.2)) AND day <= least(h.6, h.3)"
+    )
+    proves = f"""found != 'proven_stamp' AND arrayExists(h -> h.1 = owner AND h.8, held)
+                 AND NOT (day < arrayMax(arrayMap(h -> if(h.1 = owner, h.2, {ALWAYS}), held)) AND arrayExists(h -> {held_then}, held))"""
     rows = " UNION ALL ".join(
-        f"SELECT t, day, if(found != 'proven_stamp' AND mine.8, owner, '') AS p FROM ({_owned_sql(t, shared, table_backups[t.name])})"
+        f"SELECT t, day, if({proves}, owner, '') AS p FROM ({_owned_sql(t, shared, table_backups[t.name])})"
         for t in tables
     )
     return f"""{_ctes(tables[0], tuple(table_backups))}

@@ -49,7 +49,7 @@ Both writes hold the daily update's lock, copy each row to `price_history_backup
 
 ### Which security each stored row belongs to
 
-Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/f4fa7f312f0b951948ef8212da946af1033a7b70/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/3632744fc397665878c00edae104cadc8ab0b6e8/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
 
 Each row is counted under one outcome, with example tickers for each:
 
@@ -59,7 +59,7 @@ Each row is counted under one outcome, with example tickers for each:
 | `one_owner_life_unknown` | One security could own it, but only because nothing dates that security's start. |
 | `proven_backup`, `proven_stamp` | Two could own it, and a logged rename's backup row, a reviewed list or the vendor's stamp says which. |
 | `proven_elsewhere` | Only in `sep`, `sfp` and `daily`: every other security that could own it has a row of its own that day, in the same table, under another ticker, at a different `closeunadj` (`daily`: `marketcap`). Different means by more than $0.01 and more than 0.1%. A blank or 0 value proves nothing. |
-| `proven_prices` | Only in `sf1`, `sf2`, `sf3`, `sf3a` and `events`: every `sep` and `sfp` row under the ticker within ten days of the row's date is the same security's. A price row without a proven owner, one only the stamp proves, or one under a name that isn't its owner's ticker today, stops this proof. |
+| `proven_prices` | Only in `sf1`, `sf2`, `sf3`, `sf3a` and `events`: every `sep` and `sfp` row under the ticker within ten days of the row's date is the same security's. A price row without a proven owner, one only the stamp proves, or one under a name that isn't its owner's ticker today, stops this proof. So does a price from before its owner last took the name, if another security that could own that price held the name that day. It settles no row from before the first price of another security that could own it. A possible owner that isn't known, or has no first price in TICKERS, counts against the proof both ways. |
 | `refused_rename` | One security owns it, but it is under the old name of a rename that is refused in this table, or a name before that one, so it gets a placeholder name. |
 | `two_could_own`, `proofs_disagree`, `no_owner` | Unmatched: nothing says which of two, the proofs name different securities, or no known security could own it. |
 | `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |

@@ -1421,6 +1421,8 @@ def test_the_report_works_the_carry_ons_out_and_applies_them(ended):
 # A world for the two proofs that read other rows (rule 4) and for refusals by a security's own rows (rule 6).
 # 10 took B on 2025-05-09, after 11 was delisted and numbered B1. 20 took HZN after 21. 30 took ECHO after 31.
 # 41 took HLX in 2006, after 40. 50 gave BACK up in 2012 and took it back in 2014.
+# 80 took WN in 2014; 81 held it from 2010-06-01 to 2012-03-01, and nobody did before. 90 took NF in 2014, after 91, whose
+# first price nobody knows.
 PROVE_LISTED = [
     ("SEP", "10", "B", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "11", "B1", "Y", "2000-01-03", "2025-01-24", "2000-03-31"),
@@ -1438,6 +1440,10 @@ PROVE_LISTED = [
     ("SEP", "64", "UN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "65", "PN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "66", "QN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "80", "WN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "81", "WX", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "90", "NF", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "91", "NF1", "Y", "", "2012-12-31", "2000-03-31"),
     ("SEP", "70", "SOLE", "N", "2012-06-04", "2026-11-30", "2012-06-30"),
 ]
 PROVE_RENAMED = [
@@ -1446,6 +1452,7 @@ PROVE_RENAMED = [
     ("2012-03-01", "RO", "RP"), ("2014-05-01", "RN", "RO"), ("2014-05-01", "HN", "HO"), ("2014-05-01", "SN", "SO"),
     ("2014-05-01", "FN", "FO"), ("2014-05-01", "UN", "UO"),
     ("2014-05-01", "PN", "PO"), ("2014-05-01", "QN", "QO"),
+    ("2010-06-01", "WN", "WP"), ("2012-03-01", "WX", "WN"), ("2014-05-01", "WN", "WO"), ("2014-05-01", "NF", "NG"),
     ("2012-03-01", "GONE", "SOLE"),   # a company no list knows, before 70, which never had another name
 ]
 STAMP = "2025-06-02 00:00:00"
@@ -1460,6 +1467,15 @@ PROVE_SEP = [
     ("HZN", "2025-05-08", 55, LOADED), ("BKH", "2025-05-08", 55, LOADED),   # after 21's life: one price of 20's, twice
     ("ECHO", "2015-01-05", 20, STAMP),                                      # only the stamp says 30
     ("ECHO", "2016-01-05", 20, STAMP), ("SATS", "2016-01-05", 40, LOADED),  # the stamp says 30, 30's own row says 31
+    ("ECHO", "2008-06-02", 20, LOADED),                                     # before 31's first price
+    ("ECHO", "2018-07-02", 20, LOADED), ("ECHO1", "2018-07-02", 60, LOADED),
+    ("ECHO", "2021-12-01", 20, LOADED),                                     # after 31's last
+    ("WN", "2009-03-01", 12, LOADED), ("WX", "2009-03-01", 60, LOADED),     # 81 has its own row: the WN row is 80's
+    ("WN", "2009-03-12", 12, LOADED), ("WX", "2009-03-12", 0, LOADED),      # nobody is proven to own this one
+    ("WN", "2009-06-01", 12, LOADED), ("WX", "2009-06-01", 60, LOADED),
+    ("WN", "2011-01-03", 12, LOADED), ("WX", "2011-01-03", 60, LOADED),     # 80's too, though 81 held the name that day
+    ("NF", "2009-06-01", 12, LOADED), ("NF1", "2009-06-01", 60, LOADED),
+    ("NF", "2013-01-02", 12, LOADED),                                       # after 91's last price
     ("HLX", "1998-06-01", 5, LOADED),
     ("RP", "2011-01-03", 7, LOADED),
     ("RO", "2013-01-02", 1, LOADED), ("RO", "2013-01-03", 2, LOADED), ("RO", "2013-01-04", 3, LOADED),
@@ -1478,12 +1494,14 @@ PROVE_SEP = [
 PROVE_SF1 = [
     ("BKH", "2016-05-10", 7), ("HZN", "2016-05-10", 99),   # 21's prices are under HZN, which isn't its ticker today
     ("BKH", "2025-04-30", 8), ("HZN", "2025-04-30", 8),    # 20's own filing, under both names
-    ("ECHO", "2015-01-05", 5), ("HLX", "1998-06-01", 5),
+    ("ECHO", "2008-06-02", 5), ("ECHO", "2015-01-05", 5), ("ECHO", "2018-07-02", 5), ("ECHO", "2021-12-01", 5),
+    ("NF", "2009-06-01", 5), ("NF", "2013-01-02", 5), ("HLX", "1998-06-01", 5),
     ("FO", "2013-03-29", 5), ("FN", "2013-03-29", 6),
     ("UO", "2013-03-29", 5), ("UO", "2016-01-04", 5),      # the second is after 64 gave UO up, and nobody took it
 ]
-# 10 has a price of B's within ten days of the first two, and a price nobody is proven to own is within ten of the last.
-PROVE_EVENTS = [("B", "2017-06-01"), ("B", "2017-06-11"), ("B", "2017-06-12"), ("B", "2018-03-01"), ("B", "2018-03-02"),
+# 80 has a price of WN's within ten days of the first three; a price nobody is proven to own is within ten of 2009-03-02.
+PROVE_EVENTS = [("WN", "2009-06-01"), ("WN", "2009-06-11"), ("WN", "2009-03-01"), ("WN", "2009-06-12"), ("WN", "2009-03-02"),
+                ("WN", "2011-01-03"), ("B", "2017-06-01"),
                 ("SOLE", "2012-05-24"), ("SOLE", "2012-05-28")]
 # ticker, date, investorid
 PROVE_SF3 = [
@@ -1559,17 +1577,39 @@ def test_a_row_is_proven_where_every_other_owner_has_its_own_row_at_another_pric
 
 
 def test_prices_prove_the_fundamentals_rows_of_the_ten_days_around_them(proven):
-    """2017-06-12 is eleven days from the one price, and 2018-03-02 ten days before a price nobody is proven to own."""
-    assert _of(proven, "events", "B") == [
-        ("proven_prices", 3, "2017-06-01", "2018-03-01", ["10"]),
-        ("two_could_own", 2, "2017-06-12", "2018-03-02", []),
+    """2009-06-12 is eleven days from the one price, and 2009-03-02 ten days before a price nobody is proven to own.
+
+    80 took WN after all these prices, but nobody held it on their days, so they prove. 81 held it on 2011-01-03.
+    """
+    assert _of(proven, "sep", "WN") == [
+        ("proven_elsewhere", 3, "2009-03-01", "2011-01-03", ["80"]), ("two_could_own", 1, "2009-03-12", "2009-03-12", []),
+    ]
+    assert _of(proven, "events", "WN") == [
+        ("proven_prices", 3, "2009-03-01", "2009-06-11", ["80"]), ("two_could_own", 3, "2009-03-02", "2011-01-03", []),
     ]
 
 
-def test_prices_prove_rows_an_unknown_company_could_own_too(proven):
-    assert _of(proven, "events", "SOLE") == [
-        ("proven_prices", 1, "2012-05-28", "2012-05-28", ["70"]), ("two_could_own", 1, "2012-05-24", "2012-05-24", []),
+def test_prices_from_before_their_owner_took_the_name_prove_nothing_while_another_held_it(proven):
+    """B's price of 2017 is 10's, but 11 held B that day. ECHO's of 2018 is 30's, but 31 held ECHO until 2021-11-23."""
+    assert _of(proven, "events", "B") == [("two_could_own", 1, "2017-06-01", "2017-06-01", [])]
+    assert ("proven_elsewhere", 1, "2018-07-02", "2018-07-02", ["30"]) in _of(proven, "sep", "ECHO")
+    assert ("one_owner", 2, "2008-06-02", "2021-12-01", ["30"]) in _of(proven, "sep", "ECHO")
+    # The filings of 2008 (before 31's first price), 2015 and 2018 stay unproven.
+    assert _of(proven, "sf1", "ECHO") == [
+        ("proven_prices", 1, "2021-12-01", "2021-12-01", ["30"]), ("two_could_own", 3, "2008-06-02", "2018-07-02", []),
     ]
+
+
+def test_prices_prove_nothing_beside_a_possible_owner_with_no_known_first_price(proven):
+    """Both of NF's prices are 90's. 91 could own the filings beside them, and may not have been listed yet."""
+    assert _of(proven, "sep", "NF") == [
+        ("one_owner", 1, "2013-01-02", "2013-01-02", ["90"]), ("proven_elsewhere", 1, "2009-06-01", "2009-06-01", ["90"]),
+    ]
+    assert _of(proven, "sf1", "NF") == [("two_could_own", 2, "2009-06-01", "2013-01-02", [])]
+
+
+def test_prices_prove_nothing_beside_an_unknown_company(proven):
+    assert _of(proven, "events", "SOLE") == [("two_could_own", 2, "2012-05-24", "2012-05-28", [])]
 
 
 def test_prices_under_a_name_that_is_not_their_owners_ticker_today_prove_nothing(proven):
@@ -1580,7 +1620,7 @@ def test_prices_under_a_name_that_is_not_their_owners_ticker_today_prove_nothing
 
 def test_prices_proven_only_by_the_stamp_prove_no_fundamentals_rows(proven):
     assert ("proven_stamp", 1, "2015-01-05", "2015-01-05", ["30"]) in _of(proven, "sep", "ECHO")
-    assert _of(proven, "sf1", "ECHO") == [("two_could_own", 1, "2015-01-05", "2015-01-05", [])]
+    assert ("two_could_own", 3, "2008-06-02", "2018-07-02", []) in _of(proven, "sf1", "ECHO")
 
 
 def test_two_proofs_that_disagree_leave_the_row_unproven(proven):
