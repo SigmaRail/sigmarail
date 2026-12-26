@@ -23,7 +23,9 @@ distinct rename, in date order:
 * **New basis.** Moved rows are rescaled at the latest overlap date: prices by
   new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
   old / new ``close``. ``closeunadj`` never changes. With no overlap, the
-  factor comes from the old symbol's splits dated after the rows were stored.
+  factor comes from the old symbol's splits dated after the rows were stored;
+  one of the company's that the new symbol lists differently, or alone, refuses
+  the rename.
   An overlap factor over 1% from what both symbols' splits predict refuses the
   rename; a split listed under both counts once (ADR 0142 rule 6).
 * **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
@@ -390,7 +392,8 @@ def plan_rename(
 
     ``security`` is the TICKERS row of the security the new symbol belongs to;
     ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
-    old symbol's split actions (date, ratio), used only when there is no overlap.
+    old symbol's split actions (date, ratio), used only when there is no overlap;
+    one the new symbol's contradict has no ratio (None).
     ``check_splits`` (both symbols' splits, one a date) only cross-check an overlap rescale.
     """
     result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
@@ -480,7 +483,9 @@ def plan_rename(
         else:
             factors = {split_factor(b, splits) for b in to_move}
             if None in factors:
-                return refuse(NO_SCALE_FACTOR, "a split after the rows were stored has no ratio")
+                return refuse(
+                    NO_SCALE_FACTOR, "a split after the rows were stored has no ratio both symbols' ACTIONS rows support",
+                )
             if max(factors) - min(factors) > FACTOR_TOLERANCE * max(factors):
                 return refuse(
                     NO_SCALE_FACTOR,
@@ -744,9 +749,30 @@ class PriceRenamer:
             symbol, after = step.new, step.date
         return None
 
-    def _splits_for(self, rename: Rename) -> List[Tuple[date, Optional[float]]]:
-        """The old symbol's splits (ADR 0024, rule 3); ``split_factor`` keeps those after each row was stored."""
-        return one_split_a_date(self._splits.get(rename.old, []))
+    def _splits_for(self, rename: Rename, security: Optional[Listing]) -> List[Tuple[date, Optional[float]]]:
+        """The splits that give the factor when no shared day proves one; ``split_factor`` keeps those a row lacks.
+
+        They are the old symbol's (ADR 0024, rule 3). A split the new symbol lists on another date, or with
+        another ratio, has no usable ratio (None), unless it is known to be another company's.
+        """
+        old = self._splits.get(rename.old, [])
+        new = [s for s in self._splits.get(rename.new, []) if not self._another_companys(rename, security, s[0])]
+        old_days = {day for day, _ in old}
+        return [(day, ratio if day in old_days else None) for day, ratio in one_split_a_date(old + new)]
+
+    def _another_companys(self, rename: Rename, security: Optional[Listing], day: date) -> bool:
+        """Whether a split the new symbol lists on ``day`` is known not to be the renamed company's.
+
+        It is once ACTIONS has the company giving the symbol up before that day, unless TICKERS still lists
+        the company under it then. Before the rename it could be an earlier holder's or the company's own,
+        which the vendor files under its later symbol, so nothing can tell.
+        """
+        if security is None or not any(rename.date < r.date < day for r in self._renames_from.get(rename.new, [])):
+            return False
+        return not any(
+            listing.permaticker == security.permaticker and listing.covers(day)
+            for table in PRICE_TABLES for listing in self._listings[table].get(rename.new, [])
+        )
 
     # run
 
@@ -807,14 +833,15 @@ class PriceRenamer:
             if (table, rename.date, rename.old, rename.new) in self._applied:
                 results.append(self._finish(table, rename))
                 continue
+            security = self._security(table, rename, all_renames)
             result = plan_rename(
                 rename,
                 table,
                 self._bars_for(table, rename.old),
                 self._bars_for(table, rename.new),
-                self._security(table, rename, all_renames),
+                security,
                 self._listings[table].get(rename.old, []),
-                self._splits_for(rename),
+                self._splits_for(rename, security),
                 one_split_a_date(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
             )
             if result.status == APPLIED:

@@ -33,6 +33,7 @@ from sigmarail.price_renames import (
     RenameTables,
     plan_rename,
     chain_symbols,
+    one_split_a_date,
     report,
     split_factor,
 )
@@ -703,13 +704,6 @@ def test_a_read_refused_for_memory_is_retried_in_halves():
     assert sorted(len(f) for f in client.fetches) == [1, 1]
 
 
-def test_without_overlap_only_the_old_symbols_splits_count():
-    renamer = PriceRenamer(_FakeClient({}, [], []))
-    renamer._splits["OLD"] = [(date(2019, 6, 3), 2.0)]
-    renamer._splits["NEW"] = [(date(2022, 6, 1), 4.0)]
-    assert renamer._splits_for(Rename(date(2020, 1, 2), "OLD", "NEW")) == [(date(2019, 6, 3), 2.0)]
-
-
 def test_apply_writes_backup_fill_log_then_delete_with_the_actions_row():
     rename = Rename(MERC.date, "MERC", "MERCQ", name="Mercer International", contraname="Mercer")
     bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
@@ -779,20 +773,17 @@ def test_the_new_securitys_tickers_row_is_the_one_covering_the_rename_date():
     assert picked.permaticker == "2"
 
 
-def test_a_two_step_split_chain_applies_each_split_once():
-    # A -> B in 2019 and B -> C in 2023, with no overlap at either step. A's
-    # 2018 rows were stored in 2018; A split 2:1 in 2019 before its rename,
-    # and B split 3:1 in 2021.
-    stored = datetime(2018, 6, 1)
-    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=stored)}
+def test_a_split_after_a_chains_first_rename_refuses_that_step():
+    # A -> B in 2019 and B -> C in 2023, with no shared day at either step. A's rows were stored in 2018.
+    # B's 3:1 split in 2021 is listed under B alone, so A's rows stay where they are.
+    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=datetime(2018, 6, 1))}
     listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
     renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
-    splits = [("A", date(2019, 3, 1), 2.0), ("B", date(2021, 5, 3), 3.0)]
-    renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
-    first, second = renamer.run()
-    assert first.px_factor == pytest.approx(0.5)
-    assert second.px_factor == pytest.approx(1 / 3)
-    assert second.moved[0].close == pytest.approx(10.0), "60 / 2 / 3: each split once"
+    splits = [("A", date(2019, 3, 1), 2.0)]
+    first, second = PriceRenamer(_FakeClient(bars, listings, renames, splits)).run()
+    assert [b.close for b in second.moved] == [pytest.approx(30.0)] * 4, "60 / 2: the split once"
+    [only] = PriceRenamer(_FakeClient(bars, listings, renames, splits + [("B", date(2021, 5, 3), 3.0)])).run()
+    assert (only.rename.old, only.status, only.check, only.moved) == ("A", REFUSED, NO_SCALE_FACTOR, [])
 
 
 def test_tickers_take_the_whole_chain_in_date_order():
@@ -894,6 +885,57 @@ def test_a_split_the_old_symbol_lists_twice_counts_once(second_ratio, status, ch
     [result] = PriceRenamer(client).run()
     assert (result.status, result.check) == (status, check)
     assert [b.close for b in result.moved] == closes
+
+
+MARCH, JUNE, OCTOBER = date(2023, 3, 1), date(2023, 6, 1), date(2023, 10, 2)
+
+
+@needs_local
+@pytest.mark.parametrize("old_splits, new_splits, later, close", [
+    # close is what OLD's 60.0 of 2023-01-03 becomes; None where the rename is refused.
+    ([(MARCH, 2.0)], [(MARCH, 2.0)], False, 30.0),                 # one split under both symbols
+    ([(MARCH, 2.0)], [], False, 30.0),
+    ([(MARCH, 2.0)], [(MARCH, 3.0)], False, None),                 # the symbols disagree
+    ([(MARCH, 2.0)], [(MARCH, None)], False, None),                # a blank or zero ratio beside a usable one
+    ([(MARCH, 2.0)], [(MARCH, 0.0)], False, None),
+    ([(MARCH, None)], [(MARCH, 2.0)], False, None),
+    ([], [(MARCH, 2.0)], False, None),                             # only the new symbol lists it
+    ([], [(JUNE, 2.0)], False, None),                              # and after the rename
+    ([], [(date(2023, 1, 9), 2.0)], False, 60.0),                  # before OLD's row was stored: already in it
+    ([], [(JUNE, 2.0)], True, None),                               # the company still held NEW
+    ([], [(date(2023, 8, 1), 2.0)], True, None),                   # the day it gave NEW up: either's
+    ([], [(OCTOBER, 2.0)], True, 60.0),                            # after it: another company's
+    ([(MARCH, 2.0)], [(OCTOBER, 3.0)], True, 30.0),
+])
+def test_with_no_shared_day_a_split_the_symbols_do_not_agree_on_refuses(stored, old_splits, new_splits, later, close):
+    """OLD became NEW on 2023-05-01; ``later``, NEW became LAST on 2023-08-01 and TICKERS lists LAST."""
+    for table in ("sep", "tickers", "actions"):
+        stored.command(f"TRUNCATE TABLE {table}")
+    stored.insert("sep", [["OLD", date(2023, 1, 3), 60.0, 60.0, 60.0, 60.0, 100.0, 60.0, 60.0, datetime(2023, 1, 10)]],
+                  column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj",
+                                "lastupdated"])
+    stored.insert("tickers", [["SEP", "42", "LAST" if later else "NEW", "2010-01-04", ""]],
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    renames = [[date(2023, 5, 1), "tickerchangefrom", "NEW", "OLD"]]
+    if later:
+        renames.append([date(2023, 8, 1), "tickerchangefrom", "LAST", "NEW"])
+    stored.insert("actions", renames, column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[day, "split", ticker, ratio] for ticker, splits in
+                              (("OLD", old_splits), ("NEW", new_splits), ("OTHER", [(MARCH, 7.0)]))
+                              for day, ratio in splits],
+                  column_names=["date", "action", "ticker", "value"])
+
+    result = PriceRenamer(stored).run()[0]
+
+    assert (result.rename.old, result.status, result.check) == (
+        ("OLD", REFUSED, NO_SCALE_FACTOR) if close is None else ("OLD", APPLIED, None))
+    assert [(b.date, b.close) for b in result.moved] == (
+        [] if close is None else [(date(2023, 1, 3), pytest.approx(close, rel=1e-12))])
+
+
+@pytest.mark.parametrize("unusable", [None, 0.0, -2.0, float("nan")])
+def test_a_ratio_that_is_not_usable_leaves_the_days_split_without_one(unusable):
+    assert one_split_a_date([(MARCH, 2.0), (JUNE, 4.0), (MARCH, unusable)]) == [(MARCH, None), (JUNE, 4.0)]
 
 
 def test_rows_rescaled_by_overlap_then_carried_on_without_overlap_take_each_split_once():
