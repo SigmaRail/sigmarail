@@ -363,10 +363,14 @@ def carried_on_sql(prices: Sequence[str]) -> str:
     exist), and tells every other query the answer: the end counts for all nine tables, under every name
     the security held. A carry-on is the rows in one of the two tables that follow that last price with no gap
     over ten days, under the name TICKERS lists the security by, or the bare name of its numbered key.
-    There is none where the security gave that name up and no rename gave it back, where another
+    There is none where the security gave that name up and no rename had given it back by the first of
+    those rows (``back``; one that never gave it up may have taken it later, because the vendor files a
+    company's older prices under its new name), where another
     holder could own a price from the first of those rows to ten days after the last (``others``, by the
-    dates TICKERS and ACTIONS give it), where a row stored under a placeholder lies among them, or
-    where the price moves more than ten times from the row on that last day to the next one.
+    dates TICKERS and ACTIONS give it: from its first price or the day it took the name, whichever is
+    earlier), where a row stored under a placeholder lies among them, or where the price moves more than
+    ten times from the row on that last day to the next one. The two tables are judged together, since the
+    end counts for both: what refuses one table's run refuses the other's.
     """
     never, always = NEVER, ALWAYS
     stored = " UNION ALL ".join(
@@ -387,8 +391,10 @@ delisted_names AS (
     WHERE p IN (SELECT p FROM lives WHERE last != {never})
 ),
 ending AS (
-    SELECT s, p, mine[1].6 AS last,
-           arrayMap(x -> (x.4, if(x.3 = {never}, x.10, least(x.10, x.3 + {LATE_DAYS}))), arrayFilter(x -> x.1 != p, held)) AS others
+    SELECT s, p, mine[1].6 AS last, arrayMax(h -> if(h.3 = {never}, {always}, h.3), mine) AS given,
+           arrayMax(h -> if(h.3 = {never}, h.2, {always}), mine) AS taken, if(given = {always}, {always}, taken) AS back,
+           arrayMap(x -> (if(x.2 = {always}, x.4, least(x.4, x.2)), if(x.3 = {never}, x.10, least(x.10, x.3 + {LATE_DAYS}))),
+                    arrayFilter(x -> x.1 != p, held)) AS others
     FROM (
         SELECT s, held, arrayJoin(arrayDistinct(arrayMap(h -> h.1, arrayFilter(h -> h.3 = {never} AND h.6 != {never}, held)))) AS p,
                arrayFilter(h -> h.1 = p, held) AS mine
@@ -396,27 +402,35 @@ ending AS (
     )
     WHERE (p, s) IN (SELECT p, s FROM delisted_names)
       -- The last day it gave the name up is no later than the last day it took it.
-      AND arrayMax(h -> if(h.3 = {never}, {always}, h.3), mine) <= arrayMax(h -> if(h.3 = {never}, h.2, {always}), mine)
+      AND given <= taken
 )
 SELECT p AS permaticker, name AS ticker, last AS last_price, run_end AS carried_to, arrayCount(d -> d <= run_end, days) AS prices
 FROM (
-    SELECT e.p AS p, e.s AS name, e.last AS last, any(e.others) AS others, arraySort(groupUniqArrayIf(r.day, r.day > e.last AND NOT r.unknown)) AS days,
-           arrayFirstIndex((day, prior) -> day - prior > {GAP_DAYS}, days, arrayPopBack(arrayPushFront(days, e.last))) AS stop,
-           if(stop = 0, days[-1], days[stop - 1]) AS run_end,
-           arraySort(groupArrayIf(r.day, r.unknown AND r.day > e.last))[1] AS placed,
-           -- 0 where there is no such row, or the vendor sent no price: within ten times of nothing.
-           anyIf((r.adjusted, r.unadjusted), r.day = e.last AND NOT r.unknown) AS before,
-           argMinIf((r.adjusted, r.unadjusted), r.day, r.day > e.last AND NOT r.unknown) AS after
+    SELECT *, length(days) > 0 AND stop != 1 AS runs,
+           min(if(runs, days[1], {never})) OVER both AS starts, max(if(runs, run_end, {always})) OVER both AS ends,
+           max(runs AND NOT ({level})) OVER both AS jumps,
+           min(if(placed = {always}, {never}, placed)) OVER both AS first_placed
     FROM (
-        SELECT source, startsWith(t, '{PLACEHOLDER}') AS unknown, if(unknown, splitByChar(':', t)[3], t) AS s,
-               day, adjusted, unadjusted
-        FROM ({stored})
-    ) AS r INNER JOIN ending AS e ON e.s = r.s
-    WHERE r.day >= e.last
-    GROUP BY p, name, last, r.source
+        SELECT e.p AS p, e.s AS name, e.last AS last, any(e.back) AS back, any(e.others) AS others,
+               arraySort(groupUniqArrayIf(r.day, r.day > e.last AND NOT r.unknown)) AS days,
+               arrayFirstIndex((day, prior) -> day - prior > {GAP_DAYS}, days, arrayPopBack(arrayPushFront(days, e.last))) AS stop,
+               if(stop = 0, days[-1], days[stop - 1]) AS run_end,
+               arraySort(groupArrayIf(r.day, r.unknown AND r.day > e.last))[1] AS placed,
+               -- 0 where there is no such row, or the vendor sent no price: within ten times of nothing.
+               anyIf((r.adjusted, r.unadjusted), r.day = e.last AND NOT r.unknown) AS before,
+               argMinIf((r.adjusted, r.unadjusted), r.day, r.day > e.last AND NOT r.unknown) AS after
+        FROM (
+            SELECT source, startsWith(t, '{PLACEHOLDER}') AS unknown, if(unknown, splitByChar(':', t)[3], t) AS s,
+                   day, adjusted, unadjusted
+            FROM ({stored})
+        ) AS r INNER JOIN ending AS e ON e.s = r.s
+        WHERE r.day >= e.last
+        GROUP BY p, name, last, r.source
+    )
+    WINDOW both AS (PARTITION BY p, name)
 )
-WHERE length(days) > 0 AND stop != 1 AND (placed = {always} OR placed > run_end) AND ({level})
-  AND NOT arrayExists(x -> x.1 <= run_end + {GAP_DAYS} AND x.2 >= days[1], others)
+WHERE runs AND NOT jumps AND first_placed > ends AND back <= starts
+  AND NOT arrayExists(x -> x.1 <= ends + {GAP_DAYS} AND x.2 >= starts, others)
 ORDER BY ticker, permaticker"""
 
 

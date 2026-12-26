@@ -1286,11 +1286,20 @@ CARRY_LISTED = [
     ("SEP", str(p), ticker, "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30") for p, ticker in (
         (20, "CO1"), (21, "CF"), (22, "GV1"), (23, "EA"), (24, "GY"), (25, "PH"), (26, "GA"), (27, "TB"),
         (28, "ND"), (29, "BL"), (30, "NX1"), (32, "UH1"), (33, "PA"),
+        (34, "TA1"), (36, "SJ"), (37, "SP"), (38, "TL"), (39, "TF"), (40, "QN"),
     )
-] + [("SEP", "31", "NX", "N", "2006-01-13", "2026-11-30", "2006-03-31", "2026-09-30")]
+] + [
+    ("SEP", "31", "NX", "N", "2006-01-13", "2026-11-30", "2006-03-31", "2026-09-30"),
+    ("SEP", "35", "TA", "N", "2007-06-01", "2026-11-30", "2007-06-30", "2026-09-30"),
+]
 # 22 gave GV up on its last price day. 27 gave TB up and took it back. Nobody can say who took UH in 2006.
+# 38 and 39 took TL and TF back only after their last price. 40 first took QN
+# then, and never gave it up. 35 took TA on 2006-01-05, long before its first price.
 CARRY_RENAMED = [
     ("2005-12-30", "GV1", "GV"), ("2003-03-03", "TM", "TB"), ("2004-05-03", "TB", "TM"), ("2006-01-10", "UH", "UOLD"),
+    ("2006-01-05", "TA", "TOLD"), ("2003-03-03", "TLM", "TL"), ("2006-01-04", "TL", "TLM"),
+    ("2003-03-03", "TFM", "TF"), ("2006-01-03", "TF", "TFM"),
+    ("2006-01-04", "QN", "QO"),
 ]
 # ticker, date, close, closeunadj
 CARRY_SEP = [
@@ -1312,8 +1321,18 @@ CARRY_SEP = [
     # 31's first price is ten days after the last of these.
     ("NX", "2005-12-30", 5, 5), ("NX", "2006-01-03", 5, 5),
     ("UH", "2005-12-30", 5, 5), ("UH", "2006-01-03", 5, 5),
+    ("TA", "2005-12-30", 5, 5), ("TA", "2006-01-04", 5, 5), ("TA", "2006-01-05", 5, 5), ("TA", "2006-01-12", 5, 5),
+    ("TL", "2005-12-30", 5, 5), ("TL", "2006-01-03", 5, 5), ("TL", "2006-01-04", 5, 5),
+    ("TF", "2005-12-30", 5, 5), ("TF", "2006-01-03", 5, 5),
+    ("QN", "2005-12-30", 5, 5), ("QN", "2006-01-03", 5, 5),
+    # Each of these two would carry on by one table alone.
+    ("SJ", "2005-12-30", 200, 200), ("SJ", "2006-01-03", 3, 3),
+    ("SP", "2005-12-30", 5, 5), ("SP", "2006-01-03", 5, 5), ("SP", "2006-01-05", 5, 5),
 ]
-CARRY_SFP = [("CF", "2005-12-30", 5, 5), ("CF", "2006-01-03", 5, 5)]
+CARRY_SFP = [
+    ("CF", "2005-12-30", 5, 5), ("CF", "2006-01-03", 5, 5), ("SJ", "2005-12-30", 5, 5), ("SJ", "2006-01-04", 5, 5),
+    ("UNKNOWN:SFP:SP:2006-01-04", "2006-01-04", 5, 5),
+]
 CARRY_DAILY = [("CO", "2006-01-22"), ("CO", "2006-01-23"), ("CF", "2006-01-03"), ("EA", "2006-01-03")]
 ENDED_SF1 = [
     ("CO", "2006-02-01"), ("CO", "2006-02-02"), ("CF", "2007-06-29"), ("EA", "2006-01-02"), ("EA", "2006-01-03"),
@@ -1411,14 +1430,19 @@ def test_prices_that_carry_straight_on_are_the_delisted_securitys_own(carried):
 
     GV: its security gave the name up. EA: 209.70 to 2.90. PH: a placeholder's row is among them. GA: eleven days
     after the last price. ND: no price on the last day. BL: that price is 0. NX: another security's first price
-    is ten days after. UH: an unidentified holder could own them.
+    is ten days after. UH: an unidentified holder could own them. TA: another security took the name among them,
+    though its own first price is later. SJ: sfp carries on but sep goes from 200 to 3. SP: the run is in sep and a
+    placeholder's row among its days is in sfp. TL: its security took the name back the day after the first of them.
+    TF's took it back on that first day, so it stays, and so does QN, a new name its security never gave up.
     """
     assert carried == [
         ("21", "CF", "2005-12-30", "2006-01-03", "1"),
         ("20", "CO", "2005-12-30", "2006-01-22", "3"),
         ("24", "GY", "2005-12-30", "2006-01-03", "1"),
         ("33", "PA", "2005-12-30", "2006-01-03", "1"),
+        ("40", "QN", "2005-12-30", "2006-01-03", "1"),
         ("27", "TB", "2005-12-30", "2006-01-03", "1"),
+        ("39", "TF", "2005-12-30", "2006-01-03", "1"),
     ]
 
 
@@ -1433,6 +1457,13 @@ def test_a_carry_on_ends_the_life_in_every_table(ended_could):
     assert ended_could["CF", "sfp"] == [("one_owner", "2005-12-30", "2006-01-03", ["21"])]
     assert ended_could["CF", "daily"] == [("one_owner", "2006-01-03", "2006-01-03", ["21"])]
     assert ended_could["EA", "daily"] == [("no_owner", "2006-01-03", "2006-01-03", [])]
+
+
+def test_a_name_another_security_took_among_the_later_prices_is_not_carried_on(ended_could):
+    """34 was last priced on 2005-12-30. 35 took TA on 2006-01-05 and is first priced on 2007-06-01."""
+    assert ended_could["TA", "sep"] == [
+        ("one_owner", "2005-12-30", "2005-12-30", ["34"]), ("no_owner", "2006-01-04", "2006-01-12", []),
+    ]
 
 
 def test_a_carry_on_gives_the_filings_back(ended_could):
@@ -1450,7 +1481,7 @@ def test_the_report_works_the_carry_ons_out_and_applies_them(ended):
     """The JSON lists them, a numbered key's bare name is held through the run, and the text marks rule 5's gaps."""
     found = ti.report(ti.read_only(ended), TODAY, ("daily", "sf1"), pieces=1, examples=1, rename_checks=False, spans=True)
     carry = found["carry_ons"]
-    assert (carry["count"], carry["prices"]) == (5, 7)
+    assert (carry["count"], carry["prices"]) == (7, 9)
     assert carry["all"][1] == {
         "permaticker": "20", "ticker": "CO", "last_price": "2005-12-30", "carried_to": "2006-01-22", "prices": "3",
     }
@@ -1459,7 +1490,7 @@ def test_the_report_works_the_carry_ons_out_and_applies_them(ended):
     assert _counts(found["tables"]["daily"]) == {"one_owner": (2, 2), "no_owner": (2, 2)}
     text = ti.as_text(found, examples=1)
     assert (
-        "\nDelisted securities whose prices carry on after their last price in TICKERS: 5, with 7 prices. "
+        "\nDelisted securities whose prices carry on after their last price in TICKERS: 7, with 9 prices. "
         "Each one's life ends with them.\n  CF (21): 2005-12-30 to 2006-01-03, 1 prices\n\n"
     ) in text
     assert "2 if a gap over 10 days (rule 5) ends a run, 2 if a gap over 100 days ends a run" in text
