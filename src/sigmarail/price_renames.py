@@ -1,9 +1,14 @@
 """Apply Sharadar renames to stored SEP/SFP history (ADR 0024, rule 3).
 
 The subscription serves about five years, so rows stored from earlier
-downloads are the only copy of a renamed company's older history. A rename is
-an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
-``contraticker`` = old symbol). For each distinct rename, in date order:
+downloads are the only copy of a renamed company's older history. ACTIONS files
+a rename as two rows with the same ``date`` and ``ticker``: ``contraticker`` is
+the symbol given up in the ``tickerchangefrom`` row, and the symbol taken in the
+``tickerchangeto`` row. ``ticker`` is the one the vendor files the company
+under, often a later one: MHP to MHFI in 2013 is filed under SPGI. This command
+reads only the ``tickerchangefrom`` row, so its "new symbol" is that filed
+ticker, and it never sees a middle symbol the company took that day. For each
+distinct rename, in date order:
 
 * **Candidates** are old-symbol rows dated on or before the rename date. Later
   rows stay: a reused symbol belongs to a later company from then on.
@@ -18,7 +23,13 @@ an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
 * **New basis.** Moved rows are rescaled at the latest overlap date: prices by
   new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
   old / new ``close``. ``closeunadj`` never changes. With no overlap, the
-  factor comes from the old symbol's splits dated after the rows were stored.
+  factor comes from the old symbol's splits dated after the rows were stored;
+  one of the company's that the new symbol lists differently, or alone, or that
+  an earlier rename to the old symbol may have counted, refuses the rename.
+  So does one the old symbol lists after the rename, unless TICKERS lists only
+  another company under it that day; then the split is left out.
+  An overlap factor over 1% from what both symbols' splits predict refuses the
+  rename; a split listed under both counts once (ADR 0142 rule 6).
 * **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
   Old rows on dates the new symbol has are vendor-superseded copies and are
   removed. Every removed row is first copied, unchanged, to
@@ -349,6 +360,26 @@ def split_factor(bar: Bar, splits: Iterable[Tuple[date, Optional[float]]]) -> Op
     return factor
 
 
+def one_split_a_date(
+    listings: Iterable[Tuple[date, Optional[float]]],
+) -> List[Tuple[date, Optional[float]]]:
+    """The splits that several symbols' ACTIONS rows list, one a date (ADR 0142 rule 6).
+
+    Listings on one date with ratios within 1% are one split. If they are
+    further apart, or one has no usable ratio, the split has none (None).
+    ``chain_splits`` in ``ticker_identity`` is the same rule in SQL.
+    """
+    by_day: Dict[date, List[Optional[float]]] = defaultdict(list)
+    for day, value in listings:
+        by_day[day].append(value)
+    splits: List[Tuple[date, Optional[float]]] = []
+    for day, values in sorted(by_day.items()):
+        usable = [v for v in values if v is not None and math.isfinite(v) and v > 0]
+        agree = len(usable) == len(values) and max(usable) - min(usable) <= FACTOR_CHECK_TOLERANCE * max(usable)
+        splits.append((day, max(usable) if agree else None))
+    return splits
+
+
 def plan_rename(
     rename: Rename,
     table: str,
@@ -363,8 +394,9 @@ def plan_rename(
 
     ``security`` is the TICKERS row of the security the new symbol belongs to;
     ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
-    old symbol's split actions (date, ratio), used only when there is no overlap.
-    ``check_splits`` (both symbols' splits) only cross-check an overlap rescale.
+    old symbol's split actions (date, ratio), used only when there is no overlap;
+    one the new symbol's contradict has no ratio (None).
+    ``check_splits`` (both symbols' splits, one a date) only cross-check an overlap rescale.
     """
     result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
     candidates = [b for b in old_bars if b.date <= rename.date]
@@ -453,7 +485,11 @@ def plan_rename(
         else:
             factors = {split_factor(b, splits) for b in to_move}
             if None in factors:
-                return refuse(NO_SCALE_FACTOR, "a split after the rows were stored has no ratio")
+                return refuse(
+                    NO_SCALE_FACTOR,
+                    "a split after the rows were stored has no ratio both symbols' ACTIONS rows support, "
+                    "or an earlier rename may have counted it",
+                )
             if max(factors) - min(factors) > FACTOR_TOLERANCE * max(factors):
                 return refuse(
                     NO_SCALE_FACTOR,
@@ -576,6 +612,8 @@ class PriceRenamer:
         self._listings: Dict[str, Dict[str, List[Listing]]] = {}
         self._splits: Dict[str, List[Tuple[date, Optional[float]]]] = defaultdict(list)
         self._applied: Set[Tuple[str, date, str, str]] = set()
+        # The symbols whose rows earlier renames may have moved to a (table, symbol).
+        self._arrived: Dict[Tuple[str, str], Set[str]] = defaultdict(set)
         # Renames to check, in order: (index, table, rename); see run().
         self._work: List[Tuple[int, str, Rename]] = []
         self._position = 0
@@ -630,6 +668,11 @@ class PriceRenamer:
                 f"SELECT source_table, rename_date, old_ticker, new_ticker FROM {self.tables.log}"
             ):
                 self._applied.add((str(row[0]), _as_date(row[1]), str(row[2]), str(row[3])))
+            for table, _, old, new in sorted(self._applied, key=lambda a: a[1:]):  # the order they were applied in
+                self._arrive(table, old, new)
+
+    def _arrive(self, table: str, old: str, new: str) -> None:
+        self._arrived[(table, new)] |= {old} | self._arrived[(table, old)]
 
     def _table_exists(self, name: str) -> bool:
         rows = self._query(
@@ -717,9 +760,46 @@ class PriceRenamer:
             symbol, after = step.new, step.date
         return None
 
-    def _splits_for(self, rename: Rename) -> List[Tuple[date, Optional[float]]]:
-        """The old symbol's splits (ADR 0024, rule 3); ``split_factor`` keeps those after each row was stored."""
-        return sorted(self._splits.get(rename.old, []))
+    def _splits_for(
+        self, table: str, rename: Rename, security: Optional[Listing],
+    ) -> List[Tuple[date, Optional[float]]]:
+        """The splits that give the factor when no shared day proves one; ``split_factor`` keeps those a row lacks.
+
+        They are the old symbol's (ADR 0024, rule 3). A split the new symbol lists on another date, or with
+        another ratio, has no usable ratio (None), unless it is known to be another company's. Nor has one
+        also listed under a symbol whose rows were moved to the old one: those rows keep their stored day, so
+        nothing shows whether that move counted it. Nor has one the old symbol lists after the rename, unless
+        TICKERS lists only another company under it that day: then it is that company's, and is left out.
+        """
+        old = [
+            s for s in self._splits.get(rename.old, [])
+            if s[0] <= rename.date or not self._only_another_listed(rename.old, security, s[0])
+        ]
+        new = [s for s in self._splits.get(rename.new, []) if not self._another_companys(rename, security, s[0])]
+        counted = {day for symbol in self._arrived[(table, rename.old)] for day, _ in self._splits.get(symbol, [])}
+        usable = {day for day, _ in old if day <= rename.date} - counted
+        return [(day, ratio if day in usable else None) for day, ratio in one_split_a_date(old + new)]
+
+    def _only_another_listed(self, symbol: str, security: Optional[Listing], day: date) -> bool:
+        listed = {
+            listing.permaticker for table in PRICE_TABLES
+            for listing in self._listings[table].get(symbol, []) if listing.covers(day)
+        }
+        return security is not None and bool(listed) and security.permaticker not in listed
+
+    def _another_companys(self, rename: Rename, security: Optional[Listing], day: date) -> bool:
+        """Whether a split the new symbol lists on ``day`` is known not to be the renamed company's.
+
+        It is once ACTIONS has the company giving the symbol up before that day, unless TICKERS still lists
+        the company under it then. Before the rename it could be an earlier holder's or the company's own,
+        which the vendor files under its later symbol, so nothing can tell.
+        """
+        if security is None or not any(rename.date < r.date < day for r in self._renames_from.get(rename.new, [])):
+            return False
+        return not any(
+            listing.permaticker == security.permaticker and listing.covers(day)
+            for table in PRICE_TABLES for listing in self._listings[table].get(rename.new, [])
+        )
 
     # run
 
@@ -780,15 +860,16 @@ class PriceRenamer:
             if (table, rename.date, rename.old, rename.new) in self._applied:
                 results.append(self._finish(table, rename))
                 continue
+            security = self._security(table, rename, all_renames)
             result = plan_rename(
                 rename,
                 table,
                 self._bars_for(table, rename.old),
                 self._bars_for(table, rename.new),
-                self._security(table, rename, all_renames),
+                security,
                 self._listings[table].get(rename.old, []),
-                self._splits_for(rename),
-                sorted(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
+                self._splits_for(table, rename, security),
+                one_split_a_date(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
             )
             if result.status == APPLIED:
                 if self.apply:
@@ -809,6 +890,8 @@ class PriceRenamer:
             merged = self._bars_for(table, rename.new) + result.moved
             self._bars[(table, rename.new)] = sorted(merged, key=lambda b: b.date)
             self._stored[table].add(rename.new)
+        # Even with no row moved: a run that stopped before its log row may have moved them.
+        self._arrive(table, rename.old, rename.new)
         self._applied.add((table, rename.date, rename.old, rename.new))
 
     def _finish(self, table: str, rename: Rename) -> RenameResult:

@@ -669,7 +669,7 @@ def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(proven, 
     monkeypatch.setattr(ti, "REFUSED_SHOWN", 7)
     text = ti.as_text(proven)
     assert (
-        "\nRenames refused for sep, sfp: 11.\n"
+        "\nRenames refused for sep, sfp: 12.\n"
         "  1999-07-01 HLX to HLX1 (40): values_disagree on 1 of 1, decided on sep and sfp\n"
         "  2012-03-01 EO to EM (77): no_factor, decided on sep, sfp and actions\n"
         "  2013-01-01 XYZ to XYZ1 (73): values_disagree on 2 of 2, decided on sep and sfp\n"
@@ -677,7 +677,7 @@ def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(proven, 
         "  2014-05-01 MO to MN (107): no_factor, decided on sep, sfp and actions\n"
         "  2014-05-01 PO to PN (65): splits_disagree, decided on sep, sfp and actions\n"
         "  2014-05-01 RO to RN (60): values_disagree on 2 of 3, decided on sep and sfp; nor does RP join\n"
-        "  and 4 more, in the JSON (refused_renames).\n"
+        "  and 5 more, in the JSON (refused_renames).\n"
     ) in text
     assert "SO to SN" not in text
 
@@ -1485,6 +1485,10 @@ PROVE_LISTED = [
     ("SEP", "107", "MN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "117", "LSN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "118", "LSO", "N", "2016-01-04", "2026-11-30", "2016-03-31"),
+    ("SEP", "119", "WYN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "120", "WYX", "N", "", "2026-11-30", "2000-03-31"),   # nobody knows its first price
+    ("SEP", "121", "WZN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "122", "WZX", "N", "", "2026-11-30", "2000-03-31"),   # nor when it took WZN
     ("SEP", "109", "ZN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "110", "ZX", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     # Numbered keys whose bare names no rename took. TICKERS has no last price for 115.
@@ -1510,6 +1514,8 @@ PROVE_RENAMED = [
     ("2008-03-03", "VU1", "VT", "VU"),   # the only rename of 73, 75 and 40, whose names are now numbered keys
     ("2012-03-01", "AM", "AO"), ("2014-05-01", "AN", "AM"), ("2012-03-01", "GM", "GO"), ("2014-05-01", "GN", "GM"),
     ("2014-03-03", "TX", "TN"), ("2014-05-01", "TN", "TO"), ("2014-03-03", "YX", "YN"), ("2014-05-01", "YN", "YO"),
+    ("2011-03-01", "WYN", "WYP"), ("2014-03-03", "WYX", "WYN"), ("2014-05-01", "WYN", "WYO"),
+    ("2014-03-03", "WZX", "WZN"), ("2014-05-01", "WZN", "WZO"),
     ("2014-05-01", "MN", "MO"), ("2014-05-01", "LSN", "LSO"), ("2013-09-02", "ZX", "ZO"), ("2014-05-01", "ZN", "ZO"),
     ("2014-03-03", "GONE4", "SS"),   # a company no list knows had SS until then
     ("2012-03-01", "GONE2", "SOLO"), ("2014-05-01", "SOLO2", "SOLO"),
@@ -1577,6 +1583,8 @@ PROVE_SEP = [
     # TN and YN were 104's and 106's on the day of the split, and ZO was 109's and 110's. TN's close is a quarter of TO's.
     ("TO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("TO", "2013-01-03", 9, "2013-01-04 00:00:00"), ("TN", "2013-01-03", 9, STAMP),
     ("YO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("MO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("LSO", "2013-01-02", 9, "2013-01-03 00:00:00"),
+    # As YO, but TICKERS has no first price for the other holder: ACTIONS dates 120 taking WYN, and nothing dates 122 taking WZN.
+    ("WYO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("WZO", "2013-01-02", 9, "2013-01-03 00:00:00"),
     ("ZO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("ZX", "2013-01-02", 60, LOADED),
     # OO1's last price is 2012-12-31, and OO's prices carry on, ten days apart, to 2013-07-29.
     *[("OO", str(date(2012, 12, 31) + timedelta(days=10 * n)), 9, "2012-12-31 00:00:00") for n in range(22)],
@@ -1630,6 +1638,7 @@ def prove(port):
         "('2013-06-03', 'split', 'LO', 0.0333), ('2013-06-03', 'split', 'LN', 0.033333), "
         "('2013-06-03', 'split', 'DN', 3), ('2013-06-03', 'split', 'AN', 2), ('2013-06-03', 'split', 'GO', 2), "
         "('2013-06-03', 'split', 'TO', 2), ('2013-06-03', 'split', 'TN', 2), ('2013-06-03', 'split', 'YN', 2), "
+        "('2013-06-03', 'split', 'WYN', 2), ('2013-06-03', 'split', 'WZN', 2), "
         "('2013-06-03', 'split', 'MO', 2), ('2013-06-03', 'split', 'LSO', 2), ('2013-06-03', 'split', 'MN', 0), ('2013-06-03', 'split', 'ZO', 2), "
         "('2017-06-01', 'split', 'OO', 3), ('2013-06-03', 'split', 'EM', 0)",
         "INSERT INTO sep (ticker, date, closeunadj, close, closeadj, lastupdated) VALUES "
@@ -1786,7 +1795,7 @@ def test_a_rename_is_refused_where_more_than_half_of_one_securitys_shared_days_d
         ("MO", "no_factor", 0, 0, ["MO"]),
         ("PO", "splits_disagree", 1, 0, ["PO"]), ("RO", "values_disagree", 3, 2, ["RO", "RP"]),
         ("SO", "no_factor", 0, 0, ["SO"]), ("TO", "splits_disagree", 1, 0, ["TO"]),
-        ("YO", "no_factor", 0, 0, ["YO"]), ("ZO", "no_factor", 0, 0, ["ZO"]),
+        ("WYO", "no_factor", 0, 0, ["WYO"]), ("YO", "no_factor", 0, 0, ["YO"]), ("ZO", "no_factor", 0, 0, ["ZO"]),
     ]
     decided = {r["old_ticker"]: r["decided_on"] for r in proven["refused_renames"]["sep"]["all"]}
     assert (decided["PO"], decided["RO"]) == ("sep, sfp and actions", "sep and sfp")
@@ -1819,10 +1828,11 @@ def test_a_split_dated_while_another_security_held_the_name_needs_a_second_listi
     YN's is under YN alone, which was 106's that day. ZO was 109's, but 110's too, and no other name of 109's
     lists the split. A split at 2 under MO and with no ratio under MN has none. OO's of 2017 is 112's: 111's life was over.
     LSO's counts: 118 took that name only in 2016.
+    WYN was 120's that day by its renames alone, as TICKERS has no first price for it. WZN's counts: nothing says 122 held it yet.
     """
     checks = {r["old_ticker"]: r["check"] for r in proven["refused_renames"]["sep"]["all"]}
-    assert [checks.get(name) for name in ("TO", "YO", "ZO", "MO", "OO", "LSO")] == [
-        "splits_disagree", "no_factor", "no_factor", "no_factor", None, None,
+    assert [checks.get(name) for name in ("TO", "YO", "ZO", "MO", "OO", "LSO", "WYO", "WZO")] == [
+        "splits_disagree", "no_factor", "no_factor", "no_factor", None, None, "no_factor", None,
     ]
     assert _of(proven, "sep", "OO") == [("one_owner", 22, "2012-12-31", "2013-07-29", ["111"])]
 
