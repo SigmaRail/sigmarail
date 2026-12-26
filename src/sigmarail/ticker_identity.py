@@ -42,11 +42,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from sigmarail.fundamentals_renames import (
     ALWAYS,
     COMPANY_LISTS,
+    COMPANY_NOT_LISTED,
     COVERED_TABLES,
     FACTS,
     LATE_DAYS,
     NEVER,
     NUMBERED_KEY,
+    OLD_SYMBOL_SHARED,
     START_MARGIN_YEARS,
     FundamentalsRenamer,
     candidates_sql,
@@ -662,8 +664,9 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
 
     - **The others are elsewhere** (``by_elsewhere``; ``sep``, ``sfp`` and ``daily``). ``siblings`` lists every
       other name of each security that held a name read here. Their rows are read whatever piece those names are
-      in, and count where only their security could own them or a backup or stamp proves it. With every possible
-      owner elsewhere, each is proven by the others, so the proofs disagree. One that isn't known never is.
+      in, and count where only their security could own them or a backup or stamp proves it. A security is elsewhere
+      only if it has such a row that day and none of them agrees with this one or is blank or 0. One that isn't known
+      never is. With every possible owner elsewhere, each is proven by the others, so the proofs disagree.
     - **The prices' owner** (``by_prices``; the fundamentals tables), from the spans the query is told of
       (``price_owners_sql``) as ``priced_t``, ``priced_p``, ``priced_from`` and ``priced_to``, in step. They prove no
       row dated before the first price of another security that could own it, or that has none: a company files
@@ -687,7 +690,7 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
                                by_backup != '', by_backup, by_stamp != '', by_stamp,
                                length(could) = 1, could[1], '') AS owner
                 FROM ({_could_sql(table, lambda column: f"{column} IN {{sibling_n:Array(String)}}", backup, {"v": carry["v"]})})
-                WHERE owner != '' AND v > 0
+                WHERE owner != ''
             ) AS o INNER JOIN siblings AS q ON q.n = o.n AND q.p = o.owner
             GROUP BY t, day
         ) AS w ON w.t = a.t AND w.day = a.day"""
@@ -704,7 +707,10 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
         ) AS w ON w.t = a.t"""
         prices = "arrayFirst(x -> a.day >= x.2 AND a.day <= x.3, w.spans_of).1"
         listed = f"NOT arrayExists(h -> h.1 != priced AND has(could, h.1) AND (h.4 = {always} OR day < h.4), held)"
-    away = f"arrayDistinct(arrayMap(x -> x.1, arrayFilter(x -> {differs('x.2', 'v')}, w.own)))" if table.value else "''"
+    away = (
+        f"arrayFilter(p -> NOT arrayExists(x -> x.1 = p AND NOT (x.2 > 0 AND {differs('x.2', 'v')}), w.own), "
+        "arrayDistinct(arrayMap(x -> x.1, w.own)))"
+    ) if table.value else "''"
     return f"""
     SELECT t, day, c, ph, could, held, b_kind{names_of}, found,
            multiIf(found = 'one_owner', could[1], startsWith(found, 'proven_'), proofs[1], '') AS owner,
@@ -866,9 +872,12 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
 
     For ``sep`` and ``sfp``: on the ``shared`` dates the security has a row under a later name too, and
     on ``differing`` of them ``closeunadj`` disagrees; ``no_factor`` says that rows would move and no factor can
-    rescale them (ADR 0024 rule 3). ``splits_disagree`` says that rows would move by a factor, the one on the latest
-    shared date, that is over 1% from what the splits ACTIONS has under the two names predict for that date's row. A
-    split under both names is one split, and one with no usable ratio predicts nothing.
+    rescale them (ADR 0024 rule 3): with no shared date, only the splits in ACTIONS could give one (``later_splits``).
+    ``splits_disagree`` says that rows would move by a factor, the one on the latest shared date, that is over 1% from
+    what those splits predict for that date's row. Both read the splits under the name, the later one and every name
+    the security had between them (``chain_splits``), but not one dated while another known security held the name.
+    Listings on one date with ratios within 1% are one split. If they are further apart, or one is blank or 0, the
+    split has no usable ratio: it predicts nothing, and gives no factor.
 
     For ``sf3``: ``not_resent`` are the rows no later name holds, in a quarter for which the vendor has sent rows of
     this security under its current ticker (not ones a rename moved there), inside the window it sent again after the
@@ -886,13 +895,35 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
             "basis": f"greatest(toDate(`date`), ifNull(toDate(lastupdated), {always}))",
         })
         windows = """,
-               argMax((cu, cl, ca, t), rank) OVER same_key AS kept"""
-        splits_of = """
-        LEFT JOIN (
-            SELECT toString(ticker) AS s, groupUniqArray((toDate(date), ifNull(toFloat64(value), 0))) AS splits
-            FROM actions FINAL WHERE action = 'split' GROUP BY s
-        ) AS z ON z.s = """
-        join = f"{splits_of}o.t"
+               argMax((cu, cl, ca, rank), rank) OVER same_key AS kept"""
+        join = """
+        LEFT JOIN later_splits AS z ON z.p = o.owner AND z.s = o.t"""
+
+        def one_a_day(listings: str) -> str:
+            """``listings`` as one split a date. Its ratio is 0, not usable, where two are over 1% apart."""
+            return (
+                f"arrayMap(x -> (x.1, if(x.2 > 0 AND x.3 - x.2 <= {FACTOR_CHECK_TOLERANCE} * x.3, x.3, 0)), "
+                f"arrayMap(d -> (d, arrayMin(x -> if(x.1 = d, x.2, inf), {listings}), "
+                f"arrayMax(x -> if(x.1 = d, x.2, 0), {listings})), "
+                f"arrayDistinct(arrayMap(x -> x.1, {listings}))))"
+            )
+
+        ctes += f""",
+chain_splits AS (
+    SELECT r.p AS p, groupArray((r.rank, a.day, a.ratio)) AS splits
+    FROM (
+        SELECT toString(ticker) AS s, toDate(date) AS day, ifNull(toFloat64(value), 0) AS ratio
+        FROM actions FINAL WHERE action = 'split' AND {_of_renamed("ticker")}
+    ) AS a INNER JOIN renamed AS r ON r.s = a.s INNER JOIN names AS n ON n.s = a.s
+    WHERE NOT arrayExists(h -> h.1 NOT IN ('', r.p) AND h.4 != {always} AND a.day >= greatest(h.4, h.2)
+                               AND a.day <= h.6 AND a.day < h.3, n.held)
+    GROUP BY p
+),
+later_splits AS (
+    SELECT r.p AS p, r.s AS s, arrayMap(x -> (x.2, x.3), arrayFilter(x -> x.1 >= r.rank, c.splits)) AS listings,
+           {one_a_day("listings")} AS splits
+    FROM renamed AS r INNER JOIN chain_splits AS c ON c.p = r.p
+)"""
 
         def by_splits(basis: str, splits: str) -> str:
             """The factor the splits after ``basis`` give a row stored then; 0 where one has no usable ratio."""
@@ -904,7 +935,7 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
         split = by_splits("basis", "splits")
         more = f""",
        countIf(held) AS shared, countIf(held AND {differs('cu', 'kept.1')}) AS differing,
-       argMaxIf((cl, ca, kept.2, kept.3, kept.4, basis), day, held) AS latest, any(splits) AS own_splits,
+       argMaxIf((cl, ca, kept.2, kept.3, kept.4, basis), day, held) AS latest, any(rank) AS own_rank,
        argMinIf((cl, kept.2), day, held) AS earliest,
        minIf({split}, NOT held) AS least_split, maxIf({split}, NOT held) AS most_split,
        multiIf(rows = shared, 0,
@@ -914,11 +945,13 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
                AND abs((latest.3 / latest.1) / (earliest.2 / earliest.1) - 1) > {FACTOR_CHECK_TOLERANCE}) AS no_factor"""
         after = (f"""
 SELECT permaticker, ticker, rows, backed_up, shared, differing, no_factor,
-       {by_splits("latest.6", "arrayDistinct(arrayConcat(own_splits, z.splits))")} AS predicted,
+       arrayMap(x -> (x.2, x.3), arrayFilter(x -> x.1 >= own_rank AND x.1 <= latest.5, z.splits)) AS listings,
+       {one_a_day("listings")} AS events,
+       {by_splits("latest.6", "events")} AS predicted,
        rows > shared AND shared > 0 AND predicted > 0 AND least(latest.1, latest.3) > 0
        AND abs(latest.3 / latest.1 / predicted - 1) > {FACTOR_CHECK_TOLERANCE} AS splits_disagree
-FROM (""", f"""
-) AS j{splits_of}j.latest.5""")
+FROM (""", """
+) AS j LEFT JOIN chain_splits AS z ON z.p = j.permaticker""")
     elif table.name == "sf3" and daily is not None:
         moved = (
             "\n          AND (toString(ticker), date) NOT IN (SELECT toString(new_ticker), date FROM daily_rename_backup "
@@ -989,12 +1022,55 @@ FROM (
 GROUP BY p, s"""
 
 
+#: The bare name (``s``) of each delisted security's numbered key (``key``), from ``spans``. A rename from
+#: the one to the other is left out: ``owned`` has it already.
+BARE_NAMES = f"""
+        SELECT b.p AS p, b.s AS s, k.s AS key, b.held_to AS held_to
+        FROM (SELECT * FROM spans WHERE has(splitByChar('+', evidence), '{NUMBERED}')) AS b
+        INNER JOIN (SELECT p, s, extract(s, '{NUMBERED_KEY}') AS bare FROM listed) AS k ON k.p = b.p AND k.bare = b.s
+        WHERE (b.p, b.s, k.s) NOT IN (SELECT p, o, path[1].2 FROM owned)"""
+
+
 def old_names_sql() -> str:
-    """Each rename that took a name from a known security, in date order, where the name isn't its ticker today."""
+    """Each name a known security gave up and that isn't its ticker today, in the order it gave them up.
+
+    A name was taken by a rename, or it is the bare name of a delisted security's numbered key (XYZ of XYZ1), which it
+    held to the end whether or not ACTIONS has a rename. Nothing dates that one, so ``rename_date`` is then the
+    day after the security's last price, or NULL where TICKERS has none. ``given_up`` orders a security's names, with
+    that one after all that a rename took, as ``rank`` in ``renamed`` does.
+    """
     return f"""{identity_ctes()}
-SELECT DISTINCT p AS permaticker, o AS old_ticker, n AS new_ticker, d AS rename_date
-FROM owned WHERE p != '' AND (p, o) NOT IN (SELECT p, s FROM listed)
-ORDER BY rename_date, permaticker, old_ticker, new_ticker"""
+SELECT permaticker, old_ticker, new_ticker, rename_date, given_up FROM (
+    SELECT DISTINCT p AS permaticker, o AS old_ticker, n AS new_ticker, toNullable(d) AS rename_date, d AS given_up
+    FROM owned WHERE p != ''
+    UNION ALL
+    SELECT p, s, key, nullIf(held_to, {NEVER}), {NEVER} FROM ({BARE_NAMES})
+) WHERE (permaticker, old_ticker) NOT IN (SELECT p, s FROM listed)
+ORDER BY given_up, rename_date, permaticker, old_ticker, new_ticker"""
+
+
+def bare_facts_sql() -> str:
+    """``FACTS`` for the bare name of each numbered key, so that ADR 0132 rule 2's test can count its unexplained rows.
+
+    They are ``candidates_sql``'s for a rename on the day after the security's last price. A security with no last
+    price has no such day, and is left out.
+    """
+    others = "arrayFilter(h -> h.1 != b.p AND h.3 {} b.held_to, x.held)"
+    left, holding = others.format("<"), others.format(">=")
+    return f"""{identity_ctes()},
+others AS (
+    SELECT s.s AS s, groupArray((s.p, l.first_fund, s.held_to)) AS held
+    FROM spans AS s LEFT JOIN lives AS l ON l.p = s.p GROUP BY s
+)
+SELECT b.s AS o, b.key AS n, b.held_to AS d, first AS since, l.first_fund AS first, l.recorded AS recorded,
+       arrayMax(arrayPushBack(arrayMap(h -> h.3, {left}), {ALWAYS})) AS left_on,
+       if(left_on = {ALWAYS}, left_on, left_on + {LATE_DAYS}) AS quiet_to,
+       arrayMin(arrayPushBack(arrayMap(h -> h.2, {holding}), {NEVER})) AS explained_from,
+       multiIf(first = {ALWAYS}, '{COMPANY_NOT_LISTED}', explained_from <= d, '{OLD_SYMBOL_SHARED}', '') AS problem,
+       [b.key] AS symbols
+FROM ({BARE_NAMES}) AS b INNER JOIN lives AS l ON l.p = b.p INNER JOIN others AS x ON x.s = b.s
+WHERE b.held_to != {NEVER} AND (b.p, b.s) NOT IN (SELECT p, s FROM listed)
+ORDER BY o, n"""
 
 
 def read_only(client: Any) -> ReadOnlyClient:
@@ -1224,12 +1300,12 @@ def read_joins(reading: Reading, table: VendorTable, told: Optional[Sequence[Map
     )
 
 
-def unexplained_rows(reading: Reading) -> Dict[Tuple[str, str], int]:
-    """Per rename (old name, day), the rows under its old name that no known company explains (ADR 0132 rule 2).
+def unexplained_rows(reading: Reading) -> Dict[Tuple[str, str, str], int]:
+    """Per rename (old name, name it is filed under, day), the rows under its old name that no known company explains.
 
-    ``counts_sql`` is the rename command's own count, over every table it covers that exists. What it needs of each
-    rename is read once for all of them. They are then asked about some at a time, and half as many wherever a query
-    runs out of memory.
+    The test is ADR 0132 rule 2's. ``counts_sql`` is the rename command's own count, over every table it covers that
+    exists. What it needs of each rename, and of the bare name of each numbered key (``bare_facts_sql``), is read once
+    for all of them. They are then asked about some at a time, and half as many wherever a query runs out of memory.
     """
     covered = [t for t in COVERED_TABLES if t.name in reading.present]
     renamer = FundamentalsRenamer(reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today)
@@ -1237,8 +1313,8 @@ def unexplained_rows(reading: Reading) -> Dict[Tuple[str, str], int]:
     facts = [
         list(row.values()) for row in reading.ask(f"SELECT {', '.join(FACTS)} FROM ({candidates_sql()})")
         if (str(row["o"]), str(row["n"]), str(row["d"])) in asked
-    ]
-    found: Dict[Tuple[str, str], int] = {}
+    ] + [[row[name] for name in FACTS] for row in reading.ask(bare_facts_sql())]
+    found: Dict[Tuple[str, str, str], int] = {}
     waiting = [facts[at:at + RENAMES_AT_ONCE] for at in range(0, len(facts), RENAMES_AT_ONCE)][::-1]
     while waiting:
         batch = waiting.pop()
@@ -1252,15 +1328,16 @@ def unexplained_rows(reading: Reading) -> Dict[Tuple[str, str], int]:
             waiting += [batch[half:], batch[:half]]
             continue
         for row in rows:
-            old, _, day, _, _, unexplained = list(row.values())[:6]
+            old, new, day, _, _, unexplained = list(row.values())[:6]
             if unexplained:
-                found[(str(old), str(day))] = found.get((str(old), str(day)), 0) + int(unexplained)
+                key = (str(old), str(new), str(day))
+                found[key] = found.get(key, 0) + int(unexplained)
     return found
 
 
 def refusals(
     group: str, renames: Sequence[Mapping[str, Any]], counted: Sequence[Mapping[str, Any]],
-    unexplained: Mapping[Tuple[str, str], int],
+    unexplained: Mapping[Tuple[str, str, str], int],
 ) -> List[Dict[str, Any]]:
     """The renames rule 6 refuses for ``group`` (``prices`` or ``fundamentals``), each with the test it failed.
 
@@ -1272,14 +1349,14 @@ def refusals(
         total = totals.setdefault((str(row["permaticker"]), str(row["ticker"])), [0, 0, 0, 0])
         for at, name in enumerate(("shared", "differing", "no_factor", "splits_disagree")):
             total[at] += int(row.get(name) or 0)
-    last = {(str(r["permaticker"]), str(r["old_ticker"])): r for r in renames}  # they come in date order
+    last = {(str(r["permaticker"]), str(r["old_ticker"])): r for r in renames}  # in the order it gave them up
     rows_of: Dict[Tuple[str, str], int] = {}
     for r in renames:
         key = (str(r["permaticker"]), str(r["old_ticker"]))
-        rows_of[key] = rows_of.get(key, 0) + unexplained.get((key[1], str(r["rename_date"])), 0)
+        rows_of[key] = rows_of.get(key, 0) + unexplained.get((key[1], str(r["new_ticker"]), str(r["rename_date"])), 0)
     names: Dict[str, List[Tuple[str, str]]] = {}
     for (p, old), r in last.items():
-        names.setdefault(p, []).append((str(r["rename_date"]), old))
+        names.setdefault(p, []).append((str(r["given_up"]), old))
     found = []
     for (p, old), r in last.items():
         shared, differing, no_factor, splits_disagree = totals.get((p, old), (0, 0, 0, 0))
@@ -1290,14 +1367,14 @@ def refusals(
             else "old_rows_unexplained" if rows_of[(p, old)] else ""
         )
         if test:
-            day = str(r["rename_date"])
+            day = str(r["rename_date"]) if r["rename_date"] else None
             found.append({
                 "rename_date": day, "permaticker": p, "old_ticker": old, "new_ticker": str(r["new_ticker"]),
                 "check": test, "decided_on": DECIDED_ON[(group, test)], "shared": shared, "differing": differing,
                 "unexplained_rows": rows_of[(p, old)],
-                "joins_none": sorted(name for given_up, name in names[p] if given_up <= day),
+                "joins_none": sorted(name for given_up, name in names[p] if given_up <= str(r["given_up"])),
             })
-    return sorted(found, key=lambda r: (r["rename_date"], r["old_ticker"], r["permaticker"]))
+    return sorted(found, key=lambda r: (r["rename_date"] or "", r["old_ticker"], r["permaticker"]))
 
 
 def refused_renames(
@@ -1310,7 +1387,7 @@ def refused_renames(
     tables without it and is not complete. ``joins`` keeps what is read of ``sep`` and ``sfp`` for ``read_table``.
     """
     try:
-        unexplained: Dict[Tuple[str, str], int] = {}
+        unexplained: Dict[Tuple[str, str, str], int] = {}
         counted: List[Dict[str, Any]] = []
         if group == "prices":
             for table in (t for t in TABLES if t.name in reading.prices):
@@ -1598,7 +1675,8 @@ def _refused_lines(checks: Dict[str, Dict[str, Any]]) -> List[str]:
             }.get(r["check"], "")
             also = [name for name in r["joins_none"] if name != r["old_ticker"]]
             lines.append(
-                f"  {r['rename_date']} {r['old_ticker']} to {r['new_ticker']} ({r['permaticker']}): {r['check']}{counts}, "
+                f"  {r['rename_date'] or '(no date)'} "
+                f"{r['old_ticker']} to {r['new_ticker']} ({r['permaticker']}): {r['check']}{counts}, "
                 f"decided on {r['decided_on']}" + (f"; nor does {', '.join(also)} join" if also else "")
             )
         if len(refused) > REFUSED_SHOWN:

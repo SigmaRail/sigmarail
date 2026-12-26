@@ -399,6 +399,14 @@ REFUSED_FOLD = {
 }
 
 
+# XYZ was 300's until its last price, and no rename says so. Nobody explains the sf2 row of 2012.
+REFUSED_XYZ = {
+    "rename_date": "2005-12-31", "permaticker": "300", "old_ticker": "XYZ", "new_ticker": "XYZ1",
+    "check": "old_rows_unexplained", "decided_on": ti.DECIDED_ON[("fundamentals", "old_rows_unexplained")],
+    "shared": 0, "differing": 0, "unexplained_rows": 1, "joins_none": ["XYZ"],
+}
+
+
 @pytest.fixture(scope="module", params=["local", "server"])
 def found(request):
     client = ti.read_only(request.getfixturevalue(request.param))
@@ -459,9 +467,9 @@ def test_rows_under_a_refused_renames_old_name_are_counted_apart(found):
     refused = found["refused_renames"]
     assert refused["sep"] == refused["sfp"] == {"ran": True, "all": []}
     for name in ("sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events"):
-        assert refused[name] == {"ran": True, "all": [REFUSED_FOLD]}
+        assert refused[name] == {"ran": True, "all": [REFUSED_XYZ, REFUSED_FOLD]}
         table = found["tables"][name]
-        assert table["refused_renames"] == 1
+        assert table["refused_renames"] == 2
         assert table["outcomes"]["refused_rename"]["rows"] == 1
         assert table["outcomes"]["refused_rename"]["examples"][0]["ticker"] == "FOLD"
 
@@ -575,7 +583,7 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
     assert "  2009-06-01 EOLD to EUP: not 511's" in text
     assert "           11 rows,       8 tickers: no known security could own them" in text
     assert "      EUP: 1 rows, 2012-06-01 to 2012-06-01; could own: unidentified" in text
-    assert "  Renames refused: 1." in text
+    assert "  Renames refused: 2." in text
     assert "  Owned rows only the two-year start covers: 2." in text
     assert (
         "  Rows that go to the backup because their security has the key under a later name: 1, under 1 old names.\n"
@@ -583,7 +591,8 @@ def test_the_report_says_what_it_read_and_what_it_leaves_out(found):
     # The refused renames with the test each failed: one list for the prices, one for the other tables.
     assert (
         "\nRenames refused for sep, sfp: 0.\n"
-        "\nRenames refused for sf1, daily, metrics, sf2, sf3, sf3a, events: 1.\n"
+        "\nRenames refused for sf1, daily, metrics, sf2, sf3, sf3a, events: 2.\n"
+        f"  2005-12-31 XYZ to XYZ1 (300): old_rows_unexplained, 1 rows, decided on {REFUSED_XYZ['decided_on']}\n"
         "  2015-06-01 FOLD to FNEW (820): values_disagree on 1 of 1, decided on sf1\n"
     ) in text
     assert "rename checks were not run" not in text and "identity_spans" not in text
@@ -657,10 +666,14 @@ def test_every_refusal_is_applied_or_the_report_says_none_was(port, monkeypatch)
 
 
 def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(proven, monkeypatch):
-    monkeypatch.setattr(ti, "REFUSED_SHOWN", 2)
+    monkeypatch.setattr(ti, "REFUSED_SHOWN", 6)
     text = ti.as_text(proven)
     assert (
-        "\nRenames refused for sep, sfp: 3.\n"
+        "\nRenames refused for sep, sfp: 7.\n"
+        "  1999-07-01 HLX to HLX1 (40): values_disagree on 1 of 1, decided on sep and sfp\n"
+        "  2012-03-01 EO to EM (77): no_factor, decided on sep, sfp and actions\n"
+        "  2013-01-01 XYZ to XYZ1 (73): values_disagree on 2 of 2, decided on sep and sfp\n"
+        "  2014-05-01 CO to CN (72): no_factor, decided on sep, sfp and actions\n"
         "  2014-05-01 PO to PN (65): splits_disagree, decided on sep, sfp and actions\n"
         "  2014-05-01 RO to RN (60): values_disagree on 2 of 3, decided on sep and sfp; nor does RP join\n"
         "  and 1 more, in the JSON (refused_renames).\n"
@@ -1044,7 +1057,9 @@ def test_a_count_of_unexplained_rows_split_to_fit_in_memory_finds_the_same(prove
     client = _RoomFor(prove, 1)
     found = ti.report(ti.read_only(client), TODAY, ("sf1",), pieces=1)
     assert found["incomplete"] == []
-    assert _refused(found, "sf1") == [("FO", "values_disagree", 1, 1, ["FO"]), ("UO", "old_rows_unexplained", 0, 0, ["UO"])]
+    assert _refused(found, "sf1") == [
+        ("VU", "old_rows_unexplained", 0, 0, ["VT", "VU"]), ("FO", "values_disagree", 1, 1, ["FO"]), ("UO", "old_rows_unexplained", 0, 0, ["UO"]),
+    ]
     assert max(client.named) > 1 and 1 in client.named
 
 
@@ -1422,7 +1437,8 @@ def test_the_report_works_the_carry_ons_out_and_applies_them(ended):
 # 10 took B on 2025-05-09, after 11 was delisted and numbered B1. 20 took HZN after 21. 30 took ECHO after 31.
 # 41 took HLX in 2006, after 40. 50 gave BACK up in 2012 and took it back in 2014.
 # 80 took WN in 2014; 81 held it from 2010-06-01 to 2012-03-01, and nobody did before. 90 took NF in 2014, after 91, whose
-# first price nobody knows.
+# first price nobody knows. XN was 82's from 2010-06-01, 83's from 2011-06-01 and is 84's since 2014; nobody knows 83's first price.
+# 67 was KO, then KM, which 69 has had since 2016. An unknown company had SOLO before 71, which is SOLO2 since 2014.
 PROVE_LISTED = [
     ("SEP", "10", "B", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "11", "B1", "Y", "2000-01-03", "2025-01-24", "2000-03-31"),
@@ -1444,6 +1460,20 @@ PROVE_LISTED = [
     ("SEP", "81", "WX", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "90", "NF", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "91", "NF1", "Y", "", "2012-12-31", "2000-03-31"),
+    ("SEP", "82", "XT", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "83", "XO", "Y", "", "2013-12-31", "2009-12-31"),
+    ("SEP", "84", "XN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "67", "KN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "68", "JN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "69", "KM", "N", "2016-01-04", "2026-11-30", "2016-03-31"),
+    ("SEP", "71", "SOLO2", "N", "2012-05-01", "2026-11-30", "2012-06-30"),
+    ("SEP", "72", "CN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "78", "LN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "76", "DN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "77", "EN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "73", "XYZ1", "Y", "2000-01-03", "2012-12-31", "2000-03-31"),
+    ("SEP", "74", "XYZ", "N", "2014-01-02", "2026-11-30", "2014-03-31"),
+    ("SEP", "75", "VU1", "Y", "2000-01-03", "2010-06-30", "2000-03-31"),
     ("SEP", "70", "SOLE", "N", "2012-06-04", "2026-11-30", "2012-06-30"),
 ]
 PROVE_RENAMED = [
@@ -1453,6 +1483,12 @@ PROVE_RENAMED = [
     ("2014-05-01", "FN", "FO"), ("2014-05-01", "UN", "UO"),
     ("2014-05-01", "PN", "PO"), ("2014-05-01", "QN", "QO"),
     ("2010-06-01", "WN", "WP"), ("2012-03-01", "WX", "WN"), ("2014-05-01", "WN", "WO"), ("2014-05-01", "NF", "NG"),
+    ("2010-06-01", "XN", "XP"), ("2011-03-01", "XT", "XN"), ("2011-06-01", "XN", "XQ"), ("2012-06-01", "XO", "XN"),
+    ("2014-05-01", "XN", "XR"),
+    ("2012-03-01", "KM", "KO"), ("2014-05-01", "KN", "KM"), ("2014-05-01", "JN", "JO"),
+    ("2014-05-01", "CN", "CO"), ("2014-05-01", "DN", "DO"), ("2014-05-01", "LN", "LO"), ("2012-03-01", "EM", "EO"), ("2014-05-01", "EN", "EM"),
+    ("2008-03-03", "VU1", "VT", "VU"),   # the only rename of 73, 75 and 40, whose names are now numbered keys
+    ("2012-03-01", "GONE2", "SOLO"), ("2014-05-01", "SOLO2", "SOLO"),
     ("2012-03-01", "GONE", "SOLE"),   # a company no list knows, before 70, which never had another name
 ]
 STAMP = "2025-06-02 00:00:00"
@@ -1474,9 +1510,20 @@ PROVE_SEP = [
     ("WN", "2009-03-12", 12, LOADED), ("WX", "2009-03-12", 0, LOADED),      # nobody is proven to own this one
     ("WN", "2009-06-01", 12, LOADED), ("WX", "2009-06-01", 60, LOADED),
     ("WN", "2011-01-03", 12, LOADED), ("WX", "2011-01-03", 60, LOADED),     # 80's too, though 81 held the name that day
+    ("WN", "2012-04-02", 12, LOADED), ("WX", "2012-04-02", 60, LOADED),     # 81 gave the name up a month before
+    ("WN", "2009-09-01", 12, LOADED), ("WX", "2009-09-01", 60, LOADED), ("WP", "2009-09-01", 12, LOADED),   # one of 81's agrees
+    ("WX", "2009-09-02", 60, LOADED), ("WP", "2009-09-02", 60, LOADED),
+    ("WN", "2009-10-01", 12, LOADED), ("WX", "2009-10-01", 60, LOADED), ("WP", "2009-10-01", 0, LOADED),    # one of 81's is blank
+    ("WX", "2009-10-02", 60, LOADED), ("WP", "2009-10-02", 60, LOADED),
+    ("WN", "2010-01-04", 12, LOADED), ("WX", "2010-01-04", 60, LOADED), ("WO", "2010-01-04", 40, LOADED),   # both are elsewhere
+    ("XN", "2007-06-01", 12, LOADED), ("XT", "2007-06-01", 60, LOADED), ("XO", "2007-06-01", 40, LOADED),   # 84's
+    ("SOLO", "2012-05-10", 3, LOADED), ("SOLO2", "2012-05-10", 60, LOADED),   # 71 is elsewhere, the unknown company may not be
     ("NF", "2009-06-01", 12, LOADED), ("NF1", "2009-06-01", 60, LOADED),
     ("NF", "2013-01-02", 12, LOADED),                                       # after 91's last price
     ("HLX", "1998-06-01", 5, LOADED),
+    ("HLX", "1995-06-01", 5, LOADED), ("HLX1", "1995-06-01", 60, LOADED),   # 40's, before 41 was listed
+    ("XYZ", "2009-06-01", 12, LOADED), ("XYZ", "2009-06-02", 12, LOADED), ("XYZ", "2009-06-03", 12, LOADED),
+    ("XYZ1", "2009-06-01", 60, LOADED), ("XYZ1", "2009-06-02", 60, LOADED),
     ("RP", "2011-01-03", 7, LOADED),
     ("RO", "2013-01-02", 1, LOADED), ("RO", "2013-01-03", 2, LOADED), ("RO", "2013-01-04", 3, LOADED),
     ("RN", "2013-01-02", 9, LOADED), ("RN", "2013-01-03", 9, LOADED), ("RN", "2013-01-04", 3, LOADED),
@@ -1488,6 +1535,16 @@ PROVE_SEP = [
     ("PN", "2013-01-03", 9, LOADED),
     ("QO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("QO", "2013-01-03", 9, "2013-01-04 00:00:00"),
     ("QN", "2013-01-03", 9, LOADED),
+    # KN's closes are half of KO's, as KM's split of 2013 gives. JN's are thirty times JO's: 1 for 30, listed with two ratios.
+    ("KO", "2011-01-03", 9, "2011-01-04 00:00:00"), ("KO", "2011-01-04", 9, "2011-01-05 00:00:00"),
+    ("KN", "2011-01-04", 9, LOADED),
+    ("JO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("JO", "2013-01-03", 9, "2013-01-04 00:00:00"),
+    ("JN", "2013-01-03", 9, LOADED),
+    # The split of CO and of DO is listed with two ratios, EO's under EM with none. Only DN has a row to give the factor.
+    ("CO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("EO", "2011-01-03", 9, "2011-01-04 00:00:00"),
+    ("LO", "2013-01-02", 9, "2013-01-03 00:00:00"),    # no date is under both, but its two listings are one split
+    ("DO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("DO", "2013-01-03", 9, "2013-01-04 00:00:00"),
+    ("DN", "2013-01-03", 9, LOADED),
     ("SOLE", "2012-06-04", 3, LOADED),                                      # after the unknown company's 92 days
 ]
 # ticker, date, revenue. A filing's period is its date here.
@@ -1496,12 +1553,13 @@ PROVE_SF1 = [
     ("BKH", "2025-04-30", 8), ("HZN", "2025-04-30", 8),    # 20's own filing, under both names
     ("ECHO", "2008-06-02", 5), ("ECHO", "2015-01-05", 5), ("ECHO", "2018-07-02", 5), ("ECHO", "2021-12-01", 5),
     ("NF", "2009-06-01", 5), ("NF", "2013-01-02", 5), ("HLX", "1998-06-01", 5),
+    ("VT", "2007-03-30", 5), ("VU", "2009-03-30", 5), ("VU", "2016-01-04", 5),   # the last is years after 75's last price
     ("FO", "2013-03-29", 5), ("FN", "2013-03-29", 6),
     ("UO", "2013-03-29", 5), ("UO", "2016-01-04", 5),      # the second is after 64 gave UO up, and nobody took it
 ]
 # 80 has a price of WN's within ten days of the first three; a price nobody is proven to own is within ten of 2009-03-02.
 PROVE_EVENTS = [("WN", "2009-06-01"), ("WN", "2009-06-11"), ("WN", "2009-03-01"), ("WN", "2009-06-12"), ("WN", "2009-03-02"),
-                ("WN", "2011-01-03"), ("B", "2017-06-01"),
+                ("WN", "2011-01-03"), ("WN", "2012-04-02"), ("XN", "2007-06-01"), ("B", "2017-06-01"),
                 ("SOLE", "2012-05-24"), ("SOLE", "2012-05-28")]
 # ticker, date, investorid
 PROVE_SF3 = [
@@ -1523,13 +1581,18 @@ def prove(port):
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(PROVE_LISTED)}",
         _renames_insert(PROVE_RENAMED),
-        # PO's split is under both its names, QO's under the new one only.
+        # PO's split is under both its names, QO's under the new one only, and KO's under KM only. KM's of 2017 is 69's.
         "INSERT INTO actions (date, action, ticker, value) VALUES ('2013-06-03', 'split', 'SO', 0), "
-        "('2013-06-03', 'split', 'PO', 2), ('2013-06-03', 'split', 'PN', 2), ('2013-06-03', 'split', 'QN', 2)",
+        "('2013-06-03', 'split', 'PO', 2), ('2013-06-03', 'split', 'PN', 2), ('2013-06-03', 'split', 'QN', 2), "
+        "('2013-06-03', 'split', 'KM', 2), ('2017-06-01', 'split', 'KM', 3), "
+        "('2013-06-03', 'split', 'JO', 0.0333), ('2013-06-03', 'split', 'JN', 0.033333), "
+        "('2013-06-03', 'split', 'CO', 2), ('2013-06-03', 'split', 'CN', 3), ('2013-06-03', 'split', 'DO', 2), "
+        "('2013-06-03', 'split', 'LO', 0.0333), ('2013-06-03', 'split', 'LN', 0.033333), "
+        "('2013-06-03', 'split', 'DN', 3), ('2013-06-03', 'split', 'EM', 0)",
         "INSERT INTO sep (ticker, date, closeunadj, close, closeadj, lastupdated) VALUES "
         + ", ".join(
             f"('{t}', '{d}', {p}, {close}, {close}, '{u}')"
-            for t, d, p, u in PROVE_SEP for close in [{"PN": 2.25, "QN": 4.5}.get(t, p)]),
+            for t, d, p, u in PROVE_SEP for close in [{"PN": 2.25, "QN": 4.5, "KN": 4.5, "JN": 270, "DN": 2.25}.get(t, p)]),
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
         + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{LOADED}', {r})" for t, d, r in PROVE_SF1),
         "INSERT INTO daily (ticker, date, marketcap, lastupdated) VALUES "
@@ -1576,16 +1639,32 @@ def test_a_row_is_proven_where_every_other_owner_has_its_own_row_at_another_pric
     assert _of(proven, "daily", "B") == [("proven_elsewhere", 1, "2017-06-01", "2017-06-01", ["10"])]
 
 
+def test_an_owner_is_elsewhere_only_if_none_of_its_rows_agrees(proven):
+    """On 2009-09-01 81 has WX at 60 and WP at 12, the price of the WN row, and on 2009-10-01 a blank one.
+    On 2010-01-04 both owners have other prices.
+    """
+    found = _of(proven, "sep", "WN")
+    assert ("two_could_own", 3, "2009-03-12", "2009-10-01", []) in found
+    assert ("proofs_disagree", 1, "2010-01-04", "2010-01-04", []) in found
+
+
+def test_an_unknown_owner_is_never_ruled_out(proven):
+    assert _of(proven, "sep", "SOLO") == [("two_could_own", 1, "2012-05-10", "2012-05-10", [])]
+    assert _of(proven, "sep", "SOLO2") == [("one_owner", 1, "2012-05-10", "2012-05-10", ["71"])]
+
+
 def test_prices_prove_the_fundamentals_rows_of_the_ten_days_around_them(proven):
     """2009-06-12 is eleven days from the one price, and 2009-03-02 ten days before a price nobody is proven to own.
 
-    80 took WN after all these prices, but nobody held it on their days, so they prove. 81 held it on 2011-01-03.
+    80 took WN after all these prices, but nobody held it on most of their days, so they prove. 81 held it on 2011-01-03,
+    and no longer on 2012-04-02.
     """
     assert _of(proven, "sep", "WN") == [
-        ("proven_elsewhere", 3, "2009-03-01", "2011-01-03", ["80"]), ("two_could_own", 1, "2009-03-12", "2009-03-12", []),
+        ("proofs_disagree", 1, "2010-01-04", "2010-01-04", []), ("proven_elsewhere", 4, "2009-03-01", "2012-04-02", ["80"]),
+        ("two_could_own", 3, "2009-03-12", "2009-10-01", []),
     ]
     assert _of(proven, "events", "WN") == [
-        ("proven_prices", 3, "2009-03-01", "2009-06-11", ["80"]), ("two_could_own", 3, "2009-03-02", "2011-01-03", []),
+        ("proven_prices", 4, "2009-03-01", "2012-04-02", ["80"]), ("two_could_own", 3, "2009-03-02", "2011-01-03", []),
     ]
 
 
@@ -1606,6 +1685,15 @@ def test_prices_prove_nothing_beside_a_possible_owner_with_no_known_first_price(
         ("one_owner", 1, "2013-01-02", "2013-01-02", ["90"]), ("proven_elsewhere", 1, "2009-06-01", "2009-06-01", ["90"]),
     ]
     assert _of(proven, "sf1", "NF") == [("two_could_own", 2, "2009-06-01", "2013-01-02", [])]
+
+
+def test_an_owner_with_no_known_first_price_held_the_name_from_the_start(proven):
+    """XN's price of 2007 is 84's. ACTIONS says 83 took XN in 2011, but nobody knows when it began, so it may have had it before.
+
+    83 could not own the filing itself, over two years before its first quarter: only 82 and 84 could.
+    """
+    assert _of(proven, "sep", "XN") == [("proven_elsewhere", 1, "2007-06-01", "2007-06-01", ["84"])]
+    assert _of(proven, "events", "XN") == [("two_could_own", 1, "2007-06-01", "2007-06-01", [])]
 
 
 def test_prices_prove_nothing_beside_an_unknown_company(proven):
@@ -1629,7 +1717,7 @@ def test_two_proofs_that_disagree_leave_the_row_unproven(proven):
 
 
 def test_a_row_with_no_other_row_to_tell_its_owners_apart_stays_unproven(proven):
-    assert _of(proven, "sep", "HLX") == [("two_could_own", 1, "1998-06-01", "1998-06-01", [])]
+    assert ("two_could_own", 1, "1998-06-01", "1998-06-01", []) in _of(proven, "sep", "HLX")
     assert _of(proven, "sf1", "HLX") == [("two_could_own", 1, "1998-06-01", "1998-06-01", [])]
 
 
@@ -1637,38 +1725,70 @@ def test_a_rename_joins_though_an_earlier_company_used_the_new_name(proven):
     """BKH to HZN is refused nowhere: 21's HZN rows at other values are not compared. One price and one filing were 20's under both names."""
     assert _of(proven, "sep", "BKH") == [("one_owner", 2, "2016-05-10", "2025-05-08", ["20"])]
     assert _of(proven, "sf1", "BKH") == [("one_owner", 2, "2016-05-10", "2025-04-30", ["20"])]
-    # sep: BKH's, one of the two under HO and one of the two under QO. The names of refused renames join nothing, so they back nothing up.
-    assert (proven["tables"]["sep"]["backed_up"], proven["tables"]["sep"]["tickers_backed_up"]) == (4, 3)
+    # sep: BKH's, one of the two under each of HO, QO, KO, JO and DO, and the four under WP. The names of refused renames join nothing, so they back nothing up.
+    assert (proven["tables"]["sep"]["backed_up"], proven["tables"]["sep"]["tickers_backed_up"]) == (11, 7)
     assert (proven["tables"]["sf1"]["backed_up"], proven["tables"]["sf1"]["tickers_backed_up"]) == (1, 1)
 
 
 def test_a_rename_is_refused_where_more_than_half_of_one_securitys_shared_days_disagree(proven):
     """RO disagrees on two of three days; HO on one of two, which is not more than half. SO's split has no ratio.
 
+    No date is under both names of CO, nor of EO, and their split has no usable ratio: it is listed at 2 and at 3, or under EM with none.
     PO's close is four times PN's, and its one split, listed under both names, gives two; QO's is twice QN's, as QN's split gives.
     """
     assert _refused(proven, "sep") == _refused(proven, "sfp") == [
+        ("HLX", "values_disagree", 1, 1, ["HLX"]), ("EO", "no_factor", 0, 0, ["EO"]),
+        ("XYZ", "values_disagree", 2, 2, ["XYZ"]), ("CO", "no_factor", 0, 0, ["CO"]),
         ("PO", "splits_disagree", 1, 0, ["PO"]), ("RO", "values_disagree", 3, 2, ["RO", "RP"]),
         ("SO", "no_factor", 0, 0, ["SO"]),
     ]
-    assert proven["refused_renames"]["sep"]["all"][0]["decided_on"] == "sep, sfp and actions"
+    decided = {r["old_ticker"]: r["decided_on"] for r in proven["refused_renames"]["sep"]["all"]}
+    assert (decided["PO"], decided["RO"]) == ("sep, sfp and actions", "sep and sfp")
     assert _of(proven, "sep", "PO") == [("refused_rename", 2, "2013-01-02", "2013-01-03", ["65"])]
     assert _of(proven, "sep", "QO") == [("one_owner", 2, "2013-01-02", "2013-01-03", ["66"])]
+    # KO's split is under KM, the name between; JO's is listed with 0.0333 and 0.033333.
+    assert _of(proven, "sep", "KO") == [("one_owner", 2, "2011-01-03", "2011-01-04", ["67"])]
+    assert _of(proven, "sep", "JO") == [("one_owner", 2, "2013-01-02", "2013-01-03", ["68"])]
+    # DN's close is a quarter of DO's. The split, listed at 2 and at 3, contradicts nothing.
+    assert _of(proven, "sep", "DO") == [("one_owner", 2, "2013-01-02", "2013-01-03", ["76"])]
+    # LO shares no date with LN. Its split is listed with two ratios within 1%, which is one split with a ratio.
+    assert _of(proven, "sep", "LO") == [("one_owner", 1, "2013-01-02", "2013-01-02", ["78"])]
     assert _of(proven, "sep", "RO") == [("refused_rename", 3, "2013-01-02", "2013-01-04", ["60"])]
     # The name before a refused one in the chain joins nothing either.
     assert _of(proven, "sep", "RP") == [("refused_rename", 1, "2011-01-03", "2011-01-03", ["60"])]
     assert _of(proven, "sep", "HO") == [("one_owner", 2, "2013-01-02", "2013-01-03", ["61"])]
 
 
+def test_the_bare_name_of_a_numbered_key_is_tested_as_an_old_name(proven):
+    """No rename names XYZ or HLX. 73's prices under XYZ are 12 where XYZ1's are 60, and 40's under HLX are 5 where HLX1's are 60."""
+    refused = {r["old_ticker"]: r for r in proven["refused_renames"]["sep"]["all"]}
+    assert [(refused[t]["permaticker"], refused[t]["new_ticker"], refused[t]["rename_date"]) for t in ("XYZ", "HLX")] == [
+        ("73", "XYZ1", "2013-01-01"), ("40", "HLX1", "1999-07-01"),   # the day after the last price
+    ]
+    assert _of(proven, "sep", "XYZ") == [("refused_rename", 3, "2009-06-01", "2009-06-03", ["73"])]
+    assert _of(proven, "sep", "HLX") == [
+        ("refused_rename", 1, "1995-06-01", "1995-06-01", ["40"]), ("two_could_own", 1, "1998-06-01", "1998-06-01", []),
+    ]
+    assert _of(proven, "sep", "XYZ1") == [("one_owner", 2, "2009-06-01", "2009-06-02", ["73"])]
+
+
 def test_the_other_tables_refuse_by_filings_and_by_rows_nobody_known_explains(proven):
-    """UO has one filing of 64's, and one dated after 64 gave the name up. Having no shared period refuses nothing."""
+    """UO has one filing of 64's, and one dated after 64 gave the name up. Having no shared period refuses nothing.
+
+    75 was VT, then VU, now the numbered key VU1. No known company explains a filing under VU
+    five years after its last price.
+    """
     for table in ("sf1", "sf3", "daily", "events"):
         assert _refused(proven, table) == [
-            ("FO", "values_disagree", 1, 1, ["FO"]), ("UO", "old_rows_unexplained", 0, 0, ["UO"]),
+            ("VU", "old_rows_unexplained", 0, 0, ["VT", "VU"]), ("FO", "values_disagree", 1, 1, ["FO"]), ("UO", "old_rows_unexplained", 0, 0, ["UO"]),
         ]
     assert _of(proven, "sf1", "FO") == [("refused_rename", 1, "2013-03-29", "2013-03-29", ["63"])]
     assert _of(proven, "sf1", "UO") == [
         ("no_owner", 1, "2016-01-04", "2016-01-04", []), ("refused_rename", 1, "2013-03-29", "2013-03-29", ["64"]),
+    ]
+    assert _of(proven, "sf1", "VT") == [("refused_rename", 1, "2007-03-30", "2007-03-30", ["75"])]
+    assert _of(proven, "sf1", "VU") == [
+        ("refused_rename", 2, "2009-03-30", "2016-01-04", ["75"]),
     ]
 
 
