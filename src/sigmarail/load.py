@@ -197,6 +197,24 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
         return {}
 
 
+#: The downloaded files of each table, plain or gzipped.
+FILE_PATTERNS = {
+    "SHARADAR_ACTIONS_*.csv*": "actions",
+    "SHARADAR_DAILY_*.csv*": "daily",
+    "SHARADAR_EVENTS_*.csv*": "events",
+    "SHARADAR_METRICS_*.csv*": "metrics",
+    "SHARADAR_SEP_*.csv*": "sep",
+    "SHARADAR_SF1_*.csv*": "sf1",
+    "SHARADAR_SF2_*.csv*": "sf2",
+    "SHARADAR_SF3_*.csv*": "sf3",
+    "SHARADAR_SF3A_*.csv*": "sf3a",
+    "SHARADAR_SF3B_*.csv*": "sf3b",
+    "SHARADAR_SFP_*.csv*": "sfp",
+    "SHARADAR_SP500_*.csv*": "sp500",
+    "SHARADAR_TICKERS_*.csv*": "tickers",
+}
+
+
 class DataLoader:
     """A class to handle data loading operations for ClickHouse."""
 
@@ -535,24 +553,6 @@ class DataLoader:
             # Normalize requested table filters to lowercase for case-insensitive matching
             allowed_tables: Optional[set] = set(t.lower() for t in tables) if tables else None
 
-            # Define file patterns and their corresponding table names
-            # Support both regular CSV and gzipped CSV files
-            file_patterns = {
-                "SHARADAR_ACTIONS_*.csv*": "actions",
-                "SHARADAR_DAILY_*.csv*": "daily",
-                "SHARADAR_EVENTS_*.csv*": "events",
-                "SHARADAR_METRICS_*.csv*": "metrics",
-                "SHARADAR_SEP_*.csv*": "sep",
-                "SHARADAR_SF1_*.csv*": "sf1",
-                "SHARADAR_SF2_*.csv*": "sf2",
-                "SHARADAR_SF3_*.csv*": "sf3",
-                "SHARADAR_SF3A_*.csv*": "sf3a",
-                "SHARADAR_SF3B_*.csv*": "sf3b",
-                "SHARADAR_SFP_*.csv*": "sfp",
-                "SHARADAR_SP500_*.csv*": "sp500",
-                "SHARADAR_TICKERS_*.csv*": "tickers"
-            }
-
             # Track overall progress
             total_files = 0
             loaded_files = 0
@@ -565,7 +565,7 @@ class DataLoader:
             }
 
             # First pass: count total files and detect tables with many partitions
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -582,7 +582,7 @@ class DataLoader:
                 adjust_clickhouse_settings_for_large_imports()
 
             # Load each file pattern
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -847,6 +847,33 @@ def build_ticker_identity(loader: "DataLoader", today: Optional[date] = None) ->
         logger.warning(
             "No security held %s, whose window was fetched; kept for the next build", ", ".join(sorted(built["not_kept"]))
         )
+    return True
+
+
+def report_row_owners(loader: "DataLoader", renames: Dict[str, List[Any]], today: Optional[date] = None) -> bool:
+    """Say which known security owns each row this load wrote, and whether the load counts (ADR 0142 rule 9 step 2).
+
+    ``renames`` are the rename steps' results, for ``prices`` and ``fundamentals``. The step only reads. It runs in a
+    process of its own with a time limit, and a failure is reported and doesn't fail the load.
+    """
+    from sigmarail.populate_runs import runs_path
+    from sigmarail.price_renames import APPLIED
+    from sigmarail.row_owners import report_load
+
+    try:
+        files: Dict[str, List[str]] = {}
+        for pattern, table in FILE_PATTERNS.items():
+            files.setdefault(table, []).extend(str(path) for path in sorted(loader.data_dir.glob(pattern)))
+        finished = {
+            group: sorted({(r.rename.old, r.rename.new, r.rename.date.isoformat()) for r in results if r.status == APPLIED})
+            for group, results in renames.items()
+        }
+        folder = runs_path().parent / "identity"
+        print(report_load(folder, app_config.mode, today or date.today(), files, finished), flush=True)
+    except Exception as e:
+        print(f"NEW ROWS' OWNERS FAILED, so this load does not count: {_redact_sensitive_text(e)}", flush=True)
+        logger.error("The owners of the load's rows were not worked out: %s", _redact_sensitive_text(e))
+        return False
     return True
 
 
@@ -1327,6 +1354,7 @@ def main() -> int:
             return 1
         logger.info("CSV file loading completed.")
 
+        renames: Dict[str, List[Any]] = {}
         # ADR 0024: fetch newly renamed symbols and check (or, with
         # --apply-renames, apply) the recent renames, before backup so the
         # fetched files are archived with the rest.
@@ -1334,7 +1362,8 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames)
+                found = apply_new_renames(loader, apply=args.apply_renames)
+                renames["prices"] = found if args.apply_renames else []
                 logger.info("Rename step completed.")
             except RenameStepError as e:
                 print(f"RENAME STEP FAILED: {e}", flush=True)
@@ -1348,7 +1377,8 @@ def main() -> int:
         if should_check_renames(args, successful_downloads, FUNDAMENTALS_RENAME_TABLES):
             logger.info("Checking ACTIONS renames against stored fundamentals...")
             try:
-                apply_fundamentals_renames(loader, apply=args.apply_renames)
+                found = apply_fundamentals_renames(loader, apply=args.apply_renames)
+                renames["fundamentals"] = found if args.apply_renames else []
                 logger.info("Fundamentals rename step completed.")
             except RenameStepError as e:
                 print(f"FUNDAMENTALS RENAME STEP FAILED: {e}", flush=True)
@@ -1386,8 +1416,11 @@ def main() -> int:
         not_due = ticker_identity_not_due(args, successful_downloads)
         if not_due:
             print(f"TICKER IDENTITY: not built, because {not_due}", flush=True)
+            print(f"NEW ROWS' OWNERS: this load does not count, because {not_due}", flush=True)
+        elif build_ticker_identity(loader):
+            report_row_owners(loader, renames)
         else:
-            build_ticker_identity(loader)
+            print("NEW ROWS' OWNERS: this load does not count, because TICKER IDENTITY failed", flush=True)
 
         # Backup files if requested
         if args.backup:
