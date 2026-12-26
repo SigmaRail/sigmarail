@@ -26,6 +26,8 @@ distinct rename, in date order:
   factor comes from the old symbol's splits dated after the rows were stored;
   one of the company's that the new symbol lists differently, or alone, or that
   an earlier rename to the old symbol may have counted, refuses the rename.
+  So does one the old symbol lists after the rename, unless TICKERS lists only
+  another company under it that day; then the split is left out.
   An overlap factor over 1% from what both symbols' splits predict refuses the
   rename; a split listed under both counts once (ADR 0142 rule 6).
 * **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
@@ -766,13 +768,24 @@ class PriceRenamer:
         They are the old symbol's (ADR 0024, rule 3). A split the new symbol lists on another date, or with
         another ratio, has no usable ratio (None), unless it is known to be another company's. Nor has one
         also listed under a symbol whose rows were moved to the old one: those rows keep their stored day, so
-        nothing shows whether that move counted it.
+        nothing shows whether that move counted it. Nor has one the old symbol lists after the rename, unless
+        TICKERS lists only another company under it that day: then it is that company's, and is left out.
         """
-        old = self._splits.get(rename.old, [])
+        old = [
+            s for s in self._splits.get(rename.old, [])
+            if s[0] <= rename.date or not self._only_another_listed(rename.old, security, s[0])
+        ]
         new = [s for s in self._splits.get(rename.new, []) if not self._another_companys(rename, security, s[0])]
         counted = {day for symbol in self._arrived[(table, rename.old)] for day, _ in self._splits.get(symbol, [])}
-        usable = {day for day, _ in old} - counted
+        usable = {day for day, _ in old if day <= rename.date} - counted
         return [(day, ratio if day in usable else None) for day, ratio in one_split_a_date(old + new)]
+
+    def _only_another_listed(self, symbol: str, security: Optional[Listing], day: date) -> bool:
+        listed = {
+            listing.permaticker for table in PRICE_TABLES
+            for listing in self._listings[table].get(symbol, []) if listing.covers(day)
+        }
+        return security is not None and bool(listed) and security.permaticker not in listed
 
     def _another_companys(self, rename: Rename, security: Optional[Listing], day: date) -> bool:
         """Whether a split the new symbol lists on ``day`` is known not to be the renamed company's.
@@ -877,7 +890,8 @@ class PriceRenamer:
             merged = self._bars_for(table, rename.new) + result.moved
             self._bars[(table, rename.new)] = sorted(merged, key=lambda b: b.date)
             self._stored[table].add(rename.new)
-            self._arrive(table, rename.old, rename.new)
+        # Even with no row moved: a run that stopped before its log row may have moved them.
+        self._arrive(table, rename.old, rename.new)
         self._applied.add((table, rename.date, rename.old, rename.new))
 
     def _finish(self, table: str, rename: Rename) -> RenameResult:

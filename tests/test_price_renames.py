@@ -997,6 +997,55 @@ def test_a_chain_with_two_different_splits_gets_both(stored):
     assert stored.query("SELECT ticker, close FROM sep FINAL").result_rows == [("C", 10.0)]
 
 
+@needs_local
+def test_a_split_counted_before_a_run_stopped_is_not_counted_again(stored, monkeypatch):
+    """The run that moved A's row to B stopped before its log row, so the next one finds nothing left to move."""
+    _store_chain(stored, [("A", MARCH, 2.0), ("B", MARCH, 2.0)])
+    _list_company_as(stored, "B")
+    insert = PriceRenamer(stored, apply=True).client.insert
+
+    def stop_at_the_log(table, *args, **kwargs):
+        if table == "price_rename_log":
+            raise RuntimeError("stopped")
+        return insert(table, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(stored, "insert", stop_at_the_log)
+        with pytest.raises(RuntimeError, match="stopped"):
+            PriceRenamer(stored, apply=True).run(CHAIN[:1])
+    assert stored.query("SELECT ticker, close FROM sep FINAL ORDER BY ticker").result_rows == [("A", 60.0), ("B", 30.0)]
+    _list_company_as(stored, "C")
+    first, second = PriceRenamer(stored).run()
+    assert (first.status, first.moved, len(first.superseded)) == (APPLIED, [], 1)
+    assert (second.status, second.check, second.moved) == (REFUSED, NO_SCALE_FACTOR, [])
+
+
+@needs_local
+@pytest.mark.parametrize("listed_from, split_day, new_lists_it, close", [
+    # A became B on 2023-05-01. close is what A's 60.0 becomes; None where the rename is refused.
+    (date(2023, 9, 1), OCTOBER, False, 60.0),       # the next A's split
+    (date(2023, 9, 1), date(2023, 9, 1), False, 60.0),
+    (date(2023, 9, 1), date(2023, 5, 1), False, 30.0),  # the day of the rename: still the company's
+    (date(2023, 9, 1), date(2023, 5, 3), False, None),  # nobody else is listed yet: the company's own, dated late?
+    (None, OCTOBER, False, None),
+    (date(2023, 9, 1), OCTOBER, True, None),        # B lists it too, so it may be the company's
+])
+def test_a_split_of_the_old_symbol_after_the_rename(stored, listed_from, split_day, new_lists_it, close):
+    _store_chain(stored, [])
+    stored.command("TRUNCATE TABLE actions")
+    stored.command("TRUNCATE TABLE tickers")
+    stored.insert("tickers", [["SEP", "42", "B", "2010-01-04", ""]]
+                  + ([["SEP", "77", "A", listed_from.isoformat(), ""]] if listed_from else []),
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    stored.insert("actions", [[CHAIN[0].date, "tickerchangefrom", "B", "A"]],
+                  column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[split_day, "split", ticker, 2.0] for ticker in ("A", "B")[:1 + new_lists_it]],
+                  column_names=["date", "action", "ticker", "value"])
+    [result] = PriceRenamer(stored).run()
+    assert (result.status, result.check) == ((REFUSED, NO_SCALE_FACTOR) if close is None else (APPLIED, None))
+    assert [b.close for b in result.moved] == ([] if close is None else [close])
+
+
 def test_symbols_reached_by_two_renames_carry_the_first_ones_splits():
     # A's rows went on to C through B, so a split listed under both A and C may already be in them.
     client = _FakeClient({}, [], [], splits=[("A", MARCH, 2.0), ("C", MARCH, 2.0), ("C", JUNE, 3.0)],
