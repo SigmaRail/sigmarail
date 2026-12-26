@@ -47,7 +47,6 @@ from sigmarail.fundamentals_renames import (
     LATE_DAYS,
     NEVER,
     NUMBERED_KEY,
-    RENAMES_PER_BATCH,
     START_MARGIN_YEARS,
     FundamentalsRenamer,
     candidates_sql,
@@ -77,8 +76,8 @@ PROPOSED_GAP_DAYS = 100
 RUN_GAPS = (GAP_DAYS, PROPOSED_GAP_DAYS, 400)
 #: Bytes one query may use. The server stops a query at about 1.86 GiB.
 MEMORY_LIMIT = 1_500_000_000
-#: Threads one query may use. A second one saves a quarter of the time and takes up to twice the memory: with it,
-#: the prices' owners don't fit in ``MEMORY_LIMIT``.
+#: Threads one query may use. A second one saves a quarter to a third of the time and takes twice the memory: with it,
+#: pieces of ``sep`` and ``daily`` don't fit in ``MEMORY_LIMIT``.
 THREADS = 1
 PIECES = 32
 EXAMPLES = 5
@@ -87,6 +86,8 @@ EXAMPLES = 5
 MOST_HOLDERS = 64
 #: The most names or days one query is told of: they travel as parameters, and one holds at most 128 KiB.
 MOST_TOLD = 9_000
+#: Renames whose unexplained rows are counted at once.
+RENAMES_AT_ONCE = 1_000
 #: Refused renames the text report lists for one check; the JSON has them all.
 REFUSED_SHOWN = 20
 #: Names and holders the JSON lists in full; a longer list is cut here, in ticker order, and the text says so.
@@ -304,8 +305,13 @@ Kept = Callable[[str], str]
 
 
 def _in_piece(column: str) -> str:
-    """The names whose hash leaves ``piece``: a ticker's whole history is in one piece."""
-    return f"modulo(cityHash64(toString({column})), {{pieces:UInt32}}) = {{piece:UInt32}}"
+    """The names of ``piece``: a range of them, so the sorting key skips most of a table, and a ticker's history is in one."""
+    return f"{column} >= {{piece_from:String}} AND ({{piece:UInt32}} + 1 = {{pieces:UInt32}} OR {column} < {{piece_to:String}})"
+
+
+def _piece_of(name: str) -> str:
+    """The piece a name is in, from the first name of every piece but the first (``bounds_sql``)."""
+    return f"arrayCount(b -> b <= {name}, {{bounds:Array(String)}})"
 
 
 def _of_renamed(column: str) -> str:
@@ -350,12 +356,19 @@ siblings AS (
 )"""
 
 
+def bounds_sql() -> str:
+    """The first name of every piece but the first, with as many names in each. They decide only how even the pieces are."""
+    return f"""{identity_ctes()}
+SELECT arrayMap(i -> names[intDiv(i * length(names), {{pieces:UInt32}}) + 1], range(1, {{pieces:UInt32}})) AS bounds
+FROM (SELECT arraySort(groupUniqArray(s)) AS names FROM spans)"""
+
+
 def holders_sql() -> str:
     """Every name with its holders and the moves filed under it: ``_names_cte``, which the queries for rows are told of."""
     return f"""{identity_ctes()},
 filed AS (SELECT n AS s, groupArray((d, p)) AS moves FROM owned GROUP BY n),
 {_names_cte("names", True)}
-SELECT s, crowded, moves, held, modulo(cityHash64(s), {{pieces:UInt32}}) AS piece FROM names ORDER BY s"""
+SELECT s, crowded, moves, held, {_piece_of("s")} AS piece FROM names ORDER BY s"""
 
 
 def renamed_sql() -> str:
@@ -377,7 +390,7 @@ def siblings_sql() -> str:
     ``piece`` is the name's own, and ``security_pieces`` those of its holders.
     """
     return f"""{identity_ctes()}
-SELECT t, p, n, modulo(cityHash64(t), {{pieces:UInt32}}) AS piece,
+SELECT t, p, n, {_piece_of("t")} AS piece,
        groupUniqArray(modulo(cityHash64(p), {{pieces:UInt32}})) OVER (PARTITION BY t) AS security_pieces
 FROM (
     SELECT DISTINCT a.t AS t, a.p AS p, if(b.s = a.t, '', b.s) AS n
@@ -727,8 +740,8 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
     the carry-ons (``carried_on_sql``) as ``carried_p`` and ``carried_to`` (security and last day, in step);
     what ``told_names`` gives the piece; and for a fundamentals table the spans ``_owned_sql`` names.
 
-    A piece is the tickers whose hash leaves ``piece`` when divided by ``pieces``, so a ticker's
-    whole history is read together and ClickHouse picks the tickers itself. ``backup`` is whether
+    A piece is the tickers from ``piece_from`` up to ``piece_to``, which is not in it, so a ticker's whole history is
+    read together. The first piece has no lower limit and the last no upper one: every stored ticker is in one piece. ``backup`` is whether
     the table's rename backup and log exist, and ``prices`` which of ``sep`` and ``sfp`` do.
     """
     always = ALWAYS
@@ -976,8 +989,18 @@ def _settings(memory: int) -> Dict[str, Any]:
         # goes to a file of its own, and reading hundreds of them back needs more memory than it saved.
         "max_bytes_before_external_group_by": 0,
         "max_bytes_ratio_before_external_group_by": 0,
-        # FINAL keeps every part of a table open, and ``daily`` has hundreds: 64 KiB for each column, not 1 MiB.
+        # By default a hash table starts at the size a like query last needed, so the memory a query takes depends on what
+        # ran before it; and one that grows past 50 MB is copied into 256 smaller ones, so they start that way.
+        "collect_hash_table_stats_during_aggregation": 0,
+        "collect_hash_table_stats_during_joins": 0,
+        "group_by_two_level_threshold": 0,
+        "group_by_two_level_threshold_bytes": 0,
+        # FINAL keeps every part of a table open, and ``daily`` has hundreds, so each part's share is kept small: 64 KiB
+        # to read a column, not 1 MiB, and 8,192 rows at a time, not 65,409. A read the disk cache doesn't hold goes to a
+        # pool of threads by default, with a buffer for each: a query that takes 420 MB then fails at 1.9 GB.
         "max_read_buffer_size": 65_536,
+        "max_block_size": 8_192,
+        "local_filesystem_read_method": "pread",
         "max_bytes_before_external_sort": memory // 3,
         # A row with no backup or no known holder must read as an empty value, not NULL: the
         # outcomes compare with ''. The session's own setting must not change the counts.
@@ -1092,7 +1115,7 @@ class Reading:
 
 
 def _too_many(lists: Sequence[Mapping[str, Sequence[Any]]], what: str) -> None:
-    most = max(len(values) for piece in lists for values in piece.values())
+    most = max(len(values) for piece in lists for values in piece.values() if isinstance(values, list))
     if most > MOST_TOLD:
         raise RuntimeError(f"one piece needs {most:,} {what}, more than the {MOST_TOLD:,} one query is told of; raise --pieces")
 
@@ -1115,7 +1138,10 @@ def told_names(reading: Reading) -> Tuple[List[Dict[str, List[Any]]], List[Dict[
         for name, column in columns.items():
             told[name].append(int(row[column]) if column == "now" else str(row[column]))
 
-    pieces = {"pieces": reading.pieces}
+    pieces: Dict[str, Any] = {"pieces": reading.pieces}
+    bounds = pieces["bounds"] = [str(name) for name in reading.ask(bounds_sql(), pieces)[0]["bounds"]]
+    for told, first, end in zip(by_name, ["", *bounds], [*bounds, ""]):
+        told.update({"piece_from": first, "piece_to": end})
     for row in reading.ask(renamed_sql(), pieces):
         tell(by_security[int(row["piece"])], renamed, row)
     for row in reading.ask(siblings_sql(), pieces):
@@ -1175,20 +1201,23 @@ def read_joins(reading: Reading, table: VendorTable, told: Optional[Sequence[Map
 def unexplained_rows(reading: Reading) -> Dict[Tuple[str, str], int]:
     """Per rename (old name, day), the rows under its old name that no known company explains (ADR 0132 rule 2).
 
-    ``counts_sql`` is the rename command's own count, over every table it covers that exists. A few renames
-    are asked about at a time, and half as many wherever a query runs out of memory.
+    ``counts_sql`` is the rename command's own count, over every table it covers that exists. What it needs of each
+    rename is read once for all of them. They are then asked about some at a time, and half as many wherever a query
+    runs out of memory.
     """
     covered = [t for t in COVERED_TABLES if t.name in reading.present]
     renamer = FundamentalsRenamer(reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today)
-    items = [c.rename for c in renamer.to_check(renamer.candidates())]
+    asked = {(c.rename.old, c.rename.new, c.rename.date.isoformat()) for c in renamer.to_check(renamer.candidates())}
+    facts = [
+        list(row.values()) for row in reading.ask(f"SELECT {', '.join(FACTS)} FROM ({candidates_sql()})")
+        if (str(row["o"]), str(row["n"]), str(row["d"])) in asked
+    ]
     found: Dict[Tuple[str, str], int] = {}
-    waiting = [items[at:at + RENAMES_PER_BATCH] for at in range(0, len(items), RENAMES_PER_BATCH)][::-1]
+    waiting = [facts[at:at + RENAMES_AT_ONCE] for at in range(0, len(facts), RENAMES_AT_ONCE)][::-1]
     while waiting:
         batch = waiting.pop()
         try:
-            named = {"o": [r.old for r in batch], "n": [r.new for r in batch], "d": [r.date.isoformat() for r in batch]}
-            facts = reading.ask(f"SELECT {', '.join(FACTS)} FROM ({candidates_sql(batch=True)})", named)
-            told = facts_params([list(row.values()) for row in facts])
+            told = facts_params(batch)
             rows = [row for table in covered for row in reading.ask(counts_sql(table, batch=True), told)]
         except Exception as error:
             if len(batch) == 1 or not is_memory_limit_error(error):

@@ -219,7 +219,7 @@ class LocalClient:
         return done.stdout
 
     def _set(self, settings, parameters) -> str:
-        lines = [f"SET {k} = {v};\n" for k, v in {**self.settings, **(settings or {})}.items()]
+        lines = [f"SET {k} = {v!r};\n" for k, v in {**self.settings, **(settings or {})}.items()]
         for name, value in (parameters or {}).items():
             escaped = _literal(value).replace("\\", "\\\\").replace("'", "\\'")
             lines.append(f"SET param_{name} = '{escaped}';\n")
@@ -699,6 +699,32 @@ def test_a_piece_is_read_within_the_memory_it_is_given(local):
     assert _piece(local, "sep")["rows"] == 46
 
 
+def test_every_stored_ticker_is_in_one_piece_whatever_the_ranges(local):
+    """Names no list has fall outside every bound: UNKNOWN:... sorts among them, and a piece's end is not in it."""
+    sql = f"SELECT ticker FROM sep FINAL WHERE {ti._in_piece('ticker')}"
+    stored = sorted(row[0] for row in _rows(local, "SELECT ticker FROM sep FINAL"))
+    pieces = [{"piece_from": "", "piece_to": "DUP"}, {"piece_from": "DUP", "piece_to": "DUP"}, {"piece_from": "DUP", "piece_to": ""}]
+    read = [
+        [row[0] for row in local.query(sql, parameters={"pieces": 3, "piece": at, **ends}).result_rows]
+        for at, ends in enumerate(pieces)
+    ]
+    assert sorted(set(read[0])) == ["AAA", "BBB", "CCC", "CRW"]
+    assert read[1] == []
+    assert min(read[2]) == "DUP"
+    assert sorted(read[0] + read[2]) == stored
+
+
+def test_more_pieces_than_names_still_reads_each_row_once(edge):
+    reading, _ = _reading(edge, 200)
+    assert len(reading.by_name) == 200
+    sql = f"SELECT count() FROM sep FINAL WHERE {ti._in_piece('ticker')}"
+    rows = [
+        edge.query(sql, parameters={"pieces": 200, "piece": at, **{k: told[k] for k in ("piece_from", "piece_to")}}).result_rows[0][0]
+        for at, told in enumerate(reading.by_name)
+    ]
+    assert str(sum(rows)) == _rows(edge, "SELECT count() FROM sep FINAL")[0][0]
+
+
 class _WritesMeanwhile:
     """A client through which another session stores a row just before the table's own count is read."""
 
@@ -1006,7 +1032,7 @@ class _RoomFor:
         self.client.set_client_setting(name, value)
 
     def query(self, sql, parameters=None, settings=None):
-        named = len((parameters or {}).get("o", ()))
+        named = len((parameters or {}).get("fact_o", ()))
         self.named.append(named)
         if named > self.most:
             settings = {**(settings or {}), "max_memory_usage": 1}
