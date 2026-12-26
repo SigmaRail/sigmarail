@@ -64,6 +64,9 @@ PROPOSED_GAP_DAYS = 100
 RUN_GAPS = (GAP_DAYS, PROPOSED_GAP_DAYS, 400)
 #: Bytes one query may use. The server stops a query at about 1.86 GiB.
 MEMORY_LIMIT = 1_500_000_000
+#: Threads one query may use. Each holds its own part of the names and their holders, so the server's own
+#: number (12 on staging) can put a piece of ``daily`` over ``MEMORY_LIMIT``.
+THREADS = 2
 PIECES = 32
 EXAMPLES = 5
 #: The most holders of one name the report works with. A name with more is listed and its rows
@@ -663,7 +666,7 @@ GROUP BY old, day ORDER BY old, day"""
 def read_only(client: Any) -> ReadOnlyClient:
     """A client that can't write: the server refuses (``readonly``), and no write call is offered.
 
-    ``readonly = 2`` lets a query set its memory limit and nothing else: no insert, no delete, no
+    ``readonly = 2`` lets a query set its own limits and nothing else: no insert, no delete, no
     table change, and the setting can't be taken off again.
     """
     client.set_client_setting("readonly", "2")
@@ -673,6 +676,7 @@ def read_only(client: Any) -> ReadOnlyClient:
 def _settings(memory: int) -> Dict[str, Any]:
     return {
         "max_memory_usage": memory,
+        "max_threads": THREADS,
         "max_bytes_before_external_group_by": memory // 3,
         "max_bytes_before_external_sort": memory // 3,
         # A row with no backup or no known holder must read as an empty value, not NULL: the
