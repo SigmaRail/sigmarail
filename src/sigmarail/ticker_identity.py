@@ -11,7 +11,10 @@ vendor tables and counts what ADR 0142 rule 4 says of every row:
   that date are one security's, or only the vendor's stamp says which;
 - ``two_could_own``: more than one could, and nothing says which;
 - ``proofs_disagree``: two proofs name different securities;
-- ``no_owner``: no known security could own it;
+- ``start_unproven``: its owner is known only by the two years before its first price or quarter, and it fails the
+  ownership terms such a row also needs (``_owned_sql``);
+- ``no_owner``: no known security could own it, though TICKERS lists one that holds the name;
+- ``no_current_holder``: no known security could own it, and TICKERS lists none that holds the name, delisted or not;
 - ``placeholder``: it is already stored under an ``UNKNOWN:`` name (ADR 0145).
 
 An owner that isn't proven is never guessed: those rows are counted as unmatched, and the report
@@ -69,11 +72,10 @@ from sigmarail.price_renames import (
 GAP_DAYS = 10
 #: A carry-on's first price is within this many times, either way, of the one before it (rule 4, **Life**).
 MOST_MOVE = 10
-#: The gap rule 5 proposes for the fundamentals tables, enough to bridge a quarter. The owner has not answered yet.
-PROPOSED_GAP_DAYS = 100
-#: Gaps the report counts runs of unmatched rows at: rule 5's for prices, the one it proposes for the
-#: fundamentals tables, and one that bridges a year.
-RUN_GAPS = (GAP_DAYS, PROPOSED_GAP_DAYS, 400)
+#: The same for the fundamentals tables: enough to bridge a quarter (ADR 0142 rule 5).
+FUNDAMENTALS_GAP_DAYS = 100
+#: Gaps the report counts runs of unmatched rows at: rule 5's two, and one that bridges a year.
+RUN_GAPS = (GAP_DAYS, FUNDAMENTALS_GAP_DAYS, 400)
 #: Bytes one query may use. The server stops a query at about 1.86 GiB.
 MEMORY_LIMIT = 1_500_000_000
 #: Threads one query may use. A second one saves a quarter to a third of the time and takes twice the memory: with it,
@@ -100,17 +102,18 @@ DECIDED_ON = {
     ("fundamentals", "values_disagree"): "sf1",
     ("fundamentals", "old_rows_unexplained"): "the seven tables, together",
 }
+TERMS = "Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms."
 RULE_6 = "Rule 6: rows under the old name of a refused rename get a placeholder name."
 UNCOUNTED = "refused_rename is too low, and the other outcomes (the proven ones included) too high, by the same rows"
 
 OUTCOMES = (
     "one_owner", "one_owner_life_unknown", "proven_backup", "proven_elsewhere", "proven_prices", "proven_stamp",
     "refused_rename", "two_could_own",
-    "proofs_disagree", "no_owner", "not_worked_out", "placeholder",
+    "proofs_disagree", "start_unproven", "no_owner", "no_current_holder", "not_worked_out", "placeholder",
 )
 #: Rows a known security receives at the re-key.
 OWNED = ("one_owner", "one_owner_life_unknown", "proven_backup", "proven_elsewhere", "proven_prices", "proven_stamp")
-UNMATCHED = ("two_could_own", "proofs_disagree", "no_owner")
+UNMATCHED = ("two_could_own", "proofs_disagree", "start_unproven", "no_owner", "no_current_holder")
 #: Rows that get a placeholder name: the unmatched ones and a refused rename's (rules 5 and 6).
 TO_PLACEHOLDER = (*UNMATCHED, "refused_rename")
 
@@ -324,6 +327,8 @@ def _of_renamed(column: str) -> str:
 HOLDER = {
     "p": "String", "held_from": "Date", "gave_up": "Date", "first_price": "Date", "first_fund": "Date", "last": "Date",
     "start": "Date", "current": "UInt8", "recorded": "Date", "end_prices": "Date", "end_fund": "Date",
+    # The security's rows under this name fail the ownership terms (``failing_terms``): 0 until those are read.
+    "fails_terms": "UInt8",
 }
 
 
@@ -444,7 +449,7 @@ def _names_cte(name: str, carried: bool) -> str:
     SELECT h0.s AS s, h0.solo AS solo, h0.crowded AS crowded, m.moves AS moves,
            arrayMap((h, taken) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9,
                                    multiIf(h.6 != {never}, h.6, taken = {never}, {never}, taken - 1),
-                                   if(taken = {never}, {never}, taken + {LATE_DAYS})),
+                                   if(taken = {never}, {never}, taken + {LATE_DAYS}), toUInt8(0)),
                     held0, arrayMap(h -> arrayMin(arrayPushBack(
                         arrayMap(x -> x.7, arrayFilter(x -> x.1 != h.1 AND x.7 > h.10, held0)), {never})), held0)) AS held
     FROM (
@@ -556,7 +561,7 @@ names AS (
     SELECT s, any(solo) AS solo, any(crowded) AS crowded, any(moves) AS moves,
            minForEach(arrayMap(h -> if(unexplained AND h.6 != {never} AND day > h.6, day, {never}), held0)) AS stops,
            arrayMap((h, stop) -> (h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10,
-                                  if(stop = {never}, h.11, least(h.11, stop - 1))), any(held0), stops) AS held
+                                  if(stop = {never}, h.11, least(h.11, stop - 1)), h.12), any(held0), stops) AS held
     FROM (
         SELECT k.s AS s, k.solo AS solo, k.crowded AS crowded, k.moves AS moves, k.held AS held0, r.day AS day,
                r.unknown OR NOT arrayExists(
@@ -672,6 +677,13 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
 
     A row with several proofs that agree is counted under the first of: backup, others elsewhere,
     prices, stamp. So ``proven_stamp`` is a row that rests on the stamp alone.
+
+    In a fundamentals table a row dated before its owner's first price or quarter (``in_margin``) also needs
+    ADR 0132 rule 2's ownership terms, whatever else proves it. It is ``start_unproven`` where the owner's rows under
+    the name fail them (``failing_terms``), or where another holder gave the name up by a rename no more than
+    92 days before it; if the owner gave the name up by a rename too, an earlier row is unproven as well. Its
+    ``owner`` is then empty, so no other query gives the security that row, and it stays in ``could``: it still
+    counts as a possible owner. ``owned_by`` names it all the same.
     """
     never, always = NEVER, ALWAYS
     carry = dict(carry or {})
@@ -709,10 +721,19 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
         f"arrayFilter(p -> NOT arrayExists(x -> x.1 = p AND NOT (x.2 > 0 AND {differs('x.2', 'v')}), w.own), "
         "arrayDistinct(arrayMap(x -> x.1, w.own)))"
     ) if table.value else "''"
+    in_margin = fails = "0"
+    if not table.prices:
+        in_margin = f"mine.9 != {always} AND day < mine.9"
+        fails = f"""in_margin AND (mine.12 OR arrayExists(
+               h -> h.1 != owned_by AND h.3 < gave_up AND day <= h.3 + {LATE_DAYS} AND (day >= h.3 OR gave_up != {never}), held))"""
     return f"""
-    SELECT t, day, c, ph, could, held, b_kind{names_of}, found,
-           multiIf(found = 'one_owner', could[1], startsWith(found, 'proven_'), proofs[1], '') AS owner,
-           arrayFirst(h -> h.1 = owner, held) AS mine
+    SELECT t, day, c, ph, could, held, b_kind{names_of}, owned_by, mine, {in_margin} AS in_margin,
+           arrayMax(h -> if(h.1 = owned_by, h.3, {always}), arrayPushBack(held, mine)) AS gave_up, {fails} AS fails,
+           if(fails, 'start_unproven', answer) AS found, if(fails, '', owned_by) AS owner
+    FROM (
+    SELECT t, day, c, ph, could, held, b_kind{names_of}, answer,
+           multiIf(answer = 'one_owner', could[1], startsWith(answer, 'proven_'), proofs[1], '') AS owned_by,
+           arrayFirst(h -> h.1 = owned_by, held) AS mine
     FROM (
         SELECT a.t AS t, a.day AS day, a.c AS c, a.ph AS ph, a.could AS could, a.held AS held, a.b_kind AS b_kind
                {"".join(f", a.{name} AS {name}" for name in carry)},
@@ -724,20 +745,37 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
                    a.crowded, 'not_worked_out',
                    length(proofs) > 1, 'proofs_disagree',
                    length(could) = 1 AND could[1] != '', 'one_owner',
-                   length(could) < 2, 'no_owner',
+                   length(could) < 2, if(arrayExists(h -> h.1 != '' AND h.3 = {never}, a.held), 'no_owner', 'no_current_holder'),
                    a.by_backup != '', 'proven_backup',
                    notEmpty(by_elsewhere), 'proven_elsewhere',
                    by_prices != '', 'proven_prices',
                    a.by_stamp != '', 'proven_stamp',
-                   'two_could_own') AS found
+                   'two_could_own') AS answer
         FROM ({_could_sql(table, kept, backup, carry)}
         ) AS a{joined}
-    )"""
+    ))"""
 
 
 def _ctes(table: VendorTable, prices: Sequence[str]) -> str:
     return f"""WITH {TOLD_CTES},
 {_held_ctes(table, prices)}"""
+
+
+#: The days on which a run of unmatched rows under a name (``s``) ends, whatever its rows (rule 5): each is the first
+#: day of what follows. ACTIONS files a listing, delisting or rename under the company's latest ticker. ``contraticker``
+#: has the name a listing or rename was for, and a delisting's is the ticker itself, with the bare name of a numbered
+#: key. A delisting's date is the last day of prices, so what follows starts the day after.
+RUN_ENDS = f"""
+    SELECT s, groupUniqArray(day) AS days
+    FROM (
+        SELECT arrayJoin([name, extract(name, '{NUMBERED_KEY}')]) AS s, day
+        FROM (
+            SELECT if(action = 'delisted', toString(ticker), ifNull(toString(contraticker), '')) AS name,
+                   toDate(date) + (action = 'delisted') AS day
+            FROM actions FINAL
+            WHERE action IN ('listed', 'delisted', 'tickerchangefrom', 'tickerchangeto') AND date <= {{today:Date}}
+        )
+    ) WHERE {_in_piece('s')} GROUP BY s"""
 
 
 def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = PRICE_TABLES) -> str:
@@ -768,17 +806,19 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
         for o in OUTCOMES
     )
     runs = ", ".join(
-        f"sum(arrayCount((x, y) -> x.2 AND (NOT y.2 OR x.1 - y.1 > {gap}), seq, "
-        f"arrayResize(arrayPushFront(seq, ({always}, toUInt8(0))), length(seq)))) AS runs_{gap}"
+        f"sum(arrayCount((x, y, new) -> x.2 AND (NOT y.2 OR x.1 - y.1 > {gap} OR new > y.1), seq, "
+        f"arrayResize(arrayPushFront(seq, ({always}, toUInt8(0))), length(seq)), begun)) AS runs_{gap}"
         for gap in RUN_GAPS
     )
     to_placeholder = ", ".join(f"'{o}'" for o in TO_PLACEHOLDER)
     owned = ", ".join(f"'{o}'" for o in OWNED)
-    margin = "0" if table.prices else f"outcome IN ({owned}) AND mine.9 != {always} AND day < mine.9"
     return f"""{_ctes(table, prices)}
 SELECT count() AS tickers, sum(n) AS rows, sum(n_margin) AS in_start_margin, {runs},
        {sums}
 FROM (
+    -- ``begun``: for each row in ``seq``, the last day up to it on which ACTIONS ends a run under the name.
+    SELECT a.*, arrayMap(x -> arrayMax(arrayPushBack(arrayFilter(d -> d <= x.1, e.days), {always})), a.seq) AS begun
+    FROM (
     SELECT t, sum(c) AS n, sum(mc) AS n_margin,
            arraySort(groupArrayIf((day, unmatched), NOT ph)) AS seq,
            {per_ticker}
@@ -786,19 +826,22 @@ FROM (
         SELECT t, day, ph, outcome, could, owner, sum(c) AS c, sum(mc) AS mc,
                toUInt8(max(outcome IN ({to_placeholder})) OVER (PARTITION BY t, day)) AS unmatched
         FROM (
-            SELECT t, day, c, ph, could, owner,
+            SELECT t, day, c, ph, could,
                    multiIf(
-                       owner = '', found,
-                       has(arrayZip({{refused_p:Array(String)}}, {{refused_s:Array(String)}}), (owner, t)), 'refused_rename',
+                       owned_by = '', found,
+                       has(arrayZip({{refused_p:Array(String)}}, {{refused_s:Array(String)}}), (owned_by, t)), 'refused_rename',
                        found = 'one_owner' AND mine.{start} = {always}, 'one_owner_life_unknown',
                        found) AS outcome,
-                   c * ({margin}) AS mc
+                   if(outcome = 'refused_rename', owned_by, owner) AS owner,
+                   c * (outcome IN ({owned}) AND in_margin) AS mc
             FROM ({_owned_sql(table, _in_piece, backup)}
             )
         )
         GROUP BY t, day, ph, outcome, could, owner
     )
     GROUP BY t
+    ) AS a LEFT JOIN ({RUN_ENDS}
+    ) AS e ON e.s = a.t
 )"""
 
 
@@ -1049,22 +1092,22 @@ SELECT permaticker, old_ticker, new_ticker, rename_date, given_up, bare FROM (
 ORDER BY given_up, rename_date, permaticker, old_ticker, new_ticker"""
 
 
-def bare_rows_sql(table: VendorTable, prices: Sequence[str]) -> str:
-    """The rows under the bare name of a numbered key that no known security could own (rule 4), per security and name.
+def unexplained_sql(table: VendorTable, prices: Sequence[str]) -> str:
+    """The rows no known security could own (rule 4), per name and each known security that held it.
 
-    Rule 6 refuses the pair for one such row. A row of the 92 days after the security's life ends (its last price in
-    TICKERS, or the end of its carry-on) does not count. With no last price that end is the day before another security
-    took the name, and where none did, unknown. A name with too many holders is not worked out.
+    One such row under a name leaves unproven the rows that only the two-year start gives the security there (rule 4),
+    and under the bare name of its numbered key refuses the pair (rule 6). A row of the 92 days after the security's
+    life ends (its last price in TICKERS, or the end of its carry-on) does not count. With no last price that end is the
+    day before another security took the name, and where none did, unknown. A name with too many holders is not worked out.
     """
     return f"""{_ctes(table, prices)}
-SELECT b.p AS permaticker, b.s AS old_ticker, sum(r.c) AS unexplained
-FROM ({_could_sql(table, lambda column: f"{column} IN {{bare_s:Array(String)}}", False, {})}) AS r
-INNER JOIN (
-    SELECT x.1 AS p, x.2 AS s FROM (SELECT arrayJoin(arrayZip({{bare_p:Array(String)}}, {{bare_s:Array(String)}})) AS x)
-) AS b ON b.s = r.t
-WHERE NOT r.crowded AND NOT arrayExists(p -> p != '', r.could)
-  AND NOT arrayExists(h -> h.1 = b.p AND r.day > h.10 AND r.day <= h.10 + {LATE_DAYS}, r.held)
-GROUP BY permaticker, old_ticker"""
+SELECT arrayJoin(arrayFilter(
+           p -> p != '' AND NOT arrayExists(h -> h.1 = p AND day > h.10 AND day <= h.10 + {LATE_DAYS}, held),
+           arrayDistinct(arrayMap(h -> h.1, held)))) AS permaticker,
+       t AS ticker, sum(c) AS unexplained
+FROM ({_could_sql(table, _in_piece, False, {})})
+WHERE NOT ph AND NOT crowded AND NOT arrayExists(p -> p != '', could)
+GROUP BY permaticker, ticker"""
 
 
 def read_only(client: Any) -> ReadOnlyClient:
@@ -1294,13 +1337,58 @@ def read_joins(reading: Reading, table: VendorTable, told: Optional[Sequence[Map
     )
 
 
-def unexplained_rows(reading: Reading, renames: Sequence[Mapping[str, Any]]) -> Dict[Tuple[str, str, str], int]:
+def unexplained_names(reading: Reading) -> Dict[Tuple[str, str], int]:
+    """Per security and name it held, the rows there no known security could own, over ADR 0132's seven tables."""
+    found: Dict[Tuple[str, str], int] = {}
+    for table in (t for t in TABLES if t.name in reading.present and t.name not in PRICE_TABLES):
+        for row in reading.ask_pieces(unexplained_sql(table, reading.prices), reading.by_name):
+            key = (str(row["permaticker"]), str(row["ticker"]))
+            found[key] = found.get(key, 0) + int(row["unexplained"])
+    return found
+
+
+def failing_terms(reading: Reading, unexplained: Mapping[Tuple[str, str], int]) -> set:
+    """Each security and name whose rows fail ADR 0132 rule 2's ownership terms, wherever only the two-year start covers them.
+
+    Where a rename took the name from the security, those are the rename's own terms: TICKERS lists one company under the
+    symbol it leads to, and every other holder of the old one started after it (``problem``). A rename whose old name has
+    unexplained rows is refused by rule 6 instead. Under any other name, ``unexplained`` (``unexplained_names``)
+    must have none. The third term, the 92 days after another holder left, rests on the row's date: ``_owned_sql``.
+    """
+    problems = {
+        (str(row["o"]), str(row["n"]), str(row["d"])) for row in reading.ask(f"SELECT o, n, d, problem FROM ({candidates_sql()})")
+        if row["problem"]
+    }
+    renamed, failing = set(), set()
+    for r in reading.ask(old_names_sql()):
+        if not r["bare"]:
+            pair = (str(r["permaticker"]), str(r["old_ticker"]))
+            renamed.add(pair)
+            if (pair[1], str(r["new_ticker"]), str(r["rename_date"])) in problems:
+                failing.add(pair)
+    return failing | (set(unexplained) - renamed)
+
+
+def with_terms(reading: Reading, failing: set) -> Reading:
+    """``reading`` with every piece told which holders fail the ownership terms (``failing_terms``)."""
+    def told(pieces: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            {**lists, "holder_fails_terms": [int(pair in failing) for pair in zip(lists["holder_p"], lists["holder_s"])]}
+            for lists in pieces
+        ]
+
+    return replace(reading, by_name=told(reading.by_name), by_security=told(reading.by_security))
+
+
+def unexplained_rows(
+    reading: Reading, renames: Sequence[Mapping[str, Any]], by_holder: Mapping[Tuple[str, str], int],
+) -> Dict[Tuple[str, str, str], int]:
     """Per rename (old name, name it is filed under, day), the rows under its old name that no known company explains.
 
     The test is ADR 0132 rule 2's. ``counts_sql`` is the rename command's own count, over every table it covers that
     exists. What it needs of each rename is read once for all of them. They are then asked about some at a time, and
     half as many wherever a query runs out of memory. No rename dates the bare name of a numbered key, so its rows are
-    counted by ``bare_rows_sql`` instead.
+    those of ``by_holder`` (``unexplained_names``) instead.
     """
     covered = [t for t in COVERED_TABLES if t.name in reading.present]
     renamer = FundamentalsRenamer(reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today)
@@ -1327,30 +1415,12 @@ def unexplained_rows(reading: Reading, renames: Sequence[Mapping[str, Any]]) -> 
             if unexplained:
                 key = (str(old), str(new), str(day))
                 found[key] = found.get(key, 0) + int(unexplained)
-    bare = {(str(r["permaticker"]), str(r["old_ticker"])): r for r in renames if r["bare"]}
-    told = _told_bare(reading, list(bare))
-    for table in (t for t in TABLES if bare and t.name in reading.present and t.name not in PRICE_TABLES):
-        for row in reading.ask_pieces(bare_rows_sql(table, reading.prices), reading.by_name, told):
-            r = bare[(str(row["permaticker"]), str(row["old_ticker"]))]
+    for r in renames:
+        rows = by_holder.get((str(r["permaticker"]), str(r["old_ticker"])), 0) if r["bare"] else 0
+        if rows:
             key = (str(r["old_ticker"]), str(r["new_ticker"]), str(r["rename_date"]))
-            found[key] = found.get(key, 0) + int(row["unexplained"])
+            found[key] = found.get(key, 0) + rows
     return found
-
-
-def _told_bare(reading: Reading, bare: Sequence[Tuple[str, str]]) -> List[Dict[str, List[Any]]]:
-    """For each piece, the securities and bare names (``bare``) to count there, and only those names' holders."""
-    told, waiting = [], {name for _, name in bare}
-    for lists in reading.by_name:
-        here = waiting & set(lists["holder_s"])
-        waiting -= here
-        holders = [name for name in lists if name.startswith("holder_")]
-        rows = [row for row in zip(*(lists[name] for name in holders)) if row[holders.index("holder_s")] in here]
-        pairs = [pair for pair in bare if pair[1] in here]
-        told.append({
-            "bare_p": [p for p, _ in pairs], "bare_s": [name for _, name in pairs],
-            **{name: [row[at] for row in rows] for at, name in enumerate(holders)},
-        })
-    return told
 
 
 def refusals(
@@ -1397,12 +1467,14 @@ def refusals(
 
 def refused_renames(
     reading: Reading, group: str, told: Optional[Sequence[Mapping[str, Any]]], joins: Dict[str, List[Dict[str, Any]]],
+    by_holder: Optional[Mapping[Tuple[str, str], int]] = None,
 ) -> Dict[str, Any]:
     """The renames rule 6 refuses for ``sep`` and ``sfp`` together, or for the other seven tables.
 
     They are worked out from the rows rule 4 gives one security, whether or not the rename commands have run.
     A check that cannot run leaves ``ran`` false and says why; the report then counts those
-    tables without it and is not complete. ``joins`` keeps what is read of ``sep`` and ``sfp`` for ``read_table``.
+    tables without it and is not complete. ``joins`` keeps what is read of ``sep`` and ``sfp`` for ``read_table``, and
+    ``by_holder`` is ``unexplained_names``, which the other seven need.
     """
     try:
         unexplained: Dict[Tuple[str, str, str], int] = {}
@@ -1413,12 +1485,14 @@ def refused_renames(
                 joins[table.name] = read_joins(reading, table, told)
                 counted += joins[table.name]
         else:
+            if by_holder is None:
+                raise LookupError("the rows no known security could own could not be read")
             if "sf1" in reading.present:
                 if told is None:
                     raise LookupError("the days on which prices prove an owner could not be read")
                 backup = "sf1_rename_backup" in reading.present and "fundamentals_rename_log" in reading.present
                 counted = reading.ask_pieces(values_sql(backup, reading.prices), reading.by_security, told)
-            unexplained = unexplained_rows(reading, renames)
+            unexplained = unexplained_rows(reading, renames, by_holder)
         refused = refusals(group, renames, counted, unexplained)
         names = len(_refused_names(refused))
         if names > MOST_TOLD:
@@ -1435,11 +1509,12 @@ def _refused_names(refused: Sequence[Mapping[str, Any]]) -> List[Tuple[str, str]
 
 def not_applied(
     table: VendorTable, checked: Optional[Dict[str, Any]], merged: Dict[str, Any],
-    prices: Sequence[str] = PRICE_TABLES,
+    prices: Sequence[str] = PRICE_TABLES, terms: Optional[Mapping[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     """What ADR 0142 asks that these counts leave out, and which count that makes too high or too low.
 
-    ``prices`` is which of ``sep`` and ``sfp`` exist.
+    ``prices`` is which of ``sep`` and ``sfp`` exist. ``terms`` says whether the ownership terms were read, and is
+    None where they were not asked for.
     """
     notes = []
     if checked is None or not checked["ran"]:
@@ -1450,18 +1525,18 @@ def not_applied(
         notes.append({
             "rule": "Rule 4: a delisted security's life ends with the prices that carry on after its last price in TICKERS.",
             "effect": (
-                f"Not applied to prices in {' and '.join(unread)}, which this database lacks: no_owner may be too high, "
+                f"Not applied to prices in {' and '.join(unread)}, which this database lacks: no_owner and no_current_holder may be too high, "
                 "and one_owner and two_could_own too low; the report can't say by how many rows."
             ),
         })
     if not table.prices:
-        notes.append({
-            "rule": "Rule 4: a row only the two-year start covers also needs ADR 0132 rule 2's ownership terms.",
-            "effect": (
-                f"Not applied: one_owner and the proven outcomes are too high, and the unmatched outcomes too low, "
-                f"by at most the {merged['in_start_margin']:,} rows counted as only the two-year start covering them."
-            ),
-        })
+        if terms is None or not terms["ran"]:
+            why = "they were not read" if terms is None else f"reading them failed ({terms['why']})"
+            notes.append({"rule": TERMS, "effect": (
+                f"Applied only to rows dated within {LATE_DAYS} days after another holder gave the name up, because {why}: "
+                "one_owner and the proven outcomes are too high, and start_unproven too low, by at most the "
+                f"{merged['in_start_margin']:,} rows counted as only the two-year start covering them."
+            )})
         if unread:
             notes.append({
                 "rule": "Rule 4: a security's prices prove its fundamentals rows of the ten days around them.",
@@ -1477,19 +1552,16 @@ def not_applied(
                 ),
                 "effect": (
                     f"Not applied to prices in {' and '.join(unread)}, which this database lacks: one_owner and "
-                    "two_could_own may be too high and no_owner too low; the report can't say by how many rows."
+                    "two_could_own may be too high, and no_owner and no_current_holder too low; the report can't say by how many rows."
                 ),
             })
-    notes.append({
-        "rule": "Rule 5: a listing, delisting or rename of the name in ACTIONS ends a run of unmatched rows.",
-        "effect": "Not applied: only a gap or an owned row ends a run, so the runs counted are too few.",
-    })
     return notes
 
 
 def read_table(
     reading: Reading, table: VendorTable, checked: Optional[Dict[str, Any]], examples: int, say: Any,
     told: Optional[Sequence[Mapping[str, Any]]] = None, joins: Optional[List[Dict[str, Any]]] = None,
+    terms: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Read one table piece by piece, then check the pieces' rows against the table's own count.
 
@@ -1527,7 +1599,7 @@ def read_table(
         "backup_read": table.backup if reading.backup(table) else None, "stamped": table.stamped,
         "rename_check": None if checked is None else {k: v for k, v in checked.items() if k != "refused"},
         "refused_renames": None if checked is None or not checked["ran"] else len(checked["refused"]),
-        "not_applied": not_applied(table, checked, merged, reading.prices),
+        "not_applied": not_applied(table, checked, merged, reading.prices, terms),
         "seconds": round(time.monotonic() - started, 1),
         "largest_piece": {"read_rows": most_rows, "read_bytes": most_bytes},
     })
@@ -1621,12 +1693,28 @@ def report(
             say(f"owners that prices prove: FAILED, {_why(error)}")
     checks: Dict[str, Dict[str, Any]] = {}
     joins: Dict[str, List[Dict[str, Any]]] = {}
+    by_holder: Optional[Dict[Tuple[str, str], int]] = None
+    terms: Optional[Dict[str, Any]] = None
+    if rename_checks and others:
+        started = time.monotonic()
+        try:
+            by_holder = unexplained_names(reading)
+            reading = with_terms(reading, failing_terms(reading, by_holder))
+            terms = {"ran": True}
+            say(f"ownership terms: read in {round(time.monotonic() - started, 1)}s")
+        except Exception as error:  # the counts go on without them, and say so
+            terms = {"ran": False, "why": _why(error)}
+            stop(
+                f"The ownership terms could not be read ({terms['why']}). Rows that fail them are counted under the "
+                "other outcomes, including the proven ones."
+            )
+            say(f"ownership terms: FAILED, {terms['why']}")
     if rename_checks:
         for group, names in (("prices", [t.name for t in here if t.name in PRICE_TABLES]), ("fundamentals", others)):
             if not names:
                 continue
             started = time.monotonic()
-            check = refused_renames(reading, group, told, joins)
+            check = refused_renames(reading, group, told, joins, by_holder)
             say(f"rename check for {', '.join(names)}: read in {round(time.monotonic() - started, 1)}s")
             checks.update({name: check for name in names})
             if not check["ran"]:
@@ -1644,7 +1732,7 @@ def report(
             say(f"{table.name}: no such table")
             continue
         try:
-            merged = read_table(reading, table, checks.get(table.name), examples, say, told, joins.get(table.name))
+            merged = read_table(reading, table, checks.get(table.name), examples, say, told, joins.get(table.name), terms)
         except Exception as error:  # the tables already read are kept; the report says it is incomplete
             found["tables"][table.name] = {"failed": _why(error)}
             stop(f"{table.name} failed: nothing is counted for it.")
@@ -1667,7 +1755,9 @@ LABELS = {
     "refused_rename": "under the old name of a refused rename: a placeholder name, not their security's",
     "two_could_own": "more than one could; nothing says which",
     "proofs_disagree": "two proofs name different securities",
+    "start_unproven": "one could, only by its two-year start, and the name has other rows or another holder left just before",
     "no_owner": "no known security could own them",
+    "no_current_holder": "no known security could own them, and TICKERS lists none under the name (no current holder)",
     "not_worked_out": f"not worked out: the name has more than {MOST_HOLDERS} holders",
     "placeholder": "already under a placeholder name",
 }
@@ -1787,8 +1877,7 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
                 lines.append(
                     f"      {e['ticker']}: {e['rows']:,} rows, {e['first_date']} to {e['last_date']}{who}{could}"
                 )
-        # Rule 5's gap for this table. For a fundamentals table it is proposed and not yet accepted.
-        ruled = {str(GAP_DAYS): " (rule 5)"} if table_prices(name) else {str(PROPOSED_GAP_DAYS): " (proposed)"}
+        ruled = {str(GAP_DAYS if table_prices(name) else FUNDAMENTALS_GAP_DAYS): " (rule 5)"}
         runs = ", ".join(
             f"{n:,} if a gap over {gap} days{ruled.get(str(gap), '')} ends a run" for gap, n in table["unmatched_runs"].items()
         )
@@ -1804,7 +1893,8 @@ def as_text(found: Dict[str, Any], examples: int = EXAMPLES) -> str:
         )
         if name == "sf3":
             lines.append(f"  Holdings that go to the backup because the vendor sent their quarter again without them (not_resent): {table['not_resent']:,}.")
-        lines.append("  Not in these counts:")
+        if table["not_applied"]:
+            lines.append("  Not in these counts:")
         for note in table["not_applied"]:
             lines.append(f"    - {note['rule']} {note['effect']}")
         lines.append(
