@@ -96,6 +96,7 @@ MOST_SPANS = 200_000
 DECIDED_ON = {
     ("prices", "values_disagree"): "sep and sfp",
     ("prices", "no_factor"): "sep, sfp and actions",
+    ("prices", "splits_disagree"): "sep, sfp and actions",
     ("fundamentals", "values_disagree"): "sf1",
     ("fundamentals", "old_rows_unexplained"): "the seven tables, together",
 }
@@ -855,7 +856,9 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
 
     For ``sep`` and ``sfp``: on the ``shared`` dates the security has a row under a later name too, and
     on ``differing`` of them ``closeunadj`` disagrees; ``no_factor`` says that rows would move and no factor can
-    rescale them (ADR 0024 rule 3).
+    rescale them (ADR 0024 rule 3). ``splits_disagree`` says that rows would move by a factor, the one on the latest
+    shared date, that is over 1% from what the splits ACTIONS has under the two names predict for that date's row. A
+    split under both names is one split, and one with no usable ratio predicts nothing.
 
     For ``sf3``: ``not_resent`` are the rows no later name holds, in a quarter for which the vendor has sent rows of
     this security under its current ticker (not ones a rename moved there), inside the window it sent again after the
@@ -865,7 +868,7 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
     always = ALWAYS
     key = ", ".join("day" if k == "date" else f"k_{k}" for k in table.key)
     carry = {f"k_{k}": f"`{k}`" for k in table.key if k != "date"}
-    ctes, more, windows, join = _ctes(table, prices), "", "", ""
+    ctes, more, windows, join, after = _ctes(table, prices), "", "", "", ("", "")
     if table.name in PRICE_TABLES:
         carry.update({
             "cu": "toFloat64(ifNull(closeunadj, 0))", "cl": "toFloat64(ifNull(close, 0))",
@@ -873,26 +876,39 @@ def joins_sql(table: VendorTable, backup: bool, prices: Sequence[str], daily: Op
             "basis": f"greatest(toDate(`date`), ifNull(toDate(lastupdated), {always}))",
         })
         windows = """,
-               argMax((cu, cl, ca), rank) OVER same_key AS kept"""
-        join = f"""
+               argMax((cu, cl, ca, t), rank) OVER same_key AS kept"""
+        splits_of = """
         LEFT JOIN (
             SELECT toString(ticker) AS s, groupUniqArray((toDate(date), ifNull(toFloat64(value), 0))) AS splits
             FROM actions FINAL WHERE action = 'split' GROUP BY s
-        ) AS z ON z.s = o.t"""
-        # The factor each row to move would need with no shared date; 0 where a split has no usable ratio.
-        split = (
-            "if(arrayExists(x -> x.1 > basis AND NOT (x.2 > 0 AND isFinite(x.2)), splits), 0, "
-            "arrayProduct(arrayPushBack(arrayMap(x -> 1 / x.2, arrayFilter(x -> x.1 > basis AND x.2 > 0, splits)), 1)))"
-        )
+        ) AS z ON z.s = """
+        join = f"{splits_of}o.t"
+
+        def by_splits(basis: str, splits: str) -> str:
+            """The factor the splits after ``basis`` give a row stored then; 0 where one has no usable ratio."""
+            return (
+                f"if(arrayExists(x -> x.1 > {basis} AND NOT (x.2 > 0 AND isFinite(x.2)), {splits}), 0, arrayProduct("
+                f"arrayPushBack(arrayMap(x -> 1 / x.2, arrayFilter(x -> x.1 > {basis} AND x.2 > 0, {splits})), 1)))"
+            )
+
+        split = by_splits("basis", "splits")
         more = f""",
        countIf(held) AS shared, countIf(held AND {differs('cu', 'kept.1')}) AS differing,
-       argMaxIf((cl, ca, kept.2, kept.3), day, held) AS latest, argMinIf((cl, kept.2), day, held) AS earliest,
+       argMaxIf((cl, ca, kept.2, kept.3, kept.4, basis), day, held) AS latest, any(splits) AS own_splits,
+       argMinIf((cl, kept.2), day, held) AS earliest,
        minIf({split}, NOT held) AS least_split, maxIf({split}, NOT held) AS most_split,
        multiIf(rows = shared, 0,
                shared = 0, least_split = 0 OR most_split - least_split > {FACTOR_TOLERANCE} * most_split,
                least(latest.1, latest.2, latest.3, latest.4) <= 0, 1,
                earliest.1 > 0 AND earliest.2 > 0
                AND abs((latest.3 / latest.1) / (earliest.2 / earliest.1) - 1) > {FACTOR_CHECK_TOLERANCE}) AS no_factor"""
+        after = (f"""
+SELECT permaticker, ticker, rows, backed_up, shared, differing, no_factor,
+       {by_splits("latest.6", "arrayDistinct(arrayConcat(own_splits, z.splits))")} AS predicted,
+       rows > shared AND shared > 0 AND predicted > 0 AND least(latest.1, latest.3) > 0
+       AND abs(latest.3 / latest.1 / predicted - 1) > {FACTOR_CHECK_TOLERANCE} AS splits_disagree
+FROM (""", f"""
+) AS j{splits_of}j.latest.5""")
     elif table.name == "sf3" and daily is not None:
         moved = (
             "\n          AND (toString(ticker), date) NOT IN (SELECT toString(new_ticker), date FROM daily_rename_backup "
@@ -917,7 +933,7 @@ sent_again AS (
         "sep": ", o.cu AS cu, o.cl AS cl, o.ca AS ca, o.basis AS basis, z.splits AS splits",
         "sf3": ", z.first AS z_first, z.took AS z_took" if daily is not None else "",
     }.get("sep" if table.name in PRICE_TABLES else table.name, "")
-    return f"""{ctes}
+    return f"""{ctes}{after[0]}
 SELECT owner AS permaticker, t AS ticker, count() AS rows, countIf(held) AS backed_up{more}
 FROM (
     SELECT o.owner AS owner, o.t AS t, o.day AS day, n.now AS now, n.rank AS rank{columns},
@@ -927,7 +943,7 @@ FROM (
     WINDOW same_key AS (PARTITION BY owner, {key})
 )
 WHERE NOT now
-GROUP BY owner, t"""
+GROUP BY owner, t{after[1]}"""
 
 
 def values_sql(backup: bool, prices: Sequence[str]) -> str:
@@ -1243,8 +1259,8 @@ def refusals(
     """
     totals: Dict[Tuple[str, str], List[int]] = {}
     for row in counted:
-        total = totals.setdefault((str(row["permaticker"]), str(row["ticker"])), [0, 0, 0])
-        for at, name in enumerate(("shared", "differing", "no_factor")):
+        total = totals.setdefault((str(row["permaticker"]), str(row["ticker"])), [0, 0, 0, 0])
+        for at, name in enumerate(("shared", "differing", "no_factor", "splits_disagree")):
             total[at] += int(row.get(name) or 0)
     last = {(str(r["permaticker"]), str(r["old_ticker"])): r for r in renames}  # they come in date order
     rows_of: Dict[Tuple[str, str], int] = {}
@@ -1256,10 +1272,11 @@ def refusals(
         names.setdefault(p, []).append((str(r["rename_date"]), old))
     found = []
     for (p, old), r in last.items():
-        shared, differing, no_factor = totals.get((p, old), (0, 0, 0))
+        shared, differing, no_factor, splits_disagree = totals.get((p, old), (0, 0, 0, 0))
         test = (
             "values_disagree" if 2 * differing > shared
             else "no_factor" if no_factor
+            else "splits_disagree" if splits_disagree
             else "old_rows_unexplained" if rows_of[(p, old)] else ""
         )
         if test:

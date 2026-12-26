@@ -657,10 +657,11 @@ def test_every_refusal_is_applied_or_the_report_says_none_was(port, monkeypatch)
 
 
 def test_the_text_lists_refused_renames_to_a_cap_and_says_how_many_more(proven, monkeypatch):
-    monkeypatch.setattr(ti, "REFUSED_SHOWN", 1)
+    monkeypatch.setattr(ti, "REFUSED_SHOWN", 2)
     text = ti.as_text(proven)
     assert (
-        "\nRenames refused for sep, sfp: 2.\n"
+        "\nRenames refused for sep, sfp: 3.\n"
+        "  2014-05-01 PO to PN (65): splits_disagree, decided on sep, sfp and actions\n"
         "  2014-05-01 RO to RN (60): values_disagree on 2 of 3, decided on sep and sfp; nor does RP join\n"
         "  and 1 more, in the JSON (refused_renames).\n"
     ) in text
@@ -1435,6 +1436,8 @@ PROVE_LISTED = [
     ("SEP", "62", "SN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "63", "FN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "64", "UN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "65", "PN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
+    ("SEP", "66", "QN", "N", "2000-01-03", "2026-11-30", "2000-03-31"),
     ("SEP", "70", "SOLE", "N", "2012-06-04", "2026-11-30", "2012-06-30"),
 ]
 PROVE_RENAMED = [
@@ -1442,6 +1445,7 @@ PROVE_RENAMED = [
     ("2012-03-01", "BMID", "BACK"), ("2014-05-01", "BACK", "BMID"),
     ("2012-03-01", "RO", "RP"), ("2014-05-01", "RN", "RO"), ("2014-05-01", "HN", "HO"), ("2014-05-01", "SN", "SO"),
     ("2014-05-01", "FN", "FO"), ("2014-05-01", "UN", "UO"),
+    ("2014-05-01", "PN", "PO"), ("2014-05-01", "QN", "QO"),
     ("2012-03-01", "GONE", "SOLE"),   # a company no list knows, before 70, which never had another name
 ]
 STAMP = "2025-06-02 00:00:00"
@@ -1463,6 +1467,11 @@ PROVE_SEP = [
     ("HO", "2013-01-02", 1, LOADED), ("HO", "2013-01-03", 2, LOADED),
     ("HN", "2013-01-02", 9, LOADED), ("HN", "2013-01-03", 2, LOADED),
     ("SO", "2013-01-02", 1, "2013-01-03 00:00:00"),
+    # Stored before a 2 for 1 split. QN's closes are half of QO's, as it says; PN's are a quarter of PO's.
+    ("PO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("PO", "2013-01-03", 9, "2013-01-04 00:00:00"),
+    ("PN", "2013-01-03", 9, LOADED),
+    ("QO", "2013-01-02", 9, "2013-01-03 00:00:00"), ("QO", "2013-01-03", 9, "2013-01-04 00:00:00"),
+    ("QN", "2013-01-03", 9, LOADED),
     ("SOLE", "2012-06-04", 3, LOADED),                                      # after the unknown company's 92 days
 ]
 # ticker, date, revenue. A filing's period is its date here.
@@ -1496,9 +1505,13 @@ def prove(port):
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
         f"VALUES {_values(PROVE_LISTED)}",
         _renames_insert(PROVE_RENAMED),
-        "INSERT INTO actions (date, action, ticker, value) VALUES ('2013-06-03', 'split', 'SO', 0)",
+        # PO's split is under both its names, QO's under the new one only.
+        "INSERT INTO actions (date, action, ticker, value) VALUES ('2013-06-03', 'split', 'SO', 0), "
+        "('2013-06-03', 'split', 'PO', 2), ('2013-06-03', 'split', 'PN', 2), ('2013-06-03', 'split', 'QN', 2)",
         "INSERT INTO sep (ticker, date, closeunadj, close, closeadj, lastupdated) VALUES "
-        + ", ".join(f"('{t}', '{d}', {p}, {p}, {p}, '{u}')" for t, d, p, u in PROVE_SEP),
+        + ", ".join(
+            f"('{t}', '{d}', {p}, {close}, {close}, '{u}')"
+            for t, d, p, u in PROVE_SEP for close in [{"PN": 2.25, "QN": 4.5}.get(t, p)]),
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
         + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{LOADED}', {r})" for t, d, r in PROVE_SF1),
         "INSERT INTO daily (ticker, date, marketcap, lastupdated) VALUES "
@@ -1584,16 +1597,23 @@ def test_a_rename_joins_though_an_earlier_company_used_the_new_name(proven):
     """BKH to HZN is refused nowhere: 21's HZN rows at other values are not compared. One price and one filing were 20's under both names."""
     assert _of(proven, "sep", "BKH") == [("one_owner", 2, "2016-05-10", "2025-05-08", ["20"])]
     assert _of(proven, "sf1", "BKH") == [("one_owner", 2, "2016-05-10", "2025-04-30", ["20"])]
-    # sep: BKH's and one of the two under HO. The names of refused renames join nothing, so they back nothing up.
-    assert (proven["tables"]["sep"]["backed_up"], proven["tables"]["sep"]["tickers_backed_up"]) == (3, 2)
+    # sep: BKH's, one of the two under HO and one of the two under QO. The names of refused renames join nothing, so they back nothing up.
+    assert (proven["tables"]["sep"]["backed_up"], proven["tables"]["sep"]["tickers_backed_up"]) == (4, 3)
     assert (proven["tables"]["sf1"]["backed_up"], proven["tables"]["sf1"]["tickers_backed_up"]) == (1, 1)
 
 
 def test_a_rename_is_refused_where_more_than_half_of_one_securitys_shared_days_disagree(proven):
-    """RO disagrees on two of three days; HO on one of two, which is not more than half. SO's split has no ratio."""
+    """RO disagrees on two of three days; HO on one of two, which is not more than half. SO's split has no ratio.
+
+    PO's close is four times PN's, and its one split, listed under both names, gives two; QO's is twice QN's, as QN's split gives.
+    """
     assert _refused(proven, "sep") == _refused(proven, "sfp") == [
-        ("RO", "values_disagree", 3, 2, ["RO", "RP"]), ("SO", "no_factor", 0, 0, ["SO"]),
+        ("PO", "splits_disagree", 1, 0, ["PO"]), ("RO", "values_disagree", 3, 2, ["RO", "RP"]),
+        ("SO", "no_factor", 0, 0, ["SO"]),
     ]
+    assert proven["refused_renames"]["sep"]["all"][0]["decided_on"] == "sep, sfp and actions"
+    assert _of(proven, "sep", "PO") == [("refused_rename", 2, "2013-01-02", "2013-01-03", ["65"])]
+    assert _of(proven, "sep", "QO") == [("one_owner", 2, "2013-01-02", "2013-01-03", ["66"])]
     assert _of(proven, "sep", "RO") == [("refused_rename", 3, "2013-01-02", "2013-01-04", ["60"])]
     # The name before a refused one in the chain joins nothing either.
     assert _of(proven, "sep", "RP") == [("refused_rename", 1, "2011-01-03", "2011-01-03", ["60"])]
