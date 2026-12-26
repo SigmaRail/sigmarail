@@ -12,9 +12,12 @@ this load's rows and the stored placeholders, and not from other stored rows no 
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import os
+import re
 from collections import Counter
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -45,20 +48,54 @@ UNACCOUNTED = ("not_worked_out", "placeholder")
 #: The code whose change starts the count again.
 MATCHING_CODE = ("row_owners.py", "ticker_identity.py", "fundamentals_renames.py", "price_renames.py")
 NEEDED_IN_A_ROW = 5
+#: A quoted CSV field, or a whole field without quotes.
+CSV_FIELD = re.compile(r'"(?:[^"]|"")*"|(?<![^,\r\n])[^,"\r\n][^,\r\n]*')
+ROWS_READ_AT_ONCE = 500_000
 
 
 def keys_in(table: VendorTable, files: Sequence[str]) -> pd.DataFrame:
-    """The key of every row in the table's files, as the vendor wrote it, by ticker. ``sent_sql`` drops the repeats."""
+    """The key of every row in the table's files, as the load stored it, by ticker. ``sent_sql`` drops the repeats."""
     columns = ["ticker", *table.key]
-    # Categories, because a quarter of ``sf3`` is millions of rows of a few thousand names.
-    read = (read_vendor_csv(path, usecols=columns, dtype="category") for path in files if os.path.getsize(path))
-    frames = [frame for frame in read if len(frame)]
+    frames = [frame for path in files if os.path.getsize(path) for frame in _read_keys(path, columns)]
     if not frames:
         return pd.DataFrame(columns=columns)
     keys = pd.DataFrame({c: union_categoricals([f[c] for f in frames], sort_categories=True) for c in columns})
     if keys["ticker"].isna().any():
         keys["ticker"] = keys["ticker"].cat.add_categories("").fillna("")
     return keys.sort_values("ticker", kind="stable")
+
+
+def _read_keys(path: str, columns: Sequence[str]) -> List[pd.DataFrame]:
+    """The file's key columns as text, in pieces. ClickHouse drops the spaces around a value only if it has no quotes."""
+    frames = _pieces(path, columns)
+    if any((c != c.str.strip(" \t")).any() for frame in frames for c in (frame[k].cat.categories for k in columns)):
+        # pandas doesn't say which values were quoted, so the others lose their spaces before it reads them.
+        with gzip.open(path, "rt", encoding="utf-8", newline="") if path.endswith(".gz") else open(
+            path, encoding="utf-8", newline=""
+        ) as file:
+            text = CSV_FIELD.sub(lambda field: field[0] if field[0][0] == '"' else field[0].strip(" \t"), file.read())
+        frames = _pieces(io.StringIO(text), columns)
+    return frames
+
+
+def _pieces(source: Any, columns: Sequence[str]) -> List[pd.DataFrame]:
+    # Categories, because a quarter of ``sf3`` is millions of rows of a few thousand names. They are made from text:
+    # pandas would guess a type for each file's, and those of a blank column would match no other file's.
+    with read_vendor_csv(source, usecols=columns, dtype=object, chunksize=ROWS_READ_AT_ONCE) as pieces:
+        return [_as_categories(piece) for piece in pieces if len(piece)]
+
+
+def _as_categories(piece: pd.DataFrame) -> pd.DataFrame:
+    piece = piece.astype("category")
+    for column in piece:
+        piece[column] = piece[column].cat.rename_categories(piece[column].cat.categories.astype(object))
+    return piece
+
+
+def distinct_keys(keys: pd.DataFrame, types: Mapping[str, str]) -> int:
+    """How many different keys the files hold, counted here and not by the queries that judge them."""
+    numbers = {c: keys[c].astype(object).astype(float).fillna(0) for c in keys if len(keys) and "Float" in types[c]}
+    return int((~keys.assign(**numbers).duplicated()).sum())
 
 
 def _parts(keys: pd.DataFrame) -> Iterator[pd.DataFrame]:
@@ -267,10 +304,18 @@ def _place(
     }
 
 
-def judge_load(client: Any, today: date, files: Files, renames: Renames) -> Dict[str, Any]:
-    """Every row this load wrote, with a known security or a placeholder and its reason. It only reads."""
+def judge_load(
+    client: Any, today: date, files: Files, renames: Renames, moved_rows: Optional[Mapping[str, int]] = None,
+) -> Dict[str, Any]:
+    """Every row this load wrote, with a known security or a placeholder and its reason. It only reads.
+
+    ``moved_rows`` is how many rows the renames say they moved, by table. A row in the files, or one of those, that no
+    query judged is ``not_judged``.
+    """
     client.set_client_setting("max_execution_time", str(QUERY_SECONDS))
     client.set_client_setting("timeout_overflow_mode", "throw")
+    # The keys are sent as they are stored, spaces and all.
+    client.set_client_setting("input_format_csv_trim_whitespaces", "0")
     client = identity.read_only(client)
     names = sorted({n for t in TABLES for n in (t.name, t.backup, t.log)})
     present = frozenset(identity._present(client, names))
@@ -321,6 +366,8 @@ def judge_load(client: Any, today: date, files: Files, renames: Renames) -> Dict
             facts = about.ask(stored_sql(table, moved, backup), told, sent)[0]
             for name in ("keys", "stored", "replaced"):
                 counts[name] += int(facts[name])
+            if moved:
+                counts["moved"] += int(facts["keys"])
             missing.extend(facts["missing"])
             if facts["stored"]:
                 if table.name in prices and not moved:
@@ -342,11 +389,17 @@ def judge_load(client: Any, today: date, files: Files, renames: Renames) -> Dict
         lost = counts["keys"] - counts["stored"] - counts["replaced"]
         if lost:
             found["unaccounted"]["not_stored"] = lost
+        filed = distinct_keys(keys[table.name], types)
+        # More may be judged than a rename says it moved: a run that was stopped had moved some before.
+        written = filed + max(counts["moved"], (moved_rows or {}).get(table.name, 0))
+        if written > counts["keys"]:
+            found["unaccounted"]["not_judged"] = written - counts["keys"]
         found.update({
-            "rows": counts["keys"] - counts["replaced"], "replaced": counts["replaced"],
+            "rows": written - counts["replaced"], "replaced": counts["replaced"],
             "not_stored": [" ".join(m) for m in missing[:5]],
         })
-        found["adds_up"] = found["rows"] == (
+        # A row judged twice is as wrong as one missed.
+        found["adds_up"] = counts["keys"] <= written and found["rows"] == (
             found["with_security"] + sum(found["unknown"].values()) + sum(found["unaccounted"].values())
         )
         report["tables"][table.name] = found
@@ -362,14 +415,16 @@ def matching_code() -> str:
     return hashlib.sha256(b"\0".join((folder / name).read_bytes() for name in MATCHING_CODE)).hexdigest()
 
 
-def count_load(found: Mapping[str, Any], before: Mapping[str, Any], code: str) -> Dict[str, Any]:
+def count_load(found: Mapping[str, Any], before: Mapping[str, Any], code: str, failed: str = "") -> Dict[str, Any]:
     """Whether a full daily load counts, and how many have in a row (rule 9 step 2). ``before`` is the last report's answer.
 
-    A load with no later price session than the last counted one neither counts nor breaks the row. A row that is
-    unaccounted for, a table that doesn't add up, and a change to the matching code each start it again.
+    A load in which a step ``failed``, or with no later price session than the last counted one, neither counts nor breaks
+    the row. A row that is unaccounted for, a table that doesn't add up, and a change to the matching code each start it again.
     """
     same = before.get("code") == code
     row = {"code": code, "in_a_row": before["in_a_row"] if same else 0, "session": before.get("session", "")}
+    if failed:
+        return {**row, "counts": False, "why": failed}
     if found["last_session"] <= row["session"]:
         return {**row, "counts": False, "why": f"it brought no price session after {row['session'] or 'none'}"}
     wrong = [
@@ -423,18 +478,23 @@ def _last_count(folder: Path) -> Dict[str, Any]:
     return {}
 
 
-def report_load(folder: Path, mode: str, today: date, files: Files, renames: Renames) -> str:
+def report_load(
+    folder: Path, mode: str, today: date, files: Files, renames: Renames, moved_rows: Mapping[str, int], failed: str = "",
+) -> str:
     """Judge the load's rows in a process of its own, write the report to ``folder``, and return its text.
 
+    Each ``mode`` has a folder of its own, so a test load is never part of production's count. ``failed`` is the step of
+    the load that failed, if one did.
     The JSON is written last and in one step: a load with none did not finish its report and does not count.
     """
     started = datetime.now(timezone.utc)
-    found = identity.in_own_process("the owner step", JUDGE_SECONDS, mode, judge_load, today, files, renames)
+    found = identity.in_own_process("the owner step", JUDGE_SECONDS, mode, judge_load, today, files, renames, moved_rows)
     seconds = round((datetime.now(timezone.utc) - started).total_seconds(), 1)
+    folder = folder / mode
     folder.mkdir(parents=True, exist_ok=True)
     report = {
         "started": started.isoformat(timespec="seconds"), "seconds": seconds, "today": today.isoformat(),
-        "count": count_load(found, _last_count(folder), matching_code()), **found,
+        "count": count_load(found, _last_count(folder), matching_code(), failed), **found,
     }
     path = folder / f"new-rows-{started:%Y%m%d_%H%M%S}.json"
     text = f"{as_text(report)}\n  {seconds:,} seconds; each ticker's owner by dates is in {path}"

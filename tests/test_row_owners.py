@@ -16,7 +16,7 @@ import time
 import uuid
 import zipfile
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -281,6 +281,96 @@ def test_fundamentals_a_rename_moved_in_this_load_are_judged_too(port, tmp_path)
     assert _given(report, "events") == [("MN", "61", "one_owner", 1, "2011-01-04", "2011-01-04")]
 
 
+@needs_local
+def test_a_key_is_compared_as_it_is_stored(port, tmp_path):
+    """ClickHouse keeps the spaces of a value in quotes, as in the vendor's bulk files, and drops the others'."""
+    with _world(port) as client:
+        row = "OWN,2015-01-05,{},4,1"
+        names = ['" ABC "', " DEF ", '" GHI, ""J"" "', "KLM", ""]
+        text = "\n".join([",".join(KEYS["sf2"]), *(row.format(name) for name in names)]) + "\n"
+        path = tmp_path / "SHARADAR_SF2_2026-11-30.csv"
+        path.write_text(text)
+        client.raw_insert("sf2", insert_block=text.encode(), fmt="CSVWithNames")
+        assert client.query("SELECT ownername FROM sf2 ORDER BY ownername").result_columns == [["", " ABC ", ' GHI, "J" ', "DEF", "KLM"]]
+        sf2 = _judge(client, {"sf2": [str(path)]})["tables"]["sf2"]
+    assert (sf2["rows"], sf2["with_security"], sf2["unaccounted"], sf2["adds_up"]) == (5, 5, {}, True)
+
+
+@needs_local
+def test_a_key_column_may_be_blank_throughout_one_file(port, tmp_path):
+    with _world(port) as client:
+        files = []
+        for name, rows in {"a": ["OWN,2015-01-05,,4,1"], "b": ["OWN,2015-01-06,007,4,1.0"]}.items():
+            path = tmp_path / f"SHARADAR_SF2_{name}.csv"
+            path.write_text("\n".join([",".join(KEYS["sf2"]), *rows]) + "\n")
+            client.raw_insert("sf2", insert_block=path.read_bytes(), fmt="CSVWithNames")
+            files.append(str(path))
+        sf2 = _judge(client, {"sf2": files})["tables"]["sf2"]
+    assert (sf2["rows"], sf2["with_security"], sf2["unaccounted"], sf2["adds_up"]) == (2, 2, {}, True)
+
+
+@needs_local
+def test_a_number_written_two_ways_is_one_row(port, tmp_path):
+    with _world(port) as client:
+        path = tmp_path / "SHARADAR_SF2_2026-11-30.csv"
+        rows = [f"OWN,2015-01-05,ABC,4,{number}" for number in ("1", "1.0", "", "0")]
+        path.write_text("\n".join([",".join(KEYS["sf2"]), *rows]) + "\n")
+        client.raw_insert("sf2", insert_block=path.read_bytes(), fmt="CSVWithNames")
+        sf2 = _judge(client, {"sf2": [str(path)]})["tables"]["sf2"]
+    assert (sf2["rows"], sf2["with_security"], sf2["unaccounted"], sf2["adds_up"]) == (2, 2, {}, True)
+
+
+#: Four names' rows, sent in parts of at most two names or three rows: DUP and DUP1, HELD, then OWN.
+SPLIT = {"sep": [("DUP", "2015-01-05"), ("DUP1", "2005-01-04"), ("HELD", "2021-01-04"), ("HELD", "2021-01-05"),
+                 ("OWN", "2015-01-05"), ("OWN", "2015-01-06"), ("OWN", "2015-01-06")]}
+
+
+@needs_local
+def test_every_row_is_judged_when_the_names_are_split(port, tmp_path, monkeypatch):
+    monkeypatch.setattr(row_owners, "NAMES_AT_ONCE", 2)
+    monkeypatch.setattr(row_owners, "ROWS_AT_ONCE", 3)
+    with _world(port) as client:
+        files = _load(client, tmp_path, SPLIT)
+        assert [list(part["ticker"]) for part in row_owners._parts(row_owners.keys_in(ti.TABLES[0], files["sep"]))] == [
+            ["DUP", "DUP1"], ["HELD", "HELD"], ["OWN", "OWN", "OWN"]]
+        whole = _judge(client, files)
+        # A split that loses a part: its two rows are missed, by the count of the files' own keys.
+        parts = row_owners._parts
+        monkeypatch.setattr(row_owners, "_parts", lambda keys: list(parts(keys))[:-1])
+        short = _judge(client, files)["tables"]["sep"]
+    sep = whole["tables"]["sep"]
+    assert (sep["rows"], sep["with_security"], sep["unaccounted"], sep["adds_up"]) == (6, 6, {}, True)
+    assert _given(whole, "sep") == [
+        ("DUP", "501", "current_holder", 1, "2015-01-05", "2015-01-05"),
+        ("DUP1", "500", "current_holder", 1, "2005-01-04", "2005-01-04"),
+        ("HELD", "301", "current_holder", 2, "2021-01-04", "2021-01-05"),
+        ("OWN", "10", "current_holder", 2, "2015-01-05", "2015-01-06"),
+    ]
+    assert (short["rows"], short["with_security"], short["unaccounted"], short["adds_up"]) == (6, 4, {"not_judged": 2}, True)
+
+
+@needs_local
+def test_a_moved_row_no_query_judged_is_unaccounted_for(port, tmp_path):
+    with _world(port) as client:
+        files = _load(client, tmp_path, {"sep": [("OWN", "2015-01-05")]})
+        sep = row_owners.judge_load(client, TODAY, files, {}, {"sep": 3})["tables"]["sep"]
+    assert (sep["rows"], sep["with_security"], sep["unaccounted"], sep["adds_up"]) == (4, 1, {"not_judged": 3}, True)
+
+
+def test_the_rows_the_finished_renames_moved_are_counted_by_table():
+    def price(table, old, new, day, rows, status="applied"):
+        rename = SimpleNamespace(old=old, new=new, date=day)
+        return SimpleNamespace(rename=rename, table=table, status=status, moved=[object()] * rows)
+
+    fundamentals = SimpleNamespace(
+        rename=SimpleNamespace(old="A", new="B", date=1), status="applied", moved={"events": 4, "sf1": 2})
+    assert load.rows_moved([
+        price("sep", "A", "B", 1, 3), price("sep", "C", "B", 1, 2), price("sfp", "A", "B", 1, 1), price("sep", "D", "E", 1, 9, "refused"),
+        price("sep", "A", "B", 2, 3),  # the same name given again, so the same rows
+        fundamentals,
+    ]) == {"sep": 5, "sfp": 1, "events": 4, "sf1": 2}
+
+
 def test_a_row_a_known_security_owns_ends_a_run():
     (sf1,) = [t for t in ti.TABLES if t.name == "sf1"]
     days = [date(2012, 3, 31), date(2012, 5, 15)]
@@ -294,6 +384,12 @@ def _found(session="2026-11-30", unaccounted=None, adds_up=True):
 
 
 BEFORE = {"code": "a", "in_a_row": 2, "session": "2026-11-27"}
+
+
+def test_a_load_with_a_failed_step_neither_counts_nor_breaks_the_row():
+    for found in (_found(), _found(unaccounted={"not_stored": 2})):
+        assert row_owners.count_load(found, BEFORE, "a", "the download of SF1 failed") == {
+            **BEFORE, "counts": False, "why": "the download of SF1 failed"}
 
 
 @pytest.mark.parametrize("found, before, code, counts, in_a_row, session, why", [
@@ -329,7 +425,8 @@ PRICED = {"open": 5, "high": 5, "low": 5, "close": 5, "volume": 100, "closeadj":
 
 @pytest.fixture
 def daily(port, native, tmp_path, monkeypatch):
-    """Run the daily load on a database of its own. ``sent`` is what the vendor has by table, and ``refused`` a table it fails."""
+    """Run the daily load on a database of its own. ``sent`` is what the vendor has by table, and ``refused`` a table it fails:
+    each download of it, or only a rename step's, which asks for tickers."""
     monkeypatch.setattr(app_config, "mode", "prod")
     monkeypatch.setattr(app_config, "_config_cache", None)
     with _world(port) as client:
@@ -348,7 +445,6 @@ def daily(port, native, tmp_path, monkeypatch):
             "DATABASE_PASSWORD": "for-tests", "DATABASE_NAME": client.database,
         }.items():
             monkeypatch.setenv(f"SIGMARAIL_{name}", str(value))
-        monkeypatch.setattr(sys, "argv", ["load", "--download", "--backup", "--mode", "prod", "--apply-renames"])
         assert (get_database_config().http_port, get_database_config().database) == (port, client.database)
         # The load runs ``clickhouse-client``. The binary is that program when it is called by that name.
         native_client = tmp_path / "clickhouse-client"
@@ -363,11 +459,15 @@ def daily(port, native, tmp_path, monkeypatch):
 
         monkeypatch.setattr(load, "report_row_owners", watched)
 
-        def run(sent, refused=None):
-            def get(url, **_):
+        def run(sent, refused=None, renames_only=False, mode="prod", apply=True):
+            argv = ["load", "--download", "--backup", "--mode", mode, *(["--apply-renames"] if apply else [])]
+            monkeypatch.setattr(sys, "argv", argv)
+
+            def get(url, params=None, **_):
                 table = url.rsplit("/", 1)[1]
                 rows = sent.get(table.lower(), [])
-                status = 400 if table.lower() == refused else 200
+                fails = table.lower() == refused and ("ticker" in (params or {}) or not renames_only)
+                status = 400 if fails else 200
                 body = {"data": rows}
                 return SimpleNamespace(
                     status_code=status, reason="refused", headers={}, content=json.dumps(body).encode(), json=lambda: body)
@@ -375,12 +475,13 @@ def daily(port, native, tmp_path, monkeypatch):
             monkeypatch.setattr(sharadar_client.requests, "get", get)
             seen.clear()
             code = load.main()
-            reports = [json.loads(p.read_text()) for p in sorted((tmp_path / "logs" / "identity").glob("*.json"))]
+            reports = [json.loads(p.read_text()) for p in sorted((tmp_path / "logs" / "identity" / mode).glob("*.json"))]
             zips = sorted((tmp_path / "data" / "backup").glob("*.zip"))
             return SimpleNamespace(
                 code=code, unchanged=list(seen), reports=reports,
                 backed_up=[name for path in zips for name in zipfile.ZipFile(path).namelist()])
 
+        run.client = client
         yield run
 
 
@@ -416,4 +517,68 @@ def test_a_failure_of_the_owner_step_changes_nothing_and_fails_nothing(daily, mo
 def test_a_load_with_a_failed_download_does_not_count(daily, capsys):
     ran = daily({"sep": [_price("2026-11-30")]}, refused="events")
     assert (ran.code, ran.unchanged, ran.reports) == (1, [], [])
-    assert "NEW ROWS' OWNERS: this load does not count, because" in capsys.readouterr().out
+    assert "NEW ROWS' OWNERS: this load does not count, because the download of EVENTS failed\n" in capsys.readouterr().out
+
+
+# NEW was OLD until 20 days ago, by the clock the load reads.
+RENAMED = date.today() - timedelta(days=20)
+BEFORE_IT = [(RENAMED - timedelta(days=days)).isoformat() for days in (3, 2)]
+
+#: The filing the vendor sends under both names, which shows they are one company.
+FILING = {"date": BEFORE_IT[0], "dimension": "ARQ", "reportperiod": "2026-09-30", "revenue": 7, "lastupdated": BEFORE_IT[0]}
+
+
+def _rename(client):
+    """OLD's rows are stored, and the fundamentals renames have had their run by hand."""
+    client.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, lastupdated) "
+        f"VALUES ('SEP', '70', 'NEW', 'N', '2010-01-04', '{date.today()}', '2010-03-31', '{date.today()}')")
+    client.command("INSERT INTO actions (date, ticker, contraticker, action) VALUES "
+                   + _values([(RENAMED, "NEW", "OLD", "tickerchangefrom"), (RENAMED, "NEW", "NEW", "tickerchangeto")]))
+    client.command("INSERT INTO sep (ticker, date, close, closeadj, closeunadj, lastupdated) VALUES "
+                   + _values([("OLD", day, 5, 5, 5, day) for day in BEFORE_IT]))
+    client.command(f"INSERT INTO events (ticker, date) VALUES ('OLD', '{BEFORE_IT[0]}')")
+    client.command(f"INSERT INTO sf1 ({', '.join(FILING)}, ticker) VALUES {_values([(*FILING.values(), 'OLD')])}")
+    client.command(f"INSERT INTO {fr.RUNS_TABLE} (renames_checked, renames_applied) VALUES (1, 0)")
+
+
+@needs_local
+def test_the_rows_a_rename_moved_are_in_the_report(daily, capsys):
+    _rename(daily.client)
+    today = {**_price(RENAMED.isoformat()), "ticker": "NEW"}
+    ran = daily({"sep": [today], "sf1": [{**FILING, "ticker": "NEW"}]})
+    out = capsys.readouterr().out
+    assert ran.code == 0, out
+    (report,) = ran.reports
+    assert _given(report, "sep") == [
+        ("NEW", "70", "current_holder", 1, str(RENAMED), str(RENAMED)), ("NEW", "70", "one_owner", 2, *BEFORE_IT)]
+    assert _given(report, "events") == [("NEW", "70", "one_owner", 1, BEFORE_IT[0], BEFORE_IT[0])]
+    assert (report["tables"]["sep"]["rows"], report["tables"]["events"]["rows"]) == (3, 1)
+    assert "NEW ROWS' OWNERS: this load counts, 1 of 5 in a row" in out
+
+
+@needs_local
+@pytest.mark.parametrize("refused, apply, says", [
+    ("sf1", True, "the fundamentals rename step failed: the download of SF1 for NEW failed: "),
+    ("sep", False, "the price rename step failed: the download of SEP for NEW failed: "),
+])
+def test_a_load_whose_rename_fetch_failed_does_not_count_and_goes_on(daily, capsys, refused, apply, says):
+    _rename(daily.client)
+    ran = daily({"sep": [_price("2026-11-30")]}, refused=refused, renames_only=True, apply=apply)
+    assert (ran.code, ran.unchanged) == (0, [True])
+    (report,) = ran.reports
+    assert (report["count"]["counts"], report["count"]["in_a_row"]) == (False, 0)
+    assert report["count"]["why"].startswith(says)
+    assert f"NEW ROWS' OWNERS: this load does not count, because {says}" in capsys.readouterr().out
+
+
+@needs_local
+def test_a_test_load_is_not_part_of_productions_count(daily, port, tmp_path, monkeypatch):
+    assert daily({"sep": [_price("2026-11-30")]}).reports[0]["count"]["in_a_row"] == 1
+    judged = {"last_session": "2026-12-01", "tables": {}, "two_current_holders": {}}
+    monkeypatch.setattr(row_owners.identity, "in_own_process", lambda *_: judged)
+    folder = tmp_path / "logs" / "identity"
+    for mode, in_a_row in (("test", 1), ("prod", 2), ("test", 1)):
+        row_owners.report_load(folder, mode, TODAY, {}, {}, {})
+        newest = json.loads(max((folder / mode).glob("*.json")).read_text())
+        assert newest["count"]["in_a_row"] == in_a_row

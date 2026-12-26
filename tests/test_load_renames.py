@@ -240,21 +240,21 @@ def test_only_a_full_successful_download_checks_renames(overrides, ok, expected)
 
 
 @pytest.mark.parametrize(
-    "overrides, ok, why_not",
+    "overrides, failed, why_not",
     [
-        ({}, True, ""),
-        ({"no_renames": True}, True, ""),
-        ({"tables": ["actions", "tickers"]}, True, "it isn\'t a full daily load: it has --tables"),
-        ({"tickers": ["IESC"]}, True, "it isn\'t a full daily load: it has --tickers"),
-        ({"years": "5"}, True, "it isn\'t a full daily load: it has --years"),
-        ({"start_date": "2026-11-01"}, True, "it isn\'t a full daily load: it has --start-date"),
-        ({"end_date": "2026-11-30"}, True, "it isn\'t a full daily load: it has --end-date"),
-        ({"download": False}, True, "nothing was downloaded"),
-        ({}, False, "a download failed"),
+        ({}, [], ""),
+        ({"no_renames": True}, [], ""),
+        ({"tables": ["actions", "tickers"]}, [], "it isn\'t a full daily load: it has --tables"),
+        ({"tickers": ["IESC"]}, [], "it isn\'t a full daily load: it has --tickers"),
+        ({"years": "5"}, [], "it isn\'t a full daily load: it has --years"),
+        ({"start_date": "2026-11-01"}, [], "it isn\'t a full daily load: it has --start-date"),
+        ({"end_date": "2026-11-30"}, [], "it isn\'t a full daily load: it has --end-date"),
+        ({"download": False}, [], "nothing was downloaded"),
+        ({}, ["EVENTS", "SF1"], "the download of EVENTS and SF1 failed"),
     ],
 )
-def test_only_a_full_successful_download_builds_ticker_identity(overrides, ok, why_not):
-    assert load.ticker_identity_not_due(_args(**overrides), ok) == why_not
+def test_only_a_full_successful_download_builds_ticker_identity(overrides, failed, why_not):
+    assert load.ticker_identity_not_due(_args(**overrides), failed) == why_not
 
 
 def _recorded(loader):
@@ -299,7 +299,7 @@ def test_a_fundamentals_window_is_recorded_as_it_loads(tmp_path, monkeypatch):
     first = fundamentals_renames.COVERED_TABLES[0].name.upper()
     loader = _Loader(tmp_path, _Client(), rows={first: 1})  # the second table's download raises
     loader.served = {first: ["ECHO"]}
-    with pytest.raises(KeyError):
+    with pytest.raises(RuntimeError, match="the download of .* for ECHO failed"):
         load.fetch_renamed_fundamentals(loader, MagicMock(), TODAY)
     assert _recorded(loader) == {"ECHO": TODAY.isoformat()}
 
