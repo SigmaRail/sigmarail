@@ -1,11 +1,13 @@
 """Renames applied to stored SEP/SFP history (ADR 0024, rule 3), on synthetic rows.
 
-The planner tests need no database. The last test runs the whole apply path
+The planner tests need no database. The splits listed under both symbols are read from a private
+ClickHouse server. The integration test runs the whole apply path
 (backup, fill, remove, log, run once) against the managed test ClickHouse.
 """
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import List
@@ -34,6 +36,9 @@ from sigmarail.price_renames import (
     report,
     split_factor,
 )
+from tests.support.clickhouse_server import own_database, private_server
+from tests.support.fundamentals_local import needs_local
+from tests.support.ticker_gate import raw_table_ddl
 
 STORED = datetime(2020, 6, 1, 23, 59, 59)
 
@@ -821,6 +826,74 @@ def test_a_rescale_the_split_ratios_do_not_explain_is_refused():
     flat = _bars(_days("2022-05-02", "2022-05-24"), 46200.0, closeunadj=4.40)
     unscaled = plan_rename(BNRG, "sep", old, flat, security, [], check_splits=[(date(2022, 6, 1), 0.04)])
     assert unscaled.status == REFUSED and unscaled.check == SPLITS_DISAGREE
+
+
+@pytest.fixture(scope="module")
+def stored(tmp_path_factory):
+    """A private server with the loader's four source tables."""
+    with private_server(tmp_path_factory.mktemp("clickhouse")) as port:
+        with own_database(port, f"t_{uuid.uuid4().hex}") as client:
+            for table in ("sep", "sfp", "tickers", "actions"):
+                client.command(raw_table_ddl(table).strip().rstrip(";"))
+            yield client
+
+
+@needs_local
+@pytest.mark.parametrize("old_ratio, new_ratio, new_close, status, check, predicted", [
+    (2.0, 2.0, 30.0, APPLIED, None, 0.5),                  # one split under both symbols: 60 / 2
+    (2.0, 2.0, 15.0, REFUSED, SPLITS_DISAGREE, 0.5),       # a quarter is not what one 2-for-1 split gives
+    (0.04, 0.0399, 1500.0, APPLIED, None, 25.0),           # 0.25% apart: one 1-for-25 split
+    (100.0, 99.0, 0.6, APPLIED, None, 0.01),               # exactly 1% apart: still one
+    (2.0, 3.0, 30.0, APPLIED, None, None),                 # no usable ratio: predicts nothing
+    (2.0, 3.0, 10.0, APPLIED, None, None),
+])
+def test_a_split_listed_under_both_symbols_counts_once(
+    stored, old_ratio, new_ratio, new_close, status, check, predicted,
+):
+    """OLD's rows are from before the split of 2023-03-01, NEW's from after it. Both have 2023-01-04."""
+    for table in ("sep", "tickers", "actions"):
+        stored.command(f"TRUNCATE TABLE {table}")
+    stored.insert("sep", [
+        [ticker, day, close, close, close, close, 100.0, close, 60.0, stamp]
+        for ticker, day, close, stamp in (
+            ("OLD", date(2023, 1, 3), 60.0, datetime(2023, 1, 10)),
+            ("OLD", date(2023, 1, 4), 60.0, datetime(2023, 1, 10)),
+            ("NEW", date(2023, 1, 4), new_close, datetime(2023, 6, 1)),
+        )
+    ], column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj", "lastupdated"])
+    stored.insert("tickers", [["SEP", "42", "NEW", "2010-01-04", ""]],
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    stored.insert("actions", [[date(2023, 5, 1), "tickerchangefrom", "NEW", "OLD"]],
+                  column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[date(2023, 3, 1), "split", "OLD", old_ratio], [date(2023, 3, 1), "split", "NEW", new_ratio]],
+                  column_names=["date", "action", "ticker", "value"])
+
+    [result] = PriceRenamer(stored).run()
+
+    assert (result.status, result.check) == (status, check)
+    assert result.px_from_splits == (None if predicted is None else pytest.approx(predicted, rel=1e-12))
+    assert result.px_factor == pytest.approx(new_close / 60.0)
+    assert [(b.date, b.close) for b in result.moved] == (
+        [(date(2023, 1, 3), pytest.approx(new_close))] if status == APPLIED else [])
+
+
+@pytest.mark.parametrize("second_ratio, status, check, closes", [
+    (0.0333, APPLIED, None, [pytest.approx(60.0 / 0.033333)]),
+    (0.05, REFUSED, NO_SCALE_FACTOR, []),
+])
+def test_a_split_the_old_symbol_lists_twice_counts_once(second_ratio, status, check, closes):
+    """With no shared day the factor comes from the old symbol's splits alone."""
+    day = date(2023, 3, 1)
+    client = _FakeClient(
+        {("sep", "OLD"): _bars([date(2023, 1, 3)], 60.0, stored=datetime(2023, 1, 10)),
+         ("sep", "NEW"): _bars([date(2023, 5, 1)], 1800.0, stored=datetime(2023, 6, 1))},
+        [("sep", Listing("NEW", "42", date(2010, 1, 4), None))],
+        [Rename(date(2023, 5, 1), "OLD", "NEW")],
+        splits=[("OLD", day, 0.033333), ("OLD", day, second_ratio)],
+    )
+    [result] = PriceRenamer(client).run()
+    assert (result.status, result.check) == (status, check)
+    assert [b.close for b in result.moved] == closes
 
 
 def test_rows_rescaled_by_overlap_then_carried_on_without_overlap_take_each_split_once():

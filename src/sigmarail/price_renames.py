@@ -1,9 +1,14 @@
 """Apply Sharadar renames to stored SEP/SFP history (ADR 0024, rule 3).
 
 The subscription serves about five years, so rows stored from earlier
-downloads are the only copy of a renamed company's older history. A rename is
-an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
-``contraticker`` = old symbol). For each distinct rename, in date order:
+downloads are the only copy of a renamed company's older history. ACTIONS files
+a rename as two rows with the same ``date`` and ``ticker``: ``contraticker`` is
+the symbol given up in the ``tickerchangefrom`` row, and the symbol taken in the
+``tickerchangeto`` row. ``ticker`` is the one the vendor files the company
+under, often a later one: MHP to MHFI in 2013 is filed under SPGI. This command
+reads only the ``tickerchangefrom`` row, so its "new symbol" is that filed
+ticker, and it never sees a middle symbol the company took that day. For each
+distinct rename, in date order:
 
 * **Candidates** are old-symbol rows dated on or before the rename date. Later
   rows stay: a reused symbol belongs to a later company from then on.
@@ -19,6 +24,8 @@ an ACTIONS ``tickerchangefrom`` row (``date``, ``ticker`` = new symbol,
   new / old ``close``, ``closeadj`` by new / old ``closeadj``, ``volume`` by
   old / new ``close``. ``closeunadj`` never changes. With no overlap, the
   factor comes from the old symbol's splits dated after the rows were stored.
+  An overlap factor over 1% from what both symbols' splits predict refuses the
+  rename; a split listed under both counts once (ADR 0142 rule 6).
 * **Fill, never overwrite.** A row moves only to a date the new symbol lacks.
   Old rows on dates the new symbol has are vendor-superseded copies and are
   removed. Every removed row is first copied, unchanged, to
@@ -349,6 +356,26 @@ def split_factor(bar: Bar, splits: Iterable[Tuple[date, Optional[float]]]) -> Op
     return factor
 
 
+def one_split_a_date(
+    listings: Iterable[Tuple[date, Optional[float]]],
+) -> List[Tuple[date, Optional[float]]]:
+    """The splits that several symbols' ACTIONS rows list, one a date (ADR 0142 rule 6).
+
+    Listings on one date with ratios within 1% are one split. If they are
+    further apart, or one has no usable ratio, the split has none (None).
+    ``chain_splits`` in ``ticker_identity`` is the same rule in SQL.
+    """
+    by_day: Dict[date, List[Optional[float]]] = defaultdict(list)
+    for day, value in listings:
+        by_day[day].append(value)
+    splits: List[Tuple[date, Optional[float]]] = []
+    for day, values in sorted(by_day.items()):
+        usable = [v for v in values if v is not None and math.isfinite(v) and v > 0]
+        agree = len(usable) == len(values) and max(usable) - min(usable) <= FACTOR_CHECK_TOLERANCE * max(usable)
+        splits.append((day, max(usable) if agree else None))
+    return splits
+
+
 def plan_rename(
     rename: Rename,
     table: str,
@@ -364,7 +391,7 @@ def plan_rename(
     ``security`` is the TICKERS row of the security the new symbol belongs to;
     ``old_listings`` are the old symbol's own TICKERS rows; ``splits`` are the
     old symbol's split actions (date, ratio), used only when there is no overlap.
-    ``check_splits`` (both symbols' splits) only cross-check an overlap rescale.
+    ``check_splits`` (both symbols' splits, one a date) only cross-check an overlap rescale.
     """
     result = RenameResult(rename=rename, table=table, status=NOTHING_TO_MOVE)
     candidates = [b for b in old_bars if b.date <= rename.date]
@@ -719,7 +746,7 @@ class PriceRenamer:
 
     def _splits_for(self, rename: Rename) -> List[Tuple[date, Optional[float]]]:
         """The old symbol's splits (ADR 0024, rule 3); ``split_factor`` keeps those after each row was stored."""
-        return sorted(self._splits.get(rename.old, []))
+        return one_split_a_date(self._splits.get(rename.old, []))
 
     # run
 
@@ -788,7 +815,7 @@ class PriceRenamer:
                 self._security(table, rename, all_renames),
                 self._listings[table].get(rename.old, []),
                 self._splits_for(rename),
-                sorted(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
+                one_split_a_date(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
             )
             if result.status == APPLIED:
                 if self.apply:
