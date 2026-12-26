@@ -1,4 +1,4 @@
-"""Which security each stored row belongs to (ADR 0142, step 1), on made-up rows.
+"""Which security held each ticker, and which one each stored row belongs to (ADR 0142), on made-up rows.
 
 Every query runs on a real ClickHouse: the ``clickhouse`` binary's own database in a temporary
 folder, and once more on a private server, as the daily job would reach it. Nothing is mocked; the
@@ -9,16 +9,18 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from sigmarail import fundamentals_renames as fr, ticker_identity as ti
+from sigmarail import fundamentals_renames as fr, load, ticker_identity as ti
 from sigmarail.sql_script import split_sql_statements
 from tests.support.clickhouse_server import own_database, private_server
 from tests.support.fundamentals_local import needs_local
@@ -1306,7 +1308,7 @@ CARRY_SFP = [
 ]
 CARRY_DAILY = [("CO", "2006-01-22"), ("CO", "2006-01-23"), ("CF", "2006-01-03"), ("EA", "2006-01-03")]
 ENDED_SF1 = [
-    ("CO", "2006-02-01"), ("CO", "2006-02-02"), ("CF", "2007-06-29"), ("EA", "2006-01-02"), ("EA", "2006-01-03"),
+    ("CO", "2006-02-01"), ("CO", "2006-02-02"), ("CF", "2006-04-05"), ("CF", "2007-06-29"), ("EA", "2006-01-02"), ("EA", "2006-01-03"),
     ("NL", "2007-01-03"), ("NL", "2010-04-06"), ("NL", "2010-04-07"),
     ("TK", "2013-01-02"), ("NQ", "2013-01-02"),
     ("EX", "2009-01-05"), ("EX", "2010-04-06"), ("EX", "2010-04-07"),
@@ -1314,8 +1316,7 @@ ENDED_SF1 = [
 ]
 
 
-@pytest.fixture(scope="module")
-def ended(port):
+def ended_statements() -> list[str]:
     statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", "sf1", "daily")]
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, "
@@ -1329,7 +1330,12 @@ def ended(port):
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate) VALUES "
         + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}')" for t, d in ENDED_SF1),
     ]
-    with _world(port, statements) as client:
+    return statements
+
+
+@pytest.fixture(scope="module")
+def ended(port):
+    with _world(port, ended_statements()) as client:
         yield client
 
 
@@ -1349,6 +1355,314 @@ def ended_could(ended):
             for e in piece[f"examples_{outcome}"]:
                 found.setdefault((e["ticker"], table), []).append((outcome, e["first_date"], e["last_date"], e["could_own"]))
     return {name: sorted(rows, key=lambda row: row[1]) for name, rows in found.items()}
+
+def test_rows_long_after_a_delisted_owners_last_price_are_counted(ended, carried):
+    """The three rows of 2008-06-01 (9, 10 and 11), CF's of 2007 (21), and NL's of 2007 (1, which has no last price).
+
+    CF's prices carry on to 2006-01-03, so its row 92 days after that day isn't counted, though it would be from
+    TICKERS' last price. 8 owns EX's of 2010-04-07 and 2 NL's: both are listed.
+    """
+    assert _piece(ended, "sf1")["after_last_price"] == 5
+    # Prices end with a delisted security's life, so none is counted there, nor in the tables that follow prices.
+    assert [_piece(ended, name)["after_last_price"] for name in ("sep", "sfp", "daily")] == [0, 0, 0]
+    found = ti.report(ti.read_only(ended), TODAY, ("sf1", "sep"), pieces=2, rename_checks=False)
+    assert (found["tables"]["sf1"]["after_last_price"], found["tables"]["sep"]["after_last_price"]) == (5, 0)
+    assert [line for line in ti.as_text(found, 0).splitlines() if "delisted owner's last price" in line] == [
+        "  Owned rows more than 92 days after a delisted owner's last price, or with no last price: 5. A later holder that "
+        "TICKERS and ACTIONS don't name can't be seen there."
+    ]
+
+
+SCHEMA = Path(ti.__file__).parent / "sql" / "schema" / "012-schema-ticker_identity.sql"
+
+
+@pytest.fixture
+def stored(port):
+    """The world above with an empty ``ticker_identity``, for one test to write in."""
+    with _world(port, [*ended_statements(), SCHEMA.read_text()]) as client:
+        yield client
+
+
+def _stored(client, *tickers):
+    """The stored rows, or these names': (permaticker, ticker, held_from, held_to, evidence, window_fetched)."""
+    rows = client.query(
+        "SELECT permaticker, ticker, held_from, held_to, evidence, window_fetched FROM ticker_identity "
+        "ORDER BY ticker, permaticker, held_to"
+    ).result_rows
+    rows = [tuple(None if v is None else str(v) for v in row) for row in rows]
+    return [row for row in rows if row[1] in tickers] if tickers else rows
+
+
+def test_the_table_has_each_name_to_the_last_day_it_was_held(stored):
+    built = ti.build_table(stored, TODAY, {})
+    assert built == {"rows": 59, "securities": 32, "windows_fetched": 0, "carried_on": 7, "not_kept": {}}
+    assert _stored(stored, "EX", "EX1", "CO", "GV", "GV1", "NL", "QN", "QO", "TB", "TM", "TFM", "UH") == [
+        # The end of the carry-on, not TICKERS' last price.
+        ("20", "CO", None, "2006-01-22", "numbered_key", None),
+        ("7", "EX", None, "2005-12-30", "numbered_key", None),
+        ("8", "EX", None, None, "tickers", None),
+        ("7", "EX1", None, "2005-12-30", "tickers", None),
+        # The day before the rename, and by the key its last price.
+        ("22", "GV", None, "2005-12-29", "rename", None),
+        ("22", "GV", None, "2005-12-30", "numbered_key", None),
+        ("22", "GV1", "2005-12-30", "2005-12-30", "rename+tickers", None),
+        # TICKERS has no last price for 1.
+        ("1", "NL", None, None, "numbered_key", None),
+        ("2", "NL", None, None, "tickers", None),
+        # 40 took QN the day after its prices ended: its last day there is not known.
+        ("40", "QN", "2006-01-04", None, "rename+tickers", None),
+        ("40", "QO", None, "2006-01-03", "rename", None),
+        # Held twice.
+        ("27", "TB", None, "2003-03-02", "rename", None),
+        ("27", "TB", "2004-05-03", "2006-01-03", "rename+tickers", None),
+        # Given up on 2006-01-03, the last day of its prices.
+        ("39", "TFM", "2003-03-03", "2006-01-02", "rename", None),
+        ("27", "TM", "2003-03-03", "2004-05-02", "rename", None),
+        # ACTIONS shows a holder that no list identifies.
+        ("", "UH", "2006-01-10", None, "rename", None),
+        ("32", "UH", None, "2005-12-30", "numbered_key", None),
+    ]
+
+
+def test_spans_of_one_holding_are_one_row(stored):
+    """HE was 50's by a rename until it was delisted, and by its numbered key: one holding, on both."""
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) "
+        "VALUES ('SEP', '50', 'HE1', 'Y', '2000-01-03', '2008-06-30')"
+    )
+    stored.command(_renames_insert([("2004-02-02", "HE", "HD"), ("2008-07-15", "HE1", "HE")]))
+    ti.build_table(stored, TODAY, {})
+    assert _stored(stored, "HD", "HE", "HE1") == [
+        ("50", "HD", None, "2004-02-01", "rename", None),
+        ("50", "HE", "2004-02-02", "2008-06-30", "numbered_key+rename", None),
+        # Its key dates from after its last price.
+        ("50", "HE1", "2008-07-15", None, "rename+tickers", None),
+    ]
+
+
+def test_a_stored_placeholder_has_a_row_with_its_dates(stored):
+    name = "UNKNOWN:SFP:SP:2006-01-04"
+    stored.command(f"INSERT INTO sfp (ticker, date) VALUES ('{name}', '2006-01-09')")
+    ti.build_table(stored, TODAY, {})
+    assert _stored(stored, name, "UNKNOWN:SEP:PU:2008-06-02") == [
+        ("UNKNOWN:SEP:PU:2008-06-02", "UNKNOWN:SEP:PU:2008-06-02", "2008-06-02", "2008-06-02", "unidentified", None),
+        (name, name, "2006-01-04", "2006-01-09", "unidentified", None),
+    ]
+
+
+def _contents(client):
+    """Every table of the database but ``ticker_identity``, with its rows and what they add up to."""
+    names = [row[0] for row in client.query("SELECT name FROM system.tables WHERE database = currentDatabase()").result_rows]
+    return {
+        name: client.query(f"SELECT count(), sum(cityHash64(*)) FROM {name}").result_rows[0]
+        for name in names if name != "ticker_identity"
+    }
+
+
+def test_a_second_build_changes_nothing_and_neither_writes_another_table(stored):
+    before = _contents(stored)
+    ti.build_table(stored, TODAY, {"TA": "2026-11-30"})
+    first = _stored(stored)
+    assert [row[:2] for row in first if row[5]] == [("35", "TA")]
+    ti.build_table(stored, TODAY, {})
+    assert _stored(stored) == first
+    assert _contents(stored) == before
+    comment = "SELECT comment FROM system.tables WHERE database = currentDatabase() AND name = 'ticker_identity'"
+    assert stored.query(comment).result_rows == [(
+        "Which security held each ticker, and when: one row per permaticker, ticker and span (ADR 0142 rule 2). "
+        "It says who held a name, not who owns a stored row: a reader also applies rule 4 (Life, from the first price "
+        "in TICKERS) and counts each security once.",
+    )]
+
+
+def test_a_fetched_day_stays_with_the_security_it_was_fetched_for(stored):
+    """35 held TA when it was fetched. 60 takes the name later, and has the next fetch."""
+    ti.build_table(stored, TODAY, {"TA": "2026-11-10"})
+    stored.command("ALTER TABLE tickers DELETE WHERE ticker = 'TA' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '35', 'TAN', 'N', '2007-06-01', '2026-11-30'), ('SEP', '60', 'TA', 'N', '2015-01-02', '2026-11-30')"
+    )
+    stored.command(_renames_insert([("2026-11-16", "TAN", "TA"), ("2026-11-20", "TA", "TAO")]))
+    ti.build_table(stored, TODAY, {})
+    expected = [
+        ("34", "TA", None, "2005-12-30", "numbered_key", None),
+        ("35", "TA", "2006-01-05", "2026-11-15", "rename", "2026-11-10"),
+        ("60", "TA", "2026-11-20", None, "rename+tickers", None),
+    ]
+    assert _stored(stored, "TA") == expected
+    ti.build_table(stored, TODAY, {"TA": "2026-11-21"})
+    assert _stored(stored, "TA") == [*expected[:2], (*expected[2][:5], "2026-11-21")]
+    # Fetched again: the last day.
+    ti.build_table(stored, TODAY, {"TA": "2026-11-25"})
+    assert _stored(stored, "TA") == [*expected[:2], (*expected[2][:5], "2026-11-25")]
+
+
+def test_a_fetched_day_stays_when_nothing_dates_the_next_holder(stored):
+    """No rename says when 60 took TA, so by the dates alone it could have held it on the day of the fetch."""
+    ti.build_table(stored, TODAY, {"TA": "2026-11-10"})
+    stored.command("ALTER TABLE tickers DELETE WHERE ticker = 'TA' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '35', 'TAN', 'N', '2007-06-01', '2026-11-30'), ('SEP', '60', 'TA', 'N', '2015-01-02', '2026-11-30')"
+    )
+    stored.command(_renames_insert([("2026-11-16", "TAN", "TA")]))
+    ti.build_table(stored, TODAY, {})
+    assert _stored(stored, "TA") == [
+        ("34", "TA", None, "2005-12-30", "numbered_key", None),
+        ("35", "TA", "2006-01-05", "2026-11-15", "rename", "2026-11-10"),
+        ("60", "TA", None, None, "tickers", None),
+    ]
+
+
+def _windows(client, ticker):
+    """The holders of a name with the day each has: (permaticker, held_from, window_fetched)."""
+    return [(p, first, day) for p, _, first, _, _, day in _stored(client, ticker)]
+
+
+def test_a_fetch_no_rename_dates_goes_to_the_security_on_the_ticker_list_only(stored):
+    """Nothing dates either holder of NL: 2 is listed under it, and a delisted one held it by its numbered key."""
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("1", None, None), ("2", None, "2026-11-10")]
+    # The order of the numbers doesn't matter.
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '1' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate) VALUES ('SEP', '9', 'NL1', 'Y', '2000-01-03')"
+    )
+    stored.command("TRUNCATE TABLE ticker_identity")
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("2", None, "2026-11-10"), ("9", None, None)]
+
+
+def test_a_stored_day_stays_even_where_another_security_fits_it_better(stored):
+    ti.build_table(stored, TODAY, {})
+    stored.command(
+        "ALTER TABLE ticker_identity UPDATE window_fetched = '2026-11-10' WHERE permaticker = '1' AND ticker = 'NL' "
+        "SETTINGS mutations_sync = 1"
+    )
+    ti.build_table(stored, TODAY, {})
+    assert _windows(stored, "NL") == [("1", None, "2026-11-10"), ("2", None, None)]
+
+
+def test_a_fetch_goes_to_the_security_on_the_ticker_list_even_if_its_prices_ended_before_it(stored):
+    """2 was delisted just after its rename. No last day is known for 1 under the name, so by the dates it would fit better."""
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '2' SETTINGS mutations_sync = 1")
+    stored.command(
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate) VALUES "
+        "('SEP', '2', 'NL', 'Y', '2010-01-04', '2026-11-05')"
+    )
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    assert _windows(stored, "NL") == [("1", None, None), ("2", None, "2026-11-10")]
+
+
+def test_a_stored_day_is_not_passed_to_another_security(stored):
+    """The ticker list no longer names 2 under NL, so its day goes to nobody, not to 1."""
+    ti.build_table(stored, TODAY, {"NL": "2026-11-10"})
+    stored.command("ALTER TABLE tickers DELETE WHERE permaticker = '2' SETTINGS mutations_sync = 1")
+    ti.build_table(stored, TODAY, {})
+    assert _windows(stored, "NL") == [("1", None, None)]
+
+
+def test_a_fetch_whose_name_has_no_row_is_handed_back(stored):
+    """ZZZ was never held, and TA's rows go when neither list names it any more."""
+    assert ti.build_table(stored, TODAY, {"TA": "2026-11-10", "ZZZ": "2026-11-11"})["not_kept"] == {"ZZZ": "2026-11-11"}
+    stored.command("ALTER TABLE tickers DELETE WHERE ticker IN ('TA', 'TA1') SETTINGS mutations_sync = 1")
+    stored.command("ALTER TABLE actions DELETE WHERE ticker = 'TA' SETTINGS mutations_sync = 1")
+    assert ti.build_table(stored, TODAY, {"ZZZ": "2026-11-11"})["not_kept"] == {"TA": "2026-11-10", "ZZZ": "2026-11-11"}
+
+
+@pytest.mark.parametrize("broken, why", [
+    ("SELECT * FROM ({sql}) WHERE permaticker != '2'", "32 securities on the ticker list, 1 of them without a row, and 0 rows"),
+    ("SELECT * FROM ({sql}) AS a ARRAY JOIN [1, 2] AS n", "0 of them without a row, and 59 rows repeat"),
+    ("SELECT * FROM ({sql}) WHERE throwIf(ticker = 'EX')", "throwIf"),
+])
+def test_a_build_that_fails_leaves_the_rows_before_it(stored, monkeypatch, broken, why):
+    ti.build_table(stored, TODAY, {"TA": "2026-11-10"})
+    before = _stored(stored)
+    table_sql = ti.table_sql
+    columns = "permaticker, ticker, held_from, held_to, evidence, window_fetched"
+    monkeypatch.setattr(ti, "table_sql", lambda prices: broken.replace("*", columns).format(sql=table_sql(prices)))
+    with pytest.raises(Exception, match=why):
+        ti.build_table(stored, TODAY, {"TA": "2026-11-21"})
+    assert _stored(stored) == before
+    # The next one starts over.
+    monkeypatch.undo()
+    ti.build_table(stored, TODAY, {})
+    assert _stored(stored) == before
+
+
+class _Settings:
+    """The client, noting the statement and settings of every call."""
+
+    def __init__(self, client):
+        self.client, self.calls = client, []
+
+    def __getattr__(self, name):
+        def call(sql, *args, settings=None, **kwargs):
+            self.calls.append((sql, settings or {}))
+            return getattr(self.client, name)(sql, *args, settings=settings, **kwargs)
+        return call
+
+
+def test_the_server_stops_a_slow_query_of_the_build_and_the_load_goes_on(stored, monkeypatch, tmp_path, capsys):
+    ti.build_table(stored, TODAY, {"TA": "2026-11-10"})
+    before = _stored(stored)
+    table_sql = ti.table_sql
+    columns = "permaticker, ticker, held_from, held_to, evidence, window_fetched"
+    # Minutes of work, were it left to finish.
+    slow = "(SELECT sum(cityHash64(number)) FROM numbers(1000000000000)) != 1"
+    monkeypatch.setattr(ti, "table_sql", lambda prices: f"SELECT {columns} FROM ({table_sql(prices)}) WHERE {slow}")
+    monkeypatch.setattr(ti, "BUILD_QUERY_SECONDS", 2)
+    monkeypatch.setattr(ti, "build_in_own_process", lambda mode, today, fetched: ti.build_table(stored, today, fetched))
+    begun = time.monotonic()
+    assert load.build_ticker_identity(SimpleNamespace(data_dir=tmp_path), TODAY) is False
+    assert time.monotonic() - begun < 30
+    printed = capsys.readouterr().out
+    assert printed.startswith("TICKER IDENTITY FAILED: ") and "TIMEOUT_EXCEEDED" in printed
+    assert _stored(stored) == before
+
+
+def test_every_call_of_the_build_has_the_time_limit(stored):
+    client = _Settings(stored)
+    ti.build_table(client, TODAY, {})
+    assert [sql.split()[0] for sql, _ in client.calls] == [
+        "SELECT", "WITH", "DROP", "CREATE", "INSERT", "SELECT", "SELECT", "SELECT", "EXCHANGE", "DROP",
+    ]
+    assert {(s.get("max_execution_time"), s.get("timeout_overflow_mode")) for _, s in client.calls} == {(240, "throw")}
+
+
+def test_the_build_runs_in_a_process_of_its_own(stored, port, monkeypatch, tmp_path):
+    database = stored.query("SELECT currentDatabase()").result_rows[0][0]
+    # Test mode looks up no stored credential, and refuses the production database.
+    (tmp_path / "config-test.yaml").write_text(json.dumps({"database": {
+        "host": "127.0.0.1", "http_port": port, "port": 9001, "user": "default", "password": "", "database": database,
+    }}))
+    monkeypatch.setenv("SIGMARAIL_HOME", str(tmp_path))
+    # Only this process has the patch, so a build made here would fail.
+    monkeypatch.setattr(ti, "table_sql", None)
+    built = ti.build_in_own_process("test", TODAY, {"TA": "2026-11-10", "ZZZ": "2026-11-11"})
+    assert built == {"rows": 59, "securities": 32, "windows_fetched": 1, "carried_on": 7, "not_kept": {"ZZZ": "2026-11-11"}}
+    assert _windows(stored, "TA") == [("34", None, None), ("35", "2006-01-05", "2026-11-10")]
+    # Its failure comes back too.
+    stored.command("DROP TABLE ticker_identity SYNC")
+    with pytest.raises(RuntimeError, match="ticker_identity does not exist: apply the schema first"):
+        ti.build_in_own_process("test", TODAY, {})
+
+
+def test_an_empty_ticker_list_does_not_empty_the_table(stored):
+    ti.build_table(stored, TODAY, {})
+    before = _stored(stored)
+    stored.command("TRUNCATE TABLE tickers")
+    with pytest.raises(RuntimeError, match="was not replaced: 0 securities on the ticker list"):
+        ti.build_table(stored, TODAY, {})
+    assert _stored(stored) == before
+
+
+def test_the_build_does_not_create_the_table(port):
+    with _world(port, ended_statements()) as client:
+        with pytest.raises(RuntimeError, match="ticker_identity does not exist: apply the schema first"):
+            ti.build_table(client, TODAY, {})
+        assert not [name for name in _contents(client) if name.startswith("ticker_identity")]
 
 
 def test_a_delisted_security_with_no_last_price_ends_when_another_takes_its_name(ended_could):
@@ -1438,7 +1752,7 @@ def test_a_name_another_security_took_among_the_later_prices_is_not_carried_on(e
 
 def test_a_carry_on_gives_the_filings_back(ended_could):
     """21's prices explain themselves, so its later filing stays its own. 20's stop at the price after its run, 23's at its first later price."""
-    assert ended_could["CF", "sf1"] == [("one_owner", "2007-06-29", "2007-06-29", ["21"])]
+    assert ended_could["CF", "sf1"] == [("one_owner", "2006-04-05", "2007-06-29", ["21"])]
     assert ended_could["CO", "sf1"] == [
         ("one_owner", "2006-02-01", "2006-02-01", ["20"]), ("no_owner", "2006-02-02", "2006-02-02", []),
     ]
@@ -2167,6 +2481,35 @@ def test_rows_that_fail_the_ownership_terms_are_not_compared_as_the_securitys_ow
     """CNEW's row differs from COLD's of the same period, but it isn't proven to be 28's, so it doesn't refuse the rename."""
     assert _refused(terms, "sf1") == [("UOLD", "old_rows_unexplained", 0, 0, ["UOLD"])]
     assert _of(terms, "sf1", "COLD") == [("one_owner", 1, "2009-03-31", "2009-03-31", ["28"])]
+
+
+def test_after_a_logged_rename_only_the_proven_rows_are_compared(port):
+    """29's rows of 2008 and 2009 differ under its two names, and the one of 2010, after its first price, agrees.
+
+    Nobody owns the filings of 2001, so nothing proves the early rows are 29's (rule 4), and rule 6 compares only rows
+    the security owns: one shared period, no difference. The rename holds, and the row under the old name is 29's.
+    """
+    early, late = ("2008-12-31", "2009-03-31"), "2010-06-30"
+    sf1 = [(name, day, 5 if day == late else revenue) for name, revenue in (("VOLD", 5), ("VNEW", 6)) for day in (*early, late)]
+    with _world(port, [
+        *(raw_table_ddl(t) for t in ("tickers", "actions", "sep", *(t.name for t in fr.COVERED_TABLES))),
+        *(s + ";\n" for s in split_sql_statements((OPERATIONS / "fundamentals_renames.sql").read_text())),
+        *(fr.backup_ddl(t) + ";\n" for t in fr.COVERED_TABLES),
+        "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter) "
+        "VALUES ('SEP', '29', 'VNEW', 'N', '2010-01-04', '2026-11-30', '2010-03-31')",
+        _renames_insert([("2011-06-01", "VNEW", "VOLD")]),
+        "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate, lastupdated, revenue) VALUES "
+        + ", ".join(f"('{t}', '{d}', 'ARQ', '{d}', '{d}', '{LOADED}', {revenue})" for t, d, revenue in sf1),
+        "INSERT INTO fundamentals_rename_log (source_table, rename_date, old_ticker, new_ticker) VALUES "
+        + ", ".join(f"('{t.name}', '2011-06-01', 'VOLD', 'VNEW')" for t in fr.COVERED_TABLES),
+        "INSERT INTO events (ticker, date) VALUES ('VOLD', '2001-05-01'), ('VNEW', '2001-05-01')",
+    ]) as client:
+        found = ti.report(ti.read_only(client), TODAY, ("sf1",), pieces=1)
+    assert found["complete"] and _refused(found, "sf1") == []
+    for name in ("VOLD", "VNEW"):
+        assert _of(found, "sf1", name) == [
+            ("one_owner", 1, late, late, ["29"]), ("start_unproven", 2, *early, []),
+        ]
 
 
 def test_a_missing_table_leaves_the_ownership_terms_incomplete(port):
