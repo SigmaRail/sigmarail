@@ -282,6 +282,19 @@ def test_fundamentals_a_rename_moved_in_this_load_are_judged_too(port, tmp_path)
 
 
 @needs_local
+def test_a_moved_row_is_not_a_new_session(port, tmp_path):
+    with _world(port, CHAIN, CHAIN_ACTIONS) as client:
+        files = _load(client, tmp_path, {"sep": [("MN", "2011-01-05")]})
+        client.command("INSERT INTO sep (ticker, date, close) VALUES ('MN', '2011-01-06', 5)")
+        client.command("INSERT INTO price_history_backup (source_table, ticker, date, new_ticker, rename_date, reason) "
+                       "VALUES ('sep', 'MO', '2011-01-06', 'MN', '2014-05-01', 'moved')")
+        client.command("INSERT INTO price_rename_log (source_table, rename_date, old_ticker, new_ticker) "
+                       "VALUES ('sep', '2014-05-01', 'MO', 'MN')")
+        report = _judge(client, files, prices=[("MO", "MN", "2014-05-01")])
+    assert (report["tables"]["sep"]["rows"], report["last_session"]) == (2, "2011-01-05")
+
+
+@needs_local
 def test_a_key_is_compared_as_it_is_stored(port, tmp_path):
     """ClickHouse keeps the spaces of a value in quotes, as in the vendor's bulk files, and drops the others'."""
     with _world(port) as client:
@@ -555,6 +568,20 @@ def test_the_rows_a_rename_moved_are_in_the_report(daily, capsys):
     assert _given(report, "events") == [("NEW", "70", "one_owner", 1, BEFORE_IT[0], BEFORE_IT[0])]
     assert (report["tables"]["sep"]["rows"], report["tables"]["events"]["rows"]) == (3, 1)
     assert "NEW ROWS' OWNERS: this load counts, 1 of 5 in a row" in out
+
+
+@needs_local
+def test_moves_only_planned_are_not_in_the_report(daily, capsys):
+    """Until the fundamentals renames have had their run by hand, the load checks them and moves nothing."""
+    _rename(daily.client)
+    daily.client.command(f"TRUNCATE TABLE {fr.RUNS_TABLE}")
+    ran = daily({"sep": [_price("2026-11-30")], "sf1": [{**FILING, "ticker": "NEW"}]})
+    out = capsys.readouterr().out
+    assert (ran.code, "FUNDAMENTALS RENAMES (read-only): 1 checked; would apply 1" in out) == (0, True), out
+    (report,) = ran.reports
+    events = report["tables"]["events"]
+    assert (events["rows"], events["unaccounted"], events["adds_up"]) == (0, {}, True)
+    assert (report["count"]["counts"], report["count"]["in_a_row"]) == (True, 1)
 
 
 @needs_local

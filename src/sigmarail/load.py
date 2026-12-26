@@ -1066,7 +1066,8 @@ def apply_fundamentals_renames(
     With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
     has completed by hand: until then the step fetches and reports but moves
     nothing, so the first move of the stored history is never made by a nightly
-    load. A failure raises RenameStepError, saying whether the step may have
+    load. The answer is the results of a step that moved rows, and empty for one
+    that only checked. A failure raises RenameStepError, saying whether the step may have
     written rows.
     """
     from sigmarail.fundamentals_renames import FundamentalsRenamer, report
@@ -1087,7 +1088,7 @@ def apply_fundamentals_renames(
         print("Stored fundamentals were not moved: the first move is made by hand with "
               "sigmarail-fundamentals-renames --apply --approved FILE.", flush=True)
     print(report(results, applied=apply, limit=5), flush=True)
-    return results
+    return results if apply else []
 
 
 def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
@@ -1415,8 +1416,7 @@ def main() -> int:
         if should_check_renames(args, successful_downloads, FUNDAMENTALS_RENAME_TABLES):
             logger.info("Checking ACTIONS renames against stored fundamentals...")
             try:
-                found = apply_fundamentals_renames(loader, apply=args.apply_renames)
-                renames["fundamentals"] = found if args.apply_renames else []
+                renames["fundamentals"] = apply_fundamentals_renames(loader, apply=args.apply_renames)
                 logger.info("Fundamentals rename step completed.")
             except RenameStepError as e:
                 print(f"FUNDAMENTALS RENAME STEP FAILED: {e}", flush=True)
