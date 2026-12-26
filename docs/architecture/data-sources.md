@@ -49,7 +49,7 @@ Both writes hold the daily update's lock, copy each row to `price_history_backup
 
 ### Which security each stored row belongs to
 
-Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/2bee8f22b43328905292930ac1d2db0e748ce466/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
+Only TICKERS carries `permaticker`. `sigmarail-ticker-identity` reports, for `sep`, `sfp`, `sf1`, `daily`, `metrics`, `events`, `sf2`, `sf3` and `sf3a`, what is known of each stored row's owner ([ADR 0142](https://github.com/SigmaRail/sigmarail/blob/f3099a68fe59d0fec206782ab404aca5c2486bcd/docs/adr/0142-vendor-tables-keyed-by-permaticker.md), proposed, step 1). It stores nothing and cannot write: every query runs with ClickHouse's `readonly` setting. No nightly job calls it.
 
 Each row is counted under one outcome, with example tickers for each:
 
@@ -63,7 +63,7 @@ Each row is counted under one outcome, with example tickers for each:
 | `not_worked_out` | The name has more than 64 holders. Listed, not counted for or against anyone. |
 | `placeholder` | Already under an `UNKNOWN:` name. |
 
-A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name, or until `sep` or `sfp` has a price under the name that no known security explains. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
+A delisted security could own rows up to its last price in TICKERS, or in `sf1`, `sf2`, `sf3`, `sf3a` and `events` until 92 days after another security takes the name, or until `sep` or `sfp` has a price under the name that no known security explains. Where TICKERS' date is too early, the prices that carry straight on are its own too, and its life ends with them in every table: rows in `sep` or `sfp` with no gap over ten days, the first within ten times the price on that last day, under a name it never gave up, or had taken back by the first of them, and nobody else could own then, with no placeholder's row among them. The report works these carry-ons out from the stored rows on every run and lists them. One with no last price in TICKERS ends when another security first takes the name after its last quarter: the day before in the price and valuation tables, 92 days after in the other five. With no such taking, or no last quarter, its end is unknown and it could own any later row.
 
 A proof only chooses among securities that could own the row. A logged move proves the owner only where exactly one known security took the name on the rename's date.
 
@@ -74,13 +74,14 @@ It also reports:
 - Per table: owned rows that only the two-year start covers, and `same_key_pairs`: of the owned rows one security has under one key, whatever names they are under, all but one, since a re-key leaves one. Names of a refused rename are left out. The count may be too high, because the other row is not checked to be the security's own, and is never too low.
 - The renames each check refuses, with the test each failed and where it was decided: 20 of them in the text, all in the JSON. A refusal by the fundamentals check is decided once for the whole rename and counts in all seven tables that check covers; each table says how many were decided on its own rows, and how many it already has logged as applied, for which `refused_rename` is too high.
 - With `--json`, every name and holder (`identity_spans`), up to 200,000; the text says where a longer list is cut.
+- Per table, the runs of unmatched rows at gaps of 10, 100 and 400 days. A run becomes one placeholder: 10 days is the rule for `sep`, `sfp`, `daily` and `metrics`, and 100 is proposed for the other five.
 - Per table, each rule it does not apply and which count that makes too high or too low.
 - Per table, the table's own row count beside the sum of the pieces.
 
 The report starts with `INCOMPLETE`, names each reason, and the command exits 1 when: a table's pieces don't add up to its rows; a table can't be read (the tables that finished are kept); a rename check fails, or one piece needs more refused renames than one query is told of (1,000; raise `--pieces`), so that refused rows are counted under the other outcomes, the proven ones included; or the queries for the names and their holders fail, in which case nothing is counted and the JSON is still written.
 
 - **Run:** `sigmarail-ticker-identity --json FILE.json`. The file must be new. `--tables` reads only some tables. It prints a line per piece as it goes.
-- **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set). If a query runs out of memory, raise `--pieces`. A read-only client can't keep the name-and-holder list between queries, so each query works it out again; the first progress line says how long that takes.
+- **Memory:** each table is read in pieces, a share of its tickers at a time (`--pieces`, 32 unless set), and each query is held to `--max-memory` bytes (1.5 GB unless set) and 2 threads. If a query runs out of memory, raise `--pieces`. A read-only client can't keep the name-and-holder list between queries, so each query works it out again; the first progress line says how long that takes.
 - **Rename checks:** the two checks run once at the start, read-only and under the same memory limit. The fundamentals check takes 200 renames at a time, and half as many wherever a query runs out of memory; its answers are those of `sigmarail-fundamentals-renames`, renames a stopped run left unfinished included. Each piece is told only of the refused renames its own tickers need. `--skip-rename-checks` leaves them out: the report says so first, every table says that `refused_rename` is too low and the other outcomes too high by the same rows, and the command still exits 0.
 
 ## TICKERS: one row per security per source table

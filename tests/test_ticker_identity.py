@@ -270,9 +270,9 @@ def server(port):
         yield client
 
 
-def _rows(client, sql):
-    return [tuple(None if v is None else str(v) for v in row)
-            for row in client.query(sql, parameters={"today": TODAY.isoformat()}).result_rows]
+def _rows(client, sql, carried=()):
+    parameters = {"today": TODAY.isoformat(), **ti.carried_parameters(carried)}
+    return [tuple(None if v is None else str(v) for v in row) for row in client.query(sql, parameters=parameters).result_rows]
 
 
 def test_identity_gives_each_name_its_holders_and_dates(local):
@@ -949,6 +949,13 @@ def test_a_security_back_under_the_name_today_keeps_its_rows_when_the_rename_awa
     ]
 
 
+def test_a_refused_renames_old_name_row_that_is_another_securitys_goes_to_it(edge):
+    """1400 left QA on 2005-03-01. Refused or not, QA's 2003 row is 1401's: 1400's first price is in 2004."""
+    piece = _edge_piece(edge, "sep", ["QA"], ["2005-03-01"])
+    assert ("QA", 1, ["1401"]) in _piece_examples(piece, "one_owner")
+    assert piece["rows_refused_rename"] == 0
+
+
 def test_a_logged_move_two_holders_could_have_made_proves_neither(edge):
     """The backup row was moved on the day both 1701 and 1702 are taken to have had MV from: it names neither.
 
@@ -1036,8 +1043,15 @@ def test_a_failed_price_check_and_a_step_held_by_a_later_refusal(edge):
         "of refused renames gives; decided on sf1's own rows: 3. None is logged as already applied for sf1, so no "
         "row is counted as refused that was moved."
     )
-    # Prices in sep that nobody known explains end a delisted security's life. sfp can't be read here.
-    assert sf1["not_applied"][2] == {
+    # Prices in sep that carry on extend a delisted security's life, and unexplained ones end it. sfp can't be read here.
+    assert sf1["not_applied"][1] == {
+        "rule": "Rule 4: a delisted security's life ends with the prices that carry on after its last price in TICKERS.",
+        "effect": (
+            "Not applied to prices in sfp, which this database lacks: no_owner may be too high, and one_owner and "
+            "two_could_own too low; the report can't say by how many rows."
+        ),
+    }
+    assert sf1["not_applied"][3] == {
         "rule": (
             "Rule 4: a delisted security's later rows stop being its own where prices no known security explains "
             "appear under the name."
@@ -1267,7 +1281,61 @@ ENDED_SEP = [
     ("PS", "2005-12-30"), ("PS", "2008-06-02"), ("PS", "2008-06-03"), ("UNKNOWN:SEP:PU:2008-06-02", "2008-06-02"),
 ]
 ENDED_SFP = [("PF", "2008-06-02")]
+# Prices after a last price in TICKERS of 2005-12-30, and whether they carry on (rule 4, Life).
+CARRY_LISTED = [
+    ("SEP", str(p), ticker, "Y", "2000-01-03", "2005-12-30", "2000-03-31", "2005-09-30") for p, ticker in (
+        (20, "CO1"), (21, "CF"), (22, "GV1"), (23, "EA"), (24, "GY"), (25, "PH"), (26, "GA"), (27, "TB"),
+        (28, "ND"), (29, "BL"), (30, "NX1"), (32, "UH1"), (33, "PA"),
+        (34, "TA1"), (36, "SJ"), (37, "SP"), (38, "TL"), (39, "TF"), (40, "QN"),
+    )
+] + [
+    ("SEP", "31", "NX", "N", "2006-01-13", "2026-11-30", "2006-03-31", "2026-09-30"),
+    ("SEP", "35", "TA", "N", "2007-06-01", "2026-11-30", "2007-06-30", "2026-09-30"),
+]
+# 22 gave GV up on its last price day. 27 gave TB up and took it back. Nobody can say who took UH in 2006.
+# 38 and 39 took TL and TF back only after their last price. 40 first took QN
+# then, and never gave it up. 35 took TA on 2006-01-05, long before its first price.
+CARRY_RENAMED = [
+    ("2005-12-30", "GV1", "GV"), ("2003-03-03", "TM", "TB"), ("2004-05-03", "TB", "TM"), ("2006-01-10", "UH", "UOLD"),
+    ("2006-01-05", "TA", "TOLD"), ("2003-03-03", "TLM", "TL"), ("2006-01-04", "TL", "TLM"),
+    ("2003-03-03", "TFM", "TF"), ("2006-01-03", "TF", "TFM"),
+    ("2006-01-04", "QN", "QO"),
+]
+# ticker, date, close, closeunadj
+CARRY_SEP = [
+    # Four, nine and ten days apart, then eleven.
+    ("CO", "2005-12-30", 5, 5), ("CO", "2006-01-03", 4, 4), ("CO", "2006-01-12", 4, 4), ("CO", "2006-01-22", 4, 4),
+    ("CO", "2006-02-02", 4, 4),
+    ("GV", "2005-12-30", 5, 5), ("GV", "2006-01-03", 5, 5),
+    ("EA", "2005-12-30", 209.7, 209.7), ("EA", "2006-01-03", 2.9, 2.9),
+    # A split: close moves twelve times and closeunadj exactly ten.
+    ("GY", "2005-12-30", 1, 10), ("GY", "2006-01-03", 12, 1),
+    ("PH", "2005-12-30", 5, 5), ("PH", "2006-01-03", 5, 5), ("PH", "2006-01-05", 5, 5),
+    ("UNKNOWN:SEP:PH:2006-01-04", "2006-01-04", 5, 5),
+    # The placeholder's row comes after the run.
+    ("PA", "2005-12-30", 5, 5), ("PA", "2006-01-03", 5, 5), ("UNKNOWN:SEP:PA:2006-01-04", "2006-01-04", 5, 5),
+    ("GA", "2005-12-30", 5, 5), ("GA", "2006-01-10", 5, 5),
+    ("TB", "2005-12-30", 5, 5), ("TB", "2006-01-03", 5, 5),
+    ("ND", "2005-12-29", 5, 5), ("ND", "2006-01-03", 5, 5),
+    ("BL", "2005-12-30", 0, 0), ("BL", "2006-01-03", 5, 5),
+    # 31's first price is ten days after the last of these.
+    ("NX", "2005-12-30", 5, 5), ("NX", "2006-01-03", 5, 5),
+    ("UH", "2005-12-30", 5, 5), ("UH", "2006-01-03", 5, 5),
+    ("TA", "2005-12-30", 5, 5), ("TA", "2006-01-04", 5, 5), ("TA", "2006-01-05", 5, 5), ("TA", "2006-01-12", 5, 5),
+    ("TL", "2005-12-30", 5, 5), ("TL", "2006-01-03", 5, 5), ("TL", "2006-01-04", 5, 5),
+    ("TF", "2005-12-30", 5, 5), ("TF", "2006-01-03", 5, 5),
+    ("QN", "2005-12-30", 5, 5), ("QN", "2006-01-03", 5, 5),
+    # Each of these two would carry on by one table alone.
+    ("SJ", "2005-12-30", 200, 200), ("SJ", "2006-01-03", 3, 3),
+    ("SP", "2005-12-30", 5, 5), ("SP", "2006-01-03", 5, 5), ("SP", "2006-01-05", 5, 5),
+]
+CARRY_SFP = [
+    ("CF", "2005-12-30", 5, 5), ("CF", "2006-01-03", 5, 5), ("SJ", "2005-12-30", 5, 5), ("SJ", "2006-01-04", 5, 5),
+    ("UNKNOWN:SFP:SP:2006-01-04", "2006-01-04", 5, 5),
+]
+CARRY_DAILY = [("CO", "2006-01-22"), ("CO", "2006-01-23"), ("CF", "2006-01-03"), ("EA", "2006-01-03")]
 ENDED_SF1 = [
+    ("CO", "2006-02-01"), ("CO", "2006-02-02"), ("CF", "2007-06-29"), ("EA", "2006-01-02"), ("EA", "2006-01-03"),
     ("NL", "2007-01-03"), ("NL", "2010-04-06"), ("NL", "2010-04-07"),
     ("TK", "2013-01-02"), ("NQ", "2013-01-02"),
     ("EX", "2009-01-05"), ("EX", "2010-04-06"), ("EX", "2010-04-07"),
@@ -1277,10 +1345,14 @@ ENDED_SF1 = [
 
 @pytest.fixture(scope="module")
 def ended(port):
-    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", "sf1")]
+    statements = [raw_table_ddl(t) for t in ("tickers", "actions", "sep", "sfp", "sf1", "daily")]
     statements += [
         "INSERT INTO tickers (`table`, permaticker, ticker, isdelisted, firstpricedate, lastpricedate, firstquarter, "
-        f"lastquarter) VALUES {_values(ENDED_LISTED)}",
+        f"lastquarter) VALUES {_values(ENDED_LISTED + CARRY_LISTED)}",
+        _renames_insert(CARRY_RENAMED),
+        f"INSERT INTO sep (ticker, date, close, closeunadj) VALUES {_values(CARRY_SEP)}",
+        f"INSERT INTO sfp (ticker, date, close, closeunadj) VALUES {_values(CARRY_SFP)}",
+        f"INSERT INTO daily (ticker, date) VALUES {_values(CARRY_DAILY)}",
         f"INSERT INTO sep (ticker, date) VALUES {_values(ENDED_SEP)}",
         f"INSERT INTO sfp (ticker, date) VALUES {_values(ENDED_SFP)}",
         "INSERT INTO sf1 (ticker, date, dimension, reportperiod, calendardate) VALUES "
@@ -1291,12 +1363,18 @@ def ended(port):
 
 
 @pytest.fixture(scope="module")
-def ended_could(ended):
+def carried(ended):
+    """The carry-ons of this world: (security, name, last price in TICKERS, last day, prices)."""
+    return _rows(ti.read_only(ended), ti.carried_on_sql(ti.PRICE_TABLES))
+
+
+@pytest.fixture(scope="module")
+def ended_could(ended, carried):
     """For each name and table, its rows as (outcome, first day, last day, who could own them), by day."""
-    found = {}
-    for table in (t for t in ti.TABLES if t.name in ("sep", "sf1")):
+    found, ends = {}, [(p, until) for p, _, _, until, _ in carried]
+    for table in (t for t in ti.TABLES if t.name in ("sep", "sfp", "sf1", "daily")):
         parameters = {"today": TODAY.isoformat(), "pieces": 1, "piece": 0, "examples": 50, "refused_old": [], "refused_day": []}
-        piece = ti.read_piece(ti.read_only(ended), table, False, parameters, ti.MEMORY_LIMIT)
+        piece = ti.read_piece(ti.read_only(ended), table, False, parameters, ti.MEMORY_LIMIT, carried=ends)
         for outcome in ti.OUTCOMES:
             for e in piece[f"examples_{outcome}"]:
                 found.setdefault((e["ticker"], table.name), []).append((outcome, e["first_date"], e["last_date"], e["could_own"]))
@@ -1345,6 +1423,78 @@ def test_prices_a_known_security_explains_leave_the_92_days(ended_could):
     assert ended_could["EX", "sf1"] == [
         ("two_could_own", "2009-01-05", "2010-04-06", ["7", "8"]), ("one_owner", "2010-04-07", "2010-04-07", ["8"]),
     ]
+
+
+def test_prices_that_carry_straight_on_are_the_delisted_securitys_own(carried):
+    """Each name left out breaks the rule in one way.
+
+    GV: its security gave the name up. EA: 209.70 to 2.90. PH: a placeholder's row is among them. GA: eleven days
+    after the last price. ND: no price on the last day. BL: that price is 0. NX: another security's first price
+    is ten days after. UH: an unidentified holder could own them. TA: another security took the name among them,
+    though its own first price is later. SJ: sfp carries on but sep goes from 200 to 3. SP: the run is in sep and a
+    placeholder's row among its days is in sfp. TL: its security took the name back the day after the first of them.
+    TF's took it back on that first day, so it stays, and so does QN, a new name its security never gave up.
+    """
+    assert carried == [
+        ("21", "CF", "2005-12-30", "2006-01-03", "1"),
+        ("20", "CO", "2005-12-30", "2006-01-22", "3"),
+        ("24", "GY", "2005-12-30", "2006-01-03", "1"),
+        ("33", "PA", "2005-12-30", "2006-01-03", "1"),
+        ("40", "QN", "2005-12-30", "2006-01-03", "1"),
+        ("27", "TB", "2005-12-30", "2006-01-03", "1"),
+        ("39", "TF", "2005-12-30", "2006-01-03", "1"),
+    ]
+
+
+def test_a_carry_on_ends_the_life_in_every_table(ended_could):
+    """20's life ends on 2006-01-22 in sep, where its run ends, and in daily. 21's run is in sfp and counts in daily too."""
+    assert ended_could["CO", "sep"] == [
+        ("one_owner", "2005-12-30", "2006-01-22", ["20"]), ("no_owner", "2006-02-02", "2006-02-02", []),
+    ]
+    assert ended_could["CO", "daily"] == [
+        ("one_owner", "2006-01-22", "2006-01-22", ["20"]), ("no_owner", "2006-01-23", "2006-01-23", []),
+    ]
+    assert ended_could["CF", "sfp"] == [("one_owner", "2005-12-30", "2006-01-03", ["21"])]
+    assert ended_could["CF", "daily"] == [("one_owner", "2006-01-03", "2006-01-03", ["21"])]
+    assert ended_could["EA", "daily"] == [("no_owner", "2006-01-03", "2006-01-03", [])]
+
+
+def test_a_name_another_security_took_among_the_later_prices_is_not_carried_on(ended_could):
+    """34 was last priced on 2005-12-30. 35 took TA on 2006-01-05 and is first priced on 2007-06-01."""
+    assert ended_could["TA", "sep"] == [
+        ("one_owner", "2005-12-30", "2005-12-30", ["34"]), ("no_owner", "2006-01-04", "2006-01-12", []),
+    ]
+
+
+def test_a_carry_on_gives_the_filings_back(ended_could):
+    """21's prices explain themselves, so its later filing stays its own. 20's stop at the price after its run, 23's at its first later price."""
+    assert ended_could["CF", "sf1"] == [("one_owner", "2007-06-29", "2007-06-29", ["21"])]
+    assert ended_could["CO", "sf1"] == [
+        ("one_owner", "2006-02-01", "2006-02-01", ["20"]), ("no_owner", "2006-02-02", "2006-02-02", []),
+    ]
+    assert ended_could["EA", "sf1"] == [
+        ("one_owner", "2006-01-02", "2006-01-02", ["23"]), ("no_owner", "2006-01-03", "2006-01-03", []),
+    ]
+
+
+def test_the_report_works_the_carry_ons_out_and_applies_them(ended):
+    """The JSON lists them, a numbered key's bare name is held through the run, and the text marks rule 5's gaps."""
+    found = ti.report(ti.read_only(ended), TODAY, ("daily", "sf1"), pieces=1, examples=1, rename_checks=False, spans=True)
+    carry = found["carry_ons"]
+    assert (carry["count"], carry["prices"]) == (7, 9)
+    assert carry["all"][1] == {
+        "permaticker": "20", "ticker": "CO", "last_price": "2005-12-30", "carried_to": "2006-01-22", "prices": "3",
+    }
+    held = {(e["permaticker"], e["ticker"]): e["held_to"] for e in found["identity_spans"]["all"]}
+    assert (held["20", "CO"], held["7", "EX"]) == ("2006-01-23", "2005-12-31")
+    assert _counts(found["tables"]["daily"]) == {"one_owner": (2, 2), "no_owner": (2, 2)}
+    text = ti.as_text(found, examples=1)
+    assert (
+        "\nDelisted securities whose prices carry on after their last price in TICKERS: 7, with 9 prices. "
+        "Each one's life ends with them.\n  CF (21): 2005-12-30 to 2006-01-03, 1 prices\n\n"
+    ) in text
+    assert "2 if a gap over 10 days (rule 5) ends a run, 2 if a gap over 100 days ends a run" in text
+    assert "if a gap over 10 days ends a run" in text and "if a gap over 100 days (proposed) ends a run" in text
 
 
 @pytest.fixture()
