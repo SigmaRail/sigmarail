@@ -1,6 +1,6 @@
 # Panels in the chat: where they help and in what order
 
-Status: **Plan**, 2026-12-24, updated 2026-12-25. This is a strategy, not a decision. Only the first panel is decided, in [0144](../adr/0144-strategy-change-panel.md); the second has a proposed record, [0147](../adr/0147-backtest-report-panel.md), for a finished run and the trades in it. The order of the rest is the owner's, 2026-12-25. Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
+Status: **Plan**, 2026-12-24, updated 2026-12-27. This is a strategy, not a decision. Two panels are decided: the first in [0144](../adr/0144-strategy-change-panel.md), and the second in [0147](../adr/0147-backtest-report-panel.md), for a finished run and the trades in it. The order of the rest is the owner's, 2026-12-25. Nothing else here is queued; each later panel needs the owner's word and, where it changes a contract, its own record.
 
 A chat app that supports MCP Apps can draw a small interactive panel from an MCP tool's answer. Today every SigmaRail tool answers in text, so the person reads Claude's retelling of a table, a chart or a change.
 
@@ -8,7 +8,7 @@ A chat app that supports MCP Apps can draw a small interactive panel from an MCP
 
 1. The small test in 0144 rule 7 passed in the Claude desktop app on 2026-12-25. Panels don't draw in Claude Code on a phone; the web and the phone app's normal chat are still to be tried.
 2. The strategy change panel is built (0144).
-3. The backtest report and trade explainer come next, if the owner accepts [0147](../adr/0147-backtest-report-panel.md).
+3. The backtest report and trade explainer come next ([0147](../adr/0147-backtest-report-panel.md), accepted 2026-12-27).
 4. Leave the rest until one strategy paper trades ([#33](https://github.com/SigmaRail/sigmarail/issues/33) M3), then take them in the order below. None is needed for M3: Studio and the text tools already cover that path.
 
 ## How far to go: panels, or Studio itself
@@ -29,12 +29,12 @@ Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigm
 
 A panel earns its place when the person has to **look, compare, choose or adjust**. If Claude only needs the answer to carry on, text is better: it is cheaper and Claude can reason over it.
 
-One panel serves a job, not a tool. Eight panels would cover the product, from about 60 tools. Panel 1 is built and 2 has a proposed record. Each of 3 to 8 needs its own record first.
+One panel serves a job, not a tool. Eight panels would cover the product, from about 60 tools. Panel 1 is built and 2 is decided. Each of 3 to 8 needs its own record first.
 
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|
 | **1. Strategy change** | tick, adjust, save or discard Claude's proposed changes | trial edit, edit | built (0144) |
-| **2. Backtest report and trade explainer** | read a finished run's verdict and equity curve, compare two runs, open one trade and see why it was made | report, run facts, compare | the owner's acceptance of [0147](../adr/0147-backtest-report-panel.md) |
+| **2. Backtest report and trade explainer** | read a finished run's verdict and equity curve, compare two runs, open one trade and see why it was made | report, run facts, compare | nothing; accepted in [0147](../adr/0147-backtest-report-panel.md), not built |
 | **3. Screen results with a funnel** | see the matches and how many stocks each condition removes, open one stock, save the screen | query and screen previews, condition counts | nothing known |
 | **4. Stock chart** | see one stock's price with the facts a rule would read | stock snapshot and summary | nothing known |
 | **5. Market conditions** | see trend, breadth, McClellan, the 2-year yield and the entry gate, and what they mean for new entries | market regime, entry gate, allocation | a read for McClellan and the 2-year yield, which the regime tool doesn't return; and two open faults in these tools: [#1203](https://github.com/SigmaRail/sigmarail/issues/1203), [#1204](https://github.com/SigmaRail/sigmarail/issues/1204) |
@@ -62,7 +62,7 @@ The MCP Apps standard also lets a panel ask the chat app to post a message (`ui/
 
 ## Rules for every panel
 
-- **Text first.** The tool's answer holds the panel's data and the same facts as text (0147 rule 15, proposed). The text is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
+- **Text first.** The tool's answer holds the panel's data and the same facts as text (0147 rule 15). The text is complete, so clients that can't draw panels lose nothing. Claude Code is not on the published list of apps that can.
 - **Same numbers as Studio.** A panel's tools use the same backend functions as Studio, and it shares Studio's components. It calculates nothing, and an unknown value reads unknown.
 - **The person clicks to write.** A panel writes only through the existing named tools, and only on a click. The button says exactly what it will do, because Claude shows no prompt of its own for it. Claude may adjust what a panel shows, never press its write button. Generic GraphQL execution stays off.
 - **High-stakes actions are never in a panel:** starting a deployment, liquidating, and overriding a rejection. They belong to Studio, and a panel links there.
