@@ -31,7 +31,7 @@ describe("benchmark comparison right after a run finishes (#860)", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
-  it("shows figures when both total returns were sent, and keeps a figure that is unknown as null", () => {
+  it("shows figures when the benchmark's return and an answer for the strategy's were sent, and keeps a figure that is unknown as null", () => {
     expect(comparisonMetrics({})).toBeNull();
     expect(comparisonMetrics({ beta: 1 })).toBeNull();
     const sent = {
@@ -39,6 +39,8 @@ describe("benchmark comparison right after a run finishes (#860)", () => {
       up_market_capture: 90, down_market_capture: 80, annualized_excess_return: 0.02, information_ratio: 0.5,
     };
     expect(comparisonMetrics(sent)).toEqual(sent);
+    expect(comparisonMetrics({ ...sent, strategy_total_return: null })).toEqual({ ...sent, strategy_total_return: null });
+    expect(comparisonMetrics({ ...sent, benchmark_total_return: null })).toBeNull();
   });
 });
 
@@ -136,6 +138,27 @@ describe("the benchmark comparison writes figures with the shared helper (#1003 
     renderPanel();
     expect(await screen.findByText("Strategy return")).toBeInTheDocument();
     expect(screen.queryByTestId("points-note")).toBeNull();
+  });
+
+  it("shows a dash and the reason for a run with no total return, and keeps the other figures (#1546)", async () => {
+    const reason = "The run recorded no total return.";
+    jest.mocked(fetchRunBenchmarkComparison).mockResolvedValue({
+      series: [
+        { date: "2026-09-01", strategy_equity: 100, benchmark_equity: 100 },
+        { date: "2026-09-02", strategy_equity: 99, benchmark_equity: 98 },
+      ],
+      metrics: {
+        strategy_total_return: null, benchmark_total_return: -0.0354, beta: 0.8123, correlation: -0.4567,
+        up_market_capture: 92.34, down_market_capture: 101.2, annualized_excess_return: -0.0123, information_ratio: -0.3912,
+        alpha: null, unknown: { strategy_total_return: reason },
+      },
+    } as never);
+    renderPanel();
+    const figure = async (label: string) => (await screen.findByText(label)).parentElement!;
+    expect(await figure("Strategy return")).toHaveTextContent(/^Strategy return—$/);
+    expect(await figure("SPY return")).toHaveTextContent(/^SPY return−3\.5%$/);
+    expect(await figure("Up-market capture")).toHaveTextContent(/^Up-market capture92\.3%$/);
+    expect(screen.getByTestId("benchmark-unknown").textContent).toBe(reason);
   });
 
   it("draws the Alpha tile once alpha is a number (#1379)", async () => {

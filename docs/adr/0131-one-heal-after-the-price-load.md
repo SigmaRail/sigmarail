@@ -1,6 +1,7 @@
 # 0131. One heal after the price load, from each ticker's oldest loaded row
 
 - **Status:** Accepted (2026-12-19, #1296). Owner, 2026-12-19, asked "Do you accept ADR 0131, including removing the --no-splice flag and the repair_price_splice module?": "Yes, accept 0131". The yes covers the removals under ADR 0066 rule 5: `load.py --no-splice` (replaced by `--no-heal`), `repair_price_splice.py`, the pre-load splice and the rename step's splice.
+- **Amended:** 2026-12-26 (owner, [#1443](https://github.com/SigmaRail/sigmarail/pull/1443#issuecomment-8096975162)), by [0142](0142-vendor-tables-keyed-by-permaticker.md), from the re-key of `sep` and `sfp` (its step 3): rule 2, a row under a placeholder has its own edge, which follows the placeholder; rule 3, the heal writes by `permaticker`, not `ticker`. Rules 1, 4 and 5 stay
 - **Date:** 2026-12-19
 - **Context doc:** [data-sources.md](../architecture/data-sources.md) (prices); [ADR 0024](0024-price-history-renames.md) rule 1
 - **Need:** owner, 2026-12-19: "we should just have one heal, it should happen after the load and before the populate"; "it should start from the oldest updated row for a ticker in the sep or sfp load".

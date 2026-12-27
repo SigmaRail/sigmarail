@@ -21,6 +21,7 @@ import pytest
 from sigmarail_lab.v3.decision import Bar, DecisionContext, Fill, OrderIntent, OrderState, Position as BrokerPosition
 from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
 from sigmarail_lab.v3.fills import DailyBar
+from sigmarail_lab.v3.state import StateError
 
 ROOT = Path(__file__).resolve().parents[1]
 SPY_DOC = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
@@ -610,3 +611,277 @@ def test_the_decision_time_follows_the_schedule_and_live_at_close_is_refused(har
         harness._decision_time_rule(rules, "SPY", "at_close", True)
     with pytest.raises(ValueError, match="at_noon"):
         harness._decision_time_rule(rules, "SPY", "at_noon", False)
+
+
+# ----- an add and its stop in one bar (#1545) ----------------------------------------------
+
+class _LeanOrders:
+    """LEAN's backtest order handling, as its BrokerageTransactionHandler and BacktestingBrokerage
+    do it: a cancel or an update only queues a request; a submission queues its own, then works
+    the queue, scanning the open orders after each request. A scan offers the orders to the fill
+    model in id order, passes over one placed in this same step (its time is now), and moves the
+    portfolio before the fill's event. Order prices are rounded to the cent."""
+
+    def __init__(self, harness, algorithm):
+        self.harness, self.algorithm = harness, algorithm
+        self.model = harness._daily_fill_model(algorithm)
+        self.orders, self.queue, self.next_id = {}, [], 1
+        self.log = []  # what happened, in order
+        for name, kind in (("StopMarketOrder", "stop"), ("StopLimitOrder", "stop_limit"), ("LimitOrder", "limit"),
+                           ("MarketOnOpenOrder", "moo")):
+            setattr(algorithm, name, self._placer(kind))
+        algorithm.Transactions = self
+        algorithm.SubmitOrderRequest = self._submit_checked
+        self.refusal = None  # why the algorithm's checks before an order refuse it, if they do
+        algorithm._ticker_of = lambda symbol: "AAA"
+        harness.OrderEvent = lambda order, utc_time, fee: types.SimpleNamespace(
+            OrderId=order.Id, Symbol="sym-AAA", Status=order.Status, FillQuantity=0, FillPrice=0.0, Message="",
+            OrderFee=types.SimpleNamespace(Value=types.SimpleNamespace(Amount=0.0)))
+        harness.OrderType = types.SimpleNamespace(StopMarket="stop")
+        harness.SecurityType = types.SimpleNamespace(Equity="equity")
+        harness.SubmitOrderRequest = lambda kind, security_type, symbol, quantity, stop, limit, time, tag: (
+            types.SimpleNamespace(kind=kind, quantity=quantity, stop=stop, limit=limit, time=time, tag=tag, OrderId=0))
+
+    # -- the calls the algorithm makes
+    def _placer(self, kind):
+        def place(symbol, quantity, *rest):
+            *prices, _asynchronous, tag = rest
+            stop = prices[0] if kind.startswith("stop") else None
+            limit = prices[-1] if kind.endswith("limit") else None
+            return self.AddOrder(types.SimpleNamespace(kind=kind, quantity=quantity, stop=stop, limit=limit,
+                                                       time=self.algorithm.UtcTime, tag=tag, OrderId=0))
+        return place
+
+    def _submit_checked(self, request):
+        """QCAlgorithm.SubmitOrderRequest: a refused request is no order and has no event."""
+        if self.refusal is not None:
+            return types.SimpleNamespace(
+                OrderId=request.OrderId, Status=self.harness.OrderStatus.Invalid,
+                SubmitRequest=types.SimpleNamespace(Response=types.SimpleNamespace(ErrorMessage=self.refusal)))
+        return self.AddOrder(request)
+
+    def SetOrderId(self, request):
+        if request.OrderId < 1:
+            request.OrderId, self.next_id = self.next_id, self.next_id + 1
+
+    def AddOrder(self, request):
+        self.SetOrderId(request)
+        cents = lambda price: None if price is None else round(price, 2)  # noqa: E731
+        order = types.SimpleNamespace(
+            Id=request.OrderId, Status=self.harness.OrderStatus.New, Quantity=request.quantity, Time=request.time,
+            StopPrice=cents(request.stop), LimitPrice=cents(request.limit), Tag=request.tag, kind=request.kind)
+        self.orders[order.Id] = order
+        self.queue.append(("submitted", order, {}))
+        self._drain()
+        return types.SimpleNamespace(OrderId=order.Id, Status=order.Status)
+
+    def CancelOrder(self, order_id, tag):
+        self.orders[order_id].Status = self.harness.OrderStatus.CancelPending
+        self.queue.append(("canceled", self.orders[order_id], {}))
+
+    def GetOrderTicket(self, order_id):
+        return types.SimpleNamespace(Update=lambda fields: self.queue.append(
+            ("updated", self.orders[order_id], {"Quantity": fields.Quantity, "StopPrice": round(fields.StopPrice, 2)})))
+
+    def GetOrderById(self, order_id):
+        return self.orders[order_id]
+
+    # -- the engine
+    def _drain(self):
+        status = self.harness.OrderStatus
+        while self.queue:
+            what, order, changes = self.queue.pop(0)
+            if order.Status in (status.Filled, status.Canceled):
+                continue
+            vars(order).update(changes)
+            order.Status = {"submitted": status.Submitted, "updated": status.UpdateSubmitted,
+                            "canceled": status.Canceled}[what]
+            self.log.append((what, order.Id, order.Quantity))
+            self.algorithm.OnOrderEvent(self.harness.OrderEvent(order, None, 0))
+            self._scan()
+
+    def _scan(self):
+        status = self.harness.OrderStatus
+        for order_id in sorted(self.orders):
+            order = self.orders[order_id]
+            if order.Status in (status.New, status.Filled, status.Canceled) or order.Time == self.algorithm.UtcTime:
+                continue
+            security = self.algorithm.security
+            if order.kind == "moo":
+                fill = self.harness.OrderEvent(order, None, 0)
+                fill.Status, fill.FillQuantity, fill.FillPrice = status.Filled, order.Quantity, self.algorithm.bar.Open
+            else:
+                fill = {"stop": self.model.StopMarketFill, "stop_limit": self.model.StopLimitFill,
+                        "limit": self.model.LimitFill}[order.kind](security, order)
+            if not fill.FillQuantity:
+                continue
+            order.Status = fill.Status
+            holding = self.algorithm.Portfolio["sym-AAA"]
+            holding.Quantity += fill.FillQuantity
+            holding.AveragePrice = fill.FillPrice
+            self.log.append(("filled", order_id, fill.FillQuantity, fill.FillPrice))
+            self.algorithm.OnOrderEvent(fill)
+
+    def session(self, session, bar, intents=()):
+        """One 16:00 step: the bar, the queue and a scan, the decision, OnData, the queue and a scan."""
+        self.log = []
+        self.algorithm.UtcTime = _close(session)
+        _session_bar(self.algorithm, session, *bar)
+        self._drain()
+        self._scan()
+        context = _decide_at_close(self.algorithm, session, intents)
+        _on_data(self.algorithm)
+        self._drain()
+        self._scan()
+        return context
+
+
+SELL_ALL = ["sell all"]  # the decision sells at the next open every share it sees held
+
+
+def _run_with_the_book(harness):
+    """The harness on LEAN's order handling, with the strategy's own book behind the decision."""
+    algorithm = _algorithm(harness, _close(D[2]))
+    algorithm.Securities["sym-AAA"].Exchange.Hours.GetNextMarketOpen = (
+        lambda t, extended: datetime.combine(t.date(), time(9, 30)))
+    days = [D[2], D[3], D[4], D[5], D[6]]
+    algorithm._runtime = runtime = StrategyRuntime(_quiet(SPY_DOC), {}, Capture.from_json({
+        "kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+        "members": {d.isoformat(): [{"ticker": "AAA"}] for d in days}}), initial_cash=100_000.0)
+
+    def decide(context):
+        algorithm.contexts.append(context)
+        held = context.positions["AAA"].quantity
+        lean.log.append(("decided", held))
+        runtime.decide(context)  # its rules never order: it only takes in what LEAN reports
+        if algorithm.intents == SELL_ALL:
+            algorithm.intents = [OrderIntent("AAA", -held, "moo", tag="v3:sell")] if held else []
+        for intent in algorithm.intents:
+            runtime.book.order_submitted(intent.symbol, intent.quantity, attach_stop=intent.attach_stop)
+        return list(algorithm.intents)
+
+    algorithm._decide = decide
+    lean = _LeanOrders(harness, algorithm)
+    return algorithm, runtime, lean
+
+
+def _held_590(harness, stop=35.46):
+    """590 shares bought on D3 with a stop resting at ``stop``: orders 1 (the entry) and 2."""
+    algorithm, runtime, lean = _run_with_the_book(harness)
+    lean.session(D[2], (34.0, 34.5, 33.9, 34.4),
+                 [OrderIntent("AAA", 590, "stop_limit_day", tag="v3:entry", stop=34.82, limit=35.86, attach_stop=stop)])
+    lean.session(D[3], (34.5, 40.0, 36.0 if stop < 36 else 34.4, 39.9))
+    assert algorithm.Portfolio["sym-AAA"].Quantity == 590 and algorithm._protective == {"AAA": 2}
+    return algorithm, runtime, lean
+
+
+def _add(stop, **prices):
+    return OrderIntent("AAA", 1, "stop_limit_day", tag="v3:add", **{"stop": 42.15, "limit": 43.41, **prices},
+                       attach_stop=stop)
+
+
+def test_an_adds_stop_reached_in_the_adds_bar_sells_the_shares_once_before_the_decision(harness):
+    """#1545, run 92939509 on 2012-02-01: 590 held with a stop at 35.46; an add of 1 fills at the
+    42.67 open and raises the stop to 39.20, over the bar's 38.05 low. The stop sells all 591 in
+    that bar and the decision at its close sees none (ADR 0096 rule 5), so the next session holds
+    none and the strategy's book agrees."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    context = lean.session(D[5], (42.67, 42.90, 38.05, 38.38), SELL_ALL)
+    added = lean.log
+    lean.session(D[6], (39.45, 39.60, 38.90, 39.28))  # before #1545: "fill -1182 exceeds pending -591"
+    assert added == [("filled", 3, 1, 42.67), ("canceled", 2, -590), ("submitted", 4, -591),
+                        ("filled", 4, -591, 39.20), ("decided", 0)]
+    assert [(f.order_id, f.quantity, f.price, f.session) for f in context.fills] == [
+        (3, 1, 42.67, D[5]), (4, -591, 39.20, D[5])]
+    stop = algorithm._orders[4]
+    assert (stop["status"], stop["quantity"], stop["fill_quantity"], stop["fill_price"], stop["entry_order_id"],
+            stop["entry_session"], stop.get("assumed_fill")) == ("filled", -591, -591, 39.20, 3, "2024-12-05", None)
+    assert algorithm._orders[2]["status"] == "canceled" and algorithm._protective == {}
+    assert algorithm.Portfolio["sym-AAA"].Quantity == 0
+    assert "AAA" not in runtime.book.positions and runtime.book.orders["AAA"].pending_quantity == 0
+
+
+def test_the_book_refuses_shares_sold_twice(harness):
+    """The check that stopped run 92939509 stays: 1182 reported sold against 591 pending."""
+    _, runtime, _ = _held_590(harness)
+    runtime.book.fill("AAA", 1, 42.67)
+    runtime.book.order_submitted("AAA", -591)
+    with pytest.raises(StateError, match="AAA: fill -1182 exceeds pending -591"):
+        runtime.book.fill("AAA", -1182, 39.45)
+
+
+def test_an_adds_stop_the_close_recovered_from_fills_as_assumed(harness):
+    """Rule 4: the add fills in-session at its 42.15 stop and the 38.05 low is under the 39.20
+    stop, but the 41.00 close isn't, so the bar can't say the low came after the fill."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    context = lean.session(D[5], (40.00, 42.90, 38.05, 41.00))
+    assert lean.log == [("filled", 3, 1, 42.15), ("canceled", 2, -590), ("submitted", 4, -591),
+                        ("filled", 4, -591, 39.20), ("decided", 0)]
+    assert algorithm._orders[4]["assumed_fill"] is True
+    assert context.positions["AAA"].quantity == 0 and "AAA" not in runtime.book.positions
+
+
+def test_an_adds_stop_above_an_in_session_adds_open_fills_at_the_stop(harness):
+    """Rule 4: the add fills in-session at 42.15, after the 39.00 open, so the open under the
+    39.20 stop isn't its price; the close below the stop makes the fill known."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    lean.session(D[5], (39.00, 42.90, 38.05, 38.38))
+    assert lean.log[3:] == [("filled", 4, -591, 39.20), ("decided", 0)]
+    assert "assumed_fill" not in algorithm._orders[4] and "AAA" not in runtime.book.positions
+
+
+def test_an_adds_stop_its_bar_did_not_reach_moves_the_resting_stop(harness):
+    """Unchanged: the 39.50 low is above 39.20, so the one resting stop moves to all 591 shares."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    lean.session(D[5], (42.67, 42.90, 39.50, 41.00))
+    assert lean.log == [("filled", 3, 1, 42.67), ("decided", 591), ("updated", 2, -591)]
+    assert algorithm._protective == {"AAA": 2} and sorted(algorithm._orders) == [1, 2, 3]
+    assert (algorithm._orders[2]["quantity"], algorithm._orders[2]["stop"]) == (-591, 39.20)
+    lean.session(D[6], (40.00, 40.10, 39.00, 39.10))
+    assert lean.log[0] == ("filled", 2, -591, 39.20) and "AAA" not in runtime.book.positions
+
+
+def test_a_bar_that_reaches_the_old_stop_and_the_adds_sells_each_share_once(harness):
+    """The old stop is offered first and sells its 590 at 35.46. The add's one share is then a
+    new position; its stop is offered with the next bar, and a sale of it is never doubled."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    lean.session(D[5], (42.67, 42.90, 35.00, 38.38), [OrderIntent("AAA", -1, "moo", tag="v3:sell")])
+    assert lean.log[:2] == [("filled", 2, -590, 35.46), ("filled", 3, 1, 42.67)]
+    lean.session(D[6], (39.45, 39.60, 38.90, 39.28))
+    assert [entry for entry in lean.log if entry[0] == "filled"] == [("filled", 5, -1, 39.45)]
+    assert algorithm.Portfolio["sym-AAA"].Quantity == 0 and "AAA" not in runtime.book.positions
+
+
+def test_the_decision_sees_what_a_capped_fill_of_an_adds_stop_left(harness):
+    """ADR 0046: costs that cap the stop's fill at 400 leave 191 shares; the decision sees them."""
+    algorithm, runtime, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    whole = algorithm._with_costs
+
+    def capped(asset, order, event):
+        event = whole(asset, order, event)
+        if order.Id == 4 and event.FillQuantity:
+            event.FillQuantity, event.Status = -400, harness.OrderStatus.PartiallyFilled
+        return event
+
+    algorithm._with_costs = capped
+    context = lean.session(D[5], (42.67, 42.90, 38.05, 38.38))
+    assert ("filled", 4, -400, 39.20) in lean.log and context.positions["AAA"].quantity == 191
+    assert runtime.book.positions["AAA"].quantity == 191
+
+
+def test_a_refused_replacement_stop_ends_the_run(harness):
+    """The old stop is already canceled, so a refused new one would leave 591 shares with none."""
+    _, _, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    lean.refusal = "The security with symbol 'AAA' is marked as non-tradable."
+    with pytest.raises(RuntimeError) as refused:
+        lean.session(D[5], (42.67, 42.90, 38.05, 38.38))
+    assert str(refused.value) == (
+        "AAA: LEAN refused the stop at 39.2 for 591 shares that replaces the resting stop after an add, so the "
+        "shares would have no stop: The security with symbol 'AAA' is marked as non-tradable.")

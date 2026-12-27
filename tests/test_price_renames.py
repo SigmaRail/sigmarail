@@ -1,11 +1,13 @@
 """Renames applied to stored SEP/SFP history (ADR 0024, rule 3), on synthetic rows.
 
-The planner tests need no database. The last test runs the whole apply path
+The planner tests need no database. The splits listed under both symbols are read from a private
+ClickHouse server. The integration test runs the whole apply path
 (backup, fill, remove, log, run once) against the managed test ClickHouse.
 """
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import List
@@ -31,9 +33,13 @@ from sigmarail.price_renames import (
     RenameTables,
     plan_rename,
     chain_symbols,
+    one_split_a_date,
     report,
     split_factor,
 )
+from tests.support.clickhouse_server import own_database, private_server
+from tests.support.fundamentals_local import needs_local
+from tests.support.ticker_gate import raw_table_ddl
 
 STORED = datetime(2020, 6, 1, 23, 59, 59)
 
@@ -698,13 +704,6 @@ def test_a_read_refused_for_memory_is_retried_in_halves():
     assert sorted(len(f) for f in client.fetches) == [1, 1]
 
 
-def test_without_overlap_only_the_old_symbols_splits_count():
-    renamer = PriceRenamer(_FakeClient({}, [], []))
-    renamer._splits["OLD"] = [(date(2019, 6, 3), 2.0)]
-    renamer._splits["NEW"] = [(date(2022, 6, 1), 4.0)]
-    assert renamer._splits_for(Rename(date(2020, 1, 2), "OLD", "NEW")) == [(date(2019, 6, 3), 2.0)]
-
-
 def test_apply_writes_backup_fill_log_then_delete_with_the_actions_row():
     rename = Rename(MERC.date, "MERC", "MERCQ", name="Mercer International", contraname="Mercer")
     bars = {("sep", "MERC"): _bars(_days("2021-09-01", "2021-10-01"), 10.0),
@@ -774,20 +773,17 @@ def test_the_new_securitys_tickers_row_is_the_one_covering_the_rename_date():
     assert picked.permaticker == "2"
 
 
-def test_a_two_step_split_chain_applies_each_split_once():
-    # A -> B in 2019 and B -> C in 2023, with no overlap at either step. A's
-    # 2018 rows were stored in 2018; A split 2:1 in 2019 before its rename,
-    # and B split 3:1 in 2021.
-    stored = datetime(2018, 6, 1)
-    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=stored)}
+def test_a_split_after_a_chains_first_rename_refuses_that_step():
+    # A -> B in 2019 and B -> C in 2023, with no shared day at either step. A's rows were stored in 2018.
+    # B's 3:1 split in 2021 is listed under B alone, so A's rows stay where they are.
+    bars = {("sep", "A"): _bars(_days("2018-01-02", "2018-01-05"), 60.0, stored=datetime(2018, 6, 1))}
     listings = [("sep", Listing("C", "42", date(2010, 1, 4), None))]
     renames = [Rename(date(2019, 6, 3), "A", "B"), Rename(date(2023, 1, 3), "B", "C")]
-    splits = [("A", date(2019, 3, 1), 2.0), ("B", date(2021, 5, 3), 3.0)]
-    renamer = PriceRenamer(_FakeClient(bars, listings, renames, splits))
-    first, second = renamer.run()
-    assert first.px_factor == pytest.approx(0.5)
-    assert second.px_factor == pytest.approx(1 / 3)
-    assert second.moved[0].close == pytest.approx(10.0), "60 / 2 / 3: each split once"
+    splits = [("A", date(2019, 3, 1), 2.0)]
+    first, second = PriceRenamer(_FakeClient(bars, listings, renames, splits)).run()
+    assert [b.close for b in second.moved] == [pytest.approx(30.0)] * 4, "60 / 2: the split once"
+    [only] = PriceRenamer(_FakeClient(bars, listings, renames, splits + [("B", date(2021, 5, 3), 3.0)])).run()
+    assert (only.rename.old, only.status, only.check, only.moved) == ("A", REFUSED, NO_SCALE_FACTOR, [])
 
 
 def test_tickers_take_the_whole_chain_in_date_order():
@@ -821,6 +817,249 @@ def test_a_rescale_the_split_ratios_do_not_explain_is_refused():
     flat = _bars(_days("2022-05-02", "2022-05-24"), 46200.0, closeunadj=4.40)
     unscaled = plan_rename(BNRG, "sep", old, flat, security, [], check_splits=[(date(2022, 6, 1), 0.04)])
     assert unscaled.status == REFUSED and unscaled.check == SPLITS_DISAGREE
+
+
+@pytest.fixture(scope="module")
+def stored(tmp_path_factory):
+    """A private server with the loader's four source tables."""
+    with private_server(tmp_path_factory.mktemp("clickhouse")) as port:
+        with own_database(port, f"t_{uuid.uuid4().hex}") as client:
+            for table in ("sep", "sfp", "tickers", "actions"):
+                client.command(raw_table_ddl(table).strip().rstrip(";"))
+            yield client
+
+
+@needs_local
+@pytest.mark.parametrize("old_ratio, new_ratio, new_close, status, check, predicted", [
+    (2.0, 2.0, 30.0, APPLIED, None, 0.5),                  # one split under both symbols: 60 / 2
+    (2.0, 2.0, 15.0, REFUSED, SPLITS_DISAGREE, 0.5),       # a quarter is not what one 2-for-1 split gives
+    (0.04, 0.0399, 1500.0, APPLIED, None, 25.0),           # 0.25% apart: one 1-for-25 split
+    (100.0, 99.0, 0.6, APPLIED, None, 0.01),               # exactly 1% apart: still one
+    (2.0, 3.0, 30.0, APPLIED, None, None),                 # no usable ratio: predicts nothing
+    (2.0, 3.0, 10.0, APPLIED, None, None),
+])
+def test_a_split_listed_under_both_symbols_counts_once(
+    stored, old_ratio, new_ratio, new_close, status, check, predicted,
+):
+    """OLD's rows are from before the split of 2023-03-01, NEW's from after it. Both have 2023-01-04."""
+    for table in ("sep", "tickers", "actions"):
+        stored.command(f"TRUNCATE TABLE {table}")
+    stored.insert("sep", [
+        [ticker, day, close, close, close, close, 100.0, close, 60.0, stamp]
+        for ticker, day, close, stamp in (
+            ("OLD", date(2023, 1, 3), 60.0, datetime(2023, 1, 10)),
+            ("OLD", date(2023, 1, 4), 60.0, datetime(2023, 1, 10)),
+            ("NEW", date(2023, 1, 4), new_close, datetime(2023, 6, 1)),
+        )
+    ], column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj", "lastupdated"])
+    stored.insert("tickers", [["SEP", "42", "NEW", "2010-01-04", ""]],
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    stored.insert("actions", [[date(2023, 5, 1), "tickerchangefrom", "NEW", "OLD"]],
+                  column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[date(2023, 3, 1), "split", "OLD", old_ratio], [date(2023, 3, 1), "split", "NEW", new_ratio]],
+                  column_names=["date", "action", "ticker", "value"])
+
+    [result] = PriceRenamer(stored).run()
+
+    assert (result.status, result.check) == (status, check)
+    assert result.px_from_splits == (None if predicted is None else pytest.approx(predicted, rel=1e-12))
+    assert result.px_factor == pytest.approx(new_close / 60.0)
+    assert [(b.date, b.close) for b in result.moved] == (
+        [(date(2023, 1, 3), pytest.approx(new_close))] if status == APPLIED else [])
+
+
+@pytest.mark.parametrize("second_ratio, status, check, closes", [
+    (0.0333, APPLIED, None, [pytest.approx(60.0 / 0.033333)]),
+    (0.05, REFUSED, NO_SCALE_FACTOR, []),
+])
+def test_a_split_the_old_symbol_lists_twice_counts_once(second_ratio, status, check, closes):
+    """With no shared day the factor comes from the old symbol's splits alone."""
+    day = date(2023, 3, 1)
+    client = _FakeClient(
+        {("sep", "OLD"): _bars([date(2023, 1, 3)], 60.0, stored=datetime(2023, 1, 10)),
+         ("sep", "NEW"): _bars([date(2023, 5, 1)], 1800.0, stored=datetime(2023, 6, 1))},
+        [("sep", Listing("NEW", "42", date(2010, 1, 4), None))],
+        [Rename(date(2023, 5, 1), "OLD", "NEW")],
+        splits=[("OLD", day, 0.033333), ("OLD", day, second_ratio)],
+    )
+    [result] = PriceRenamer(client).run()
+    assert (result.status, result.check) == (status, check)
+    assert [b.close for b in result.moved] == closes
+
+
+MARCH, JUNE, OCTOBER = date(2023, 3, 1), date(2023, 6, 1), date(2023, 10, 2)
+
+
+def _list_company_as(client, ticker):
+    client.command("TRUNCATE TABLE tickers")
+    client.insert("tickers", [["SEP", "42", ticker, "2010-01-04", ""]],
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+
+
+def _apply_a_to_b(client):
+    """The run of the days in between, when the company was still B."""
+    _list_company_as(client, "B")
+    [first] = PriceRenamer(client, apply=True).run(CHAIN[:1])
+    _list_company_as(client, "C")
+    return first
+
+
+CHAIN = [Rename(date(2023, 5, 1), "A", "B"), Rename(date(2023, 8, 1), "B", "C")]
+
+
+def _store_chain(client, splits):
+    for table in ("price_history_backup", "price_rename_log"):
+        client.command(f"DROP TABLE IF EXISTS {table}")
+    for table in ("sep", "actions"):
+        client.command(f"TRUNCATE TABLE {table}")
+    client.insert("sep", [["A", date(2023, 1, 3), 60.0, 60.0, 60.0, 60.0, 100.0, 60.0, 60.0, datetime(2023, 1, 10)]],
+                  column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj",
+                                "lastupdated"])
+    _list_company_as(client, "C")
+    client.insert("actions", [[r.date, "tickerchangefrom", r.new, r.old] for r in CHAIN],
+                  column_names=["date", "action", "ticker", "contraticker"])
+    client.insert("actions", [[day, "split", ticker, ratio] for ticker, day, ratio in splits],
+                  column_names=["date", "action", "ticker", "value"])
+
+
+@needs_local
+@pytest.mark.parametrize("old_splits, new_splits, later, close", [
+    # close is what OLD's 60.0 of 2023-01-03 becomes; None where the rename is refused.
+    ([(MARCH, 2.0)], [(MARCH, 2.0)], False, 30.0),                 # one split under both symbols
+    ([(MARCH, 2.0)], [], False, 30.0),
+    ([(MARCH, 2.0)], [(MARCH, 3.0)], False, None),                 # the symbols disagree
+    ([(MARCH, 2.0)], [(MARCH, None)], False, None),                # a blank or zero ratio beside a usable one
+    ([(MARCH, 2.0)], [(MARCH, 0.0)], False, None),
+    ([(MARCH, None)], [(MARCH, 2.0)], False, None),
+    ([], [(MARCH, 2.0)], False, None),                             # only the new symbol lists it
+    ([], [(JUNE, 2.0)], False, None),                              # and after the rename
+    ([], [(date(2023, 1, 9), 2.0)], False, 60.0),                  # before OLD's row was stored: already in it
+    ([], [(JUNE, 2.0)], True, None),                               # the company still held NEW
+    ([], [(date(2023, 8, 1), 2.0)], True, None),                   # the day it gave NEW up: either's
+    ([], [(OCTOBER, 2.0)], True, 60.0),                            # after it: another company's
+    ([(MARCH, 2.0)], [(OCTOBER, 3.0)], True, 30.0),
+])
+def test_with_no_shared_day_a_split_the_symbols_do_not_agree_on_refuses(stored, old_splits, new_splits, later, close):
+    """OLD became NEW on 2023-05-01; ``later``, NEW became LAST on 2023-08-01 and TICKERS lists LAST."""
+    for table in ("sep", "tickers", "actions"):
+        stored.command(f"TRUNCATE TABLE {table}")
+    stored.insert("sep", [["OLD", date(2023, 1, 3), 60.0, 60.0, 60.0, 60.0, 100.0, 60.0, 60.0, datetime(2023, 1, 10)]],
+                  column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj",
+                                "lastupdated"])
+    stored.insert("tickers", [["SEP", "42", "LAST" if later else "NEW", "2010-01-04", ""]],
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    renames = [[date(2023, 5, 1), "tickerchangefrom", "NEW", "OLD"]]
+    if later:
+        renames.append([date(2023, 8, 1), "tickerchangefrom", "LAST", "NEW"])
+    stored.insert("actions", renames, column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[day, "split", ticker, ratio] for ticker, splits in
+                              (("OLD", old_splits), ("NEW", new_splits), ("OTHER", [(MARCH, 7.0)]))
+                              for day, ratio in splits],
+                  column_names=["date", "action", "ticker", "value"])
+
+    result = PriceRenamer(stored).run()[0]
+
+    assert (result.rename.old, result.status, result.check) == (
+        ("OLD", REFUSED, NO_SCALE_FACTOR) if close is None else ("OLD", APPLIED, None))
+    assert [(b.date, b.close) for b in result.moved] == (
+        [] if close is None else [(date(2023, 1, 3), pytest.approx(close, rel=1e-12))])
+
+
+@needs_local
+@pytest.mark.parametrize("one_run", [True, False])
+@pytest.mark.parametrize("split_under, closes", [
+    # What A's 60.0 is under B, then under C; None where B to C is refused.
+    ([("A", MARCH, 2.0), ("B", MARCH, 2.0)], (30.0, None)),        # A to B counted it
+    ([("A", MARCH, 2.0), ("A", MARCH, 2.01), ("B", MARCH, 2.0)], (pytest.approx(60 / 2.01), None)),
+    ([("A", MARCH, 2.0)], (30.0, 30.0)),
+])
+def test_a_chain_never_counts_a_split_listed_under_two_of_its_symbols_twice(stored, split_under, closes, one_run):
+    """A became B on 2023-05-01 and B became C on 2023-08-01, with no shared day; A's row is from before the split."""
+    _store_chain(stored, split_under)
+    if one_run:
+        first, second = PriceRenamer(stored).run()
+    else:
+        first = _apply_a_to_b(stored)
+        [second] = [r for r in PriceRenamer(stored).run() if r.rename.old == "B"]
+    assert [b.close for b in first.moved] == [closes[0]]
+    assert (second.status, second.check) == ((REFUSED, NO_SCALE_FACTOR) if closes[1] is None else (APPLIED, None))
+    assert [b.close for b in second.moved] == ([] if closes[1] is None else [closes[1]])
+
+
+@needs_local
+def test_a_chain_with_two_different_splits_gets_both(stored):
+    """A's 2-for-1 is counted when A becomes B; B's 3-for-1 comes after that run, and counts when B becomes C."""
+    _store_chain(stored, [("A", MARCH, 2.0)])
+    first = _apply_a_to_b(stored)
+    stored.insert("actions", [[JUNE, "split", "B", 3.0]], column_names=["date", "action", "ticker", "value"])
+    [second] = [r for r in PriceRenamer(stored, apply=True).run() if r.rename.old == "B"]
+    assert ([b.close for b in first.moved], [b.close for b in second.moved]) == ([30.0], [10.0])
+    assert stored.query("SELECT ticker, close FROM sep FINAL").result_rows == [("C", 10.0)]
+
+
+@needs_local
+def test_a_split_counted_before_a_run_stopped_is_not_counted_again(stored, monkeypatch):
+    """The run that moved A's row to B stopped before its log row, so the next one finds nothing left to move."""
+    _store_chain(stored, [("A", MARCH, 2.0), ("B", MARCH, 2.0)])
+    _list_company_as(stored, "B")
+    insert = PriceRenamer(stored, apply=True).client.insert
+
+    def stop_at_the_log(table, *args, **kwargs):
+        if table == "price_rename_log":
+            raise RuntimeError("stopped")
+        return insert(table, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(stored, "insert", stop_at_the_log)
+        with pytest.raises(RuntimeError, match="stopped"):
+            PriceRenamer(stored, apply=True).run(CHAIN[:1])
+    assert stored.query("SELECT ticker, close FROM sep FINAL ORDER BY ticker").result_rows == [("A", 60.0), ("B", 30.0)]
+    _list_company_as(stored, "C")
+    first, second = PriceRenamer(stored).run()
+    assert (first.status, first.moved, len(first.superseded)) == (APPLIED, [], 1)
+    assert (second.status, second.check, second.moved) == (REFUSED, NO_SCALE_FACTOR, [])
+
+
+@needs_local
+@pytest.mark.parametrize("listed_from, split_day, new_lists_it, close", [
+    # A became B on 2023-05-01. close is what A's 60.0 becomes; None where the rename is refused.
+    (date(2023, 9, 1), OCTOBER, False, 60.0),       # the next A's split
+    (date(2023, 9, 1), date(2023, 9, 1), False, 60.0),
+    (date(2023, 9, 1), date(2023, 5, 1), False, 30.0),  # the day of the rename: still the company's
+    (date(2023, 9, 1), date(2023, 5, 3), False, None),  # nobody else is listed yet: the company's own, dated late?
+    (None, OCTOBER, False, None),
+    (date(2023, 9, 1), OCTOBER, True, None),        # B lists it too, so it may be the company's
+])
+def test_a_split_of_the_old_symbol_after_the_rename(stored, listed_from, split_day, new_lists_it, close):
+    _store_chain(stored, [])
+    stored.command("TRUNCATE TABLE actions")
+    stored.command("TRUNCATE TABLE tickers")
+    stored.insert("tickers", [["SEP", "42", "B", "2010-01-04", ""]]
+                  + ([["SEP", "77", "A", listed_from.isoformat(), ""]] if listed_from else []),
+                  column_names=["table", "permaticker", "ticker", "firstpricedate", "lastpricedate"])
+    stored.insert("actions", [[CHAIN[0].date, "tickerchangefrom", "B", "A"]],
+                  column_names=["date", "action", "ticker", "contraticker"])
+    stored.insert("actions", [[split_day, "split", ticker, 2.0] for ticker in ("A", "B")[:1 + new_lists_it]],
+                  column_names=["date", "action", "ticker", "value"])
+    [result] = PriceRenamer(stored).run()
+    assert (result.status, result.check) == ((REFUSED, NO_SCALE_FACTOR) if close is None else (APPLIED, None))
+    assert [b.close for b in result.moved] == ([] if close is None else [close])
+
+
+def test_symbols_reached_by_two_renames_carry_the_first_ones_splits():
+    # A's rows went on to C through B, so a split listed under both A and C may already be in them.
+    client = _FakeClient({}, [], [], splits=[("A", MARCH, 2.0), ("C", MARCH, 2.0), ("C", JUNE, 3.0)],
+                         applied=[("sep", date(2023, 8, 1), "B", "C"), ("sep", date(2023, 5, 1), "A", "B")])
+    renamer = PriceRenamer(client)
+    renamer._load_reference()
+    onward = Rename(date(2023, 11, 1), "C", "D")
+    assert renamer._splits_for("sep", onward, None) == [(MARCH, None), (JUNE, 3.0)]
+    assert renamer._splits_for("sfp", onward, None) == [(MARCH, 2.0), (JUNE, 3.0)], "only sep's rows moved"
+
+
+@pytest.mark.parametrize("unusable", [None, 0.0, -2.0, float("nan")])
+def test_a_ratio_that_is_not_usable_leaves_the_days_split_without_one(unusable):
+    assert one_split_a_date([(MARCH, 2.0), (JUNE, 4.0), (MARCH, unusable)]) == [(MARCH, None), (JUNE, 4.0)]
 
 
 def test_rows_rescaled_by_overlap_then_carried_on_without_overlap_take_each_split_once():

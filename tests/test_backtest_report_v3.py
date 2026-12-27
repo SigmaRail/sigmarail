@@ -89,7 +89,8 @@ def _equity_chart(days, equity):
     return {"charts": {"Strategy Equity": {"series": {"Equity": {"values": values}}}}}
 
 
-def _benchmark_statistics_client(days, equity, closes, *, session_equity=True, chart_in="backtest_results"):
+def _benchmark_statistics_client(days, equity, closes, *, session_equity=True, chart_in="backtest_results",
+                                 total_return=TOTAL_RETURN):
     """A run with the stored Strategy Equity chart, its sessions' equity and a captured SPY with
     no actions. ``session_equity=False`` is a run whose sessions recorded no equity."""
     captured = {"symbol": "SPY", "price_basis": "raw", "corporate_actions": [],
@@ -98,7 +99,8 @@ def _benchmark_statistics_client(days, equity, closes, *, session_equity=True, c
     if not session_equity:
         sessions = [{key: value for key, value in session.items() if key != "equity"} for session in sessions]
     return _Client({"v3_sessions": json.dumps({**V3_SESSIONS, "sessions": sessions, "benchmark": captured}),
-                    chart_in: json.dumps(_equity_chart(days, equity))}, benchmark_closes={})
+                    chart_in: json.dumps(_equity_chart(days, equity))}, benchmark_closes={},
+                   total_return=total_return)
 
 
 def test_report_alpha_beta_and_information_ratio_come_from_the_run_and_its_benchmark():
@@ -188,7 +190,44 @@ def test_the_benchmark_panel_shows_unknown_not_a_stand_in_on_fewer_than_three_se
                  "information_ratio", "up_market_capture", "down_market_capture", "var_95", "cvar_95"):
         assert panel[name] is None, name
         assert panel["unknown"][name] == reason
-    assert (panel["strategy_total_return"], panel["benchmark_total_return"]) == (0.1, 0.05)
+    assert (panel["strategy_total_return"], panel["benchmark_total_return"]) == (TOTAL_RETURN, 0.05)
+
+
+# A run that decides at the close bought $100,000 of stock in its first session at 25 bps of
+# slippage: $100,000 starting cash, $99,750 at the first close, $103,100 at the last.
+FIRST_SESSION_TRADED = (["2025-06-02", "2025-06-03", "2025-06-04", "2025-06-05"],
+                        [99750.0, 109725.0, 98752.5, 103100.0], [100.0, 105.0, 99.75, 104.7375])
+
+
+def test_the_benchmark_panel_and_the_report_show_one_total_return_when_the_first_session_traded():
+    """#1546: the panel divided by the first recorded equity (103,100 / 99,750 - 1 = 3.36%); the
+    report's 3.1% is over the starting cash."""
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client = _benchmark_statistics_client(*FIRST_SESSION_TRADED, total_return=0.031)
+
+    report = get_backtest_report(client, RUN_ID)["metrics"]
+    panel = get_run_benchmark_comparison(client, RUN_ID, benchmark="SPY")
+
+    assert panel["metrics"]["strategy_total_return"] == report["total_return"] == 0.031
+    assert "strategy_total_return" not in panel["metrics"]["unknown"]
+    # The chart still starts both lines at 100 on the first close.
+    assert (panel["series"][0]["strategy_normalized"], panel["series"][0]["benchmark_normalized"]) == (100.0, 100.0)
+
+
+@pytest.mark.parametrize("stored", [None, float("nan")])
+def test_a_run_without_a_total_return_has_none_in_the_benchmark_panel_and_says_why(stored):
+    from screens.run_artifacts import get_run_benchmark_comparison
+
+    client = _benchmark_statistics_client(*FIRST_SESSION_TRADED, total_return=stored)
+
+    panel = get_run_benchmark_comparison(client, RUN_ID, benchmark="SPY")["metrics"]
+
+    assert panel["strategy_total_return"] is None
+    assert panel["unknown"]["strategy_total_return"] == "The run recorded no total return."
+    # The other figures don't depend on it.
+    assert panel["benchmark_total_return"] == 0.0474
+    assert panel["up_market_capture"] is not None and "up_market_capture" not in panel["unknown"]
 
 
 def test_without_recorded_session_equity_the_panel_and_the_report_are_both_unknown():
@@ -244,7 +283,8 @@ class _Rows:
 class _Client:
     """Answers the report's ClickHouse queries from one synthetic v3 run."""
 
-    def __init__(self, artifacts, benchmark_closes=None):
+    def __init__(self, artifacts, benchmark_closes=None, total_return=TOTAL_RETURN):
+        self.total_return = total_return
         self.artifacts = artifacts
         self.benchmark_closes = BENCHMARK_CLOSES if benchmark_closes is None else benchmark_closes
         self.benchmark_queries = []
@@ -264,7 +304,7 @@ class _Client:
                        "git_commit", "git_branch", "image"]
             row = {name: None for name in columns}
             row.update(run_id=RUN_ID, period_start="2025-06-02", period_end="2025-06-16",
-                       total_return=TOTAL_RETURN, total_orders=2, total_fees=2.0, start_equity=100000.0)
+                       total_return=self.total_return, total_orders=2, total_fees=2.0, start_equity=100000.0)
             return _Rows(columns, [tuple(row[name] for name in columns)])
         if "length(artifact_json)" in sql:
             return _Rows(["artifact_type", "json_bytes"], [(t, len(j)) for t, j in self.artifacts.items()])

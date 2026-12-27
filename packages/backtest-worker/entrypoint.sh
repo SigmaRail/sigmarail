@@ -27,6 +27,20 @@ if [ ! -f "$lean_root/lean.json" ]; then
   exit 2
 fi
 
+# #1541: LEAN's symbol and market hours files are the committed ones, whatever the workspace
+# holds. Each is moved into place, so a LEAN already reading the old one never sees half a file.
+for file in symbol-properties/symbol-properties-database.csv market-hours/market-hours-database.json; do
+  mkdir -p "$lean_root/data/${file%/*}"
+  cp "/app/lean-workspace/data/$file" "$lean_root/data/$file.new"
+  mv -f "$lean_root/data/$file.new" "$lean_root/data/$file"
+done
+
+# The LEAN CLI otherwise downloads both files from GitHub again each day. It skips that when this
+# setting, in its own config file, is not a time. Written here because "lean config set" is itself
+# a LEAN CLI command, which would download them first.
+mkdir -p "$HOME/.lean"
+printf '{"database-update-frequency": "_"}\n' > "$HOME/.lean/config"
+
 # #210: fail at startup, not at the first backtest, if Python would load a sigmarail_lab
 # other than this image's (/workspace/src), for example an old copy in the venv.
 python - <<'PY'

@@ -20,6 +20,7 @@ data/
 !packages/sigmarail-spec/src/sigmarail_spec/data/data/
 !packages/sigmarail-spec/src/sigmarail_spec/data/**/*.json
 !packages/sigmarail-spec/src/sigmarail_spec/data/data/**/*.json
+!deploy/lean/data/
 logs/
 .runtime/
 .worktrees/

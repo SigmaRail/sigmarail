@@ -24,6 +24,7 @@ const PLAIN_STYLE = `
 :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
 body { margin: 0; padding: 12px; }
 h1 { font-size: 16px; margin: 0 0 8px; }
+h2 { font-size: 14px; margin: 0 0 8px; }
 p { margin: 6px 0; }
 section { border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); margin-top: 12px; padding-top: 12px; }
 button { font: inherit; padding: 6px 12px; }
