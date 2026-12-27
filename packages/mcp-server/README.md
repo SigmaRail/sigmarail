@@ -358,7 +358,9 @@ Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built f
 
 `apps/panel-test` is a throwaway test: it draws, one button calls a read tool, one calls a save
 tool that names a strategy that does not exist, and one asks the chat app to post a message into the
-chat.
+chat. It also draws two charts of made-up lines, and says whether the chat app gave it the field its
+opening query marks `@private`. The server leaves such a field out of the answer the model reads and
+puts the whole answer in the result's `_meta.structuredContent`.
 
 `apps/strategy-change` is the strategy change panel. The assistant opens it with
 `TrySigmaRailStrategyEdit`, and the panel can call only that tool and `EditSigmaRailStrategy`.
