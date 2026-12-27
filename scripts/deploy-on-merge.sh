@@ -29,14 +29,20 @@
 
 set -uo pipefail
 
+# The App's gh and git: this script posts as the App, never with a person's login (#1590).
+APP_BIN="$HOME/.config/sigmarail-build/bin"
+if [ ! -x "$APP_BIN/gh" ] || [ ! -x "$APP_BIN/git" ]; then
+  echo "deploy: the SigmaRail App's gh and git are not in $APP_BIN; refusing to run with a person's login" >&2
+  exit 2
+fi
+
 # Run from a private copy: the fast-forward below may rewrite this file while bash reads it.
 if [ -z "${SIGMARAIL_DEPLOY_COPY:-}" ]; then
   copy="$(mktemp /tmp/sigmarail-deploy-on-merge.XXXXXX)" || exit 2
   cp "$0" "$copy" && chmod +x "$copy" || exit 2
   SIGMARAIL_DEPLOY_COPY="$copy" exec /bin/bash "$copy" "$@"
 fi
-# The App's gh and git come first: this script posts as the App, never as a person (#1590).
-export PATH="$HOME/.config/sigmarail-build/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+export PATH="$APP_BIN:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 REPO="${SIGMARAIL_PRIMARY_CHECKOUT:-$HOME/FinanceProjects/sigmarail}"
 COMPOSE_FILE="$REPO/deploy/compose.primary.yml"
