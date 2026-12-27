@@ -119,7 +119,7 @@ class SAMLMetadataView(View):
         )
 
 
-@method_decorator(ratelimit(key="ip", rate="20/m", method="GET", block=True), name="get")
+@method_decorator(ratelimit(key="ip", rate="20/m", method=["GET", "HEAD"], block=True), name="get")
 class SAMLLoginView(View):
     """Initiate SAML SSO login with rate limiting."""
 
@@ -285,7 +285,7 @@ class SAMLACSView(View):
 # ==================
 
 
-@method_decorator(ratelimit(key="ip", rate="20/m", method="GET", block=True), name="get")
+@method_decorator(ratelimit(key="ip", rate="20/m", method=["GET", "HEAD"], block=True), name="get")
 class OIDCLoginView(View):
     """Initiate OIDC SSO login with rate limiting."""
 
