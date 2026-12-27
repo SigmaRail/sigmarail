@@ -686,6 +686,8 @@ def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
         "corporate_actions": actions,
         # The harness records every split and dividend slice it sees, held or not.
         "corporate_action_slices_seen": len({a.get("session") for a in actions}),
+        # An empty list records that the run met none; a record without the list says nothing (#1564).
+        "corporate_actions_recorded": isinstance(v3_sessions.get("corporate_actions"), list),
         "daily_snapshots": snapshots,
         "final": final,
     }
@@ -1038,15 +1040,15 @@ def _validity_warnings(
         # #540: the action is the warning's "change" text, the same one warning_details carries.
         warnings.append({"code": code, "message": message, "action": WARNING_GUIDE[code][1], **fields})
 
-    # #862: the Architect's plain words.
+    # #1562: about the data only; "evidence" and "exploratory" are Risk's sign-off's words (ADR 0036).
     add("quality_unverified",
-        "Exploratory result: the data behind it hasn't been certified yet, which is true of every "
-        "run today. Fine for comparing ideas; not yet evidence for trading.")
+        "The data behind this run hasn't been certified yet, which is true of every run today. "
+        "Treat its results as provisional.")
     finding = _accounting_finding(accounting, accounting_summary)
     if finding is not None and finding[0] == "missing":
         add("accounting_unreconciled",
             f"The run's cash and positions couldn't be checked against its trades: {finding[1]}. "
-            "The returns come from LEAN's equity and are unaffected.")
+            "The returns come from the account value the backtest engine recorded and are unaffected.")
     elif finding is not None:
         _, cash_residual, equity_residual = finding
         add("accounting_unreconciled",
@@ -1057,8 +1059,8 @@ def _validity_warnings(
         add("benchmark_invalid_or_unavailable", "Benchmark-relative metrics are unavailable.")
     if benchmark.get("status") == "available" and benchmark.get("captured_with_run") is False:
         add("benchmark_read_at_report_time",
-            f"Benchmark: {benchmark.get('ticker')} total return from {benchmark.get('source')}, "
-            f"read {benchmark.get('read_on')}; {BENCHMARK_READ_AT_REPORT_TIME}.")
+            f"The benchmark ({benchmark.get('ticker')}) wasn't saved with this run. Its total return uses "
+            f"prices read on {benchmark.get('read_on')}, so it can differ from what the run saw.")
     if costs is not None and costs.get("stated") is not True:
         add("costs_unstated", "The run did not state fees and slippage; results are not cost-adjusted.")
     if price_gaps and (price_gaps.get("unsized_orders") or price_gaps.get("rejected_orders")
@@ -1082,6 +1084,27 @@ def _dollars(amount: Decimal) -> str:
     return f"${abs(amount):,.2f}"
 
 
+#: ``missing_evidence`` entries as the accounting warning says them (#1562); the entries stay as they are.
+MISSING_EVIDENCE_WORDS = {
+    "initial cash balance": "its starting cash",
+    "final cash balance": "its final cash",
+    "daily cash and position-mark snapshots": "its daily cash and position values",
+    "complete submitted-order records": "its order records",
+    "terminal mark for one or more open holdings": "the final price of one or more open positions",
+    "fee amount or currency on one or more fills": "the fee on one or more fills",
+    "evidence that corporate-action slices were observed": "a record of whether splits or dividends occurred",
+}
+#: The one entry that carries values: the order IDs follow it, joined with ",".
+CONFLICTING_ORDERS_ENTRY = "consistent submitted-order identity for order IDs "
+
+
+def _missing_evidence_words(entry: str) -> str:
+    if entry.startswith(CONFLICTING_ORDERS_ENTRY):
+        order_ids = entry.removeprefix(CONFLICTING_ORDERS_ENTRY).split(",")
+        return "matching details for these orders: " + ", ".join(order_ids)
+    return MISSING_EVIDENCE_WORDS.get(entry, entry)
+
+
 def _accounting_finding(reconciliation: dict[str, Any], summary: dict[str, Any] | None) -> tuple | None:
     """Why a run's accounting isn't reconciled (#862), or ``None`` when it is.
 
@@ -1100,7 +1123,7 @@ def _accounting_finding(reconciliation: dict[str, Any], summary: dict[str, Any] 
         if not missing and not isinstance(bridge, dict):
             missing.append("a fee or price on one or more fills")
         if missing:
-            return "missing", "; ".join(missing)
+            return "missing", "the run's record is missing " + "; ".join(map(_missing_evidence_words, missing))
         try:
             cash = Decimal(str(bridge["residual"]))
             if summary.get("final_holdings_count"):
@@ -1108,7 +1131,7 @@ def _accounting_finding(reconciliation: dict[str, Any], summary: dict[str, Any] 
             else:
                 equity = Decimal(str(summary["final_equity"])) - Decimal(str(summary["final_cash"]))
         except (InvalidOperation, ValueError, TypeError, KeyError):
-            return "missing", "the final value of one or more open positions"
+            return "missing", "the run's record is missing the final value of one or more open positions"
         if abs(cash) <= ACCOUNTING_TOLERANCE and abs(equity) <= ACCOUNTING_TOLERANCE:
             return None
         return "imbalance", cash, equity
@@ -1131,12 +1154,11 @@ def _warning_items(run: dict[str, Any], artifact_types: list[str]) -> list[tuple
     """The run-row warnings as (code, message); ``_warnings`` returns their messages."""
     items: list[tuple[str, str]] = []
     if run.get("git_commit") in ("local", "", None):
-        items.append(("commit_not_recorded", "git_commit is local — MCP path did not record repo SHA"))
+        items.append(("commit_not_recorded",
+                      "The code version this run used wasn't recorded, so the run can't be tied to an exact build."))
     total_orders = run.get("total_orders")
     if total_orders == 0:
-        items.append(("no_orders",
-                      ("total_orders is 0 — empty universe or no fills; verify SIGMARAIL_API_URL "
-                      "and vera_query_service logs")))
+        items.append(("no_orders", "This run placed no orders, so it has no trades to judge."))
     if not run.get("ir_content_hash"):
         items.append(("strategy_hash_missing", "ir_content_hash missing — lineage weaker than CI runs"))
     if "summary" not in artifact_types:
@@ -1174,8 +1196,8 @@ WARNING_GUIDE: dict[str, tuple[str, str]] = {
         "The run row records no strategy schema version. The results are unaffected.",
         "Nothing in the strategy or run settings changes it."),
     "quality_unverified": (
-        ("No data-quality certification exists yet for any data, so every run is exploratory and "
-        "carries this warning; it says nothing about this run in particular."),
+        ("No data has been certified yet, so every run carries this warning. It is about the data, "
+        "not about this run in particular or Risk's sign-off."),
         "Nothing in the strategy or run settings changes it."),
     "accounting_unreconciled": (
         ("The report checks the run's cash and positions against its own trades. Either evidence "
@@ -1359,7 +1381,7 @@ def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[st
             by_id[order_id] = row
         orders = [row for key, row in sorted(by_id.items()) if key not in conflicting_order_ids]
         if conflicting_order_ids:
-            missing.append("consistent submitted-order identity for order IDs " + ",".join(sorted(conflicting_order_ids)))
+            missing.append(CONFLICTING_ORDERS_ENTRY + ",".join(sorted(conflicting_order_ids)))
     action_counts: dict[str, int] = defaultdict(int)
     for action in actions:
         if isinstance(action, dict):
@@ -1379,7 +1401,8 @@ def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[st
         missing.append("terminal mark for one or more open holdings")
     if fills and fills_with_fee != len(fills):
         missing.append("fee amount or currency on one or more fills")
-    if ledger and ledger.get("corporate_action_slices_seen", 0) <= 0:
+    if (ledger and not ledger.get("corporate_actions_recorded")
+            and ledger.get("corporate_action_slices_seen", 0) <= 0):
         missing.append("evidence that corporate-action slices were observed")
 
     initial_cash = initial.get("cash")
