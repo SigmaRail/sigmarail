@@ -855,23 +855,12 @@ def v3_classification(v3_sessions: Any) -> dict[str, Any] | None:
             "share_not_point_in_time": (not_pit / rows) if rows else None}
 
 
-def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
-    """A version 3 run's trades grouped by the setup that opened them (ADR 0040).
+def v3_trades(v3_sessions: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every trade a version 3 run opened, closed ones first, each with its ``fills`` (order and event).
 
-    A trade runs from the fill that opens a position to the fill that closes it. Its setup
-    is the opening order's ``setup``, which is the position's ``pos.entry_setup``. Each
-    group sums its closed trades' gross realized P&L at average cost, before fees, and their
-    fees separately; open trades are only counted.
-    Splits rescale the held quantity, so cash in lieu of fractional shares is not counted.
-    Runs recorded before ADR 0040 have no setups and group under ``null``.
-
-    Each trade also carries ``entry_setup`` and ``setup_source``, and ``by_entry_setup`` groups
-    on it: the recorded setup where there is one, else the id of the Alpha rule whose insight
-    the trace shows for the symbol at entry, which is what ADR 0040 rule 1 makes the setup when
-    a rule names none (#452).
+    A trade runs from the fill that opens a position to the fill that closes it; ``exit_time`` is
+    None while it is open. The report's trades and the trade explainer both read this one walk.
     """
-    if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
-        return None
     alpha_rules = _v3_alpha_insight_rules(v3_sessions)
     events: list[tuple[str, int, int, dict[str, Any]]] = []
     for order in v3_sessions.get("orders") or []:
@@ -881,6 +870,7 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
             if isinstance(event, dict) and event.get("fill_quantity") and event.get("time"):
                 events.append((str(event["time"]), 1, int(order.get("order_id") or 0), {
                     "symbol": str(order.get("symbol") or ""), "setup": order.get("setup"),
+                    "order": order, "event": event,
                     "session": str(order.get("submitted_for") or str(event["time"])[:10]),
                     "quantity": int(event["fill_quantity"]), "price": float(event.get("fill_price") or 0.0),
                     "fee": float(event.get("fee") or 0.0)}))
@@ -906,7 +896,8 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
             entry_setup, source = _entry_setup(event["setup"], alpha_rules.get(symbol), event["session"])
             trade = open_trades[symbol] = {"symbol": symbol, "setup": event["setup"], "entry_time": time,
                                            "entry_setup": entry_setup, "setup_source": source,
-                                           "quantity": 0, "cost": 0.0, "pnl": 0.0, "fees": 0.0}
+                                           "quantity": 0, "cost": 0.0, "pnl": 0.0, "fees": 0.0, "fills": []}
+        trade["fills"].append({"order": event["order"], "event": event["event"]})
         trade["fees"] += event["fee"]
         if quantity > 0:
             trade["cost"] += quantity * price
@@ -920,20 +911,46 @@ def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
         if trade["quantity"] == 0:
             closed.append({"symbol": symbol, "setup": trade["setup"], "entry_time": trade["entry_time"],
                            "exit_time": time, "gross_pnl": round(trade["pnl"], 2), "fees": round(trade["fees"], 2),
-                           "entry_setup": trade["entry_setup"], "setup_source": trade["setup_source"]})
+                           "entry_setup": trade["entry_setup"], "setup_source": trade["setup_source"],
+                           "fills": trade["fills"]})
             del open_trades[symbol]
+    return closed + [{"symbol": t["symbol"], "setup": t["setup"], "entry_time": t["entry_time"], "exit_time": None,
+                      "entry_setup": t["entry_setup"], "setup_source": t["setup_source"], "fills": t["fills"]}
+                     for t in open_trades.values()]
 
-    by_entry_setup = _group_trades(closed, open_trades.values(), "entry_setup")
+
+def v3_trades_by_setup(v3_sessions: Any) -> dict[str, Any] | None:
+    """A version 3 run's trades grouped by the setup that opened them (ADR 0040).
+
+    A trade runs from the fill that opens a position to the fill that closes it. Its setup
+    is the opening order's ``setup``, which is the position's ``pos.entry_setup``. Each
+    group sums its closed trades' gross realized P&L at average cost, before fees, and their
+    fees separately; open trades are only counted.
+    Splits rescale the held quantity, so cash in lieu of fractional shares is not counted.
+    Runs recorded before ADR 0040 have no setups and group under ``null``.
+
+    Each trade also carries ``entry_setup`` and ``setup_source``, and ``by_entry_setup`` groups
+    on it: the recorded setup where there is one, else the id of the Alpha rule whose insight
+    the trace shows for the symbol at entry, which is what ADR 0040 rule 1 makes the setup when
+    a rule names none (#452).
+    """
+    if not isinstance(v3_sessions, dict) or v3_sessions.get("kind") != "sigmarail.v3.sessions":
+        return None
+    trades = [{k: v for k, v in trade.items() if k != "fills"} for trade in v3_trades(v3_sessions)]
+    closed = [t for t in trades if t["exit_time"] is not None]
+    still_open = [t for t in trades if t["exit_time"] is None]
+
+    by_entry_setup = _group_trades(closed, still_open, "entry_setup")
     sources: dict[str, int] = {}
-    for trade in [*closed, *open_trades.values()]:
+    for trade in [*closed, *still_open]:
         sources[trade["setup_source"]] = sources.get(trade["setup_source"], 0) + 1
     for row in by_entry_setup:
-        row["setup_sources"] = sorted({t["setup_source"] for t in [*closed, *open_trades.values()]
+        row["setup_sources"] = sorted({t["setup_source"] for t in [*closed, *still_open]
                                        if t["entry_setup"] == row["entry_setup"]})
     return {
         "definition": "trades grouped by pos.entry_setup (ADR 0040); closed trades' gross realized P&L "
                       "at average cost, fees separate; open trades counted only",
-        "by_setup": _group_trades(closed, open_trades.values(), "setup"),
+        "by_setup": _group_trades(closed, still_open, "setup"),
         "closed_trades": closed,
         "by_entry_setup": by_entry_setup,
         "setup_sources": {source: {"trades": count, "meaning": SETUP_SOURCES[source]}
