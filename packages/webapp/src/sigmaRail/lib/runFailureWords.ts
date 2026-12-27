@@ -25,6 +25,11 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     sentence: "The run was queued without its strategy, date range or run settings.",
     next: "Submit it again from the strategy.",
   },
+  {
+    test: /^This backtest didn't start because LEAN's market hours file or symbol file is missing\./,
+    sentence: "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+    next: "Restart the backtest worker, then run the backtest again.",
+  },
   { test: /killed for memory \(OOMKilled|reported an out-of-memory kill/i, ...OUT_OF_MEMORY },
   {
     test: /^(?![\s\S]*(?:Received ClickHouse|ClickHouse(?:DataProvider|Error|Exception)|clickhouse_connect))[\s\S]*No space left on device/i,

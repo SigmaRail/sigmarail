@@ -136,8 +136,38 @@ def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
 
 def test_v3_jobs_never_detach(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
     with pytest.raises(ValueError, match="blocking"):
         runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=True)
+
+
+def _lean_files(workspace: Path) -> None:
+    """The two files a run needs in its LEAN workspace (#1541)."""
+    for name in ("symbol-properties/symbol-properties-database.csv", "market-hours/market-hours-database.json"):
+        path = workspace / "data" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("synthetic")
+
+
+@pytest.mark.parametrize("missing", [
+    "symbol-properties/symbol-properties-database.csv", "market-hours/market-hours-database.json"])
+def test_run_job_without_either_lean_file_is_refused_before_its_capture_and_lean(tmp_path, monkeypatch, missing):
+    def never(*args, **kwargs):
+        raise AssertionError("a refused run reads no data and starts no LEAN")
+
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", never)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    monkeypatch.setattr(runner.subprocess, "Popen", never)
+    _lean_files(tmp_path)
+    (tmp_path / "data" / missing).unlink()
+
+    with pytest.raises(runner.BacktestRefused) as refused:
+        runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+
+    assert str(refused.value) == (
+        "This backtest didn't start because LEAN's market hours file or symbol file is missing. "
+        "Restart the backtest worker, then run the backtest again.")
+    assert not (tmp_path / ".sigmarail").exists()  # nothing was staged
 
 
 def _open_unnamed_files() -> int:
@@ -157,6 +187,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     screener = _SpyScreener()
     monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", lambda: screener)
     monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
     monkeypatch.setattr(runner, "python_for_lean", lambda: "python")
     monkeypatch.setattr(runner, "_clickhouse_host_for_lean_container", lambda: "ch-host")
     statuses = []
@@ -388,6 +419,7 @@ def test_a_failure_after_the_capture_frees_its_file():
 def test_a_failure_while_staging_the_package_frees_the_captured_rows(tmp_path, monkeypatch):
     monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", _SpyScreener)
     monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
     monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: True)
     monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
 
@@ -405,6 +437,7 @@ def test_run_job_v3_cancelled_during_capture_never_starts_lean(tmp_path, monkeyp
     screener = _SpyScreener()
     monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", lambda: screener)
     monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
     statuses = []
     monkeypatch.setattr(runner, "_update_postgres_job",
                         lambda job_id, *, status, **kw: statuses.append(status) and False)

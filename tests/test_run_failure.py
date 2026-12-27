@@ -267,6 +267,20 @@ def test_a_full_disk_is_named_wherever_the_run_met_it():
     assert (other["code"], other["retry_may_help"]) == ("worker_error", True)
 
 
+def test_a_run_refused_for_a_missing_lean_file_says_so_and_what_to_do():
+    """#1541: the refusal's own words, split into what happened and what to do."""
+    refusal = ("This backtest didn't start because LEAN's market hours file or symbol file is missing. "
+               "Restart the backtest worker, then run the backtest again.")
+    assert failure_reason("failed", refusal) == {
+        "code": "worker_error",
+        "label": "Worker error",
+        "sentence": "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+        "next_step": "Restart the backtest worker, then run the backtest again.",
+        "retry_may_help": False,  # not until the worker is restarted
+        "details": refusal,
+    }
+
+
 def test_only_failed_jobs_have_a_reason_and_an_empty_error_says_so():
     assert failure_reason("cancelled", "Cancelled by user") is None
     assert failure_reason("done", "") is None
