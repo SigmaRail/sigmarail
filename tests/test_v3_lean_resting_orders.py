@@ -11,6 +11,9 @@ the pivot (``as_raw`` of ``high_5d``, ADR 0043) is a stated 105.
 * D4: the bar opens at 101 and its low reaches 98, so the protective stop fills at 99.75.
 * D5, D6: the strategy is flat again and places the entry again; neither bar reaches 105.
 
+The second case trades at the close (ADR 0096): an add whose own bar reaches the stop it raised
+(#1545).
+
 Run with ``SIGMARAIL_LEAN_SMOKE=1 pytest --sigmarail-clickhouse tests/test_v3_lean_resting_orders.py``.
 """
 
@@ -126,3 +129,86 @@ def test_a_buy_stop_expires_fills_at_the_pivot_and_its_protective_stop_fills(pyt
     # The protective stop rested at the attached price and belonged to the entry.
     protective = artifact["orders"][2]
     assert (protective["stop"], protective["entry_order_id"]) == (pytest.approx(99.75), entry["order_id"])
+
+
+ADD_DATABASE = "sigmarail_v3_add_and_stop"
+ADD_SESSIONS = SESSIONS[:4]
+#: D0 decides the entry, D1 fills it and decides the add, D2 fills the add and reaches its stop.
+ADD_BARS = [(100, 101, 99, 100), (100, 104, 99, 104), (101.5, 108, 101, 103), (103, 104, 102, 103)]
+#: The buy stop and the attached stop each session's decision reads.
+ADD_LEVELS = [(101.0, 90.0), (106.0, 102.0), (110.0, 95.0), (110.0, 95.0)]
+
+
+def add_strategy() -> dict:
+    """20% through the buy stop at a close of 100 or less, 40% at a close of 104 or more, else out."""
+    doc = strategy()
+    doc["name"] = "An add that raises the stop"
+    doc["schedule"] = {"decide": "at_close"}
+    doc["params"] = {}
+    fields = doc["universe"]["query"]["fields"]
+    fields["stop_raw"] = {"type": "as_raw", "of": ref("row", "low_5d")}
+    close = ref("row", "closeunadj")
+    enter = {"type": "lte", "left": close, "right": lit(100)}
+    add = {"type": "gte", "left": close, "right": lit(104)}
+    doc["portfolio"]["rules"] = [
+        {"id": name, "label": label, "when": when, "then": [{"type": "target_weight", "weight": lit(weight)}]}
+        for name, label, when, weight in (
+            ("p_enter", "Enter", enter, 0.2), ("p_add", "Add", add, 0.4),
+            ("p_exit", "Exit", {"type": "not", "item": {"type": "any", "items": [enter, add]}}, 0))]
+    doc["execution"]["rules"][0]["then"][0]["attach_stop"] = ref("row", "stop_raw")
+    return doc
+
+
+def add_package() -> dict:
+    doc = add_strategy()
+    capture = {"kind": "sigmarail.universe_capture", "version": 1, "fields": list(doc["universe"]["query"]["fields"]),
+               "members": {day: [{"ticker": TICKER, "closeunadj": float(bar[3]), "pivot_raw": buy, "stop_raw": stop}]
+                           for day, bar, (buy, stop) in zip(ADD_SESSIONS, ADD_BARS, ADD_LEVELS)}}
+    return build_run_package(doc, {}, {**RUN_SPEC, "end": ADD_SESSIONS[-1],
+                                       "data_snapshot": f"clickhouse:{ADD_DATABASE}.daily_prices"}, capture)
+
+
+def test_an_add_and_the_stop_it_raises_fill_in_one_bar_before_the_decision(pytestconfig, sigmarail_clickhouse_service,
+                                                                           tmp_path):
+    """#1545, ADR 0096 rule 5: D2's bar fills the add at 106 and its low of 101 reaches the add's
+    stop at 102, so the raised stop sells all 379 shares in D2, before D2's decision to exit."""
+    ch = sigmarail_clickhouse_service
+    assert ch is not None, "requires --sigmarail-clickhouse"
+    prices = [{"ticker": TICKER, "date": day, "open": float(o), "high": float(h), "low": float(lo), "close": float(c),
+               "volume": 1_000_000.0, "closeadj": float(c), "closeunadj": float(c)}
+              for day, (o, h, lo, c) in zip(ADD_SESSIONS, ADD_BARS)]
+    seed_database(ch, ADD_DATABASE, prices, tickers=[{
+        "table": "SEP", "permaticker": "SYN9003", "ticker": TICKER, "isdelisted": "N",
+        "firstpricedate": ADD_SESSIONS[0], "lastpricedate": ADD_SESSIONS[-1]}])
+    package = add_package()
+    package_hash = parse_run_package(package).package_hash
+    artifact = run_v3_package(
+        pytestconfig=pytestconfig, ch=ch, tmp_path=tmp_path, database=ADD_DATABASE, package=package,
+        package_hash=package_hash, job_id="sigmarail-v3-add-and-stop", strategy_id="add-raises-the-stop").artifact
+    assert artifact["run_package"]["package"] == package_hash
+    assert artifact["decide"] == "at_close"
+
+    # 20% of 100,000 at the 101 stop is 198 shares. At D1's close the account is worth
+    # 100,000 - 198 x 101 + 198 x 104 = 100,594; 40% of it at the 106 stop is 379, so 181 more.
+    # No order is a market sale: the shares are sold once, by the add's stop.
+    orders = [(o["order_type"], o["quantity"], o["stop"], o["status"], o["fill_quantity"], o["fill_price"])
+              for o in artifact["orders"]]
+    assert orders == [
+        ("stop_day", 198, pytest.approx(101.0), "filled", 198, pytest.approx(101.0)),
+        ("protective_stop", -198, pytest.approx(90.0), "canceled", 0, None),
+        ("stop_day", 181, pytest.approx(106.0), "filled", 181, pytest.approx(106.0)),
+        ("protective_stop", -379, pytest.approx(102.0), "filled", -379, pytest.approx(102.0)),
+    ], artifact["orders"]
+    add, raised = artifact["orders"][2:]
+    assert (raised["entry_order_id"], raised["assumed_fill"]) == (add["order_id"], True)
+    fills = [(e["fill_quantity"], e["time"]) for o in (add, raised) for e in o["events"] if e["fill_quantity"]]
+    assert fills == [(181, f"{ADD_SESSIONS[2]}T16:00:00"), (-379, f"{ADD_SESSIONS[2]}T16:00:00")]
+
+    # D2's rules exit (its close is 103), but the decision sees no shares, so it orders nothing.
+    decisions = {d["session"]: d for d in artifact["decisions"]}
+    assert [len(decisions[day]["intents"]) for day in ADD_SESSIONS] == [1, 1, 0, 0]
+    assert not any(decisions[day]["skipped"] for day in ADD_SESSIONS)
+    held = [session_record(artifact, day)["positions"].get(TICKER, {"quantity": 0})["quantity"] for day in ADD_SESSIONS]
+    assert held == [0, 198, 0, 0]
+    # 100,000 - 198 x 101 - 181 x 106 + 379 x 102 = 99,474.
+    assert session_record(artifact, ADD_SESSIONS[2])["cash"] == pytest.approx(99474.0, abs=0.005)
