@@ -70,7 +70,7 @@ def _algorithm(harness, tmp_path, monkeypatch):
     algorithm._package = types.SimpleNamespace(
         strategy={}, params={}, hashes={"package": "sha256:x"},
         run_spec=types.SimpleNamespace(to_dict=lambda: {"benchmark": "SPY"}))
-    algorithm._runtime = types.SimpleNamespace(records=[])
+    algorithm._runtime = types.SimpleNamespace(records=[], params={})
     algorithm._decide = lambda context: []
     algorithm._last_bars = {"AAA": Bar(date(2025, 6, 3), 20.0, 21.0, 19.0, 20.0, 1e5)}
     algorithm._benchmark = {"symbol": "SPY", "price_basis": "raw", "closes": [], "corporate_actions": []}

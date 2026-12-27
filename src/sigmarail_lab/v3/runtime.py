@@ -240,6 +240,8 @@ class StrategyRuntime:
             raise ValueError(f"capture lacks query fields {sorted(missing)}")
         if reads_market(dict(document)) and capture.market is None:
             raise ValueError("the strategy reads mkt or regime, but the capture has no market rows")
+        #: The market signals the strategy names, kept with each session (ADR 0147 rule 14).
+        self._market_fields = _market_fields(document)
         self.regime = RegimeState(self.doc.regime) if self.doc.regime is not None else None
         self.book = StateBook(cash=float(initial_cash))
         self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.limits_json())
@@ -428,6 +430,9 @@ class StrategyRuntime:
             regime = score, on = self.regime.update(market)
             record["regime"] = {"score": score, "on": on, "market_row": market is not None}
         common = universe_step.common_values(self.params, market, regime)
+        if self._market_fields:
+            # ADR 0147 rule 14: once per session, null where a signal is missing.
+            record["market"] = {name: _json_value(common[("mkt", name)]) for name in self._market_fields}
         rows = self.capture.rows(context.data_through)
         if rows is None:
             record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
@@ -656,6 +661,12 @@ class StrategyRuntime:
         if side_changed:
             record["side_changed"] = side_changed
         record["orders"] = [i.to_dict() for i in intents]
+        if intents:
+            # ADR 0147 rule 14: the screen row of each ticker ordered.
+            returned = {outcome.symbol for outcome in outcomes}
+            record["order_rows"] = _order_rows(intents, {
+                s: values for s, values in row_values.items()
+                if s in returned or self.capture.other(context.data_through, s) is not None})
         # ADR 0061 rule 1: each open position's stop in force after this decision, and the rule
         # that set it. A buy's attached stop joins when the buy fills.
         record["stops"] = [{"symbol": s, "stop": p.stop, "rule": p.stop_rule}
@@ -776,7 +787,9 @@ class StrategyRuntime:
         and each ``row`` field that a rule's condition references to the value it saw; ``null``
         is unknown. Only the fields a condition names are copied, never the whole row; with
         ``rows`` false (a Universe row the record doesn't keep) none are. Skipped rules
-        evaluated nothing and carry none. Market, regime and parameter values are not copied.
+        evaluated nothing and carry none. Market, regime and parameter values are not copied
+        here: the session's record holds ``market`` and ``regime`` once, and a backtest's file
+        holds ``params`` once (ADR 0147 rule 14).
         """
         out = _trace_json(trace, **extra)
         for rule in out["rules"]:
@@ -1103,6 +1116,34 @@ def _state_refs(expr, *, also: tuple[str, ...] = ()) -> tuple[tuple[str, str], .
 
     walk(expr)
     return tuple(found)
+
+
+def _market_fields(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """The market signals a document names: its ``mkt`` references and its regime block's weights."""
+    found = set((document.get("regime") or {}).get("weights") or ())
+
+    def walk(node: Any) -> None:
+        if isinstance(node, Mapping):
+            if node.get("type") == "ref" and node.get("ns") == "mkt":
+                found.add(node["field"])
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, (list, tuple)):
+            for child in node:
+                walk(child)
+
+    walk(document)
+    return tuple(sorted(found))
+
+
+def _order_rows(intents: Iterable[OrderIntent],
+                rows: Mapping[str, Mapping[tuple[str, str], Any]]) -> dict[str, dict[str, Any] | None]:
+    """Each ordered ticker's ``row`` fields as its rules read them, once per ticker.
+
+    ``rows`` holds the tickers the capture has a row for; an ordered ticker without one is null.
+    """
+    return {symbol: {name: _json_value(value) for (_, name), value in rows[symbol].items()} if symbol in rows else None
+            for symbol in sorted({i.symbol for i in intents})}
 
 
 def _json_value(value: Any) -> Any:
