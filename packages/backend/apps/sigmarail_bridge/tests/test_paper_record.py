@@ -232,6 +232,30 @@ def test_an_owned_deployments_series_view_gives_the_paper_reason_before_it_has_a
     assert other == missing == {"error": "Paper deployment not found.", "code": "not_found"}
 
 
+@pytest.mark.django_db
+def test_an_owned_deployments_trade_view_gives_the_paper_reason_before_it_has_a_folder(
+        user, tenant, tenant_factory, tmp_path, monkeypatch):
+    """#1558: as the series view does; another workspace's deployment is still not found."""
+    from apps.sigmarail_bridge.graphql import Query
+    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
+
+    for owner, deployment_id in ((tenant, "dep-1"), (tenant_factory(), "dep-2")):
+        WorkspaceDeploymentReference.objects.create(
+            tenant=owner, created_by=user, deployment_id=deployment_id, ir_id="strategy-a", status="registered")
+    monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path))
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        mine, other = (Query.resolve_run_facts(
+            None, info, "tenant-id", f"paper:{deployment_id}", "trade", tickers=["AAA"], entry_session="2024-07-01")
+            for deployment_id in ("dep-1", "dep-2"))
+
+    assert (mine["run_id"], mine["rows"], mine["trade"]) == ("paper:dep-1", [], None)
+    assert mine["reason"] == (
+        "A paper deployment's record doesn't hold fills or how a position closed, so its trades can't be "
+        "explained. Read the deployment's sessions to see what each one decided.")
+    assert other == {"error": "Paper deployment not found.", "code": "not_found"}
+
+
 def test_monitor_folder(tmp_path):
     (tmp_path / "dep-1").mkdir()
     assert paper_record.monitor_folder("dep-1", root=str(tmp_path)) == (tmp_path / "dep-1", "available")

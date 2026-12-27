@@ -195,7 +195,8 @@ def record_sign_off(tenant, user, *, ir_id, content_hash, limits, rationale, lab
 
 def withdraw_sign_off(tenant, user, *, sign_off_id, reason, label) -> dict[str, Any]:
     """Withdraw a sign-off: a new record that names it, with a reason (ADR 0036 rule 2). Runs
-    admitted under it keep their status; the promotion gate refuses them (0037 rule 3)."""
+    admitted under it keep their status. A withdrawn sign-off blocks real money only: it neither
+    blocks a paper start nor warns on a running paper deployment (0149 rule 1)."""
     reason, refused = _text(reason, "reason")
     if refused:
         return refused

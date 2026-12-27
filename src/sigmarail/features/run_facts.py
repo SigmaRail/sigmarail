@@ -1,8 +1,8 @@
 """One reader of a version 3 run's results for Studio and SigmaRail MCP (ADR 0061 rule 4).
 
 ``get_run_facts`` answers ``runFacts(run, view, from, to, tickers, cursor)``: one view of
-the run for at most :data:`RUN_FACTS_PAGE` sessions. ``view`` is ``overview``, a slot name
-or ``series``. Both clients call the same GraphQL query, so they show the same numbers.
+the run for at most :data:`RUN_FACTS_PAGE` sessions. ``view`` is ``overview``, a slot name,
+``series`` or ``trade``. Both clients call the same GraphQL query, so they show the same numbers.
 
 The source is the run's session record (``v3_sessions``). ADR 0064 defers the run-fact
 tables (0061 rules 2, 3 and 5) until reading the record is measured slow, so every call
@@ -16,6 +16,9 @@ the row fields its conditions name, as ``row.<field>``.
 
 The ``series`` view is the exception to paging (ADR 0147 rule 2): the whole run's equity, total
 return lines, drawdowns and exposure in one read, worked out from what the report reads.
+
+The ``trade`` view explains one trade (ADR 0147 rules 12 and 13): its rows are the steps from
+the screen to the rule that closed it, joined by :mod:`sigmarail.features.run_trade`.
 
 ``get_paper_run_facts`` serves the same views of a paper deployment (#883) from its monitor
 folder's session files (ADR 0099 rule 6), with the same row builders and no ClickHouse.
@@ -39,12 +42,13 @@ from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTE
 
 from .artifact_redaction import safe_artifact_output
 from .backtest_report import _read_v3_sessions, _record_sessions, account_exposure, v3_run_daily
+from .run_trade import explain_trade, no_trade, strategy_copy
 
 #: The slot views, in pipeline order (five fixed slots).
 SLOT_VIEWS = ("universe", "alpha", "portfolio", "risk", "execution")
 #: The views read a page of sessions at a time.
 PAGED_VIEWS = ("overview", *SLOT_VIEWS)
-VIEWS = (*PAGED_VIEWS, "series")
+VIEWS = (*PAGED_VIEWS, "series", "trade")
 #: Most sessions the series view returns lines for, until a long run's lines are shortened (#1556).
 SERIES_MAX_SESSIONS = 1000
 #: Why the series view has no lines, no benchmark line, or no value for a session (#1554).
@@ -68,6 +72,17 @@ EXPOSURE_UNKNOWN = (
 TICKERS_REFUSED = (
     "Tickers can't be used with the overview or series view, because both describe the run as a whole. "
     "Leave tickers out, or choose the universe, alpha, portfolio, risk or execution view.")
+#: What the trade view needs, and why it has no answer (#1558).
+TRADE_NEEDS_ONE = (
+    "The trade view explains one trade at a time. Pass one ticker, and the session of the trade's first fill as the "
+    "entry session.")
+ENTRY_SESSION_REFUSED = (
+    "An entry session can be used only with the trade view, because it picks out one trade. Leave it out, or choose "
+    "the trade view and pass one ticker.")
+NO_TRADE_RECORD = "This run has no session record, so its trades can't be explained. Its report is still available."
+PAPER_HAS_NO_TRADES = (
+    "A paper deployment's record doesn't hold fills or how a position closed, so its trades can't be explained. "
+    "Read the deployment's sessions to see what each one decided.")
 #: Most tickers one call may filter on.
 MAX_TICKERS = 200
 
@@ -197,12 +212,14 @@ def _slot_row(view: str, day: str, record: Mapping[str, Any] | None, decision: M
 
 
 def _arguments(view: str, from_session: str | None, to_session: str | None, cursor: str | None,
-               tickers: Iterable[str] | None) -> tuple[dict[str, Any] | None, str, list[str] | None]:
+               tickers: Iterable[str] | None, entry_session: str | None = None,
+               ) -> tuple[dict[str, Any] | None, str, list[str] | None]:
     """The checked view and tickers, or the error the caller reads (refused before any read)."""
     view = (view or "").strip()
     if view not in VIEWS:
         return _invalid(f"view must be one of {', '.join(VIEWS)}"), view, None
-    for name, value in (("from", from_session), ("to", to_session), ("cursor", cursor)):
+    for name, value in (("from", from_session), ("to", to_session), ("cursor", cursor),
+                        ("entrySession", entry_session)):
         if value is not None and not _is_date(str(value)):
             return _invalid(f"{name} must be a session date, YYYY-MM-DD"), view, None
     if from_session and to_session and from_session > to_session:
@@ -213,6 +230,10 @@ def _arguments(view: str, from_session: str | None, to_session: str | None, curs
             return _invalid(TICKERS_REFUSED), view, None
         if len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
             return _invalid(f"tickers must be 1 to {MAX_TICKERS} ticker symbols"), view, None
+    if view == "trade" and (entry_session is None or wanted is None or len(wanted) != 1):
+        return _invalid(TRADE_NEEDS_ONE), view, None
+    if view != "trade" and entry_session is not None:
+        return _invalid(ENTRY_SESSION_REFUSED), view, None
     return None, view, wanted
 
 
@@ -255,23 +276,32 @@ def get_run_facts(
     tickers: Iterable[str] | None = None,
     cursor: str | None = None,
     evidence: Mapping[str, Any] | None = None,
+    entry_session: str | None = None,
+    strategy: Any = None,
 ) -> dict[str, Any]:
     """One view of a version 3 run over ``[from_session, to_session]``, from ``cursor`` on.
 
     ``tickers`` limits a slot view's rows to those symbols. ``evidence`` is the run's
     evidence status (ADR 0036), which the caller reads from the run's control record; the
     ``overview`` view returns it. The ``series`` view always returns the whole run, whatever
-    range is given.
+    range is given; so does ``trade``, for the one trade ``entry_session`` and the one ticker
+    in ``tickers`` name. ``strategy`` is the copy of the strategy stored with the run, which
+    names its rules; never pass the strategy as it is saved today.
     """
     run_id = (run_id or "").strip()
     if not run_id:
         return _invalid("run is required")
-    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers)
+    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers, entry_session)
     if error is not None:
         return error
     # Argument errors above are the caller's to read; what the record holds is sanitized.
     if view == "series":
         return _read_series(client, run_id)
+    if view == "trade":
+        ticker, entry_session = wanted[0], str(entry_session).strip()
+        # The refusal is ours, so it is given outside the wrapper that hides a failed read's message.
+        return _read_trade(client, run_id, ticker, entry_session, strategy) or {
+            "error": no_trade(ticker, entry_session), "code": "not_found"}
     return _read(client, run_id, view, from_session, to_session, wanted, cursor, evidence)
 
 
@@ -404,6 +434,32 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     return result | failure
 
 
+# -- one trade (ADR 0147 rules 12 and 13) ------------------------------------------------------
+
+
+def _trade_envelope(run_id: str | None, source: str, days: list[str] | None, wanted: list[str] | None,
+                    reason: str | None, answer: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """The trade view's answer: ``rows`` are the trade's steps, in order. It isn't paged."""
+    trade, rows = (answer["trade"], answer["rows"]) if answer else (None, [])
+    page = [d for d in days or [] if trade and trade["entry_session"] <= d <= (trade["exit_session"] or d)]
+    return _envelope(run_id, "trade", source, days or [], page, [], wanted, rows) | {
+        "sessions_total": None if days is None else len(days), "page_limit": None, "reason": reason, "trade": trade}
+
+
+@safe_artifact_output
+def _read_trade(client: Any, run_id: str, ticker: str, entry_session: str, strategy: Any) -> dict[str, Any] | None:
+    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
+    if v3_sessions is None:
+        return _trade_envelope(run_id, "v3_sessions", None, [ticker], NO_TRADE_RECORD)
+    answer = explain_trade(v3_sessions, ticker, entry_session, strategy_copy(strategy))
+    if answer is None:
+        return None
+    result = _trade_envelope(run_id, "v3_sessions", _record_sessions(v3_sessions), [ticker], None, answer)
+    if v3_sessions.get("failure"):
+        result["failure"] = v3_sessions["failure"]
+    return result
+
+
 # -- a paper deployment's sessions (ADR 0099 rule 6, ADR 0100) ---------------------------------
 
 #: The writer's names (``sigmarail_lab.v3.lean_algorithm``: ``PAPER_SESSIONS_DIR``,
@@ -439,6 +495,7 @@ def get_paper_run_facts(
     *,
     evidence: Mapping[str, Any] | None = None,
     run_id: str | None = None,
+    entry_session: str | None = None,
 ) -> dict[str, Any]:
     """``runFacts`` for a paper deployment: the same views, paging and rows as
     :func:`get_run_facts`, read only from the deployment's monitor ``folder``.
@@ -448,13 +505,15 @@ def get_paper_run_facts(
     (ADR 0099 rule 6). A session file is used only when its bytes match the index's sha256
     and fit the session record cap; any other is left out of ``rows`` and listed, with why,
     in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``). The
-    ``series`` view reads no file, so its ``folder`` may be None.
+    ``series`` and ``trade`` views read no file, so their ``folder`` may be None.
     """
-    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers)
+    error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers, entry_session)
     if error is not None:
         return error
     if view == "series":
         return _series_envelope(run_id, "paper_sessions", None, [], PAPER_HAS_NO_LINES)
+    if view == "trade":
+        return _trade_envelope(run_id, "paper_sessions", None, wanted, PAPER_HAS_NO_TRADES)
     return _read_paper(Path(folder), run_id, view, from_session, to_session, wanted, cursor, evidence)
 
 

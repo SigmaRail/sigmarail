@@ -35,7 +35,7 @@ export function gateAnswer(gate: PromotionGateResult | undefined, error: unknown
   if (loading) return undefined;
   if (gate?.ok) return { kind: "ok" };
   // An answer with a code is the gate refusing; one without (no login, no access, the server down)
-  // says nothing about approval, and not_promoted means the sign-off records couldn't be read (#904).
+  // says nothing about approval, and not_promoted means the approval records couldn't be read (#904).
   const code = gateCode(gate, error);
   if (!code || code === "not_promoted") return { kind: "failed" };
   return { kind: "refused", code };

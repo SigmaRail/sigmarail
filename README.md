@@ -86,7 +86,7 @@ and how much of it SigmaRail uses.
 | --- | --- |
 | Workspaces with their own members and permissions, which keep strategies with every revision, screens, and results | Working |
 | A queue that checks each backtest request, runs it, and stores its results | Working |
-| Approvals: a risk sign-off and an independent validation before a strategy can be deployed | Integration not tested |
+| Approvals before paper trading: a finished backtest of the strategy's exact version with its trading costs stated, and the Validator's accept or the owner's override of a rejection. Paper trading needs no risk sign-off | Integration not tested |
 | A daily list of trades for a person to place by hand | Planned |
 
 ### User and agent interfaces

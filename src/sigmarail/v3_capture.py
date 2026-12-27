@@ -52,6 +52,7 @@ above. ``close_sessions`` frees the file once the package is written.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import date, timedelta
 from itertools import islice
@@ -74,6 +75,10 @@ from sigmarail_lab.v3.session_rows import SessionRows
 CAPTURE_KIND = "sigmarail.universe_capture"
 #: Version 2: ``others`` rank against the Universe population (ADR 0041).
 CAPTURE_VERSION = 2
+
+#: The daily price bars a session's file holds (ADR 0150 rule 3), and their fields there.
+BAR_TABLE = "daily_prices"
+BAR_FIELDS = ("open", "high", "low", "closeunadj", "volume")
 
 #: ``progress(phase, done, total)``: phase is ``"members"`` or ``"others"``.
 Progress = Callable[[str, int, int], None]
@@ -205,6 +210,7 @@ def initial_capture(document: Mapping[str, Any], params: Mapping[str, Any] | Non
 def capture_date(
     document: Mapping[str, Any], params: Mapping[str, Any] | None, *, data_date: date | str,
     earlier_members: Iterable[str], held: Iterable[str], client: Any, cost_fields: Iterable[str] = (),
+    benchmark: str | None = None,
 ) -> dict[str, Any]:
     """One data date of a live deployment, in the version 2 capture format (ADR 0099 rule 1).
 
@@ -217,6 +223,18 @@ def capture_date(
     ``data_date`` they are ``earlier_members`` (every ticker that was a member in an earlier
     session of the deployment) and ``held`` (tickers the deployment holds or has an open order
     in), less the date's own members. A ticker with no screener row on the date has none.
+
+    A date also holds what a backtest's capture leaves to LEAN's own price files (ADR 0150 rules
+    3 and 8), each keyed by the date:
+
+    * ``bars``: the as-traded bar (:func:`bar_rows`) of every member, earlier member and held
+      ticker, with or without a screener row. ``None`` says the ticker has no bar that day, so no
+      price (ADR 0042).
+    * ``actions``: the cash dividends and splits (:func:`action_rows`) of those tickers that take
+      effect at the date's session.
+    * ``benchmark``, when one is given: its ``ticker``, its ``closeunadj`` (``None`` without a
+      bar) and its ``actions``.
+
     Read-only.
     """
     as_of = _iso(data_date).isoformat()
@@ -238,6 +256,11 @@ def capture_date(
     costs = sorted(set(cost_fields))
     tickers = {as_of: sorted(present | set(others.get(as_of, {})))}
     cost_row_values = cost_rows(tickers, costs, client=client) if costs else None
+
+    in_file = sorted(present | set(missing))
+    priced = sorted({*in_file, *([benchmark] if benchmark else [])})
+    bars = bar_rows(as_of, priced, client=client)
+    actions = action_rows(as_of, priced, client=client)
     return {
         "kind": CAPTURE_KIND,
         "version": CAPTURE_VERSION,
@@ -247,8 +270,75 @@ def capture_date(
         **({} if market is None else {"market": market}),
         **({} if cost_row_values is None else {"cost_fields": costs, "cost_rows": cost_row_values}),
         "classification": classification_counts(members, client=client),
+        "bars": {as_of: {t: bars.get(t) for t in in_file}},
+        "actions": {as_of: {t: actions[t] for t in in_file if t in actions}},
+        **({"benchmark": {as_of: {"ticker": benchmark, "closeunadj": (bars.get(benchmark) or {}).get("closeunadj"),
+                                  "actions": actions.get(benchmark, [])}}} if benchmark else {}),
         "query_sql_hash": result["sql_hash"],
     }
+
+
+def bar_rows(data_date: date | str, tickers: list[str], *, client: Any) -> dict[str, dict[str, float | None]]:
+    """``{ticker: {open, high, low, closeunadj, volume}}``: each ticker's bar of the date as it traded.
+
+    ``daily_prices`` restates every column but ``closeunadj`` for later splits, so the others are
+    put back by ``closeunadj / close``. The rows, the scaling and the rounding are those of LEAN's
+    ClickHouse provider, which a backtest's bars come from; but an unknown open, high or low stays
+    ``None``, where the provider reads the close. A ticker without a bar that day is absent.
+    """
+    if not tickers:
+        return {}
+    result = client.query(
+        "SELECT ticker, round(open * k * 10000) / 10000, round(high * k * 10000) / 10000, "
+        "round(low * k * 10000) / 10000, closeunadj, round(volume / k) "
+        "FROM (SELECT ticker, open, high, low, volume, closeunadj, closeunadj / close AS k "
+        f"FROM {BAR_TABLE} FINAL WHERE date = {{day:Date}} AND ticker IN {{tickers:Array(String)}} "
+        "AND close > 0 AND closeunadj > 0 AND volume IS NOT NULL) ORDER BY ticker",
+        parameters={"day": _iso(data_date), "tickers": tickers},
+    )
+    return {str(row[0]): {n: (None if v is None else float(v)) for n, v in zip(BAR_FIELDS, row[1:])}
+            for row in result.result_rows}
+
+
+def action_rows(data_date: date | str, tickers: list[str], *, client: Any) -> dict[str, list[dict[str, Any]]]:
+    """``{ticker: [{action, value}, ...]}``: the ``dividend`` and ``split`` rows of ``actions``
+    that take effect at the date's session. A ticker with none is absent.
+
+    Those are the rows dated after the session before (the latest earlier date with prices) and on
+    or before the date: LEAN's provider also applies a row dated on a weekend or holiday at the
+    next session. As there, a value of zero or below is not an event.
+
+    A dividend's ``value`` is cash per share held on the data date, after every split listed with
+    it. The source divides it by every split since, so it is multiplied by the splits after the
+    date that are loaded with the prices. A split's ``value`` is its ratio (2 for 2-for-1). An
+    unknown value stays ``None``. Rows that repeat a date, action and value under another contra
+    ticker are one event.
+    """
+    if not tickers:
+        return {}
+    result = client.query(
+        # max() of no rows is 1970-01-01, so without an earlier session only the date's own rows count.
+        f"WITH (SELECT if(count() = 0, {{day:Date}} - 1, max(date)) FROM {BAR_TABLE} WHERE date < {{day:Date}}) "
+        "AS session_before "
+        "SELECT ticker, arrayMap(e -> (e.2, e.3), "
+        "groupUniqArrayIf((date, toString(action), value), date <= {day:Date})) AS effective, "
+        "groupUniqArrayIf((date, assumeNotNull(value)), action = 'split' AND date > {day:Date} AND value > 0) "
+        "FROM actions FINAL WHERE ticker IN {tickers:Array(String)} AND action IN ('dividend', 'split') "
+        "AND (value IS NULL OR value > 0) "
+        f"AND date > session_before AND date <= (SELECT max(date) FROM {BAR_TABLE}) "
+        "GROUP BY ticker HAVING notEmpty(effective) ORDER BY ticker",
+        parameters={"day": _iso(data_date), "tickers": tickers},
+    )
+    out: dict[str, list[dict[str, Any]]] = {}
+    for ticker, effective, later_splits in result.result_rows:
+        ratio = math.prod(float(r) for _, r in later_splits)
+        rows = []
+        for action, value in sorted(effective, key=lambda e: (e[0], e[1] is None, e[1] or 0.0)):
+            if value is not None:
+                value = round(float(value) * ratio, 6) if action == "dividend" and later_splits else float(value)
+            rows.append({"action": str(action), "value": value})
+        out[str(ticker)] = rows
+    return out
 
 
 def market_rows(dates: list[str], *, client: Any) -> dict[str, dict[str, Any]]:
@@ -343,5 +433,5 @@ def classification_counts(members: Mapping[str, list[dict[str, Any]]], *, client
     return out
 
 
-__all__ = ["CAPTURE_KIND", "CAPTURE_VERSION", "build_capture", "capture_date", "classification_counts", "cost_rows",
-           "decision_dates", "initial_capture", "market_rows"]
+__all__ = ["BAR_FIELDS", "BAR_TABLE", "CAPTURE_KIND", "CAPTURE_VERSION", "action_rows", "bar_rows", "build_capture",
+           "capture_date", "classification_counts", "cost_rows", "decision_dates", "initial_capture", "market_rows"]

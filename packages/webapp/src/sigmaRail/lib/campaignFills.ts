@@ -1,5 +1,5 @@
 /** Classify a symbol's filled orders into pyramid adds vs scale-out tranches. */
-import type { CandleBar } from "../types";
+import type { BacktestReport, CandleBar } from "../types";
 
 export type CampaignFillKind =
   | "test"
@@ -265,6 +265,28 @@ export function barsOnBasis<T extends PriceBar>(
     }),
     onBasis: true,
   };
+}
+
+/**
+ * The run's last session, as its report gives it: the last one in its session record or in the
+ * index of that record. Null when it has neither: the end asked for the run can be after its last
+ * session, so it doesn't stand in for one (#1593).
+ */
+export function runLastSession({ v3_sessions: record }: Pick<BacktestReport, "v3_sessions">): string | null {
+  if (typeof record?.last_session === "string") return record.last_session;
+  const sessions = Array.isArray(record?.sessions) ? (record.sessions as Array<{ session?: string } | null>) : [];
+  const last = sessions.reduce((latest, each) => (each?.session && each.session > latest ? each.session : latest), "");
+  return last || null;
+}
+
+/**
+ * The bars a run can have a gain on: up to its last session. That session's bar takes the close
+ * the run recorded, so its gain is the one the run ends with; null leaves the bar its own (#1593).
+ */
+export function barsInRun<T extends { date: string; close: number }>(bars: T[], lastSession: string, recordedClose: number | null): T[] {
+  return bars
+    .filter((bar) => bar.date <= lastSession)
+    .map((bar) => (bar.date === lastSession && recordedClose != null ? { ...bar, close: recordedClose } : bar));
 }
 
 /**

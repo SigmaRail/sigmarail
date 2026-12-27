@@ -65,14 +65,14 @@ export const StandingRejectionOwner = () => (
     <VersionRecords irId={IR_ID} contentHash={HASH} />
   </Frame>
 );
-StandingRejectionOwner.storyName = "Standing rejection, owner (override offered)";
+StandingRejectionOwner.storyName = "Withdrawn sign-off and a standing rejection, owner (override offered)";
 
 export const StandingRejectionMember = () => (
   <Frame records={RECORDS} owner={false}>
     <VersionRecords irId={IR_ID} contentHash={HASH} />
   </Frame>
 );
-StandingRejectionMember.storyName = "Standing rejection, not the owner";
+StandingRejectionMember.storyName = "Withdrawn sign-off and a standing rejection, not the owner";
 
 export const Accepted = () => (
   <Frame records={ACCEPTED} owner>

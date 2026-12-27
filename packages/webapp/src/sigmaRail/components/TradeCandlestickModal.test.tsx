@@ -74,10 +74,11 @@ function runHolds(lots: ClosedTradeItem[], splits: ClosedTradesResponse["splits"
 /** The gain-by-bar line of the campaign. The dialog is drawn outside the test's container. */
 const gainLine = () => document.querySelector("polyline");
 
-function renderModal(trade: ClosedTradeItem, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+/** The run's last session is 28 Feb, as its report says. */
+function renderModal(trade: ClosedTradeItem, client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), runLastSession: string | null = "2024-02-28") {
   return render(
     <QueryClientProvider client={client}>
-      <TradeCandlestickModal trade={trade} runId="run-abc" onClose={() => {}} />
+      <TradeCandlestickModal trade={trade} runId="run-abc" runLastSession={runLastSession} onClose={() => {}} />
     </QueryClientProvider>,
   );
 }
@@ -210,19 +211,6 @@ it("prices the campaign and draws its gain by bar when only another symbol's lot
   expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$2,100\.00$/);
   expect(within(campaign).getByText("30 left · $3,200.00 paid")).toBeInTheDocument();
   expect(within(campaign).getByText("not a stop — test ended")).toBeInTheDocument();
-  expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
-  expect(gainLine()).not.toBeNull();
-});
-
-it("leaves a closed trade's campaign as it was when the symbol has an open lot that can't be priced", async () => {
-  runHolds([UNKNOWN_SIBLING]);
-  renderModal({ ...OPEN_LOT, exit_time: "2024-02-21T15:00:00Z", exit_price: 70, current_price: null, profit_loss: 200, return_pct: 0.1667, status: "CLOSED" });
-  const campaign = await screen.findByTestId("campaign-details");
-  await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
-
-  // At the chart's last close, 120: sold for $2,100.00 and held 30 × 120 = $3,600.00, for $3,200.00 paid.
-  await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$2,500\.00 \(\+/));
-  expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$2,100\.00$/);
   expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
   expect(gainLine()).not.toBeNull();
 });
@@ -634,10 +622,10 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     const BOUGHT_SOLD = [order("2024-02-06", 100, 40), order("2024-02-21", -100, 50)];
     const RAW = [39, 41, 45, 50, 52];
     const SPLIT_RAW = [39, 41, 20.5, 21, 22];
-    const open = async (orders: unknown[], candles: unknown[], splits: ClosedTradesResponse["splits"], trade: ClosedTradeItem) => {
+    const open = async (orders: unknown[], candles: unknown[], splits: ClosedTradesResponse["splits"], trade: ClosedTradeItem, lots: ClosedTradeItem[] = []) => {
       mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: orders.length });
       mockFetchTickerCandles.mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles });
-      runHolds([], splits);
+      runHolds(lots, splits);
       renderModal(trade);
       await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
     };
@@ -681,10 +669,11 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
       expect(screen.queryByText(/Synthetic Test Record/)).not.toBeInTheDocument();
     });
 
-    it("values the shares a closed trade's campaign still holds at the last bar's price in its own shares", async () => {
-      // 100 at $40, 50 sold at $50, 50 left at $52: 2,500 + 2,600 - 4,000 = $1,100, 27.5%.
-      await open([order("2024-02-06", 100, 40), order("2024-02-21", -50, 50)], served(RAW, 0.5), {}, { ...TRADE, quantity: 50, profit_loss: 500 });
-      await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,100\.00 \(\+27\.5%\)$/));
+    it("values the shares a closed trade's campaign still holds at the run's recorded close, with a split after the run", async () => {
+      // 100 at $40, 50 sold at $50, 50 left at $51: 2,500 + 2,550 - 4,000 = $1,050, 26.3%. The bar closed at $52.
+      const lot = { ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 40, quantity: 50, current_price: 51, profit_loss: 550 };
+      await open([order("2024-02-06", 100, 40), order("2024-02-21", -50, 50)], served(RAW, 0.5), {}, { ...TRADE, quantity: 50, profit_loss: 500 }, [lot]);
+      await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,050\.00 \(\+26\.3%\)$/));
     });
 
     it("reads a dash and draws no line when the prices have no as-traded close", async () => {
@@ -835,8 +824,8 @@ describe("the readout and the campaign box (#1547)", () => {
     // 2,800 - 2,000 = $800, 40%.
     expect(readout()).toHaveTextContent(/^Campaign gain:\+\$800\.00\(\+40\.0%\)· no shares held$/);
     hover(4);
-    // 2,800 + 20 x 120 - 3,200 = $2,000, 62.5%.
-    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$2,000\.00\(\+62\.5%\)· 20 shares held$/);
+    // The run's last session, at its recorded close: 2,800 + 20 x 90 - 3,200 = $1,400, 43.8%.
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$1,400\.00\(\+43\.8%\)· 20 shares held$/);
     // Average $50 on 6, 13 and 21 Feb, then $53.33: level across the bar with no shares, never sloping over it.
     const points = gainLine()!.getAttribute("points")!.split(" ").map((point) => point.split(",").map(Number));
     expect(points).toHaveLength(4);
@@ -856,18 +845,17 @@ describe("the readout and the campaign box (#1547)", () => {
   });
 
   it("doesn't say an open lot without campaign fills holds no shares, however long ago it was bought", async () => {
-    const later = { ...CANDLES[4]!, date: "2024-03-28" };
-    await open([], OPEN_LOT, [...CANDLES, later]);
-    // 20 x (120 - 60) = $1,200, 100%.
-    expect(readout()).toHaveTextContent(/^Trade gain:\+\$1,200\.00\(\+100\.0%\)· 20 shares at \$60\.00$/);
+    // Bought on 5 Jan; the run ends on 28 Feb, at a recorded close of $90: 20 x (90 - 60) = $600, 50%.
+    await open([], { ...OPEN_LOT, entry_time: "2024-01-05T15:00:00Z" });
+    expect(readout()).toHaveTextContent(/^Trade gain:\+\$600\.00\(\+50\.0%\)· 20 shares at \$60\.00$/);
   });
 
   it("widens the badge to its text", async () => {
     await open([], { ...OPEN_LOT, quantity: 2000 });
     hover(4);
-    expect(badge()).toHaveTextContent(/^Trade gain: \+\$120,000\.00 \(\+100\.0%\)$/);
-    // 34 characters at 6.1 are 207.4, and 8 on each side.
-    expect(badge().parentElement!.querySelector("rect")).toHaveAttribute("width", "224");
+    expect(badge()).toHaveTextContent(/^Trade gain: \+\$60,000\.00 \(\+50\.0%\)$/);
+    // 32 characters at 6.1 are 195.2, and 8 on each side.
+    expect(badge().parentElement!.querySelector("rect")).toHaveAttribute("width", "212");
   });
 
   it("doesn't name the average line of a campaign held for one bar, which draws none", async () => {
@@ -957,5 +945,195 @@ describe("a run with more order events than one answer holds (#1569)", () => {
     expect(await screen.findByTestId("campaign-orders-cut-short")).toHaveTextContent(CUT_SHORT);
     expect(screen.getByTestId("campaign-details")).toHaveTextContent("— in / — out");
     expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+  });
+});
+
+describe("shares still held at the end of the run (#1593)", () => {
+  // The run ended on 28 Feb and recorded a close of $90; the chart runs on to 1 Mar, at $200.
+  const AFTER_RUN = { ...CANDLES[4]!, date: "2024-03-01", high: 205, close: 200, closeunadj: 200 };
+  const CLOSED_TRADE: ClosedTradeItem = {
+    ...OPEN_LOT, id: "closed", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 30, exit_time: "2024-02-21T15:00:00Z", exit_price: 70,
+    current_price: null, current_price_session: null, current_price_on_last_session: null, profit_loss: 600, return_pct: 0.4, status: "CLOSED",
+  };
+  const open = async (trade: ClosedTradeItem, runLastSession: string | null = "2024-02-28") => {
+    mockFetchTickerCandles.mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles: [...CANDLES, AFTER_RUN] });
+    renderModal(trade, undefined, runLastSession);
+    await waitFor(() => expect(screen.getByText(/6 bars/)).toBeInTheDocument());
+    await waitFor(() => expect(mockFetchRunClosedTrades).toHaveBeenCalled());
+  };
+  const hover = (i: number) => fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[i]!);
+  const readout = () => screen.getByText(/^(Campaign|Trade) (gain|loss):$/).parentElement!;
+  const expectNoGain = () => {
+    expect(screen.queryByText(/(gain|loss):/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hover-gain-unknown")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pre-entry base setup candle")).not.toBeInTheDocument();
+  };
+
+  it.each([["its closed trade", CLOSED_TRADE], ["its open lot", OPEN_LOT]])("gives the campaign one gain, price and date, opened from %s", async (_row, trade) => {
+    await open(trade);
+    // 2,100 sold + 30 x 90 held - 3,200 paid = $1,600, 50%.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+50\.0%\)$/));
+    const box = screen.getByTestId("campaign-details");
+    expect(within(box).getByText("Last close").parentElement).toHaveTextContent(/^Last close\$90\.00close on the run's last session; still open$/);
+    expect(screen.getByTestId("campaign-held")).toHaveTextContent(/^\$2,700\.00$/);
+    // The run's last session agrees with the header; a bar inside the run keeps its own close:
+    // 21 Feb at $58 is 2,100 + 30 x 58 - 3,200 = $640, 20%.
+    hover(4);
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$1,600\.00\(\+50\.0%\)· 30 shares held$/);
+    hover(3);
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$640\.00\(\+20\.0%\)· 30 shares held$/);
+  });
+
+  it.each([["a closed trade", CLOSED_TRADE], ["an open lot", OPEN_LOT]])("shows no gain on a bar after the run's last session, opened from %s", async (_row, trade) => {
+    await open(trade);
+    await waitFor(() => expect(gainLine()).not.toBeNull());
+    // The latest bar, before the pointer is on the chart, and the same bar under it.
+    expect(screen.getByText("1 Mar 2024", { selector: "span" })).toBeInTheDocument();
+    expectNoGain();
+    hover(5);
+    expectNoGain();
+    // The line ends on the run's last session: 6, 13, 21 and 28 Feb.
+    expect(gainLine()!.getAttribute("points")!.split(" ")).toHaveLength(4);
+  });
+
+  it("dates the close, from a closed trade too, when it is older than the run's last session", async () => {
+    runHolds([{ ...OPEN_LOT, current_price_session: "2024-02-21", current_price_on_last_session: false }]);
+    await open(CLOSED_TRADE);
+    await waitFor(() => expect(screen.getByTestId("campaign-last-close-note")).toHaveTextContent(/^close on 21 Feb 2024, the last the run recorded; still open$/));
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+50\.0%\)$/);
+    // 28 Feb is still in the run, by its report: that bar keeps its own $120: 2,100 + 3,600 - 3,200.
+    hover(4);
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$2,500\.00/);
+    hover(5);
+    expectNoGain();
+  });
+
+  it("shows an unknown gain, from a closed trade too, when a lot still held has no recorded close", async () => {
+    runHolds([UNKNOWN_SIBLING]);
+    await open(CLOSED_TRADE);
+    await waitFor(() => expect(screen.getByTestId("campaign-not-priced").textContent).toBe(NOT_EVERY_LOT));
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    expect(screen.getByTestId("campaign-held")).toHaveTextContent(/^—$/);
+    expect(within(screen.getByTestId("campaign-details")).getByText("Last close").parentElement).toHaveTextContent(/^Last close—still open$/);
+    expect(gainLine()).toBeNull();
+    hover(4);
+    expect(screen.getByTestId("hover-gain-unknown")).toHaveTextContent(/^—$/);
+    hover(5);
+    expectNoGain();
+    // The opened trade is the run's own record and stays.
+    expect(screen.getByTestId("trade-profit-loss")).toHaveTextContent(/^\+\$600\.00$/);
+  });
+
+  it("shows an unknown gain when the run lists no open lot for shares its orders leave held", async () => {
+    runHolds([]);
+    await open(CLOSED_TRADE);
+    await waitFor(() => expect(screen.getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$53\.33$/));
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    // No lot is listed, so the box doesn't say one can't be priced.
+    expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
+    hover(4);
+    expect(screen.getByTestId("hover-gain-unknown")).toHaveTextContent(/^—$/);
+  });
+
+  it("shows a sold campaign's gain up to the run's last session, and none after it", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }], count: 2 });
+    runHolds([]);
+    await open(CLOSED_TRADE);
+    // 40 x (70 - 50) = $800, 40%.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$800\.00 \(\+40\.0%\)$/));
+    hover(4);
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$800\.00\(\+40\.0%\)· no shares held$/);
+    hover(5);
+    expectNoGain();
+  });
+
+  it("stops at the last day the run is known to cover when nothing names its last session", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }], count: 2 });
+    runHolds([]);
+    await open(CLOSED_TRADE, null);
+    await waitFor(() => expect(gainLine()).not.toBeNull());
+    hover(3);
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$800\.00/);
+    hover(4);
+    expectNoGain();
+  });
+
+  it("ends an open lot without campaign fills at the run's last session, at its recorded close", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [], count: 0 });
+    await open(OPEN_LOT);
+    await waitFor(() => {
+      hover(4);
+      // 20 x (90 - 60) = $600, as the header says.
+      expect(readout()).toHaveTextContent(/^Trade gain:\+\$600\.00\(\+50\.0%\)· 20 shares at \$60\.00$/);
+    });
+    hover(5);
+    expectNoGain();
+  });
+});
+
+describe("the chart reaches the run's last session while shares are held (#1603)", () => {
+  const LAST_SESSION = "2024-06-28";
+  // Bought on 6 and 13 Feb, part sold on 21 Feb: the last fill + 15 days is 7 Mar.
+  const EARLIEST_LOT: ClosedTradeItem = { ...OPEN_LOT, id: "earliest", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 10, current_price_session: LAST_SESSION };
+  const CLOSED_TRADE: ClosedTradeItem = {
+    ...OPEN_LOT, id: "closed", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 30, exit_time: "2024-02-21T15:00:00Z", exit_price: 70,
+    current_price: null, current_price_session: null, current_price_on_last_session: null, profit_loss: 600, return_pct: 0.4, status: "CLOSED",
+  };
+  const LAST_BAR = { ...CANDLES[4]!, date: LAST_SESSION, close: 90, closeunadj: 90 };
+  const askedTo = () => mockFetchTickerCandles.mock.calls.map(([, , end]) => end as string);
+
+  beforeEach(() => {
+    runHolds([EARLIEST_LOT, { ...OPEN_LOT, current_price_session: LAST_SESSION }]);
+    // As the server does: only the bars inside the dates asked for.
+    mockFetchTickerCandles.mockImplementation(async (_ticker: string, start: string, end: string) => ({
+      ticker: "NVDA", source: "daily_prices", candles: [...CANDLES, LAST_BAR].filter((bar) => bar.date >= start && bar.date <= end),
+    }));
+  });
+
+  it.each([["its earliest open lot", EARLIEST_LOT], ["its closed trade", CLOSED_TRADE]])("draws the last session's bar with the header's gain, opened from %s", async (_row, trade) => {
+    renderModal(trade, undefined, LAST_SESSION);
+    await waitFor(() => expect(screen.getByText(/6 bars/)).toBeInTheDocument());
+    expect(askedTo().at(-1)).toBe(LAST_SESSION);
+    // 2,100 sold + 30 x 90 held - 3,200 paid = $1,600, 50%.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+50\.0%\)$/));
+    fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[5]!);
+    expect(screen.getByText("Campaign gain:").parentElement).toHaveTextContent(/^Campaign gain:\+\$1,600\.00\(\+50\.0%\)· 30 shares held$/);
+  });
+
+  it("keeps the window of a campaign that was closed", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }], count: 2 });
+    runHolds([]);
+    renderModal(CLOSED_TRADE, undefined, LAST_SESSION);
+    // 40 x (70 - 50) = $800: the orders, lots and splits are all read.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$800\.00/));
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-07"]));
+  });
+
+  it("reaches the last session from a closed trade whose orders were cut short, while the run lists an open lot", async () => {
+    // The orders read end with every share sold; only the run's list says shares are held.
+    const orders = [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }];
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: 2, truncated: true, total: 2500 });
+    renderModal(CLOSED_TRADE, undefined, LAST_SESSION);
+    await screen.findByTestId("campaign-orders-cut-short");
+    await waitFor(() => expect(screen.getByText(/6 bars/)).toBeInTheDocument());
+    // Without the lot, 21 Feb + 15 days is 7 Mar.
+    expect(askedTo().at(-1)).toBe(LAST_SESSION);
+  });
+
+  it("keeps the later end when the run's last session is inside the window", async () => {
+    runHolds([OPEN_LOT]);
+    renderModal(OPEN_LOT);
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00/));
+    // 13 Feb + 20 days is 4 Mar, + 15 days is 19 Mar.
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-19"]));
+  });
+
+  it("keeps the window when the run's last session isn't known", async () => {
+    const lot = { ...EARLIEST_LOT, current_price_session: "2024-06-27", current_price_on_last_session: false };
+    runHolds([lot]);
+    renderModal(lot, undefined, null);
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00/));
+    // 6 Feb + 20 days is 26 Feb, + 15 days is 12 Mar.
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-12"]));
   });
 });

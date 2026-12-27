@@ -37,6 +37,7 @@ The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-chann
 ## Hard rules
 
 - Change `main` only through a pull request; `main` requires the `ci-ok` check.
+- Agents reach SigmaRail's GitHub repositories only as the `sigmarail` App, never with a person's login. A Claude session's `gh` and `git` do this by themselves (`.claude/settings.json`, #1590). Any other agent, and any login shell (`zsh -l`), first puts `~/.config/sigmarail-build/bin` at the front of its `PATH`. If the App is refused or missing, stop and tell the Lead. Agents' commits are authored and committed by `sigmarail[bot]`: the session hook sets this in the environment, so never change git config or pass another author ([ADR 0151](docs/adr/0151-agents-author-as-the-app.md)). Cloud sessions change nothing on GitHub until the hand-off job works.
 - The work folder is shared. Do not use `git stash`, `git add -A`, `git commit -a`, `git reset` or `git checkout -- .`; commit only your own paths.
 - Preserve existing changes and inspect status before editing or committing.
 - No absolute paths into the work folder are committed.

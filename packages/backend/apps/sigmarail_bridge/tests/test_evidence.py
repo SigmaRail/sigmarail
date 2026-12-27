@@ -248,6 +248,39 @@ def test_only_the_owner_overrides_a_rejection(setup, user_factory, tenant_member
 
 # --- ADR 0037 rule 3: the gate reads the stores -----------------------------------------------
 
+def test_paper_starts_from_an_exploratory_run_with_an_accept(setup):
+    """ADR 0149 rule 1: no Risk sign-off is on record at all."""
+    run = _admit(setup, "approval")
+    assert (run.evidence_status, run.sign_off_id) == ("exploratory", None)
+    _decide(setup, "accept", ["approval"])
+
+    started = _start(setup, "approval")
+
+    assert started["ok"], started
+    assert [check["area"] for check in started["promotion_gate"]["checks"]] == ["validator", "costs"]
+    assert WorkspaceDeploymentReference.objects.get().approval_run_id == "approval"
+    # Real money keeps the whole gate (rule 2).
+    assert _gate(run) is None and _gate(run, "live") == "risk_sign_off_missing"
+
+
+def test_a_withdrawn_sign_off_doesnt_stop_a_paper_start(setup):
+    sign_off_id = _sign_off(setup)["sign_off"]["sign_off_id"]
+    run = _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
+    evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=sign_off_id, reason="r", label="risk")
+
+    assert _start(setup, "approval")["ok"] is True
+    assert _gate(run, "live") == "risk_sign_off_withdrawn"
+
+
+def test_an_owner_override_starts_paper_from_an_exploratory_run(setup):
+    _admit(setup, "approval")
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
+    assert _start(setup, "approval")["code"] == "validator_rejected"
+    evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="Owner's call.")
+    assert _start(setup, "approval")["ok"] is True
+
+
 def test_a_signed_off_accepted_run_with_stated_costs_starts(setup):
     _sign_off(setup)
     _admit(setup, "approval")
@@ -260,23 +293,17 @@ def test_a_signed_off_accepted_run_with_stated_costs_starts(setup):
 
 
 @pytest.mark.parametrize("case, code", [
-    ("no_sign_off", "risk_sign_off_missing"),
-    ("withdrawn", "risk_sign_off_withdrawn"),
     ("rejected", "validator_rejected"),
     ("no_accept", "validator_accept_missing"),
     ("no_costs", "costs_not_stated"),
     ("bad_costs", "costs_not_stated"),
 ])
 def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
-    if case != "no_sign_off":
-        sign_off_id = _sign_off(setup)["sign_off"]["sign_off_id"]
     costs = {"no_costs": None, "bad_costs": {"slippage_bps": "lots"}}.get(case, STATED_COSTS)
     _admit(setup, "approval", costs=costs)
-    if case == "withdrawn":
-        evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=sign_off_id, reason="r", label="risk")
     if case == "rejected":
         _decide(setup, "reject", ["approval"], ["Not reproduced."])
-    elif case not in ("no_sign_off", "no_accept"):
+    elif case != "no_accept":
         _decide(setup, "accept", ["approval"])
 
     refused = _start(setup, "approval")
@@ -286,8 +313,8 @@ def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
-def _gate(run):
-    refused = promotion_records.refusal(promotion_records.load(run))
+def _gate(run, mode="paper"):
+    refused = promotion_records.refusal(promotion_records.load(run), mode)
     return refused[0] if refused else None
 
 
@@ -411,7 +438,7 @@ def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value)
     WorkspaceBacktestReference.objects.filter(pk=run.pk).update(sign_off=crossed)
     run.refresh_from_db()
 
-    refused = promotion_records.refusal(promotion_records.load(run))
+    refused = promotion_records.refusal(promotion_records.load(run), promotion_records.LIVE)
 
     assert refused and refused[0] == "risk_sign_off_missing"
 
@@ -438,18 +465,18 @@ def _running(setup):
     return started["deployment"]["deployment_id"]
 
 
-def test_a_running_deployment_says_when_risk_withdraws_its_sign_off(setup):
-    """The Architect's #942 reading: the start gate's version checks, read-only, on the approval
-    run. Nothing has changed at first; a withdrawal after the start shows with its code."""
+def test_a_withdrawn_sign_off_raises_no_warning_and_a_lapsed_approval_still_does(setup):
+    """ADR 0149: paper doesn't need Risk's sign-off, so its withdrawal changes nothing for a running
+    paper deployment. The Validator's rejection still shows, with its code."""
     deployment_id = _running(setup)
-    assert _version_check(setup, deployment_id) is None
-
     signed = RiskSignOff.objects.get(withdraws__isnull=True).id
     assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=str(signed),
                                       reason="Limits too loose.", label="risk")["ok"]
+    assert _version_check(setup, deployment_id) is None
 
-    check = _version_check(setup, deployment_id)
-    assert check == {"code": "risk_sign_off_withdrawn", "message": REFUSAL_WORDS["risk_sign_off_withdrawn"]}
+    _decide(setup, "reject", ["approval"], ["Not reproduced."])
+    assert _version_check(setup, deployment_id) == {
+        "code": "validator_rejected", "message": REFUSAL_WORDS["validator_rejected"]}
 
 
 def test_a_rejection_shows_until_the_owner_overrides_it_and_a_later_accept_doesnt_clear_it(setup):

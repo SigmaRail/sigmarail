@@ -30,18 +30,18 @@ describe("whether a run can be deployed, said first (#869)", () => {
     const words = "The strategy this run ran differs from the copy saved with it. Run a new backtest and deploy that run.";
     const refused = new ApiError("the backtest's recorded strategy hash differs", 400, { ok: false, code: "run_snapshot_mismatch", message: words });
     expect(v({ gate: undefined, gateError: refused })).toEqual({ kind: "gate_failed", text: words });
-    const approval = "Not approved for paper yet: this run's trading costs haven't been stated.";
+    const approval = "Not approved for paper yet: this run's trading costs haven't been stated. Run a new backtest of this version; every new run states its trading costs.";
     expect(v({ gate: { ok: false, code: "costs_not_stated", message: approval } })).toEqual({ kind: "gate_failed", text: approval });
     // A code Studio has never seen is still the gate refusing, in its words.
     expect(v({ gate: { ok: false, code: "something_new", message: "New words." } }).text).toBe("New words.");
   });
 
   it("says one fallback sentence for a refusal that came without one", () => {
-    expect(v({ gate: { ok: false, code: "risk_sign_off_missing" } }).text).toBe(REFUSAL_FALLBACK);
+    expect(v({ gate: { ok: false, code: "validator_accept_missing" } }).text).toBe(REFUSAL_FALLBACK);
     expect(v({ gate: undefined, gateError: new ApiError("Conflict", 409, { code: "job_not_done" }) }).text).toBe(REFUSAL_FALLBACK);
   });
 
-  it("says Studio couldn't check when the sign-off records couldn't be read (not_promoted, #904)", () => {
-    expect(v({ gate: { ok: false, code: "not_promoted", message: "Not approved for paper: this run's sign-off records couldn't be read." } }).kind).toBe("check_failed");
+  it("says Studio couldn't check when the approval records couldn't be read (not_promoted, #904)", () => {
+    expect(v({ gate: { ok: false, code: "not_promoted", message: "Not approved for paper: this run's approval records couldn't be read." } }).kind).toBe("check_failed");
   });
 });
