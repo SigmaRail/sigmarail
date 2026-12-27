@@ -71,11 +71,13 @@ class PaperBrokerProof(QCAlgorithm):
     def tick(self):
         now = self.security.local_time
         self.ticks += 1
+        # subscription_manager.subscriptions leaves out the feeds LEAN adds for itself; this doesn't.
+        configs = self.subscription_manager.subscription_data_config_service
         self.note(
             "tick", local=now.isoformat(), step=self.step, tradable=bool(self.security.is_tradable),
             subscriptions=sorted(
                 [str(c.resolution), bool(c.is_internal_feed)]
-                for c in self.subscription_manager.subscriptions if c.symbol == self.symbol),
+                for c in configs.get_subscription_data_configs(self.symbol, True)),
         )
         if self.stage == "restart":
             if self.ticks == 1:
