@@ -72,7 +72,7 @@ export const WORDS = {
     hint: "The answer that opened this panel has one part marked for the panel and not for the conversation. It holds no market or strategy data.",
     waiting: "Waiting for the app to give this panel the answer that opened it.",
     received: "This panel received the marked part, and it was not in the rest of the answer.",
-    notReceived: "This panel did not receive the marked part. A panel in this app has to ask SigmaRail for its data itself.",
-    alsoOpen: "The marked part was also in the rest of the answer, which the conversation can hold.",
+    notReceived: "This panel did not receive the marked part.",
+    alsoOpen: "The marked part was in the rest of the answer, which the conversation can hold.",
   },
 };

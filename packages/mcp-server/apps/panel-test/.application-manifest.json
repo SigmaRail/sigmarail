@@ -3,7 +3,7 @@
   "version": "1",
   "name": "panel-test",
   "description": "A test that SigmaRail panels draw in a chat, that their buttons reach SigmaRail, and whether a panel can post a message into the chat. It runs on the person's own SigmaRail connection.",
-  "hash": "5f8b5ab5225f15b7",
+  "hash": "0956c237117fde83",
   "resource": "index.html",
   "operations": [
     {
