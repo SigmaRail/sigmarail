@@ -1070,3 +1070,59 @@ describe("shares still held at the end of the run (#1593)", () => {
     expectNoGain();
   });
 });
+
+describe("the chart reaches the run's last session while shares are held (#1603)", () => {
+  const LAST_SESSION = "2024-06-28";
+  // Bought on 6 and 13 Feb, part sold on 21 Feb: the last fill + 15 days is 7 Mar.
+  const EARLIEST_LOT: ClosedTradeItem = { ...OPEN_LOT, id: "earliest", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 10, current_price_session: LAST_SESSION };
+  const CLOSED_TRADE: ClosedTradeItem = {
+    ...OPEN_LOT, id: "closed", entry_time: "2024-02-06T15:00:00Z", entry_price: 50, quantity: 30, exit_time: "2024-02-21T15:00:00Z", exit_price: 70,
+    current_price: null, current_price_session: null, current_price_on_last_session: null, profit_loss: 600, return_pct: 0.4, status: "CLOSED",
+  };
+  const LAST_BAR = { ...CANDLES[4]!, date: LAST_SESSION, close: 90, closeunadj: 90 };
+  const askedTo = () => mockFetchTickerCandles.mock.calls.map(([, , end]) => end as string);
+
+  beforeEach(() => {
+    runHolds([EARLIEST_LOT, { ...OPEN_LOT, current_price_session: LAST_SESSION }]);
+    // As the server does: only the bars inside the dates asked for.
+    mockFetchTickerCandles.mockImplementation(async (_ticker: string, start: string, end: string) => ({
+      ticker: "NVDA", source: "daily_prices", candles: [...CANDLES, LAST_BAR].filter((bar) => bar.date >= start && bar.date <= end),
+    }));
+  });
+
+  it.each([["its earliest open lot", EARLIEST_LOT], ["its closed trade", CLOSED_TRADE]])("draws the last session's bar with the header's gain, opened from %s", async (_row, trade) => {
+    renderModal(trade, undefined, LAST_SESSION);
+    await waitFor(() => expect(screen.getByText(/6 bars/)).toBeInTheDocument());
+    expect(askedTo().at(-1)).toBe(LAST_SESSION);
+    // 2,100 sold + 30 x 90 held - 3,200 paid = $1,600, 50%.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+50\.0%\)$/));
+    fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[5]!);
+    expect(screen.getByText("Campaign gain:").parentElement).toHaveTextContent(/^Campaign gain:\+\$1,600\.00\(\+50\.0%\)· 30 shares held$/);
+  });
+
+  it("keeps the window of a campaign that was closed", async () => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }], count: 2 });
+    runHolds([]);
+    renderModal(CLOSED_TRADE, undefined, LAST_SESSION);
+    // 40 x (70 - 50) = $800: the orders, lots and splits are all read.
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$800\.00/));
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-07"]));
+  });
+
+  it("keeps the later end when the run's last session is inside the window", async () => {
+    runHolds([OPEN_LOT]);
+    renderModal(OPEN_LOT);
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00/));
+    // 13 Feb + 20 days is 4 Mar, + 15 days is 19 Mar.
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-19"]));
+  });
+
+  it("keeps the window when the run's last session isn't known", async () => {
+    const lot = { ...EARLIEST_LOT, current_price_session: "2024-06-27", current_price_on_last_session: false };
+    runHolds([lot]);
+    renderModal(lot, undefined, null);
+    await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00/));
+    // 6 Feb + 20 days is 26 Feb, + 15 days is 12 Mar.
+    expect(new Set(askedTo())).toEqual(new Set(["2024-03-12"]));
+  });
+});
