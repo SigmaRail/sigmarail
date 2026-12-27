@@ -230,7 +230,8 @@ def capture_date(
     * ``bars``: the as-traded bar (:func:`bar_rows`) of every member, earlier member and held
       ticker, with or without a screener row. ``None`` says the ticker has no bar that day, so no
       price (ADR 0042).
-    * ``actions``: the cash dividends and splits (:func:`action_rows`) of those tickers.
+    * ``actions``: the cash dividends and splits (:func:`action_rows`) of those tickers that take
+      effect at the date's session.
     * ``benchmark``, when one is given: its ``ticker``, its ``closeunadj`` (``None`` without a
       bar) and its ``actions``.
 
@@ -301,20 +302,30 @@ def bar_rows(data_date: date | str, tickers: list[str], *, client: Any) -> dict[
 
 def action_rows(data_date: date | str, tickers: list[str], *, client: Any) -> dict[str, list[dict[str, Any]]]:
     """``{ticker: [{action, value}, ...]}``: the ``dividend`` and ``split`` rows of ``actions``
-    effective on the date. A ticker with none is absent.
+    that take effect at the date's session. A ticker with none is absent.
 
-    A dividend's ``value`` is cash per share held that day. The source divides it by every split
-    since, so it is multiplied by those loaded with the prices, as LEAN's provider does. A split's
-    ``value`` is its ratio (2 for 2-for-1). An unknown value stays ``None``. Rows that repeat an
-    action and value under another contra ticker are one event.
+    Those are the rows dated after the session before (the latest earlier date with prices) and on
+    or before the date: LEAN's provider also applies a row dated on a weekend or holiday at the
+    next session. As there, a value of zero or below is not an event.
+
+    A dividend's ``value`` is cash per share held on the data date, after every split listed with
+    it. The source divides it by every split since, so it is multiplied by the splits after the
+    date that are loaded with the prices. A split's ``value`` is its ratio (2 for 2-for-1). An
+    unknown value stays ``None``. Rows that repeat a date, action and value under another contra
+    ticker are one event.
     """
     if not tickers:
         return {}
     result = client.query(
-        "SELECT ticker, groupUniqArrayIf((toString(action), value), date = {day:Date}) AS effective, "
+        # max() of no rows is 1970-01-01, so without an earlier session only the date's own rows count.
+        f"WITH (SELECT if(count() = 0, {{day:Date}} - 1, max(date)) FROM {BAR_TABLE} WHERE date < {{day:Date}}) "
+        "AS session_before "
+        "SELECT ticker, arrayMap(e -> (e.2, e.3), "
+        "groupUniqArrayIf((date, toString(action), value), date <= {day:Date})) AS effective, "
         "groupUniqArrayIf((date, assumeNotNull(value)), action = 'split' AND date > {day:Date} AND value > 0) "
         "FROM actions FINAL WHERE ticker IN {tickers:Array(String)} AND action IN ('dividend', 'split') "
-        f"AND date BETWEEN {{day:Date}} AND (SELECT max(date) FROM {BAR_TABLE}) "
+        "AND (value IS NULL OR value > 0) "
+        f"AND date > session_before AND date <= (SELECT max(date) FROM {BAR_TABLE}) "
         "GROUP BY ticker HAVING notEmpty(effective) ORDER BY ticker",
         parameters={"day": _iso(data_date), "tickers": tickers},
     )

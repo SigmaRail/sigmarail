@@ -309,6 +309,10 @@ INSERT INTO daily_prices (ticker, date, open, high, low, close, volume, closeuna
 ('OLD', '2032-03-01', 5, 5, 5, 5, 500, 5, '{OLD}'),
 ('NOV', '2032-03-02', 5, 5, 5, 5, NULL, 5, '{OLD}'),
 ('OUT', '2032-03-02', 5, 5, 5, 5, 500, 5, '{OLD}'),
+('THR', '2032-03-02', 2, 4, 1, 3, 1001, 10, '{OLD}'),
+('ZCL', '2032-03-02', 5, 5, 5, 0, 500, 5, '{OLD}'),
+('ZUN', '2032-03-02', 5, 5, 5, 5, 500, 0, '{OLD}'),
+('NUN', '2032-03-02', 5, 5, 5, 5, 500, NULL, '{OLD}'),
 ('PLN', '2032-03-04', 8, 8, 8, 8, 800, 8, '{OLD}')"""
 ACTION_ROWS = f"""
 INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES
@@ -330,18 +334,80 @@ INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname
 def test_bars_and_actions_on_clickhouse_are_as_traded_on_the_date(prices):
     """SPL split 2:1 on 03-03 and again on 03-04, so its 03-02 bar is stored at a quarter of its
     price and four times its volume, and its dividend at a quarter of its cash. The 03-05 split is
-    after the last loaded price, so nothing is restated for it."""
+    after the last loaded price, so nothing is restated for it. THR's ratio is 10/3: its prices are
+    rounded to four decimals and its volume (300.3) to whole shares. ZCL (close 0), ZUN and NUN
+    (closeunadj 0 and unknown) and NOV (volume unknown) have no bar."""
     from sigmarail.v3_capture import action_rows, bar_rows
 
     prices.command(PRICE_ROWS)
     prices.command(ACTION_ROWS)
-    tickers = ["NOV", "OLD", "PLN", "SPL"]
+    tickers = ["NOV", "NUN", "OLD", "PLN", "SPL", "THR", "ZCL", "ZUN"]
     assert bar_rows("2032-03-02", tickers, client=prices) == {
         "PLN": {"open": None, "high": 8.5, "low": 7.5, "closeunadj": 8.0, "volume": 800.0},
-        "SPL": {"open": 98.0, "high": 104.0, "low": 96.0, "closeunadj": 100.0, "volume": 1000.0}}
+        "SPL": {"open": 98.0, "high": 104.0, "low": 96.0, "closeunadj": 100.0, "volume": 1000.0},
+        "THR": {"open": 6.6667, "high": 13.3333, "low": 3.3333, "closeunadj": 10.0, "volume": 300.0}}
     assert action_rows("2032-03-02", tickers, client=prices) == {
         "PLN": [{"action": "dividend", "value": None}],
         "SPL": [{"action": "dividend", "value": 1.0}, {"action": "split", "value": 3.0}]}
+
+
+#: Friday 03-05, Monday 03-08 and Tuesday 03-09 are sessions.
+WEEKEND_PRICES = f"""
+INSERT INTO daily_prices (ticker, date, open, high, low, close, volume, closeunadj, lastupdated) VALUES
+('WKD', '2032-03-05', 5, 5, 5, 5, 500, 5, '{OLD}'),
+('WKD', '2032-03-08', 5, 5, 5, 5, 500, 5, '{OLD}'),
+('WKD', '2032-03-09', 5, 5, 5, 5, 500, 5, '{OLD}')"""
+
+
+@pytest.mark.integration
+def test_a_row_dated_on_a_weekend_is_in_the_next_sessions_file_only(prices):
+    """As LEAN's provider applies it. WKD's dividends are restated by the splits after the file's
+    date: 0.5 x 2 x 3 on Friday, 0.25 x 3 on Monday. MON's Saturday dividend is per share after
+    Monday's split, which is in the same file."""
+    from sigmarail.v3_capture import action_rows
+
+    prices.command(WEEKEND_PRICES)
+    prices.command(f"""
+INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES
+('2032-03-04', 'dividend', 'WKD', 'Wkd', 7, '', '', '{OLD}'),
+('2032-03-05', 'dividend', 'WKD', 'Wkd', 0.5, '', '', '{OLD}'),
+('2032-03-06', 'dividend', 'WKD', 'Wkd', 0.25, '', '', '{OLD}'),
+('2032-03-06', 'dividend', 'WKD', 'Wkd', 0.25, 'N/A', 'N/A', '{OLD}'),
+('2032-03-07', 'split', 'WKD', 'Wkd', 2, '', '', '{OLD}'),
+('2032-03-08', 'dividend', 'WKD', 'Wkd', 0.25, '', '', '{OLD}'),
+('2032-03-09', 'dividend', 'WKD', 'Wkd', 0.1, '', '', '{OLD}'),
+('2032-03-09', 'split', 'WKD', 'Wkd', 3, '', '', '{OLD}'),
+('2032-03-06', 'dividend', 'MON', 'Mon', 0.4, '', '', '{OLD}'),
+('2032-03-08', 'split', 'MON', 'Mon', 2, '', '', '{OLD}')""")
+    files = {day: action_rows(day, ["MON", "WKD"], client=prices)
+             for day in ("2032-03-05", "2032-03-08", "2032-03-09")}
+    assert files == {
+        # No session before the first one: only its own rows, not 03-04's.
+        "2032-03-05": {"WKD": [{"action": "dividend", "value": 3.0}]},
+        "2032-03-08": {
+            "MON": [{"action": "dividend", "value": 0.4}, {"action": "split", "value": 2.0}],
+            # Saturday's and Monday's equal payments are two events; Saturday's repeated row is one.
+            "WKD": [{"action": "dividend", "value": 0.75}, {"action": "dividend", "value": 0.75},
+                    {"action": "split", "value": 2.0}]},
+        "2032-03-09": {"WKD": [{"action": "dividend", "value": 0.1}, {"action": "split", "value": 3.0}]}}
+
+
+@pytest.mark.integration
+def test_a_dividend_or_split_of_zero_or_below_is_not_an_event(prices):
+    """LEAN's provider drops them. An unknown value is kept, as unknown."""
+    from sigmarail.v3_capture import action_rows
+
+    prices.command(WEEKEND_PRICES)
+    prices.command(f"""
+INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES
+('2032-03-08', 'dividend', 'ZRO', 'Zro', 0, '', '', '{OLD}'),
+('2032-03-08', 'split', 'ZRO', 'Zro', 0, '', '', '{OLD}'),
+('2032-03-08', 'dividend', 'NEG', 'Neg', -1, '', '', '{OLD}'),
+('2032-03-08', 'split', 'NEG', 'Neg', 2, '', '', '{OLD}'),
+('2032-03-08', 'dividend', 'UNK', 'Unk', NULL, '', '', '{OLD}')""")
+    assert action_rows("2032-03-08", ["NEG", "UNK", "ZRO"], client=prices) == {
+        "NEG": [{"action": "split", "value": 2.0}],
+        "UNK": [{"action": "dividend", "value": None}]}
 
 
 # --- the file and its index line ---------------------------------------------------------------
