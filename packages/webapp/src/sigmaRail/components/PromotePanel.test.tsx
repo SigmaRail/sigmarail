@@ -138,7 +138,7 @@ describe("Deploy to paper (#883)", () => {
     renderPanel();
     const selected = await screen.findByTestId("deploy-selected-run");
     await waitFor(() => expect(within(selected).getByTestId("stage-paper-state").textContent).toBe("Can deploy"));
-    expect(within(selected).getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it below.");
+    await waitFor(() => expect(within(selected).getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it below."));
   });
 
   it("offers paper accounts only, never a live account or a key field", async () => {

@@ -17,6 +17,7 @@ jest.mock("../api/backtests", () => {
   return mocked;
 });
 jest.mock("../api/live");
+jest.mock("../api/paperDeployments", () => ({ ...jest.requireActual("../api/paperDeployments"), fetchPaperDeployments: jest.fn(async () => []) }));
 // The glossary that names the measures (#1003): served with no entries, names read as words.
 jest.mock("../api/glossary", () => ({ fetchGlossary: jest.fn(async () => []) }));
 jest.mock("../api/evidence");
@@ -206,7 +207,7 @@ describe("the run page's way to paper (#923)", () => {
     renderWithPromote(onTabChange);
     const deploy = await screen.findByRole("button", { name: "Deploy to paper" });
     // Beside it, the run isn't told to get what it already has (#1602).
-    expect(screen.getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it on Deploy.");
+    await waitFor(() => expect(screen.getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it on Deploy."));
     fireEvent.click(deploy);
     expect(onTabChange).toHaveBeenCalledWith("deploy");
   });

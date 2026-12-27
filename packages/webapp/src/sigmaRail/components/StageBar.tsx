@@ -38,6 +38,9 @@ const APPROVED_NEXT = {
   strategy: "A finished run of this strategy is approved for paper. A person starts that run's version on Deploy.",
 };
 
+/** How many of the newest deployments are read, of every strategy. */
+const DEPLOYMENTS_READ = 50;
+
 /**
  * The four stages of one strategy (#929): Strategy → Backtests → Paper → Live, each with its state,
  * how it is reached and what gets past it. A person promotes a strategy to paper; an agent can only stop it.
@@ -48,6 +51,7 @@ export function stagesFor({
   readiness,
   paperRunning,
   paperEver,
+  neverDeployed = false,
   paperLapse = null,
   shownRun,
 }: {
@@ -56,6 +60,8 @@ export function stagesFor({
   readiness: PaperReadiness;
   paperRunning: number;
   paperEver: number;
+  /** The deployments were read and none is this strategy's; false while that isn't known. */
+  neverDeployed?: boolean;
   /** What changed on a running deployment's version since it started (#942), or null. */
   paperLapse?: VersionCheck | null;
   /** The page's own run: its check alone says whether it is approved, not another run's (#1602). */
@@ -68,8 +74,8 @@ export function stagesFor({
   const onlyAtClose = finished > 0 && atOpen === 0;
   const approved = readiness.kind === "open" && atOpen > 0;
   const approvedPlace = shownRun ? (shownRun.approved ? shownRun.page : null) : approved ? "strategy" : null;
-  // A strategy that has or had a deployment is past this step.
-  const approvedNext = approvedPlace && paperEver === 0 ? APPROVED_NEXT[approvedPlace] : null;
+  // A strategy that has or had a deployment, or may have, isn't told to start one.
+  const approvedNext = approvedPlace && neverDeployed ? APPROVED_NEXT[approvedPlace] : null;
   return [
     {
       id: "strategy",
@@ -168,7 +174,7 @@ export function StageBar({
   // The same list, under the same key, as Deploy and Monitor read.
   const deploymentsQuery = useQuery({
     queryKey: ["paper-deployments"],
-    queryFn: () => fetchPaperDeployments(50),
+    queryFn: () => fetchPaperDeployments(DEPLOYMENTS_READ),
     enabled: Boolean(id),
   });
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
@@ -180,6 +186,8 @@ export function StageBar({
     readiness,
     paperRunning: mine.filter((d) => d.holds_slot).length,
     paperEver: mine.length,
+    // A full list may have left out an older deployment of this strategy.
+    neverDeployed: deploymentsQuery.isSuccess && mine.length === 0 && deploymentsQuery.data.length < DEPLOYMENTS_READ,
     paperLapse: lapses[0] ?? null,
     shownRun: paper && { approved: paper.verdict.kind === "can_deploy", page: current === "paper" ? "deploy" : "runPage" },
   });

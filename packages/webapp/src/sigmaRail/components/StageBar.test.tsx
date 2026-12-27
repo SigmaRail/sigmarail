@@ -77,7 +77,7 @@ describe("a strategy's stages (#929)", () => {
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Approved"));
     expect(screen.getByTestId("stage-paper")).toHaveAttribute("aria-current", "step");
     // One "Next:" line: what gets the strategy past the last stage it reached.
-    expect(screen.getByTestId("stage-next").textContent).toBe(`Next: ${STRATEGY_APPROVED}`);
+    await waitFor(() => expect(screen.getByTestId("stage-next").textContent).toBe(`Next: ${STRATEGY_APPROVED}`));
     // Got here by and To go on open on click, not inline.
     expect(screen.queryByTestId("stage-paper-details")).toBeNull();
     fireEvent.click(screen.getByTestId("stage-paper"));
@@ -149,16 +149,18 @@ describe("what comes next for an approved run (#1602)", () => {
 
   function renderBar(
     bar: Partial<Parameters<typeof StageBar>[0]>,
-    { runs = [run], gate = async () => ({ ok: true }), deployments = [] }: { runs?: BacktestRunSummary[]; gate?: () => Promise<Gate>; deployments?: paper.PaperDeployment[] } = {},
+    { runs = [run], gate = async () => ({ ok: true }), deployments = async () => [] }: { runs?: BacktestRunSummary[]; gate?: () => Promise<Gate>; deployments?: () => Promise<paper.PaperDeployment[]> } = {},
   ) {
     jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue(runs);
     jest.mocked(live.fetchPromotionGate).mockImplementation(gate);
-    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments);
+    jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <StageBar irId="s1" current="strategy" {...bar} />
       </QueryClientProvider>,
     );
+    return client;
   }
   const paperState = (state: string) => waitFor(() => expect(screen.getByTestId("stage-paper-state").textContent).toBe(state));
   const next = () => screen.getByTestId("stage-next").textContent;
@@ -176,7 +178,7 @@ describe("what comes next for an approved run (#1602)", () => {
     renderBar(bar);
     await paperState(state);
     await waitFor(() => expect(screen.getByTestId("stage-backtests-state").textContent).toBe("1 run"));
-    expect(next()).toBe(`Next: ${text}`);
+    await waitFor(() => expect(next()).toBe(`Next: ${text}`));
     expect(await toGoOn()).toBe(`To go on: ${text}`);
   });
 
@@ -214,9 +216,22 @@ describe("what comes next for an approved run (#1602)", () => {
     ["the editor", {}],
     ["the run page", { current: "backtests", paper: { verdict: CAN_DEPLOY } }],
   ] as const)("keeps today's Next line on %s once the strategy had a deployment", async (_place, bar) => {
-    renderBar(bar, { deployments: [STOPPED] });
+    renderBar(bar, { deployments: async () => [STOPPED] });
     await paperState("Stopped");
     expect(next()).toBe("Next: Live trading isn't built yet.");
+    expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
+  });
+
+  // Whether the strategy was ever deployed isn't known, so it isn't told to start (review of #1604).
+  it.each([
+    ["are loading", () => new Promise<paper.PaperDeployment[]>(() => undefined), "pending"],
+    ["couldn't be read", async () => { throw new Error("down"); }, "error"],
+    ["fill the list without this strategy's", async () => Array.from({ length: 50 }, (_, i) => ({ ...STOPPED, deployment_id: `o${i}`, ir_id: "other" })), "success"],
+  ] as const)("keeps today's Next line for an approved run while the deployments %s", async (_case, deployments, status) => {
+    const client = renderBar({ current: "paper", paper: { verdict: CAN_DEPLOY } }, { deployments });
+    await waitFor(() => expect(screen.getByTestId("stage-backtests-state").textContent).toBe("1 run"));
+    await waitFor(() => expect(client.getQueryState(["paper-deployments"])?.status).toBe(status));
+    expect(next()).toBe(`Next: ${REQUIREMENT}`);
     expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
   });
 });
