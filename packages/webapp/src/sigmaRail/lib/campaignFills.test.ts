@@ -676,11 +676,12 @@ describe("the run's last session (#1593)", () => {
     expect(barsInRun(bars, "2026-06-30", null)).toEqual([{ date: "2026-06-29", close: 98 }, { date: "2026-06-30", close: 100 }]);
   });
 
-  it("is the last session of the report's record or of its index, or else the end of the run's period", () => {
-    const period = { start: "2026-01-02", end: "2026-07-04" };
-    expect(runLastSession({ v3_sessions: { sessions: [{ session: "2026-06-30" }, { session: "2026-06-29" }] }, period })).toBe("2026-06-30");
-    expect(runLastSession({ v3_sessions: { inline: false, last_session: "2026-06-30" }, period })).toBe("2026-06-30");
-    expect(runLastSession({ v3_sessions: null, period })).toBe("2026-07-04");
-    expect(runLastSession({ period: { start: "", end: "" } })).toBeNull();
+  it("is the last session of the report's record or of its index, never the end asked for the run", () => {
+    // The end asked for can be after the last session, so it doesn't stand in for one.
+    const report = { period: { start: "2026-01-02", end: "2026-07-04" } };
+    expect(runLastSession({ ...report, v3_sessions: { sessions: [{ session: "2026-06-30" }, { session: "2026-06-29" }] } })).toBe("2026-06-30");
+    expect(runLastSession({ ...report, v3_sessions: { inline: false, last_session: "2026-06-30" } })).toBe("2026-06-30");
+    expect(runLastSession({ ...report, v3_sessions: null })).toBeNull();
+    expect(runLastSession(report)).toBeNull();
   });
 });

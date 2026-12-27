@@ -269,13 +269,14 @@ export function barsOnBasis<T extends PriceBar>(
 
 /**
  * The run's last session, as its report gives it: the last one in its session record or in the
- * index of that record, or for a run without one the end of its period. Null when none is given.
+ * index of that record. Null when it has neither: the end asked for the run can be after its last
+ * session, so it doesn't stand in for one (#1593).
  */
-export function runLastSession({ v3_sessions: record, period }: Pick<BacktestReport, "v3_sessions" | "period">): string | null {
+export function runLastSession({ v3_sessions: record }: Pick<BacktestReport, "v3_sessions">): string | null {
   if (typeof record?.last_session === "string") return record.last_session;
   const sessions = Array.isArray(record?.sessions) ? (record.sessions as Array<{ session?: string } | null>) : [];
   const last = sessions.reduce((latest, each) => (each?.session && each.session > latest ? each.session : latest), "");
-  return last || period?.end || null;
+  return last || null;
 }
 
 /**
