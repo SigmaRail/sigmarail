@@ -25,17 +25,17 @@ it.each<[string, OpeningResult, string]>([
   [
     "the app dropped the marked part",
     { content: text(OPEN_PART), structuredContent: OPEN_PART },
-    "This panel did not receive the marked part. A panel in this app has to ask SigmaRail for its data itself.",
+    "This panel did not receive the marked part.",
   ],
   [
     "the server left the marked part in the open text",
     { content: text(WHOLE), _meta: { structuredContent: WHOLE } },
-    "The marked part was also in the rest of the answer, which the conversation can hold.",
+    "The marked part was in the rest of the answer, which the conversation can hold.",
   ],
   [
     "the server left the marked part in the open data",
     { content: [], structuredContent: WHOLE },
-    "The marked part was also in the rest of the answer, which the conversation can hold.",
+    "The marked part was in the rest of the answer, which the conversation can hold.",
   ],
 ])("says when %s", (_, result, line) => {
   const { give, status } = open();
