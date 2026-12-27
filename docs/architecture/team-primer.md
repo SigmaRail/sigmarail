@@ -144,6 +144,6 @@ The served glossary is `packages/sigmarail-spec/glossary.json` ([0083](../adr/00
 | Pilot | A recipe term, not a field: a first entry smaller than the full planned size, with adds later if the stock works (#773). |
 | Unknown | A value that can't be known. A test reading it is neither true nor false; facts fail closed. |
 | Setup trade | From first buy to flat, at average cost; what by-setup win rates count. LEAN's closed trades count each partial sale. |
-| Evidence | A run counts as evidence only with a Risk sign-off made before it ([0036](../adr/0036-risk-sign-off.md), not built yet); otherwise it is exploratory. |
+| Evidence | A run counts as evidence only with a Risk sign-off made before it ([0036](../adr/0036-risk-sign-off.md)); otherwise it is exploratory. Paper doesn't need evidence: it needs a finished run of that exact version with its costs stated, and the Validator's `accept` or the owner's override of a rejection ([0149](../adr/0149-paper-without-sign-off.md)). |
 | Goal | One issue or group of issues the team lands as one pull request on one branch. |
 | 4300 | The primary Studio build: the work folder on the goal branch, against staging, at turnip:8445. |

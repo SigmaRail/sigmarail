@@ -26,7 +26,7 @@ Rules from the ADR:
 
 ## Today's limits
 
-The MCP cannot yet record a Risk sign-off against a strategy version, refuse to treat an unsigned run as evidence, or check the Validator's decision on promotion (ADR 0035, Consequences). Until it can, and until the platform milestones that make runs trustworthy are met, a research cycle produces requirements and reference strategies, not trading decisions: say so in the owner's report, and file what was missing as platform issues.
+The MCP records Risk sign-offs and the Validator's decisions, and a run without a sign-off is marked exploratory. A paper start is refused without a finished run of that exact version with its costs stated, and the Validator's `accept` or the owner's override of a rejection; it needs no Risk sign-off (ADR 0149). Only a person can start a deployment, in Studio. Until the platform milestones that make runs trustworthy are met, a research cycle produces requirements and reference strategies, not trading decisions: say so in the owner's report, and file what was missing as platform issues.
 
 ## Report
 
