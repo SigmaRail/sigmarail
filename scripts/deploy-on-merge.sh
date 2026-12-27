@@ -35,7 +35,8 @@ if [ -z "${SIGMARAIL_DEPLOY_COPY:-}" ]; then
   cp "$0" "$copy" && chmod +x "$copy" || exit 2
   SIGMARAIL_DEPLOY_COPY="$copy" exec /bin/bash "$copy" "$@"
 fi
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+# The App's gh and git come first: this script posts as the App, never as a person (#1590).
+export PATH="$HOME/.config/sigmarail-build/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 REPO="${SIGMARAIL_PRIMARY_CHECKOUT:-$HOME/FinanceProjects/sigmarail}"
 COMPOSE_FILE="$REPO/deploy/compose.primary.yml"
