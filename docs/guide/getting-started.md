@@ -102,7 +102,8 @@ other questions to ask.
 for paper. Approval needs two things:
 
 - **The Validator has accepted.** Someone examined runs of this version, looked for what is wrong
-  with the result, and recorded an accept.
+  with the result, and recorded an accept. If they rejected it, the owner's override of that
+  rejection counts instead.
 - **The run states its trading costs.** Every run you make from the form does.
 
 The Validator is a review, not a person SigmaRail provides. If you work alone, it is yours, and
@@ -112,9 +113,16 @@ a result, what would make you reject it, such as the largest drawdown you accept
 ask for that before paper trading. Studio shows the Validator's record but has no button that makes
 it. For now it is recorded through an AI assistant connected to SigmaRail MCP.
 
-So your first backtest can go to paper once the Validator accepts its version. You don't need to run
-it again. Any edit makes a new version, which needs its own finished backtest and its own accept.
-Choose a run on **Deploy** to see what it still needs.
+If the Validator rejects a version, a later accept doesn't clear the rejection. Change the strategy,
+run a new backtest and have the new version reviewed. Or the workspace's owner can override the
+rejection: open that version in the editor and, under **Sign-offs and decisions**, press **Override
+this rejection** and give a reason. That part of the page may also say "No Risk sign-off". Paper
+trading doesn't need one.
+
+So your first backtest can go to paper once the Validator accepts its version, if the strategy trades
+at the open, as this example does. You don't need to run it again. Any edit makes a new version,
+which needs its own finished backtest and its own accept. Choose a run on **Deploy** to see what it
+still needs.
 
 Once a deployment is running, **Monitor** shows what the paper runner last reported for each
 one; its alerts and the button that stops it are on Deploy. [Paper trading](paper-trading.md)
