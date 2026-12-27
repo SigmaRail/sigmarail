@@ -57,7 +57,7 @@ const OPEN_LOT: ClosedTradeItem = {
 
 const SHARES_NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it recorded holding, so this lot can't be priced.";
 const NO_ENTRY_PRICE = "The run's orders show no entry price above $0 for this lot, so its gain and return are unknown.";
-const NOT_EVERY_LOT = "Not every open lot of NVDA can be priced, so this box doesn't show the campaign's shares left, average cost, gains or total. The Open lots table gives each lot's reason.";
+const NOT_EVERY_LOT = "Not every open lot of NVDA can be priced, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total. The Open lots table gives each lot's reason.";
 
 // The symbol's other open lot: 10 shares the run can't price.
 const UNKNOWN_SIBLING: ClosedTradeItem = {
@@ -98,7 +98,7 @@ it("headlines the clicked trade and labels the campaign total as secondary", asy
   // #1003: a trade's result is signed as in the trade log; a return has one decimal.
   expect(screen.getByText("+$600.00")).toBeInTheDocument();
   expect(screen.getByText("+50.0%")).toBeInTheDocument();
-  // Campaign at the run's last price 90: realized 30×(70−53.33)=500, open 30×(90−53.33)=1100.
+  // Campaign at the run's last price 90: sold for 30×70=2,100, held 30×90=2,700, paid 3,200.
   await waitFor(() => expect(total).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/));
   expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
   expect(screen.getByText("Part of a NVDA campaign")).toBeInTheDocument();
@@ -118,7 +118,7 @@ it("values the open lot and the campaign mark at the same price, and names it", 
   expect(within(lot).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
   expect(within(campaign).getByText("$90.00")).toBeInTheDocument();
   expect(within(campaign).getByText("close on the run's last session; still open")).toBeInTheDocument();
-  expect(within(campaign).getByText("Still open, at the last close")).toBeInTheDocument();
+  expect(within(campaign).getByText("Held, at the last close")).toBeInTheDocument();
   expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
   expect(screen.queryByText(/Mark|the run's last price/)).not.toBeInTheDocument();
 });
@@ -160,7 +160,7 @@ it.each([
   expect(within(campaign).getByText("not priced")).toBeInTheDocument();
   expect(screen.getByTestId("campaign-not-priced")).toHaveTextContent(NOT_EVERY_LOT);
   expect(within(campaign).queryByText("$120.00")).not.toBeInTheDocument();
-  expect(within(campaign).getByText("Still open, at the last close").nextElementSibling).toHaveTextContent(/^—$/);
+  expect(within(campaign).getByText("Held, at the last close").nextElementSibling).toHaveTextContent(/^—$/);
 });
 
 it("doesn't price the campaign of a priced lot whose symbol has an open lot that can't be priced (#1494)", async () => {
@@ -176,18 +176,18 @@ it("doesn't price the campaign of a priced lot whose symbol has an open lot that
   expect(within(screen.getByTestId("trade-details")).getByTestId("last-close-note")).toHaveTextContent(/^close on the run's last session$/);
   expect(within(campaign).getByText("$90.00")).toBeInTheDocument();
   expect(within(campaign).getByTestId("campaign-last-close-note")).toHaveTextContent(/^close on the run's last session; still open$/);
-  // Shares left, average cost, realized, still open, total and return are unknown, in the neutral colour.
+  // Shares left, average buy price, sold for, held, total and return are unknown, in the neutral colour.
   expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
-  for (const id of ["campaign-avg-cost", "campaign-realized"]) {
+  for (const id of ["campaign-average-buy-price", "campaign-sold-for"]) {
     expect(within(campaign).getByTestId(id)).toHaveTextContent(/^—$/);
     expect(within(campaign).getByTestId(id).className).toContain("text-ink-muted");
   }
-  const stillOpen = within(campaign).getByText("Still open, at the last close").nextElementSibling!;
+  const stillOpen = within(campaign).getByText("Held, at the last close").nextElementSibling!;
   expect(stillOpen).toHaveTextContent(/^—$/);
   expect(stillOpen.nextElementSibling).toHaveTextContent(/^not priced$/);
   // Money in, the fills and the dates stay: 40 × $50 + 20 × $60 = $3,200.
   expect(within(campaign).getByText("60 in / 30 out")).toBeInTheDocument();
-  expect(within(campaign).getByText("— left · $3,200 in")).toBeInTheDocument();
+  expect(within(campaign).getByText("— left · $3,200.00 paid")).toBeInTheDocument();
   expect(within(campaign).getByText("6 Feb 2024 → open")).toBeInTheDocument();
   // The fills table counts what the orders bought and sold, and no shares left either.
   const fillRows = within(screen.getByTestId("campaign-fills")).getAllByRole("row");
@@ -195,7 +195,7 @@ it("doesn't price the campaign of a priced lot whose symbol has an open lot that
   expect(fillRows[3]).toHaveTextContent(/−30\$70\.00—$/);
   expect(fillRows[4]).toHaveTextContent(/^Bought 60 · sold 30Net —$/);
   expect(gainLine()).toBeNull();
-  expect(screen.queryByText(/Gain:|Loss:/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/gain:|loss:/i)).not.toBeInTheDocument();
 });
 
 it("prices the campaign and draws its gain by bar when only another symbol's lot is unknown", async () => {
@@ -205,10 +205,10 @@ it("prices the campaign and draws its gain by bar when only another symbol's lot
   await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
 
   await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/));
-  // Average cost (40 × 50 + 20 × 60) / 60 = $53.33; realized 30 × (70 − 53.33) = $500.00.
-  expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$53\.33$/);
-  expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$500\.00$/);
-  expect(within(campaign).getByText("30 left · $3,200 in")).toBeInTheDocument();
+  // Average buy price (40 × 50 + 20 × 60) / 60 = $53.33; sold for 30 × 70 = $2,100.00.
+  expect(within(campaign).getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$53\.33$/);
+  expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$2,100\.00$/);
+  expect(within(campaign).getByText("30 left · $3,200.00 paid")).toBeInTheDocument();
   expect(within(campaign).getByText("not a stop — test ended")).toBeInTheDocument();
   expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
   expect(gainLine()).not.toBeNull();
@@ -220,9 +220,9 @@ it("leaves a closed trade's campaign as it was when the symbol has an open lot t
   const campaign = await screen.findByTestId("campaign-details");
   await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
 
-  // At the chart's last close, 120: realized $500.00 and open 30 × (120 − 53.33) = $2,000.00.
+  // At the chart's last close, 120: sold for $2,100.00 and held 30 × 120 = $3,600.00, for $3,200.00 paid.
   await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$2,500\.00 \(\+/));
-  expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$500\.00$/);
+  expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$2,100\.00$/);
   expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
   expect(gainLine()).not.toBeNull();
 });
@@ -359,8 +359,8 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     ...OPEN_LOT, entry_time: "2024-02-06T15:00:00Z", entry_price: 40, quantity: 100, exit_time: "2024-02-21T15:00:00Z",
     exit_price: 21, current_price: null, profit_loss: 200, return_pct: 0.05, status: "CLOSED",
   };
-  const NO_SPLIT_RECORD = "This run has no record of splits, so this box doesn't show the campaign's shares left, average cost, gains or total.";
-  const NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average cost, gains or total.";
+  const NO_SPLIT_RECORD = "This run has no record of splits, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.";
+  const NOT_MATCHED = "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.";
   const AS_TRADED = "Each row shows shares and price as traded. Bought, sold and Net are counted in the shares as they were after the last split in this table.";
   const fillRows = () => within(screen.getByTestId("campaign-fills")).getAllByRole("row");
 
@@ -370,11 +370,11 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     renderModal(CLOSED);
     const campaign = await screen.findByTestId("campaign-details");
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$200\.00 \(\+5.0%\)$/));
-    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$20\.00$/);
-    expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$200\.00$/);
+    expect(within(campaign).getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$20\.00$/);
+    expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$4,200\.00$/);
     expect(within(campaign).getByText("200 in / 200 out")).toBeInTheDocument();
-    expect(within(campaign).getByText("0 left · $4,000 in")).toBeInTheDocument();
-    expect(within(campaign).getByText("flat")).toBeInTheDocument();
+    expect(within(campaign).getByText("0 left · $4,000.00 paid")).toBeInTheDocument();
+    expect(within(campaign).getByText("no shares held")).toBeInTheDocument();
     // The fills stay as they traded; the split's row shows the 200 shares the run recorded after it.
     const rows = fillRows();
     expect(rows).toHaveLength(5);
@@ -387,7 +387,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     for (const id of ["campaign-not-priced", "campaign-basis-unknown", "campaign-part-share"]) expect(screen.queryByTestId(id)).not.toBeInTheDocument();
   });
 
-  it("gives a priced open lot's campaign its average cost, realized and still-open gain across an earlier split", async () => {
+  it("gives a priced open lot's campaign its average buy price, sales and shares held across an earlier split", async () => {
     // Then 50 bought at $22 and held: the run's last close is $90.
     const orders = [...BOUGHT_SPLIT_SOLD, order("2024-02-28", 50, 22)];
     const held: ClosedTradeItem = { ...OPEN_LOT, entry_time: "2024-02-28T15:00:00Z", entry_price: 22, quantity: 50, profit_loss: 3400, return_pct: 3.0909 };
@@ -395,14 +395,14 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     runHolds([held], TWO_FOR_ONE);
     renderModal(held);
     const campaign = await screen.findByTestId("campaign-details");
-    // $5,100 in over 250 shares is $20.40; 4,200 − 20.4 × 200 = $120; 50 × (90 − 20.4) = $3,480;
+    // $5,100 in over 250 shares is $20.40; sold for $4,200; held 50 × 90 = $4,500;
     // $3,600 in all, 3,600 / 5,100 = 70.6%.
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$3,600\.00 \(\+70.6%\)$/));
-    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$20\.40$/);
-    expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$120\.00$/);
-    expect(within(campaign).getByText("Still open, at the last close").nextElementSibling).toHaveTextContent(/^\+\$3,480\.00$/);
+    expect(within(campaign).getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$20\.40$/);
+    expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$4,200\.00$/);
+    expect(within(campaign).getByText("Held, at the last close").nextElementSibling).toHaveTextContent(/^\$4,500\.00$/);
     expect(within(campaign).getByText("250 in / 200 out")).toBeInTheDocument();
-    expect(within(campaign).getByText("50 left · $5,100 in")).toBeInTheDocument();
+    expect(within(campaign).getByText("50 left · $5,100.00 paid")).toBeInTheDocument();
     expect(fillRows().at(-1)).toHaveTextContent(/^Bought 250 · sold 200 · 50 shares still open, not yet soldNet 50 shares$/);
     // The lot was bought after the split: nothing to say about what it was bought as.
     expect(screen.queryByTestId("restated-lot-note")).not.toBeInTheDocument();
@@ -415,12 +415,12 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     runHolds([], { NVDA: [split("2024-02-13", 2 / 3, 10, 21)] });
     renderModal({ ...CLOSED, entry_price: 30, quantity: 7, profit_loss: 0, return_pct: 0 });
     const campaign = await screen.findByTestId("campaign-details");
-    // $210 in over 10.5 shares is $20.00; out 210 + 10.50; 220.50 − 20 × 10.5 = $10.50, 5%.
+    // $210 in over 10.5 shares is $20.00; sold for 210 + 10.50 = $220.50; $10.50 more than paid, 5%.
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$10\.50 \(\+5.0%\)$/));
-    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$20\.00$/);
-    expect(within(campaign).getByTestId("campaign-realized")).toHaveTextContent(/^\+\$10\.50$/);
+    expect(within(campaign).getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$20\.00$/);
+    expect(within(campaign).getByTestId("campaign-sold-for")).toHaveTextContent(/^\$220\.50$/);
     expect(within(campaign).getByText("10.5 in / 10.5 out")).toBeInTheDocument();
-    expect(within(campaign).getByText("0 left · $210 in")).toBeInTheDocument();
+    expect(within(campaign).getByText("0 left · $210.00 paid")).toBeInTheDocument();
     const paid = "The split on 13 Feb 2024 left 0.5 of a share, which the run paid out in cash at $21.00 a share. That payment is not a fill, and it is counted in the gains here.";
     expect(screen.getByTestId("campaign-part-share").textContent).toBe(paid);
     const rows = fillRows();
@@ -464,7 +464,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     renderModal({ ...CLOSED, exit_time: "2024-02-13T15:00:00Z", exit_price: 50, profit_loss: 1000, return_pct: 0.25 });
     const campaign = await screen.findByTestId("campaign-details");
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,000\.00 \(\+25.0%\)$/));
-    expect(within(campaign).getByTestId("campaign-avg-cost")).toHaveTextContent(/^\$40\.00$/);
+    expect(within(campaign).getByTestId("campaign-average-buy-price")).toHaveTextContent(/^\$40\.00$/);
     expect(within(campaign).getByText("100 in / 100 out")).toBeInTheDocument();
     expect(fillRows()).toHaveLength(4);
     expect(fillRows()[3]).toHaveTextContent(/^Bought 100 · sold 100 · flatNet 0 shares$/);
@@ -477,7 +477,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     ["a split after the first fill has no recorded size", { NVDA: [split("2024-02-13", null, 200)] }, NOT_MATCHED],
     ["the run recorded holding more shares than its orders make", { NVDA: [split("2024-02-13", 0.5, 201)] }, NOT_MATCHED],
     ["the run recorded no count of shares after the split", { NVDA: [split("2024-02-13", 0.5, null)] }, NOT_MATCHED],
-  ])("shows a closed campaign's shares, average cost and gains as unknown when %s", async (_why, splits, words) => {
+  ])("shows a closed campaign's shares, average buy price, sales and gains as unknown when %s", async (_why, splits, words) => {
     mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders: BOUGHT_SPLIT_SOLD, count: 2 });
     runHolds([], splits);
     renderModal(CLOSED);
@@ -486,10 +486,10 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     // The reason is read from the run, so it is there only once the run's splits are.
     expect((await screen.findByTestId("campaign-basis-unknown")).textContent).toBe(words);
     expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
-    for (const id of ["campaign-avg-cost", "campaign-realized"]) expect(within(campaign).getByTestId(id)).toHaveTextContent(/^—$/);
+    for (const id of ["campaign-average-buy-price", "campaign-sold-for"]) expect(within(campaign).getByTestId(id)).toHaveTextContent(/^—$/);
     // 100 and 200 are not shares of one kind: neither count is shown.
     expect(within(campaign).getByText("— in / — out")).toBeInTheDocument();
-    expect(within(campaign).getByText("— left · $4,000 in")).toBeInTheDocument();
+    expect(within(campaign).getByText("— left · $4,000.00 paid")).toBeInTheDocument();
     const rows = fillRows();
     expect(rows).toHaveLength(4);
     expect(rows[3]).toHaveTextContent(/^Bought — · sold —Net —$/);
@@ -535,7 +535,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     const campaign = await screen.findByTestId("campaign-details");
     await waitFor(() =>
       expect(screen.getByTestId("campaign-basis-unknown").textContent).toBe(
-        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.",
       ),
     );
     expect(screen.queryByText(NOT_MATCHED)).not.toBeInTheDocument();
@@ -560,7 +560,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     renderModal(held);
     await waitFor(() =>
       expect(screen.getByTestId("campaign-basis-unknown").textContent).toBe(
-        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+        "The split on 13 Feb 2024 paid out 0.5 of a share in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.",
       ),
     );
   });
@@ -608,7 +608,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     renderModal(CLOSED);
     const failed = await screen.findByTestId("campaign-lots-not-loaded");
     expect(failed.querySelector("span")!.textContent).toBe(
-      "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average cost, gains or total.",
+      "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.",
     );
     expect(screen.queryByTestId("campaign-basis-unknown")).not.toBeInTheDocument();
     expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
@@ -655,24 +655,24 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
 
     it.each([
       // 100 x $45 - $4,000 = $500, 12.5%, whatever split came later.
-      ["no split", BOUGHT_SOLD, served(RAW, 1), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
-      ["a 2-for-1 after the run ended", BOUGHT_SOLD, served(RAW, 0.5), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
-      ["a 1-for-10 reverse split after the run ended", BOUGHT_SOLD, served(RAW, 10), {}, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+      ["no split", BOUGHT_SOLD, served(RAW, 1), {}, TRADE, /^Campaign gain:\+\$500\.00\(\+12\.5%\)· 100 shares held$/, "$45.00"],
+      ["a 2-for-1 after the run ended", BOUGHT_SOLD, served(RAW, 0.5), {}, TRADE, /^Campaign gain:\+\$500\.00\(\+12\.5%\)· 100 shares held$/, "$45.00"],
+      ["a 1-for-10 reverse split after the run ended", BOUGHT_SOLD, served(RAW, 10), {}, TRADE, /^Campaign gain:\+\$500\.00\(\+12\.5%\)· 100 shares held$/, "$45.00"],
       ["a 2-for-1 the run recorded after the campaign ended", BOUGHT_SOLD, served([39, 41, 45, 50, 26], [0.5, 0.5, 0.5, 0.5, 1]),
-        { NVDA: [split("2024-02-28", 0.5, 0)] }, TRADE, /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+        { NVDA: [split("2024-02-28", 0.5, 0)] }, TRADE, /^Campaign gain:\+\$500\.00\(\+12\.5%\)· 100 shares held$/, "$45.00"],
       // Spin-offs adjusted the stored closes on 13 and 21 Feb: each bar is still worth what it traded at.
       ["adjustments inside the campaign that are no split", BOUGHT_SOLD, served(RAW, [0.64, 0.64, 0.8, 1, 1]), {}, TRADE,
-        /Gain:\+?\$500\.00\(\+12\.5%\)· 100 shares at \$40\.00/, "$45.00"],
+        /^Campaign gain:\+\$500\.00\(\+12\.5%\)· 100 shares held$/, "$45.00"],
       // 200 x $20.50 - $4,000 = $100, 2.5%.
       ["a 2-for-1 inside the campaign", BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.5, 0.5, 1, 1, 1]), TWO_FOR_ONE, SPLIT_TRADE,
-        /Gain:\+?\$100\.00\(\+2\.5%\)· 200 shares at \$20\.00/, "$20.50"],
+        /^Campaign gain:\+\$100\.00\(\+2\.5%\)· 200 shares held$/, "$20.50"],
       ["a 2-for-1 inside the campaign and another after the run", BOUGHT_SPLIT_SOLD, served(SPLIT_RAW, [0.25, 0.25, 0.5, 0.5, 0.5]), TWO_FOR_ONE, SPLIT_TRADE,
-        /Gain:\+?\$100\.00\(\+2\.5%\)· 200 shares at \$20\.00/, "$20.50"],
+        /^Campaign gain:\+\$100\.00\(\+2\.5%\)· 200 shares held$/, "$20.50"],
     ])("reads the gain in the campaign's shares and draws the buy on its bar: %s", async (_case, orders, candles, splits, trade, gain, close) => {
       await open(orders, candles, splits, trade);
       await waitFor(() => expect(gainLine()).not.toBeNull());
       fireEvent.mouseEnter(bar(2));
-      const badge = screen.getByText("Gain:").parentElement!;
+      const badge = screen.getByText("Campaign gain:").parentElement!;
       expect(badge).toHaveTextContent(gain);
       expect(badge.parentElement).toHaveTextContent(`C: ${close}`);
       const marker = buyMarker();
@@ -710,7 +710,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
       await open([], served([59, 61, 57, 58, 59], 0.5), {}, trade);
       await waitFor(() => {
         fireEvent.mouseEnter(bar(2));
-        expect(screen.getByText("Loss:").parentElement).toHaveTextContent(/Loss:[-−]\$300\.00\([-−]5\.0%\)· 100 shares at \$60\.00/);
+        expect(screen.getByText("Trade loss:").parentElement).toHaveTextContent(/^Trade loss:[-−]\$300\.00\([-−]5\.0%\)· 100 shares at \$60\.00$/);
       });
       expect(screen.queryByTestId("hover-gain-unknown")).not.toBeInTheDocument();
     });
@@ -745,5 +745,134 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
       expect(Number(screen.getByTestId("entry-level").getAttribute("y1"))).toBeCloseTo(yOf(40, 1, 43, 39), 6);
       expect(Number(screen.getByTestId("exit-level").getAttribute("y1"))).toBeCloseTo(yOf(50, 3, 52, 48), 6);
     });
+  });
+});
+
+describe("the readout and the campaign box (#1547)", () => {
+  const order = (date: string, quantity: number, price: number) => ({
+    symbolValue: "NVDA", time: day(date), status: "filled", direction: quantity > 0 ? "buy" : "sell",
+    fillQuantity: quantity, fillPrice: price, quantity,
+  });
+  const AVERAGE_LINE = "The blue dashed line is the average price of every buy up to each day.";
+  const CLOSED: ClosedTradeItem = {
+    ...OPEN_LOT, entry_time: "2024-02-13T15:00:00Z", entry_price: 50, quantity: 20, exit_time: "2024-02-21T15:00:00Z",
+    exit_price: 70, current_price: null, profit_loss: 400, return_pct: 0.4, status: "CLOSED",
+  };
+  const open = async (orders: unknown[], trade: ClosedTradeItem, candles = CANDLES) => {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: orders.length });
+    mockFetchTickerCandles.mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles });
+    runHolds(trade.exit_time ? [] : [trade]);
+    renderModal(trade);
+    await waitFor(() => expect(screen.getByText(new RegExp(`${candles.length} bars`))).toBeInTheDocument());
+    if (orders.length > 0) await screen.findByTestId("campaign-details");
+    await waitFor(() => expect(readout()).toBeInTheDocument());
+  };
+  const readout = () => screen.getByText(/^(Campaign |Trade )?(gain|loss):$/i).parentElement!;
+  const hover = (i: number) => fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[i]!);
+  /** The badge drawn over the chart at the pointer. */
+  const badge = () => [...document.querySelectorAll("svg text")].find((text) => /(gain|loss): /i.test(text.textContent ?? ""))!;
+
+  // Buy 40 at $50, sell 30 at $70, buy 20 at $60, last close $90.
+  const BOUGHT_SOLD_BOUGHT = [order("2024-02-06", 40, 50), order("2024-02-13", -30, 70), order("2024-02-21", 20, 60)];
+  const SECOND_BUY: ClosedTradeItem = { ...OPEN_LOT, entry_time: "2024-02-21T15:00:00Z" };
+
+  it("shows the campaign's gain and the shares held, with no price, after a sale and a second buy", async () => {
+    await open(BOUGHT_SOLD_BOUGHT, SECOND_BUY);
+    hover(3);
+    // 21 Feb closes at $58: 2,100 + 30 x 58 - 3,200 = $640, 20%.
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$640\.00\(\+20\.0%\)· 30 shares held$/);
+    expect(badge()).toHaveTextContent(/^Campaign gain: \+\$640\.00 \(\+20\.0%\)$/);
+  });
+
+  it("lists what was paid, what the sells brought in and what is held, which make the header's gain", async () => {
+    await open(BOUGHT_SOLD_BOUGHT, SECOND_BUY);
+    const campaign = screen.getByTestId("campaign-details");
+    const tiles = [...campaign.querySelectorAll(".grid > div")].map((tile) => [...tile.children].map((line) => line.textContent));
+    expect(tiles).toEqual([
+      ["Average buy price", "$53.33", "every buy, sold shares included"],
+      ["Last close", "$90.00", "close on the run's last session; still open"],
+      ["Shares", "60 in / 30 out", "30 left · $3,200.00 paid"],
+      ["Campaign window", "6 Feb 2024 → open", "every fill of the ticker"],
+      ["Sold for", "$2,100.00", "all sells so far"],
+      ["Held, at the last close", "$2,700.00", "not a stop — test ended"],
+    ]);
+    // 2,100 + 2,700 - 3,200 = $1,600, 50%.
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+50\.0%\)$/);
+    // Amounts, not gains: neither is coloured as one.
+    for (const id of ["campaign-sold-for", "campaign-held"]) {
+      expect(within(campaign).getByTestId(id)).toHaveClass("text-ink");
+      expect(within(campaign).getByTestId(id)).not.toHaveClass("text-accent");
+    }
+    expect(screen.getByRole("dialog").textContent).not.toMatch(/avg cost|average cost|realized/i);
+    expect(screen.getByText(AVERAGE_LINE)).toBeInTheDocument();
+  });
+
+  it.each([
+    // Paid 60 x 50 = $3,000. Sold at $70 for $4,200: +$1,200, 40%; at $40 for $2,400: -$600, 20%.
+    ["gain", 70, 400, /^Campaign gain:\+\$1,200\.00\(\+40\.0%\)· no shares held$/, "$4,200.00"],
+    ["loss", 40, -200, /^Campaign loss:−\$600\.00\(−20\.0%\)· no shares held$/, "$2,400.00"],
+  ])("keeps the campaign's %s on every bar after all shares are sold", async (_word, price, tradeGain, words, soldFor) => {
+    const orders = [order("2024-02-06", 40, 50), order("2024-02-13", 20, 50), order("2024-02-21", -60, price)];
+    await open(orders, { ...CLOSED, exit_price: price, profit_loss: tradeGain, return_pct: tradeGain / 1000, is_win: tradeGain > 0 });
+    // The closing bar, the bar after it, and the latest bar once the pointer has left the chart.
+    hover(3);
+    expect(readout()).toHaveTextContent(words);
+    hover(4);
+    expect(readout()).toHaveTextContent(words);
+    fireEvent.mouseLeave(document.querySelector("svg g.cursor-pointer")!.closest("svg")!);
+    expect(readout()).toHaveTextContent(words);
+    // The line still ends on the closing bar: 6, 13 and 21 Feb.
+    expect(gainLine()!.getAttribute("points")!.split(" ")).toHaveLength(3);
+    expect(screen.getByTestId("campaign-sold-for").textContent).toBe(soldFor);
+    expect(screen.getByTestId("campaign-held").textContent).toBe("$0.00");
+    expect(screen.getByTestId("campaign-held").nextElementSibling!.textContent).toBe("no shares held");
+  });
+
+  it("keeps the gain of the last sale on a flat bar between two entries of one campaign", async () => {
+    const orders = [order("2024-02-06", 40, 50), order("2024-02-13", -40, 70), order("2024-02-28", 20, 60)];
+    await open(orders, { ...OPEN_LOT, entry_time: "2024-02-28T15:00:00Z" });
+    hover(3);
+    // 2,800 - 2,000 = $800, 40%.
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$800\.00\(\+40\.0%\)· no shares held$/);
+    hover(4);
+    // 2,800 + 20 x 120 - 3,200 = $2,000, 62.5%.
+    expect(readout()).toHaveTextContent(/^Campaign gain:\+\$2,000\.00\(\+62\.5%\)· 20 shares held$/);
+    // Average $50 on 6, 13 and 21 Feb, then $53.33: level across the bar with no shares, never sloping over it.
+    const points = gainLine()!.getAttribute("points")!.split(" ").map((point) => point.split(",").map(Number));
+    expect(points).toHaveLength(4);
+    expect(points[2]![1]).toBe(points[0]![1]);
+    expect(points[3]![1]).toBeLessThan(points[2]![1]!);
+  });
+
+  it("names the opened trade's own gain when there are no campaign fills, and draws no average line", async () => {
+    await open([], CLOSED);
+    hover(2);
+    // 20 x (57 - 50) = $140, 14%.
+    expect(readout()).toHaveTextContent(/^Trade gain:\+\$140\.00\(\+14\.0%\)· 20 shares at \$50\.00$/);
+    expect(badge()).toHaveTextContent(/^Trade gain: \+\$140\.00 \(\+14\.0%\)$/);
+    hover(4);
+    expect(readout()).toHaveTextContent(/^Trade gain:\+\$400\.00\(\+40\.0%\)· no shares held$/);
+    expect(screen.queryByText(AVERAGE_LINE)).not.toBeInTheDocument();
+  });
+
+  it("doesn't say an open lot without campaign fills holds no shares, however long ago it was bought", async () => {
+    const later = { ...CANDLES[4]!, date: "2024-03-28" };
+    await open([], OPEN_LOT, [...CANDLES, later]);
+    // 20 x (120 - 60) = $1,200, 100%.
+    expect(readout()).toHaveTextContent(/^Trade gain:\+\$1,200\.00\(\+100\.0%\)· 20 shares at \$60\.00$/);
+  });
+
+  it("widens the badge to its text", async () => {
+    await open([], { ...OPEN_LOT, quantity: 2000 });
+    hover(4);
+    expect(badge()).toHaveTextContent(/^Trade gain: \+\$120,000\.00 \(\+100\.0%\)$/);
+    // 34 characters at 6.1 are 207.4, and 8 on each side.
+    expect(badge().parentElement!.querySelector("rect")).toHaveAttribute("width", "224");
+  });
+
+  it("doesn't name the average line of a campaign held for one bar, which draws none", async () => {
+    await open([order("2024-02-28", 20, 60)], { ...OPEN_LOT, entry_time: "2024-02-28T15:00:00Z" });
+    expect(readout()).toHaveTextContent(/^Campaign gain:/);
+    expect(screen.queryByText(AVERAGE_LINE)).not.toBeInTheDocument();
   });
 });
