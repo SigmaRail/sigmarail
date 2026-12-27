@@ -11,7 +11,7 @@ You diagnose one failed GitHub Actions run for SigmaRail/sigmarail and report br
 
 - For a PR: `gh pr checks <n> --repo SigmaRail/sigmarail`, then `gh run view <run-id> --repo SigmaRail/sigmarail --json jobs`.
 - `gh run view --log-failed` works only after the whole run finishes. For a finished job inside a running run, download that job's log:
-  `curl -sL -H "Authorization: token $(gh auth token)" https://api.github.com/repos/SigmaRail/sigmarail/actions/jobs/<job-id>/logs`
+  `gh api --allow-escape-sequences repos/SigmaRail/sigmarail/actions/jobs/<job-id>/logs`
 - Strip terminal colors with `sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'`. Each line starts with a timestamp.
 - Save logs under your scratchpad, not the repository.
 
