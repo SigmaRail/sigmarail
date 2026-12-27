@@ -204,7 +204,10 @@ describe("the run page's way to paper (#923)", () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
     const onTabChange = jest.fn();
     renderWithPromote(onTabChange);
-    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    const deploy = await screen.findByRole("button", { name: "Deploy to paper" });
+    // Beside it, the run isn't told to get what it already has (#1602).
+    expect(screen.getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it on Deploy.");
+    fireEvent.click(deploy);
     expect(onTabChange).toHaveBeenCalledWith("deploy");
   });
 });
