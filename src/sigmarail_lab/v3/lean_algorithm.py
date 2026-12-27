@@ -1526,8 +1526,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if record.get("data_through") is not None:
             # It works only in sessions after its entry's data date, as the entry did (ADR 0096).
             stop_record["data_through"] = record["data_through"]
-        if existing is not None:
-            self._replace_stop_in_this_bar(existing, symbol, stop_record)
+        if entry_fill is not None:
+            if existing is not None:
+                self._cancel_replaced_stop(existing)
+            self._submit_stop_in_this_bar(symbol, stop_record, replaces=existing is not None)
             return
         ticket = self.StopMarketOrder(symbol, -held, stop, False, stop_record["tag"])
         order_id = int(ticket.OrderId)
@@ -1565,19 +1567,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._protective[stop_record["symbol"]] = stop_record["order_id"]
         self._count_record_bytes(stop_record)
 
-    def _replace_stop_in_this_bar(self, existing, symbol, stop_record):
-        """#1545: an add's stop that the add's own bar reached sells in that bar, before the
-        decision at its close (ADR 0096 rule 5).
+    def _cancel_replaced_stop(self, order_id):
+        """#1545: an add's stop that the add's own bar reached is a new order in place of the
+        resting one. LEAN only queues an update to a resting stop, and works the queue when the
+        decision submits its first order: too late, the decision has already sold the same
+        shares."""
+        self.Transactions.CancelOrder(order_id, "replaced by the stop of an add")
+        self._orders[order_id]["status"] = "canceled"
+        self._orders[order_id]["cancel_requested"] = True
 
-        LEAN only queues an update to the resting stop, and works the queue when the decision
-        submits its first order: too late, the decision has already sold the same shares. A
-        submission is worked at once, so the add's stop is a new order in place of the old one.
-        LEAN passes over an order whose time is the current step's, so this one is timed a
-        second earlier. It can fill inside its submission, so its record is written first.
-        A refused replacement would leave the shares with no stop, so it ends the run."""
-        self.Transactions.CancelOrder(existing, "replaced by the stop of an add")
-        self._orders[existing]["status"] = "canceled"
-        self._orders[existing]["cancel_requested"] = True
+    def _submit_stop_in_this_bar(self, symbol, stop_record, *, replaces):
+        """#1545, #1552: a stop that its entry's own bar reached sells in that bar (ADR 0028
+        rule 4), before the next decision: the one at that bar's close (ADR 0096 rule 5), or
+        the one before the next open.
+
+        LEAN works a submission at once, but passes over an order whose time is the current
+        step's, so this one is timed a second earlier. It can fill inside its submission, so its
+        record is written first. A refused stop would leave the shares with none, so it ends the
+        run. ``replaces`` says whether it takes the place of a resting stop."""
         request = SubmitOrderRequest(  # noqa: F405 (LEAN)
             OrderType.StopMarket, SecurityType.Equity, symbol, stop_record["quantity"],  # noqa: F405 (LEAN)
             stop_record["stop"], 0, self.UtcTime - timedelta(seconds=1), stop_record["tag"])
@@ -1586,9 +1593,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._keep_stop_record(stop_record)
         ticket = self.SubmitOrderRequest(request)
         if ticket.Status == OrderStatus.Invalid:
+            why = "replaces the resting stop after an add" if replaces else "the entry's own bar reached"
             raise RuntimeError(
                 f"{stop_record['symbol']}: LEAN refused the stop at {stop_record['stop']:g} for {-stop_record['quantity']} "
-                f"shares that replaces the resting stop after an add, so the shares would have no stop: "
+                f"shares that {why}, so the shares would have no stop: "
                 f"{ticket.SubmitRequest.Response.ErrorMessage}")
 
     def _sync_after_placement(self, placed):
@@ -1802,8 +1810,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if kind == PROTECTIVE_STOP:
             entry_fill = record.get("entry_bar_fill")
             if session == record.get("entry_session") or (entry_fill is not None and not record.get("entry_bar_done")):
-                # The entry's own bar decides; a stop-out found there fills even if LEAN first
-                # offers the order the next bar (its time is then a session late; the price isn't).
+                # The entry's own bar decides, once. A stop it reached is offered, and fills, in the
+                # entry's own step (_submit_stop_in_this_bar, #1552); a later bar never reprices it.
                 record["entry_bar_done"] = True
                 return None if entry_fill is None else daily_fills.Fill(**entry_fill)
             limit = self._sibling_limit(ticker, sell=True)

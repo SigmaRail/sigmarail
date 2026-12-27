@@ -132,7 +132,7 @@ def test_the_entry_bar_decides_a_protective_stop_first(harness):
     algorithm = _algorithm(harness)
     entry_fill = {"price": 96.0, "assumed": True, "reason": "unknown"}
     record = _record(2, harness.PROTECTIVE_STOP, -100, stop=96.0, entry_session="2025-06-03", entry_bar_fill=entry_fill)
-    # LEAN offers the order the next bar: the entry bar's stop-out still decides, once.
+    # Were it first offered with a later bar, that bar would not reprice it.
     fill = algorithm._judge(record, _order(-100, stop=96.0), "2025-06-04", DailyBar(99, 101, 98, 100))
     assert (fill.price, fill.assumed) == (96.0, True) and record["entry_bar_done"]
     # Without one, the entry bar fills nothing and later bars are ordinary sell stops.
@@ -342,10 +342,24 @@ def test_a_filled_stop_limits_record_has_no_unfilled_reason(harness):
     assert "unfilled" not in algorithm._orders[1]
 
 
+def _take_timed_stops(harness, algorithm):
+    """LEAN's submission of a stop with its own time (#1552); each request sent is returned."""
+    sent = []
+    algorithm.UtcTime = datetime(2025, 6, 3, 20)
+    harness.OrderType = types.SimpleNamespace(StopMarket="stop")
+    harness.SecurityType = types.SimpleNamespace(Equity="equity")
+    harness.SubmitOrderRequest = lambda kind, security, symbol, quantity, stop, limit, time, tag: types.SimpleNamespace(
+        OrderId=0, sent=(kind, symbol, quantity, stop, time, tag))
+    algorithm.Transactions.SetOrderId = lambda request: setattr(request, "OrderId", 2)
+    algorithm.SubmitOrderRequest = lambda request: sent.append(request.sent) or types.SimpleNamespace(
+        OrderId=request.OrderId, Status=harness.OrderStatus.Submitted)
+    return sent
+
+
 def _filled_entry(harness, algorithm, order_type, slippage, bar, **prices):
     """Run the fill model on an entry carrying ``attach_stop``, then the fill event's protection."""
     algorithm._orders = {1: _record(1, order_type, 100, attach_stop=96.0, **prices)}
-    algorithm.UtcTime = "now"
+    _take_timed_stops(harness, algorithm)
     harness.OrderEvent = lambda order, time, fee: types.SimpleNamespace(
         Status=None, FillQuantity=0, FillPrice=0.0, Message="")
     harness.OrderFee = types.SimpleNamespace(Zero=0)
@@ -385,7 +399,11 @@ def test_a_market_on_open_entry_judges_its_stop_at_the_open(harness):
     # LEAN's market-on-open fill at the 95 open, slipped to 95.25; the 96 stop is above the open.
     record = _record(1, "moo", 100, attach_stop=96.0, fill_price=95.25, fill_quantity=100)
     algorithm._orders = {1: record}
+    sent = _take_timed_stops(harness, algorithm)
     algorithm._protect("AAA", record)
+    # Timed a second before this step, so LEAN offers it in this step (#1552).
+    assert sent == [("stop", "sym-AAA", -100, 96.0, datetime(2025, 6, 3, 19, 59, 59), "v3:attach_stop:1")]
+    assert algorithm.placed == []
     stop_fill = algorithm._orders[algorithm._protective["AAA"]]["entry_bar_fill"]
     assert (stop_fill["price"], stop_fill["assumed"]) == (95.0, False)
 
