@@ -99,24 +99,22 @@ other questions to ask.
 ### 4. Run it on paper
 
 **Deploy** starts a strategy on a paper account from a finished backtest, once that run is approved
-for paper. Approval needs three things:
+for paper. Approval needs two things:
 
-- **Risk has signed off.** Before the run was made, someone set limits for this exact version, such
-  as the largest drawdown they accept, and wrote down why.
 - **The Validator has accepted.** Someone examined runs of this version, looked for what is wrong
   with the result, and recorded an accept.
 - **The run states its trading costs.** Every run you make from the form does.
 
-Risk and the Validator are two reviews, not two people SigmaRail provides. If you work alone, both
-are yours, and SigmaRail doesn't check that different people recorded them. They still help if you do
-them honestly: choose the limits before you see the result, and try to prove the result wrong before
-you accept it. Studio shows both records but has no button that makes them. For now they are recorded
-through an AI assistant connected to SigmaRail MCP.
+The Validator is a review, not a person SigmaRail provides. If you work alone, it is yours, and
+SigmaRail doesn't check that someone else recorded it. It still helps if you do it honestly: try to
+prove the result wrong before you accept it. It is easier to be honest if you decide, before you see
+a result, what would make you reject it, such as the largest drawdown you accept. SigmaRail doesn't
+ask for that before paper trading. Studio shows the Validator's record but has no button that makes
+it. For now it is recorded through an AI assistant connected to SigmaRail MCP.
 
-So your first backtest, made before any sign-off, can't be deployed. It isn't wasted: it shows
-whether the rules do what you meant, and it gives you a result to compare the next version with. When
-a version seems worth trading on paper, get Risk's sign-off on it, then run it again. Any edit makes
-a new version, which needs its own approval. Choose a run on **Deploy** to see what it still needs.
+So your first backtest can go to paper once the Validator accepts its version. You don't need to run
+it again. Any edit makes a new version, which needs its own finished backtest and its own accept.
+Choose a run on **Deploy** to see what it still needs.
 
 Once a deployment is running, **Monitor** shows what the paper runner last reported for each
 one; its alerts and the button that stops it are on Deploy. [Paper trading](paper-trading.md)
