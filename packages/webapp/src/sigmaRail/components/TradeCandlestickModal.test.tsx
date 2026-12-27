@@ -837,6 +837,11 @@ describe("the readout and the campaign box (#1547)", () => {
     hover(4);
     // 2,800 + 20 x 120 - 3,200 = $2,000, 62.5%.
     expect(readout()).toHaveTextContent(/^Campaign gain:\+\$2,000\.00\(\+62\.5%\)· 20 shares held$/);
+    // Average $50 on 6, 13 and 21 Feb, then $53.33: level across the bar with no shares, never sloping over it.
+    const points = gainLine()!.getAttribute("points")!.split(" ").map((point) => point.split(",").map(Number));
+    expect(points).toHaveLength(4);
+    expect(points[2]![1]).toBe(points[0]![1]);
+    expect(points[3]![1]).toBeLessThan(points[2]![1]!);
   });
 
   it("names the opened trade's own gain when there are no campaign fills, and draws no average line", async () => {

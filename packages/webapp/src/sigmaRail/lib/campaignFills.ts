@@ -512,7 +512,7 @@ export type CampaignMarkPoint = {
   flatSinceEarlierDay: boolean;
 };
 
-/** The campaign's marks while it holds shares, and on the bar it sells the last: the chart's line and shading. */
+/** The campaign's marks while it holds shares, and on the bar it sells the last: the chart's shading. */
 export function campaignMarkSeries(
   fills: CampaignFill[],
   bars: Array<{ date: string; close: number }>,

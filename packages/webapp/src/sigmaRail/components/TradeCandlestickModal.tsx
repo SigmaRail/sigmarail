@@ -281,11 +281,16 @@ export function TradeCandlestickModal({
     () => campaignHoldingSignRuns(markSeries),
     [markSeries],
   );
-  // The readout names the campaign's gain on its flat bars too; the line and shading don't (#1547).
+  // The readout names the campaign's gain on its flat bars too; the shading doesn't (#1547).
   const gainByDate = useMemo(
     () => new Map((gainByBarUnknown ? [] : campaignGainByBar(fills, candles, partShares)).map((row) => [row.date, row])),
     [fills, candles, partShares, gainByBarUnknown],
   );
+  // The average line runs level across days between two entries with no shares held, up to the last mark.
+  const averageLine = useMemo(() => {
+    const lastDate = markSeries[markSeries.length - 1]?.date;
+    return lastDate ? [...gainByDate.values()].filter((row) => row.date <= lastDate) : [];
+  }, [gainByDate, markSeries]);
 
   // Chart layout calculations
   const chartMetrics = useMemo(() => {
@@ -1041,9 +1046,9 @@ export function TradeCandlestickModal({
                       </g>
                     );
                   })}
-                  {markSeries.length > 0 ? (
+                  {averageLine.length > 0 ? (
                     <polyline
-                      points={markSeries
+                      points={averageLine
                         .map((m) => {
                           const i = candleIndexOnOrAfter(candles, m.date);
                           if (i < 0) return null;
@@ -1286,7 +1291,7 @@ export function TradeCandlestickModal({
                 </svg>
               </div>
               {/* One bar's average is a point, which draws no line. */}
-              {markSeries.length > 1 ? (
+              {averageLine.length > 1 ? (
                 <p className="px-1 text-[10.5px] text-ink-muted">{AVERAGE_LINE_NOTE}</p>
               ) : null}
               {fills.length > 0 ? (
