@@ -30,6 +30,7 @@ import {
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
 import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
+import { cn } from "../lib/utils";
 import { IdBadge } from "./IdBadge";
 import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
@@ -596,6 +597,8 @@ export function PromotePanel({
   const [reviewing, setReviewing] = useState(false);
   const selectedRunRef = useRef<HTMLDivElement>(null);
   const learn = useLearn();
+  // The open Learn panel leaves the detail about 60px beside the list below 1280px, so stack them (#1574).
+  const stackDeployments = learn?.enabled ?? false;
   // The slots line is two elements (plain or warning), so it takes Learnable's attributes directly.
   const learnTargetAttrs = (topic: string, id: string) =>
     !learn || topicHasText(learn.topic(topic)) ? learnAttrs(topic, null, id) : { "data-learn-id": id };
@@ -1000,15 +1003,15 @@ export function PromotePanel({
           ) : null}
         </section>
 
-        <section className="flex flex-col border-t border-line pt-4 lg:min-h-0 lg:flex-1">
+        <section className={cn("flex flex-col border-t border-line pt-4", stackDeployments ? "xl:min-h-0 xl:flex-1" : "lg:min-h-0 lg:flex-1")}>
           <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
             <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
           </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
-          <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
-            <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
+          <div data-testid="paper-deployments" className={cn("mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row", stackDeployments ? "lg:flex-col xl:min-h-0 xl:flex-1 xl:flex-row" : "lg:min-h-0 lg:flex-1")}>
+            <div className={cn("max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r", stackDeployments && "lg:max-h-[40vh] lg:w-full lg:border-b lg:border-r-0 xl:max-h-none xl:w-72 xl:border-b-0 xl:border-r")}>
               {deploymentsStatus.kind !== "ready" ? (
                 <div className="p-2">
                   <PanelState size="inline" testId="deployments-state" status={deploymentsStatus} />

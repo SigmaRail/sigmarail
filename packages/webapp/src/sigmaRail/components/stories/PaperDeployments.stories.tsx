@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { PaperDeployment } from "../../api/paperDeployments";
 import "../../index.css";
+import { LearnProvider } from "../../learn/LearnProvider";
+import { LearnSurface } from "../../learn/LearnSurface";
 import type { BacktestRunSummary, PromotionGateResult } from "../../types";
 import { MonitorView } from "../MonitorView";
 import { PromotePanel } from "../PromotePanel";
@@ -210,3 +212,17 @@ export const DeployApproved = () => (
   </Frame>
 );
 DeployApproved.storyName = "Deploy: approved (Deploy to paper opens the review dialog)";
+
+/** The page beside the open Learn panel, at the window's own size: check it at 1024×768 (#1574). */
+export const DeployLearnOpen = () => (
+  <QueryClientProvider client={client([RUNNING_FAILS_CHECK], REJECTED_NO_COSTS)}>
+    <LearnProvider content={{ topics: {} }} tours={[]} userId="deploy-learn-story" route="deploy" navigate={() => undefined} initialEnabled>
+      <div className="flex h-screen flex-col bg-background text-ink">
+        <LearnSurface>
+          <PromotePanel />
+        </LearnSurface>
+      </div>
+    </LearnProvider>
+  </QueryClientProvider>
+);
+DeployLearnOpen.storyName = "Deploy: beside the open Learn panel, with the lapse warning";
