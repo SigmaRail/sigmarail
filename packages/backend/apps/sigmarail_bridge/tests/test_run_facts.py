@@ -215,8 +215,13 @@ def test_only_the_paged_views_are_described_as_limited_to_260_sessions():
             "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
             "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
             "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines.") in text
-        assert "The trade view explains one trade: pass one ticker and the session of its first fill" in text
-        assert "It returns what the run recorded, in order, from the screen to the rule that closed it." in text
+        assert (
+            "The trade view explains one trade of a backtest: pass one ticker, and the session of the trade's first "
+            "fill as entrySession. It returns what the run recorded, in order: the screen, the Alpha rule, the "
+            "Portfolio target and any limit that cut it, the orders and fills, each stop change, and what closed the "
+            "trade. Weights are fractions of equity (0.12 = 12%); slippage is in dollars and in basis points. "
+            '"Not recorded" means the run didn\'t keep the value, "No value" means the run recorded it as missing, and '
+            '"Not checked" means the rule was skipped, with why.') in text
 
 
 def test_the_mcp_serves_run_facts_in_place_of_the_session_record_tool():
