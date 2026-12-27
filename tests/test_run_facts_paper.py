@@ -293,7 +293,7 @@ def test_a_deployment_that_decided_nothing_yet_has_no_rows(tmp_path):
     ({"view": "trades"}, "view must be one of"),
     ({"view": "alpha", "from_session": "2026/01/01"}, "from must be a session date"),
     ({"view": "alpha", "from_session": DAYS[5], "to_session": DAYS[1]}, "from is after to"),
-    ({"view": "overview", "tickers": ["AAA"]}, "tickers apply to slot views"),
+    ({"view": "overview", "tickers": ["AAA"]}, "Tickers can't be used with the overview or series view"),
     ({"view": "alpha", "tickers": ["not a ticker"]}, "tickers must be"),
 ])
 def test_bad_arguments_are_refused_before_reading(tmp_path, kwargs, message):

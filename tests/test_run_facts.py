@@ -153,7 +153,7 @@ def test_slot_views_keep_only_the_requested_tickers():
     ({"view": "alpha", "from_session": "2024/01/01"}, "from must be a session date"),
     ({"view": "alpha", "to_session": "2024-13-45"}, "to must be a session date"),
     ({"view": "alpha", "from_session": DAYS[5], "to_session": DAYS[1]}, "from is after to"),
-    ({"view": "overview", "tickers": ["AAA"]}, "tickers apply to slot views"),
+    ({"view": "overview", "tickers": ["AAA"]}, "Tickers can't be used with the overview or series view"),
     ({"view": "alpha", "tickers": ["not a ticker"]}, "tickers must be"),
     ({"view": "alpha", "tickers": [f"T{i}" for i in range(201)]}, "tickers must be"),
 ])

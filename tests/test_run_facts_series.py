@@ -17,6 +17,16 @@ NOT_USABLE = ("The benchmark prices saved with this run are incomplete or can't 
               "benchmark line.")
 NO_EXPOSURE = ("The share of equity invested is unknown for this session, because the run recorded no cash or "
                "no equity above $0.")
+NO_ACCOUNT = "The run recorded no account value for this session."
+NO_BENCHMARK_VALUE = ("The benchmark line has no value for this session, because no price was saved for it or it is "
+                      "outside the period the run recorded accounts for.")
+NO_ACCOUNT_VALUES = ("This run's record holds no account values, so its lines can't be drawn. Its report is still "
+                     "available.")
+TICKERS_REFUSED = ("Tickers can't be used with the overview or series view, because both describe the run as a whole. "
+                   "Leave tickers out, or choose the universe, alpha, portfolio, risk or execution view.")
+PAPER = "A paper deployment's record doesn't hold the account after each close, so it has no lines."
+NO_EQUITY = {"equity": NO_ACCOUNT, "strategy_line": NO_ACCOUNT, "strategy_drawdown": NO_ACCOUNT,
+             "exposure": NO_EXPOSURE}
 NO_RECORD = "This run has no session record, so its lines can't be drawn. Its report is still available."
 
 
@@ -107,8 +117,17 @@ def test_the_whole_run_comes_back_whatever_range_is_asked_for():
     assert (facts["from"], facts["to"], len(facts["rows"])) == ("2024-01-01", "2024-01-04", 4)
 
 
-def test_tickers_are_refused_because_the_lines_are_the_whole_runs():
-    assert _series(RECORD, tickers=["AAA"])["code"] == "invalid_argument"
+@pytest.mark.parametrize("view", ["overview", "series"])
+def test_tickers_are_refused_by_both_views_of_the_whole_run(tmp_path, view):
+    client = _Client(RECORD)
+    refused = {"error": TICKERS_REFUSED, "code": "invalid_argument"}
+
+    assert get_run_facts(client, RUN_ID, view, tickers=["AAA"]) == refused
+    assert get_paper_run_facts(tmp_path, view, tickers=["AAA"]) == refused
+    assert client.queries == 0
+
+
+def test_an_empty_ticker_list_is_no_filter():
     assert len(_series(RECORD, tickers=[])["rows"]) == 4  # Studio sends an empty list for no filter
 
 
@@ -138,12 +157,27 @@ def test_a_run_without_a_session_record_says_so_and_returns_no_lines():
     assert "error" not in facts
 
 
-def test_a_record_that_holds_no_session_has_no_lines_either():
-    record = {**RECORD, "sessions": [], "decisions": []}
+@pytest.mark.parametrize("change, sessions", [
+    ({"sessions": [], "decisions": []}, 0),
+    ({"sessions": []}, 4),  # its decisions still name them
+    ({"sessions": [{**session, "equity": None} for session in RECORD["sessions"]]}, 4),
+])
+def test_a_record_without_any_account_value_says_that_and_not_that_there_is_no_record(change, sessions):
+    facts = _series({**RECORD, **change})
 
-    facts = _series(record)
+    assert (facts["reason"], facts["rows"], facts["sessions_total"]) == (NO_ACCOUNT_VALUES, [], sessions)
 
-    assert (facts["reason"], facts["rows"]) == (NO_RECORD, [])
+
+@pytest.mark.parametrize("record", [
+    {**RECORD, "sessions": []},
+    _record([1000.0] * 1001, [0.0] * 1001, [400.0] * 1001),
+    RECORD,
+])
+def test_the_runs_failure_is_returned_with_or_without_lines(record):
+    failure = {"session": "2024-01-04", "message": "made-up failure"}
+
+    assert _series({**record, "failure": failure})["failure"] == failure
+    assert "failure" not in _series(record)
 
 
 def test_a_run_without_a_saved_benchmark_returns_the_strategys_line_and_the_reason():
@@ -177,20 +211,20 @@ def test_a_run_of_one_session_has_too_few_benchmark_prices_for_a_line():
     assert _column(facts, "strategy_line") == [99.0]
 
 
-@pytest.mark.parametrize("change, equity, line", [
-    ({"cash": None}, 1100.0, 110.0),
-    ({"equity": 0.0}, 0.0, 0.0),
-    ({"equity": None}, None, None),
-    ({"cash": float("nan")}, 1100.0, 110.0),
-    ({"equity": float("nan")}, None, None),
+@pytest.mark.parametrize("change, equity, line, unknown", [
+    ({"cash": None}, 1100.0, 110.0, {"exposure": NO_EXPOSURE}),
+    ({"equity": 0.0}, 0.0, 0.0, {"exposure": NO_EXPOSURE}),
+    ({"equity": None}, None, None, NO_EQUITY),
+    ({"cash": float("nan")}, 1100.0, 110.0, {"exposure": NO_EXPOSURE}),
+    ({"equity": float("nan")}, None, None, NO_EQUITY),
 ])
-def test_a_value_the_run_did_not_record_is_unknown_and_not_zero(change, equity, line):
+def test_a_value_the_run_did_not_record_is_unknown_and_not_zero(change, equity, line, unknown):
     record = copy.deepcopy(RECORD)
     record["sessions"][1].update(change)
 
     row = _series(record)["rows"][1]
 
-    assert row["exposure"] is None and row["unknown"] == {"exposure": NO_EXPOSURE}
+    assert row["exposure"] is None and row["unknown"] == unknown
     assert row["equity"] == equity
     assert row["strategy_line"] == (None if line is None else pytest.approx(line))
     assert row["benchmark_line"] == pytest.approx(125.0)
@@ -205,8 +239,21 @@ def test_a_session_with_no_recorded_account_keeps_its_place_and_the_drawdown_goe
     assert _column(facts, "session") == _days(4)
     row = facts["rows"][2]
     assert (row["equity"], row["strategy_line"], row["strategy_drawdown"], row["exposure"]) == (None,) * 4
-    assert row["unknown"] == {"exposure": NO_EXPOSURE}
+    assert row["unknown"] == NO_EQUITY
     assert facts["rows"][3]["strategy_line"] == pytest.approx(121.0)
+
+
+def test_a_session_outside_the_recorded_accounts_says_why_it_has_no_benchmark_value():
+    record = copy.deepcopy(RECORD)
+    del record["sessions"][3]  # the last session was decided but its account never recorded
+
+    facts = _series(record)
+
+    assert facts["benchmark"] == {"ticker": "SPY", "reason": None}
+    assert _column(facts, "benchmark_line") == [*map(pytest.approx, [100.0, 125.0, 100.0]), None]
+    assert _column(facts, "benchmark_drawdown") == [*map(pytest.approx, [0.0, 0.0, 0.2]), None]
+    assert _column(facts, "unknown") == [{}, {}, {}, {
+        **NO_EQUITY, "benchmark_line": NO_BENCHMARK_VALUE, "benchmark_drawdown": NO_BENCHMARK_VALUE}]
 
 
 def test_without_a_starting_equity_the_strategy_has_no_line_but_keeps_its_equity():
@@ -223,7 +270,6 @@ def test_without_a_starting_equity_the_strategy_has_no_line_but_keeps_its_equity
 def test_a_paper_deployment_has_no_lines_and_says_why(tmp_path):
     facts = get_paper_run_facts(tmp_path, "series", run_id="paper:1")
 
-    assert facts["reason"] == ("A paper deployment's record doesn't hold the account after each close, so it has "
-                               "no lines.")
+    assert facts["reason"] == PAPER
     assert (facts["rows"], facts["run_id"], facts["source"]) == ([], "paper:1", "paper_sessions")
     assert "error" not in facts

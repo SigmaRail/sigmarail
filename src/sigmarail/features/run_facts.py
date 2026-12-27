@@ -47,8 +47,10 @@ PAGED_VIEWS = ("overview", *SLOT_VIEWS)
 VIEWS = (*PAGED_VIEWS, "series")
 #: Most sessions the series view returns lines for, until a long run's lines are shortened (#1556).
 SERIES_MAX_SESSIONS = 1000
-#: Why the series view has no lines, no benchmark line, or no exposure for a session (#1554).
+#: Why the series view has no lines, no benchmark line, or no value for a session (#1554).
 NO_SESSION_RECORD = "This run has no session record, so its lines can't be drawn. Its report is still available."
+NO_ACCOUNT_VALUES = (
+    "This run's record holds no account values, so its lines can't be drawn. Its report is still available.")
 TOO_MANY_SESSIONS = (
     "This run has {sessions:,} sessions. Lines for runs of more than {most:,} sessions can't be drawn yet. "
     "Its report is still available.")
@@ -56,9 +58,16 @@ PAPER_HAS_NO_LINES = "A paper deployment's record doesn't hold the account after
 BENCHMARK_NOT_SAVED = "The benchmark's prices weren't saved with this run, so it has no benchmark line."
 BENCHMARK_NOT_USABLE = (
     "The benchmark prices saved with this run are incomplete or can't be used, so it has no benchmark line.")
+ACCOUNT_UNKNOWN = "The run recorded no account value for this session."
+BENCHMARK_UNKNOWN = (
+    "The benchmark line has no value for this session, because no price was saved for it or it is outside the "
+    "period the run recorded accounts for.")
 EXPOSURE_UNKNOWN = (
     "The share of equity invested is unknown for this session, because the run recorded no cash or no equity "
     "above $0.")
+TICKERS_REFUSED = (
+    "Tickers can't be used with the overview or series view, because both describe the run as a whole. "
+    "Leave tickers out, or choose the universe, alpha, portfolio, risk or execution view.")
 #: Most tickers one call may filter on.
 MAX_TICKERS = 200
 
@@ -201,7 +210,7 @@ def _arguments(view: str, from_session: str | None, to_session: str | None, curs
     wanted = _tickers(tickers)
     if wanted is not None:
         if view in ("overview", "series"):
-            return _invalid("tickers apply to slot views; overview describes the whole run"), view, None
+            return _invalid(TICKERS_REFUSED), view, None
         if len(wanted) > MAX_TICKERS or not all(_TICKER.match(t) for t in wanted):
             return _invalid(f"tickers must be 1 to {MAX_TICKERS} ticker symbols"), view, None
     return None, view, wanted
@@ -355,17 +364,19 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     daily = v3_run_daily(client, run_id)
     record, captured = daily["record"], daily["benchmark"]
     accounts = {account["session"]: account for account in daily["accounts"]}
-    if record is None or not accounts:
-        days = None if record is None else record["sessions"]
-        return _series_envelope(run_id, "v3_sessions", days, [], NO_SESSION_RECORD)
+    if record is None:
+        return _series_envelope(run_id, "v3_sessions", None, [], NO_SESSION_RECORD)
     days = record["sessions"]
+    failure = {"failure": record["failure"]} if record["failure"] else {}
+    equity = [_finite(accounts.get(day, {}).get("equity")) for day in days]
+    if all(value is None for value in equity):
+        return _series_envelope(run_id, "v3_sessions", days, [], NO_ACCOUNT_VALUES) | failure
     if len(days) > SERIES_MAX_SESSIONS:
         reason = TOO_MANY_SESSIONS.format(sessions=len(days), most=SERIES_MAX_SESSIONS)
-        return _series_envelope(run_id, "v3_sessions", days, [], reason)
+        return _series_envelope(run_id, "v3_sessions", days, [], reason) | failure
 
     start = _finite(record["starting_equity"])
     start = start if start and start > 0 else None
-    equity = [_finite(accounts.get(day, {}).get("equity")) for day in days]
     cash = [_finite(accounts.get(day, {}).get("cash")) for day in days]
     strategy = [None if start is None or value is None else value / start * 100 for value in equity]
 
@@ -376,17 +387,21 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     for day, value, held, line, fall, other, other_fall in zip(
             days, equity, cash, strategy, _drawdowns(strategy), benchmark, _drawdowns(benchmark)):
         exposure = account_exposure(value, held)
+        unknown = {} if value is not None else dict.fromkeys(
+            ("equity", "strategy_line", "strategy_drawdown"), ACCOUNT_UNKNOWN)
+        if index and other is None:
+            unknown |= dict.fromkeys(("benchmark_line", "benchmark_drawdown"), BENCHMARK_UNKNOWN)
+        if exposure is None:
+            unknown["exposure"] = EXPOSURE_UNKNOWN
         rows.append({"session": day, "equity": value, "strategy_line": line, "benchmark_line": other,
                      "strategy_drawdown": fall, "benchmark_drawdown": other_fall, "exposure": exposure,
-                     "unknown": {} if exposure is not None else {"exposure": EXPOSURE_UNKNOWN}})
+                     "unknown": unknown})
     result = _series_envelope(run_id, "v3_sessions", days, rows, None)
     result["starting_equity"] = start
     result["benchmark"] = {
         "ticker": captured["ticker"] if captured else None,
         "reason": BENCHMARK_NOT_SAVED if captured is None else None if index else BENCHMARK_NOT_USABLE}
-    if record["failure"]:
-        result["failure"] = record["failure"]
-    return result
+    return result | failure
 
 
 # -- a paper deployment's sessions (ADR 0099 rule 6, ADR 0100) ---------------------------------
@@ -415,7 +430,7 @@ _PAPER_SUMMARIES_LOCK = threading.Lock()
 
 
 def get_paper_run_facts(
-    folder: Path | str,
+    folder: Path | str | None,
     view: str,
     from_session: str | None = None,
     to_session: str | None = None,
@@ -432,7 +447,8 @@ def get_paper_run_facts(
     ``skipped``, ``reason``, ``sha256``), and one ``sessions/<session>.json`` per decision
     (ADR 0099 rule 6). A session file is used only when its bytes match the index's sha256
     and fit the session record cap; any other is left out of ``rows`` and listed, with why,
-    in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``).
+    in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``). The
+    ``series`` view reads no file, so its ``folder`` may be None.
     """
     error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers)
     if error is not None:
