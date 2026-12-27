@@ -876,3 +876,86 @@ describe("the readout and the campaign box (#1547)", () => {
     expect(screen.queryByText(AVERAGE_LINE)).not.toBeInTheDocument();
   });
 });
+
+describe("a run with more order events than one answer holds (#1569)", () => {
+  const CUT_SHORT = "This window can't read all of this run's orders for NVDA, so this box doesn't show the campaign's share counts, average buy price, sales, gains or total.";
+  // The trade opened: 20 shares bought at 60 on 13 Feb and sold at 65 on 14 Feb.
+  const CLOSED_TRADE: ClosedTradeItem = {
+    ...OPEN_LOT, exit_time: "2024-02-14T15:00:00Z", exit_price: 65, current_price: null, current_price_session: null,
+    current_price_on_last_session: null, profit_loss: 100, return_pct: 0.0833, status: "CLOSED",
+  };
+  const cutShort = (orders: unknown[]) =>
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: orders.length, truncated: true, total: 2500 });
+
+  it("shows the campaign of a ticker that trades only after the run's first 2,000 events", async () => {
+    const others = Array.from({ length: 2000 }, () => ({ ...ORDERS[0], symbolValue: "AMD", time: day("2024-01-10") }));
+    // As the server answers: the ticker is picked first, then the limit is applied.
+    mockFetchRunOrders.mockImplementation(async (_run: string, limit: number, options?: { symbol?: string }) => {
+      const matched = [...others, ...ORDERS].filter((o) => !options?.symbol || o.symbolValue === options.symbol);
+      return { run_id: "run-abc", orders: matched.slice(0, limit), count: Math.min(matched.length, limit), truncated: matched.length > limit };
+    });
+    // The trade writes the ticker in another letter case than the events do.
+    renderModal({ ...OPEN_LOT, symbol: "nvda" });
+
+    const campaign = await screen.findByTestId("campaign-details");
+    expect(mockFetchRunOrders.mock.calls).toEqual([["run-abc", 2000, { symbol: "NVDA" }]]);
+    // 40 + 20 bought, 30 sold; paid 40×50 + 20×60 = 3,200.
+    await waitFor(() => expect(campaign).toHaveTextContent("60 in / 30 out"));
+    expect(campaign).toHaveTextContent("30 left · $3,200.00 paid");
+    expect(screen.queryByTestId("campaign-orders-cut-short")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing worked out from part of a closed trade's orders", async () => {
+    cutShort(ORDERS);
+    runHolds([]);
+    renderModal(CLOSED_TRADE);
+    expect(await screen.findByTestId("campaign-orders-cut-short")).toHaveTextContent(new RegExp(`^${CUT_SHORT.replace(/\./g, "\\.")}$`));
+    await waitFor(() => expect(screen.getByText(/5 bars/)).toBeInTheDocument());
+    await waitFor(() => expect(mockFetchRunClosedTrades).toHaveBeenCalled());
+
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+    const box = screen.getByTestId("campaign-details");
+    const cell = (label: string) => within(box).getByText(label).parentElement;
+    expect(cell("Average buy price")).toHaveTextContent(/^Average buy price—every buy/);
+    expect(cell("Last sell")).toHaveTextContent(/^Last sell——$/);
+    expect(cell("Shares")).toHaveTextContent(/^Shares— in \/ — out— left · — paid$/);
+    expect(cell("Campaign window")).toHaveTextContent(/^Campaign window6 Feb 2024 → —every fill/);
+    expect(cell("Sold for")).toHaveTextContent(/^Sold for—all sells/);
+    expect(cell("Held, at the last close")).toHaveTextContent(/^Held, at the last close—not priced$/);
+
+    // The fills read are listed as they happened, with no running count and no totals.
+    const [, ...rows] = within(screen.getByTestId("campaign-fills")).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    for (const row of rows.slice(0, 3)) expect(within(row).getAllByRole("cell")[5]).toHaveTextContent(/^—$/);
+    expect(rows[3]).toHaveTextContent(/^Bought — · sold —Net —$/);
+
+    // No gain by bar, average line or campaign readout, and the chart ends by the trade's own exit:
+    // 25 days before the first fill to 15 after 14 Feb, not after the last fill read (21 Feb).
+    expect(gainLine()).toBeNull();
+    fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[3]!);
+    expect(screen.getByTestId("hover-gain-unknown")).toHaveTextContent(/^—$/);
+    expect(mockFetchTickerCandles).toHaveBeenLastCalledWith("NVDA", "2024-01-12", "2024-02-29");
+
+    // The opened trade keeps its own figures.
+    expect(screen.getByTestId("trade-profit-loss")).toHaveTextContent(/^\+\$100\.00$/);
+  });
+
+  it("keeps an open lot's campaign open when the orders read end with every share sold", async () => {
+    cutShort([ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }]);
+    renderModal(OPEN_LOT);
+    await screen.findByTestId("campaign-orders-cut-short");
+    const box = screen.getByTestId("campaign-details");
+    expect(within(box).getByText("Campaign window").parentElement).toHaveTextContent(/6 Feb 2024 → open/);
+    expect(within(box).getByText("Last close").parentElement).toHaveTextContent(/^Last close\$90\.00close on the run's last session; still open$/);
+    expect(box).not.toHaveTextContent("no shares held");
+    expect(screen.getByTestId("campaign-fills")).not.toHaveTextContent("flat");
+  });
+
+  it("says so when none of the orders read is a fill", async () => {
+    cutShort([{ ...ORDERS[0], status: "submitted" }]);
+    renderModal(OPEN_LOT);
+    expect(await screen.findByTestId("campaign-orders-cut-short")).toHaveTextContent(CUT_SHORT);
+    expect(screen.getByTestId("campaign-details")).toHaveTextContent("— in / — out");
+    expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign —$/);
+  });
+});
