@@ -3,8 +3,8 @@
 - **Status:** Proposed
 - **Date:** 2026-12-27
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Run settings, costs and input capture" and "Timing, price basis, stops and order types"; `src/sigmarail_lab/live/` (`paper_runner.py`, `engine.py`), `src/sigmarail_lab/v3/lean_algorithm.py`. Builds on [0012](0012-strategy-state.md), [0098](0098-live-decisions-at-the-close.md), [0099](0099-live-session-inputs.md) and [0100](0100-paper-deployment-hosting.md). Who may start one is [0149](0149-paper-without-sign-off.md).
-- **Need:** the owner, on a voice call of 2026-12-26 (speech-recognized, no link): "I think we would rely on lean as much as possible for this." "I think I just want the lean container running. It wakes, it's doing its own thing every night. It just uses Alpaca to get the data that it needs, and ClickHouse is available". On 2026-12-27 (typed): "Part of getting to live trading before the end of the day is being able to get the latest price before the close so we can submit the buy at close, in live trading that needs to come from alpaca, on a backtest on past dates that needs to come from clickhouse"; then, asked to be checked: whether LEAN already supports this. Offered last night's fields with today's price, or every field recomputed at 15:45, the owner chose: "Recompute every field". Asked whether more than three strategies should run on paper at once: "More than three". Also #33 M3, paper trading.
-- **Cost:** no new table. The container, its supervisor and its files exist. New: the price bars in the session file and its splits and dividends (rule 3), settling fills on the day's official bar (rule 3), a saved account (rule 4), a stop-and-sell without a broker's API, the paper report's return and benchmark (rule 8), and a memory measurement. Trading at the close costs what 0098 states (rule 5). Rule 6 would add a paid feed, $99 a month. Nothing is bought by accepting this record.
+- **Need:** the owner, on a voice call of 2026-12-26 (speech-recognized, no link): "I think we would rely on lean as much as possible for this." "I think I just want the lean container running. It wakes, it's doing its own thing every night. It just uses Alpaca to get the data that it needs, and ClickHouse is available". On 2026-12-27 (typed): "Part of getting to live trading before the end of the day is being able to get the latest price before the close so we can submit the buy at close, in live trading that needs to come from alpaca, on a backtest on past dates that needs to come from clickhouse"; then, asked to be checked: whether LEAN already supports this. Offered last night's fields with today's price, or every field recomputed at 15:45, the owner chose: "Recompute every field". Asked whether more than three strategies should run on paper at once: "More than three". Asked whether paper fills should come in the evening from official prices or during the day from live ones: "orders should get their fill prices when scheduled in Lean", "IE during the day". Also #33 M3, paper trading.
+- **Cost:** no new table. The container, its supervisor and its files exist. New: the price bars in the session file and its splits and dividends (rule 3), a price source in the LEAN fork that asks Alpaca once a minute (rule 3), a saved account (rule 4), a stop-and-sell without a broker's API, the paper report's return and benchmark (rule 8), and a memory measurement. Trading at the close costs what 0098 states (rule 5). Rule 6 would add a paid feed, $99 a month. Nothing is bought by accepting this record.
 
 ## What exists
 
@@ -43,29 +43,32 @@ Read in the SigmaRail LEAN fork and its Alpaca brokerage on 2026-12-27; nothing 
 
 1. **Reuse the paper runner.** One LEAN container per strategy stays up and wakes itself for each session. No second runner and no nightly backtest.
 2. **The broker is LEAN's own paper broker** (`PaperBrokerage`), one account per container. The owner wants more than three strategies at once, and Alpaca allows three paper accounts per login. There is no broker account to create. The starting cash and the account type are stated at the start, with no default.
-3. **ClickHouse decides, and ClickHouse's official bar fills.** *How orders fill is the owner's choice; see the comparison below.*
+3. **ClickHouse decides, and each order fills at its scheduled time on Alpaca's live price** (the owner, 2026-12-27).
    - **Decision.** Everything a decision before the open reads is from ClickHouse, for the same completed session, in one file. The session's file gains the raw price bar of every ticker in it, held ones included, beside the fields. A ticker without a bar has no price ([0042](0042-unpriced-symbols.md)). The engine asks LEAN's history for no decision price.
    - Before it decides, the algorithm sets each ticker's LEAN price to that close, adjusted for a split effective since. LEAN's account value and order checks then use it.
-   - **Splits and dividends** come from the session's file too, and SigmaRail applies each once, also after downtime. LEAN's paper broker adds a dividend to cash only when its feed delivers one, and ours would miss it: the factor file has no event past the last bar, and it is read once.
-   - **Fills.** Orders wait in LEAN during the session. When the session's file arrives that evening, SigmaRail settles each order against the bar of the session it names, never against a later one: a market order at the official open or close, and a limit or stop by the daily rules a backtest uses ([0028](0028-resting-session-orders.md) rule 4). LEAN's broker asks our fill model for each fill, so the rules exist once.
+   - **Fills.** LEAN's broker asks our fill model for each fill while the market is open: at the open, at the close, or in the minute a stop or limit is reached. The [table below](#how-each-order-gets-its-price) gives each price. A fill reads only one-minute bars of the regular session that start after the order was placed, never LEAN's own daily bar of the same day, which includes the time before the order.
+   - **The price source** is a setting, `alpaca_iex` at first. Once a minute it asks Alpaca for the latest one-minute bar of every ticker held or with a waiting order, in one call. It doesn't open a stream, so neither the 30-ticker limit nor the one-stream limit applies.
+   - **No price, no fill.** A ticker that hasn't traded, or whose price can't be read, waits. An order at the open fills at the first price that comes that session, with its time recorded. If none comes before the close, the order expires, an alert says so, and the next decision decides again.
+   - **Each evening,** the official price and the fill a backtest would have given are written beside each fill. The fill itself never changes.
+   - **Splits and dividends.** A live price already includes a split on its first morning, so the split must be known before the open. At 09:00 the runner asks Alpaca for the day's [corporate actions](https://docs.alpaca.markets/us/reference/corporateactions-1), and SigmaRail applies each split once to shares, stops and waiting orders. Alpaca doesn't guarantee when a split appears there. So if the list can't be read, nothing trades that day, and a ticker that opens below 60% or above 170% of its last close with no split listed doesn't trade either. Both raise an alert. Dividends are cash, and come from the evening's file. LEAN's own route would miss both: the factor file has no event past the last bar, and it is read once.
    - The decision, with its orders, is written before the session trades and is never changed. That is what makes it a forward test and not a backtest.
 4. **The account is saved, and a restart continues from it.**
-   - After each settlement and each decision, the engine saves one file, whole or not at all: cash (unsettled cash too), holdings, stops and waiting orders, with the strategy's state. Each order keeps its session and its original time.
+   - After each fill and each decision, the engine saves one file, whole or not at all: cash (unsettled cash too), holdings, stops and waiting orders, with the strategy's state. Each order keeps its session and its original time.
    - At a start, the runner gives LEAN the saved cash and holdings through its own settings (`live-cash-balance`, `live-holdings`). Waiting orders are placed again from the file, each once, under their own session. Then the built protection step puts missing stops back. LEAN's paper broker remembers no orders by itself.
-   - So a container that is down during the day misses no fill: its orders and stops are judged on the day's bar when it is back.
-   - **Stop and sell** cancels the waiting orders, sells everything at the next open, settles, and then stops. Today the runner asks Alpaca to do this.
+   - **Down at the scheduled time.** LEAN's broker lives in the container, so nothing fills while it is down. An order whose time passed expires with an alert, and the next decision decides again. A stop is put back and judged from then on: if the price is already below it, the shares sell at that price, marked late. No fill is made up from an earlier price. At a real broker, orders and stops keep working while our container is down, so these alerts count against the container, not the strategy.
+   - **Stop and sell** cancels the waiting orders, sells everything at the next price of a regular session, and then stops. Today the runner asks Alpaca to do this.
 5. **At the close, [0098](0098-live-decisions-at-the-close.md) is built as accepted: every field that moves with the session is recomputed at 15:45** (the owner, 2026-12-27: "Recompute every field"). Facts that don't move, such as fundamentals, keep their latest value, as 0098 says.
    - **Kept from LEAN, not built again:** the wake before the close, early closes, the market-on-close order with its latest sending time as a setting, and the data source switched by configuration.
    - **Ours to build:** one call for many tickers' prices up to 15:45, a provisional row for today, and the rerun of the fields' SQL over it in a scratch database. LEAN has none of these.
-   - **Live and paper** read Alpaca's price at 15:45, in a call that needs no live stream. **A backtest** reads the day's close from ClickHouse, as 0098 rule 3 says. On paper, the market-on-close order then settles at the official close (rule 3).
-   - 0098 rule 5 holds: a stop is cancelled or reduced before a closing sale is sent, so shares are never sold twice. A backtest did sell twice on 2026-12-27, when an add and its stop filled in one bar ([#1545](https://github.com/SigmaRail/sigmarail/issues/1545)). Its fix lands before the first paper start. One addition: if the day's low up to 15:45 has already reached the stop, the stop counts as hit and no closing sale is sent. IEX can miss such a low, and then the sale stands.
+   - **Live and paper** read Alpaca's price at 15:45, in a call that needs no live stream. **A backtest** reads the day's close from ClickHouse, as 0098 rule 3 says. On paper, the market-on-close order fills after 16:00 at the day's last live price (rule 3), not at the closing auction's.
+   - 0098 rule 5 holds: a stop is cancelled or reduced before a closing sale is sent, so shares are never sold twice. A backtest did sell twice on 2026-12-27, when an add and its stop filled in one bar ([#1545](https://github.com/SigmaRail/sigmarail/issues/1545)). Its fix lands before the first paper start.
 6. **Today's volume gets a live source; the VIX waits for one answer.** *An option for the owner: it costs money. Until it is accepted and measured, 0098 stands and refuses both.*
    - **Volume.** `stand_in_source` gains a second value, `alpaca_sip`: Alpaca's real-time feed from every US exchange. The same feed supplies today's price, high and low, so they stop depending on IEX's few percent of trading.
    - **Volume to 15:45 isn't the day's volume,** so the provisional row holds an estimate: volume to 15:45, divided by the share of its day that this ticker usually trades by 15:45. The share is the ticker's median over its last 20 sessions before today, from Alpaca's consolidated five-minute bars, which the nightly load already stores. Early closes and sessions whose load didn't finish don't count. A ticker with fewer than 20 such sessions in the last 30, or a share below a stated minimum, has no volume that day. Every field that reads volume is then recomputed by its own SQL.
    - **Its known weak spot** is a day with a large closing auction. The auction is about 9% of a normal day's volume and about 20% on index-rebalance and option-expiry days ([BMLL, 2024](https://www.bmlltech.com/news/market-insight/into-the-close-unpacking-u-s-closing-auction-dynamics-and-the-impact-of-the-russell-reconstitution)). By arithmetic, the estimate is then about 12% low. In a 20-day average that is about 0.6%; a rule on today's volume alone takes all of it.
    - **It is measured before it is used,** on Alpaca's five-minute bars from 2016: the estimate's median and 90th-percentile error by dollar volume, on ordinary and on expiry or rebalance days, and how often a volume rule changes its answer. The owner sets the pass limit before the result is seen. Stored bars can include trades reported late, so live pulls at 15:45 are compared as well. The fields leave `none` in an amendment that states those numbers. *Not measured yet: ClickHouse didn't answer a small sample query within 60 seconds on 2026-12-27.*
    - **The VIX** is the last published value at or before 15:45. If none was published in the five minutes before, only the fields built on it are unknown; the rest of the market row stands. That needs [#720](https://github.com/SigmaRail/sigmarail/issues/720) first: today's SQL turns a missing VIX into a neutral 0.5 in `s_vix` and into calm in `s_risk_off`.
-7. **A late load skips the day.** If the file isn't there at 09:00 ET, there is no decision, and an alert names the date. At the close, late stand-in rows do the same (0098 rule 6). Waiting orders and stops settle when their session's file arrives. The run never decides on older data and never makes up a missed day. This is 0099 rule 3, unchanged.
+7. **A late load skips the day.** If the file isn't there at 09:00 ET, there is no decision, and an alert names the date. At the close, late stand-in rows do the same (0098 rule 6). Stops and orders already waiting keep working on live prices. The run never decides on older data and never makes up a missed day. This is 0099 rule 3, unchanged.
 8. **Dividends are part of the result.** They are added to cash from the session's file (rule 3), so `total_return` includes them, as in a backtest. The benchmark's closes and dividends come from ClickHouse. The report shows the stated costs, as a backtest does.
 9. **One container per strategy, and memory sets how many.** The broker no longer limits it; Turnip does. The code allows two today (0100), and Docker had 7.75 GiB there when a one-year backtest was killed for memory ([#447](https://github.com/SigmaRail/sigmarail/issues/447)). The first container runs for five sessions and its peak memory is measured. Each then gets a memory limit, and the maximum is set from it, in an amendment here. More than three is the goal, not yet a promise.
 10. **What is recorded:** at the start, the strategy's content hash, start session, starting cash, account type, benchmark, costs, code and image. Each session, the data date, the file and its hash, the decision, orders and fills. Nothing is rewritten. If a table is loaded again later, that is an alert, the record stands, and using the corrected data means a new paper run (0099 rule 2).
@@ -73,12 +76,35 @@ Read in the SigmaRail LEAN fork and its Alpaca brokerage on 2026-12-27; nothing 
 ## Example: `research-964-growth-breakout-at-open`
 
 - **Monday, 20:00 ET:** the nightly load runs. When it finishes, the runner saves Monday's fields and price bars for this strategy.
-- **Tuesday, 09:00:** the container wakes, reads the file, decides, and saves its market-on-open orders.
-- **Tuesday, 20:00:** Tuesday's load runs. The orders settle at Tuesday's official open, and any stop is judged on Tuesday's bar. The account is saved.
-- **Wednesday, load late:** no file for Tuesday at 09:00. No decision, one alert. Tuesday's orders still settle on Tuesday's bar when the file arrives.
+- **Tuesday, 09:00:** the container wakes, applies the day's splits, reads the file, decides, and places its market-on-open orders.
+- **Tuesday, 09:31:** the first minute's prices arrive. Each order fills at that minute's first trade, and the account is saved.
+- **Tuesday, 20:00:** Tuesday's load runs. The official open is written beside each fill.
+- **Wednesday, load late:** no file for Tuesday at 09:00. No decision, one alert. Positions stay as they are.
 - **Turnip restarts overnight:** the runner starts the container again from the saved account.
 
 So it wakes in the morning, not at night: the data is final at night, and the orders are for the open.
+
+## How each order gets its price
+
+Read in LEAN's `EquityFillModel` and `PaperBrokerage` and in `lean_algorithm.py` on 2026-12-27; nothing was run. Our algorithm asks LEAN for daily bars. Live, LEAN adds a hidden one-minute feed for each of those tickers, and its broker looks for fills about once a second.
+
+| Order | LEAN's own rule on that feed | On paper here | In our backtest |
+|---|---|---|---|
+| Market at the open | The first trade of the first regular-session minute that has one, known when that minute ends | LEAN's rule as it is: about 09:31, later for a ticker that trades late | The official open |
+| Market at the close | At 16:00, the last bar it has, which may be a minute old | Waits for the last minute's bar, then its close | The official close |
+| Stop | The stop price in the first minute that reaches it, or that minute's open if it opened below | The same, by our rules ([0028](0028-resting-session-orders.md) rule 4), minute by minute | The same rules, on the whole day's bar |
+| Limit | The same way | The same | The same rules, on the whole day's bar |
+
+The stated slippage and costs are added to all of them, as in a backtest.
+
+**Where paper and backtest will differ:**
+- **At the open and the close,** IEX's first or last trade isn't the official auction price. The free feed sees a few percent of trading.
+- **Stops and limits** can be missed on paper, because IEX may not see the day's exact low or high. The backtest sees both.
+- **On the day a position is bought,** paper knows whether the stop was reached before or after the buy. The backtest has to assume it when the day's bar can't say.
+
+The evening comparison (rule 3) measures all three.
+
+**Our live code needs two changes for this.** The market-on-close fill uses the decision's price instead of the last one. And nothing keeps a fill from reading a bar from before the open, or the day's own daily bar.
 
 ## Which broker
 
@@ -87,30 +113,27 @@ So it wakes in the morning, not at night: the data is final at night, and the or
 | Accounts | No limit | Three per login, by an Alpaca employee's [forum answer](https://forum.alpaca.markets/t/feature-request-more-paper-trading-accounts/18125) |
 | After a restart | Cash and holdings are given back from our saved file; LEAN has settings for both | Kept by Alpaca |
 | Dividends | Added from the session's file | [Not paid](https://docs.alpaca.markets/us/docs/paper-trading) |
-| Fills | Our fill rules, the same as a backtest's | Alpaca's simulation against the national best quote, with random partial fills |
+| Fills | Our fill rules, on live one-minute prices | Alpaca's simulation against the national best quote, with random partial fills |
 | Tests the order path live trading will use | No | Mostly |
-| Left to build | The saved account, dividends and splits, the fills, and stop and sell | Nothing for the broker; a key only the owner can create |
+| Left to build | The saved account, dividends and splits, the price source, and stop and sell | Nothing for the broker; a trading key only the owner can create |
 
 **What this gives up.** Refused orders, partial fills and slow cancels at a real broker are not exercised. So before real money, a strategy also runs on an Alpaca paper account. The live record sets how long. The Alpaca connector stays for that.
 
-## Where fills come from
+## How live prices reach the containers
 
-| | The day's official bar, in the evening (proposed) | Alpaca's live prices, during the day |
+| | One call a minute (proposed) | A stream through one shared container |
 |---|---|---|
-| Price of a fill at the open or close | The official one, from ClickHouse | On the free plan, IEX's, a few percent of trading |
-| Stops and limits | Judged on the day's high and low, as in a backtest | Judged as prices arrive |
-| Number of tickers | No limit | 30 on the free plan, shared by all strategies. The first two strategies can hold 13 between them; adding `buffett-quality-value-20-broad` makes 33 |
-| Number of containers | No limit | Alpaca allows most users [one stream at a time](https://docs.alpaca.markets/us/docs/streaming-market-data), and a second is refused, even with the same key. One more container would hold the stream and pass prices on. We would write it: the only ready image found was last updated almost six years ago |
-| Container down during the day | Nothing is lost | Its fills are missed |
-| Seen in Studio | Fills that evening | Fills during the day |
-| Left to build | Settling an order on its own session's bar, and running LEAN with no live stream | The price container, and a refusal when the tickers run out |
-| Cost | $0 | $99 a month past 30 tickers |
+| Tickers on the free plan | No stated limit per call. The limit is 200 calls a minute, and each strategy uses about one | [30 in all](https://docs.alpaca.markets/us/docs/about-market-data-api), shared by every strategy. The first two can hold 13 between them, and on a day of replacements the buys and sales are both counted. Adding `buffett-quality-value-20-broad` makes 33 |
+| Strategies | Each container makes its own call | Alpaca allows most users [one stream at a time](https://docs.alpaca.markets/us/docs/streaming-market-data) and refuses a second, even with the same key. So one more container holds it and passes prices on |
+| If it stops | One strategy waits for prices | Every strategy waits for prices |
+| Price of a fill | The minute bar's | The same: LEAN builds a minute bar from the stream before it fills |
+| Left to build | A small price source in the LEAN fork | The container: the only ready image found was last updated almost six years ago. Also a rule for which orders to refuse past 30 tickers |
 
-Both need the saved account, dividends and splits from the file, and LEAN's paper order handler in place of the broker one the runner sets today.
+**Recommendation:** one call a minute. LEAN fills on finished minutes either way, so the stream would add a container and a ticker limit without a better price. Alpaca's [latest bars](https://docs.alpaca.markets/us/reference/stocklatestbars-1) call takes a list of tickers and gives IEX prices on the free plan. How soon after a minute its bar appears isn't stated, and step 1 measures it. If it is too slow, the shared container is the fallback.
 
-**Recommendation:** the official bar. Every decision is made before the open or at 15:45, so no rule reads a price in between, and the fill is more accurate than IEX's. Live prices are worth adding only to watch fills during the day. They could be added later without changing a decision.
+**A more accurate free price exists, 15 minutes late.** By an Alpaca employee's [forum answer](https://forum.alpaca.markets/t/latest-bar-api-not-returning-most-recent-bar/17672), the same call can give every exchange's trades with that delay. Fills would then arrive 15 minutes after their time. It isn't proposed, but it is the first thing to try if the evening comparison shows IEX's gap is too large. Rule 6's paid feed gives the same prices with no delay.
 
-## Live sources for volume and the VIX
+## Live sources for volume## Live sources for volume and the VIX
 
 Prices are from the vendors' own pages, read as copies stored between December 26 and 27, 2026. Nothing was bought or signed up for.
 
@@ -155,6 +178,7 @@ Rejected for volume: the raw volume to 15:45, which is always too low; yesterday
 The owner asked to rely on LEAN, and the runner is mostly built. Most of what live trading needs runs every day: the wake-up, the files, the saved state and restarts.
 
 Rejected:
+- **Filling in the evening on ClickHouse's official bar** (an earlier version of this pull request). It would match the backtest and lose nothing while the container is down. The owner wants each order filled at its scheduled time, as live trading does.
 - **A nightly rerun of a backtest over saved inputs** (this pull request's first design). It would repeat every past decision each night, so a later data correction or code change could alter one. The container decides once, saves the decision and goes on from its own account. It is also mostly built, and it is what live trading will use.
 - **Alpaca paper accounts** (an earlier version of this pull request): three per login, and the owner wants more than three strategies at once.
 - **Decide on Alpaca's prices before the open.** The day is complete by then, so ClickHouse has its close. The fields are computed from ClickHouse's prices. An Alpaca close against a ClickHouse moving average can cross on a data difference alone, and the backtest reads ClickHouse.
@@ -179,30 +203,31 @@ Rejected:
 - **Memory is unmeasured.** Docker on Turnip had 7.75 GiB when a one-year backtest was killed for memory ([#447](https://github.com/SigmaRail/sigmarail/issues/447)). A container that is up all day shares that with backtests and the rest of the stack.
 - **A dead Turnip is silent.** Until #1523 is built, nobody is told that a morning had no decision.
 - **The nightly load is suspended while a staging fix is in development** ([0133](0133-work-folder-staging-channel.md)). Each of those nights is a skipped day.
-- **Paper fills aren't live fills.** They use the stated costs, and assume the full size fills at the official price. An order the size of a stock's opening auction would not.
-- **Not proven: settling after the close.** LEAN's live engine must accept a fill while the market is closed, dated to the session it belongs to. It must also run with no live price stream. Read from code, both look possible. Today they fail: the runner sets the handler for a real broker, LEAN's default live feed raises an error, and the algorithm takes its bars only from that feed. Step 1 proves the change before anything else is built.
+- **Paper fills aren't live fills.** They use the stated costs, and assume the full size fills at one IEX price. An order the size of a stock's opening auction would not.
+- **Not proven: the live price source.** The runner sets the order handler for a real broker, and LEAN's paper broker needs the other one, as LEAN's own `live-paper` settings do. The price source is new code. Step 1 proves both before anything else is built.
+- **A container that is down misses trades.** Two restarts at the wrong minute can change a month's result. The report counts missed and late fills, so a poor paper result can be told from a poor strategy.
 
 ## Records this changes
 
 | Record | Change |
 |---|---|
 | [0099](0099-live-session-inputs.md) rules 1, 2 and 4 | The session file holds the price bars, so a new ticker's bar no longer comes from LEAN's history. Held tickers come from the saved account |
-| [0028](0028-resting-session-orders.md) rule 4 | It covers paper as well. Today the live path skips the rule for a stop on its entry day |
-| 0098 rule 5 | A stop already reached by 15:45 counts as hit |
+| [0028](0028-resting-session-orders.md) rule 4 | On paper its fill rules are applied minute by minute, so a stop works from the minute after its position is bought |
+| 0098 rules 1 and 3 | On paper, a market-on-close order fills at the last live price, not at the official close |
 | 0099 rule 5 | Cash and account type are stated at the start, and the brokerage is LEAN's paper broker |
 | [0012](0012-strategy-state.md) | On paper the saved account is authoritative, since no outside broker holds one |
 | [0098](0098-live-decisions-at-the-close.md) rule 3 | Nothing for rule 5. If the owner accepts rule 6: `stand_in_source` gains `alpaca_sip`, and volume leaves the `none` list once its measurement is recorded. The VIX leaves it only when its source is named |
 | 0098 rule 7 and Consequences | Its measurements on an Alpaca paper account (order cutoff, cancel times, close fills) move to before real money. The build-time measurement stays before paper |
-| [0101](0101-decision-timeline.md) rule 3 | Its list of backtest-to-paper differences: fills settle in the evening |
+| [0101](0101-decision-timeline.md) rule 3 | Its list of backtest-to-paper differences: paper fills on IEX's one-minute prices |
 | 0100 rule 2 | The maximum of 2 becomes a measured number, with a memory limit per container |
-| 0100 rules 4 and 5 | No broker keys for paper before the open. The clock check uses a time source that needs no account; the 15:45 price uses the data updater's Alpaca key |
+| 0100 rules 4 and 5 | Paper uses the data updater's Alpaca key, for prices only. No key that can trade. The clock check uses a time source that needs no account |
 | [0103](0103-served-deployment-states-and-checks.md) | A deployment holds a slot but no shared paper account |
 
 ## Consequences
 
 - **Order of work, each its own issue, none before acceptance:**
-  1. Rules 2 to 4, proved in the real LEAN image over several days, with a restart in the middle. #1545's fix comes first, because paper uses the same fill rules.
-  2. 0149's gate change, then a first start. It needs no key and no account. *Proposed order:*
+  1. Rules 2 to 4, proved in the real LEAN image over several days, with a restart in the middle. #1545's fix comes first, because paper uses the same fill rules. This step also measures how soon a minute's bar arrives.
+  2. 0149's gate change, then a first start. It needs no broker account and no new key. *Proposed order:*
      - **First, `research-964-growth-breakout-at-open`.** It already decides before the open and needs no edit.
      - **Second, `leader_breakout_four_rule_draft`, once the backtests started on 2026-12-27 are finished and compared.** If they don't support it, another strategy takes this place. Today it decides at the close, so it needs a saved copy that decides before the open. Every order it sends is for the next session, and it reads the same completed day either way.
      - **Neither needs step 3 or the paid feed.** Both would start in cash: both buy only after the same market score has been at least 0.5 for three sessions, and it was 0.37 on 2026-12-24 (last at 0.5 on 2026-11-04). The run is still useful, because it tests the files, the wake-up and the decision, but no order.
@@ -211,9 +236,8 @@ Rejected:
 
   Memory (rule 9) is measured during the first five sessions of step 2. More strategies start after that.
 - **What #819 depends on.** Step 2 comes first: 0098 waits for [#883](https://github.com/SigmaRail/sigmarail/issues/883), which is done when a paper deployment makes its first decision. Nothing in it depends on #1523 or the memory limit.
-- Tests, on synthetic data: a held ticker's decision bar is ClickHouse's; a new ticker's first order is accepted, also days after the start; a split and a dividend after the start are applied; an order settles once, at the official price of its own session; a stop and a closing sale on the same day sell the shares once; a restart before, during and after a settlement, also days later, gives the same account; a missing file skips the day and settles later; the same decisions and bars in a backtest give the same fills.
+- Tests, on synthetic data: a held ticker's decision bar is ClickHouse's; a new ticker's first order is accepted, also days after the start; a split and a dividend after the start are applied; an order at the open, at the close and at a stop fills once, at its own minute's price; a bar from before the order, from before the open, or for the whole day fills nothing; a ticker with no trade waits, then expires at the close; a stop and a closing sale on the same day sell the shares once; a restart before the open, during the session and after the close gives the same account; an order whose time passed while the container was down expires; a missing split list stops the day's trading; a day whose minutes add up to its daily bar gives the backtest's fills, except where the table above says they differ.
 
 ## Open questions for the owner
 
-1. Should paper fills settle each evening on the day's official bar (rule 3), or come from Alpaca's live prices during the day, through a shared price container?
-2. Should trading at the close plan on Alpaca's paid feed, $99 a month, for today's volume (rule 6)? Without it, a strategy that reads today's volume stays refused at the close. This can wait until #819 is built.
+1. Should trading at the close plan on Alpaca's paid feed, $99 a month, for today's volume (rule 6)? Without it, a strategy that reads today's volume stays refused at the close. It would also price every fill from all exchanges. This can wait until #819 is built.
