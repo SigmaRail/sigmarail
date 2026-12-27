@@ -28,8 +28,24 @@ from sigmarail_studio_mcp.backtest_runner.project_registry import (
 )
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
 from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+from sigmarail_lab.run_failure import LEAN_FILES_MISSING, LEAN_FILES_MISSING_NEXT
 
 logger = logging.getLogger(__name__)
+
+#: LEAN's own files, in its data folder; the worker's image brings them (#1541).
+LEAN_DATA_FILES = (
+    "symbol-properties/symbol-properties-database.csv",
+    "market-hours/market-hours-database.json",
+)
+
+
+class BacktestRefused(Exception):
+    """The run didn't start; the message is what the person reads, stored as it is."""
+
+
+def _require_lean_data_files(lean_root: Path) -> None:
+    if not all((lean_root / "data" / name).is_file() for name in LEAN_DATA_FILES):
+        raise BacktestRefused(f"{LEAN_FILES_MISSING} {LEAN_FILES_MISSING_NEXT}")
 
 
 def _cleanup_lean_config_after_job(func):
@@ -1186,6 +1202,7 @@ def run_job(
     lean_project = str(project["id"])
 
     lean_root = lean_workspace_root()
+    _require_lean_data_files(lean_root)
     v3_package: dict[str, Any] | None = None
     capture_started_at: datetime | None = None
     if v3_jobs.is_v3_job(extra_env):

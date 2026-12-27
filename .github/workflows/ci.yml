@@ -62,7 +62,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Passing runs take 16 to 29 minutes, depending on the runner (#1539).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:

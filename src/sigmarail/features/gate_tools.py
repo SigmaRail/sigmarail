@@ -26,8 +26,6 @@ from typing import Any
 
 import yaml
 
-from .risk_sizing import compute_balance_at_risk
-
 ENTRY_GATE_RULES_PATH = Path(__file__).resolve().parent / "entry_gate_rules.yaml"
 
 # Columns the gate needs from market_regime_signals_daily.
@@ -256,6 +254,9 @@ def evaluate_position_management(
     ``earnings_date`` is caller-supplied only (no network calls in gate
     tools); absent -> that check reports N/A, never a silent pass.
     """
+    # Imported here because risk_sizing needs a package that isn't installed, and the entry gate doesn't use it (#1204).
+    from .risk_sizing import compute_balance_at_risk
+
     sym = (ticker or "").strip().upper()
     act = (action or "new").strip().lower()
     if act not in EARNINGS_WINDOW_DAYS:

@@ -86,6 +86,8 @@
     /* Warning as text, and its soft fill: at least 4.5:1 on the page, a card and the fills (#885). */
     --warn-text: 30 92% 30%;
     --warn-soft: 48 96% 89%;
+    /* Info as text: at least 4.5:1 on the page and a card in both themes (#1491). */
+    --info-text: 224.3 76.3% 48%;
     --destructive-foreground: 0 0% 98%;
 
     --ring: 0 0% 63.9%;
@@ -122,6 +124,7 @@
     --danger-text: 0 90.6% 70.8%;
     --warn-text: 43 96% 56%;
     --warn-soft: 40 60% 14%;
+    --info-text: 213.1 93.9% 67.8%;
     --destructive-foreground: 0 0% 98%;
 
     --ring: 0 0% 83.1%;

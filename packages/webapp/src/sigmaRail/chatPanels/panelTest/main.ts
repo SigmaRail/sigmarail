@@ -15,12 +15,15 @@ drawPanelTest(document.getElementById("root")!, {
   async connect() {
     await app.connect();
     const context = app.getHostContext();
+    const can = app.getHostCapabilities();
     return {
-      buttonsMayCall: Boolean(app.getHostCapabilities()?.serverTools),
+      buttonsMayCall: Boolean(can?.serverTools),
+      mayPost: Boolean(can?.message),
       display: context?.displayMode,
       platform: context?.platform,
     };
   },
   callTool: (name, args) => callChatTool(app, name, args),
+  postMessage: (text) => app.sendMessage({ role: "user", content: [{ type: "text", text }] }),
   tenantContext: () => tenantContext,
 });

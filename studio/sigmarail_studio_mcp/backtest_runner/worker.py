@@ -324,7 +324,7 @@ def _claim_pending_job() -> dict[str, Any] | None:
 
 def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
-    from sigmarail_studio_mcp.backtest_runner.runner import cancel_job, run_job
+    from sigmarail_studio_mcp.backtest_runner.runner import BacktestRefused, cancel_job, run_job
 
     job_id = str(job["job_id"])
     extra_env = {
@@ -361,7 +361,8 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
         logger.exception("job %s failed before the LEAN runner could complete", job_id)
         WorkspaceBacktestReference.objects.filter(job_id=job_id, status="running").update(
             status="failed",
-            error_message=f"Backtest worker failed: {type(exc).__name__}: {exc}"[:4000],
+            error_message=(str(exc) if isinstance(exc, BacktestRefused)
+                           else f"Backtest worker failed: {type(exc).__name__}: {exc}")[:4000],
             updated_at=datetime.now(timezone.utc),
         )
         return {"job_id": job_id, "status": "failed", "error": str(exc)}

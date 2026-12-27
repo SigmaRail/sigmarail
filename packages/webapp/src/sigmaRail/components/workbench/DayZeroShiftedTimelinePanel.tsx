@@ -6,7 +6,7 @@ import {
   TableHeader as WorkspaceTableHeader,
   TableRow as WorkspaceTableRow,
 } from "@sb/webapp-core/components/ui/table";
-import { useState, useMemo } from "react";
+import { useId, useLayoutEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AS_OF_RANGE_QUERY } from "../../lib/asOfRangeQuery";
 import { formatDate, formatMoney, formatPercent } from "../../lib/format";
@@ -18,6 +18,46 @@ export function pct(value: number | null | undefined): string {
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { runEquityQuery, runOrdersQuery } from "../../lib/runDetailQueries";
 import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
+
+/** The size every label in the chart is drawn at, in pixels: one above the 10 px floor (#1485). */
+const LABEL_PX = 11;
+/** The width of one character of the chart's monospace labels, in pixels. */
+const CHAR_PX = LABEL_PX * 0.6;
+/**
+ * A label that names a vertical line has a row of its own above the plot, so it never covers the
+ * line, a point or another label: "First buy" in the first, the Day 10 mark in the second.
+ */
+const ROW_PX = 14;
+const FIRST_ROW_Y = 11;
+/** The room above the plot: the rows, then room for "Best" over a point on the plot's top edge. */
+const TOP_PX = { oneRow: 38, twoRows: 52 };
+/** Days closer together than this get no point of their own; the line alone shows them. */
+const MIN_POINT_GAP_PX = 6;
+/** The chart's size where nothing measures it (tests, the first paint). */
+const UNMEASURED = { width: 740, height: 220 };
+
+/**
+ * The size the chart is drawn at, in pixels, so that one drawing unit is one pixel and a label
+ * keeps its size whatever the chart's width (#1485). `ref` goes on the chart.
+ */
+function useDrawnSize() {
+  const [chart, setChart] = useState<SVGSVGElement | null>(null);
+  const [size, setSize] = useState(UNMEASURED);
+  useLayoutEffect(() => {
+    if (!chart) return;
+    const take = (width: number, height: number) => {
+      if (!(width > 0 && height > 0)) return;
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+    };
+    const box = chart.getBoundingClientRect();
+    take(box.width, box.height);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => take(entry?.contentRect.width ?? 0, entry?.contentRect.height ?? 0));
+    observer.observe(chart);
+    return () => observer.disconnect();
+  }, [chart]);
+  return { ref: setChart, size };
+}
 
 /** How many labels the return axis carries, 0 among them. */
 const MIN_RETURN_TICKS = 5;
@@ -183,6 +223,8 @@ export function DayZeroShiftedTimelinePanel({
 }) {
   const [horizonDays, setHorizonDays] = useState<number>(30);
   const [hoverDay, setHoverDay] = useState<ShiftedTimelineDay | null>(null);
+  const { ref: chartRef, size: drawn } = useDrawnSize();
+  const titleId = useId();
 
   const equityQuery = useQuery({
     ...runEquityQuery(runId),
@@ -264,14 +306,39 @@ export function DayZeroShiftedTimelinePanel({
     }
 
     // 3. Geometry calculations for Chart
-    const svgW = 740;
-    const svgH = 220;
-    const pad = { top: 24, right: 36, bottom: 32, left: 54 };
+    const svgW = drawn.width;
+    const svgH = drawn.height;
+    const cumVals = days.map((d) => d.cumulativeReturnPct);
+    const ticks = returnTicks(Math.min(...cumVals), Math.max(...cumVals));
+    // The left margin holds the longest return label and a gap.
+    const tickChars = Math.max(...ticks.map((v) => pct(v).length));
+    // A fixed 10-day time stop belongs to schema 2 presets; a version 3 run's exits come from its
+    // own rules, so nothing is marked for it.
+    const showTimeStop = !isV3 && days.length > 10;
+    const pad = {
+      top: showTimeStop ? TOP_PX.twoRows : TOP_PX.oneRow,
+      right: 36,
+      bottom: 32,
+      left: Math.ceil(tickChars * CHAR_PX) + 10,
+    };
     const innerW = svgW - pad.left - pad.right;
     const innerH = svgH - pad.top - pad.bottom;
 
-    const cumVals = days.map((d) => d.cumulativeReturnPct);
-    const ticks = returnTicks(Math.min(...cumVals), Math.max(...cumVals));
+    // A day number every 2 days (every 5 past 30 days), or fewer where the numbers would touch.
+    const usualStep = days.length > 30 ? 5 : 2;
+    const dayRoom = String(days.length - 1).length * CHAR_PX + 6;
+    const perDay = innerW / Math.max(1, days.length - 1);
+    const dayStep =
+      [usualStep, 5, 10, 20, 50, 100].find((step) => step >= usualStep && step * perDay >= dayRoom) ?? days.length;
+    /**
+     * Where a centred label of `chars` characters goes so that none of it leaves the chart, or
+     * goes left of `from`: the plot's left edge for a label among the return labels' heights.
+     */
+    const centred = (x: number, chars: number, from = 0) => {
+      const half = (chars * CHAR_PX) / 2;
+      return Math.max(Math.min(x, svgW - half), from + half);
+    };
+
     const minVal = ticks[0]!;
     const maxVal = ticks[ticks.length - 1]!;
 
@@ -295,12 +362,16 @@ export function DayZeroShiftedTimelinePanel({
       innerW,
       innerH,
       ticks,
+      dayStep,
+      showTimeStop,
+      showEveryPoint: perDay >= MIN_POINT_GAP_PX,
+      centred,
       scaleX,
       scaleY,
       linePoints,
       areaPoints,
     };
-  }, [equityQuery.data, firstBuy, horizonDays, isV3, sessions]);
+  }, [equityQuery.data, firstBuy, horizonDays, isV3, sessions, drawn]);
 
   // A version 3 run waits for the calendar, so day numbers don't shift once it arrives;
   // if the calendar fails, weekends are still dropped.
@@ -322,7 +393,7 @@ export function DayZeroShiftedTimelinePanel({
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-[13px] font-bold text-ink">
+          <span id={titleId} className="text-[13px] font-bold text-ink">
             Returns since the first buy
           </span>
           {timelineData ? (
@@ -427,16 +498,19 @@ export function DayZeroShiftedTimelinePanel({
               )}
             </div>
 
-            {/* SVG Chart */}
+            {/* SVG Chart: drawn at its own pixel size; narrower than 200 px it scrolls sideways,
+                by keyboard too. */}
+            <div className="overflow-x-auto" tabIndex={0} role="group" aria-labelledby={titleId}>
             <svg
+              ref={chartRef}
               viewBox={`0 0 ${timelineData.svgW} ${timelineData.svgH}`}
-              className="w-full h-52 select-none"
+              className="block w-full min-w-[200px] h-52 select-none text-accent"
               onMouseLeave={() => setHoverDay(null)}
             >
               <defs>
                 <linearGradient id="dayZeroGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="currentColor" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="currentColor" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
 
@@ -446,7 +520,7 @@ export function DayZeroShiftedTimelinePanel({
                 y1={timelineData.scaleY(0)}
                 x2={timelineData.svgW - timelineData.pad.right}
                 y2={timelineData.scaleY(0)}
-                stroke="#475569"
+                className="stroke-ink-muted"
                 strokeWidth="1.2"
               />
 
@@ -456,7 +530,7 @@ export function DayZeroShiftedTimelinePanel({
                 y1={timelineData.pad.top}
                 x2={timelineData.scaleX(0)}
                 y2={timelineData.pad.top + timelineData.innerH}
-                stroke="#64748b"
+                className="stroke-ink-muted"
                 strokeWidth="1.5"
               />
 
@@ -470,15 +544,14 @@ export function DayZeroShiftedTimelinePanel({
                       y1={y}
                       x2={timelineData.svgW - timelineData.pad.right}
                       y2={y}
-                      stroke="#334155"
-                      strokeWidth="0.8"
-                      strokeDasharray="3 3"
+                      className="stroke-line"
+                      strokeWidth="1"
                     />
                     <text
                       x={timelineData.pad.left - 6}
-                      y={y + 3}
-                      fill="#94a3b8"
-                      fontSize="9"
+                      y={y + 4}
+                      className="fill-ink-muted"
+                      fontSize={LABEL_PX}
                       fontFamily="monospace"
                       textAnchor="end"
                     >
@@ -488,25 +561,34 @@ export function DayZeroShiftedTimelinePanel({
                 );
               })}
 
-              {/* Day 10 Time-Stop Reference Guide */}
-              {/* A fixed 10-day time stop belongs to schema 2 presets; a version 3 run's exits
-                  come from its own rules, so nothing is marked here for it. */}
-              {!isV3 && timelineData.days.length > 10 && (
+              {/* The first buy's name, in the first row, from the Day 0 line rightwards */}
+              <text
+                x={timelineData.scaleX(0)}
+                y={FIRST_ROW_Y}
+                className="fill-ink-muted"
+                fontSize={LABEL_PX}
+                fontFamily="monospace"
+              >
+                First buy
+              </text>
+
+              {/* Day 10 Time-Stop Reference Guide, named in the second row */}
+              {timelineData.showTimeStop && (
                 <g>
                   <line
                     x1={timelineData.scaleX(10)}
                     y1={timelineData.pad.top}
                     x2={timelineData.scaleX(10)}
                     y2={timelineData.pad.top + timelineData.innerH}
-                    stroke="#f59e0b"
+                    className="stroke-warn"
                     strokeWidth="1"
                     strokeDasharray="4 4"
                   />
                   <text
-                    x={timelineData.scaleX(10)}
-                    y={timelineData.pad.top - 6}
-                    fill="#f59e0b"
-                    fontSize="8.5"
+                    x={timelineData.centred(timelineData.scaleX(10), "Day 10 (Time-Stop)".length)}
+                    y={FIRST_ROW_Y + ROW_PX}
+                    className="fill-current text-warn"
+                    fontSize={LABEL_PX}
                     fontFamily="monospace"
                     textAnchor="middle"
                   >
@@ -518,11 +600,11 @@ export function DayZeroShiftedTimelinePanel({
               {/* Area polygon */}
               <polygon points={timelineData.areaPoints} fill="url(#dayZeroGrad)" />
 
-              {/* Cumulative Return Polyline (Blue) */}
+              {/* Cumulative Return Polyline */}
               <polyline
                 points={timelineData.linePoints}
                 fill="none"
-                stroke="#3b82f6"
+                className="stroke-accent"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -550,23 +632,24 @@ export function DayZeroShiftedTimelinePanel({
                       fill="transparent"
                     />
 
-                    {/* Point Circle */}
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={isHovered ? 5 : d.isInitial || d.isPeak ? 4 : 2.5}
-                      fill={d.isPeak ? "#10b981" : "#3b82f6"}
-                      stroke="#ffffff"
-                      strokeWidth={isHovered ? 2 : 1}
-                    />
+                    {/* Point Circle: the best day's is a hollow ring */}
+                    {(timelineData.showEveryPoint || d.isInitial || d.isPeak || isHovered) && (
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isHovered ? 5 : d.isPeak ? 4.5 : d.isInitial ? 4 : 2.5}
+                        className={d.isPeak ? "fill-surface stroke-accent" : "fill-accent stroke-surface"}
+                        strokeWidth={d.isPeak || isHovered ? 2 : 1}
+                      />
+                    )}
 
                     {/* X-axis Day tick label */}
-                    {d.dayIndex % (timelineData.days.length > 30 ? 5 : 2) === 0 && (
+                    {d.dayIndex % timelineData.dayStep === 0 && (
                       <text
                         x={cx}
                         y={timelineData.svgH - 12}
-                        fill="#94a3b8"
-                        fontSize="9"
+                        className="fill-ink-muted"
+                        fontSize={LABEL_PX}
                         fontFamily="monospace"
                         textAnchor="middle"
                       >
@@ -574,24 +657,13 @@ export function DayZeroShiftedTimelinePanel({
                       </text>
                     )}
 
-                    {/* Key Callout Annotations */}
-                    {d.isInitial && (
-                      <text
-                        x={cx + 8}
-                        y={cy - 6}
-                        fill="#94a3b8"
-                        fontSize="9"
-                        fontFamily="monospace"
-                      >
-                        First buy
-                      </text>
-                    )}
+                    {/* The best day's name, straight above its point and right of the return labels */}
                     {d.isPeak && (
                       <text
-                        x={cx}
+                        x={timelineData.centred(cx, `Best (${pct(d.cumulativeReturnPct)})`.length, timelineData.pad.left)}
                         y={cy - 10}
-                        fill="#10b981"
-                        fontSize="9"
+                        className="fill-ink"
+                        fontSize={LABEL_PX}
                         fontFamily="monospace"
                         textAnchor="middle"
                         fontWeight="bold"
@@ -603,6 +675,7 @@ export function DayZeroShiftedTimelinePanel({
                 );
               })}
             </svg>
+            </div>
 
             {/* Shifted Timeline Matrix Data Table */}
             <div className="mt-3 max-h-64 overflow-auto rounded border border-line bg-surface-sunk/40">
