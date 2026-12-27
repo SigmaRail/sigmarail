@@ -609,14 +609,17 @@ class Query(graphene.ObjectType):
         to=graphene.String(),
         tickers=graphene.List(graphene.NonNull(graphene.String)),
         cursor=graphene.String(),
+        entry_session=graphene.String(),
         description=(
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
-            "portfolio, risk, execution or series. Every view except series returns at most 260 sessions per read "
-            "from the session from or the cursor through to, optionally only for tickers. "
+            "portfolio, risk, execution, series or trade. Every view except series and trade returns at most 260 "
+            "sessions per read from the session from or the cursor through to, optionally only for tickers. "
             "The series view returns the whole run in one read, without pages: for each session, the strategy's "
             "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
             "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
             "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines. "
+            "The trade view explains one trade: pass one ticker and the session of its first fill. It returns "
+            "what the run recorded, in order, from the screen to the rule that closed it. "
             "Studio and SigmaRail MCP both read runs through it. "
             "A paper deployment's sessions read the same way with run \"paper:<deploymentId>\" (ADR 0099 rule 6), "
             "as each session's record in sigmarailLiveDeployment gives it."
@@ -1735,23 +1738,26 @@ class Query(graphene.ObjectType):
         return _clickhouse_client()
 
     @staticmethod
-    def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None):
+    def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None,
+                          entry_session=None):
         from sigmarail.features.run_facts import get_run_facts
 
         if str(run).strip().startswith(PAPER_RUN_PREFIX):
-            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor)
+            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor,
+                                          entry_session)
         row = Query._owned_run(info, tenant_id, run)
         if row is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
         client = _clickhouse_client()
         try:
             return get_run_facts(client, str(run).strip(), view, from_, to, tickers, cursor,
-                                 evidence=run_evidence(row))
+                                 evidence=run_evidence(row), entry_session=entry_session,
+                                 strategy=row.strategy_snapshot)
         finally:
             client.close()
 
     @staticmethod
-    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor):
+    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor, entry_session=None):
         """A paper deployment's sessions, read from its monitor folder (ADR 0099 rule 6, 0061 rule 3):
         the tenant's access is the deployment's ownership, and no warehouse is read."""
         tenant = _authorize_tenant(info, tenant_id)
@@ -1765,15 +1771,16 @@ class Query(graphene.ObjectType):
         if deployment is None:
             return {"error": "Paper deployment not found.", "code": "not_found"}
         folder, state = monitor_folder(deployment_id)
-        # The series view gives its reason without the record, so a deployment with no folder yet has it too.
-        if folder is None and str(view).strip() != "series":
+        # The series and trade views give their reason without the record, so a deployment with no folder yet
+        # has it too.
+        if folder is None and str(view).strip() not in ("series", "trade"):
             return {"error": "The deployment's record can't be read.", "code": state}
         # A paper session's evidence is its approval run's, which the promotion gate passed.
         approval = WorkspaceBacktestReference.objects.filter(
             tenant=tenant, run_id=deployment.approval_run_id).first() if deployment.approval_run_id else None
         return get_paper_run_facts(folder, view, from_, to, tickers, cursor,
                                    evidence=run_evidence(approval) if approval else RUN_EVIDENCE_NOT_RECORDED,
-                                   run_id=run)
+                                   run_id=run, entry_session=entry_session)
 
     @staticmethod
     def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
