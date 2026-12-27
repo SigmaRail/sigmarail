@@ -3,6 +3,7 @@ import {
   campaignFillsForSymbol,
   campaignForSymbol,
   campaignHoldingSignRuns,
+  campaignGainByBar,
   campaignMarkSeries,
   campaignPerformance,
   campaignShareTotals,
@@ -148,8 +149,9 @@ describe("campaignPerformance", () => {
     expect(perf!.avgEntry).toBeCloseTo(200.8475, 3);
     expect(perf!.totalPnl).toBeCloseTo(1461.695, 2);
     expect(perf!.returnPct).toBeCloseTo(1461.695 / 4820.34, 4);
-    expect(perf!.realizedPnl).toBeGreaterThan(0);
-    expect(perf!.unrealizedPnl).toBeGreaterThan(0);
+    // Sold for 5 x 230 + 7 x 270.085 + 4 x 280.12 = $4,161.075; held 8 x 265.12 = $2,120.96.
+    expect(perf!.cashOut).toBeCloseTo(4161.075, 6);
+    expect(perf!.held).toBeCloseTo(2120.96, 6);
   });
 });
 
@@ -271,13 +273,12 @@ describe("a campaign whose symbol split (#1499)", () => {
     // In the shares after the second split the first half share is 0.75: 11.25 in, 1.25 out.
     expect(campaign.partShares.map((part) => [part.date, part.qty, part.shares])).toEqual([["2026-01-20", 0.5, 0.75], ["2026-02-20", 0.5, 0.5]]);
     expect(campaignShareTotals(campaign.fills, campaign.partShares)).toEqual({ bought: 11.25, sold: 1.25, remaining: 10 });
-    // Paid 0.5 x 20 + 0.5 x 14 = $17. $150 / 11.25 = $13.3333; 17 - 13.3333 x 1.25 = $0.3333;
-    // 10 x (15 - 13.3333) = $16.6667; total $17.
+    // Paid 0.5 x 20 + 0.5 x 14 = $17. $150 / 11.25 = $13.3333; held 10 x 15 = $150;
+    // 17 + 150 - 150 = $17.
     const perf = campaignPerformance(campaign.fills, 15, campaign.partShares)!;
     expect(perf.cashOut).toBe(17);
     expect(perf.avgEntry).toBeCloseTo(13.333333, 6);
-    expect(perf.realizedPnl).toBeCloseTo(0.333333, 6);
-    expect(perf.unrealizedPnl).toBeCloseTo(16.666667, 6);
+    expect(perf.held).toBe(150);
     expect(perf.totalPnl).toBeCloseTo(17, 8);
   });
 
@@ -366,21 +367,19 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect([campaign.basisKnown, campaign.basisDay, campaign.partShares]).toEqual([true, "2026-02-02", []]);
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 200, partShare: null }]);
     expect(campaignShareTotals(fills)).toEqual({ bought: 200, sold: 200, remaining: 0 });
-    // $4,000 in over 200 shares is $20.00 a share; $4,200 out - $20 x 200 = $200; 200 / 4,000 = 5%.
+    // $4,000 in over 200 shares is $20.00 a share; $4,200 out - $4,000 = $200; 200 / 4,000 = 5%.
     const perf = campaignPerformance(fills, 25)!;
-    expect([perf.avgEntry, perf.realizedPnl, perf.unrealizedPnl, perf.totalPnl, perf.returnPct]).toEqual([20, 200, 0, 200, 0.05]);
+    expect([perf.avgEntry, perf.cashOut, perf.held, perf.totalPnl, perf.returnPct]).toEqual([20, 4200, 0, 200, 0.05]);
   });
 
-  it("splits average cost, realized and still-open gain correctly for shares bought after the split and held", () => {
+  it("gives the average buy price, sales and shares held for shares bought after the split and held", () => {
     // 100 at $40, the split, 200 sold at $21, then 50 bought at $22 and held to a close of $25.
     const orders = [fill("2026-01-05", 100, 40), fill("2026-02-02", -200, 21), fill("2026-02-03", 50, 22)];
     const perf = campaignPerformance(campaignFillsForSymbol(orders, "BBB", twoForOne), 25)!;
     expect([perf.bought, perf.sold, perf.remaining, perf.cashIn, perf.cashOut]).toEqual([250, 200, 50, 5100, 4200]);
-    // $5,100 / 250 = $20.40; 4,200 - 20.4 x 200 = $120; 50 x (25 - 20.4) = $230; total $350.
+    // $5,100 / 250 = $20.40; held 50 x 25 = $1,250; 4,200 + 1,250 - 5,100 = $350.
     expect(perf.avgEntry).toBeCloseTo(20.4, 10);
-    expect(perf.realizedPnl).toBeCloseTo(120, 8);
-    expect(perf.unrealizedPnl).toBeCloseTo(230, 8);
-    expect(perf.totalPnl).toBeCloseTo(350, 8);
+    expect([perf.held, perf.totalPnl]).toEqual([1250, 350]);
   });
 
   it("counts a reverse split: 1,000 bought at $1 are the 100 sold at $11", () => {
@@ -388,7 +387,7 @@ describe("a campaign whose symbol split (#1499)", () => {
       [split("2026-01-20", 10, 100)]);
     expect(fills.map((f) => [f.shares, f.openAfter])).toEqual([[100, 1000], [100, 0]]);
     const perf = campaignPerformance(fills, null)!;
-    expect([perf.remaining, perf.avgEntry, perf.realizedPnl]).toEqual([0, 10, 100]);
+    expect([perf.remaining, perf.avgEntry, perf.totalPnl]).toEqual([0, 10, 100]);
   });
 
   it("applies the split before a fill on its own session: the recorded 100 are the 50 held, not the 100 bought that day", () => {
@@ -407,7 +406,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(campaign.fills.map((f) => [f.shares, f.openAfter])).toEqual([[60, 10], [60, 0]]);
     expect(campaign.splits.map((s) => [s.date, s.quantityAfter])).toEqual([["2026-01-20", 20], ["2026-02-10", 60]]);
     const perf = campaignPerformance(campaign.fills, null)!;
-    expect([perf.remaining, perf.avgEntry, perf.realizedPnl]).toEqual([0, 100, 300]);
+    expect([perf.remaining, perf.avgEntry, perf.totalPnl]).toEqual([0, 100, 300]);
   });
 
   it("pays out the half share a 3-for-2 leaves of 7 shares: the 10 then sold close the campaign", () => {
@@ -418,10 +417,10 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 10, partShare: part }]);
     expect(campaign.fills.map((f) => [f.shares, f.openAfter, f.kind])).toEqual([[10.5, 7, "test"], [10, 0, "stop"]]);
     expect(campaignShareTotals(campaign.fills, campaign.partShares)).toEqual({ bought: 10.5, sold: 10.5, remaining: 0 });
-    // $210 in over 10.5 shares is $20.00; out 210 + 10.50 = $220.50; 220.50 - 20 x 10.5 = $10.50, 5%.
+    // $210 in over 10.5 shares is $20.00; out 210 + 10.50 = $220.50; 220.50 - 210 = $10.50, 5%.
     const perf = campaignPerformance(campaign.fills, 25, campaign.partShares)!;
-    expect([perf.avgEntry, perf.cashOut, perf.realizedPnl, perf.unrealizedPnl, perf.totalPnl, perf.returnPct])
-      .toEqual([20, 220.5, 10.5, 0, 10.5, 0.05]);
+    expect([perf.avgEntry, perf.cashOut, perf.held, perf.totalPnl, perf.returnPct])
+      .toEqual([20, 220.5, 0, 10.5, 0.05]);
   });
 
   it("holds only the shares bought again after that: 10 left, no part share among them", () => {
@@ -442,8 +441,8 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(campaign.fills.map((f) => [f.shares, f.openAfter])).toEqual([[10.5, 105]]);
     expect(campaign.splits.map((s) => [s.date, s.quantityAfter])).toEqual([["2026-01-20", 10]]);
     const perf = campaignPerformance(campaign.fills, 12, campaign.partShares)!;
-    // 10 left at $12.00: 10 x (12 - 10) = $20.00.
-    expect([perf.bought, perf.sold, perf.remaining, perf.avgEntry, perf.realizedPnl, perf.unrealizedPnl]).toEqual([10.5, 0.5, 10, 10, 0, 20]);
+    // 10 left at $12.00 are $120.00; 5 + 120 - 105 = $20.00.
+    expect([perf.bought, perf.sold, perf.remaining, perf.avgEntry, perf.held, perf.totalPnl]).toEqual([10.5, 0.5, 10, 10, 120, 20]);
   });
 
   it("takes one part share from the whole holding, not one from each buy", () => {
@@ -496,7 +495,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect(campaign.fills.map((f) => f.shares)).toEqual([100, 100]);
     expect([campaign.basisKnown, campaign.basisDay, campaign.splits]).toEqual([true, "2026-01-12", []]);
     const perf = campaignPerformance(campaign.fills, null)!;
-    expect([perf.bought, perf.sold, perf.remaining, perf.avgEntry, perf.realizedPnl]).toEqual([100, 100, 0, 40, 1000]);
+    expect([perf.bought, perf.sold, perf.remaining, perf.avgEntry, perf.totalPnl]).toEqual([100, 100, 0, 40, 1000]);
   });
 
   it("carries shares still open through a split after the last fill, and lists a split on the closing fill's session", () => {
@@ -522,6 +521,24 @@ describe("a campaign whose symbol split (#1499)", () => {
     // A campaign that ended before the split is marked in the 100 shares it held: 100 x 41 - 4,000.
     const earlier = campaignForSymbol([fill("2026-01-05", 100, 40), fill("2026-01-12", -100, 50)], "BBB", [split("2026-01-20", 0.5, 0)]);
     expect(campaignMarkSeries(earlier.fills, [{ date: "2026-01-06", close: 41 }]).map((m) => [m.remaining, m.totalPnl])).toEqual([[100, 100]]);
+  });
+
+  it("keeps the last sale's gain on flat bars in the gain by bar, and leaves them out of the marks", () => {
+    // 40 at $50 sold at $70 on a day with no bar: $800, 40%; then 20 at $60, closing at $65: 2,800 + 1,300 - 3,200 = $900.
+    const fills = campaignFillsForSymbol([fill("2026-01-05", 40, 50), fill("2026-01-07", -40, 70), fill("2026-01-12", 20, 60)], "BBB");
+    const bars = [
+      { date: "2026-01-02", close: 48 }, { date: "2026-01-06", close: 55 }, { date: "2026-01-08", close: 90 },
+      { date: "2026-01-09", close: 10 }, { date: "2026-01-12", close: 65 },
+    ];
+    expect(campaignGainByBar(fills, bars).map((m) => [m.date, m.remaining, m.totalPnl, m.returnPct])).toEqual([
+      ["2026-01-06", 40, 200, 10], ["2026-01-08", 0, 800, 40], ["2026-01-09", 0, 800, 40], ["2026-01-12", 20, 900, 28.125],
+    ]);
+    expect(campaignMarkSeries(fills, bars).map((m) => m.date)).toEqual(["2026-01-06", "2026-01-12"]);
+  });
+
+  it("has no value held, gain or return for shares left with no last close", () => {
+    const perf = campaignPerformance(campaignFillsForSymbol([fill("2026-01-05", 40, 50)], "BBB"), null)!;
+    expect([perf.remaining, perf.held, perf.totalPnl, perf.returnPct]).toEqual([40, null, null, null]);
   });
 
   it("takes a part share out of the marks at its split, with the cash it paid", () => {
