@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
 import pytest
@@ -81,3 +83,38 @@ def test_key_changes_with_inputs(tmp_path: Path, monkeypatch):
     assert second != first
     monkeypatch.setenv("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m")
     assert snapshot_key(root) != second
+
+
+def test_the_e2e_seed_and_the_pytest_fixture_share_one_key(tmp_path: Path, monkeypatch):
+    """CI's jobs share one cache entry, so a snapshot either builder saves must restore in the other."""
+    import screens.schema
+
+    from sigmarail import config, database
+    from sigmarail.testing import db_snapshot, e2e_seed
+
+    root = Path(__file__).resolve().parents[1]
+    clean = {k: v for k, v in os.environ.items() if k not in db_snapshot.KEY_ENV}
+    # What conftest.py's sigmarail_synthetic_dataset fixture sets for a dataset through this date.
+    monkeypatch.setattr(os, "environ", {**clean, "SIGMARAIL_TEST_POPULATE_START": "2021-01-01",
+                                        "SIGMARAIL_TEST_POPULATE_END": "2024-12-31",
+                                        "SIGMARAIL_POPULATE_CHUNK_SIZE": "12m"})
+    pytest_key = snapshot_key(root)
+
+    class Client:
+        def query(self, _sql):
+            return type("Result", (), {"result_rows": [("sigmarail_test",)]})
+
+    seed_keys = []
+    (tmp_path / "synthetic-manifest.json").write_text(json.dumps({"end_date": "2024-12-31"}))
+    monkeypatch.setattr(os, "environ", {**clean, "SIGMARAIL_TEST_DB_CACHE": str(tmp_path)})
+    for name in ("mode", "_config_cache"):
+        monkeypatch.setattr(config.app_config, name, getattr(config.app_config, name))
+    monkeypatch.setattr(config, "_root_config_cache", config._root_config_cache)
+    monkeypatch.setattr(e2e_seed, "wait_for_clickhouse", lambda _port: None)
+    monkeypatch.setattr(database, "get_client", Client)
+    monkeypatch.setattr(database, "initialize_database_command", lambda: True)
+    monkeypatch.setattr(screens.schema, "apply_studio_schema", lambda _client: None)
+    monkeypatch.setattr(db_snapshot, "restore", lambda _c, _db, _root, key: seed_keys.append(key) or True)
+    e2e_seed.load(tmp_path, "container", 18123, 19000)
+
+    assert seed_keys == [pytest_key]
