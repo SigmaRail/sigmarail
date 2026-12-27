@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+from datetime import datetime
+from pathlib import Path
 
 import pytest
 
 from sigmarail.artifact_codec import encode
 from sigmarail.features.run_facts import get_paper_run_facts, get_run_facts
+from sigmarail.features.run_trade import explain_trade, no_trade, strategy_copy
+from sigmarail.sql_script import split_sql_statements
 
 RUN_ID = "00000000-0000-0000-0000-000000001558"
 D1, D2, D3, D4, D5, D6, D7 = (f"2024-07-0{i}" for i in range(1, 8))
@@ -113,28 +118,11 @@ def _record() -> dict:
     }
 
 
-class _Rows:
-    def __init__(self, rows):
-        self.result_rows = rows
-
-
-class _Client:
-    """Serves the run's stored record, as ClickHouse would."""
-
-    def __init__(self, record):
-        self.rows = [] if record is None else [(encode(json.dumps(record), inline_bytes=1000),)]
-
-    def query(self, sql, parameters=None):
-        assert "artifact_type = 'v3_sessions'" in sql and parameters == {"run_id": RUN_ID}
-        return _Rows(self.rows)
-
-
 def _read(record, entry=D1, ticker="AAA", strategy=STRATEGY):
-    return get_run_facts(_Client(record), RUN_ID, "trade", tickers=[ticker], entry_session=entry, strategy=strategy)
+    return explain_trade(record, ticker, entry, strategy_copy(strategy))
 
 
 def _steps(facts: dict) -> dict:
-    assert "error" not in facts, facts
     assert [r["step"] for r in facts["rows"]] == ["screen", "alpha", "portfolio", "orders", "stops", "close"]
     return {r["step"]: r for r in facts["rows"]}
 
@@ -148,8 +136,6 @@ def test_a_closed_trade_reads_in_order_from_the_screen_to_the_rule_that_closed_i
     assert facts["trade"] == {
         "ticker": "AAA", "entry_session": D1, "exit_session": D3, "open": False, "setup": "a1",
         "trades_opened_in_session": 1, "strategy_copy": True, "note": None}
-    assert (facts["view"], facts["from"], facts["to"], facts["sessions_total"], facts["reason"]) == (
-        "trade", D1, D3, 7, None)
     steps = _steps(facts)
     assert (steps["screen"]["session"], steps["screen"]["row"], steps["screen"]["row_gap"]) == (D1, None, "Not recorded")
     assert (steps["screen"]["included"], steps["screen"]["rules"][0]["label"]) == (True, "Liquid")
@@ -174,7 +160,6 @@ def test_a_closed_trade_reads_in_order_from_the_screen_to_the_rule_that_closed_i
 def test_a_second_trade_in_the_ticker_is_its_own_and_reads_as_still_open():
     facts = _read(_record(), D5)
     assert (facts["trade"]["entry_session"], facts["trade"]["exit_session"], facts["trade"]["open"]) == (D5, None, True)
-    assert (facts["from"], facts["to"]) == (D5, D7)
     steps = _steps(facts)
     assert [o["order_id"] for o in steps["orders"]["orders"]] == [3]
     assert (steps["close"]["how"], steps["close"]["text"], steps["close"]["rule"]) == (
@@ -273,15 +258,9 @@ def test_a_delisting_sale_is_the_engines_and_no_rule_is_named():
 
 @pytest.mark.parametrize("ticker, entry, day", [("AAA", D2, "2 July 2024"), ("FOXA", D1, "1 July 2024")])
 def test_no_such_trade_says_so_and_what_to_do(ticker, entry, day):
-    assert _read(_record(), entry, ticker) == {"code": "not_found", "error": (
-        f"This run opened no trade in {ticker} on {day}. Read the run's trades to find the session of its first fill.")}
-
-
-def test_a_run_with_no_session_record_gives_the_reason():
-    facts = _read(None)
-    assert (facts["rows"], facts["trade"], facts["sessions_total"]) == ([], None, None)
-    assert facts["reason"] == (
-        "This run has no session record, so its trades can't be explained. Its report is still available.")
+    assert _read(_record(), entry, ticker) is None
+    assert no_trade(ticker, entry) == (
+        f"This run opened no trade in {ticker} on {day}. Read the run's trades to find the session of its first fill.")
 
 
 def test_a_paper_deployment_says_what_it_cannot_answer():
@@ -304,3 +283,80 @@ def test_an_entry_session_belongs_to_the_trade_view_only():
         "code": "invalid_argument",
         "error": "An entry session can be used only with the trade view. Leave it out, or choose the trade view and "
                  "pass one ticker."}
+
+
+# --- the stored record, read from a real ClickHouse ---------------------------------------------------
+
+DB = "t1558_run_facts_trade"
+SCHEMA = Path(__file__).parents[1] / "studio" / "screens" / "sql" / "schema"
+
+
+def _connect(database: str = "default"):
+    import clickhouse_connect
+
+    return clickhouse_connect.get_client(
+        host=os.environ.get("SIGMARAIL_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
+        port=int(os.environ["SIGMARAIL_TEST_CLICKHOUSE_HTTP_PORT"]),
+        username="default", password="", database=database, autogenerate_session_id=False)
+
+
+@pytest.fixture
+def artifacts(sigmarail_clickhouse_service):
+    """An empty ``strategy_run_artifacts``, in a database of this file's own."""
+    if sigmarail_clickhouse_service is None:
+        pytest.skip("needs --sigmarail-clickhouse")
+    admin = _connect()
+    admin.command(f"DROP DATABASE IF EXISTS {DB} SYNC")
+    admin.command(f"CREATE DATABASE {DB}")
+    client = _connect(DB)
+    for file in ("03-strategy-run-artifacts.sql", "04-strategy-run-artifacts-v3-sessions.sql"):
+        for statement in split_sql_statements((SCHEMA / file).read_text()):
+            client.command(statement)
+    yield client
+    client.close()
+    admin.command(f"DROP DATABASE {DB} SYNC")
+    admin.close()
+
+
+def _store(client, record: dict, run_id: str = RUN_ID, *, saved: str = "2024-07-08 00:00:00", **encoding) -> None:
+    client.insert("strategy_run_artifacts",
+                  [[run_id, "made-up", datetime(2024, 7, 8), "v3_sessions", encode(json.dumps(record), **encoding),
+                    datetime.fromisoformat(saved)]],
+                  column_names=["run_id", "strategy_id", "run_timestamp", "artifact_type", "artifact_json",
+                                "created_at"])
+
+
+def _facts(client, entry: str = D1, ticker: str = "AAA") -> dict:
+    return get_run_facts(client, RUN_ID, "trade", tickers=[ticker], entry_session=entry, strategy=STRATEGY)
+
+
+def test_the_stored_record_is_read_and_its_sessions_counted(artifacts):
+    _store(artifacts, _record(), inline_bytes=1000)  # stored compressed, as a long run's is
+    other = _record()
+    other["orders"] = []
+    _store(artifacts, other, "00000000-0000-0000-0000-000000001559")
+    closed, still_open = _facts(artifacts), _facts(artifacts, D5)
+    keys = ("view", "from", "to", "sessions_total", "reason")
+    assert [closed[k] for k in keys] == ["trade", D1, D3, 7, None]
+    assert [still_open[k] for k in keys] == ["trade", D5, D7, 7, None]
+    assert {k: closed[k] for k in ("trade", "rows")} == _read(_record())
+
+
+def test_a_record_saved_again_replaces_the_first(artifacts):
+    first = _record()
+    first["orders"] = []
+    _store(artifacts, first, saved="2024-07-08 00:00:00")
+    _store(artifacts, _record(), saved="2024-07-09 00:00:00")
+    assert _facts(artifacts)["trade"]["exit_session"] == D3
+
+
+def test_a_stored_run_without_that_trade_is_not_found(artifacts):
+    _store(artifacts, _record())
+    assert _facts(artifacts, D2) == {"code": "not_found", "error": no_trade("AAA", D2)}
+
+
+def test_a_run_with_no_session_record_gives_the_reason(artifacts):
+    facts = _facts(artifacts)
+    assert (facts["rows"], facts["trade"], facts["sessions_total"]) == ([], None, None)
+    assert facts["reason"] == (
+        "This run has no session record, so its trades can't be explained. Its report is still available.")
