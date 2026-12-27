@@ -746,6 +746,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         capture = Capture.from_json(self._package.capture)
         self._classification = _classification_totals(self._package.capture)
+        self._record_bytes = 0  # the session record's size so far (#206)
         self._count_record_bytes(self._classification)
         self._runtime = StrategyRuntime(
             self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
@@ -794,9 +795,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._sessions = []
         self._corporate_actions = []
         self._decided_sessions = set()
-        # The session record's size so far and the sessions the run will record (#206, #208):
-        # the exchange's sessions in the run's dates, which the schedule below decides.
-        self._record_bytes = 0
+        # The sessions the run will record (#206, #208): the exchange's sessions in the run's
+        # dates, which the schedule below decides.
         self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
         # A paper deployment has no end, so no session count and no size projection (ADR 0099 rule 6).
         self._total_sessions = (None if spec.end is None else
