@@ -1,4 +1,5 @@
 import {
+  barsInRun,
   barsOnBasis,
   campaignFillsForSymbol,
   campaignForSymbol,
@@ -8,6 +9,7 @@ import {
   campaignPerformance,
   campaignShareTotals,
   partShareAtSplit,
+  runLastSession,
   sameSharesOnBars,
   splitPriceFactor,
   tickerKey,
@@ -662,5 +664,24 @@ describe("barsOnBasis (#1499)", () => {
     // After the last bar a split wouldn't show, so nothing is known.
     expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-01-06")).toBe(true);
     expect(sameSharesOnBars(served.slice(0, 2), "2026-01-05", "2026-03-06")).toBe(false);
+  });
+});
+
+describe("the run's last session (#1593)", () => {
+  const bars = [{ date: "2026-06-29", close: 98 }, { date: "2026-06-30", close: 100 }, { date: "2026-07-01", close: 80 }];
+
+  it("ends the bars at the run's last session, whose bar takes the close the run recorded", () => {
+    expect(barsInRun(bars, "2026-06-30", 101)).toEqual([{ date: "2026-06-29", close: 98 }, { date: "2026-06-30", close: 101 }]);
+    // No close recorded that session: its bar keeps its own.
+    expect(barsInRun(bars, "2026-06-30", null)).toEqual([{ date: "2026-06-29", close: 98 }, { date: "2026-06-30", close: 100 }]);
+  });
+
+  it("is the last session of the report's record or of its index, never the end asked for the run", () => {
+    // The end asked for can be after the last session, so it doesn't stand in for one.
+    const report = { period: { start: "2026-01-02", end: "2026-07-04" } };
+    expect(runLastSession({ ...report, v3_sessions: { sessions: [{ session: "2026-06-30" }, { session: "2026-06-29" }] } })).toBe("2026-06-30");
+    expect(runLastSession({ ...report, v3_sessions: { inline: false, last_session: "2026-06-30" } })).toBe("2026-06-30");
+    expect(runLastSession({ ...report, v3_sessions: null })).toBeNull();
+    expect(runLastSession(report)).toBeNull();
   });
 });

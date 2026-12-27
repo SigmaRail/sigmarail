@@ -101,7 +101,7 @@ describe("the chosen run's decision timeline, above Start (ADR 0101, #946)", () 
   ) as { timelines: Record<string, { title: string }> };
   it("shows the timeline for the run's timing in the chosen run's card, whether or not it can deploy", async () => {
     jest.mocked(strategyV3.fetchV3Authoring).mockResolvedValueOnce({ decision_timeline: spec.timelines } as never);
-    renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } }, gate: { ok: false, code: "risk_sign_off_missing" } });
+    renderPanel({ run: { ...RUN, schedule: { decide: "at_close", title: "Trade at the close" } }, gate: { ok: false, code: "validator_accept_missing" } });
     const selected = await screen.findByTestId("deploy-selected-run");
     const timeline = await within(selected).findByTestId("decision-timeline");
     expect(timeline).toHaveTextContent(`Decision timeline: ${spec.timelines.at_close.title}`);
@@ -153,7 +153,7 @@ describe("Deploy to paper (#883)", () => {
         schedule: AT_OPEN,
         ir_content_hash: "0123456789abcdef",
         ir_content_saved_at: new Date(2026, 11, 9, 18, 5).toISOString(),
-        run_timestamp: "2026-12-09 19:17:00",
+        run_timestamp: new Date(2026, 11, 9, 19, 17).toISOString(),
       },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
@@ -161,6 +161,10 @@ describe("Deploy to paper (#883)", () => {
     for (const words of ["RS leaders", "version saved 9 Dec 2026, 18:05", "Alpaca paper: paper account, no real money", "Trade at the open", "The next trading session, after that day's data loads"]) {
       expect(review).toHaveTextContent(words);
     }
+    // The run doesn't approve anything; the Validator does (#1574).
+    const backtest = within(review).getByText("Backtest");
+    expect(backtest.nextElementSibling!.textContent).toBe("the run of 9 Dec 2026, 19:17");
+    expect(review).not.toHaveTextContent("Approved by");
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(within(review).getByRole("button", { name: "Start on paper" }));
     await waitFor(() =>
@@ -438,7 +442,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   });
 
   it("while no run can be approved, says so at the top and the empty list doesn't invite a deployment (#923)", async () => {
-    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing" } });
+    renderPanel({ gate: { ok: false, code: "validator_accept_missing" } });
     expect(await screen.findByTestId("no-deployments")).toHaveTextContent("None can start until a run is approved for paper.");
     expect(await screen.findByTestId("paper-closed")).toHaveTextContent(/^None of the latest finished runs is approved for paper yet/);
     expect(screen.getByTestId("no-deployments")).not.toHaveTextContent("deploy it to paper");
@@ -476,33 +480,31 @@ describe("while the gate is checked or can't be (#923 review)", () => {
 
 describe("what a run still needs for paper: the gate's served checks (#904, ADR 0103 rule 3)", () => {
   const CHECKS = [
-    { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Not approved for paper: this run started before Risk signed off on this version.",
-      next: "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment." },
-    { area: "validator", passed: false, code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy.",
-      next: "Change the strategy and ask the Validator to review the new version, or ask the owner to override the rejection." },
+    { area: "validator", passed: false, code: "validator_rejected", message: "The Validator rejected this version of the strategy.",
+      next: "Change the strategy, run a new backtest and ask the Validator to review the new version, or ask the owner to override the rejection." },
     { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
   ];
 
   it("lists each area under the gate's sentence, in its order and words, and says every next step once", async () => {
-    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing", message: CHECKS[0].message, checks: CHECKS } });
+    renderPanel({ gate: { ok: false, code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy.", checks: CHECKS } });
     // The first failing check says the gate's sentence, so the verdict leads the list instead.
     expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet. What's done and what's missing:");
     const list = await screen.findByTestId("approval-checklist");
-    expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-risk", "approval-validator", "approval-costs"]);
-    expect(within(list).getByTestId("approval-risk")).toHaveAttribute("data-met", "false");
-    expect(within(list).getByTestId("approval-risk")).toHaveTextContent(`Missing: ${CHECKS[0].message}`);
-    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(`Done: ${CHECKS[2].message}`);
-    expect(screen.getByTestId("deploy-selected-run")).toHaveTextContent(`${CHECKS[0].next} ${CHECKS[1].next}`);
-    expect(document.body.textContent).not.toMatch(/risk_sign_off_missing|validator_rejected/);
+    expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-validator", "approval-costs"]);
+    expect(within(list).getByTestId("approval-validator")).toHaveAttribute("data-met", "false");
+    expect(within(list).getByTestId("approval-validator")).toHaveTextContent(`Missing: ${CHECKS[0].message}`);
+    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(`Done: ${CHECKS[1].message}`);
+    expect(screen.getByTestId("deploy-selected-run")).toHaveTextContent(CHECKS[0].next!);
+    expect(document.body.textContent).not.toMatch(/Risk|validator_rejected/);
   });
 
   it("shows no checklist when a check on the run itself refused first (no checks)", async () => {
-    renderPanel({ gate: { ok: false, code: "job_not_done", message: "This run hasn't finished, so it can't approve a deployment.", checks: [] } });
-    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("This run hasn't finished"));
+    renderPanel({ gate: { ok: false, code: "job_not_done", message: "Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest.", checks: [] } });
+    await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest."));
     expect(screen.queryByTestId("approval-checklist")).toBeNull();
   });
 
-  it("shows no checklist when the sign-off records couldn't be read (not_promoted), and says so once", async () => {
+  it("shows no checklist when the approval records couldn't be read (not_promoted), and says so once", async () => {
     const unread = CHECKS.map((check) => ({ ...check, passed: false, code: "not_promoted", message: "unread", next: "Try again in a minute." }));
     renderPanel({ gate: { ok: false, code: "not_promoted", checks: unread } });
     await screen.findByTestId("deploy-verdict");
@@ -515,8 +517,8 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
 
 describe("Deploy's notes and Learn topics (#896 review)", () => {
   it("says an unpromoted run isn't approved, in the gate's sentence, and offers no deploy", async () => {
-    const message = "Not approved for paper: this run wasn't made under a Risk sign-off on its version. Once Risk signs off, run a new backtest of it.";
-    renderPanel({ gate: { ok: false, code: "risk_sign_off_missing", message } });
+    const message = "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. Ask the Validator to review this version.";
+    renderPanel({ gate: { ok: false, code: "validator_accept_missing", message } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(message));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
     expect(document.body.textContent).not.toContain("You can run it on a paper account");

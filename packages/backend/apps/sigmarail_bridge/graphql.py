@@ -658,7 +658,7 @@ class Query(graphene.ObjectType):
             "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
             "them; never rebuild them from runner_status. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
-            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
             "doesn't). It keeps running until stopped. "
             "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
@@ -687,7 +687,7 @@ class Query(graphene.ObjectType):
             "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
             "them; never rebuild them from runner_status. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
-            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
             "doesn't). It keeps running until stopped. "
             "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
@@ -2337,8 +2337,8 @@ class Mutation(graphene.ObjectType):
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
             "whether it did. Paper accounts only. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
-            "A start's promotion_gate answer carries checks: once the run's own checks pass, one entry per "
-            "approval area in the order risk, validator, costs, each {area, passed, code, message, next} (code "
+            "A start's promotion_gate answer carries checks: once the run's own checks pass, for a paper start, one "
+            "entry per approval area in the order validator, costs, each {area, passed, code, message, next} (code "
             "and next null when it passes; message and next are sentences to show, never to match). code is the "
             "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
@@ -2365,7 +2365,8 @@ class Mutation(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Withdraw a Risk sign-off with a reason (ADR 0036 rule 2): a new record naming it; nothing is "
-            "edited. Runs admitted under it stay evidence, but none can approve a paper deployment."
+            "edited. Runs admitted under it stay evidence. Paper trading doesn't need a sign-off, so a withdrawal "
+            "neither blocks a paper start nor warns on a running paper deployment."
         ),
     )
     sigmarail_record_validator_decision = GenericScalar(

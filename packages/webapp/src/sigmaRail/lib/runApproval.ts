@@ -7,7 +7,7 @@ import type { PromotionCheck, PromotionGateResult } from "../types";
 
 /**
  * The gate's approval checks to show, or null: while it hasn't answered, when a check on the run
- * itself refused first (no checks), or when the sign-off records couldn't be read (not_promoted).
+ * itself refused first (no checks), or when the approval records couldn't be read (not_promoted).
  */
 export function approvalChecks(gate: PromotionGateResult | undefined): PromotionCheck[] | null {
   if (!gate?.checks?.length || gate.code === "not_promoted") return null;

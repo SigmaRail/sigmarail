@@ -5,9 +5,9 @@
 # sale); whether a stop_and_liquidate is waiting for the runner; and whether a start or a stop_and_liquidate would
 # pass the request checks for the asking user (starts and stop-and-sell are done in Studio; the promotion gate's
 # verdict is separate). Read them as served; never rebuild them from runner_status. version_check is null, or {code,
-# message} when a new start of this deployment's version would now be refused (risk_sign_off_withdrawn,
-# validator_rejected or validator_accept_missing); the deployment keeps running until stopped. Decide by codes and
-# the fields above; show message as served and never match its text.
+# message} when a new start of this deployment's version would now be refused (validator_rejected or
+# validator_accept_missing); the deployment keeps running until stopped. Decide by codes and the fields above; show
+# message as served and never match its text.
 # strategy_content_saved_at is when each deployment's version was first saved, in UTC, or null when no save of it
 # is on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
 query ListSigmaRailLiveDeployments($tenantId: ID!, $limit: Int, $status: String) {

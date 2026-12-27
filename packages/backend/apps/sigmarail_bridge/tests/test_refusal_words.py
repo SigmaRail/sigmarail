@@ -48,5 +48,34 @@ def test_the_words_name_no_codes_or_fields():
 def test_the_gate_fails_closed_without_sign_off_records():
     from apps.sigmarail_bridge import promotion_records
 
-    code, _ = promotion_records.refusal(None)  # a record that can't be read
+    code, _ = promotion_records.refusal(None, promotion_records.PAPER)  # a record that can't be read
     assert code == "not_promoted" and code in promotion_gate.PROMOTION_CODES
+
+
+def test_each_promotion_refusal_says_what_to_do_next():
+    """#1574's agreed words: Studio shows a refused start as this one sentence, so it carries its next
+    step. Paper's sentences never name Risk; Risk's are for real money (ADR 0149)."""
+    from apps.sigmarail_bridge.deployments import RUN_BEFORE_SIGN_OFF
+
+    assert {code: REFUSAL_WORDS[code] for code in (
+        "validator_accept_missing", "validator_rejected", "costs_not_stated", "job_not_done", "ir_mismatch",
+        "risk_sign_off_missing", "risk_sign_off_withdrawn")} == {
+        "validator_accept_missing": "Not approved for paper yet: the Validator hasn't accepted this version of the "
+                                    "strategy. Ask the Validator to review this version.",
+        "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy. Change "
+                              "the strategy, run a new backtest and ask the Validator to review the new version, or "
+                              "ask the owner to override the rejection.",
+        "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
+                            "backtest of this version; every new run states its trading costs.",
+        "job_not_done": "Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of "
+                        "this strategy, or run a new backtest.",
+        "ir_mismatch": "This run belongs to a different strategy. Choose a finished run of this strategy.",
+        "risk_sign_off_missing": "Not approved for real money: this run wasn't made under a Risk sign-off on its "
+                                 "version. Once Risk signs off, run a new backtest of it.",
+        "risk_sign_off_withdrawn": "Not approved for real money: Risk withdrew its sign-off on this run's limits. "
+                                   "Ask Risk to sign off on this version again, then run a new backtest of it.",
+    }
+    assert RUN_BEFORE_SIGN_OFF["refusal"] == ("Not approved for real money: this run started before Risk signed off "
+                                              "on this version. Run a new backtest of it.")
+    assert RUN_BEFORE_SIGN_OFF["next"] == ("Run a new backtest of this version, so that it is made under Risk's "
+                                           "sign-off.")

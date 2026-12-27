@@ -3,7 +3,7 @@
 **Planned.** The full page isn't written yet. This is what Studio does today:
 
 - **Deploy** starts a strategy on a paper account from a finished backtest, and lists what the run
-  still needs first. [Run it on paper](getting-started.md#4-run-it-on-paper) explains the approvals.
+  still needs first. [Run it on paper](getting-started.md#4-run-it-on-paper) explains what that is.
   Only a strategy that trades at the open can run on paper.
 - **Monitor** lists your paper deployments, with each one's status and when it was last heard from.
   Select one to open it on Deploy.

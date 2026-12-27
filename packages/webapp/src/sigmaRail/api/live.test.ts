@@ -18,7 +18,7 @@ describe("the promotion gate's answer (#923 review)", () => {
       checks: [],
     });
     // The gate's served checks come with the refusal (ADR 0103 rule 3).
-    const checks = [{ area: "risk", passed: true, code: null, message: "Signed off.", next: null }];
+    const checks = [{ area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null }];
     respond(403, { ok: false, code: "validator_rejected", message: "m", checks });
     await expect(fetchPromotionGate("s1", "r1")).resolves.toMatchObject({ checks });
   });

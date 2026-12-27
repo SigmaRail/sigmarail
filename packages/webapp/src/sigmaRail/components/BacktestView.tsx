@@ -11,6 +11,7 @@ import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSectio
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { runLastSession } from "../lib/campaignFills";
 import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
@@ -1026,6 +1027,7 @@ function ReportPanel({
           <TradeCandlestickModal
             trade={selectedTradeModal}
             runId={report.run_id}
+            runLastSession={runLastSession(report)}
             decisionEvents={snapshotsQuery.data?.decision_events ?? []}
             strategyHash={report.provenance?.ir_content_hash}
             v3={isV3}

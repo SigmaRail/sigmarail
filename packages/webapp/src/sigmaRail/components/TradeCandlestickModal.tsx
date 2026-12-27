@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { fetchTickerCandles } from "../api/backtests";
 import {
+  barsInRun,
   barsOnBasis,
   CAMPAIGN_FILL_COLORS,
   campaignForSymbol,
@@ -130,6 +131,7 @@ function candleIndexOnOrBefore(
 export function TradeCandlestickModal({
   trade,
   runId,
+  runLastSession = null,
   decisionEvents = [],
   strategyHash,
   v3 = false,
@@ -137,6 +139,8 @@ export function TradeCandlestickModal({
 }: {
   trade: ClosedTradeItem;
   runId?: string | null;
+  /** The run's last session, as its report gives it: no bar after it has a gain (#1593). */
+  runLastSession?: string | null;
   decisionEvents?: StrategyDecisionEvent[];
   strategyHash?: string | null;
   /** A version 3 run: its decisions are read from the run's record (#1212), not day snapshots. */
@@ -204,11 +208,21 @@ export function TradeCandlestickModal({
   // Fills that can't be put on one share basis have no share totals, average buy price or gains (#1499).
   const basisUnknown = !symbolCampaign.basisKnown;
   const shareTotals = useMemo(() => campaignShareTotals(fills, partShares), [fills, partShares]);
-  const unknownOpenLot = isOpen && (trade.profit_loss == null || symbolHasUnknownOpenLot(runOpenLots ?? [], trade.symbol));
-  // An open lot's campaign box values every share the symbol still holds, so it is priced only
-  // when every open lot of the symbol is known to be; until the lots are read, that isn't known.
+  // Whether shares are held at the end of the run, whichever of the campaign's rows was opened (#1593).
+  const heldAtEnd = isOpen || shareTotals.remaining > 0;
+  const unknownOpenLot = heldAtEnd && ((isOpen && trade.profit_loss == null) || symbolHasUnknownOpenLot(runOpenLots ?? [], trade.symbol));
+  // The campaign box values every share the symbol still holds, so it is priced only when every
+  // open lot of the symbol is known to be; until the lots are read, that isn't known.
   // Nor is any campaign priced whose fills can't be put on one share basis.
-  const campaignNotPriced = (isOpen && (unknownOpenLot || runOpenLots == null)) || basisUnknown;
+  const campaignNotPriced = (heldAtEnd && (unknownOpenLot || runOpenLots == null)) || basisUnknown;
+  // The lot whose recorded close values the shares held: the one opened, or from a closed trade
+  // any of the symbol's, which all have the same close. Null when none has one.
+  const markLot = isOpen
+    ? trade
+    : heldAtEnd
+      ? (runOpenLots ?? []).find((lot) => tickerKey(lot.symbol) === tickerKey(trade.symbol) && lot.current_price != null) ?? null
+      : null;
+  const markPrice = markLot?.current_price ?? null;
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;
@@ -231,10 +245,18 @@ export function TradeCandlestickModal({
   const basisDay = fills.length > 0 ? symbolCampaign.basisDay : isOpen ? null : exitDate;
   const basisSplits = basisUnknown ? null : symbolSplits;
   const basisFrom = fillDates[0] ?? entryDate;
-  const basisTo = (isOpen ? trade.current_price_session : null) ?? (fills.length > 0 ? campaignEnd : isOpen ? entryDate : exitDate);
+  const basisTo = markLot?.current_price_session ?? (fills.length > 0 ? campaignEnd : isOpen ? entryDate : exitDate);
   const { bars: candles, onBasis: barsKnown } = useMemo(
     () => barsOnBasis(candlesQuery.data?.candles ?? [], { from: basisFrom, to: basisTo, through: basisDay, splits: basisSplits }),
     [candlesQuery.data?.candles, basisFrom, basisTo, basisDay, basisSplits],
+  );
+  // Bars after the run's last session stay on the chart and value nothing. When neither a lot nor
+  // the report names that session, the run is only known to reach `basisTo` (#1593).
+  const closedOnLastSession = markLot?.current_price_on_last_session === true;
+  const runEnd = (closedOnLastSession ? markLot?.current_price_session : null) ?? runLastSession ?? basisTo;
+  const runBars = useMemo(
+    () => barsInRun(candles, runEnd, closedOnLastSession ? markPrice : null),
+    [candles, runEnd, closedOnLastSession, markPrice],
   );
   const chartFills = useMemo(
     () => fills.map((fill) => ({ ...fill, level: fill.price * (barsKnown ? splitPriceFactor(basisSplits ?? [], fill.date, basisDay) : 1) })),
@@ -263,28 +285,25 @@ export function TradeCandlestickModal({
   );
   const meta = candlesQuery.data?.meta;
   // An open lot is valued at the last close the run recorded for its symbol, and the campaign at
-  // that same price (#597, #1494); with no such close neither is priced. A closed trade's campaign
-  // uses the last close on the chart, named by its date.
-  const lastCandle = candles.length > 0 ? candles[candles.length - 1]! : null;
-  const markPrice = isOpen
-    ? trade.current_price ?? null
-    : lastCandle ? (barsKnown ? lastCandle.close : null) : trade.exit_price ?? null;
+  // that same price, from a closed trade too (#597, #1494, #1593); with no such close neither is
+  // priced, and no price on the chart stands in for it.
   const lastCloseNote = isOpen ? openLastCloseNote(trade) : null;
   // In the campaign box, an opened lot with no close says why, as beneath its own Last close.
   const campaignLotReason = isOpen && trade.current_price == null ? lastCloseNote : null;
-  const markNote = isOpen
-    ? trade.current_price != null && trade.current_price_on_last_session != null ? `${lastCloseNote}; still open` : "still open"
-    : `${lastCandle ? `close on ${formatDate(lastCandle.date)}` : "last price"}; still open`;
+  const markNote = markLot?.current_price != null && markLot.current_price_on_last_session != null
+    ? `${openLastCloseNote(markLot)}; still open`
+    : "still open";
   const campaign = useMemo(
     () => campaignPerformance(fills, markPrice, partShares),
     [fills, markPrice, partShares],
   );
   // The gain by bar is the campaign's too: not drawn, with its shading, when the box isn't priced.
-  // Nor when the bars can't be put in the campaign's shares (#1499).
-  const gainByBarUnknown = campaignNotPriced || !barsKnown;
+  // Nor when the bars can't be put in the campaign's shares (#1499), or the shares held at the end
+  // of the run have no recorded close (#1593).
+  const gainByBarUnknown = campaignNotPriced || !barsKnown || (heldAtEnd && markPrice == null);
   const markSeries = useMemo(
-    () => (gainByBarUnknown ? [] : campaignMarkSeries(fills, candles, partShares)),
-    [fills, candles, partShares, gainByBarUnknown],
+    () => (gainByBarUnknown ? [] : campaignMarkSeries(fills, runBars, partShares)),
+    [fills, runBars, partShares, gainByBarUnknown],
   );
   const holdingRuns = useMemo(
     () => campaignHoldingSignRuns(markSeries),
@@ -292,8 +311,8 @@ export function TradeCandlestickModal({
   );
   // The readout names the campaign's gain on its flat bars too; the shading doesn't (#1547).
   const gainByDate = useMemo(
-    () => new Map((gainByBarUnknown ? [] : campaignGainByBar(fills, candles, partShares)).map((row) => [row.date, row])),
-    [fills, candles, partShares, gainByBarUnknown],
+    () => new Map((gainByBarUnknown ? [] : campaignGainByBar(fills, runBars, partShares)).map((row) => [row.date, row])),
+    [fills, runBars, partShares, gainByBarUnknown],
   );
   // The average line runs level across days between two entries with no shares held, up to the last mark.
   const averageLine = useMemo(() => {
@@ -358,6 +377,10 @@ export function TradeCandlestickModal({
       }
     }
 
+    // Shares held at the end of the run are held to its last session, not to the last bar (#1593).
+    const runEndIdx = runBars.length > 0 ? runBars.length - 1 : null;
+    if (isOpen && runEndIdx != null) exitIdx = Math.min(exitIdx, runEndIdx);
+
     let campaignStartIdx: number | null = null;
     let campaignEndIdx: number | null = null;
     if (fills.length > 0) {
@@ -373,12 +396,12 @@ export function TradeCandlestickModal({
         }
       }
       const remaining = fills[fills.length - 1]!.openAfter;
-      campaignEndIdx = remaining > 0 ? candles.length - 1 : end >= 0 ? end : null;
+      campaignEndIdx = remaining > 0 ? runEndIdx : end >= 0 ? end : null;
     }
     if (ordersCutShort) {
-      // The span is the opened trade's own: an open lot is held to the last bar.
+      // The span is the opened trade's own: an open lot is held to the end of the run.
       campaignStartIdx = null;
-      campaignEndIdx = isOpen ? candles.length - 1 : null;
+      campaignEndIdx = isOpen ? runEndIdx : null;
     }
 
     return {
@@ -399,12 +422,13 @@ export function TradeCandlestickModal({
       campaignStartIdx,
       campaignEndIdx,
     };
-  }, [candles, entryLevel, exitLevel, entryDate, exitDate, fills, chartFills, ordersCutShort, isOpen]);
+  }, [candles, runBars, entryLevel, exitLevel, entryDate, exitDate, fills, chartFills, ordersCutShort, isOpen]);
 
   const activeCandle =
     hoverIndex != null && candles[hoverIndex]
       ? candles[hoverIndex]
       : candles[candles.length - 1] ?? null;
+  const activeRunBar = activeCandle ? runBars.find((bar) => bar.date === activeCandle.date) : undefined;
   const hoverMark = activeCandle ? gainByDate.get(activeCandle.date) : undefined;
 
   const isLong =
@@ -425,7 +449,7 @@ export function TradeCandlestickModal({
   const [copiedLink, setCopiedLink] = useState(false);
 
   const hoverGainLoss = useMemo(() => {
-    if (!activeCandle || gainByBarUnknown) return null;
+    if (!activeRunBar || gainByBarUnknown) return null;
     if (hoverMark) {
       return {
         label: `Campaign ${hoverMark.totalPnl >= 0 ? "gain" : "loss"}:`,
@@ -434,13 +458,13 @@ export function TradeCandlestickModal({
         holding: hoverMark.remaining > 0 ? `${shares(hoverMark.remaining)} held` : "no shares held",
       };
     }
-    const barDate = activeCandle.date;
+    const barDate = activeRunBar.date;
     const isPreEntry = barDate < entryDate;
     // An open lot has no exit: its `exitDate` only sets how far the chart runs.
     const isPostExit = !isOpen && barDate > exitDate;
 
     if (!isPreEntry && !isPostExit) {
-      const diff = (activeCandle.close - trade.entry_price) * (isLong ? 1 : -1);
+      const diff = (activeRunBar.close - trade.entry_price) * (isLong ? 1 : -1);
       const dollars = diff * trade.quantity;
       const pct = trade.entry_price > 0 ? (diff / trade.entry_price) * 100 : 0;
       return {
@@ -459,9 +483,9 @@ export function TradeCandlestickModal({
       };
     }
     return null;
-  }, [activeCandle, hoverMark, entryDate, exitDate, trade, isOpen, isLong, gainByBarUnknown]);
+  }, [activeRunBar, hoverMark, entryDate, exitDate, trade, isOpen, isLong, gainByBarUnknown]);
   // A bar inside the campaign whose gain isn't known reads as unknown, not as a bar before it.
-  const hoverGainUnknown = activeCandle != null && gainByBarUnknown && activeCandle.date >= campaignStart;
+  const hoverGainUnknown = activeRunBar != null && gainByBarUnknown && activeRunBar.date >= campaignStart;
 
 
   const handleShareLink = async () => {
@@ -806,7 +830,7 @@ export function TradeCandlestickModal({
                     </span>
                   ) : hoverGainUnknown ? (
                     <span data-testid="hover-gain-unknown" className="text-ink-muted">{MISSING}</span>
-                  ) : activeCandle ? (
+                  ) : activeCandle.date < campaignStart ? (
                     <span className="text-ink-faint italic text-[10px]">
                       Pre-entry base setup candle
                     </span>
