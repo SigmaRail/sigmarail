@@ -75,11 +75,12 @@ class _Portfolio:
 
     def __init__(self, securities, cash, held):
         self.securities, self.Cash, self.held, self._value = securities, cash, dict(held), None
+        self.average = 50.0
 
     def __getitem__(self, symbol):
         quantity = self.held.get(symbol, 0)
         value = quantity * self.securities[symbol].Price if quantity else 0.0
-        return SimpleNamespace(Quantity=quantity, AveragePrice=50.0 if quantity else 0.0, HoldingsValue=value)
+        return SimpleNamespace(Quantity=quantity, AveragePrice=self.average if quantity else 0.0, HoldingsValue=value)
 
     @property
     def TotalPortfolioValue(self):
@@ -361,6 +362,47 @@ def test_a_split_the_file_lists_does_not_change_its_close(paper):
 
     assert algorithm.Securities["sym-AAA"].Price == 50.0
     assert [(i.symbol, i.quantity) for i in intents] == [("AAA", 6)]  # 0.3 x 1000 / 50
+
+
+@pytest.mark.parametrize("held, close, splits, after", [
+    # 2-for-1: 10 shares bought at 100 are 20 at 50. Equity 500 + 20 x 51.
+    pytest.param(10, 51.0, [("2025-06-05", 2.0)], (20, 50.0, 51.0, 50.0, 1520.0), id="2-for-1"),
+    # 1-for-10: 100 shares bought at 100 are 10 at 1000. Equity 500 + 10 x 990.
+    pytest.param(100, 990.0, [("2025-06-05", 0.1)], (10, 1000.0, 1000.0, 990.0, 10400.0), id="1-for-10"),
+    # A second 2-for-1 after the file's date: 40 shares at 25, and the 51 is 25.5. 500 + 40 x 25.5.
+    pytest.param(10, 51.0, [("2025-06-05", 2.0), ("2025-06-06", 2.0)], (40, 25.0, 25.5, 25.0, 1520.0),
+                 id="2-for-1-and-another-after-the-file"),
+])
+def test_shares_held_across_a_split_in_the_files_close_keep_their_highest_and_lowest_price(
+        paper, held, close, splits, after):
+    """The session between has no file, so the split is still to apply to the book when the file
+    whose close includes it is read."""
+    harness, root = paper
+    algorithm = _paper_algorithm(harness, held=held)
+    algorithm.Portfolio.average = 100.0
+    algorithm._decide = lambda context: algorithm._runtime.decide(context) and []
+    _write_file(root, tickers=("AAA",), bars={"AAA": _bar(100.0)})
+    algorithm._decide_session()
+    book = algorithm._runtime.book
+    position = book.positions["AAA"]
+    assert (position.quantity, position.entry_price, position.highest_price, position.lowest_price) == (
+        held, 100.0, 100.0, 100.0)
+
+    algorithm.Time = datetime(2025, 6, 5, 9, 0)
+    algorithm._decide_session()
+    assert algorithm._decisions[1]["skipped"] is True
+    quantity, average, highest, lowest, equity = after
+    for session, ratio in splits:
+        algorithm._note_split("AAA", ratio, (), session)
+    algorithm.Portfolio.held["sym-AAA"], algorithm.Portfolio.average = quantity, average  # as LEAN rescales them
+    _write_file(root, as_of="2025-06-05", tickers=("AAA",), bars={"AAA": _bar(close)})
+    algorithm.Time = datetime(2025, 6, 6, 9, 0)
+    algorithm._decide_session()
+
+    position = book.positions["AAA"]
+    assert (position.quantity, position.entry_price, position.highest_price, position.lowest_price) == (
+        quantity, average, highest, lowest)
+    assert algorithm._decisions[2]["equity"] == book.equity() == equity
 
 
 def test_the_benchmark_is_the_files(paper):

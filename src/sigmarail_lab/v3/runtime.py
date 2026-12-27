@@ -944,6 +944,14 @@ class StrategyRuntime:
             return 1.0
         raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
+    def _split_in_close(self, context: DecisionContext, symbol: str) -> float:
+        """On paper, the ratio of the splits already in the data date's close that the book hasn't
+        applied yet: the close times it is in the book's shares, so a split doesn't move a
+        position's highest or lowest price (ADR 0150 rule 3). 1 in a backtest."""
+        if self.splits_after_data is None:
+            return 1.0
+        return float(context.splits.get(symbol, 1.0)) / self._split_after_data(context, symbol)
+
     def _price(self, symbol: str) -> float:
         price = self.book.last_prices.get(symbol)
         if price is None:
@@ -960,7 +968,7 @@ class StrategyRuntime:
         self.book.begin_session(context.data_through, sessions=1 if previous is None
                                 else self._sessions_between(previous, context.data_through))
         for symbol, bar in context.bars.items():
-            self.book.mark(symbol, bar.close)
+            self.book.mark(symbol, bar.close * self._split_in_close(context, symbol))
         # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
         # (the fills since the last decision precede it).
         fills, self._held_fills = [*self._held_fills, *context.fills], []
