@@ -232,10 +232,19 @@ def _session_accounts(v3_sessions: Any) -> list[dict[str, Any]]:
 
 
 def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
-    """What one read of a run's ``v3_sessions`` gives the readers that chart it by session."""
+    """What one read of a run's ``v3_sessions`` gives the readers that chart it by session.
+
+    ``record`` is what it says of the whole run: every session it names, the starting equity (the
+    run spec's cash) and the failure it ended with. None without a session record.
+    """
     v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
+    record = None
+    if isinstance(v3_sessions, dict):
+        run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
+        record = {"sessions": _record_sessions(v3_sessions), "starting_equity": run_spec.get("cash"),
+                  "failure": v3_sessions.get("failure")}
     return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions),
-            "accounts": _session_accounts(v3_sessions)}
+            "accounts": _session_accounts(v3_sessions), "record": record}
 
 
 def v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
@@ -1244,13 +1253,14 @@ RATE_DEFINITIONS: dict[str, str] = {
         "The largest fall in equity from a previous high, as a share of that high, stored positive "
         "(0.083 = an 8.3% fall), over the whole run; it never resets (ADR 0089)."),
     "metrics.benchmark_return": (
-        "The benchmark's total return over the run's sessions, in percent, with dividends reinvested."),
+        "The benchmark's total return over the run's sessions, with dividends reinvested, as a "
+        "fraction (0.12 = 12%)."),
     "metrics.relative_return": (
-        "The portfolio's total return minus the benchmark's, over the same sessions, in "
-        "percentage points."),
+        "The portfolio's total return minus the benchmark's over the same sessions, as a fraction "
+        "(0.02 = 2 percentage points)."),
     "metrics.spy_return": (
-        "The benchmark's total return when the benchmark is SPY, in percent; empty for any "
-        "other benchmark."),
+        "The benchmark's total return when the benchmark is SPY, as a fraction (0.12 = 12%); empty "
+        "for any other benchmark."),
 }
 
 

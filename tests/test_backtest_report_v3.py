@@ -215,6 +215,37 @@ def test_the_benchmark_panel_and_the_report_show_one_total_return_when_the_first
     assert (panel["series"][0]["strategy_normalized"], panel["series"][0]["benchmark_normalized"]) == (100.0, 100.0)
 
 
+def test_the_run_facts_lines_end_at_the_reports_returns_when_the_first_session_traded():
+    """ADR 0147 rule 4: the strategy's line starts at 100 from the starting cash, so its first
+    point is below 100 by the first session's costs ($250 of $100,000) and its last is the return."""
+    from sigmarail.features.run_facts import get_run_facts
+
+    client = _benchmark_statistics_client(*FIRST_SESSION_TRADED, total_return=0.031)
+
+    report = get_backtest_report(client, RUN_ID)["metrics"]
+    rows = get_run_facts(client, RUN_ID, "series")["rows"]
+
+    assert [row["strategy_line"] for row in rows] == pytest.approx([99.75, 109.725, 98.7525, 103.1])
+    assert rows[0]["strategy_drawdown"] == pytest.approx(0.0025)
+    assert rows[-1]["strategy_line"] / 100 - 1 == pytest.approx(report["total_return"])
+    assert [row["benchmark_line"] for row in rows] == pytest.approx([100.0, 105.0, 99.75, 104.7375])
+    assert rows[-1]["benchmark_line"] / 100 - 1 == pytest.approx(report["benchmark_return"])
+
+
+def test_the_benchmark_returns_are_described_as_the_fractions_they_hold(client):
+    definitions = get_backtest_report(client, RUN_ID)["rate_definitions"]
+
+    assert definitions["metrics.benchmark_return"] == (
+        "The benchmark's total return over the run's sessions, with dividends reinvested, as a fraction "
+        "(0.12 = 12%).")
+    assert definitions["metrics.relative_return"] == (
+        "The portfolio's total return minus the benchmark's over the same sessions, as a fraction "
+        "(0.02 = 2 percentage points).")
+    assert definitions["metrics.spy_return"] == (
+        "The benchmark's total return when the benchmark is SPY, as a fraction (0.12 = 12%); empty for any "
+        "other benchmark.")
+
+
 @pytest.mark.parametrize("stored", [None, float("nan")])
 def test_a_run_without_a_total_return_has_none_in_the_benchmark_panel_and_says_why(stored):
     from screens.run_artifacts import get_run_benchmark_comparison
