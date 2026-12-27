@@ -197,6 +197,24 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
         return {}
 
 
+#: The downloaded files of each table, plain or gzipped.
+FILE_PATTERNS = {
+    "SHARADAR_ACTIONS_*.csv*": "actions",
+    "SHARADAR_DAILY_*.csv*": "daily",
+    "SHARADAR_EVENTS_*.csv*": "events",
+    "SHARADAR_METRICS_*.csv*": "metrics",
+    "SHARADAR_SEP_*.csv*": "sep",
+    "SHARADAR_SF1_*.csv*": "sf1",
+    "SHARADAR_SF2_*.csv*": "sf2",
+    "SHARADAR_SF3_*.csv*": "sf3",
+    "SHARADAR_SF3A_*.csv*": "sf3a",
+    "SHARADAR_SF3B_*.csv*": "sf3b",
+    "SHARADAR_SFP_*.csv*": "sfp",
+    "SHARADAR_SP500_*.csv*": "sp500",
+    "SHARADAR_TICKERS_*.csv*": "tickers",
+}
+
+
 class DataLoader:
     """A class to handle data loading operations for ClickHouse."""
 
@@ -535,24 +553,6 @@ class DataLoader:
             # Normalize requested table filters to lowercase for case-insensitive matching
             allowed_tables: Optional[set] = set(t.lower() for t in tables) if tables else None
 
-            # Define file patterns and their corresponding table names
-            # Support both regular CSV and gzipped CSV files
-            file_patterns = {
-                "SHARADAR_ACTIONS_*.csv*": "actions",
-                "SHARADAR_DAILY_*.csv*": "daily",
-                "SHARADAR_EVENTS_*.csv*": "events",
-                "SHARADAR_METRICS_*.csv*": "metrics",
-                "SHARADAR_SEP_*.csv*": "sep",
-                "SHARADAR_SF1_*.csv*": "sf1",
-                "SHARADAR_SF2_*.csv*": "sf2",
-                "SHARADAR_SF3_*.csv*": "sf3",
-                "SHARADAR_SF3A_*.csv*": "sf3a",
-                "SHARADAR_SF3B_*.csv*": "sf3b",
-                "SHARADAR_SFP_*.csv*": "sfp",
-                "SHARADAR_SP500_*.csv*": "sp500",
-                "SHARADAR_TICKERS_*.csv*": "tickers"
-            }
-
             # Track overall progress
             total_files = 0
             loaded_files = 0
@@ -565,7 +565,7 @@ class DataLoader:
             }
 
             # First pass: count total files and detect tables with many partitions
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -582,7 +582,7 @@ class DataLoader:
                 adjust_clickhouse_settings_for_large_imports()
 
             # Load each file pattern
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -810,8 +810,21 @@ def _record_windows(loader: "DataLoader", path: Path, today: date) -> None:
         logger.error("The renamed symbols' fetched windows were not recorded: %s", _redact_sensitive_text(e))
 
 
-def ticker_identity_not_due(args: argparse.Namespace, successful_downloads: bool) -> str:
-    """Why this load doesn't build ``ticker_identity``, or nothing: only a full daily download whose every table arrived does."""
+def _fetch(loader: "DataLoader", table: str, tickers: Optional[Sequence[str]]) -> Tuple[Optional[Path], int]:
+    """Download one table's full history for a rename step. A failure says which download it was."""
+    try:
+        path, count, _ = loader.download_data(table, incremental=False, tickers=tickers)
+    except Exception as e:
+        names = f" for {', '.join(tickers)}" if tickers else ""
+        raise RuntimeError(f"the download of {table}{names} failed: {e}") from e
+    return path, count
+
+
+def ticker_identity_not_due(args: argparse.Namespace, failed: Sequence[str]) -> str:
+    """Why this load doesn't build ``ticker_identity``, or nothing: only a full daily download whose every table arrived does.
+
+    ``failed`` are the tables whose download failed.
+    """
     if not args.download:
         return "nothing was downloaded"
     narrowed = [
@@ -819,7 +832,7 @@ def ticker_identity_not_due(args: argparse.Namespace, successful_downloads: bool
     ]
     if narrowed:
         return f"it isn't a full daily load: it has {' and '.join(narrowed)}"
-    return "" if successful_downloads else "a download failed"
+    return f"the download of {' and '.join(failed)} failed" if failed else ""
 
 
 def build_ticker_identity(loader: "DataLoader", today: Optional[date] = None) -> bool:
@@ -847,6 +860,54 @@ def build_ticker_identity(loader: "DataLoader", today: Optional[date] = None) ->
         logger.warning(
             "No security held %s, whose window was fetched; kept for the next build", ", ".join(sorted(built["not_kept"]))
         )
+    return True
+
+
+def rows_moved(results: Sequence[Any]) -> Dict[str, int]:
+    """How many rows the finished renames say they moved, by table."""
+    from sigmarail.price_renames import APPLIED
+
+    moved: Dict[Tuple[str, str, str], int] = {}
+    for r in results:
+        if r.status == APPLIED:
+            for table, rows in (r.moved if isinstance(r.moved, dict) else {r.table: len(r.moved)}).items():
+                # A name given twice to one symbol can move the same row twice.
+                key = (table, r.rename.old, r.rename.new)
+                moved[key] = max(rows, moved.get(key, 0))
+    total: Dict[str, int] = {}
+    for (table, _, _), rows in moved.items():
+        total[table] = total.get(table, 0) + rows
+    return total
+
+
+def report_row_owners(
+    loader: "DataLoader", renames: Dict[str, List[Any]], failed: str = "", today: Optional[date] = None,
+) -> bool:
+    """Say which known security owns each row this load wrote, and whether the load counts (ADR 0142 rule 9 step 2).
+
+    ``renames`` are the rename steps' results, for ``prices`` and ``fundamentals``. A load in
+    which one of them ``failed`` is reported and does not count. The step only reads. It runs in a
+    process of its own with a time limit, and a failure is reported and doesn't fail the load.
+    """
+    from sigmarail.populate_runs import runs_path
+    from sigmarail.price_renames import APPLIED
+    from sigmarail.row_owners import report_load
+
+    try:
+        files: Dict[str, List[str]] = {}
+        for pattern, table in FILE_PATTERNS.items():
+            files.setdefault(table, []).extend(str(path) for path in sorted(loader.data_dir.glob(pattern)))
+        finished = {
+            group: sorted({(r.rename.old, r.rename.new, r.rename.date.isoformat()) for r in results if r.status == APPLIED})
+            for group, results in renames.items()
+        }
+        folder = runs_path().parent / "identity"
+        moved = rows_moved([r for results in renames.values() for r in results])
+        print(report_load(folder, app_config.mode, today or date.today(), files, finished, moved, failed), flush=True)
+    except Exception as e:
+        print(f"NEW ROWS' OWNERS FAILED, so this load does not count: {_redact_sensitive_text(e)}", flush=True)
+        logger.error("The owners of the load's rows were not worked out: %s", _redact_sensitive_text(e))
+        return False
     return True
 
 
@@ -886,7 +947,7 @@ def apply_new_renames(
             logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
             fetched = 0
             for table in ("SEP", "SFP"):
-                path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
+                path, count = _fetch(loader, table, to_fetch)
                 if not count or path is None:
                     continue
                 fetched += count
@@ -946,7 +1007,7 @@ def _load_download(
     ``loading`` collects the tables whose load began, so a caller that fails knows rows may be written.
     ``loaded`` is called with the file once it has loaded.
     """
-    path, count, _ = loader.download_data(table.upper(), incremental=False, tickers=tickers)
+    path, count = _fetch(loader, table.upper(), tickers)
     if not count or path is None:
         return 0
     if loading is not None:
@@ -1005,7 +1066,8 @@ def apply_fundamentals_renames(
     With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
     has completed by hand: until then the step fetches and reports but moves
     nothing, so the first move of the stored history is never made by a nightly
-    load. A failure raises RenameStepError, saying whether the step may have
+    load. The answer is the results of a step that moved rows, and empty for one
+    that only checked. A failure raises RenameStepError, saying whether the step may have
     written rows.
     """
     from sigmarail.fundamentals_renames import FundamentalsRenamer, report
@@ -1026,7 +1088,7 @@ def apply_fundamentals_renames(
         print("Stored fundamentals were not moved: the first move is made by hand with "
               "sigmarail-fundamentals-renames --apply --approved FILE.", flush=True)
     print(report(results, applied=apply, limit=5), flush=True)
-    return results
+    return results if apply else []
 
 
 def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
@@ -1246,6 +1308,7 @@ def main() -> int:
         # partial provider failure cannot return success and let a scheduled
         # populate publish derived tables from stale inputs.
         successful_downloads = True
+        failed_downloads: List[str] = []
         if args.download:
             # If no tables specified, use all SHARADAR tables
             tables_to_download = args.tables if args.tables else list(loader.SHARADAR_TABLES.keys())
@@ -1295,6 +1358,7 @@ def main() -> int:
                         "has_date_field": bool(date_field),
                     }
                     successful_downloads = False
+                    failed_downloads.append(table_upper)
 
             # Print download summary
             print("\n" + "="*80)
@@ -1327,6 +1391,8 @@ def main() -> int:
             return 1
         logger.info("CSV file loading completed.")
 
+        renames: Dict[str, List[Any]] = {}
+        failed_steps: List[str] = []  # the rename steps the load goes on without
         # ADR 0024: fetch newly renamed symbols and check (or, with
         # --apply-renames, apply) the recent renames, before backup so the
         # fetched files are archived with the rest.
@@ -1334,13 +1400,15 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames)
+                found = apply_new_renames(loader, apply=args.apply_renames)
+                renames["prices"] = found if args.apply_renames else []
                 logger.info("Rename step completed.")
             except RenameStepError as e:
                 print(f"RENAME STEP FAILED: {e}", flush=True)
                 logger.error("RENAME STEP FAILED: %s", e)
                 if rename_step_failure_exits(e, args.apply_renames):
                     return 1
+                failed_steps.append(f"the price rename step failed: {e}")
                 logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
 
         # ADR 0132: the same for stored fundamentals. A failure before any row was
@@ -1348,13 +1416,14 @@ def main() -> int:
         if should_check_renames(args, successful_downloads, FUNDAMENTALS_RENAME_TABLES):
             logger.info("Checking ACTIONS renames against stored fundamentals...")
             try:
-                apply_fundamentals_renames(loader, apply=args.apply_renames)
+                renames["fundamentals"] = apply_fundamentals_renames(loader, apply=args.apply_renames)
                 logger.info("Fundamentals rename step completed.")
             except RenameStepError as e:
                 print(f"FUNDAMENTALS RENAME STEP FAILED: {e}", flush=True)
                 logger.error("FUNDAMENTALS RENAME STEP FAILED: %s", e)
                 if e.inserted:
                     return 1
+                failed_steps.append(f"the fundamentals rename step failed: {e}")
                 logger.warning("The fundamentals rename step changed nothing; continuing so populate runs.")
 
         # The one rescale of stored bars, after every sep/sfp download (the renamed
@@ -1383,11 +1452,14 @@ def main() -> int:
                     return 1
 
         # ADR 0142 rule 2: which security held which ticker, from the lists and prices just loaded.
-        not_due = ticker_identity_not_due(args, successful_downloads)
+        not_due = ticker_identity_not_due(args, failed_downloads)
         if not_due:
             print(f"TICKER IDENTITY: not built, because {not_due}", flush=True)
+            print(f"NEW ROWS' OWNERS: this load does not count, because {not_due}", flush=True)
+        elif build_ticker_identity(loader):
+            report_row_owners(loader, renames, "; ".join(failed_steps))
         else:
-            build_ticker_identity(loader)
+            print("NEW ROWS' OWNERS: this load does not count, because TICKER IDENTITY failed", flush=True)
 
         # Backup files if requested
         if args.backup:

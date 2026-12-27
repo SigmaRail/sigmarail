@@ -44,7 +44,7 @@ import time
 from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from sigmarail.fundamentals_renames import (
     ALWAYS,
@@ -282,7 +282,8 @@ def table_sql(prices: Sequence[str]) -> str:
 
     One holder has each fetch: the one it was stored with, and otherwise the security whose rename caused it. That
     is the last holder a rename gave the name to by that day, or, where no rename dates one, the security on the
-    ticker list under the name. A stored one whose security has no row under the name any more goes to nobody.
+    ticker list under the name. A stored one whose security has no row under the name any more goes to nobody, but
+    one of a holder no list identified, which TICKERS has since named, is placed again by its day.
 
     Parameters: ``today``; the carry-ons (``carried_parameters``); ``fetched_s`` and ``fetched_day``, the symbols
     whose windows the load fetched and the days, in step.
@@ -330,7 +331,10 @@ FROM (
     SELECT n.s AS s, arrayJoin(n.held) AS h,
            arrayMax(arrayPushBack(arrayMap(f -> f.3, arrayFilter(
                f -> (f.1 = 0 OR f.2 = h.1) AND NOT arrayExists(x -> {better}, n.held), w.facts)), {always})) AS day
-    FROM named AS n LEFT JOIN fetched AS w ON w.t = n.s
+    FROM named AS n LEFT JOIN (
+        SELECT f.t AS t, arrayMap(x -> if(x.2 = '' AND NOT arrayExists(o -> o.1 = '', o.held), (0, '', x.3), x), f.facts) AS facts
+        FROM fetched AS f INNER JOIN named AS o ON o.s = f.t
+    ) AS w ON w.t = n.s
 )"""
 
 
@@ -392,47 +396,55 @@ def build_table(client: Any, today: date, fetched: Mapping[str, str]) -> Dict[st
     }
 
 
-def _send_build(answer: Any, mode: str, today: date, fetched: Mapping[str, str]) -> None:
-    """The build's own process: send ``build_table``'s result, or why it failed."""
+def _send(answer: Any, mode: str, work: Callable[..., Dict[str, Any]], told: Sequence[Any]) -> None:
+    """The process ``in_own_process`` starts: send ``work``'s result, or why it failed."""
     from sigmarail.config import app_config
     from sigmarail.database import get_client
 
     app_config.mode = mode
     try:
-        answer.send((build_table(get_client(), today, fetched), ""))
+        answer.send((work(get_client(), *told), ""))
     except Exception as e:
         answer.send((None, str(e) or type(e).__name__))
 
 
-def build_in_own_process(mode: str, today: date, fetched: Mapping[str, str]) -> Dict[str, Any]:
-    """``build_table`` in a process of its own, on the database of ``mode``, stopped after ``BUILD_SECONDS``.
+def in_own_process(what: str, seconds: float, mode: str, work: Callable[..., Dict[str, Any]], *told: Any) -> Dict[str, Any]:
+    """``work``, given a client on the database of ``mode`` and ``told``, in a process of its own stopped after ``seconds``.
 
-    It raises if the build fails or is stopped. The build swaps its table in itself, so a stopped one leaves the
-    rows before it, unless the swap was already made; the next build drops what it left.
+    It raises if ``work`` fails, is stopped or dies; ``what`` names it in the message.
     """
     # A new interpreter, not a copy of this one: a copy would share the load's open connections.
     context = multiprocessing.get_context("spawn")
     answer, sending = context.Pipe(duplex=False)
-    process = context.Process(target=_send_build, args=(sending, mode, today, dict(fetched)), daemon=True)
+    process = context.Process(target=_send, args=(sending, mode, work, told), daemon=True)
     try:
         process.start()
         # The process has its own end now. With this one closed, a process that dies ends the wait.
         sending.close()
-        if not answer.poll(BUILD_SECONDS):
-            raise RuntimeError(f"the build was stopped after {BUILD_SECONDS} seconds")
+        if not answer.poll(seconds):
+            raise RuntimeError(f"{what} was stopped after {seconds} seconds")
         try:
-            built, failure = answer.recv()
+            done, failure = answer.recv()
         except EOFError:
             process.join()
-            raise RuntimeError(f"the build's process ended early, with exit code {process.exitcode}") from None
+            raise RuntimeError(f"{what}'s process ended early, with exit code {process.exitcode}") from None
     finally:
         answer.close()
         if process.pid is not None:
             process.kill()
             process.join()
-    if built is None:
+    if done is None:
         raise RuntimeError(failure)
-    return built
+    return done
+
+
+def build_in_own_process(mode: str, today: date, fetched: Mapping[str, str]) -> Dict[str, Any]:
+    """``build_table`` in a process of its own, stopped after ``BUILD_SECONDS``.
+
+    The build swaps its table in itself, so a stopped one leaves the
+    rows before it, unless the swap was already made; the next build drops what it left.
+    """
+    return in_own_process("the build", BUILD_SECONDS, mode, build_table, today, dict(fetched))
 
 
 def conflicts_sql() -> str:
@@ -510,6 +522,16 @@ def _in_piece(column: str) -> str:
 def _piece_of(name: str) -> str:
     """The piece a name is in, from the first name of every piece but the first (``bounds_sql``)."""
     return f"arrayCount(b -> b <= {name}, {{bounds:Array(String)}})"
+
+
+def of_holders(column: str) -> str:
+    """Every name the query is told the holders of."""
+    return f"{column} IN {{holder_s:Array(String)}}"
+
+
+def of_sent(column: str) -> str:
+    """The names of ``sent``: the rows' keys the query is sent, as ``ticker`` and the table's own key."""
+    return f"{column} IN (SELECT ticker FROM sent)"
 
 
 def _of_renamed(column: str) -> str:
@@ -773,11 +795,12 @@ names AS (
 )"""
 
 
-def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str, str]) -> str:
+def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str, str], sent: bool = False) -> str:
     """The rows under the names ``kept`` selects, each with who could own it and what a backup and the stamp say.
 
     ``carry`` names further columns each row keeps, with what each is in the table; rows alike in all of
-    them are counted together (``c``). ``backup`` is whether the table's rename backup and log exist.
+    them are counted together (``c``). ``backup`` is whether the table's rename backup and log exist. With ``sent``, only
+    the rows whose key is in the table of that name are read, though a life still reaches back over every stored row.
 
     Who could own a row (rule 4): a security known to have held the name whose life covers the
     row's date and which had not given the name up more than 92 days before it. In ``sep``,
@@ -804,13 +827,18 @@ def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str,
     names_of = "".join(f", {name}" for name in carry)
     from_g = "".join(f", g.{name} AS {name}" for name in carry)
     proof = "b.b_kind AS b_kind, b.b_day AS b_day" if backup else f"'' AS b_kind, {always} AS b_day"
+    only = f" AND (ticker, `date`{keys}) IN (SELECT ticker, `date`{keys} FROM sent)" if sent else ""
     rows = f"""
         SELECT r.t AS t, toDate(r.`date`) AS day, r.stamp AS stamp, {proof}{"".join(f", r.{name} AS {name}" for name in carry)}, count() AS c
-        FROM (SELECT toString(ticker) AS t, `date`{keys}, {stamp} AS stamp{extra} FROM {table.name} FINAL WHERE {kept('ticker')}
+        FROM (SELECT toString(ticker) AS t, `date`{keys}, {stamp} AS stamp{extra} FROM {table.name} FINAL WHERE {kept('ticker')}{only}
         ) AS r{_backup_join(table, kept) if backup else ''}
         GROUP BY t, day, stamp, b_kind, b_day{names_of}"""
     if table.prices:
-        # ``back``: the start of the unbroken block of rows that ends at the security's first price.
+        # ``back``: the start of the unbroken block of rows that ends at the security's first price. A few rows that are
+        # sent need it only where one is dated before that price.
+        early = """ AND ticker IN (
+                        SELECT k.s FROM names AS k INNER JOIN (SELECT ticker AS t, min(`date`) AS day FROM sent GROUP BY t) AS m
+                        ON m.t = k.s WHERE k.solo AND m.day < k.held[1].4)""" if sent else ""
         names = f"""(
             SELECT t, held, moves, solo, crowded,
                    if(solo AND start != {always}, ds[arrayMax(arrayFilter(
@@ -818,13 +846,12 @@ def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str,
                        arrayDifference(arrayMap(d -> toInt32(d), ds))
                    ))], {always}) AS back
             FROM (
-                SELECT x.t AS t, k.held AS held, k.moves AS moves, k.solo AS solo, k.crowded AS crowded, k.held[1].4 AS start,
+                SELECT k.s AS t, k.held AS held, k.moves AS moves, k.solo AS solo, k.crowded AS crowded, k.held[1].4 AS start,
                        arraySort(arrayDistinct(arrayPushBack(x.days, start))) AS ds, indexOf(ds, start) AS pos
-                FROM (
+                FROM names AS k LEFT JOIN (
                     SELECT toString(ticker) AS t, groupUniqArray(toDate(`date`)) AS days
-                    FROM {table.name} FINAL WHERE {kept('ticker')} GROUP BY t
-                ) AS x
-                LEFT JOIN names AS k ON k.s = x.t
+                    FROM {table.name} FINAL WHERE {kept('ticker')}{early} GROUP BY t
+                ) AS x ON x.t = k.s
             )
         ) AS n ON n.t = g.t"""
         covers = f"g.day >= if(n.solo AND n.back != {always}, least(h.4, n.back), h.4) AND g.day <= h.10"
@@ -832,7 +859,7 @@ def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str,
         names = "names AS n ON n.s = g.t"
         covers = "g.day >= h.5 AND g.day <= h.11"
     return f"""
-    SELECT t, day, c, ph, could, held, crowded, b_kind{names_of},
+    SELECT t, day, c, ph, could, held, crowded, b_kind{names_of}, holders, holder,
            if(holder != '' AND length(could) > 1 AND has(could, holder) AND took != {always}
               AND stamp > took, holder, '') AS by_stamp,
            -- Which backup rows prove anything is said once, in the join's WHERE: a
@@ -857,7 +884,10 @@ def _could_sql(table: VendorTable, kept: Kept, backup: bool, carry: Mapping[str,
     )"""
 
 
-def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Mapping[str, str]] = None) -> str:
+def _owned_sql(
+    table: VendorTable, kept: Kept, backup: bool, carry: Optional[Mapping[str, str]] = None,
+    sent: bool = False, new: bool = False,
+) -> str:
     """The rows of ``_could_sql`` with rule 4's answer for each: ``found`` and, where there is one, ``owner``.
 
     Two proofs join the backup and the stamp here:
@@ -881,12 +911,17 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
     92 days before it; if the owner gave the name up by a rename too, an earlier row is unproven as well. Its
     ``owner`` is then empty, so no other query gives the security that row, and it stays in ``could``: it still
     counts as a possible owner. ``owned_by`` names it all the same.
+
+    ``sent`` is ``_could_sql``'s. ``new`` is for rows the vendor has just sent (rule 3): each is the ticker's current
+    holder's whatever its date, so no proof is read, and it is nobody's outside that security's life. The ownership
+    terms hold for it too.
     """
     never, always = NEVER, ALWAYS
     carry = dict(carry or {})
     names_of = "".join(f", {name}" for name in carry)
     elsewhere, prices, listed, joined = "CAST([], 'Array(String)')", "''", "0", ""
-    if table.value:
+    several = bool(table.value) and not new
+    if several:
         carry["v"] = f"toFloat64(ifNull({table.value}, 0))"
         joined = f"""
         LEFT JOIN (
@@ -905,7 +940,7 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
                        length(could) < 2 OR NOT v > 0 OR empty(w.own), [],
                        empty(arrayFilter(p -> NOT has(away, p), could) AS here), could,
                        length(here) = 1 AND here[1] != '', here, [])"""
-    elif not table.prices:
+    elif not (table.prices or new):
         joined = """
         LEFT JOIN (
             SELECT x.1 AS t, groupArray((x.2, x.3, x.4)) AS spans_of
@@ -917,22 +952,36 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
     away = (
         f"arrayFilter(p -> NOT arrayExists(x -> x.1 = p AND NOT (x.2 > 0 AND {differs('x.2', 'v')}), w.own), "
         "arrayDistinct(arrayMap(x -> x.1, w.own)))"
-    ) if table.value else "''"
+    ) if several else "''"
     in_margin = fails = "0"
     if not table.prices:
         in_margin = f"mine.9 != {always} AND day < mine.9"
         fails = f"""in_margin AND (mine.12 OR arrayExists(
                h -> h.1 != owned_by AND h.3 < gave_up AND day <= h.3 + {LATE_DAYS} AND (day >= h.3 OR gave_up != {never}), held))"""
+    if new:
+        answers = """length(a.holders) > 1, 'two_current_holders',
+                   a.holder = '', 'no_current_holder',
+                   has(a.could, a.holder), 'current_holder',
+                   'outside_life'"""
+    else:
+        answers = """length(proofs) > 1, 'proofs_disagree',
+                   length(could) = 1 AND could[1] != '', 'one_owner',
+                   length(could) < 2, if(arrayExists(h -> h.1 != '' AND h.3 = {never}, a.held), 'no_owner', 'no_current_holder'),
+                   a.by_backup != '', 'proven_backup',
+                   notEmpty(by_elsewhere), 'proven_elsewhere',
+                   by_prices != '', 'proven_prices',
+                   a.by_stamp != '', 'proven_stamp',
+                   'two_could_own'""".replace("{never}", never)
     return f"""
     SELECT t, day, c, ph, could, held, b_kind{names_of}, owned_by, mine, {in_margin} AS in_margin,
            arrayMax(h -> if(h.1 = owned_by, h.3, {always}), arrayPushBack(held, mine)) AS gave_up, {fails} AS fails,
            if(fails, 'start_unproven', answer) AS found, if(fails, '', owned_by) AS owner
     FROM (
-    SELECT t, day, c, ph, could, held, b_kind{names_of}, answer,
-           multiIf(answer = 'one_owner', could[1], startsWith(answer, 'proven_'), proofs[1], '') AS owned_by,
+    SELECT t, day, c, ph, could, held, b_kind{names_of}, answer, holder,
+           multiIf(answer = 'one_owner', could[1], answer = 'current_holder', holder, startsWith(answer, 'proven_'), proofs[1], '') AS owned_by,
            arrayFirst(h -> h.1 = owned_by, held) AS mine
     FROM (
-        SELECT a.t AS t, a.day AS day, a.c AS c, a.ph AS ph, a.could AS could, a.held AS held, a.b_kind AS b_kind
+        SELECT a.t AS t, a.day AS day, a.c AS c, a.ph AS ph, a.could AS could, a.held AS held, a.b_kind AS b_kind, a.holder AS holder
                {"".join(f", a.{name} AS {name}" for name in carry)},
                {away} AS away, {elsewhere} AS by_elsewhere,
                {prices} AS priced, if(length(could) > 1 AND has(could, priced) AND {listed}, priced, '') AS by_prices,
@@ -940,15 +989,8 @@ def _owned_sql(table: VendorTable, kept: Kept, backup: bool, carry: Optional[Map
                multiIf(
                    a.ph, 'placeholder',
                    a.crowded, 'not_worked_out',
-                   length(proofs) > 1, 'proofs_disagree',
-                   length(could) = 1 AND could[1] != '', 'one_owner',
-                   length(could) < 2, if(arrayExists(h -> h.1 != '' AND h.3 = {never}, a.held), 'no_owner', 'no_current_holder'),
-                   a.by_backup != '', 'proven_backup',
-                   notEmpty(by_elsewhere), 'proven_elsewhere',
-                   by_prices != '', 'proven_prices',
-                   a.by_stamp != '', 'proven_stamp',
-                   'two_could_own') AS answer
-        FROM ({_could_sql(table, kept, backup, carry)}
+                   {answers}) AS answer
+        FROM ({_could_sql(table, kept, backup, carry, sent)}
         ) AS a{joined}
     ))"""
 
@@ -958,11 +1000,14 @@ def _ctes(table: VendorTable, prices: Sequence[str]) -> str:
 {_held_ctes(table, prices)}"""
 
 
-#: The days on which a run of unmatched rows under a name (``s``) ends, whatever its rows (rule 5): each is the first
-#: day of what follows. ACTIONS files a listing, delisting or rename under the company's latest ticker. ``contraticker``
-#: has the name a listing or rename was for, and a delisting's is the ticker itself, with the bare name of a numbered
-#: key. A delisting's date is the last day of prices, so what follows starts the day after.
-RUN_ENDS = f"""
+def run_ends_sql(kept: Kept) -> str:
+    """The days on which a run of unmatched rows under a name (``s``) ends, whatever its rows (rule 5).
+
+    Each is the first day of what follows. ACTIONS files a listing, delisting or rename under the company's latest ticker.
+    ``contraticker`` has the name a listing or rename was for, and a delisting's is the ticker itself, with the bare name
+    of a numbered key. A delisting's date is the last day of prices, so what follows starts the day after.
+    """
+    return f"""
     SELECT s, groupUniqArray(day) AS days
     FROM (
         SELECT arrayJoin([name, extract(name, '{NUMBERED_KEY}')]) AS s, day
@@ -972,7 +1017,18 @@ RUN_ENDS = f"""
             FROM actions FINAL
             WHERE action IN ('listed', 'delisted', 'tickerchangefrom', 'tickerchangeto') AND date <= {{today:Date}}
         )
-    ) WHERE {_in_piece('s')} GROUP BY s"""
+    ) WHERE {kept('s')} GROUP BY s"""
+
+
+def outcome_sql(table: VendorTable) -> str:
+    """What each row of ``_owned_sql`` counts as once the refused renames (``refused_p``, ``refused_s``) are known, and its owner."""
+    start = "4" if table.prices else "5"
+    return f"""multiIf(
+                       owned_by = '', found,
+                       has(arrayZip({{refused_p:Array(String)}}, {{refused_s:Array(String)}}), (owned_by, t)), 'refused_rename',
+                       found = 'one_owner' AND mine.{start} = {ALWAYS}, 'one_owner_life_unknown',
+                       found) AS outcome,
+                   if(outcome = 'refused_rename', owned_by, owner) AS owner"""
 
 
 def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = PRICE_TABLES) -> str:
@@ -988,7 +1044,6 @@ def piece_sql(table: VendorTable, backup: bool = True, prices: Sequence[str] = P
     the table's rename backup and log exist, and ``prices`` which of ``sep`` and ``sfp`` do.
     """
     always = ALWAYS
-    start = "4" if table.prices else "5"
     sums = ",\n       ".join(
         f"sum(n_{o}) AS rows_{o}, countIf(n_{o} > 0) AS tickers_{o}, "
         f"arraySlice(arraySort(x -> (-toInt64(x.1), x.2), groupArrayIf("
@@ -1026,12 +1081,7 @@ FROM (
                toUInt8(max(outcome IN ({to_placeholder})) OVER (PARTITION BY t, day)) AS unmatched
         FROM (
             SELECT t, day, c, ph, could,
-                   multiIf(
-                       owned_by = '', found,
-                       has(arrayZip({{refused_p:Array(String)}}, {{refused_s:Array(String)}}), (owned_by, t)), 'refused_rename',
-                       found = 'one_owner' AND mine.{start} = {always}, 'one_owner_life_unknown',
-                       found) AS outcome,
-                   if(outcome = 'refused_rename', owned_by, owner) AS owner,
+                   {outcome_sql(table)},
                    c * (outcome IN ({owned}) AND in_margin) AS mc,
                    c * (outcome IN ({owned}) AND {late}) AS lc
             FROM ({_owned_sql(table, _in_piece, backup)}
@@ -1040,7 +1090,7 @@ FROM (
         GROUP BY t, day, ph, outcome, could, owner
     )
     GROUP BY t
-    ) AS a LEFT JOIN ({RUN_ENDS}
+    ) AS a LEFT JOIN ({run_ends_sql(_in_piece)}
     ) AS e ON e.s = a.t
 )"""
 
@@ -1292,7 +1342,7 @@ SELECT permaticker, old_ticker, new_ticker, rename_date, given_up, bare FROM (
 ORDER BY given_up, rename_date, permaticker, old_ticker, new_ticker"""
 
 
-def unexplained_sql(table: VendorTable, prices: Sequence[str]) -> str:
+def unexplained_sql(table: VendorTable, prices: Sequence[str], kept: Kept = _in_piece) -> str:
     """The rows no known security could own (rule 4), per name and each known security that held it.
 
     One such row under a name leaves unproven the rows that only the two-year start gives the security there (rule 4),
@@ -1305,7 +1355,7 @@ SELECT arrayJoin(arrayFilter(
            p -> p != '' AND NOT arrayExists(h -> h.1 = p AND day > h.10 AND day <= h.10 + {LATE_DAYS}, held),
            arrayDistinct(arrayMap(h -> h.1, held)))) AS permaticker,
        t AS ticker, sum(c) AS unexplained
-FROM ({_could_sql(table, _in_piece, False, {})})
+FROM ({_could_sql(table, kept, False, {})})
 WHERE NOT ph AND NOT crowded AND NOT arrayExists(p -> p != '', could)
 GROUP BY permaticker, ticker"""
 
@@ -1432,9 +1482,10 @@ class Reading:
     by_name: Sequence[Mapping[str, Any]] = ()
     by_security: Sequence[Mapping[str, Any]] = ()
 
-    def ask(self, sql: str, more: Optional[Mapping[str, Any]] = None) -> List[Dict[str, Any]]:
+    def ask(self, sql: str, more: Optional[Mapping[str, Any]] = None, sent: Any = None) -> List[Dict[str, Any]]:
+        """The rows of ``sql``. ``sent`` is a table (``ExternalData``) sent with the query, for it to read."""
         result = self.client.query(
-            sql, settings=_settings(self.memory),
+            sql, settings=_settings(self.memory), **({} if sent is None else {"external_data": sent}),
             parameters={"today": self.today.isoformat(), **carried_parameters(self.carried), **(more or {})},
         )
         return [dict(zip(result.column_names, row)) for row in result.result_rows]
@@ -1537,11 +1588,11 @@ def read_joins(reading: Reading, table: VendorTable, told: Optional[Sequence[Map
     )
 
 
-def unexplained_names(reading: Reading) -> Dict[Tuple[str, str], int]:
+def unexplained_names(reading: Reading, kept: Kept = _in_piece) -> Dict[Tuple[str, str], int]:
     """Per security and name it held, the rows there no known security could own, over ADR 0132's seven tables."""
     found: Dict[Tuple[str, str], int] = {}
     for table in (t for t in TABLES if t.name in reading.present and t.name not in PRICE_TABLES):
-        for row in reading.ask_pieces(unexplained_sql(table, reading.prices), reading.by_name):
+        for row in reading.ask_pieces(unexplained_sql(table, reading.prices, kept), reading.by_name):
             key = (str(row["permaticker"]), str(row["ticker"]))
             found[key] = found.get(key, 0) + int(row["unexplained"])
     return found
@@ -1580,6 +1631,32 @@ def with_terms(reading: Reading, failing: set) -> Reading:
     return replace(reading, by_name=told(reading.by_name), by_security=told(reading.by_security))
 
 
+def about(reading: Reading, names: Iterable[str], securities: Iterable[str] = ()) -> Reading:
+    """``reading`` in one piece that knows only ``names``, and every name ``securities`` held.
+
+    The queries for a few names then read those and no others: ``of_holders``, not a piece's range, selects them.
+    """
+    names, securities = set(names), set(securities)
+    lists = [*reading.by_name, *reading.by_security]
+
+    def told(prefix: str, wanted: Callable[[Mapping[str, Any]], bool]) -> Dict[str, List[Any]]:
+        columns = [name for name in lists[0] if name.startswith(prefix)]
+        rows = dict.fromkeys(row for piece in lists for row in zip(*(piece[name] for name in columns)))
+        kept = [row for row in rows if wanted(dict(zip(columns, row)))]
+        return {name: [row[at] for row in kept] for at, name in enumerate(columns)}
+
+    renamed = told("renamed_", lambda row: row["renamed_p"] in securities)
+    names.update(renamed["renamed_s"])
+    siblings = told("sibling_", lambda row: row["sibling_t"] in names)
+    needed = names | set(siblings["sibling_n"])
+    only = {
+        **renamed, **siblings, **told("holder_", lambda row: row["holder_s"] in needed),
+        **told("move_", lambda row: row["move_s"] in needed), "piece_from": "", "piece_to": "",
+    }
+    _too_many([only], "names")
+    return replace(reading, pieces=1, by_name=[only], by_security=[only])
+
+
 def unexplained_rows(
     reading: Reading, renames: Sequence[Mapping[str, Any]], by_holder: Mapping[Tuple[str, str], int],
 ) -> Dict[Tuple[str, str, str], int]:
@@ -1593,6 +1670,7 @@ def unexplained_rows(
     covered = [t for t in COVERED_TABLES if t.name in reading.present]
     renamer = FundamentalsRenamer(reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today)
     asked = {(c.rename.old, c.rename.new, c.rename.date.isoformat()) for c in renamer.to_check(renamer.candidates())}
+    asked &= {(str(r["old_ticker"]), str(r["new_ticker"]), str(r["rename_date"])) for r in renames}
     facts = [
         list(row.values()) for row in reading.ask(f"SELECT {', '.join(FACTS)} FROM ({candidates_sql()})")
         if (str(row["o"]), str(row["n"]), str(row["d"])) in asked
@@ -1667,19 +1745,21 @@ def refusals(
 
 def refused_renames(
     reading: Reading, group: str, told: Optional[Sequence[Mapping[str, Any]]], joins: Dict[str, List[Dict[str, Any]]],
-    by_holder: Optional[Mapping[Tuple[str, str], int]] = None,
+    by_holder: Optional[Mapping[Tuple[str, str], int]] = None, securities: Optional[set] = None,
 ) -> Dict[str, Any]:
     """The renames rule 6 refuses for ``sep`` and ``sfp`` together, or for the other seven tables.
 
     They are worked out from the rows rule 4 gives one security, whether or not the rename commands have run.
     A check that cannot run leaves ``ran`` false and says why; the report then counts those
     tables without it and is not complete. ``joins`` keeps what is read of ``sep`` and ``sfp`` for ``read_table``, and
-    ``by_holder`` is ``unexplained_names``, which the other seven need.
+    ``by_holder`` is ``unexplained_names``, which the other seven need. With ``securities``, only their renames are tested.
     """
     try:
         unexplained: Dict[Tuple[str, str, str], int] = {}
         counted: List[Dict[str, Any]] = []
-        renames = reading.ask(old_names_sql())
+        renames = [
+            r for r in reading.ask(old_names_sql()) if securities is None or str(r["permaticker"]) in securities
+        ]
         if group == "prices":
             for table in (t for t in TABLES if t.name in reading.prices):
                 joins[table.name] = read_joins(reading, table, told)
