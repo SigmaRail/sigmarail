@@ -51,6 +51,7 @@ import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { TradeAnalyticsPanel } from "./TradeAnalyticsPanel";
 import { ClosedTradesTable } from "./ClosedTradesTable";
 import { TradeCandlestickModal } from "./TradeCandlestickModal";
+import { runLastSession } from "../lib/campaignFills";
 import { RegimeSectorAttribution } from "./RegimeSectorAttribution";
 import { MultiRunCompareView } from "./MultiRunCompareView";
 import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
@@ -1026,6 +1027,7 @@ function ReportPanel({
           <TradeCandlestickModal
             trade={selectedTradeModal}
             runId={report.run_id}
+            runLastSession={runLastSession(report)}
             decisionEvents={snapshotsQuery.data?.decision_events ?? []}
             strategyHash={report.provenance?.ir_content_hash}
             v3={isV3}
