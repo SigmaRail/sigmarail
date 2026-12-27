@@ -11,6 +11,15 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=\"$HOME/.config/sigmarail-build/bin\"; if [ -x \"$d/gh\" ] && [ -x \"$d/git\" ]; then [ -z \"$CLAUDE_ENV_FILE\" ] || echo \"export PATH=\\\"$d:\\$PATH\\\"\" >> \"$CLAUDE_ENV_FILE\"; else echo \"The GitHub App helper is not installed here: don't open, change, push or merge anything on GitHub (AGENTS.md, Hard rules).\"; fi",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [

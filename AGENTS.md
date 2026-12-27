@@ -37,6 +37,7 @@ The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-chann
 ## Hard rules
 
 - Change `main` only through a pull request; `main` requires the `ci-ok` check.
+- Agents reach GitHub only as the `sigmarail-build` App, never with a person's login. A session's `gh` and `git` do this by themselves (`.claude/settings.json`, #1590). If the App is refused or missing, stop and tell the Lead. Commits keep their author.
 - The work folder is shared. Do not use `git stash`, `git add -A`, `git commit -a`, `git reset` or `git checkout -- .`; commit only your own paths.
 - Preserve existing changes and inspect status before editing or committing.
 - No absolute paths into the work folder are committed.
