@@ -11,6 +11,7 @@ import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSectio
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { runLastSession } from "../lib/campaignFills";
 import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
@@ -51,7 +52,6 @@ import { MonthlyReturnsHeatmap } from "./MonthlyReturnsHeatmap";
 import { TradeAnalyticsPanel } from "./TradeAnalyticsPanel";
 import { ClosedTradesTable } from "./ClosedTradesTable";
 import { TradeCandlestickModal } from "./TradeCandlestickModal";
-import { runLastSession } from "../lib/campaignFills";
 import { RegimeSectorAttribution } from "./RegimeSectorAttribution";
 import { MultiRunCompareView } from "./MultiRunCompareView";
 import { ActiveBacktestBanner } from "./ActiveBacktestBanner";
