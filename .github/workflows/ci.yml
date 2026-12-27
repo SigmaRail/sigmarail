@@ -470,8 +470,10 @@ jobs:
           retention-days: 7
 
   # One check to require on main: passes when every job either passed or was
-  # skipped because its area did not change.
+  # skipped because its area did not change. A manual run has no pull request, so it skips the
+  # author check; under its own name it can't stand in for the pull request's result (#1590).
   ci-ok:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (manual run)' || 'ci-ok' }}
     needs: [changes, authorship, unit, webapp, backend, integration, lean-smoke, e2e, e2e-lean]
     if: always()
     runs-on: ubuntu-latest

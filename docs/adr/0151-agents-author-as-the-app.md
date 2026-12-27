@@ -4,7 +4,7 @@
 - **Date:** 2026-12-27
 - **Context doc:** `AGENTS.md`, "Hard rules"
 - **Need:** the owner, 2026-12-27, on [#1590](https://github.com/SigmaRail/sigmarail/issues/1590): "every agent commit, branch, pull request, issue and comment is authored by sigmarail[bot], cloud sessions included."
-- **Cost:** no table, rows or populate time. One session hook, one CI step, one Actions workflow, one environment and a second App key to look after.
+- **Cost:** no table, rows or populate time. One session hook, one CI job, one Actions workflow, one environment and a second App key to look after.
 
 ## Decision
 
@@ -14,7 +14,7 @@
 4. **The job treats everything it is handed as untrusted.** It runs only `main`'s copy of its own code, and reads the cloud branch as git data: no checkout, build or hook from it. Inputs arrive as environment variables, never inside shell text, and branch names must match a strict pattern.
 5. **Its key is a second App key** in an Actions environment limited to `main`, with administrators unable to bypass that limit. Only the step that makes the token sees the key. The token covers this repository's contents, pull requests and issues, and not its workflows.
 6. **If `workflow_run` is used,** the job goes on only when the run that started it was a `push`, in this repository, to a `cloud/` branch, and succeeded. It would otherwise also start for a fork's pull request, with the key within reach.
-7. **`ci-ok` checks who wrote a pull request.** One opened by the App passes only if the App (by its user id) is the author of every commit and no message has a co-author line. GitHub may be the committer. One opened through the Claude app fails, and the message names the job. A person's own passes.
+7. **`ci-ok` checks who wrote a pull request.** One opened by the App passes only if the App (by its user id) is the author of every commit and no message has a co-author line. GitHub may be the committer. One opened through the Claude app fails, and the message names the job. A person's own passes. A manual CI run has no pull request to check, so it reports as `ci-ok (manual run)`, which `main` doesn't accept.
 8. **Past commits stay as they are.** The check skips pull requests numbered at or below one fixed number, the newest when it merges. Commits already on them are not rewritten.
 
 ## Why

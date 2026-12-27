@@ -229,3 +229,9 @@ def test_ci_runs_the_check_on_pull_requests_with_a_read_only_token():
                 "GITHUB_TOKEN": "${{ github.token }}"},
         "run": "python3 scripts/check_pr_authorship.py",
     }
+
+
+def test_a_manual_run_does_not_report_the_required_check():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    assert workflow["jobs"]["ci-ok"]["name"] == (
+        "${{ github.event_name == 'workflow_dispatch' && 'ci-ok (manual run)' || 'ci-ok' }}")
