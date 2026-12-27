@@ -251,8 +251,8 @@ def test_an_owned_deployments_trade_view_gives_the_paper_reason_before_it_has_a_
 
     assert (mine["run_id"], mine["rows"], mine["trade"]) == ("paper:dep-1", [], None)
     assert mine["reason"] == (
-        "A paper deployment's record doesn't hold its fills or how a position closed, so its trades can't be "
-        "explained. Read its sessions to see what each one decided.")
+        "A paper deployment's record doesn't hold fills or how a position closed, so its trades can't be "
+        "explained. Read the deployment's sessions to see what each one decided.")
     assert other == {"error": "Paper deployment not found.", "code": "not_found"}
 
 

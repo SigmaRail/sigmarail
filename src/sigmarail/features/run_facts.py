@@ -73,13 +73,16 @@ TICKERS_REFUSED = (
     "Tickers can't be used with the overview or series view, because both describe the run as a whole. "
     "Leave tickers out, or choose the universe, alpha, portfolio, risk or execution view.")
 #: What the trade view needs, and why it has no answer (#1558).
-TRADE_NEEDS_ONE = "The trade view explains one trade. Pass one ticker and the session of the trade's first fill."
+TRADE_NEEDS_ONE = (
+    "The trade view explains one trade at a time. Pass one ticker, and the session of the trade's first fill as the "
+    "entry session.")
 ENTRY_SESSION_REFUSED = (
-    "An entry session can be used only with the trade view. Leave it out, or choose the trade view and pass one ticker.")
+    "An entry session can be used only with the trade view, because it picks out one trade. Leave it out, or choose "
+    "the trade view and pass one ticker.")
 NO_TRADE_RECORD = "This run has no session record, so its trades can't be explained. Its report is still available."
 PAPER_HAS_NO_TRADES = (
-    "A paper deployment's record doesn't hold its fills or how a position closed, so its trades can't be explained. "
-    "Read its sessions to see what each one decided.")
+    "A paper deployment's record doesn't hold fills or how a position closed, so its trades can't be explained. "
+    "Read the deployment's sessions to see what each one decided.")
 #: Most tickers one call may filter on.
 MAX_TICKERS = 200
 

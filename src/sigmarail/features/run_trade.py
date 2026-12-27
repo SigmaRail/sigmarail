@@ -6,11 +6,14 @@ and the rule that closed it. It evaluates no rule again. Three gaps stay apart: 
 didn't record, a value it recorded as missing, and a rule it skipped, with why.
 
 What the records don't hold (market signals, parameter values and the screen's row for the ticker)
-reads as not recorded until runs record it (#1560).
+reads as not recorded until runs record it (#1560). An order records only its Execution rule, so its
+Portfolio, Risk or Alpha rule is named only when the trace holds exactly one candidate (ADR 0084, #668).
 """
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Iterator, Mapping
 from datetime import date
 from functools import lru_cache
@@ -22,17 +25,27 @@ NOT_RECORDED = "Not recorded"
 NO_VALUE = "No value"
 NOT_CHECKED = "Not checked: {reason}"
 NOT_CHECKED_NO_REASON = "Not checked: no reason was recorded"
+ACTED_FIRST = 'the rule "{rule}" acted first and ended this slot\'s rules for the stock in that session'
+#: A stopped rule the runtime still checked, for the record: its condition was true (``also_true``).
+NOT_USED = "Not used: " + ACTED_FIRST + ". This rule's condition was also true."
+ALREADY_FIRED = {"position": "this rule acts at most once per position, and it already had",
+                 "symbol": "this rule acts at most once per stock in a run, and it already had",
+                 "strategy": "this rule acts at most once in a run, and it already had"}
 NO_STOP = "No stop was set."
-STILL_OPEN = "Still open at the end of the run."
+STILL_OPEN = "The trade was still open at the end of the run."
 DELISTED = "The stock was delisted, so the backtest engine sold the position."
-NO_TRADE = ("This run opened no trade in {ticker} on {day}. Read the run's trades to find the session of its "
-            "first fill.")
-NO_STRATEGY_COPY = ("No copy of the strategy is stored with this run, so rules are named by their IDs, and "
-                    "market signals and parameters they read can't be listed.")
+NO_TRADE = ("This run opened no trade in {ticker} on {day}. Read the run's orders and fills to find the "
+            "session of the trade's first fill.")
+NO_STRATEGY_COPY = ("No copy of the strategy is stored with this run, so rules are named by their IDs. "
+                    "Whether a rule read the risk switch, a market signal or a parameter can't be shown.")
 
 SLOTS = ("universe", "alpha", "portfolio", "risk", "execution")
 #: Allocation statuses that mean a limit lowered or refused what the rule asked for.
 _CUT = frozenset({"capped_max_weight", "capped_room", "scaled", "clipped", "skipped"})
+_TARGETS = ("exit", "target_weight", "target_quantity")
+#: The reasons the runtime records on a skipped rule.
+_STOPPED_BY = re.compile(r"stopped by terminal effect of rule '([^']+)'")
+_ONCE = re.compile(r"once per (position|symbol|strategy): already fired")
 
 
 def no_trade(ticker: str, entry_session: str) -> str:
@@ -84,6 +97,11 @@ def _rule_id(tag: Any) -> str | None:
     return tag[3:].split("#")[0] or None
 
 
+def _same_price(a: float | None, b: float | None) -> bool:
+    """Whether two stops are one price; a split's rescaling can move the last digit."""
+    return a is b if a is None or b is None else math.isclose(a, b)
+
+
 def _is_protective(order: Mapping[str, Any]) -> bool:
     return order.get("order_type") == "protective_stop" or str(order.get("tag") or "").startswith("v3:attach_stop")
 
@@ -97,6 +115,10 @@ class _Run:
                         if isinstance(r, dict) and r.get("session")}
         self.splits = {str(a.get("session")) for a in record.get("corporate_actions") or []
                        if isinstance(a, dict) and a.get("type") == "split" and a.get("symbol") == ticker}
+        from sigmarail_spec.document import inline_defs
+
+        # Conditions as the runtime read them, each definition replaced by its expression.
+        doc = inline_defs({k: v for k, v in doc.items() if k != "defs"}, doc.get("defs") or {}) if doc else None
         self.regime = doc.get("regime") if doc else None
         self.rules: dict[str, dict[str, dict[str, Any]]] = {slot: {} for slot in SLOTS}
         for slot in SLOTS if doc else ():
@@ -122,9 +144,7 @@ class _Run:
             "status": rule.get("status"), "gap": None, "effects": rule.get("effects") or [],
             "dropped": rule.get("dropped") or [], "values": []}
         if rule.get("status") == "skipped":
-            reason = str(rule.get("skipped") or "").strip()
-            out["gap"] = NOT_CHECKED.format(reason=reason) if reason else NOT_CHECKED_NO_REASON
-            return out
+            return out | {"gap": self._skipped(slot, session, out["id"], str(rule.get("skipped") or "").strip())}
         read = rule.get("read") if isinstance(rule.get("read"), dict) else {}
         authored = self.rules[slot].get(out["id"])
         fields = list(dict.fromkeys([*(_refs(authored.get("when")) if authored else ()), *read]))
@@ -132,6 +152,18 @@ class _Run:
         if not fields and authored is None:
             out["gap"] = NOT_RECORDED
         return out
+
+    def _skipped(self, slot: str, session: str, rule_id: str, reason: str) -> str:
+        """Why a rule was skipped, from the reason the run recorded."""
+        if not reason:
+            return NOT_CHECKED_NO_REASON
+        if stopped := _STOPPED_BY.fullmatch(reason):
+            first = self.named(slot, stopped[1])["label"]
+            if any(rule_id in (t.get("also_true") or []) for t in self._mine(session, slot)):
+                return NOT_USED.format(rule=first)
+            return NOT_CHECKED.format(reason=ACTED_FIRST.format(rule=first))
+        once = _ONCE.fullmatch(reason)
+        return NOT_CHECKED.format(reason=ALREADY_FIRED[once[1]] if once else reason)
 
     def _joined(self, field: str, session: str, rule: Mapping[str, Any]) -> dict[str, Any]:
         """A value the run doesn't keep beside the rule: the risk switch, a market signal or a parameter."""
@@ -159,20 +191,22 @@ class _Run:
                 "gap": NO_VALUE if record.get("score") is None else None,
                 "signals": signals, "signals_gap": NOT_RECORDED if signals is None else None}
 
-    def decided_by(self, order: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
-        """The Portfolio or Risk rule whose target the order carried out, as traced."""
+    def matched(self, session: str, slot: str, kinds: tuple[str, ...]) -> list[dict[str, Any]]:
+        """The ticker's rules in one slot that matched with one of these effects."""
+        return [r for r in self.trace(session, slot) if r.get("status") == "matched" and _setup_effects(r, kinds)]
+
+    def deciders(self, order: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        """The Portfolio and Risk rules traced as setting or cutting the order's target.
+
+        The order doesn't record which one it carried out, so only a single rule is an answer
+        (ADR 0084). A full Portfolio exit is alone: Risk has nothing left to cut.
+        """
         session = str(order.get("submitted_for") or "")
-        targets = [r for r in self.trace(session, "portfolio") if r.get("status") == "matched"
-                   and _setup_effects(r, ("exit", "target_weight", "target_quantity"))]
-        cuts = [r for r in self.trace(session, "risk") if r.get("status") == "matched"
-                and _setup_effects(r, ("exit_fraction",))]
-        full = [r for r in targets for e in _setup_effects(r, ("exit", "target_weight", "target_quantity"))
-                if e["kind"] == "exit" or e.get("weight", e.get("quantity")) == 0]
-        if full:
-            return "portfolio", full[0]
-        if cuts and int(order.get("quantity") or 0) < 0:
-            return "risk", cuts[-1]
-        return ("portfolio", targets[0]) if targets else None
+        targets = self.matched(session, "portfolio", _TARGETS)
+        full = len(targets) == 1 and any(e["kind"] == "exit" or e.get("weight", e.get("quantity")) == 0
+                                         for e in _setup_effects(targets[0], _TARGETS))
+        cuts = [] if full else self.matched(session, "risk", ("exit_fraction",))
+        return [("portfolio", r) for r in targets] + [("risk", r) for r in cuts]
 
     def intent(self, order: Mapping[str, Any]) -> dict[str, Any]:
         """What the deciding session asked of the order: its target weight or share count."""
@@ -188,8 +222,10 @@ class _Run:
         return {"step": "screen", "session": session, "row": None, "row_gap": NOT_RECORDED,
                 "included": trace.get("included"), "rules": self.explained("universe", session)}
 
-    def signal(self, session: str | None, rule_id: str | None, setup: Any, source: str) -> dict[str, Any]:
+    def signal(self, session: str | None, setup: Any, source: str) -> dict[str, Any]:
         rules = self.explained("alpha", session) if session else []
+        insights = self.matched(session, "alpha", ("insight",)) if session else []
+        rule_id = insights[0].get("id") if len(insights) == 1 else None
         return {"step": "alpha", "session": session, "setup": setup, "setup_source": source,
                 "rule": next((r for r in rules if r["id"] == rule_id), None),
                 "gap": None if rule_id else NOT_RECORDED, "rules": rules,
@@ -201,17 +237,20 @@ class _Run:
         allocation = record.get("allocation") if isinstance(record.get("allocation"), dict) else {}
         decisions = [d for d in allocation.get("decisions") or []
                      if isinstance(d, dict) and d.get("symbol") == self.ticker]
-        asked = [e for r in self.trace(session, "portfolio") if r.get("status") == "matched"
-                 for e in _setup_effects(r, ("target_weight", "target_quantity"))]
+        kinds = ("target_weight", "target_quantity")
+        asked = [e for r in self.matched(session, "portfolio", kinds) for e in _setup_effects(r, kinds)]
+        request = asked[0] if len(asked) == 1 else {}
+        limited_by = [d for d in decisions if d.get("status") in _CUT or d.get("requested_quantity") is not None
+                      or (d.get("requested") is not None and d["requested"] > d.get("weight", 0.0))]
+        # "Nothing cut it" needs both what was asked and the allocation's decision on it.
+        known = bool(limited_by or (asked and decisions))
         weight, shares = reason.get("target_weight"), reason.get("target_quantity")
         return {"step": "portfolio", "session": session,
-                "requested_weight": asked[0].get("weight") if asked else None,
-                "requested_quantity": asked[0].get("quantity") if asked else None,
+                "requested_weight": request.get("weight"), "requested_quantity": request.get("quantity"),
+                "requested_gap": None if request else NOT_RECORDED,
                 "target_weight": weight, "target_quantity": shares,
                 "gap": NOT_RECORDED if weight is None and shares is None else None,
-                "limited_by": [d for d in decisions if d.get("status") in _CUT
-                               or d.get("requested_quantity") is not None
-                               or (d.get("requested") is not None and d["requested"] > d.get("weight", 0.0))],
+                "limited_by": limited_by if known else None, "limited_by_gap": None if known else NOT_RECORDED,
                 "decisions": decisions, "limits": allocation.get("limits"),
                 "rules": self.explained("portfolio", session), "risk_switch": self.risk_switch(session)}
 
@@ -223,7 +262,9 @@ class _Run:
         for order, events in grouped.values():
             session, rule_id = str(order.get("submitted_for") or ""), _rule_id(order.get("tag"))
             traced = next((r for r in self.trace(session, "execution") if r.get("id") == rule_id), None)
-            decided = None if _is_protective(order) else self.decided_by(order)
+            # The engine's own sale and a resting stop carry out no target.
+            by_target = not _is_protective(order) and not any(_is_delisting_sale(order, e) for e in events)
+            decided = [self.named(slot, str(r.get("id"))) for slot, r in self.deciders(order)] if by_target else []
             reason = self.intent(order)
             fills = [_fill(order, e) for e in events]
             costs = [f["slippage"] for f in fills]
@@ -236,26 +277,42 @@ class _Run:
                 "slippage_gap": NOT_RECORDED if None in costs else None,
                 "assumed_fill": bool(order.get("assumed_fill")),
                 "target_weight": reason.get("target_weight"), "target_quantity": reason.get("target_quantity"),
-                "decided_by": self.named(decided[0], str(decided[1].get("id"))) if decided else None,
+                "decided_by": decided[0] if len(decided) == 1 else None,
+                "decided_by_gap": NOT_RECORDED if by_target and len(decided) != 1 else None, "traced_rules": decided,
                 "rule": self.explain("execution", session, traced) if traced
                 else self.named("execution", rule_id) if rule_id else None,
                 "fills": fills})
         return {"step": "orders", "orders": rows}
 
     def stops(self, trade: Mapping[str, Any]) -> dict[str, Any]:
-        """Each change of the stop in force, from the opening order's attached stop to the last exit."""
-        opening = trade["fills"][0]["order"]
-        opened, entry = str(opening.get("submitted_for") or ""), trade["entry_time"][:10]
-        end = trade["exit_time"][:10] if trade["exit_time"] else None
-        entry_rule = _rule_id(opening.get("tag"))
+        """Each change of the stop in force: a buy's attached stop at its fill, and the stop after each decision."""
+        entry, end = trade["entry_time"][:10], trade["exit_time"][:10] if trade["exit_time"] else None
+        buys: dict[int, tuple[str, dict[str, Any]]] = {}  # each buy with its first fill's session
+        for fill in trade["fills"]:
+            if fill["event"]["fill_quantity"] > 0:
+                buys.setdefault(id(fill["order"]), (str(fill["event"]["time"])[:10], fill["order"]))
+        attached = [b for b in buys.values() if b[1].get("attach_stop") is not None]
+        order_rules = {_rule_id(order.get("tag")) for _, order in buys.values()}
         changes: list[dict[str, Any]] = []
         price = rule = None
-        if opening.get("attach_stop") is not None:
-            price, rule = opening["attach_stop"], entry_rule
-            changes.append({"session": entry, "stop": price, "split": False,
-                            "rule": self.named("execution", rule) if rule else None})
-        recorded, before = True, opened
-        for session in sorted(s for s in self.records if s > opened and (end is None or s <= end)):
+
+        def change(session: str, to: float | None, by_id: str | None, by: dict[str, Any] | None, split: bool) -> None:
+            nonlocal price, rule
+            price, rule = to, by_id
+            changes.append({"session": session, "stop": to, "rule": by, "split": split})
+
+        def fills_before(session: str | None) -> None:
+            """Apply the attached stops of the buys filled before a decision, which sees their fills."""
+            while attached and (session is None or attached[0][0] < session):
+                filled, order = attached.pop(0)
+                by_id = _rule_id(order.get("tag"))
+                if not (_same_price(order["attach_stop"], price) and by_id == rule):
+                    by = self.named("execution", by_id) if by_id else None
+                    change(filled, order["attach_stop"], by_id, by, False)
+
+        recorded, before = True, entry
+        for session in sorted(s for s in self.records if s > entry and (end is None or s <= end)):
+            fills_before(session)
             record = self.records[session]
             if record.get("skipped") is not None:
                 continue
@@ -263,26 +320,33 @@ class _Run:
                 recorded = False
                 continue
             mine = self._mine(session, "stops")
-            if mine and (mine[-1].get("stop"), mine[-1].get("rule")) != (price, rule):
-                price, rule = mine[-1].get("stop"), mine[-1].get("rule")
-                traced = next((r for r in self.trace(session, "risk") if r.get("id") == rule
-                               and r.get("status") == "matched" and _setup_effects(r, ("set_stop",))), None)
-                if traced:
-                    by = self.explain("risk", session, traced)
-                else:
-                    slot = next((c["rule"]["slot"] for c in reversed(changes)
-                                 if c["rule"] and c["rule"]["id"] == rule),
-                                "execution" if rule is not None and rule == entry_rule else None)
-                    by = self.named(slot, str(rule)) if rule else None
-                changes.append({"session": session, "stop": price, "rule": by,
-                                "split": any(before < s <= session for s in self.splits)})
+            if mine and not (_same_price(mine[-1].get("stop"), price) and mine[-1].get("rule") == rule):
+                by_id = mine[-1].get("rule")
+                change(session, mine[-1].get("stop"), by_id, self._stop_rule(session, by_id, changes, order_rules),
+                       any(before < s <= session for s in self.splits))
             before = session
+        fills_before(None)
+        closing = trade["fills"][-1]["order"]
+        if end is not None and _is_protective(closing) and _closing_change(closing, changes) is None:
+            recorded = False  # a stop closed the trade, and no record says what set it
         return {"step": "stops", "changes": changes, "gap": None if recorded else NOT_RECORDED,
                 "text": NO_STOP if recorded and not changes else None}
 
+    def _stop_rule(self, session: str, rule_id: str | None, changes: list[dict[str, Any]],
+                   order_rules: set[str | None]) -> dict[str, Any] | None:
+        """The recorded rule of the stop in force, in the slot that set it."""
+        if not rule_id:
+            return None
+        traced = next((r for r in self.matched(session, "risk", ("set_stop",)) if r.get("id") == rule_id), None)
+        if traced:
+            return self.explain("risk", session, traced)
+        slot = next((c["rule"]["slot"] for c in reversed(changes) if c["rule"] and c["rule"]["id"] == rule_id),
+                    "execution" if rule_id in order_rules else None)
+        return self.named(slot, rule_id)
+
     def close(self, trade: Mapping[str, Any], changes: list[dict[str, Any]]) -> dict[str, Any]:
-        out: dict[str, Any] = {"step": "close", "session": None, "decided_on": None, "how": None, "rule": None,
-                               "rules": [], "risk_switch": None, "gap": None, "text": None}
+        out: dict[str, Any] = {"step": "close", "session": None, "decided_on": None, "how": None, "stop": None,
+                               "rule": None, "rules": [], "risk_switch": None, "gap": None, "text": None}
         if trade["exit_time"] is None:
             return out | {"how": "open", "text": STILL_OPEN}
         order, event = trade["fills"][-1]["order"], trade["fills"][-1]["event"]
@@ -290,15 +354,24 @@ class _Run:
         if _is_delisting_sale(order, event):
             return out | {"how": "delisted", "decided_on": None, "text": DELISTED}
         if _is_protective(order):
-            rule = changes[-1]["rule"] if changes else None
-            return out | {"how": "stop", "rule": rule, "gap": None if rule else NOT_RECORDED}
-        decided = self.decided_by(order)
-        if decided is None:
+            rule = (_closing_change(order, changes) or {}).get("rule")
+            return out | {"how": "stop", "stop": order.get("stop"), "rule": rule,
+                          "gap": None if rule else NOT_RECORDED}
+        decided = self.deciders(order)
+        if not decided:
             return out | {"gap": NOT_RECORDED}
-        slot, rule = decided
         session = str(order.get("submitted_for"))
-        return out | {"how": "rule", "rule": self.explain(slot, session, rule),
-                      "rules": self.explained(slot, session), "risk_switch": self.risk_switch(session)}
+        out |= {"how": "rule", "risk_switch": self.risk_switch(session)}
+        if len(decided) > 1:
+            return out | {"gap": NOT_RECORDED, "rules": [self.explain(slot, session, r) for slot, r in decided]}
+        slot, rule = decided[0]
+        return out | {"rule": self.explain(slot, session, rule), "rules": self.explained(slot, session)}
+
+
+def _closing_change(order: Mapping[str, Any], changes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The latest stop change at the price of the protective order that sold."""
+    return next((c for c in reversed(changes)
+                 if c["stop"] is not None and _same_price(c["stop"], order.get("stop"))), None)
 
 
 def _fill(order: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
@@ -330,14 +403,15 @@ def explain_trade(record: Mapping[str, Any], ticker: str, entry_session: str,
     latest = next((i for i in reversed(insights or []) if i[0] <= decided_on), None)
     if latest and opening.get("setup") is not None and (latest[2] or latest[1]) != opening["setup"]:
         latest = None
-    signal_session, rule_id = (latest[0], latest[1]) if latest else (None, None)
+    signal_session = latest[0] if latest else None
     stops = run.stops(trade)
     return {
         "trade": {"ticker": ticker, "entry_session": entry_session,
                   "exit_session": trade["exit_time"][:10] if trade["exit_time"] else None,
                   "open": trade["exit_time"] is None, "setup": setup,
-                  "trades_opened_in_session": len(trades), "strategy_copy": doc is not None,
+                  # The first opened is shown, so 1 of the count.
+                  "trades_opened_in_session": len(trades), "trade_shown": 1, "strategy_copy": doc is not None,
                   "note": None if doc is not None else NO_STRATEGY_COPY},
-        "rows": [run.screen(signal_session or decided_on), run.signal(signal_session, rule_id, setup, source),
+        "rows": [run.screen(signal_session or decided_on), run.signal(signal_session, setup, source),
                  run.target(opening), run.orders(trade), stops, run.close(trade, stops["changes"])],
     }
