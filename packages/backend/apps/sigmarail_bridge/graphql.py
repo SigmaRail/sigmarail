@@ -2114,11 +2114,14 @@ class Query(graphene.ObjectType):
         )
 
 
-def _workspace_api_call(info, tenant, method, path, payload):
-    """Call an existing tenant-authorized AppTension write API in-process."""
+def _workspace_api_call(info, tenant, method, path, payload, *, job_id=None):
+    """Call an existing tenant-authorized AppTension write API in-process.
+
+    ``job_id`` names a new backtest; the jobs API takes no ID from a request body.
+    """
     from rest_framework.test import APIRequestFactory, force_authenticate
 
-    from .views import DomainAPIRouteView, WorkspaceSavedScreensView
+    from .views import INTERNAL_JOB_ID_ATTRIBUTE, DomainAPIRouteView, WorkspaceSavedScreensView
 
     request = getattr(info.context, "_request", info.context)
     user = getattr(info.context, "user", None)
@@ -2144,6 +2147,8 @@ def _workspace_api_call(info, tenant, method, path, payload):
         force_authenticate(django_request, user=user)
         if hasattr(request, "session"):
             django_request.session = request.session
+        if job_id is not None:
+            setattr(django_request, INTERNAL_JOB_ID_ATTRIBUTE, job_id)
         response = view(django_request)
     except Exception:
         logger.exception("SigmaRail MCP mutation could not reach %s", path)
@@ -2522,13 +2527,13 @@ class Mutation(graphene.ObjectType):
                 "ir_id": strategy_id,
                 "start_date": start.isoformat(),
                 "end_date": end.isoformat(),
-                "job_id": job_id,
                 "idempotency_key": key,
                 "request_hash": request_hash,
                 "cost_assumptions": cost_assumptions or {},
                 "out_of_sample_period": out_of_sample_period or {},
                 **({"extra_env": settings} if settings else {}),
             },
+            job_id=job_id,
         )
         if result.get("ok"):
             result["idempotency_key"] = key
