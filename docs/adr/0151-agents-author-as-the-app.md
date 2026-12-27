@@ -1,6 +1,6 @@
 # 0151. Agents' commits and GitHub work are authored by the `sigmarail` App
 
-- **Status:** Proposed (the owner's decision of 2026-12-27, [#1590](https://github.com/SigmaRail/sigmarail/issues/1590)); refines [0085](0085-standing-team-and-live-review.md) rule 7
+- **Status:** Accepted (2026-12-27, [#1591](https://github.com/SigmaRail/sigmarail/pull/1591)), on the owner's decision ([#1590](https://github.com/SigmaRail/sigmarail/issues/1590)); refines [0085](0085-standing-team-and-live-review.md) rule 7
 - **Date:** 2026-12-27
 - **Context doc:** `AGENTS.md`, "Hard rules"
 - **Need:** the owner, 2026-12-27, on [#1590](https://github.com/SigmaRail/sigmarail/issues/1590): "every agent commit, branch, pull request, issue and comment is authored by sigmarail[bot], cloud sessions included."
@@ -31,7 +31,7 @@ Rejected:
 
 ## Consequences
 
-- **0085 rule 7 is refined:** the Lead opens each goal's draft pull request, except a cloud session's, which the job opens. The Lead still reviews and merges it ([0048](0048-merge-on-green-and-lead-acceptance.md)). [0133](0133-work-folder-staging-channel.md) is unchanged: a cloud branch never writes to staging.
+- **0085 rule 7 is refined:** the Lead opens each goal's draft pull request, except a cloud session's, which the job opens. Only the Lead pushes, except a cloud session's push of its `cloud/<branch>` (rule 2). The Lead still reviews and merges it ([0048](0048-merge-on-green-and-lead-acceptance.md)). [0133](0133-work-folder-staging-channel.md) is unchanged: a cloud branch never writes to staging.
 - `AGENTS.md` says "never with a person's login". The one exception is rule 2's push and job start, once the job works.
 - A cloud session can't change `.github/workflows/`; a workstation agent makes that change.
 - "Update branch" clicked by a person adds a commit in that person's name, so agents merge `main` in from the workstation or through the job.
