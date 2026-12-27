@@ -96,6 +96,13 @@ def test_the_apps_pull_request_passes_when_it_wrote_every_commit(repo, monkeypat
     assert capsys.readouterr().out == "Opened by the sigmarail App, which wrote all 2 of its commits: passes.\n"
 
 
+REMEDY = (
+    "Amending, rebasing or cherry-picking a commit keeps its old author. For a last commit that isn't pushed yet, "
+    "run `git commit --amend --reset-author --no-edit` in an agent's session. Otherwise start a new branch from "
+    "main, make each change again as a new commit there with `git cherry-pick --no-commit <commit>` and "
+    "`git commit`, without co-author lines, and open a new pull request from it.\n")
+
+
 def test_the_apps_pull_request_fails_on_a_persons_commit(repo, monkeypatch, capsys):
     commit(repo, "one", BOT)
     # The author decides: the App as committer does not make the commit the App's.
@@ -106,7 +113,8 @@ def test_the_apps_pull_request_fails_on_a_persons_commit(repo, monkeypatch, caps
     assert capsys.readouterr().out == (
         "This pull request was opened by the sigmarail App, so the App must be the author of every commit "
         "and no message may have a co-author line (ADR 0151, rule 7):\n"
-        f"- {sha[:12]} is authored by Pat Example, not the App\n")
+        f"- {sha[:12]} is authored by Pat Example, not the App\n"
+        + REMEDY)
 
 
 @pytest.mark.parametrize("email", [
@@ -119,7 +127,7 @@ def test_the_apps_name_with_another_address_is_not_the_app(repo, monkeypatch, ca
     build_merge_ref(repo)
     run(monkeypatch)
     assert run.exit_code == 1
-    assert capsys.readouterr().out.splitlines()[1:] == [
+    assert capsys.readouterr().out.splitlines()[1:-1] == [
         f"- {sha[:12]} is authored by sigmarail[bot], not the App"]
 
 
@@ -131,7 +139,7 @@ def test_the_apps_pull_request_fails_on_a_co_author_line(repo, monkeypatch, caps
     build_merge_ref(repo)
     run(monkeypatch)
     assert run.exit_code == 1
-    assert capsys.readouterr().out.splitlines()[1:] == [f"- {sha[:12]} has a co-author line"]
+    assert capsys.readouterr().out.splitlines()[1:-1] == [f"- {sha[:12]} has a co-author line"]
 
 
 def test_a_pull_request_opened_through_the_claude_app_fails(repo, monkeypatch, capsys):
@@ -158,7 +166,7 @@ def test_an_old_pull_request_is_skipped_without_asking_github(repo, monkeypatch,
     assert run.exit_code == 1
 
 
-UNREADABLE = "Can't tell who opened this pull request, so the check fails: {}. Re-run the job or push again.\n"
+UNREADABLE = "Can't tell who opened this pull request, so the check fails: {}. Push a new commit to start it again.\n"
 
 
 @pytest.mark.parametrize(("answer", "reason", "tries"), [
@@ -203,15 +211,21 @@ def test_a_checkout_that_is_not_the_merge_commit_fails(repo, monkeypatch, capsys
 
 def test_ci_runs_the_check_on_pull_requests_with_a_read_only_token():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
-    changes = workflow["jobs"]["changes"]
-    assert changes["permissions"] == {"contents": "read", "issues": "read"}
-    steps = [step for step in changes["steps"] if "check_pr_authorship" in step.get("run", "")]
+    jobs = workflow["jobs"]
+    # A job of its own: when it fails, ci-ok fails and the test jobs still run.
+    assert [name for name, job in jobs.items() if "authorship" in job.get("needs", [])] == ["ci-ok"]
+    job = jobs["authorship"]
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert "needs" not in job
+    assert job["permissions"] == {"contents": "read", "issues": "read"}
+    # The merge commit with its whole history: a `ref` would replace it.
+    checkout, step = job["steps"]
+    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
     # The exact step: values arrive as environment variables, none inside the shell text.
-    assert steps == [{
+    assert step == {
         "name": "The App wrote what it opened",
-        "if": "github.event_name == 'pull_request'",
         "env": {"PR_NUMBER": "${{ github.event.pull_request.number }}",
                 "REPOSITORY": "${{ github.repository }}",
                 "GITHUB_TOKEN": "${{ github.token }}"},
         "run": "python3 scripts/check_pr_authorship.py",
-    }]
+    }

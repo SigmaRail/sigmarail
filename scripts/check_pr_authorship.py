@@ -3,7 +3,7 @@
 
     PR_NUMBER=... REPOSITORY=owner/name GITHUB_TOKEN=... python3 scripts/check_pr_authorship.py
 
-CI's `changes` job runs this on the merge commit GitHub builds for a pull request: HEAD^1 is the
+CI's `authorship` job runs this on the merge commit GitHub builds for a pull request: HEAD^1 is the
 base and HEAD^2 the pull request, so HEAD^1..HEAD^2 is what it adds. Commits already on main,
 including those a merge from main brought in, are not in that range.
 
@@ -40,6 +40,12 @@ CLAUDE_APP = (
     "reaches GitHub only through the cloud hand-off job, which opens the pull request as the sigmarail App "
     "(ADR 0151, rule 2; https://github.com/SigmaRail/sigmarail/issues/1600). Close this one. Until that job "
     "works, cloud sessions change nothing on GitHub.")
+
+REMEDY = (
+    "Amending, rebasing or cherry-picking a commit keeps its old author. For a last commit that isn't pushed yet, "
+    "run `git commit --amend --reset-author --no-edit` in an agent's session. Otherwise start a new branch from "
+    "main, make each change again as a new commit there with `git cherry-pick --no-commit <commit>` and "
+    "`git commit`, without co-author lines, and open a new pull request from it.")
 
 
 class Unknown(Exception):
@@ -97,7 +103,7 @@ def main() -> int:
         user_id, app = opened_by(os.environ["REPOSITORY"], number, os.environ["GITHUB_TOKEN"])
     except Unknown as error:
         print(f"Can't tell who opened this pull request, so the check fails: {error}. "
-              "Re-run the job or push again.")
+              "Push a new commit to start it again.")
         return 1
     if app == "claude":
         print(CLAUDE_APP)
@@ -113,7 +119,7 @@ def main() -> int:
     found = problems(added)
     if found:
         print("This pull request was opened by the sigmarail App, so the App must be the author of every commit "
-              "and no message may have a co-author line (ADR 0151, rule 7):", *found, sep="\n")
+              "and no message may have a co-author line (ADR 0151, rule 7):", *found, REMEDY, sep="\n")
         return 1
     print(f"Opened by the sigmarail App, which wrote all {len(added)} of its commits: passes.")
     return 0

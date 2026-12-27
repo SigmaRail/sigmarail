@@ -24,10 +24,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      # Who opened the pull request, and through which app, is in its issue record (#1590).
-      issues: read
     outputs:
       python: ${{ steps.areas.outputs.python }}
       webapp: ${{ steps.areas.outputs.webapp }}
@@ -43,14 +39,6 @@ jobs:
       # change to that text alone starts no test job (#1067).
       - name: Each heading a hook cites exists
         run: python3 scripts/check_hook_citations.py
-      # A pull request the App opened holds only the App's commits (ADR 0151, rule 7).
-      - name: The App wrote what it opened
-        if: github.event_name == 'pull_request'
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/check_pr_authorship.py
       - name: Classify changed paths
         id: areas
         env:
@@ -68,6 +56,28 @@ jobs:
           # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
           python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
+
+  # A pull request the App opened holds only the App's commits (ADR 0151, rule 7). A job of its
+  # own that only ci-ok needs: when it fails, ci-ok fails and the test jobs still run.
+  authorship:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Who opened the pull request, and through which app, is in its issue record (#1590).
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The App wrote what it opened
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_pr_authorship.py
 
   # Stage 1: fast checks on GitHub-hosted runners.
   unit:
@@ -462,7 +472,7 @@ jobs:
   # One check to require on main: passes when every job either passed or was
   # skipped because its area did not change.
   ci-ok:
-    needs: [changes, unit, webapp, backend, integration, lean-smoke, e2e, e2e-lean]
+    needs: [changes, authorship, unit, webapp, backend, integration, lean-smoke, e2e, e2e-lean]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
