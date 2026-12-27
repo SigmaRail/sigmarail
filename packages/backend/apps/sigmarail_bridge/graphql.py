@@ -611,8 +611,13 @@ class Query(graphene.ObjectType):
         cursor=graphene.String(),
         description=(
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
-            "portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor "
-            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. "
+            "portfolio, risk, execution or series. Every view except series returns at most 260 sessions per read "
+            "from the session from or the cursor through to, optionally only for tickers. "
+            "The series view returns the whole run in one read, without pages: for each session, the strategy's "
+            "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
+            "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
+            "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines. "
+            "Studio and SigmaRail MCP both read runs through it. "
             "A paper deployment's sessions read the same way with run \"paper:<deploymentId>\" (ADR 0099 rule 6), "
             "as each session's record in sigmarailLiveDeployment gives it."
         ),
@@ -1760,7 +1765,8 @@ class Query(graphene.ObjectType):
         if deployment is None:
             return {"error": "Paper deployment not found.", "code": "not_found"}
         folder, state = monitor_folder(deployment_id)
-        if folder is None:
+        # The series view gives its reason without the record, so a deployment with no folder yet has it too.
+        if folder is None and str(view).strip() != "series":
             return {"error": "The deployment's record can't be read.", "code": state}
         # A paper session's evidence is its approval run's, which the promotion gate passed.
         approval = WorkspaceBacktestReference.objects.filter(
@@ -2114,11 +2120,14 @@ class Query(graphene.ObjectType):
         )
 
 
-def _workspace_api_call(info, tenant, method, path, payload):
-    """Call an existing tenant-authorized AppTension write API in-process."""
+def _workspace_api_call(info, tenant, method, path, payload, *, job_id=None):
+    """Call an existing tenant-authorized AppTension write API in-process.
+
+    ``job_id`` names a new backtest; the jobs API takes no ID from a request body.
+    """
     from rest_framework.test import APIRequestFactory, force_authenticate
 
-    from .views import DomainAPIRouteView, WorkspaceSavedScreensView
+    from .views import INTERNAL_JOB_ID_ATTRIBUTE, DomainAPIRouteView, WorkspaceSavedScreensView
 
     request = getattr(info.context, "_request", info.context)
     user = getattr(info.context, "user", None)
@@ -2144,6 +2153,8 @@ def _workspace_api_call(info, tenant, method, path, payload):
         force_authenticate(django_request, user=user)
         if hasattr(request, "session"):
             django_request.session = request.session
+        if job_id is not None:
+            setattr(django_request, INTERNAL_JOB_ID_ATTRIBUTE, job_id)
         response = view(django_request)
     except Exception:
         logger.exception("SigmaRail MCP mutation could not reach %s", path)
@@ -2522,13 +2533,13 @@ class Mutation(graphene.ObjectType):
                 "ir_id": strategy_id,
                 "start_date": start.isoformat(),
                 "end_date": end.isoformat(),
-                "job_id": job_id,
                 "idempotency_key": key,
                 "request_hash": request_hash,
                 "cost_assumptions": cost_assumptions or {},
                 "out_of_sample_period": out_of_sample_period or {},
                 **({"extra_env": settings} if settings else {}),
             },
+            job_id=job_id,
         )
         if result.get("ok"):
             result["idempotency_key"] = key

@@ -37,3 +37,22 @@ class TestSSOEndpointBasics:
 
         # Either 401 or 404 is acceptable (401 if auth checked first, 404 if not found)
         assert response.status_code in [status.HTTP_401_UNAUTHORIZED, status.HTTP_404_NOT_FOUND]
+
+
+@pytest.mark.parametrize("protocol", ["saml", "oidc"])
+def test_head_requests_count_toward_the_login_rate_limit(protocol, settings, freezer):
+    settings.CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": f"login-rate-{protocol}",
+        }
+    }
+    freezer.move_to("2026-01-05 12:00:00")
+    # A draft connection answers 404, so no sign-in starts.
+    connection = factories.TenantSSOConnectionFactory()
+    url = f"/api/sso/{protocol}/{connection.pk}/login"
+    client = APIClient()
+
+    assert [client.head(url).status_code for _ in range(20)] == [404] * 20
+    assert client.head(url).status_code == 403
+    assert client.get(url).status_code == 403

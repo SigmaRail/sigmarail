@@ -215,6 +215,37 @@ def test_the_benchmark_panel_and_the_report_show_one_total_return_when_the_first
     assert (panel["series"][0]["strategy_normalized"], panel["series"][0]["benchmark_normalized"]) == (100.0, 100.0)
 
 
+def test_the_run_facts_lines_end_at_the_reports_returns_when_the_first_session_traded():
+    """ADR 0147 rule 4: the strategy's line starts at 100 from the starting cash, so its first
+    point is below 100 by the first session's costs ($250 of $100,000) and its last is the return."""
+    from sigmarail.features.run_facts import get_run_facts
+
+    client = _benchmark_statistics_client(*FIRST_SESSION_TRADED, total_return=0.031)
+
+    report = get_backtest_report(client, RUN_ID)["metrics"]
+    rows = get_run_facts(client, RUN_ID, "series")["rows"]
+
+    assert [row["strategy_line"] for row in rows] == pytest.approx([99.75, 109.725, 98.7525, 103.1])
+    assert rows[0]["strategy_drawdown"] == pytest.approx(0.0025)
+    assert rows[-1]["strategy_line"] / 100 - 1 == pytest.approx(report["total_return"])
+    assert [row["benchmark_line"] for row in rows] == pytest.approx([100.0, 105.0, 99.75, 104.7375])
+    assert rows[-1]["benchmark_line"] / 100 - 1 == pytest.approx(report["benchmark_return"])
+
+
+def test_the_benchmark_returns_are_described_as_the_fractions_they_hold(client):
+    definitions = get_backtest_report(client, RUN_ID)["rate_definitions"]
+
+    assert definitions["metrics.benchmark_return"] == (
+        "The benchmark's total return over the run's sessions, with dividends reinvested, as a fraction "
+        "(0.12 = 12%).")
+    assert definitions["metrics.relative_return"] == (
+        "The portfolio's total return minus the benchmark's over the same sessions, as a fraction "
+        "(0.02 = 2 percentage points).")
+    assert definitions["metrics.spy_return"] == (
+        "The benchmark's total return when the benchmark is SPY, as a fraction (0.12 = 12%); empty for any "
+        "other benchmark.")
+
+
 @pytest.mark.parametrize("stored", [None, float("nan")])
 def test_a_run_without_a_total_return_has_none_in_the_benchmark_panel_and_says_why(stored):
     from screens.run_artifacts import get_run_benchmark_comparison
@@ -283,8 +314,9 @@ class _Rows:
 class _Client:
     """Answers the report's ClickHouse queries from one synthetic v3 run."""
 
-    def __init__(self, artifacts, benchmark_closes=None, total_return=TOTAL_RETURN):
+    def __init__(self, artifacts, benchmark_closes=None, total_return=TOTAL_RETURN, run=None):
         self.total_return = total_return
+        self.run = run or {}
         self.artifacts = artifacts
         self.benchmark_closes = BENCHMARK_CLOSES if benchmark_closes is None else benchmark_closes
         self.benchmark_queries = []
@@ -305,6 +337,7 @@ class _Client:
             row = {name: None for name in columns}
             row.update(run_id=RUN_ID, period_start="2025-06-02", period_end="2025-06-16",
                        total_return=self.total_return, total_orders=2, total_fees=2.0, start_equity=100000.0)
+            row.update(self.run)
             return _Rows(columns, [tuple(row[name] for name in columns)])
         if "length(artifact_json)" in sql:
             return _Rows(["artifact_type", "json_bytes"], [(t, len(j)) for t, j in self.artifacts.items()])
@@ -382,8 +415,9 @@ def test_v3_report_reads_an_uncaptured_benchmark_at_report_time_and_says_so(clie
     assert report["metrics"]["relative_return"] == pytest.approx(TOTAL_RETURN - (104.0 / 101.0 - 1))
     codes = {w["code"]: w["message"] for w in report["validity_warnings"]}
     assert "benchmark_invalid_or_unavailable" not in codes
-    assert "not captured with the run" in codes["benchmark_read_at_report_time"]
-    assert benchmark["read_on"] in codes["benchmark_read_at_report_time"]
+    assert codes["benchmark_read_at_report_time"] == (
+        "The benchmark (SPY) wasn't saved with this run. Its total return uses prices read on "
+        f"{benchmark['read_on']}, so it can differ from what the run saw.")
 
 
 def test_v3_benchmark_is_unavailable_when_a_session_has_no_close():
@@ -848,11 +882,30 @@ def test_quality_and_snapshot_warnings_use_plain_words(client):
     report = get_backtest_report(client, RUN_ID)
 
     assert _warning(report, "quality_unverified")["message"] == (
-        "Exploratory result: the data behind it hasn't been certified yet, which is true of every "
-        "run today. Fine for comparing ideas; not yet evidence for trading.")
+        "The data behind this run hasn't been certified yet, which is true of every run today. "
+        "Treat its results as provisional.")
+    meaning = next(d["meaning"] for d in report["warning_details"] if d["code"] == "quality_unverified")
+    assert meaning == (
+        "No data has been certified yet, so every run carries this warning. It is about the data, "
+        "not about this run in particular or Risk's sign-off.")
     assert _warning(report, "historical_snapshot_incomplete")["message"] == (
         "This run can't be re-run exactly: some of the data versions it used weren't saved with "
         "it. Its results are as computed; a later re-run may differ if the data has changed.")
+
+
+@pytest.mark.parametrize("run, code, message", [
+    ({"git_commit": "local"}, "commit_not_recorded",
+     "The code version this run used wasn't recorded, so the run can't be tied to an exact build."),
+    ({"git_commit": "abc123", "total_orders": 0}, "no_orders",
+     "This run placed no orders, so it has no trades to judge."),
+])
+def test_the_run_row_warnings_are_plain_sentences(run, code, message):
+    """#1562: neither names a column, a setting or a service."""
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(V3_SESSIONS)}, run=run), RUN_ID)
+
+    row_codes = {"commit_not_recorded", "no_orders"}
+    assert {d["code"]: d["message"] for d in report["warning_details"] if d["code"] in row_codes} == {code: message}
+    assert report["warnings"].count(message) == 1
 
 
 def test_accounting_that_does_not_add_up_names_the_cash_and_position_differences(client):
@@ -874,9 +927,98 @@ def test_accounting_that_cannot_be_checked_names_what_is_missing():
                        "accounting_unreconciled")
 
     assert warning["message"] == (
-        "The run's cash and positions couldn't be checked against its trades: fee amount or "
-        "currency on one or more fills. The returns come from LEAN's equity and are unaffected.")
+        "The run's cash and positions couldn't be checked against its trades: the run's record "
+        "is missing the fee on one or more fills. The returns come from the account value the "
+        "backtest engine recorded and are unaffected.")
     assert "cash_residual" not in warning
+
+
+# #1564: $25 of the final cash is unexplained, and no split or dividend is recorded. Positions balance.
+_NO_ACTIONS_END = DIV_CASH_BUY + 40 * 52.0 - 1.0 + 25.0
+UNBALANCED_WITHOUT_ACTIONS = {
+    **DIVIDEND_SESSIONS,
+    "sessions": [
+        *DIVIDEND_SESSIONS["sessions"][:2],
+        {"session": "2025-06-16", "cash": _NO_ACTIONS_END, "equity": _NO_ACTIONS_END + 60 * 52.5,
+         "total_fees": 2.0, "positions": {"AAA": _position(60, 52.5)}, "orders": []},
+    ],
+    "corporate_actions": [],
+}
+
+
+def test_a_run_that_met_no_splits_or_dividends_reports_an_imbalance_with_its_amounts():
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(UNBALANCED_WITHOUT_ACTIONS)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == []
+    assert _warning(report, "accounting_unreconciled")["message"] == (
+        "The run's cash and positions don't add up: they differ by $25.00 (cash) and $0.00 "
+        "(positions). Treat this run's returns as suspect.")
+
+
+def test_a_run_whose_record_has_no_list_of_splits_and_dividends_could_not_be_checked():
+    record = {k: v for k, v in UNBALANCED_WITHOUT_ACTIONS.items() if k != "corporate_actions"}
+
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(record)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == ["evidence that corporate-action slices were observed"]
+    assert _warning(report, "accounting_unreconciled")["message"] == (
+        "The run's cash and positions couldn't be checked against its trades: the run's record is missing "
+        "a record of whether splits or dividends occurred. The returns come from the account value the "
+        "backtest engine recorded and are unaffected.")
+
+
+@pytest.mark.parametrize("seen, missing", [(0, ["evidence that corporate-action slices were observed"]), (1, [])])
+def test_a_run_that_is_not_version_3_still_needs_an_observed_corporate_action_slice(seen, missing):
+    ledger = {"account_currency": "USD", "initial": {"cash": "100"}, "final": {"cash": "100", "equity": "100"},
+              "daily_snapshots": [{"cash": "100"}], "orders": [{"id": "1"}], "corporate_actions": [],
+              "corporate_action_slices_seen": seen}
+
+    report = get_backtest_report(_Client({"accounting_ledger": json.dumps(ledger)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == missing
+
+
+def _last_session(**fields):
+    return {"sessions": [*DIVIDEND_SESSIONS["sessions"][:-1], {**DIVIDEND_SESSIONS["sessions"][-1], **fields}]}
+
+
+def _order_event(order_id, quantity):
+    return {"orderId": order_id, "symbolValue": "AAA", "quantity": quantity}
+
+
+# Order 16 is told the same way twice; 12 and 15 are not.
+CONFLICTING_EVENTS = [_order_event(12, 1), _order_event(12, 2), _order_event(15, 1), _order_event(15, 2),
+                      _order_event(16, 1), _order_event(16, 1)]
+
+
+@pytest.mark.parametrize("changes, order_events, entries, parts", [
+    ({"run_spec": {**V3_SESSIONS["run_spec"], "cash": None}}, None, ["initial cash balance"], "its starting cash"),
+    (_last_session(cash=None), None, ["final cash balance"], "its final cash"),
+    ({"sessions": []}, None, ["final cash balance", "daily cash and position-mark snapshots"],
+     "its final cash; its daily cash and position values"),
+    ({"orders": []}, None, ["complete submitted-order records"], "its order records"),
+    ({"orders": []}, CONFLICTING_EVENTS, ["consistent submitted-order identity for order IDs 12,15"],
+     "matching details for these orders: 12, 15"),
+    (_last_session(positions={"AAA": {**_position(60, 52.5), "close": None}}), None,
+     ["terminal mark for one or more open holdings"], "the final price of one or more open positions"),
+    ({"corporate_actions": None}, None, ["evidence that corporate-action slices were observed"],
+     "a record of whether splits or dividends occurred"),
+    (_last_session(cash="unreadable"), None, [], "a fee or price on one or more fills"),
+    (_last_session(positions={"AAA": {**_position(60, 52.5), "value": None}}, cash=0.0), None, [],
+     "the final value of one or more open positions"),
+], ids=["start-cash", "final-cash", "sessions", "orders", "order-details", "final-price", "actions", "bridge", "final-value"])
+def test_missing_accounting_evidence_is_named_in_plain_words(changes, order_events, entries, parts):
+    """#1562: the sentence uses plain words; missing_evidence keeps its entries."""
+    artifacts = {"v3_sessions": json.dumps({**DIVIDEND_SESSIONS, **changes})}
+    if order_events is not None:
+        artifacts["order_events"] = json.dumps(order_events)
+
+    report = get_backtest_report(_Client(artifacts), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == entries
+    assert _warning(report, "accounting_unreconciled")["message"] == (
+        f"The run's cash and positions couldn't be checked against its trades: the run's record is missing {parts}. "
+        "The returns come from the account value the backtest engine recorded and are unaffected.")
 
 
 def test_a_run_with_no_accounting_evidence_says_so():

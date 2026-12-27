@@ -390,6 +390,8 @@ export type BacktestReport = {
   summary_statistics_keys?: string[];
   highlights?: string[];
   warnings?: string[];
+  /** The same warnings in the same order, each with its code, meaning and what to change. */
+  warning_details?: Array<{ code: string; message: string; meaning?: string | null; change?: string | null }>;
   artifact_refs?: Array<{ artifact_type?: string; json_bytes?: number | null }>;
   provenance?: {
     git_commit?: string | null;

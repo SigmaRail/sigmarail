@@ -1,5 +1,6 @@
 import { servedLabel } from "./servedTitle";
 import type { BacktestSection } from "../routes";
+import type { BacktestReport } from "../types";
 
 /**
  * The served highlights Studio leaves out, by their served name (#536, #1003): those that repeat
@@ -16,18 +17,21 @@ export function highlightWords(highlight: string): string | null {
   return SHOWN_ELSEWHERE.test(highlight) ? null : highlight;
 }
 
+/** Codes of the report warnings meant for developers: which build ran, not how to read the results. */
+const DEVELOPER_WARNINGS = new Set(["commit_not_recorded"]);
+
 /**
- * Report warnings meant for developers, as a sentence for Technical details (#548). The report
- * keeps the line as it returns it to every client; Studio moves it out of Warnings, which are for
- * the person reading the results. Returns null for a warning that stays in Warnings.
+ * The report's warnings, split into those for the person reading the results and those for
+ * Technical details (#548). Found by code, and shown in the served words (#1562).
  */
-export function developerWarning(warning: string): string | null {
-  // The run row's commit is the placeholder "local" when the worker passed none: the run did not
-  // come from a checkout, the revision just wasn't recorded (#862, the Architect's words).
-  if (/^git_commit is local\b/.test(warning)) {
-    return "The code version this run used wasn't recorded, so the run can't be tied to an exact build.";
-  }
-  return null;
+export function splitWarnings(report: Pick<BacktestReport, "warnings" | "warning_details">): {
+  reader: string[];
+  developer: string[];
+} {
+  const developer = (report.warning_details ?? [])
+    .filter((detail) => DEVELOPER_WARNINGS.has(detail.code))
+    .map((detail) => detail.message);
+  return { reader: (report.warnings ?? []).filter((warning) => !developer.includes(warning)), developer };
 }
 
 /** Plain names for the report's provenance keys (#552); an unknown key reads as its exact name, marked (#1004). */

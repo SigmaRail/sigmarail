@@ -2,6 +2,8 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
+- **Refined by:** [0149](0149-paper-without-sign-off.md) (2026-12-27, #1543, the owner): rule 6: a paper start needs the gate without its Risk check.
+- **Refined by:** [0150](0150-always-on-paper-container.md) (2026-12-27, #1543, the owner): rules 2, 4 and 5: the maximum becomes a measured number, and paper uses an Alpaca key for prices only.
 - **Amended:** 2026-12-10 (#883), accepted by the Lead 2026-12-10 (ADR 0065 rule 8); its CLI route is superseded by the later 2026-12-10 amendment below. **Rule 5, how keys reach LEAN.**
   - *(Superseded 2026-12-10, below.)* The LEAN CLI takes Alpaca keys as command-line flags (`--alpaca-api-key`, `--alpaca-api-secret`) or from its config file (`--lean-config`). It has no environment-variable route.
   - Flags show in the host's process list, so the runner never passes keys as flags. For each start, it writes a config file and passes it with `--lean-config`. **That file is the stack's `lean.json` plus the keys and `alpaca-environment: paper`**, because `--lean-config` replaces the whole `lean.json` and the CLI reads every other setting from it. The stack's `lean.json` holds no secrets. The file is mode 600, in the deployment's own folder (mode 700) under the runner's `TMPDIR`, and is deleted with that folder when the container stops (2ec8e37d, refining this rule on 2026-12-10).

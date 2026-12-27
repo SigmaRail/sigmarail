@@ -84,6 +84,27 @@ describe("the run page when a run finishes (#860)", () => {
   });
 });
 
+describe("a report's warnings (#1562)", () => {
+  it("shows a missing code version once, under Technical details and not under Warnings", async () => {
+    const commit = "Served commit sentence.";
+    const data = "Served data sentence.";
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({
+      ...REPORT,
+      warnings: [commit, data],
+      warning_details: [
+        { code: "commit_not_recorded", message: commit, meaning: null, change: null },
+        { code: "quality_unverified", message: data, meaning: null, change: null },
+      ],
+    });
+    renderRun("done");
+    const notes = await screen.findByTestId("report-developer-notes");
+    expect(within(notes).getAllByRole("listitem", { hidden: true }).map((li) => li.textContent)).toEqual([commit]);
+    expect(screen.getAllByText(commit)).toHaveLength(1);
+    const warnings = screen.getByRole("heading", { name: "Warnings" }).closest("section")!;
+    expect(within(warnings).getAllByRole("listitem").map((li) => li.textContent)).toEqual([data]);
+  });
+});
+
 describe("a phone opens a run's report first (#870)", () => {
   it("shows the run, its name and result first; the list is one tap away", async () => {
     (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
