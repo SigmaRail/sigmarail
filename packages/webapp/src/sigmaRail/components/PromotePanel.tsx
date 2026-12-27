@@ -948,8 +948,8 @@ export function PromotePanel({
                   <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
                     <dt className="text-ink-muted">Strategy</dt>
                     <dd>{[runStrategyName(selectedRun), runVersion(selectedRun)].filter(Boolean).join(", ")}</dd>
-                    <dt className="text-ink-muted">Approved by</dt>
-                    <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the backtest run ${runTimeLabel(selectedRun.run_timestamp)}` : "this backtest run"}</dd>
+                    <dt className="text-ink-muted">Backtest</dt>
+                    <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the run of ${runTimeLabel(selectedRun.run_timestamp)}` : "this run"}</dd>
                     <dt className="text-ink-muted">Account</dt>
                     <dd>{account.display_name}: paper account, no real money</dd>
                     <dt className="text-ink-muted">Trades</dt>

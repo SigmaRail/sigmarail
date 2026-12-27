@@ -15,7 +15,7 @@ import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
 import { TryAgainButton } from "./TryAgainButton";
 
 const OVERRIDE_ASK =
-  "Override the Validator's rejection of this version? Paper can then start on it, once Risk's sign-off on it stands, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
+  "Override the Validator's rejection of this version? A finished run of it with its trading costs stated can then start on paper, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
 
 type Entry =
   | { kind: "sign_off"; at: string; record: EvidenceSignOff }
@@ -256,8 +256,11 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
       </div>
       {recorded ? (
         <p role="status" data-testid="override-recorded" className="mt-1 text-accent">
-          Override recorded. Paper's check now lets this version through, if Risk's sign-off on it stands.
+          Override recorded. The Validator's rejection no longer stops this version from starting on paper.
         </p>
+      ) : null}
+      {expanded && entries.length && !version?.standing_sign_off_id ? (
+        <p data-testid="paper-without-sign-off" className="mt-1 text-ink-muted">Paper trading doesn't need Risk's sign-off.</p>
       ) : null}
       {expanded && entries.length ? (
         <ul data-testid="version-record-list" className="mt-1">

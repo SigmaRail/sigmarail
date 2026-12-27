@@ -22,17 +22,15 @@ export const MAX_RUNNING = 2;
 export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 
 /** The gate's version codes that can change after a start (ADR 0036 rule 2, 0037 rule 2). */
-export type VersionCheckCode = "risk_sign_off_withdrawn" | "validator_rejected" | "validator_accept_missing";
+export type VersionCheckCode = "validator_rejected" | "validator_accept_missing";
 
 const WHAT_CHANGED: Record<VersionCheckCode, string> = {
-  risk_sign_off_withdrawn: "Since this deployment started, Risk withdrew its sign-off on this version.",
   validator_rejected: "Since this deployment started, the Validator rejected this version.",
   validator_accept_missing: "This version doesn't have the Validator's accept, which paper now needs.",
 };
 
 /** The stage bar's Paper chip, in a few words. */
 export const VERSION_CHECK_CHIP: Record<string, string> = {
-  risk_sign_off_withdrawn: "sign-off withdrawn",
   validator_rejected: "Validator rejected",
   validator_accept_missing: "no Validator accept",
 };
@@ -53,13 +51,11 @@ export function versionCheckWords(check: VersionCheck): string {
 }
 
 /**
- * What gets past a failing check, for the stage bar's Next line (Architect, #942). A withdrawn
- * sign-off isn't cleared by a new one: the approval run's sign-off is fixed at admission (ADR 0036),
- * so only a new backtest made after it can go to paper. An override or an accept does clear its code.
+ * What gets past a failing check, for the stage bar's Next line (Architect, #942). An
+ * override or an accept clears its code. A withdrawn Risk sign-off isn't a failing check: paper
+ * doesn't need one (ADR 0149).
  */
 const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
-  risk_sign_off_withdrawn:
-    "Stop it on Deploy. To start this version on paper again after you stop it, Risk signs off again and you deploy a new backtest made after that.",
   validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
   validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
 };

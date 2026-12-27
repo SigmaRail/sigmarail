@@ -24,9 +24,9 @@ const records: evidenceApi.StrategyEvidence = {
   ],
 };
 
-function renderRecords(isOwner: boolean) {
+function renderRecords(isOwner: boolean, evidence = records) {
   jest.mocked(owner.useIsWorkspaceOwner).mockReturnValue(isOwner);
-  jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue(records);
+  jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue(evidence);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <VersionRecords irId="s1" contentHash="hash0001xyz" />
@@ -61,7 +61,9 @@ describe("a version's sign-offs and decisions (#934)", () => {
     expect(override).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Costs are stated in the run's settings." } });
     fireEvent.click(override);
-    expect(screen.getByTestId("override-confirm")).toHaveTextContent(/^Override the Validator's rejection of this version\? Paper can then start on it, once Risk's sign-off on it stands/);
+    expect(screen.getByTestId("override-confirm")).toHaveTextContent(
+      /^Override the Validator's rejection of this version\? A finished run of it with its trading costs stated can then start on paper, although the Validator rejected it\. The override is recorded with your reason and stays on the record\./,
+    );
     expect(evidenceApi.overrideValidatorRejection).not.toHaveBeenCalled();
     // Once the refetch shows the override, the list stays open on the owner's entry (#934 review).
     jest.mocked(evidenceApi.fetchStrategyEvidence).mockResolvedValue({
@@ -73,10 +75,25 @@ describe("a version's sign-offs and decisions (#934)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
     await waitFor(() => expect(evidenceApi.overrideValidatorRejection).toHaveBeenCalledWith("d2", "Costs are stated in the run's settings."));
-    expect(await screen.findByTestId("override-recorded")).toBeTruthy();
+    expect((await screen.findByTestId("override-recorded")).textContent).toBe(
+      "Override recorded. The Validator's rejection no longer stops this version from starting on paper.",
+    );
     await waitFor(() => expect(screen.getAllByTestId("record-override")).toHaveLength(2));
     expect(screen.getByTestId("version-record-list")).toBeTruthy();
     expect(screen.getByTestId("override-recorded")).toBeTruthy();
+  });
+
+  it("with no standing Risk sign-off, the opened records say paper doesn't need one (ADR 0149)", async () => {
+    renderRecords(false);
+    expect((await screen.findByTestId("paper-without-sign-off")).textContent).toBe("Paper trading doesn't need Risk's sign-off.");
+    fireEvent.click(screen.getByRole("button", { name: "Hide records" }));
+    expect(screen.queryByTestId("paper-without-sign-off")).toBeNull();
+  });
+
+  it("with a standing Risk sign-off, the opened records don't add that line", async () => {
+    renderRecords(false, { ...records, versions: [{ ...records.versions[0]!, standing_sign_off_id: "s1" }] });
+    await screen.findByTestId("version-record-list");
+    expect(screen.queryByTestId("paper-without-sign-off")).toBeNull();
   });
 
   it("says a refused override and keeps the reason", async () => {
