@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Refined by:** [0150](0150-always-on-paper-container.md) (2026-12-27, #1543, the owner): on paper, SigmaRail's saved account is authoritative, since LEAN's own broker keeps none.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.5 and 4.6
 
 ## Decision

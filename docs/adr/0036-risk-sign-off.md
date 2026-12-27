@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, #129)
 - **Date:** 2026-12-01
+- **Refined by:** [0149](0149-paper-without-sign-off.md) (2026-12-27, #1543, the owner): the sign-off is required for live only. Recording one is unchanged.
 - **Context doc:** none yet; implements ADR 0035 rule 3 and its MCP consequence. Builds on 0014, 0026 and 0027.
 
 ## Decision

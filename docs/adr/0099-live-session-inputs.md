@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8)
 - **Date:** 2026-12-09
+- **Refined by:** [0150](0150-always-on-paper-container.md) (2026-12-27, #1543, the owner): rules 1, 2, 4 and 5: the session file also holds price bars, held tickers come from the saved account, cash and account type are stated at the start, and the broker is LEAN's own.
 - **Amended:** 2026-12-10 (#883, the build's open points), accepted by the Lead 2026-12-10 (ADR 0065 rule 8). Each item fixes what the rule it names left to the build:
   - **Rule 5, `mode`.** Only a paper spec carries `mode`, and its one value is `paper`. A backtest spec has no `mode` field, and `mode: backtest` is refused, so each run has one spelling. Absence is a fixed meaning, not a fallback (0007). `parse_run_spec` gains a second, paper-only field set beside the backtest's, and every existing backtest spec keeps its hash.
   - **Rules 2–3, what the hash is checked against.**

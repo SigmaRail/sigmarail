@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-01, #130)
 - **Date:** 2026-12-01
+- **Refined by:** [0149](0149-paper-without-sign-off.md) (2026-12-27, #1543, the owner): rule 3: its Risk check applies to live only. The Validator's `accept` is still needed for paper.
 - **Amended:** 2026-12-11 (#917 review item 4, #904), rule 2, accepted by the Lead 2026-12-11 (ADR 0065 rule 8). **Only the owner clears a rejection on a version.**
   - A rejection on a content hash stands until an owner override names it (rule 4). A later `accept` on the same hash is recorded, but it no longer clears the rejection.
   - Why: roles are declared, not authenticated (0036 rule 6), so anyone with the MCP could record an `accept` declared as Validator and undo a rejection. That has the same effect as the override, which rule 4 keeps for the owner alone.
