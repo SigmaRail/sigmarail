@@ -1109,6 +1109,17 @@ describe("the chart reaches the run's last session while shares are held (#1603)
     expect(new Set(askedTo())).toEqual(new Set(["2024-03-07"]));
   });
 
+  it("reaches the last session from a closed trade whose orders were cut short, while the run lists an open lot", async () => {
+    // The orders read end with every share sold; only the run's list says shares are held.
+    const orders = [ORDERS[0], { ...ORDERS[2], fillQuantity: -40, quantity: -40 }];
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: 2, truncated: true, total: 2500 });
+    renderModal(CLOSED_TRADE, undefined, LAST_SESSION);
+    await screen.findByTestId("campaign-orders-cut-short");
+    await waitFor(() => expect(screen.getByText(/6 bars/)).toBeInTheDocument());
+    // Without the lot, 21 Feb + 15 days is 7 Mar.
+    expect(askedTo().at(-1)).toBe(LAST_SESSION);
+  });
+
   it("keeps the later end when the run's last session is inside the window", async () => {
     runHolds([OPEN_LOT]);
     renderModal(OPEN_LOT);

@@ -226,7 +226,7 @@ export function TradeCandlestickModal({
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;
-  // Of orders cut short, the last one read isn't the campaign's last: the chart ends by the trade's own.
+  // Of orders cut short, the last one read isn't the campaign's last: the trade's own end stands in for it.
   const campaignEnd =
     fillDates.length > 0 && !ordersCutShort
       ? fillDates.reduce((a, b) => (a > b ? a : b), fillDates[0]!)
