@@ -1505,31 +1505,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         stop = float(record["attach_stop"])
         self._protective = getattr(self, "_protective", {})
         existing = self._protective.get(ticker)
-        if existing is not None and self._orders[existing]["status"] in ("pending", "partially_filled"):
+        if existing is not None and self._orders[existing]["status"] not in ("pending", "partially_filled"):
+            existing = None
+        if existing is not None and self._orders[existing].get("entry_order_id") == record["order_id"]:
             self._update_stop(existing, -held, stop)  # a later fill of the same entry
             return
-        bar = self._last_bar_of(self.Securities[symbol])
-        entry_session, entry_fill = (bar[0] if bar is not None else None), None
-        if record["order_type"] == "moc":
-            # ADR 0096 rule 5: the entry filled at its decision session's close, after that
-            # session's bar; the stop rests from the next session and is never judged on it.
-            entry_session = record["submitted_for"]
-        elif bar is not None and record.get("fill_price") is not None:
-            # #248: the fill judgement says whether the entry filled at the open; its recorded
-            # price carries slippage and costs. A market-on-open entry always fills at the open.
-            # An entry of unknown type (no record, #224) isn't known to have filled at the open.
-            at_open = record.get("entry_at_open")
-            if at_open is None:
-                at_open = record["order_type"] == "moo"
-            entry_fill = daily_fills.attached_stop_in_entry_bar(stop, bool(at_open), bar[1], record["order_type"])
-        ticket = self.StopMarketOrder(symbol, -held, stop, False, f"v3:attach_stop:{record['order_id']}")
-        order_id = int(ticket.OrderId)
-        if order_id <= 0:
+        entry_session, entry_fill = self._entry_bar_stop(symbol, record, stop)
+        if existing is not None and entry_fill is None:
+            self._update_stop(existing, -held, stop)  # an add whose bar didn't reach its stop
             return
-        early = self._orders.get(order_id)  # the submission event may already have been recorded
-        self._uncount_record_bytes(early)
-        self._orders[order_id] = {
-            "order_id": order_id, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
+        stop_record = {
+            "order_id": 0, "symbol": ticker, "quantity": -held, "order_type": PROTECTIVE_STOP,
             "tag": f"v3:attach_stop:{record['order_id']}", "setup": record.get("setup"),
             "submitted_for": record["submitted_for"], "status": "pending", "fill_price": None,
             "fill_quantity": 0, "fees": 0.0, "events": [], "stop": stop, "entry_order_id": record["order_id"],
@@ -1539,11 +1525,65 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         }
         if record.get("data_through") is not None:
             # It works only in sessions after its entry's data date, as the entry did (ADR 0096).
-            self._orders[order_id]["data_through"] = record["data_through"]
+            stop_record["data_through"] = record["data_through"]
+        if existing is not None:
+            self._replace_stop_in_this_bar(existing, symbol, stop_record)
+            return
+        ticket = self.StopMarketOrder(symbol, -held, stop, False, stop_record["tag"])
+        order_id = int(ticket.OrderId)
+        if order_id <= 0:
+            return
+        early = self._orders.get(order_id)  # the submission event may already have been recorded
+        self._uncount_record_bytes(early)
+        stop_record["order_id"] = order_id
         if early is not None:
-            self._orders[order_id].update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
-        self._protective[ticker] = order_id
-        self._count_record_bytes(self._orders[order_id])
+            stop_record.update({k: early[k] for k in ("status", "fill_price", "fill_quantity", "fees", "events")})
+        self._keep_stop_record(stop_record)
+
+    def _entry_bar_stop(self, symbol, record, stop):
+        """``(session, fill)`` of a filled entry's own bar for its attached ``stop``; the fill is
+        None when that bar didn't reach the stop (rule 4)."""
+        if record["order_type"] == "moc":
+            # ADR 0096 rule 5: the entry filled at its decision session's close, after that
+            # session's bar; the stop rests from the next session and is never judged on it.
+            return record["submitted_for"], None
+        bar = self._last_bar_of(self.Securities[symbol])
+        if bar is None:
+            return None, None
+        if record.get("fill_price") is None:
+            return bar[0], None
+        # #248: the fill judgement says whether the entry filled at the open; its recorded
+        # price carries slippage and costs. A market-on-open entry always fills at the open.
+        # An entry of unknown type (no record, #224) isn't known to have filled at the open.
+        at_open = record.get("entry_at_open")
+        if at_open is None:
+            at_open = record["order_type"] == "moo"
+        return bar[0], daily_fills.attached_stop_in_entry_bar(stop, bool(at_open), bar[1], record["order_type"])
+
+    def _keep_stop_record(self, stop_record):
+        self._orders[stop_record["order_id"]] = stop_record
+        self._protective[stop_record["symbol"]] = stop_record["order_id"]
+        self._count_record_bytes(stop_record)
+
+    def _replace_stop_in_this_bar(self, existing, symbol, stop_record):
+        """#1545: an add's stop that the add's own bar reached sells in that bar, before the
+        decision at its close (ADR 0096 rule 5).
+
+        LEAN only queues an update to the resting stop, and works the queue when the decision
+        submits its first order: too late, the decision has already sold the same shares. A
+        submission is worked at once, so the add's stop is a new order in place of the old one.
+        LEAN passes over an order whose time is the current step's, so this one is timed a
+        second earlier. It can fill inside its submission, so its record is written first."""
+        self.Transactions.CancelOrder(existing, "replaced by the stop of an add")
+        self._orders[existing]["status"] = "canceled"
+        self._orders[existing]["cancel_requested"] = True
+        request = SubmitOrderRequest(  # noqa: F405 (LEAN)
+            OrderType.StopMarket, SecurityType.Equity, symbol, stop_record["quantity"],  # noqa: F405 (LEAN)
+            stop_record["stop"], 0, self.UtcTime - timedelta(seconds=1), stop_record["tag"])
+        self.Transactions.SetOrderId(request)
+        stop_record["order_id"] = int(request.OrderId)
+        self._keep_stop_record(stop_record)
+        self.Transactions.AddOrder(request)
 
     def _sync_after_placement(self, placed):
         """#763: sync the protective stops with this decision's ``(intent, order_id)`` pairs; an
