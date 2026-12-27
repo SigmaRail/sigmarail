@@ -1,4 +1,5 @@
 import json
+import uuid
 from unittest.mock import patch
 
 import httpx
@@ -406,6 +407,37 @@ def test_submitted_backtest_is_assigned_to_the_active_workspace(user, tenant, te
     assert reference.status == "running"
 
 
+def test_a_job_id_in_the_request_body_is_ignored(user, tenant, tenant_membership_factory):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceStrategyReference.objects.create(
+        tenant=tenant, owner_user=user, created_by=user, ir_id="strategy-a",
+        spec=example("spy-buy-and-hold"), spec_schema_version=3, content_hash="f" * 64, synced=True,
+    )
+    client = APIClient()
+    client.force_authenticate(user=user)
+    server_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
+    with patch("apps.sigmarail_bridge.views.uuid.uuid4", return_value=server_id):
+        response = client.post(
+            "/api/backtests/jobs",
+            {
+                "job_id": "run-without-an-owner-row",
+                "_sigmarail_job_id": "run-without-an-owner-row",
+                "ir_id": "strategy-a",
+                "start_date": "2025-01-01",
+                "end_date": "2026-01-01",
+                "extra_env": {"initial-cash": "250000", "benchmark": "SPY"},
+                "cost_assumptions": STATED_COSTS,
+            },
+            format="json",
+            HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id),
+        )
+
+    assert response.status_code == 202, response.json()
+    assert response.json()["job_id"] == response.json()["run_id"] == str(server_id)
+    reference = WorkspaceBacktestReference.objects.get()
+    assert (reference.job_id, reference.run_id) == (str(server_id), str(server_id))
+
+
 @pytest.mark.parametrize("path", ["/api/backtests/jobs", "/api/backtests/jobs/visible-job"])
 def test_backtest_status_exposes_recorded_result_metrics(path, user, tenant, tenant_membership_factory):
     tenant_membership_factory(user=user, tenant=tenant)
@@ -739,8 +771,9 @@ def test_deployment_catalog_hides_other_workspaces_and_unassigned_legacy_deploym
         "/api/live/promotion-gate?ir_id=private-strategy&approval_backtest_run_id=private-job",
     ],
 )
+@pytest.mark.parametrize("method", ["get", "head"])
 def test_detail_and_compare_routes_reject_other_workspace_records(
-    path, user, tenant, tenant_factory, tenant_membership_factory
+    method, path, user, tenant, tenant_factory, tenant_membership_factory
 ):
     other_workspace = tenant_factory()
     tenant_membership_factory(user=user, tenant=tenant)
@@ -764,10 +797,58 @@ def test_detail_and_compare_routes_reject_other_workspace_records(
     client.force_authenticate(user=user)
 
     with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
-        response = client.get(path, HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+        response = getattr(client, method)(path, HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
 
     assert response.status_code == 404
     upstream.assert_not_called()
+
+
+def test_a_head_request_for_the_jobs_list_covers_only_this_workspace(
+    user, tenant, tenant_factory, tenant_membership_factory
+):
+    tenant_membership_factory(user=user, tenant=tenant)
+    WorkspaceBacktestReference.objects.create(
+        tenant=tenant_factory(), ir_id="private-strategy", job_id="private-job", run_id="private-job",
+    )
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request") as upstream:
+        listed = client.get("/api/backtests/jobs", **headers)
+        head = client.head("/api/backtests/jobs", **headers)
+
+    assert listed.json() == {"jobs": [], "count": 0}
+    assert head.status_code == 200
+    # The bytes of {"jobs":[],"count":0}.
+    assert head["Content-Length"] == "21"
+    upstream.assert_not_called()
+
+
+@pytest.mark.parametrize("path, key, record", [
+    ("/api/backtests/optimize/sessions", "sessions", {"session_id": "private-session"}),
+    ("/api/live/deployments", "deployments", {"deployment_id": "private-deployment"}),
+])
+def test_a_head_request_for_a_list_has_the_length_of_the_filtered_list(
+    path, key, record, user, tenant, tenant_membership_factory
+):
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    upstream_response = httpx.Response(
+        200,
+        request=httpx.Request("GET", f"http://studio-api.internal:8001{path}"),
+        json={key: [record], "count": 1},
+    )
+
+    with patch("apps.sigmarail_bridge.views.dispatch_api_request", return_value=upstream_response):
+        listed = client.get(path, **headers)
+        head = client.head(path, **headers)
+
+    assert listed.json()[key] == []
+    assert head.status_code == 200
+    assert head["Content-Length"] == listed["Content-Length"]
 
 
 def test_unassigned_legacy_backtest_cannot_be_cancelled(user, tenant, tenant_membership_factory):
