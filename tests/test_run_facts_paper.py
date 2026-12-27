@@ -138,7 +138,7 @@ def test_paper_rows_have_the_same_keys_as_backtest_rows(tmp_path):
               "decisions": [document["decision"]], "slot_records": [document["slot_record"]],
               "sessions": [], "orders": document["orders"], "corporate_actions": [], "benchmark": {},
               "universe_classification": {"rows": 3, "not_pit": 1}}
-    for view in run_facts.VIEWS:
+    for view in run_facts.PAGED_VIEWS:
         backtest = get_run_facts(_Client(record), "00000000-0000-0000-0000-000000000329", view)
         paper = get_paper_run_facts(folder, view, DAYS[1], DAYS[1])
         assert set(paper) - set(backtest) == {"unreadable"}
@@ -233,8 +233,8 @@ def test_slot_views_keep_only_the_requested_tickers(tmp_path):
         ("AAA", True), ("BBB", True), ("CCC", False)]
 
 
-@pytest.mark.parametrize("view", run_facts.VIEWS)
-def test_each_view_pages_at_260_sessions_with_a_cursor(tmp_path, view):
+@pytest.mark.parametrize("view", run_facts.PAGED_VIEWS)
+def test_each_paged_view_pages_at_260_sessions_with_a_cursor(tmp_path, view):
     folder = _monitor(tmp_path)
     first = get_paper_run_facts(folder, view)
 
