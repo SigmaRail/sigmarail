@@ -33,6 +33,7 @@ COPY trading_lab/ /workspace/trading_lab/
 COPY deploy/lean/lean.json /workspace/deploy/lean/lean.json
 COPY packages/backtest-worker/entrypoint.sh /app/scripts/runtime/backtest-worker-entrypoint.sh
 COPY deploy/lean/lean.json /app/lean-workspace/lean.json
+COPY deploy/lean/data/ /app/lean-workspace/data/
 
 RUN uv pip install --python /pkgs/.venv/bin/python lean==1.0.229 \
   && chmod +x /app/scripts/runtime/backtest-worker-entrypoint.sh

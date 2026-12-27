@@ -213,7 +213,7 @@ services:
         - action: rebuild
           path: ../trading_lab
         - action: rebuild
-          path: ../deploy/lean/lean.json
+          path: ../deploy/lean
     labels:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
