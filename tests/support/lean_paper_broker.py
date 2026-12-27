@@ -3,8 +3,12 @@
 LEAN has no price feed here: every bar is made up below and handed to the security with
 ``set_market_price``. Each fact the test checks is one JSON line in ``/Results/records.jsonl``.
 
-``stage`` = ``trade``: a market-on-open buy sent before the open, then a protective stop.
-``stage`` = ``restart``: no orders; report the cash and shares the account started with.
+The ticker is subscribed daily with raw prices, as ``lean_algorithm.py`` does. LEAN's default
+fill model stays: ``SigmaRailDailyFillModel`` isn't used.
+
+``stage`` = ``trade``: a market-on-open buy sent before the open, then two sell stops, then a
+buy that needs the unsettled cash.
+``stage`` = ``restart``: only that last buy, from the account the second start was given.
 """
 
 import json
@@ -22,7 +26,8 @@ class PaperBrokerProof(QCAlgorithm):
         self.set_brokerage_model(BrokerageName.DEFAULT, AccountType.CASH)
         self.set_benchmark(lambda _: 0)
         # No set_cash: the cash must come from the broker's own setting.
-        self.security = self.add_equity(self.get_parameter("ticker"), Resolution.MINUTE)
+        self.security = self.add_equity(self.get_parameter("ticker"), Resolution.DAILY)
+        self.security.set_data_normalization_mode(DataNormalizationMode.RAW)
         self.symbol = self.security.symbol
         self.security.set_fee_model(ConstantFeeModel(1))
         self.stage = self.get_parameter("stage")
@@ -58,15 +63,24 @@ class PaperBrokerProof(QCAlgorithm):
         self.security.set_market_price(
             TradeBar(start, self.symbol, open_, high, low, close, 1000, MINUTE))
 
+    def buy_with_unsettled_cash(self):
+        # The limit is below the last price, 19.45, so the order can only wait or be refused.
+        ticket = self.limit_order(self.symbol, 440, 19.00)
+        self.note("order", name="spend", id=ticket.order_id)
+
     def tick(self):
         now = self.security.local_time
         self.ticks += 1
         self.note(
             "tick", local=now.isoformat(), step=self.step, tradable=bool(self.security.is_tradable),
-            subscribed=any(c.symbol == self.symbol for c in self.subscription_manager.subscriptions),
+            subscriptions=sorted(
+                [str(c.resolution), bool(c.is_internal_feed)]
+                for c in self.subscription_manager.subscriptions if c.symbol == self.symbol),
         )
         if self.stage == "restart":
-            if self.ticks == 3:
+            if self.ticks == 1:
+                self.buy_with_unsettled_cash()
+            elif self.ticks == 3:
                 self.finish()
             return
         self.trade(now)
@@ -84,19 +98,25 @@ class PaperBrokerProof(QCAlgorithm):
         elif self.step == "first bar" and now >= self.open + MINUTE:
             self.bar("first", self.open, 20.10, 20.40, 20.05, 20.30)
             self.step = "stop"
-        elif self.step == "stop" and self.fills:
-            ticket = self.stop_market_order(self.symbol, -40, 19.50)
-            self.note("order", name="stop", id=ticket.order_id)
-            self.step = "above the stop"
-        elif self.step == "above the stop" and now >= self.open + 2 * MINUTE:
-            self.bar("above", self.open + MINUTE, 20.30, 20.35, 19.60, 19.90)
-            self.step = "through the stop"
-        elif self.step == "through the stop" and now >= self.open + 3 * MINUTE:
-            self.bar("through", self.open + 2 * MINUTE, 19.80, 19.90, 19.40, 19.45)
+        elif self.step == "stop" and self.fills and now.second:
+            # Placed inside a minute, so that minute's bar starts before the stops and ends after.
+            self.placed = now.replace(second=0, microsecond=0)
+            for name, quantity, price in (("higher stop", -10, 19.70), ("stop", -40, 19.50)):
+                ticket = self.stop_market_order(self.symbol, quantity, price)
+                self.note("order", name=name, id=ticket.order_id)
+            self.step = "second bar"
+        elif self.step == "second bar" and now >= self.placed + MINUTE:
+            self.bar("second", self.placed, 20.30, 20.35, 19.60, 19.90)
+            self.step = "third bar"
+        elif self.step == "third bar" and now >= self.placed + 2 * MINUTE:
+            self.bar("third", self.placed + MINUTE, 19.80, 19.90, 19.40, 19.45)
             self.step = "watch"
             # The bar stays the latest one, so an order that isn't closed would fill again.
             self.done_at = now + timedelta(seconds=20)
         elif self.step == "watch" and now >= self.done_at:
+            self.buy_with_unsettled_cash()
+            self.step = "end"
+        elif self.step == "end":
             self.finish()
 
     def finish(self):
@@ -117,6 +137,3 @@ class PaperBrokerProof(QCAlgorithm):
     def on_securities_changed(self, changes):
         for security in changes.removed_securities:
             self.note("removed", symbol=str(security.symbol))
-
-    def on_dividends(self, dividends):
-        self.note("dividends", count=len(list(dividends.keys())))

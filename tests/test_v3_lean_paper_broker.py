@@ -7,11 +7,20 @@ session a minute or two after the start, on every day of the week, in a time zon
 start falls between 12:00 and 13:00, so no run crosses midnight.
 
 * The seed price is 20.00. The market-on-open buy of 100 is sent before the open.
-* First bar of the session: opens at 20.10, where the buy fills. Then a stop sells 40 at 19.50.
-* Second bar: low 19.60, above the stop. Third bar: opens at 19.80, low 19.40, so it sells at 19.50.
-* Each order costs 1. Cash: 10,000 - 2,010 - 1 - 1 = 7,988, and the sale's 780 is unsettled.
+* First bar of the session: opens at 20.10, where the buy fills. Then two stops are placed: sell
+  10 at 19.70 and sell 40 at 19.50.
+* Second bar: starts before the stops were placed and ends after. Its low is 19.60, so LEAN sells
+  the 10 at 19.70. Third bar: opens at 19.80, low 19.40, so it sells the 40 at 19.50.
+* Each fill costs 1. Cash: 10,000 - 2,010 - 3 = 7,987. The sales' 197 + 780 = 977 is unsettled.
+* A buy of 440 at the last price, 19.45, needs 8,558 + 1 for the fee: more than the settled cash.
 
-A second start is given that account as ``live-cash-balance`` and ``live-holdings``.
+A second start is given that account as ``live-cash-balance`` and ``live-holdings``. This test adds
+the unsettled 977 to the cash itself.
+
+**Limits.** The ticker is subscribed daily, as our algorithm subscribes it, but the fills come from
+LEAN's default equity fill model. ``SigmaRailDailyFillModel``, which our algorithm sets, is not run
+here, so this says nothing about how our own stops, limits or market orders fill. Dividends aren't
+tested.
 
 Run with ``SIGMARAIL_LEAN_SMOKE=1 pytest tests/test_v3_lean_paper_broker.py``.
 """
@@ -190,7 +199,7 @@ def restarted(traded: Start, tmp_path_factory: pytest.TempPathFactory) -> Start:
         "symbol": {"value": TICKER, "id": traded.one("start")["symbol_id"]},
         "a": account["average_price"], "q": account["shares"], "p": 19.45,
     }
-    cash = account["cash"] + account["unsettled"]
+    cash = account["cash"] + account["unsettled"]  # our sum: LEAN's setting has no unsettled cash
     return start_lean(tmp_path_factory.mktemp("paper-restart"), "restart", cash, [holding], limit=180)
 
 
@@ -200,6 +209,12 @@ def when(record: dict[str, Any], key: str = "clock") -> datetime:
 
 def fills(start: Start) -> list[dict[str, Any]]:
     return [e for e in start.of("order event") if e["quantity"] != 0]
+
+
+def spend_statuses(start: Start) -> list[str]:
+    """What LEAN answered to the buy that needs 8,559."""
+    order = start.one("order", name="spend")
+    return [e["status"] for e in start.of("order event") if e["id"] == order["id"]]
 
 
 @pytest.mark.parametrize("hour", range(24))
@@ -240,11 +255,19 @@ def test_scheduled_events_and_the_clock_run_with_no_price_arriving(traded: Start
 
 
 @lean
-def test_the_security_stays_tradable_without_a_feed(traded: Start) -> None:
-    ticks = traded.of("tick")
-    assert ticks
-    assert [t for t in ticks if not (t["tradable"] and t["subscribed"])] == []
-    assert traded.of("removed") == []
+@pytest.mark.parametrize("name", ["traded", "restarted"])
+def test_a_daily_ticker_stays_subscribed_and_tradable_without_a_feed(
+    name: str, request: pytest.FixtureRequest
+) -> None:
+    """Live LEAN adds a minute feed of its own beside a daily one, and keeps both with no feed."""
+    start = request.getfixturevalue(name)
+    ticks = start.of("tick")
+    assert len(ticks) >= 3
+    assert [t for t in ticks if not t["tradable"]] == []
+    # [resolution, whether LEAN added it for itself]
+    both = [["DAILY", False], ["MINUTE", True]]
+    assert [t for t in ticks if t["subscriptions"] != both] == []
+    assert start.of("removed") == []
 
 
 @lean
@@ -263,21 +286,39 @@ def test_the_stop_fills_once_at_its_price(traded: Start) -> None:
     mine = [f for f in fills(traded) if f["id"] == order["id"]]
     assert [(f["quantity"], f["price"], f["fee"]) for f in mine] == [(-40.0, 19.50, 1.0)]
     # The bar before stayed above the stop.
-    assert when(mine[0], "wall") >= when(traded.one("bar", name="through"), "wall")
-    assert len(fills(traded)) == 2
+    assert when(mine[0], "wall") >= when(traded.one("bar", name="third"), "wall")
+    assert len(fills(traded)) == 3
 
 
 @lean
-def test_the_sale_is_unsettled_cash(traded: Start) -> None:
+def test_lean_fills_a_stop_on_a_bar_that_started_before_it(traded: Start) -> None:
+    """LEAN's default model asks only that the bar ends after the order. ADR 0150 rule 3 is
+    stricter, a bar that starts after the order, so our own fill rules must check it."""
+    order = traded.one("order", name="higher stop")
+    bar = traded.one("bar", name="second")
+    bar_start = when(bar, "start") + (traded.opens_utc - traded.opens)
+    assert bar_start < when(order) < bar_start + MINUTE
+    mine = [f for f in fills(traded) if f["id"] == order["id"]]
+    assert [(f["quantity"], f["price"], f["fee"]) for f in mine] == [(-10.0, 19.70, 1.0)]
+    assert when(bar, "wall") <= when(mine[0], "wall") < when(traded.one("bar", name="third"), "wall")
+
+
+@lean
+def test_the_sales_are_unsettled_cash_that_lean_will_not_spend(traded: Start) -> None:
     account = traded.one("account")
-    assert (account["cash"], account["unsettled"]) == (7_988.0, 780.0)
-    assert (account["shares"], account["average_price"]) == (60.0, 20.10)
+    assert (account["cash"], account["unsettled"]) == (7_987.0, 977.0)
+    assert (account["shares"], account["average_price"]) == (50.0, 20.10)
+    assert spend_statuses(traded) == ["INVALID"]
+    refusal = traded.one("order event", id=traded.one("order", name="spend")["id"])
+    assert "Insufficient buying power" in refusal["message"]
 
 
 @lean
-def test_a_second_start_has_the_cash_and_shares_it_was_given(restarted: Start) -> None:
-    """LEAN keeps no unsettled cash across the start: all 8,768 is settled, spendable cash."""
+def test_a_second_start_can_spend_all_the_cash_it_was_given(restarted: Start) -> None:
+    """LEAN takes the cash and shares it is given, and treats all that cash as settled: it accepts
+    the buy that the first start refused. The order waits; it isn't filled here."""
     account = restarted.one("account")
-    assert (account["shares"], account["average_price"]) == (60.0, 20.10)
-    assert (account["cash"], account["unsettled"]) == (8_768.0, 0.0)
-    assert restarted.of("order event") == []
+    assert (account["shares"], account["average_price"]) == (50.0, 20.10)
+    assert (account["cash"], account["unsettled"]) == (8_964.0, 0.0)
+    assert spend_statuses(restarted) == ["SUBMITTED"]
+    assert len(restarted.of("order event")) == 1
