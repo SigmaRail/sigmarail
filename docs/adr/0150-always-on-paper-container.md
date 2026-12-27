@@ -172,7 +172,10 @@ Rejected:
 
 - **Order of work, each its own issue, none before acceptance:**
   1. Rule 3, proved in the real LEAN image over several days without a restart.
-  2. 0149's gate change, then the owner's paper key and a first start of the example.
+  2. 0149's gate change, then the owner's paper key and a first start. *Proposed order:*
+     - **First, `research-964-growth-breakout-at-open`.** It already decides before the open and needs no edit.
+     - **Second, `leader_breakout_four_rule_draft`.** It has never been backtested. Today it decides at the close, so it needs a saved copy that decides before the open. Every order it sends is for the next session, and it reads the same completed day either way.
+     - **Neither needs step 3 or the paid feed.** Both would start in cash: both buy only after the same market score has been at least 0.5 for three sessions, and it was 0.37 on 2026-12-24 (last at 0.5 on 2026-11-04). The run is still useful, because it tests the files, the wake-up and the decision, but no order.
   3. #819 as 0098 describes it (rule 4). Its two measurements, the two-minute rebuild and the volume estimate, need no paper account, so they can come first.
   4. #1523, so an alert reaches a person. It can be built beside #819.
   5. Rule 7, dividends in the report.
