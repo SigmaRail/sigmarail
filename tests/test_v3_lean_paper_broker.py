@@ -229,6 +229,7 @@ def test_scheduled_events_and_the_clock_run_with_no_price_arriving(traded: Start
     quiet_from = when(traded.one("bar", name="seed"), "wall")
     quiet_to = when(traded.one("bar", name="first"), "wall")
     quiet = [t for t in traded.of("tick") if quiet_from < when(t, "wall") < quiet_to]
+    print(f"\n{len(quiet)} scheduled events in {quiet_to - quiet_from} with no price")
     assert quiet_to - quiet_from >= MINUTE
     # An event is due every 5 seconds. Allow a slow machine to miss a few, not to stop.
     assert len(quiet) >= math.floor((quiet_to - quiet_from).total_seconds() / 5 * 0.7)

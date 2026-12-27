@@ -41,8 +41,9 @@ class PaperBrokerProof(QCAlgorithm):
 
     def note(self, kind, **facts):
         wall = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+        clock = self.utc_time.replace(tzinfo=None).isoformat()  # LEAN gives this one a time zone
         with open("/Results/records.jsonl", "a", encoding="utf-8") as out:
-            out.write(json.dumps({"kind": kind, "wall": wall, "clock": self.utc_time.isoformat(), **facts}) + "\n")
+            out.write(json.dumps({"kind": kind, "wall": wall, "clock": clock, **facts}) + "\n")
 
     def account(self):
         return {
