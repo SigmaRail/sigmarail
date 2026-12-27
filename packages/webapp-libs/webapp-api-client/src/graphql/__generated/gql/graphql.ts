@@ -3106,7 +3106,7 @@ export type Query = {
   paymentIntent?: Maybe<StripePaymentIntentType>;
   /** Get restore records for a tenant */
   restoreRecords?: Maybe<RestoreRecordConnection>;
-  /** Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. A paper deployment's sessions read the same way with run "paper:<deploymentId>" (ADR 0099 rule 6), as each session's record in sigmarailLiveDeployment gives it. */
+  /** Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, portfolio, risk, execution or series. Every view except series returns at most 260 sessions per read from the session from or the cursor through to, optionally only for tickers. The series view returns the whole run in one read, without pages: for each session, the strategy's equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at 100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines. Studio and SigmaRail MCP both read runs through it. A paper deployment's sessions read the same way with run "paper:<deploymentId>" (ADR 0099 rule 6), as each session's record in sigmarailLiveDeployment gives it. */
   runFacts?: Maybe<Scalars['GenericScalar']['output']>;
   scimTokens?: Maybe<ScimTokenConnection>;
   /** Compare two tenant-owned backtest reports and their principal performance metrics. */

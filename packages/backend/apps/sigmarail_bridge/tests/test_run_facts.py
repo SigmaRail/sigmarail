@@ -66,8 +66,14 @@ def _studio_query() -> str:
     return match.group(1)
 
 
+def _mcp_operation() -> str:
+    if not MCP_OPERATION.is_file():
+        pytest.skip("the MCP server package is not in this checkout")
+    return MCP_OPERATION.read_text()
+
+
 def _mcp_query() -> str:
-    return "\n".join(line for line in MCP_OPERATION.read_text().splitlines() if not line.startswith("#"))
+    return "\n".join(line for line in _mcp_operation().splitlines() if not line.startswith("#"))
 
 
 def _post(client, query, variables):
@@ -128,6 +134,51 @@ def test_a_run_the_tenant_does_not_own_is_not_found(user, tenant):
 
     assert facts["code"] == orders["code"] == "not_found"
     connect.assert_not_called()
+
+
+def test_the_series_view_returns_the_whole_run_to_its_owner(user, tenant, tenant_membership_factory):
+    """#1554: through the query both clients send, with no page to continue."""
+    _run(user, tenant)
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "run": "run-329", "view": "series"}
+    with patch("apps.sigmarail_bridge.graphql._clickhouse_client", side_effect=lambda: _Client()):
+        facts = _post(client, _mcp_query(), variables)
+
+    assert [(row["session"], row["equity"], row["exposure"]) for row in facts["rows"]] == [
+        (day, 20.0, 0.5) for day in DAYS]
+    assert (facts["sessions_total"], facts["next_cursor"]) == (3, None)
+    assert facts["benchmark"] == {
+        "ticker": None, "reason": "The benchmark's prices weren't saved with this run, so it has no benchmark line."}
+
+
+def test_another_workspaces_series_reads_as_a_run_that_does_not_exist(
+        user, tenant, tenant_factory, tenant_membership_factory):
+    _run(user, tenant_factory(), "run-other")
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    variables = {"tenantId": to_global_id("TenantType", tenant.id), "view": "series"}
+    with patch("apps.sigmarail_bridge.graphql._clickhouse_client") as connect:
+        other = _post(client, _mcp_query(), {**variables, "run": "run-other"})
+        missing = _post(client, _mcp_query(), {**variables, "run": "no-such-run"})
+
+    assert other == missing == {"error": "Backtest run not found.", "code": "not_found"}
+    connect.assert_not_called()
+
+
+def test_only_the_paged_views_are_described_as_limited_to_260_sessions():
+    described = " ".join(Query._meta.fields["run_facts"].description.split())
+    tool = " ".join(_mcp_operation().split())
+    for text in (described, tool):
+        assert text.count("260 sessions") == 1
+        assert "Every view except series returns at most 260 sessions per read" in text
+        assert (
+            "The series view returns the whole run in one read, without pages: for each session, the strategy's "
+            "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
+            "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
+            "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines.") in text
 
 
 def test_the_mcp_serves_run_facts_in_place_of_the_session_record_tool():
