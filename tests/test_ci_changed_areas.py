@@ -41,6 +41,9 @@ def on(*names: str) -> dict[str, bool]:
     # The unit job checks the staging stack and the frontend container (#1344).
     (["deploy/compose.primary.yml"], on("python")),
     (["deploy/frontend-dev.Dockerfile"], on("python")),
+    (["packages/backtest-worker/entrypoint.sh"], on("python", "e2e", "e2e_lean")),
+    (["deploy/lean/data/symbol-properties/symbol-properties-database.csv"],
+     on("python", "lean", "e2e_lean")),
     (["packages/webapp/package.json"], on("python", "webapp", "e2e")),
     # The unit job regenerates the lineage manifests and checks the extension contracts (#928):
     # their tools, inputs and outputs all run it.

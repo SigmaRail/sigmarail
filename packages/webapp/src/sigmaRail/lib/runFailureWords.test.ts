@@ -67,6 +67,16 @@ describe("failed runs in words (#567)", () => {
     ).toBe("The backtest finished, but its results could not be saved.");
   });
 
+  it("says a run without LEAN's own files was refused, and what to do (#1541)", () => {
+    const refusal =
+      "This backtest didn't start because LEAN's market hours file or symbol file is missing. Restart the backtest worker, then run the backtest again.";
+    expect(failureWords(refusal)).toEqual({
+      sentence: "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+      next: "Restart the backtest worker, then run the backtest again.",
+      details: refusal,
+    });
+  });
+
   it("falls back to a plain sentence, and says when nothing was recorded", () => {
     expect(failureWords("something odd")).toEqual({
       sentence: "The run stopped with an error.",

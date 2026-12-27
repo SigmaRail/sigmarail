@@ -220,6 +220,11 @@ FAILURE_REASONS: dict[str, str] = {
     "unknown": "Failed",
 }
 
+#: Why the worker refuses a run without LEAN's own files, and what to do (#1541). The job stores
+#: the two sentences together.
+LEAN_FILES_MISSING = "This backtest didn't start because LEAN's market hours file or symbol file is missing."
+LEAN_FILES_MISSING_NEXT = "Restart the backtest worker, then run the backtest again."
+
 _SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."
 _OPEN_LOG = "Open the execution log to see the error, then run it again."
 
@@ -258,6 +263,8 @@ def _classify(text: str) -> dict[str, Any]:
         return _reason("invalid_submission",
                        "The run was queued without its strategy, date range or run settings.",
                        "Submit it again from the strategy.", False)
+    if text.startswith(LEAN_FILES_MISSING):
+        return _reason("worker_error", LEAN_FILES_MISSING, LEAN_FILES_MISSING_NEXT, False)
     # Docker's own report of a memory kill (#197, #204): a fact, not a guess.
     if re.search(r"killed for memory \(OOMKilled|reported an out-of-memory kill", text, re.IGNORECASE):
         return _reason("out_of_memory", "The backtest ran out of memory and was stopped.", _SMALLER_RUN, False)

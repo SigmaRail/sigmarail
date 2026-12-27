@@ -86,6 +86,8 @@ AREAS: dict[str, tuple[str, ...]] = {
                # The unit job checks the staging stack, and the frontend container's node_modules
                # list against the packages in the workspace (#1344).
                "deploy/compose.primary.yml", "deploy/frontend-dev.Dockerfile",
+               # The backtest worker's startup and the LEAN files it brings (#1541).
+               "packages/backtest-worker/*", "deploy/lean/*",
                "packages/*package.json"),
     # webapp-libs: the bundled schema and the types generated from it are checked here (#928).
     "webapp": ("packages/webapp/*", "packages/webapp-libs/*", "packages/internal/*", "package.json",
