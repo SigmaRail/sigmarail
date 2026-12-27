@@ -22,12 +22,12 @@ So the gate never blocked a backtest. It blocks one thing: the paper runner that
 
 1. **Paper needs no approval.** Any saved version that passes Check can start on a paper account, with no Risk sign-off, Validator decision or earlier backtest. An incomplete strategy still can't run (0027). A start keeps every refusal that isn't an approval: access, account, slots, a pending sale, and trading at the close.
 2. **The approval checks guard real money.** The whole gate (a finished run of the same version, Risk, Validator, costs) moves unchanged to the start of a live deployment. Live stays closed until its own record (0100 rule 5), which may add checks and may not drop one.
-3. **A start states what the approval run used to supply:** the version's content hash, the benchmark and the costs. 0150 adds its price-gap limit. Nothing has a default ([0007](0007-explicit-run-settings.md)).
+3. **A start states what the approval run used to supply:** the version's content hash, the benchmark and the costs. 0150 adds the starting cash and the account type. Nothing has a default ([0007](0007-explicit-run-settings.md)).
 4. **A paper result is not a sign-off,** and Studio shows how many paper deployments the workspace has made, stopped ones included, beside each result.
 
 ## Example
 
-`research-964-growth-breakout-at-open`, version `ccbf2f04`, trades at the open. Risk's sign-off was written on [#964](https://github.com/SigmaRail/sigmarail/issues/964) on 2026-12-11, but SigmaRail holds no sign-off for it, so a paper start is refused today. Under this record it can start once a paper account is set up, with SPY as its benchmark and its costs stated in the start.
+`research-964-growth-breakout-at-open`, version `ccbf2f04`, trades at the open. Risk's sign-off was written on [#964](https://github.com/SigmaRail/sigmarail/issues/964) on 2026-12-11, but SigmaRail holds no sign-off for it, so a paper start is refused today. Under this record it can start with SPY as its benchmark and its costs stated in the start.
 
 ## Why
 
