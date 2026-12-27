@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -25,6 +27,9 @@ import requests
 
 from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, write_run_package
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
+
+#: LEAN's market hours and symbol files, the same committed copies the backtest worker uses (#1541).
+LEAN_DATA = Path(__file__).resolve().parents[2] / "deploy" / "lean" / "data"
 
 #: Column order of the seeded ``daily_prices`` rows (Sharadar SEP/SFP field names).
 PRICE_COLUMNS = ("ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj")
@@ -120,6 +125,70 @@ class LeanRun:
     cli_log: str
 
 
+def lean_workspace(tmp_path: Path, job_id: str) -> Path:
+    """A new LEAN workspace whose data folder holds the committed market hours and symbol files."""
+    workspace = tmp_path / "lean-workspace"
+    shutil.copytree(LEAN_DATA, workspace / "data", ignore=shutil.ignore_patterns("README.md"))
+    (workspace / "lean.json").write_text(
+        json.dumps({"organization-id": "00000000000000000000000000000000", "data-folder": "data", "id": job_id}),
+        encoding="utf-8",
+    )
+    return workspace
+
+
+def lean_environment(home: Path) -> dict[str, str]:
+    """This process's environment for the LEAN CLI, with ``home`` as its home folder.
+
+    LEAN CLI 1.0.229 reads ``~/.lean/config`` and skips its daily download of the market hours
+    and symbol files when ``database-update-frequency`` is not a time, as the backtest worker's
+    entrypoint sets it. It also fetches its announcements (from GitHub) and its newest version once
+    a day; the times in ``~/.lean/cache`` say both were just done. Docker keeps the real home's
+    settings, so its login and context still apply.
+    """
+    settings = home / ".lean"
+    settings.mkdir(parents=True)
+    (settings / "config").write_text(json.dumps({"database-update-frequency": "_"}), encoding="utf-8")
+    now = time.time()
+    (settings / "cache").write_text(
+        json.dumps({"last-update-check-announcements": now, "last-update-check-cli": now}), encoding="utf-8")
+    return {
+        "DOCKER_CONFIG": str(Path.home() / ".docker"),
+        **os.environ,
+        "HOME": str(home),
+        "PYTHONUNBUFFERED": "1",
+    }
+
+
+def assert_no_download(workspace: Path, log: str) -> None:
+    """The LEAN CLI did not download the market hours and symbol files.
+
+    It prints the address only when a download fails. Before each download it writes the time
+    into its LEAN config file, which shows a download that worked.
+    """
+    assert "raw.githubusercontent.com" not in log, log[-12000:]
+    stamped = [path.name for path in sorted(workspace.glob("*.json"))
+               if "file-database-last-update" in json.loads(path.read_text(encoding="utf-8"))]
+    assert stamped == [], f"the LEAN CLI downloaded its market hours and symbol files: {stamped}"
+
+
+def run_lean(command: list[str], workspace: Path, tmp_path: Path) -> LeanRun:
+    """Run a LEAN CLI command in ``workspace`` without downloads and read the session artifact."""
+    run = subprocess.run(
+        command, cwd=workspace, env=lean_environment(tmp_path / "home"),
+        capture_output=True, text=True, timeout=1200, check=False,
+    )
+    log = run.stdout + "\n" + run.stderr
+    (tmp_path / "lean-backtest.log").write_text(log, encoding="utf-8")
+    assert run.returncode == 0, f"LEAN run failed (see {tmp_path / 'lean-backtest.log'}):\n{log[-12000:]}"
+    assert_no_download(workspace, log)
+    output = workspace / command[command.index("--output") + 1]
+    engine_log = output / "log.txt"
+    engine_text = engine_log.read_text(encoding="utf-8", errors="replace") if engine_log.is_file() else ""
+    artifact_path = output / "sigmarail-v3-sessions.json"
+    assert artifact_path.is_file(), f"no session artifact; engine log:\n{engine_text[-12000:]}\n{log[-6000:]}"
+    return LeanRun(json.loads(artifact_path.read_text(encoding="utf-8")), engine_text, log)
+
+
 def run_v3_package(
     *,
     pytestconfig,
@@ -139,12 +208,7 @@ def run_v3_package(
     image = os.environ.get("SIGMARAIL_LEAN_IMAGE", "lean-local:latest")
     assert lean_python.is_file(), f"LEAN CLI Python not found: {lean_python}"
 
-    workspace = tmp_path / "lean-workspace"
-    (workspace / "data").mkdir(parents=True)
-    (workspace / "lean.json").write_text(
-        json.dumps({"organization-id": "00000000000000000000000000000000", "data-folder": "data", "id": job_id}),
-        encoding="utf-8",
-    )
+    workspace = lean_workspace(tmp_path, job_id)
     staged = stage_lean_project(workspace, job_id=job_id, strategy_id=strategy_id)
     project = staged.root
     project_config_path = project / "config.json"
@@ -186,18 +250,7 @@ def run_v3_package(
         "--parameter", LEAN_PARAMETER_SHA256, package_hash,
         "--extra-docker-config", json.dumps({"environment": {"PYTHONPATH": "/LeanCLI"}}),
     ]
-    run = subprocess.run(
-        command, cwd=workspace, env={**os.environ, "PYTHONUNBUFFERED": "1"},
-        capture_output=True, text=True, timeout=1200, check=False,
-    )
-    log = run.stdout + "\n" + run.stderr
-    (tmp_path / "lean-backtest.log").write_text(log, encoding="utf-8")
-    assert run.returncode == 0, f"LEAN run failed (see {tmp_path / 'lean-backtest.log'}):\n{log[-12000:]}"
-    engine_log = output / "log.txt"
-    engine_text = engine_log.read_text(encoding="utf-8", errors="replace") if engine_log.is_file() else ""
-    artifact_path = output / "sigmarail-v3-sessions.json"
-    assert artifact_path.is_file(), f"no session artifact; engine log:\n{engine_text[-12000:]}\n{log[-6000:]}"
-    return LeanRun(json.loads(artifact_path.read_text(encoding="utf-8")), engine_text, log)
+    return run_lean(command, workspace, tmp_path)
 
 
 def session_record(artifact: Mapping[str, Any], day: str) -> dict[str, Any]:
