@@ -846,14 +846,18 @@ def test_an_adds_stop_its_bar_did_not_reach_moves_the_resting_stop(harness):
 
 
 def test_a_bar_that_reaches_the_old_stop_and_the_adds_sells_each_share_once(harness):
-    """The old stop is offered first and sells its 590 at 35.46. The add's one share is then a
-    new position; its stop is offered with the next bar, and a sale of it is never doubled."""
+    """#1552: the old stop is offered first and sells its 590 at 35.46. The add's one share is
+    then a new position, and its own stop sells it at 39.20 in the same bar, so the decision
+    sees none and sells none."""
     algorithm, runtime, lean = _held_590(harness)
     lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
-    lean.session(D[5], (42.67, 42.90, 35.00, 38.38), [OrderIntent("AAA", -1, "moo", tag="v3:sell")])
-    assert lean.log[:2] == [("filled", 2, -590, 35.46), ("filled", 3, 1, 42.67)]
+    context = lean.session(D[5], (42.67, 42.90, 35.00, 38.38), SELL_ALL)
+    assert lean.log == [("filled", 2, -590, 35.46), ("filled", 3, 1, 42.67), ("submitted", 4, -1),
+                        ("filled", 4, -1, 39.20), ("decided", 0)]
+    assert [(f.order_id, f.quantity, f.price, f.session) for f in context.fills] == [
+        (2, -590, 35.46, D[5]), (3, 1, 42.67, D[5]), (4, -1, 39.20, D[5])]
     lean.session(D[6], (39.45, 39.60, 38.90, 39.28))
-    assert [entry for entry in lean.log if entry[0] == "filled"] == [("filled", 5, -1, 39.45)]
+    assert lean.log == [("decided", 0)]
     assert algorithm.Portfolio["sym-AAA"].Quantity == 0 and "AAA" not in runtime.book.positions
 
 
@@ -885,3 +889,126 @@ def test_a_refused_replacement_stop_ends_the_run(harness):
     assert str(refused.value) == (
         "AAA: LEAN refused the stop at 39.2 for 591 shares that replaces the resting stop after an add, so the "
         "shares would have no stop: The security with symbol 'AAA' is marked as non-tradable.")
+
+
+# ----- a first entry and its stop in one bar (#1552) -----------------------------------------
+
+def _entry(order_type="stop_limit_day", **prices):
+    """100 shares with a stop attached at 95; resting entries buy through 100, up to 103."""
+    if order_type == "stop_limit_day":
+        prices = {"stop": 100.0, "limit": 103.0, **prices}
+    return OrderIntent("AAA", 100, order_type, tag="v3:entry", attach_stop=95.0, **prices)
+
+
+@pytest.mark.parametrize("intents", [SELL_ALL, []], ids=["the rules exit", "the rules hold"])
+@pytest.mark.parametrize("entry, bar, bought, sold, assumed", [
+    # Rule 4: in at the open, then down through 95.
+    (_entry("moo"), (101.0, 102.0, 94.0, 98.0), 101.0, 95.0, None),
+    # The open is already under the stop: sold at that open.
+    (_entry("moo"), (94.0, 99.0, 93.0, 98.0), 94.0, 94.0, None),
+    # In during the session, closing under the stop.
+    (_entry(), (98.0, 102.0, 93.0, 94.0), 100.0, 95.0, None),
+    # In during the session, closing over the stop: the bar can't say which came first.
+    (_entry(), (98.0, 102.0, 94.0, 99.0), 100.0, 95.0, True),
+    # A limit entry fills on the way down, before the stop under it.
+    (_entry("limit_day", limit=97.0), (98.0, 102.0, 94.0, 99.0), 97.0, 95.0, None),
+], ids=["open", "open under the stop", "closed under the stop", "assumed", "limit"])
+def test_a_first_entrys_stop_reached_in_its_bar_fills_before_the_decision(
+        harness, entry, bar, bought, sold, assumed, intents):
+    """#1552, ADR 0096 rule 5: whether or not its rules exit, D3's decision sees no shares and
+    both fills of D3, and nothing of the entry is left for D4."""
+    algorithm, runtime, lean = _run_with_the_book(harness)
+    lean.session(D[2], (97.0, 98.5, 96.5, 98.0), [entry])
+    context = lean.session(D[3], bar, intents)
+    assert lean.log == [("filled", 1, 100, bought), ("submitted", 2, -100), ("filled", 2, -100, sold), ("decided", 0)]
+    assert [(f.order_id, f.quantity, f.price, f.session) for f in context.fills] == [
+        (1, 100, bought, D[3]), (2, -100, sold, D[3])]
+    assert context.positions["AAA"].quantity == 0
+    stop = algorithm._orders[2]
+    assert (stop["status"], stop["fill_quantity"], stop["fill_price"], stop["stop"], stop["entry_order_id"],
+            stop["entry_session"], stop.get("assumed_fill")) == ("filled", -100, sold, 95.0, 1, "2024-12-03", assumed)
+    assert [(e["time"], e["fill_quantity"]) for e in stop["events"]] == [
+        ("2024-12-03T16:00:00", 0), ("2024-12-03T16:00:00", -100)]
+    assert [(t["session"], t["pnl"]) for t in runtime.records[-1]["closed_trades"]] == [
+        ("2024-12-03", pytest.approx(100 * (sold - bought)))]
+
+    later = lean.session(D[4], (96.0, 97.0, 90.0, 91.0))
+    assert lean.log == [("decided", 0)] and later.fills == ()
+    assert sorted(algorithm._orders) == [1, 2] and algorithm._protective == {}
+    assert algorithm.Portfolio["sym-AAA"].Quantity == 0 and "AAA" not in runtime.book.positions
+
+
+def test_a_first_entry_whose_bar_did_not_reach_its_stop_keeps_it_resting(harness):
+    """Unchanged: D3's 95.50 low is over 95, so the stop rests and D4's low fills it."""
+    algorithm, runtime, lean = _run_with_the_book(harness)
+    lean.session(D[2], (97.0, 98.5, 96.5, 98.0), [_entry()])
+    lean.session(D[3], (98.0, 102.0, 95.5, 99.0))
+    assert lean.log == [("filled", 1, 100, 100.0), ("submitted", 2, -100), ("decided", 100)]
+    assert algorithm._protective == {"AAA": 2} and algorithm._orders[2]["entry_bar_fill"] is None
+    lean.session(D[4], (98.0, 99.0, 94.0, 96.0))
+    assert lean.log == [("filled", 2, -100, 95.0), ("decided", 0)] and "AAA" not in runtime.book.positions
+
+
+def test_an_entry_filled_at_the_close_is_not_stopped_by_the_bar_it_was_decided_on(harness):
+    """Unchanged (ADR 0096 rule 5): the entry fills at D3's 98 close, after D3's 94 low, so its
+    stop at 95 rests from D4."""
+    algorithm = _algorithm(harness, _close(D[3]))
+    _session_bar(algorithm, D[3], 98.0, 102.0, 94.0, 98.0)
+    algorithm.Portfolio["sym-AAA"].Quantity = 100
+    algorithm.SubmitOrderRequest = lambda request: pytest.fail("the entry's own session must not fill its stop")
+    record = {"order_id": 9, "symbol": "AAA", "quantity": 100, "order_type": "moc", "setup": None,
+              "submitted_for": "2024-12-03", "data_through": "2024-12-03", "fill_price": 98.0, "fill_quantity": 100,
+              "attach_stop": 95.0}
+    algorithm._protect("AAA", record)
+    assert algorithm.placed == [("StopMarketOrder", ("sym-AAA", -100, 95.0, False, "v3:attach_stop:9"))]
+    stop = algorithm._orders[1]
+    assert (stop["status"], stop["entry_session"], stop["entry_bar_fill"]) == ("pending", "2024-12-03", None)
+
+
+def test_a_refused_first_stop_ends_the_run(harness):
+    """The 95 stop was reached; refused, it would leave 100 shares with no stop."""
+    _, _, lean = _run_with_the_book(harness)
+    lean.session(D[2], (97.0, 98.5, 96.5, 98.0), [_entry()])
+    lean.refusal = "The security with symbol 'AAA' is marked as non-tradable."
+    with pytest.raises(RuntimeError) as refused:
+        lean.session(D[3], (98.0, 102.0, 94.0, 99.0))
+    assert str(refused.value) == (
+        "AAA: LEAN refused the stop at 95 for 100 shares that the entry's own bar reached, so the shares would have "
+        "no stop: The security with symbol 'AAA' is marked as non-tradable.")
+
+
+@pytest.mark.parametrize("intents", [SELL_ALL, []], ids=["the rules exit", "the rules hold"])
+def test_before_open_the_next_decision_sees_a_first_entry_its_own_bar_stopped_as_sold(harness, intents):
+    """#1552 under before_open (ADR 0028 rule 4): the entry decided before D3's open fills and
+    is stopped on D3's bar. LEAN runs D4's decision, at 9:00, ahead of D4's scan, so a stop left
+    waiting for that scan would still show 100 shares held."""
+    algorithm, runtime, lean = _run_with_the_book(harness)
+    algorithm._decide_mode = "before_open"
+    previous = {D[3]: D[2], D[4]: D[3]}
+    algorithm.security.Exchange.Hours.GetPreviousTradingDay = lambda t: _close(previous[t.date()])
+
+    def decide_before(session, intents):
+        lean.log = []
+        algorithm.Time = algorithm.UtcTime = datetime.combine(session, time(9, 0))
+        algorithm.intents = intents
+        algorithm._decide_session()
+
+    def close(session, bar):
+        algorithm.Time = algorithm.UtcTime = _close(session)
+        _session_bar(algorithm, session, *bar)
+        lean._drain()
+        lean._scan()
+        _on_data(algorithm)
+
+    algorithm.Time = _close(D[2])
+    _session_bar(algorithm, D[2], 97.0, 98.5, 96.5, 98.0)
+    _on_data(algorithm)
+    decide_before(D[3], [_entry()])
+    close(D[3], (98.0, 102.0, 94.0, 99.0))
+    decide_before(D[4], intents)
+    assert lean.log == [("decided", 0)]
+    assert [(f.order_id, f.quantity, f.price, f.session) for f in algorithm.contexts[-1].fills] == [
+        (1, 100, 100.0, D[3]), (2, -100, 95.0, D[3])]
+    close(D[4], (96.0, 97.0, 90.0, 91.0))
+    assert lean.log == [("decided", 0)] and sorted(algorithm._orders) == [1, 2]
+    assert algorithm.Portfolio["sym-AAA"].Quantity == 0 and "AAA" not in runtime.book.positions
