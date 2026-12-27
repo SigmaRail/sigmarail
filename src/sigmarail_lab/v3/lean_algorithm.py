@@ -1573,7 +1573,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         submits its first order: too late, the decision has already sold the same shares. A
         submission is worked at once, so the add's stop is a new order in place of the old one.
         LEAN passes over an order whose time is the current step's, so this one is timed a
-        second earlier. It can fill inside its submission, so its record is written first."""
+        second earlier. It can fill inside its submission, so its record is written first.
+        A refused replacement would leave the shares with no stop, so it ends the run."""
         self.Transactions.CancelOrder(existing, "replaced by the stop of an add")
         self._orders[existing]["status"] = "canceled"
         self._orders[existing]["cancel_requested"] = True
@@ -1583,7 +1584,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.Transactions.SetOrderId(request)
         stop_record["order_id"] = int(request.OrderId)
         self._keep_stop_record(stop_record)
-        self.Transactions.AddOrder(request)
+        ticket = self.SubmitOrderRequest(request)
+        if ticket.Status == OrderStatus.Invalid:
+            raise RuntimeError(
+                f"{stop_record['symbol']}: LEAN refused the stop at {stop_record['stop']:g} for {-stop_record['quantity']} "
+                f"shares that replaces the resting stop after an add, so the shares would have no stop: "
+                f"{ticket.SubmitRequest.Response.ErrorMessage}")
 
     def _sync_after_placement(self, placed):
         """#763: sync the protective stops with this decision's ``(intent, order_id)`` pairs; an

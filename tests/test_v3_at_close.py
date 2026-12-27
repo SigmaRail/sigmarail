@@ -631,6 +631,8 @@ class _LeanOrders:
                            ("MarketOnOpenOrder", "moo")):
             setattr(algorithm, name, self._placer(kind))
         algorithm.Transactions = self
+        algorithm.SubmitOrderRequest = self._submit_checked
+        self.refusal = None  # why the algorithm's checks before an order refuse it, if they do
         algorithm._ticker_of = lambda symbol: "AAA"
         harness.OrderEvent = lambda order, utc_time, fee: types.SimpleNamespace(
             OrderId=order.Id, Symbol="sym-AAA", Status=order.Status, FillQuantity=0, FillPrice=0.0, Message="",
@@ -649,6 +651,14 @@ class _LeanOrders:
             return self.AddOrder(types.SimpleNamespace(kind=kind, quantity=quantity, stop=stop, limit=limit,
                                                        time=self.algorithm.UtcTime, tag=tag, OrderId=0))
         return place
+
+    def _submit_checked(self, request):
+        """QCAlgorithm.SubmitOrderRequest: a refused request is no order and has no event."""
+        if self.refusal is not None:
+            return types.SimpleNamespace(
+                OrderId=request.OrderId, Status=self.harness.OrderStatus.Invalid,
+                SubmitRequest=types.SimpleNamespace(Response=types.SimpleNamespace(ErrorMessage=self.refusal)))
+        return self.AddOrder(request)
 
     def SetOrderId(self, request):
         if request.OrderId < 1:
@@ -863,3 +873,15 @@ def test_the_decision_sees_what_a_capped_fill_of_an_adds_stop_left(harness):
     context = lean.session(D[5], (42.67, 42.90, 38.05, 38.38))
     assert ("filled", 4, -400, 39.20) in lean.log and context.positions["AAA"].quantity == 191
     assert runtime.book.positions["AAA"].quantity == 191
+
+
+def test_a_refused_replacement_stop_ends_the_run(harness):
+    """The old stop is already canceled, so a refused new one would leave 591 shares with none."""
+    _, _, lean = _held_590(harness)
+    lean.session(D[4], (40.0, 41.9, 39.5, 41.5), [_add(39.20)])
+    lean.refusal = "The security with symbol 'AAA' is marked as non-tradable."
+    with pytest.raises(RuntimeError) as refused:
+        lean.session(D[5], (42.67, 42.90, 38.05, 38.38))
+    assert str(refused.value) == (
+        "AAA: LEAN refused the stop at 39.2 for 591 shares that replaces the resting stop after an add, so the "
+        "shares would have no stop: The security with symbol 'AAA' is marked as non-tradable.")
