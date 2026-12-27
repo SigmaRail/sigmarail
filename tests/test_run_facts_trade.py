@@ -562,6 +562,34 @@ def test_at_open_an_adds_stop_comes_after_the_stop_its_own_decision_set():
         (D3, 52.0, ("risk", "Trail the stop"), False)]
 
 
+def _stop_sale(submitted: str, price: float) -> dict:
+    return _order(2, submitted, D3, -20, price, 0.48, order_type="protective_stop", stop=price,
+                  tag="v3:attach_stop:replaced-AAA")
+
+
+def test_at_close_a_trade_reopened_in_the_session_a_stop_closed_it_owns_that_sessions_stop():
+    # The 48 stop sells during D3, then the add decided at D2's close fills: D3's decision sees only the new trade.
+    add = _order(4, D2, D3, 10, 47.0, 0.0, order_type="limit_day", limit=47.0)
+    record = _at_close(_set_stop(D2, 48.0), _set_stop(D3, 45.0), _session(D4, [_stop(45.0, "r1")]),
+                       orders=(_stop_sale(D2, 48.0), add))
+    old, new = _read(record, D2), _read(record, D3)
+    assert (old["trade"]["exit_session"], _changes(_steps(old))) == (D3, [TRAILED])
+    assert (_steps(old)["close"]["stop"], _steps(old)["close"]["rule"]["label"]) == (48.0, "Trail the stop")
+    assert (new["trade"]["open"], _changes(_steps(new))) == (
+        True, [(D3, 45.0, ("risk", "Trail the stop"), False)])
+
+
+@pytest.mark.parametrize("reopened", [False, True], ids=["no reopen", "reopened after the decision"])
+def test_at_open_the_closing_sessions_own_stop_stays_with_the_trade_it_closed(reopened):
+    record = _at_close(_set_stop(D2, 48.0), _set_stop(D3, 52.0))
+    record["orders"] = [_order(1, D1, D1, 20, 50.0, 0.0), _stop_sale(D3, 52.0)]
+    if reopened:
+        record["orders"].append(_order(4, D3, D3, 10, 51.0, 0.0, order_type="limit_day", limit=51.0))
+    steps = _steps(_read(record))
+    assert _changes(steps) == [TRAILED, (D3, 52.0, ("risk", "Trail the stop"), False)]
+    assert (steps["close"]["session"], steps["close"]["stop"]) == (D3, 52.0)
+
+
 def test_a_part_sale_is_in_the_trade_and_the_last_sale_closes_it():
     record = _record()
     record["orders"].insert(1, _order(4, D2, D2, -8, 53.0, 0.21))

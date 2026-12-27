@@ -294,8 +294,11 @@ class _Run:
                 "fills": fills})
         return {"step": "orders", "orders": rows}
 
-    def stops(self, trade: Mapping[str, Any]) -> dict[str, Any]:
-        """Each change of the stop in force: a buy's attached stop at its fill, and the stop after each decision."""
+    def stops(self, trade: Mapping[str, Any], following: Mapping[str, Any] | None) -> dict[str, Any]:
+        """Each change of the stop in force: a buy's attached stop at its fill, and the stop after each decision.
+
+        ``following`` is the ticker's next trade: a decision that sees its opening buy records its stop, not this one's.
+        """
         entry, end = trade["entry_time"][:10], trade["exit_time"][:10] if trade["exit_time"] else None
         buys: dict[int, tuple[str, dict[str, Any]]] = {}  # each buy with its first fill's session
         for fill in trade["fills"]:
@@ -321,8 +324,11 @@ class _Run:
                     by = self.named("execution", by_id) if by_id else None
                     change(filled, order["attach_stop"], by_id, by, False)
 
+        reopening = following["fills"][0]["order"] if following else None
         recorded, before = True, entry
         for session in sorted(s for s in self.records if _sees_buy(s, *opening) and (end is None or s <= end)):
+            if reopening and _sees_buy(session, following["entry_time"][:10], reopening):
+                break
             fills_before(session)
             record = self.records[session]
             if record.get("skipped") is not None:
@@ -401,7 +407,8 @@ def explain_trade(record: Mapping[str, Any], ticker: str, entry_session: str,
 
     ``doc`` is the strategy copy stored with the run; without it rules are named by their IDs.
     """
-    trades = [t for t in v3_trades(record) if t["symbol"] == ticker and t["entry_time"][:10] == entry_session]
+    in_ticker = [t for t in v3_trades(record) if t["symbol"] == ticker]  # in the order they opened
+    trades = [t for t in in_ticker if t["entry_time"][:10] == entry_session]
     if not trades:
         return None
     trade = trades[0]
@@ -417,7 +424,7 @@ def explain_trade(record: Mapping[str, Any], ticker: str, entry_session: str,
     signal_session = latest[0] if latest else None
     if latest and source != "order" and len(run.matched(latest[0], "alpha", ("insight",))) > 1:
         setup, source = None, "not_recorded"  # several rules gave an insight; the record doesn't say whose stood
-    stops = run.stops(trade)
+    stops = run.stops(trade, next(iter(in_ticker[in_ticker.index(trade) + 1:]), None))
     return {
         "trade": {"ticker": ticker, "entry_session": entry_session,
                   "exit_session": trade["exit_time"][:10] if trade["exit_time"] else None,
