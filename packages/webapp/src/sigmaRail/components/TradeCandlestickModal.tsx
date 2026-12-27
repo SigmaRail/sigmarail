@@ -226,14 +226,21 @@ export function TradeCandlestickModal({
 
   const fillDates = fills.map((f) => f.date);
   const campaignStart = fillDates[0] && fillDates[0] < entryDate ? fillDates[0] : entryDate;
-  // Of orders cut short, the last one read isn't the campaign's last: the chart ends by the trade's own.
+  // Of orders cut short, the last one read isn't the campaign's last: the trade's own end stands in for it.
   const campaignEnd =
     fillDates.length > 0 && !ordersCutShort
       ? fillDates.reduce((a, b) => (a > b ? a : b), fillDates[0]!)
       : exitDate;
   const latestBound = campaignEnd > exitDate ? campaignEnd : exitDate;
   const startWindow = addDays(campaignStart, -25);
-  const endWindow = addDays(latestBound, 15);
+  // The run's last session, from the lot whose close was recorded on it, or the run's report.
+  const closedOnLastSession = markLot?.current_price_on_last_session === true;
+  const lastSession = (closedOnLastSession ? markLot?.current_price_session : null) ?? runLastSession;
+  // While the run lists an open lot of the symbol, the chart reaches its last session, whichever
+  // row was opened, so the header's gain is on a bar (#1603).
+  const listedOpen = isOpen || (runOpenLots ?? []).some((lot) => tickerKey(lot.symbol) === tickerKey(trade.symbol));
+  const usualEnd = addDays(latestBound, 15);
+  const endWindow = listedOpen && lastSession && lastSession > usualEnd ? lastSession : usualEnd;
 
   const candlesQuery = useQuery({
     queryKey: ["candles", trade.symbol, startWindow, endWindow],
@@ -252,8 +259,7 @@ export function TradeCandlestickModal({
   );
   // Bars after the run's last session stay on the chart and value nothing. When neither a lot nor
   // the report names that session, the run is only known to reach `basisTo` (#1593).
-  const closedOnLastSession = markLot?.current_price_on_last_session === true;
-  const runEnd = (closedOnLastSession ? markLot?.current_price_session : null) ?? runLastSession ?? basisTo;
+  const runEnd = lastSession ?? basisTo;
   const runBars = useMemo(
     () => barsInRun(candles, runEnd, closedOnLastSession ? markPrice : null),
     [candles, runEnd, closedOnLastSession, markPrice],

@@ -134,6 +134,13 @@ describe("Deploy says first whether a run can be deployed (#869)", () => {
 });
 
 describe("Deploy to paper (#883)", () => {
+  it("says the chosen approved run is started below, on the Next line (#1602)", async () => {
+    renderPanel();
+    const selected = await screen.findByTestId("deploy-selected-run");
+    await waitFor(() => expect(within(selected).getByTestId("stage-paper-state").textContent).toBe("Can deploy"));
+    await waitFor(() => expect(within(selected).getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it below."));
+  });
+
   it("offers paper accounts only, never a live account or a key field", async () => {
     renderPanel({ accounts: [PAPER, LIVE_ACCOUNT] });
     const card = await screen.findByTestId("deploy-paper");

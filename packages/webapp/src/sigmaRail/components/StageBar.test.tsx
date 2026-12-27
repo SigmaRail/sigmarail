@@ -12,6 +12,14 @@ jest.mock("../api/live");
 jest.mock("../api/paperDeployments", () => ({ ...jest.requireActual("../api/paperDeployments"), fetchPaperDeployments: jest.fn() }));
 
 const run: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };
+const REQUIREMENT =
+  "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.";
+const STRATEGY_APPROVED = "A finished run of this strategy is approved for paper. A person starts that run's version on Deploy.";
+const STOPPED: paper.PaperDeployment = {
+  deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
+  runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
+  holds_slot: false, ended: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
+};
 const byId = (stages: ReturnType<typeof stagesFor>) => Object.fromEntries(stages.map((s) => [s.id, s]));
 
 describe("a strategy's stages (#929)", () => {
@@ -69,7 +77,7 @@ describe("a strategy's stages (#929)", () => {
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Approved"));
     expect(screen.getByTestId("stage-paper")).toHaveAttribute("aria-current", "step");
     // One "Next:" line: what gets the strategy past the last stage it reached.
-    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Paper needs a finished run with its trading costs stated/);
+    await waitFor(() => expect(screen.getByTestId("stage-next").textContent).toBe(`Next: ${STRATEGY_APPROVED}`));
     // Got here by and To go on open on click, not inline.
     expect(screen.queryByTestId("stage-paper-details")).toBeNull();
     fireEvent.click(screen.getByTestId("stage-paper"));
@@ -107,11 +115,7 @@ describe("a strategy's stages (#929)", () => {
   it("says the run's failing checks' next steps even once Paper was reached (#963 review)", async () => {
     jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
     jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
-    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([
-      { deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
-        runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
-        holds_slot: false, ended: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true },
-    ]);
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([STOPPED]);
     const verdict = { kind: "gate_failed" as const, text: "Not approved." };
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -135,5 +139,99 @@ describe("a strategy's stages (#929)", () => {
     );
     fireEvent.click(screen.getByTestId("stage-backtests"));
     expect(await screen.findByTestId("stage-backtests-runs")).toHaveAttribute("href", "/en/backtests?ir_id=s1");
+  });
+});
+
+describe("what comes next for an approved run (#1602)", () => {
+  type Gate = Awaited<ReturnType<typeof live.fetchPromotionGate>>;
+  const AT_CLOSE_TEXT = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
+  const CAN_DEPLOY = { kind: "can_deploy" as const, text: "This strategy trades at the open. You can run it on a paper account." };
+
+  function renderBar(
+    bar: Partial<Parameters<typeof StageBar>[0]>,
+    { runs = [run], gate = async () => ({ ok: true }), deployments = async () => [] }: { runs?: BacktestRunSummary[]; gate?: () => Promise<Gate>; deployments?: () => Promise<paper.PaperDeployment[]> } = {},
+  ) {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue(runs);
+    jest.mocked(live.fetchPromotionGate).mockImplementation(gate);
+    jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StageBar irId="s1" current="strategy" {...bar} />
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+  const paperState = (state: string) => waitFor(() => expect(screen.getByTestId("stage-paper-state").textContent).toBe(state));
+  const next = () => screen.getByTestId("stage-next").textContent;
+  const toGoOn = async () => {
+    fireEvent.click(screen.getByTestId("stage-backtests"));
+    await screen.findByTestId("stage-backtests-details");
+    return screen.getByText("To go on:").parentElement!.textContent;
+  };
+
+  it.each([
+    ["the editor", {}, "Approved", STRATEGY_APPROVED],
+    ["the run page", { current: "backtests", paper: { verdict: CAN_DEPLOY } }, "Can deploy", "This run is approved for paper. A person starts it on Deploy."],
+    ["Deploy", { current: "paper", paper: { verdict: CAN_DEPLOY } }, "Can deploy", "This run is approved for paper. A person starts it below."],
+  ] as const)("says on %s that a person starts it, on the Next line and in the Backtests chip", async (_place, bar, state, text) => {
+    renderBar(bar);
+    await paperState(state);
+    await waitFor(() => expect(screen.getByTestId("stage-backtests-state").textContent).toBe("1 run"));
+    await waitFor(() => expect(next()).toBe(`Next: ${text}`));
+    expect(await toGoOn()).toBe(`To go on: ${text}`);
+  });
+
+  it("keeps an unapproved run's own steps when another run of the strategy is approved", async () => {
+    const steps = "Ask the Validator to review this version.";
+    const otherRunsGate = jest.fn(async () => ({ ok: true }));
+    renderBar({ current: "backtests", paper: { verdict: { kind: "gate_failed", text: "Not approved." }, next: steps } }, { gate: otherRunsGate });
+    await waitFor(() => expect(otherRunsGate).toHaveBeenCalledTimes(1));
+    await paperState("Not approved");
+    // The chip marks Paper open once the other run's approval is read.
+    await waitFor(() => expect(screen.getByTestId("stage-paper")).toHaveAttribute("data-status", "open"));
+    expect(next()).toBe(`Next: ${steps}`);
+    expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
+  });
+
+  it.each([
+    ["no run is approved", async () => ({ ok: false, code: "validator_accept_missing" }), "Not approved"],
+    ["the check is running", () => new Promise<Gate>(() => undefined), "Checking…"],
+    ["the check failed", async () => { throw new Error("down"); }, "Couldn't check"],
+  ])("keeps the requirement in the editor while %s", async (_case, gate, state) => {
+    renderBar({}, { gate });
+    await paperState(state);
+    expect(next()).toBe(`Next: ${REQUIREMENT}`);
+    expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
+  });
+
+  it("keeps the sentence about the close when every run trades at the close", async () => {
+    renderBar({}, { runs: [{ ...run, schedule: { decide: "at_close", title: "Trade at the close" } }] });
+    await paperState("Not at the close");
+    expect(next()).toBe(`Next: ${AT_CLOSE_TEXT}`);
+    expect(await toGoOn()).toBe(`To go on: ${AT_CLOSE_TEXT}`);
+  });
+
+  it.each([
+    ["the editor", {}],
+    ["the run page", { current: "backtests", paper: { verdict: CAN_DEPLOY } }],
+  ] as const)("keeps today's Next line on %s once the strategy had a deployment", async (_place, bar) => {
+    renderBar(bar, { deployments: async () => [STOPPED] });
+    await paperState("Stopped");
+    expect(next()).toBe("Next: Live trading isn't built yet.");
+    expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
+  });
+
+  // Whether the strategy was ever deployed isn't known, so it isn't told to start (review of #1604).
+  it.each([
+    ["are loading", () => new Promise<paper.PaperDeployment[]>(() => undefined), "pending"],
+    ["couldn't be read", async () => { throw new Error("down"); }, "error"],
+    ["fill the list without this strategy's", async () => Array.from({ length: 50 }, (_, i) => ({ ...STOPPED, deployment_id: `o${i}`, ir_id: "other" })), "success"],
+  ] as const)("keeps today's Next line for an approved run while the deployments %s", async (_case, deployments, status) => {
+    const client = renderBar({ current: "paper", paper: { verdict: CAN_DEPLOY } }, { deployments });
+    await waitFor(() => expect(screen.getByTestId("stage-backtests-state").textContent).toBe("1 run"));
+    await waitFor(() => expect(client.getQueryState(["paper-deployments"])?.status).toBe(status));
+    expect(next()).toBe(`Next: ${REQUIREMENT}`);
+    expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
   });
 });
