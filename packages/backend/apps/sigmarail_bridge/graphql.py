@@ -1765,7 +1765,8 @@ class Query(graphene.ObjectType):
         if deployment is None:
             return {"error": "Paper deployment not found.", "code": "not_found"}
         folder, state = monitor_folder(deployment_id)
-        if folder is None:
+        # The series view gives its reason without the record, so a deployment with no folder yet has it too.
+        if folder is None and str(view).strip() != "series":
             return {"error": "The deployment's record can't be read.", "code": state}
         # A paper session's evidence is its approval run's, which the promotion gate passed.
         approval = WorkspaceBacktestReference.objects.filter(

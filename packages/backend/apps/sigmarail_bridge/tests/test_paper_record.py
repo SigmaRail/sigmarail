@@ -204,6 +204,34 @@ def test_run_facts_reads_a_paper_session_through_the_deployments_ownership(
     warehouse.assert_not_called()
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("root", ["set", ""])
+def test_an_owned_deployments_series_view_gives_the_paper_reason_before_it_has_a_folder(
+        user, tenant, tenant_factory, tmp_path, monkeypatch, root):
+    """#1554: the reason doesn't depend on the folder; the ownership check still comes first."""
+    from apps.sigmarail_bridge.graphql import Query
+    from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
+
+    for owner, deployment_id in ((tenant, "dep-1"), (tenant_factory(), "dep-2")):
+        WorkspaceDeploymentReference.objects.create(
+            tenant=owner, created_by=user, deployment_id=deployment_id, ir_id="strategy-a", status="registered")
+    monkeypatch.setenv("SIGMARAIL_PAPER_MONITOR_ROOT", str(tmp_path) if root else "")
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        def read(deployment_id, view):
+            return Query.resolve_run_facts(None, info, "tenant-id", f"paper:{deployment_id}", view)
+
+        series, overview = read("dep-1", "series"), read("dep-1", "overview")
+        other, missing = read("dep-2", "series"), read("dep-3", "series")
+
+    assert (series["run_id"], series["rows"]) == ("paper:dep-1", [])
+    assert series["reason"] == (
+        "A paper deployment's record doesn't hold the account after each close, so it has no lines.")
+    assert overview == {"error": "The deployment's record can't be read.",
+                        "code": "not_started" if root else "unavailable"}
+    assert other == missing == {"error": "Paper deployment not found.", "code": "not_found"}
+
+
 def test_monitor_folder(tmp_path):
     (tmp_path / "dep-1").mkdir()
     assert paper_record.monitor_folder("dep-1", root=str(tmp_path)) == (tmp_path / "dep-1", "available")
