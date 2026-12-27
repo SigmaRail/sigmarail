@@ -651,11 +651,12 @@ def test_a_candle_without_a_readable_close_is_left_out() -> None:
     assert _extract_equity_points(payload) == [{"t": 2, "equity": 120.0}]
 
 
-def test_returns_and_drawdown_without_recorded_daily_equity_use_the_closes() -> None:
+def test_drawdown_and_the_normalized_curve_without_recorded_daily_equity_use_the_closes() -> None:
     from screens.run_artifacts import compare_runs, get_run_benchmark_comparison, get_run_drawdown_analytics
 
     client, _ = _candle_run()
-    assert get_run_benchmark_comparison(client, "run-1")["metrics"]["strategy_total_return"] == -0.01
+    # The run stored no total return, and none is worked out from the curve (#1546).
+    assert get_run_benchmark_comparison(client, "run-1")["metrics"]["strategy_total_return"] is None
     assert get_run_drawdown_analytics(client, "run-1")["max_drawdown"] == -0.1
     normalized = [round(p["normalized"], 6) for p in compare_runs(client, ["run-1"])["runs"][0]["points"]]
     assert normalized == [100.0, 110.0, 99.0]
@@ -845,7 +846,7 @@ def test_the_benchmark_comparison_and_rolling_statistics_say_why_they_are_missin
         assert (comparison["series"], comparison["metrics"]) == ([], None)
         assert "10.0.0.1" not in comparison["error"]
     else:
-        assert comparison["metrics"]["strategy_total_return"] == 0.04
+        assert comparison["metrics"]["strategy_total_return"] == 0.2  # stored; the curve's is 0.04
         assert comparison["metrics"]["benchmark_total_return"] == (0.03 if rolling_reason else 0.04)
         assert comparison["error"] is None
 

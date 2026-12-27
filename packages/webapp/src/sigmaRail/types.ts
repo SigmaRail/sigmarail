@@ -1646,7 +1646,8 @@ export interface BenchmarkDataPoint {
  * the sentence that says why; it is never a stand-in number.
  */
 export interface ActiveRiskMetrics {
-  strategy_total_return: number;
+  /** The run's stored total return, the run report's figure; null when it has none. */
+  strategy_total_return: number | null;
   benchmark_total_return: number;
   /** Yearly return left after beta and the risk-free rate are taken out. */
   alpha: number | null;

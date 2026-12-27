@@ -283,9 +283,11 @@ def _v3_benchmark(
     """Benchmark evidence for a version 3 run, for the run spec's benchmark ticker.
 
     The interval is the run's own sessions (``v3_sessions``), from the first run session's close
-    to the last run session's close. The first session is never traded (it has no completed
-    prior session to decide on), so equity at its close is the starting cash and the portfolio's
-    total return covers the same interval.
+    to the last run session's close. The portfolio's total return starts from the starting cash.
+    The two cover the same interval when the run decides before the open, because the first
+    session then has no completed prior session to decide on and isn't traded. A run that decides
+    at the close (ADR 0096) can fill at its first session's close: equity there is the starting
+    cash less those fills' costs (#1546), which the total return counts and this interval doesn't.
 
     Runs capture the benchmark's raw closes and the splits and dividends LEAN applied in
     ``v3_sessions.benchmark`` (ADR 0014); the total return chains
