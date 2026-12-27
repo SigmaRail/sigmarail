@@ -20,7 +20,7 @@ describe("a strategy's stages (#929)", () => {
     expect(s.strategy).toMatchObject({ state: "Written", status: "reached" });
     expect(s.backtests).toMatchObject({ state: "1 run", status: "reached" });
     expect(s.backtests!.gate).toBe(
-      "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version. The Validator decides.",
+      "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.",
     );
     expect(s.paper).toMatchObject({ state: "Not approved", status: "closed" });
     // How it got to Paper is apart from what comes after it (#929 review 4).

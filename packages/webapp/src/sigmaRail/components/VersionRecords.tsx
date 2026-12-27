@@ -15,7 +15,7 @@ import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
 import { TryAgainButton } from "./TryAgainButton";
 
 const OVERRIDE_ASK =
-  "Override the Validator's rejection of this version? A finished run of it with its trading costs stated can then start on paper, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
+  "Override the Validator's rejection of this version? The rejection then no longer stops a finished run of it, with its trading costs stated, from starting on paper. The override is recorded with your reason and stays on the record.";
 
 type Entry =
   | { kind: "sign_off"; at: string; record: EvidenceSignOff }

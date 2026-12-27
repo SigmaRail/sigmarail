@@ -62,7 +62,7 @@ describe("a version's sign-offs and decisions (#934)", () => {
     fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Costs are stated in the run's settings." } });
     fireEvent.click(override);
     expect(screen.getByTestId("override-confirm")).toHaveTextContent(
-      /^Override the Validator's rejection of this version\? A finished run of it with its trading costs stated can then start on paper, although the Validator rejected it\. The override is recorded with your reason and stays on the record\./,
+      /^Override the Validator's rejection of this version\? The rejection then no longer stops a finished run of it, with its trading costs stated, from starting on paper\. The override is recorded with your reason and stays on the record\./,
     );
     expect(evidenceApi.overrideValidatorRejection).not.toHaveBeenCalled();
     // Once the refetch shows the override, the list stays open on the owner's entry (#934 review).
