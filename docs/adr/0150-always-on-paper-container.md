@@ -1,6 +1,6 @@
 # 0150. A strategy's nightly paper run is one LEAN container that stays up, decides on ClickHouse data and trades with LEAN's own paper broker
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-27, [#1543](https://github.com/SigmaRail/sigmarail/pull/1543)): "Mark both accepted", with 0149. Rule 6, the paid feed, is not accepted and stays open for the owner. Not built
 - **Date:** 2026-12-27
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Run settings, costs and input capture" and "Timing, price basis, stops and order types"; `src/sigmarail_lab/live/` (`paper_runner.py`, `engine.py`), `src/sigmarail_lab/v3/lean_algorithm.py`. Builds on [0012](0012-strategy-state.md), [0098](0098-live-decisions-at-the-close.md), [0099](0099-live-session-inputs.md) and [0100](0100-paper-deployment-hosting.md). Who may start one is [0149](0149-paper-without-sign-off.md).
 - **Need:** the owner, on a voice call of 2026-12-26 (speech-recognized, no link): "I think we would rely on lean as much as possible for this." "I think I just want the lean container running. It wakes, it's doing its own thing every night. It just uses Alpaca to get the data that it needs, and ClickHouse is available". On 2026-12-27 (typed): "Part of getting to live trading before the end of the day is being able to get the latest price before the close so we can submit the buy at close, in live trading that needs to come from alpaca, on a backtest on past dates that needs to come from clickhouse"; then, asked to be checked: whether LEAN already supports this. Offered last night's fields with today's price, or every field recomputed at 15:45, the owner chose: "Recompute every field". Asked whether more than three strategies should run on paper at once: "More than three". Asked whether paper fills should come in the evening from official prices or during the day from live ones: "orders should get their fill prices when scheduled in Lean", "IE during the day". Also #33 M3, paper trading.
@@ -62,7 +62,7 @@ Read in the SigmaRail LEAN fork and its Alpaca brokerage on 2026-12-27; nothing 
    - **Ours to build:** one call for many tickers' prices up to 15:45, a provisional row for today, and the rerun of the fields' SQL over it in a scratch database. LEAN has none of these.
    - **Live and paper** read Alpaca's price at 15:45, in a call that needs no live stream. **A backtest** reads the day's close from ClickHouse, as 0098 rule 3 says. On paper, the market-on-close order fills after 16:00 at the day's last live price (rule 3), not at the closing auction's.
    - 0098 rule 5 holds: a stop is cancelled or reduced before a closing sale is sent, so shares are never sold twice. A backtest did sell twice on 2026-12-27, when an add and its stop filled in one bar ([#1545](https://github.com/SigmaRail/sigmarail/issues/1545)). Its fix lands before the first paper start.
-6. **Today's volume gets a live source; the VIX waits for one answer.** *An option for the owner: it costs money. Until it is accepted and measured, 0098 stands and refuses both.*
+6. **Today's volume gets a live source; the VIX waits for one answer.** *Not accepted yet: it costs money, and the owner decides it later. Until it is accepted and measured, 0098 stands and refuses both.*
    - **Volume.** `stand_in_source` gains a second value, `alpaca_sip`: Alpaca's real-time feed from every US exchange. The same feed supplies today's price, high and low, so they stop depending on IEX's few percent of trading.
    - **Volume to 15:45 isn't the day's volume,** so the provisional row holds an estimate: volume to 15:45, divided by the share of its day that this ticker usually trades by 15:45. The share is the ticker's median over its last 20 sessions before today, from Alpaca's consolidated five-minute bars, which the nightly load already stores. Early closes and sessions whose load didn't finish don't count. A ticker with fewer than 20 such sessions in the last 30, or a share below a stated minimum, has no volume that day. Every field that reads volume is then recomputed by its own SQL.
    - **Its known weak spot** is a day with a large closing auction. The auction is about 9% of a normal day's volume and about 20% on index-rebalance and option-expiry days ([BMLL, 2024](https://www.bmlltech.com/news/market-insight/into-the-close-unpacking-u-s-closing-auction-dynamics-and-the-impact-of-the-russell-reconstitution)). By arithmetic, the estimate is then about 12% low. In a 20-day average that is about 0.6%; a rule on today's volume alone takes all of it.
@@ -121,7 +121,7 @@ The evening comparison (rule 3) measures all three.
 
 ## How live prices reach the containers
 
-| | One call a minute (proposed) | A stream through one shared container |
+| | One call a minute (chosen) | A stream through one shared container |
 |---|---|---|
 | Tickers on the free plan | No stated limit per call. The limit is 200 calls a minute, and each strategy uses about one | [30 in all](https://docs.alpaca.markets/us/docs/about-market-data-api), shared by every strategy. The first two can hold 13 between them, and on a day of replacements the buys and sales are both counted. Adding `buffett-quality-value-20-broad` makes 33 |
 | Strategies | Each container makes its own call | Alpaca allows most users [one stream at a time](https://docs.alpaca.markets/us/docs/streaming-market-data) and refuses a second, even with the same key. So one more container holds it and passes prices on |
@@ -225,7 +225,7 @@ Rejected:
 
 ## Consequences
 
-- **Order of work, each its own issue, none before acceptance:**
+- **Order of work, each its own issue:**
   1. Rules 2 to 4, proved in the real LEAN image over several days, with a restart in the middle. #1545's fix comes first, because paper uses the same fill rules. This step also measures how soon a minute's bar arrives.
   2. 0149's gate change, then a first start. It needs no broker account and no new key. *Proposed order:*
      - **First, `research-964-growth-breakout-at-open`.** It already decides before the open and needs no edit. It has no backtest yet, so it needs one and the Validator's `accept` first (0149).

@@ -1,6 +1,6 @@
 # 0149. Paper needs no Risk sign-off; the Validator's accept stays
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-27, [#1543](https://github.com/SigmaRail/sigmarail/pull/1543)): "Mark both accepted", with 0150. Not built
 - **Date:** 2026-12-26; narrowed 2026-12-27 to the approvals. How a paper run works each night is [0150](0150-always-on-paper-container.md).
 - **Context doc:** [product-spec.md](../architecture/product-spec.md), section 3 steps 4 and 5, and answers 3 and 9; [contracts.md](../architecture/contracts.md), "Strategy saving, editing and run admission"
 - **Need:** the owner, on a voice call of 2026-12-26 (no link), asked why we care about sign-offs when it is only paper, and then asked for this record. Asked on 2026-12-27 whether paper should also stop needing the Validator's `accept`: "Keep it".
@@ -56,6 +56,6 @@ Unchanged: [0011](0011-version-1-scope.md)'s qualifying backtest for live, and [
 
 ## Consequences
 
-- One issue, after acceptance: the paper check. It also changes the glossary, the user guide, product-spec section 3, strategy-editing 4.4, Studio's Deploy page, the `research-cycle` skill, and the Validator's and researcher's role files.
+- One issue: the paper check. It also changes the glossary, the user guide, product-spec section 3, strategy-editing 4.4, Studio's Deploy page, the `research-cycle` skill, and the Validator's and researcher's role files.
 - Existing sign-offs, decisions, overrides and run labels are kept. There are no deployments to migrate.
 - Tests: paper starts from an exploratory run with an `accept`; it is refused with no `accept`, with a standing rejection, or without stated costs; an owner's override still counts; a withdrawn Risk sign-off doesn't stop it.
