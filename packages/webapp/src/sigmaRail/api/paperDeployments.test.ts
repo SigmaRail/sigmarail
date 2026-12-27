@@ -216,16 +216,12 @@ describe("a version check that fails after a start (#942 point 2)", () => {
     const d = { deployment_id: "d", ir_id: "s", approval_run_id: "r", status: null, requested_action: "start", requested_at: null,
       runner_status: "running", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null } as import("./paperDeployments").PaperDeployment;
     expect(failingVersionCheck(d)).toBeNull();
-    expect(failingVersionCheck({ ...d, version_check: { code: "risk_sign_off_withdrawn", message: "x" } })?.code).toBe("risk_sign_off_withdrawn");
+    expect(failingVersionCheck({ ...d, version_check: { code: "validator_rejected", message: "x" } })?.code).toBe("validator_rejected");
     // A code Studio has no words for still shows the served sentence (Architect, #947); with none, nothing.
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "Not approved for paper: something new." } })?.message)
       .toBe("Not approved for paper: something new.");
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
     const tail = " It keeps running until you stop it. A new start will be refused until this is resolved.";
-    const served = "Not approved for paper: Risk withdrew its sign-off on this run's limits.";
-    expect(versionCheckWords({ code: "risk_sign_off_withdrawn", message: served })).toBe(
-      `Since this deployment started, Risk withdrew its sign-off on this version.${tail}`,
-    );
     expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator rejected this version.${tail}`);
     // It may predate the accept rule, so no "since it started".
     const accept = versionCheckWords({ code: "validator_accept_missing", message: "x" });
@@ -234,11 +230,15 @@ describe("a version check that fails after a start (#942 point 2)", () => {
     // A code Studio has no words for: the gate's served sentence, with the same ending.
     expect(versionCheckWords({ code: "new_code" as never, message: "Not approved for paper: something new." })).toBe(`Not approved for paper: something new.${tail}`);
 
-    // The stage bar's Next line per code (Architect, #942): a new sign-off doesn't clear a withdrawal.
+    // The stage bar's Next line per code (Architect, #942).
     const { versionCheckNext } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
-    expect(versionCheckNext({ code: "risk_sign_off_withdrawn", message: "x" })).toMatch(/^Stop it on Deploy\. .*a new backtest made after that\.$/);
     expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
     expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or the Validator accepts this version. It keeps running until then.");
     expect(versionCheckNext({ code: "new_code" as never, message: "Served." })).toBe(`Served.${tail}`);
+  });
+
+  it("has a chip for the Validator's two codes only: paper doesn't need Risk's sign-off (ADR 0149)", () => {
+    const { VERSION_CHECK_CHIP } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
+    expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "Validator rejected", validator_accept_missing: "no Validator accept" });
   });
 });

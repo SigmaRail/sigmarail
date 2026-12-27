@@ -50,7 +50,7 @@ export function deployVerdict({
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
   if (code === null) return { kind: "can_deploy", text: CAN_DEPLOY };
-  // No code: no login, no access or the server down. not_promoted: the sign-off records couldn't
+  // No code: no login, no access or the server down. not_promoted: the approval records couldn't
   // be read (#904). Either way Studio couldn't check; it isn't a refusal (#923 review).
   if (code === "" || code === "not_promoted") return { kind: "check_failed", text: CHECK_FAILED };
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };

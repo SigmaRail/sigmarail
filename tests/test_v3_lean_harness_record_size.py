@@ -13,10 +13,12 @@ import json
 import sys
 import types
 from datetime import date, datetime
+from unittest.mock import MagicMock
 
 import pytest
 
 from sigmarail_lab.v3.decision import Bar
+from tests.test_v3_pyramiding import SPY_DOC
 
 
 @pytest.fixture
@@ -70,7 +72,7 @@ def _algorithm(harness, tmp_path, monkeypatch):
     algorithm._package = types.SimpleNamespace(
         strategy={}, params={}, hashes={"package": "sha256:x"},
         run_spec=types.SimpleNamespace(to_dict=lambda: {"benchmark": "SPY"}))
-    algorithm._runtime = types.SimpleNamespace(records=[])
+    algorithm._runtime = types.SimpleNamespace(records=[], params={})
     algorithm._decide = lambda context: []
     algorithm._last_bars = {"AAA": Bar(date(2025, 6, 3), 20.0, 21.0, 19.0, 20.0, 1e5)}
     algorithm._benchmark = {"symbol": "SPY", "price_basis": "raw", "closes": [], "corporate_actions": []}
@@ -133,6 +135,31 @@ def test_the_record_carries_the_captures_classification_totals(harness):
     assert harness._classification_totals({"classification": counts}) == {"rows": 50, "not_pit": 35}
     # A capture made before the counts carries none.
     assert harness._classification_totals({"members": {}}) is None
+
+
+def test_what_setup_records_once_stays_in_the_count(harness, monkeypatch):
+    """The classification totals and the parameters are in the file before the first session."""
+    for name in ("AccountType", "Resolution", "DataNormalizationMode", "_security_initializer_for",
+                 "_brokerage_name", "_enable_close_fills", "_decision_time_rule"):
+        monkeypatch.setattr(harness, name, MagicMock(), raising=False)
+    monkeypatch.setattr(harness, "_trading_sessions", lambda *args: 1)
+    package = types.SimpleNamespace(
+        strategy=SPY_DOC, params={"target": 0.5}, package_hash="sha256:p", run_spec=MagicMock(
+            is_paper=False, cash=100_000, benchmark="SPY", start=date(2025, 1, 2), end=date(2025, 1, 2)),
+        capture={"kind": "sigmarail.universe_capture", "version": 1, "fields": ["ticker"],
+                 "members": {"2025-01-02": [{"ticker": "SPY"}]},
+                 "classification": {"2025-01-02": {"rows": 30, "not_pit": 5}}})
+    monkeypatch.setattr(harness, "load_run_package", lambda *args, **kwargs: package)
+    monkeypatch.setattr(harness, "resolve_package_path", lambda *args: "x")
+    algorithm = harness.SigmaRailV3Algorithm()
+    for name in ("GetParameter", "Log", "SetStartDate", "SetEndDate", "SetCash", "SetTimeZone", "SetBrokerageModel",
+                 "SetSecurityInitializer", "AddEquity", "SetBenchmark", "Schedule", "DateRules", "TimeRules",
+                 "Securities", "Settings", "_restore_splits"):
+        setattr(algorithm, name, MagicMock())
+
+    algorithm.Initialize()
+
+    assert algorithm._record_bytes == _stored({"rows": 30, "not_pit": 5}) + _stored({"target": 0.5})
 
 
 def _stored(item):

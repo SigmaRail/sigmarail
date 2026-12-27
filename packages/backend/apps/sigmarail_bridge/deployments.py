@@ -63,8 +63,9 @@ REFUSAL_WORDS = {
     "not_allowed": "Only someone who may run this strategy can sell its deployment's positions.",
     "not_found": "The strategy, run or deployment wasn't found in this workspace.",
     "gate_unavailable": "The deployment check couldn't be read just now. Try again in a minute.",
-    "job_not_done": "This run hasn't finished, so it can't approve a deployment.",
-    "ir_mismatch": "This run belongs to a different strategy.",
+    "job_not_done": ("Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this "
+                     "strategy, or run a new backtest."),
+    "ir_mismatch": "This run belongs to a different strategy. Choose a finished run of this strategy.",
     "approval_run_without_snapshot": ("This run has no saved copy of its strategy. Run a new backtest and deploy "
                                       "that run."),
     "run_strategy_hash_missing": ("This run didn't record which version of the strategy it ran. Run a new "
@@ -74,15 +75,18 @@ REFUSAL_WORDS = {
     "live_schedule_not_built": "This strategy trades at the close. Paper trading at the close isn't available yet.",
     "not_promoted": "Not approved for paper: this run's approval records couldn't be read. Try again in a minute.",
     # A run's evidence is fixed when it starts (ADR 0036 rule 3): a later sign-off needs a new run.
-    "risk_sign_off_missing": ("Not approved for paper: this run wasn't made under a Risk sign-off on its version. "
-                              "Once Risk signs off, run a new backtest of it."),
-    "risk_sign_off_withdrawn": "Not approved for paper: Risk withdrew its sign-off on this run's limits.",
+    "risk_sign_off_missing": ("Not approved for real money: this run wasn't made under a Risk sign-off on its "
+                              "version. Once Risk signs off, run a new backtest of it."),
+    "risk_sign_off_withdrawn": ("Not approved for real money: Risk withdrew its sign-off on this run's limits. Ask "
+                                "Risk to sign off on this version again, then run a new backtest of it."),
     # A rejection stands until the owner overrides it; a later accept doesn't clear it (#936).
     "validator_rejected": ("Not approved for paper: the Validator rejected this version of the strategy. "
-                           "Only the owner's override lets it through."),
+                           "Change the strategy, run a new backtest and ask the Validator to review the new version, "
+                           "or ask the owner to override the rejection."),
     "validator_accept_missing": ("Not approved for paper yet: the Validator hasn't accepted this version of the "
-                                 "strategy."),
-    "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated.",
+                                 "strategy. Ask the Validator to review this version."),
+    "costs_not_stated": ("Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
+                         "backtest of this version; every new run states its trading costs."),
     "nothing_to_sell": "This deployment has never had a paper account, so it has nothing to sell.",
     "already_sold": "This deployment's positions were already sold. Nothing was changed.",
     "sale_pending": ("This deployment is still selling its positions. Starting it again cancels the sale; "
@@ -95,8 +99,8 @@ NEXT_WORDS = {
     "not_promoted": "Try again in a minute.",
     "risk_sign_off_missing": "Ask Risk to sign off on this version, then run a new backtest of it.",
     "risk_sign_off_withdrawn": "Ask Risk to sign off on this version again, then run a new backtest of it.",
-    "validator_rejected": ("Change the strategy and ask the Validator to review the new version, or ask the owner "
-                           "to override the rejection."),
+    "validator_rejected": ("Change the strategy, run a new backtest and ask the Validator to review the new "
+                           "version, or ask the owner to override the rejection."),
     "validator_accept_missing": "Ask the Validator to review this version.",
     "costs_not_stated": "Run a new backtest of this version; every new run states its trading costs.",
 }
@@ -113,8 +117,8 @@ MISSING_WORDS = {
     "costs_not_stated": "This run's trading costs haven't been stated.",
 }
 
-#: The validator and costs areas' line when the approval records can't be read: the risk area,
-#: first, says why, so it isn't said three times.
+#: Every area's line but the first when the approval records can't be read: the first says why, so
+#: it isn't repeated.
 NOT_CHECKED = "Not checked, because this run's approval records couldn't be read."
 
 #: Each approval area's sentence when it passes (ADR 0103 rule 3).
@@ -131,9 +135,10 @@ OVERRIDE_PASSED = "The owner overrode the Validator's rejection of this version.
 #: checklist line and its next step. Its code stays ``risk_sign_off_missing`` (ADR 0103 rule 4,
 #: ADR 0036 rule 3): a run's evidence is fixed when it starts.
 RUN_BEFORE_SIGN_OFF = {
-    "refusal": "Not approved for paper: this run started before Risk signed off on this version.",
+    "refusal": ("Not approved for real money: this run started before Risk signed off on this version. Run a new "
+                "backtest of it."),
     "missing": "This run started before Risk signed off on this version.",
-    "next": "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment.",
+    "next": "Run a new backtest of this version, so that it is made under Risk's sign-off.",
 }
 
 
@@ -216,15 +221,16 @@ def _approval_run(tenant, ir_id: str, run_id: str) -> WorkspaceBacktestReference
 
 
 #: The start gate's checks that can change after a start: a version's records (#942 point 2).
-VERSION_CODES = frozenset({"risk_sign_off_withdrawn", "validator_rejected", "validator_accept_missing"})
+#: Paper doesn't need Risk's sign-off, so its withdrawal isn't one of them (ADR 0149).
+VERSION_CODES = frozenset({"validator_rejected", "validator_accept_missing"})
 
 
 def version_check(row: WorkspaceDeploymentReference, reads: Reads | None = None) -> dict[str, str] | None:
     """What a new start of this running deployment would now be refused for, from its version's
     records, or ``None`` (the Architect on #942, ADR 0100 rule 6).
 
-    The gate runs only at a start, so a running deployment keeps running after Risk withdraws its
-    sign-off or the Validator rejects its version. This reads the gate's own version checks
+    The gate runs only at a start, so a running deployment keeps running after the Validator
+    rejects its version. This reads the gate's own version checks
     (``promotion_records``, Postgres only, nothing written) on the approval run, so an owner
     override clears it and a later accept doesn't (ADR 0037 rule 2). The stored-copy and cost
     checks can't change after a start and aren't read. Only a deployment holding a slot is checked,
@@ -235,7 +241,7 @@ def version_check(row: WorkspaceDeploymentReference, reads: Reads | None = None)
     run = (reads or Reads(row.tenant, None)).approval_run(row.ir_id, row.approval_run_id)
     if run is None:
         return None
-    refused = promotion_records.refusal(promotion_records.load(run))
+    refused = promotion_records.refusal(promotion_records.load(run), promotion_records.PAPER)
     if refused is None or refused[0] not in VERSION_CODES:
         return None
     return {"code": refused[0], "message": REFUSAL_WORDS[refused[0]]}
@@ -246,7 +252,7 @@ def _gate(client_factory: Callable[[], Any], strategy, run) -> dict[str, Any]:
     try:
         client = client_factory()
         try:
-            return check_v3_promotion_gate(client, strategy=strategy, run=run)
+            return check_v3_promotion_gate(client, strategy=strategy, run=run, mode=promotion_records.PAPER)
         finally:
             client.close()
     except Exception as exc:  # noqa: BLE001 - an unreadable warehouse is not the gate's answer

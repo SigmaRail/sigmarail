@@ -289,42 +289,71 @@ def test_a_strategy_that_trades_at_the_close_is_refused_live(client, saved):
 
 # --- fail closed: ADR 0037 rule 3, ADR 0036, ADR 0065 rule 8 (#883) ---------------------------
 
-def test_a_finished_run_at_the_open_with_no_sign_off_is_refused(client, saved):
-    """The #816 control run: done, at the open, hashes matching, but admitted with no Risk
-    sign-off (#904 reads the real stores). The gate refuses it, on GET and on deploy alike, and
+def test_a_finished_run_at_the_open_with_no_accept_is_refused(client, saved):
+    """The #816 control run: done, at the open, hashes matching, but never reviewed by the
+    Validator (#904 reads the real stores). The gate refuses it, on GET and on deploy alike, and
     registers nothing."""
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
 
     response = _get_gate(client, fake)
     assert response.status_code == 403 and response.json()["ok"] is False
-    assert response.json()["code"] == "risk_sign_off_missing"
+    assert response.json()["code"] == "validator_accept_missing"
 
     from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
 
-    assert response.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]  # GraphQL's sentence
+    assert response.json()["message"] == REFUSAL_WORDS["validator_accept_missing"]  # GraphQL's sentence
 
     deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
-    assert deployed.status_code == 403 and deployed.json()["code"] == "risk_sign_off_missing"
-    assert deployed.json()["message"] == REFUSAL_WORDS["risk_sign_off_missing"]
+    assert deployed.status_code == 403 and deployed.json()["code"] == "validator_accept_missing"
+    assert deployed.json()["message"] == REFUSAL_WORDS["validator_accept_missing"]
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
 @pytest.mark.parametrize(("change", "code"), [
-    ({"evidence_status": "exploratory", "sign_off_id": None}, "risk_sign_off_missing"),
-    ({"sign_off_id": None}, "risk_sign_off_missing"),
-    ({"sign_off_withdrawn": True}, "risk_sign_off_withdrawn"),
     ({"rejection_stands": True}, "validator_rejected"),
     ({"rejection_stands": True, "validator_accepted": False}, "validator_rejected"),
     ({"validator_accepted": False}, "validator_accept_missing"),
     ({"costs_stated": False}, "costs_not_stated"),
 ])
-def test_each_missing_sign_off_is_its_own_refusal(client, saved, change, code):
+def test_each_missing_approval_is_its_own_refusal(client, saved, change, code):
     from dataclasses import replace
 
     fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
     with _with_record(replace(PROMOTED, **change)):
         response = _get_gate(client, fake)
     assert response.status_code == 403 and response.json()["code"] == code
+
+
+@pytest.mark.parametrize(("change", "code"), [
+    ({"evidence_status": "exploratory", "sign_off_id": None}, "risk_sign_off_missing"),
+    ({"evidence_status": "exploratory", "sign_off_id": None, "version_signed_off": True}, "risk_sign_off_missing"),
+    ({"sign_off_withdrawn": True}, "risk_sign_off_withdrawn"),
+])
+def test_a_live_start_still_fails_without_the_risk_sign_off_and_paper_passes(client, saved, change, code):
+    """ADR 0149 rules 1 and 2, on the whole gate: one run, both modes."""
+    from dataclasses import replace
+
+    from apps.sigmarail_bridge.promotion_gate import check_v3_promotion_gate
+
+    strategy = WorkspaceStrategyReference.objects.get(ir_id="leaders")
+    run = WorkspaceBacktestReference.objects.get(run_id="approval")
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    with _with_record(replace(PROMOTED, **change)):
+        live = check_v3_promotion_gate(fake, strategy=strategy, run=run, mode="live")
+        paper = _get_gate(client, fake).json()
+    assert (live["ok"], live["code"], live["checks"][0]["area"]) == (False, code, "risk")
+    assert paper["ok"] is True and [c["area"] for c in paper["checks"]] == ["validator", "costs"]
+
+
+def test_a_live_start_with_every_approval_passes_the_gate(saved):
+    from apps.sigmarail_bridge.promotion_gate import check_v3_promotion_gate
+
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    with _with_record(PROMOTED), patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={}):
+        live = check_v3_promotion_gate(
+            fake, strategy=WorkspaceStrategyReference.objects.get(ir_id="leaders"),
+            run=WorkspaceBacktestReference.objects.get(run_id="approval"), mode="live")
+    assert live["ok"] is True and [c["area"] for c in live["checks"]] == ["risk", "validator", "costs"]
 
 
 def test_an_accept_or_an_overridden_rejection_passes(client, saved):
@@ -356,15 +385,15 @@ def test_the_gate_serves_every_approval_area_once_the_run_integrity_checks_pass(
     with _with_record(PROMOTED):
         passed = _get_gate(client, fake).json()
     assert [(c["area"], c["passed"], c["code"], c["next"]) for c in passed["checks"]] == [
-        ("risk", True, None, None), ("validator", True, None, None), ("costs", True, None, None)]
+        ("validator", True, None, None), ("costs", True, None, None)]
 
     refused_record = replace(PROMOTED, validator_accepted=False, costs_stated=False)
     with _with_record(refused_record):
         response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
     body = response.json()
     assert response.status_code == 403 and body["code"] == "validator_accept_missing"  # the first failure
-    assert [c["code"] for c in body["checks"]] == [None, "validator_accept_missing", "costs_not_stated"]
-    assert all(c["message"] for c in body["checks"]) and body["checks"][2]["next"]
+    assert [c["code"] for c in body["checks"]] == ["validator_accept_missing", "costs_not_stated"]
+    assert all(c["message"] for c in body["checks"]) and body["checks"][1]["next"]
 
     with _with_record(refused_record):
         deployed = _deploy(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
@@ -377,19 +406,22 @@ def test_a_run_integrity_refusal_serves_no_checks(client, saved, promoted):
     assert response.json()["code"] == "job_not_done" and response.json()["checks"] == []
 
 
-def test_a_run_made_before_the_versions_sign_off_says_so(client, saved):
+def test_a_live_start_on_a_run_made_before_the_versions_sign_off_says_so(saved):
     """ADR 0103 rule 4: the code stays risk_sign_off_missing; its sentence names the case."""
     from dataclasses import replace
 
     from apps.sigmarail_bridge.deployments import RUN_BEFORE_SIGN_OFF
+    from apps.sigmarail_bridge.promotion_gate import check_v3_promotion_gate
 
     before = replace(PROMOTED, evidence_status="exploratory", sign_off_id=None, version_signed_off=True)
     with _with_record(before):
-        response = _get_gate(client, FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}))
-    body = response.json()
-    assert response.status_code == 403 and body["code"] == "risk_sign_off_missing"
-    assert body["message"] == RUN_BEFORE_SIGN_OFF["refusal"]  # the standalone sentence
-    assert (body["checks"][0]["message"], body["checks"][0]["next"]) == (RUN_BEFORE_SIGN_OFF["missing"],
+        gate = check_v3_promotion_gate(
+            FakeClickHouse({"approval": _run_row("approval", saved.first_hash)}),
+            strategy=WorkspaceStrategyReference.objects.get(ir_id="leaders"),
+            run=WorkspaceBacktestReference.objects.get(run_id="approval"), mode="live")
+    assert gate["ok"] is False and gate["code"] == "risk_sign_off_missing"
+    assert gate["message"] == RUN_BEFORE_SIGN_OFF["refusal"]  # the standalone sentence
+    assert (gate["checks"][0]["message"], gate["checks"][0]["next"]) == (RUN_BEFORE_SIGN_OFF["missing"],
                                                                           RUN_BEFORE_SIGN_OFF["next"])
 
 
@@ -404,7 +436,7 @@ def test_load_reads_whether_the_version_has_a_standing_sign_off(saved):
                                limits={"max_drawdown_pct": 20}, rationale="synthetic")
     record = promotion_records.load(run)
     assert record.version_signed_off is True and record.sign_off_id is None
-    assert promotion_records.refusal(record)[0] == "risk_sign_off_missing"
+    assert promotion_records.refusal(record, promotion_records.LIVE)[0] == "risk_sign_off_missing"
 
 
 def test_load_reads_whether_the_validator_accepted_or_the_owner_overrode(saved):

@@ -3,7 +3,8 @@
 The producer writes one data date's inputs into the deployment's project:
 
 * ``capture/<D>.json``: one date of the ``sigmarail.universe_capture`` version 2 format
-  (:func:`sigmarail.v3_capture.capture_date`) plus ``loaded``, the daily-load marker's
+  (:func:`sigmarail.v3_capture.capture_date`), with the date's price bars, dividends, splits and
+  benchmark (ADR 0150 rules 3 and 8), plus ``loaded``, the daily-load marker's
   fingerprint of each table the date's queries read. The bytes are canonical JSON (sorted keys,
   no whitespace, UTF-8, as ``sigmarail_lab.v3.run_package.canonical_json``), so the sha256 of the
   file equals the run package's ``content_hash`` of its content.
@@ -26,7 +27,9 @@ it is corruption, not a crash, and is refused (:class:`CaptureIndexError`).
 ``screener_price_tech_daily`` (the Universe and held-rows queries, the classification counts and
 the cost rows), each sibling table the Universe query joins (ADR 0071 rule 2; the siblings
 populate after the spine, so the spine's piece alone would let a capture read their fields as
-unknown) and, for a strategy that reads the market, ``regime_signals_canonical``. The
+unknown), ``daily_prices`` (the price bars) and, for a strategy that reads the market,
+``regime_signals_canonical``. ``actions`` isn't checked: a date without a dividend or split has
+no piece, which can't be told from one that isn't loaded. The
 populate driver writes a table's date piece after it has written and fingerprinted that date's
 rows, and deletes a per-ticker table's date pieces before it rewrites them, so a missing piece
 means the date isn't loaded or is being rebuilt. The marker is read before and after the
@@ -61,7 +64,7 @@ from sigmarail_spec.lang.query import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
 from sigmarail.lang.query_sql import sibling_reads
-from sigmarail.v3_capture import capture_date
+from sigmarail.v3_capture import BAR_TABLE, capture_date
 
 logger = logging.getLogger(__name__)
 
@@ -121,13 +124,14 @@ def marker_tables(document: Mapping[str, Any], cost_fields: Iterable[str] = ()) 
     """The tables a date's capture reads.
 
     The screener's spine (the Universe and held-rows queries, cost rows and classification
-    counts); each sibling table the Universe query joins, or that owns one of ``cost_fields``
-    (ADR 0071 rule 2); and the market table when the strategy reads the market (ADR 0033).
+    counts); the price bars' table (ADR 0150 rule 3); each sibling table the Universe query
+    joins, or that owns one of ``cost_fields`` (ADR 0071 rule 2); and the market table when the
+    strategy reads the market (ADR 0033).
     """
     query = parse_query(dump_query(load_document(dict(document)).universe.query))
     owner = screener_field_tables()
     siblings = set(sibling_reads(query)) | {owner.get(f, SCREENER_TABLE) for f in cost_fields}
-    return sorted({SCREENER_TABLE} | siblings | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
+    return sorted({SCREENER_TABLE, BAR_TABLE} | siblings | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
 
 
 def loaded_marker(client: Any, tables: Iterable[str], data_date: date | str) -> dict[str, str]:
@@ -269,12 +273,14 @@ def _append_index(project: Path, data_date: str, sha256: str) -> None:
 def produce_session_capture(
     project: Path, document: Mapping[str, Any], params: Mapping[str, Any] | None, *,
     data_date: date | str, held: Iterable[str], client: Any, cost_fields: Iterable[str] = (),
+    benchmark: str | None = None,
 ) -> ProduceResult:
     """Write data date D's capture file and its index line in the deployment's ``project``.
 
     ``params`` are the deployment's parameter values, ``held`` the tickers it holds or has an
     open order in, and ``cost_fields`` the screener fields its expression costs read (ADR 0046).
-    ``client`` reads ClickHouse; the producer only reads.
+    ``benchmark`` is the ticker the deployment is compared with; without one the file has no
+    benchmark. ``client`` reads ClickHouse; the producer only reads.
 
     Raises :class:`NotLoaded` when the marker doesn't cover D, or when D's market row is
     missing while it is marked loaded, and :class:`CaptureIndexError` when the folder doesn't
@@ -320,7 +326,7 @@ def produce_session_capture(
         sql_hashes.add(str(earlier["query_sql_hash"]))
 
     payload = capture_date(document, params, data_date=day, earlier_members=earlier_members, held=held,
-                           client=client, cost_fields=cost_fields)
+                           client=client, cost_fields=cost_fields, benchmark=benchmark)
     if sql_hashes and sql_hashes != {payload["query_sql_hash"]}:
         raise CaptureIndexError(
             f"{day}: the query compiles to {payload['query_sql_hash']}, but the deployment's files were "

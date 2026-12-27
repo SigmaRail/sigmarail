@@ -410,14 +410,13 @@ A number on each rule. Within a slot, rules run from the highest number down (40
 
 ## Promotion to paper
 
-A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these:
-- **Risk** signed off this exact version's limits before the run was made, so the run counts as evidence, and hasn't withdrawn that sign-off. A run made before the sign-off doesn't count: run a new backtest of the version once Risk has signed off;
+A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:
 - the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;
 - its trading **costs** are stated.
 
 Creating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.
 
-An edit makes a new version, which needs its own Risk sign-off, a new backtest made after it, and the Validator's accept.
+An edit makes a new version, which needs its own finished backtest and the Validator's accept. Paper trading doesn't need Risk's sign-off.
 
 **See also:** [Paper trading](#paper_trading), [Deployment slots](#deployment_slots)
 
