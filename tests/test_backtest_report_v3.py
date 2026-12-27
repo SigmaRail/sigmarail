@@ -902,6 +902,51 @@ def test_accounting_that_cannot_be_checked_names_what_is_missing():
     assert "cash_residual" not in warning
 
 
+# #1564: $25 of the final cash is unexplained, and no split or dividend is recorded. Positions balance.
+_NO_ACTIONS_END = DIV_CASH_BUY + 40 * 52.0 - 1.0 + 25.0
+UNBALANCED_WITHOUT_ACTIONS = {
+    **DIVIDEND_SESSIONS,
+    "sessions": [
+        *DIVIDEND_SESSIONS["sessions"][:2],
+        {"session": "2025-06-16", "cash": _NO_ACTIONS_END, "equity": _NO_ACTIONS_END + 60 * 52.5,
+         "total_fees": 2.0, "positions": {"AAA": _position(60, 52.5)}, "orders": []},
+    ],
+    "corporate_actions": [],
+}
+
+
+def test_a_run_that_met_no_splits_or_dividends_reports_an_imbalance_with_its_amounts():
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(UNBALANCED_WITHOUT_ACTIONS)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == []
+    assert _warning(report, "accounting_unreconciled")["message"] == (
+        "The run's cash and positions don't add up: they differ by $25.00 (cash) and $0.00 "
+        "(positions). Treat this run's returns as suspect.")
+
+
+def test_a_run_whose_record_has_no_list_of_splits_and_dividends_could_not_be_checked():
+    record = {k: v for k, v in UNBALANCED_WITHOUT_ACTIONS.items() if k != "corporate_actions"}
+
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(record)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == ["evidence that corporate-action slices were observed"]
+    assert _warning(report, "accounting_unreconciled")["message"] == (
+        "The run's cash and positions couldn't be checked against its trades: the run's record is missing "
+        "a record of whether splits or dividends occurred. The returns come from the account value the "
+        "backtest engine recorded and are unaffected.")
+
+
+@pytest.mark.parametrize("seen, missing", [(0, ["evidence that corporate-action slices were observed"]), (1, [])])
+def test_a_run_that_is_not_version_3_still_needs_an_observed_corporate_action_slice(seen, missing):
+    ledger = {"account_currency": "USD", "initial": {"cash": "100"}, "final": {"cash": "100", "equity": "100"},
+              "daily_snapshots": [{"cash": "100"}], "orders": [{"id": "1"}], "corporate_actions": [],
+              "corporate_action_slices_seen": seen}
+
+    report = get_backtest_report(_Client({"accounting_ledger": json.dumps(ledger)}), RUN_ID)
+
+    assert report["accounting_evidence"]["missing_evidence"] == missing
+
+
 def _last_session(**fields):
     return {"sessions": [*DIVIDEND_SESSIONS["sessions"][:-1], {**DIVIDEND_SESSIONS["sessions"][-1], **fields}]}
 

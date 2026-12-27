@@ -677,6 +677,8 @@ def _v3_accounting_ledger(v3_sessions: Any) -> dict[str, Any] | None:
         "corporate_actions": actions,
         # The harness records every split and dividend slice it sees, held or not.
         "corporate_action_slices_seen": len({a.get("session") for a in actions}),
+        # An empty list records that the run met none; a record without the list says nothing (#1564).
+        "corporate_actions_recorded": isinstance(v3_sessions.get("corporate_actions"), list),
         "daily_snapshots": snapshots,
         "final": final,
     }
@@ -1389,7 +1391,8 @@ def _accounting_summary(ledger: Any = None, order_events: Any = None) -> dict[st
         missing.append("terminal mark for one or more open holdings")
     if fills and fills_with_fee != len(fills):
         missing.append("fee amount or currency on one or more fills")
-    if ledger and ledger.get("corporate_action_slices_seen", 0) <= 0:
+    if (ledger and not ledger.get("corporate_actions_recorded")
+            and ledger.get("corporate_action_slices_seen", 0) <= 0):
         missing.append("evidence that corporate-action slices were observed")
 
     initial_cash = initial.get("cash")
