@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchBacktestReport, fetchBacktestRuns, fetchRunClosedTrades } from "../api/backtests";
+import { fetchBacktestReport, fetchBacktestRuns, fetchRunClosedTrades, fetchRunOrders, fetchTickerCandles } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
 import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
@@ -325,5 +325,32 @@ describe("a run that didn't record its closed trades (#1486)", () => {
     renderRunTab("overview", NONE_CLOSED);
     const trades = await headerTrades();
     await waitFor(() => expect(trades).toHaveTextContent(/^Tradesⓘ0$/));
+  });
+});
+
+describe("the trade window opened from a report (#1593)", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("carries a sold campaign's gain past its last sale, to the run's last session", async () => {
+    // Bought on 6 Feb, sold on 21 Feb; the run's last session is 28 Feb and the chart runs to 1 Mar.
+    const trade = { id: "closed_1", symbol: "NVDA", direction: "Long", entry_time: "2024-02-06T15:00:00Z", exit_time: "2024-02-21T15:00:00Z", entry_price: 50, exit_price: 70, quantity: 40, profit_loss: 800, return_pct: 0.4, is_win: true, status: "CLOSED" };
+    const fill = (date: string, quantity: number, price: number) => ({ symbolValue: "NVDA", time: Date.parse(`${date}T15:00:00Z`) / 1000, status: "filled", direction: quantity > 0 ? "buy" : "sell", fillQuantity: quantity, fillPrice: price, quantity });
+    const candles = ["2024-02-06", "2024-02-21", "2024-02-28", "2024-03-01"].map((date) => ({ date, open: 60, high: 75, low: 45, close: 60, closeunadj: 60, volume: 1000 }));
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({ ...REPORT, v3_sessions: { inline: false, first_session: "2024-01-02", last_session: "2024-02-28" } });
+    (fetchRunClosedTrades as jest.Mock).mockResolvedValue({ run_id: "run-1", trades: [trade], open_trades: [], splits: {}, count: 1, open_count: 0 });
+    (fetchRunOrders as jest.Mock).mockResolvedValue({ run_id: "run-1", orders: [fill("2024-02-06", 40, 50), fill("2024-02-21", -40, 70)], count: 2 });
+    (fetchTickerCandles as jest.Mock).mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles });
+    window.history.replaceState({}, "", "/?trade=closed_1");
+    renderRun("done");
+    await waitFor(() => expect(document.querySelectorAll("svg g.cursor-pointer")).toHaveLength(4));
+    const hover = (i: number) => fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[i]!);
+    // 40 x (70 - 50) = $800, 40%.
+    await waitFor(() => {
+      hover(2);
+      expect(screen.getByText("Campaign gain:").parentElement).toHaveTextContent(/^Campaign gain:\+\$800\.00\(\+40\.0%\)· no shares held$/);
+    });
+    hover(3);
+    expect(screen.queryByText("Campaign gain:")).not.toBeInTheDocument();
   });
 });
