@@ -1,6 +1,6 @@
 # 0149. Paper needs no Risk sign-off; the Validator's accept stays
 
-- **Status:** Accepted (owner, 2026-12-27, [#1543](https://github.com/SigmaRail/sigmarail/pull/1543)): "Mark both accepted", with 0150. Not built
+- **Status:** Accepted (owner, 2026-12-27, [#1543](https://github.com/SigmaRail/sigmarail/pull/1543)): "Mark both accepted", with 0150. Built ([#1574](https://github.com/SigmaRail/sigmarail/issues/1574)); live stays closed
 - **Date:** 2026-12-26; narrowed 2026-12-27 to the approvals. How a paper run works each night is [0150](0150-always-on-paper-container.md).
 - **Context doc:** [product-spec.md](../architecture/product-spec.md), section 3 steps 4 and 5, and answers 3 and 9; [contracts.md](../architecture/contracts.md), "Strategy saving, editing and run admission"
 - **Need:** the owner, on a voice call of 2026-12-26 (no link), asked why we care about sign-offs when it is only paper, and then asked for this record. Asked on 2026-12-27 whether paper should also stop needing the Validator's `accept`: "Keep it".

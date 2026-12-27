@@ -71,13 +71,18 @@ def check_v3_promotion_gate(
     *,
     strategy: WorkspaceStrategyReference,
     run: WorkspaceBacktestReference,
+    mode: str,
 ) -> dict[str, Any]:
-    """Whether ``run`` may approve a paper deployment of ``strategy``; same result shape as Studio's gate.
+    """Whether ``run`` may approve a ``mode`` start of ``strategy``; same result shape as Studio's gate.
+
+    ``mode`` is ``promotion_records.PAPER`` or ``LIVE``. A live start needs Risk's sign-off too
+    (ADR 0149). Every deployment today is paper: nothing calls this with ``LIVE`` until live
+    trading has its own record (ADR 0100 rule 5).
 
     The run must belong to the strategy, its job must be done, and the hash the runner recorded
     in ``strategy_runs`` must equal the hash of the copy stored with the run, which is the
     document a deployment runs. The strategy's current revision is not compared. Then the run's
-    sign-offs must pass ADR 0037 rule 3 (``promotion_records``), read from the #904 stores.
+    approvals must pass ADR 0037 rule 3 (``promotion_records``), read from the #904 stores.
     Once the run-integrity checks pass, ``checks`` answers every approval area in order, and
     ``code`` is the first failing one's (ADR 0103 rule 3); while one of them fails it is empty.
     """
@@ -115,10 +120,10 @@ def check_v3_promotion_gate(
 
     # Every approval area is answered; the first failure is the gate's code (ADR 0103 rule 3).
     record = promotion_records.load(run)
-    checks = promotion_records.checks(record)
-    refused = promotion_records.refusal(record)
+    checks = promotion_records.checks(record, mode)
+    refused = promotion_records.refusal(record, mode)
     if refused is not None:
-        return _denied(*refused, checks=checks, message=promotion_records.refusal_sentence(record))
+        return _denied(*refused, checks=checks, message=promotion_records.refusal_sentence(record, mode))
 
     report = _backtest_report(client, run_id)
     report = report if isinstance(report, dict) else {}
@@ -162,7 +167,7 @@ def promotion_gate_response(strategy: WorkspaceStrategyReference, run: Workspace
         logger.exception("ClickHouse client unavailable for the promotion gate")
         return _response({"detail": f"ClickHouse unavailable: {exc}"}, 503)
     try:
-        gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
+        gate = check_v3_promotion_gate(client, strategy=strategy, run=run, mode=promotion_records.PAPER)
     except Exception as exc:  # noqa: BLE001 - a warehouse failure must not read as a refusal
         logger.exception("Promotion gate failed")
         return _response({"detail": f"ClickHouse error: {exc}"}, 502)
@@ -199,7 +204,7 @@ def register_deployment_response(
         logger.exception("ClickHouse client unavailable for the promotion gate")
         return _response({"detail": f"ClickHouse unavailable: {exc}"}, 503)
     try:
-        gate = check_v3_promotion_gate(client, strategy=strategy, run=run)
+        gate = check_v3_promotion_gate(client, strategy=strategy, run=run, mode=promotion_records.PAPER)
         if not gate.get("ok"):
             code = str(gate.get("code"))
             return _response({"detail": f"{code}: {gate.get('error')}", "code": code, "message": gate_message(gate),

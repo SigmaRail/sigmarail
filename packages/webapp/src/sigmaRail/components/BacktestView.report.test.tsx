@@ -150,16 +150,15 @@ describe("the run page's way to paper (#923)", () => {
     );
   }
 
-  const RISK_NEXT = "Ask Risk to sign off on this version, then run a new backtest of it.";
   const VALIDATOR_NEXT = "Ask the Validator to review this version.";
+  const COSTS_NEXT = "Run a new backtest of this version; every new run states its trading costs.";
   const refusal = {
     ok: false,
-    code: "risk_sign_off_missing",
-    message: "Not approved for paper: this run wasn't made under a Risk sign-off on its version.",
+    code: "validator_accept_missing",
+    message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. Ask the Validator to review this version.",
     checks: [
-      { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Risk", next: RISK_NEXT },
       { area: "validator", passed: false, code: "validator_accept_missing", message: "Validator", next: VALIDATOR_NEXT },
-      { area: "costs", passed: true, code: null, message: "Costs", next: null },
+      { area: "costs", passed: false, code: "costs_not_stated", message: "Costs", next: COSTS_NEXT },
     ],
   };
 
@@ -170,7 +169,7 @@ describe("the run page's way to paper (#923)", () => {
     // The same chip word as Deploy's for the same run (#949 point 1).
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not approved"));
     // Next says every failing check's step, in the gate's order and words (ADR 0103 rule 3).
-    expect(screen.getByTestId("stage-next")).toHaveTextContent(`Next: ${RISK_NEXT} ${VALIDATOR_NEXT}`);
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(`Next: ${VALIDATOR_NEXT} ${COSTS_NEXT}`);
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
@@ -188,7 +187,7 @@ describe("the run page's way to paper (#923)", () => {
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
   });
 
-  it("sign-off records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
+  it("approval records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
     renderWithPromote(jest.fn());
     await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check"));

@@ -19,7 +19,9 @@ describe("a strategy's stages (#929)", () => {
     const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "closed", text: "x" }, paperRunning: 0, paperEver: 0 }));
     expect(s.strategy).toMatchObject({ state: "Written", status: "reached" });
     expect(s.backtests).toMatchObject({ state: "1 run", status: "reached" });
-    expect(s.backtests!.gate).toMatch(/Risk and the Validator decide\.$/);
+    expect(s.backtests!.gate).toBe(
+      "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.",
+    );
     expect(s.paper).toMatchObject({ state: "Not approved", status: "closed" });
     // How it got to Paper is apart from what comes after it (#929 review 4).
     expect(s.paper!.reachedBy).toBe("A person starts a deployment of an approved run. Anyone, agents too, can stop it.");
@@ -28,12 +30,10 @@ describe("a strategy's stages (#929)", () => {
     expect(s.live).toMatchObject({ state: "Not built", status: "closed" });
   });
 
-  it("says a running deployment's approval was withdrawn, and that it keeps running (#942)", () => {
-    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." } }));
-    expect(s.paper).toMatchObject({ state: "Running, sign-off withdrawn", status: "reached" });
-    expect(s.paper!.gate).toBe(
-      "Stop it on Deploy. To start this version on paper again after you stop it, Risk signs off again and you deploy a new backtest made after that.",
-    );
+  it("says a running deployment's version was rejected, and that it keeps running (#942)", () => {
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy." } }));
+    expect(s.paper).toMatchObject({ state: "Running, Validator rejected", status: "reached" });
+    expect(s.paper!.gate).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
   });
 
   it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {
@@ -69,7 +69,7 @@ describe("a strategy's stages (#929)", () => {
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Approved"));
     expect(screen.getByTestId("stage-paper")).toHaveAttribute("aria-current", "step");
     // One "Next:" line: what gets the strategy past the last stage it reached.
-    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Risk signs off this version's limits/);
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Paper needs a finished run with its trading costs stated/);
     // Got here by and To go on open on click, not inline.
     expect(screen.queryByTestId("stage-paper-details")).toBeNull();
     fireEvent.click(screen.getByTestId("stage-paper"));

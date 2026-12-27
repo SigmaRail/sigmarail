@@ -943,8 +943,8 @@ export type PromotionCheck = {
 export type PromotionGateResult = {
   ok: boolean;
   /**
-   * Every approval area in the order risk, validator, costs, once the run's own checks pass; empty
-   * when one of those refused first (ADR 0103 rule 3).
+   * Every approval area a paper start needs, in the order validator, costs, once the run's own checks
+   * pass; empty when one of those refused first (ADR 0103 rule 3). Risk is for live only (ADR 0149).
    */
   checks?: PromotionCheck[];
   run_id?: string;

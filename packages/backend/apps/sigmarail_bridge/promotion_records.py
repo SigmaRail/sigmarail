@@ -1,6 +1,7 @@
 """What the version 3 promotion gate reads about an approval run's sign-offs (#883, #904).
 
-ADR 0037 rule 3, with ADR 0036 and ADR 0065 rule 8. A paper start needs, on the approval run:
+ADR 0037 rule 3, with ADR 0036, ADR 0065 rule 8 and ADR 0149. A live start needs all of these on
+the approval run; a paper start needs 3 to 5, so its run may be ``exploratory`` (0149 rule 1):
 
 1. its evidence status is ``evidence`` with a Risk ``sign_off_id``, not ``exploratory`` (0036 rule 3);
 2. that sign-off has no later withdrawal (0036 rule 2);
@@ -11,8 +12,8 @@ ADR 0037 rule 3, with ADR 0036 and ADR 0065 rule 8. A paper start needs, on the 
 5. its stated costs are on record (0065 rule 8): the costs the run was admitted with, which every
    run must state (ADR 0007), still read as run costs.
 
-Each failed check is one refusal code (0037 rule 5). :func:`checks` answers every approval area,
-risk, validator and costs, in that order, each with its sentence and next step (ADR 0103 rule 3);
+Each failed check is one refusal code (0037 rule 5). :func:`checks` answers every approval area the
+start's mode needs (:data:`AREAS`), each with its sentence and next step (ADR 0103 rule 3);
 :func:`refusal` is its first failure. :func:`load` reads the stores ``evidence`` writes. The gate
 fails closed: nothing here may pass a run whose record can't be read.
 """
@@ -44,8 +45,12 @@ class PromotionRecord:
     validator_overrode: bool = False
 
 
-#: The approval areas, in the order the gate serves them (ADR 0103 rule 3).
-AREAS = ("risk", "validator", "costs")
+#: The two kinds of start. Every caller names one, so the shorter paper list is never a default.
+PAPER, LIVE = "paper", "live"
+
+#: Each mode's approval areas, in the order the gate serves them (ADR 0103 rule 3). Risk's sign-off
+#: is for real money only (ADR 0149); no live start exists yet (ADR 0100 rule 5).
+AREAS = {PAPER: ("validator", "costs"), LIVE: ("risk", "validator", "costs")}
 
 
 def load(run: WorkspaceBacktestReference) -> PromotionRecord | None:
@@ -83,11 +88,12 @@ def _costs_stated(run: WorkspaceBacktestReference) -> bool:
     return True
 
 
-def _failures(record: PromotionRecord | None) -> dict[str, tuple[str, str] | None]:
-    """Each area's failed check as ``(code, detail)``, or ``None`` when it passes."""
+def _failures(record: PromotionRecord | None, mode: str) -> dict[str, tuple[str, str] | None]:
+    """Each of the mode's areas' failed check as ``(code, detail)``, or ``None`` when it passes."""
+    areas = AREAS[mode]
     if record is None:
         unread = ("not_promoted", "the approval run's approval records could not be read")
-        return dict.fromkeys(AREAS, unread)
+        return dict.fromkeys(areas, unread)
     risk = validator = costs = None
     if record.evidence_status != "evidence" or not record.sign_off_id:
         risk = ("risk_sign_off_missing",
@@ -103,11 +109,12 @@ def _failures(record: PromotionRecord | None) -> dict[str, tuple[str, str] | Non
                      "the Validator hasn't accepted this strategy content hash (owner decision, 2026-12-11)")
     if not record.costs_stated:
         costs = ("costs_not_stated", "the approval run's stated costs are not on record (ADR 0065 rule 8)")
-    return {"risk": risk, "validator": validator, "costs": costs}
+    failed = {"risk": risk, "validator": validator, "costs": costs}
+    return {area: failed[area] for area in areas}
 
 
-def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
-    """Every approval area, in order, as ``{area, passed, code, message, next}`` (ADR 0103 rule 3).
+def checks(record: PromotionRecord | None, mode: str) -> list[dict[str, Any]]:
+    """Every approval area of ``mode``, in order, as ``{area, passed, code, message, next}`` (ADR 0103 rule 3).
 
     ``code`` and ``next`` are null when the area passes; ``message`` is its sentence either way.
     A failing line states only the fact (``MISSING_WORDS``): it sits under the gate's verdict and
@@ -117,7 +124,7 @@ def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
     from .deployments import MISSING_WORDS, NEXT_WORDS, NOT_CHECKED, OVERRIDE_PASSED, PASSED_WORDS, RUN_BEFORE_SIGN_OFF
 
     served = []
-    for area, failed in _failures(record).items():
+    for area, failed in _failures(record, mode).items():
         if failed is None:
             message = PASSED_WORDS[area]
             if area == "validator" and record.validator_overrode:
@@ -126,7 +133,7 @@ def checks(record: PromotionRecord | None) -> list[dict[str, Any]]:
             continue
         code = failed[0]
         message, next_step = MISSING_WORDS[code], NEXT_WORDS[code]
-        if record is None and area != "risk":
+        if record is None and served:  # the first area says why
             message = NOT_CHECKED
         if _signed_since(record, area):
             # A sign-off now stands on the version, so a new backtest of it is the next step.
@@ -142,12 +149,12 @@ def _signed_since(record: PromotionRecord | None, area: str) -> bool:
     return area == "risk" and record is not None and record.version_signed_off
 
 
-def refusal_sentence(record: PromotionRecord | None) -> str | None:
+def refusal_sentence(record: PromotionRecord | None, mode: str) -> str | None:
     """The standalone sentence for :func:`refusal`'s code, which names a run made before its
     version's sign-off (ADR 0103 rule 4), or ``None`` when the run may be promoted."""
     from .deployments import RUN_BEFORE_SIGN_OFF, refusal_message
 
-    refused = refusal(record)
+    refused = refusal(record, mode)
     if refused is None:
         return None
     if refused[0] == "risk_sign_off_missing" and _signed_since(record, "risk"):
@@ -155,7 +162,7 @@ def refusal_sentence(record: PromotionRecord | None) -> str | None:
     return refusal_message(refused[0])
 
 
-def refusal(record: PromotionRecord | None) -> tuple[str, str] | None:
+def refusal(record: PromotionRecord | None, mode: str) -> tuple[str, str] | None:
     """The first failed check's ``(code, detail)``, in :data:`AREAS` order, or ``None`` when the run
     may be promoted."""
-    return next((failed for failed in _failures(record).values() if failed is not None), None)
+    return next((failed for failed in _failures(record, mode).values() if failed is not None), None)

@@ -157,6 +157,7 @@ Both REST and GraphQL call this module directly. The MCP path stops going throug
 - **Deployment:**
   - A deployment needs an approval run (`approval_run_required`, 400) of the same strategy (`approval_run_mismatch`, 409) that has a stored copy (`approval_run_without_snapshot`, 409).
   - It deploys that run's `strategy_snapshot` and stores the snapshot and hash on the deployment record.
+  - A start on paper needs that run finished with its costs stated, and the Validator's standing `accept` on its exact version or the owner's override of a rejection. Risk's sign-off is needed for live only ([0149](../adr/0149-paper-without-sign-off.md)).
   - The check that the run's hash equals the strategy's *current* hash is removed, because the document may have changed since the run.
   - Remote deployment starts stay disabled, as they are today.
 

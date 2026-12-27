@@ -17,8 +17,8 @@ One loop, from an idea to money at risk. Each step names the record that governs
 1. **Idea → screen.** A screen is a version 3 query, stored as a mask over date × ticker × features, with daily metrics ([0051](../adr/0051-stored-screen-membership.md)–[0053](../adr/0053-bucket-aggregation.md)).
 2. **Screen → strategy.** A version 3 document with five slots: Universe, Alpha, Portfolio, Risk and Execution ([0009](../adr/0009-strategy-document-v3.md)). People and agents edit the same document ([0026](../adr/0026-shared-strategy-editing.md)), and Studio explains each slot ([0054](../adr/0054-slot-authoring-facts.md)).
 3. **Strategy → backtest.** Run inputs are captured ([0014](../adr/0014-run-input-capture.md)). Costs are stated ([0046](../adr/0046-cost-expressions.md)).
-4. **Backtest → evidence.** The Risk role sets the strategy's success criteria and signs off before its runs count ([0036](../adr/0036-risk-sign-off.md)). The Validator's decision gates paper trading ([0037](../adr/0037-validator-gate.md)).
-5. **Paper → live.** Promotion from paper to live follows the targets Risk set (answer 3). The gate's contract is its own record. Until then, today's live checks apply: a qualifying backtest (0011) and 0037.
+4. **Backtest → paper.** Paper trading needs a finished backtest of that exact version with its costs stated, and the Validator's standing `accept` on it or the owner's override of a rejection ([0037](../adr/0037-validator-gate.md)). It needs no Risk sign-off, so the backtest may be exploratory ([0149](../adr/0149-paper-without-sign-off.md)).
+5. **Paper → live.** Real money also needs Risk's sign-off: the Risk role sets the strategy's success criteria and signs off before the run that counts as evidence ([0036](../adr/0036-risk-sign-off.md), 0149 rule 2). Promotion from paper to live follows those targets (answer 3). The gate's contract is its own record. Until then, today's live checks apply: a qualifying backtest (0011) and 0037.
 6. **Daily operation.** The routines in section 5.
 
 ## 4. The owner's answers
