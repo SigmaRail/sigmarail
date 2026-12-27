@@ -28,6 +28,11 @@ h2 { font-size: 14px; margin: 0 0 8px; }
 p { margin: 6px 0; }
 section { border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); margin-top: 12px; padding-top: 12px; }
 button { font: inherit; padding: 6px 12px; }
+h3 { font-size: 13px; margin: 0 0 4px; }
+figure { margin: 12px 0 0; }
+figcaption { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; }
+figcaption svg { margin-right: 6px; vertical-align: middle; }
+.point { background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 40%, transparent); padding: 4px 8px; font-size: 12px; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
 `;
 
