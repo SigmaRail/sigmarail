@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -505,3 +506,51 @@ def test_citation_check_names_a_moved_heading_and_a_missing_file(tmp_path):
         "Keep the heading, or change the hook's citation in the same pull request.\n"
         'docs/rules.md has no heading "## Containers", which a hook in .claude/hooks/ cites. '
         "Keep the heading, or change the hook's citation in the same pull request.\n")
+
+
+# --- The session's GitHub identity (#1590, ADR 0151 rule 1) ---------------------------------
+
+IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
+
+
+def start_session(tmp_path: Path, *, helper: bool) -> tuple[Path, Path, str]:
+    """Run the session-start command in an empty home. Returns the home, the env file and the output."""
+    home = tmp_path / "a home"
+    home.mkdir()
+    if helper:
+        folder = home / ".config" / "sigmarail-build" / "bin"
+        folder.mkdir(parents=True)
+        for name in ("gh", "git"):
+            (folder / name).write_text("#!/bin/sh\n", encoding="utf-8")
+            (folder / name).chmod(0o755)
+    env_file = tmp_path / "session-env"
+    result = subprocess.run(["sh", "-c", settings_command("SessionStart", 1)], capture_output=True, text=True,
+                            env={"PATH": os.environ["PATH"], "HOME": str(home), "CLAUDE_ENV_FILE": str(env_file)},
+                            timeout=10, check=True)
+    return home, env_file, result.stdout
+
+
+@pytest.mark.parametrize("shell", ["bash", pytest.param("zsh", marks=pytest.mark.skipif(
+    shutil.which("zsh") is None, reason="zsh is not installed; CI's Linux runner has only bash"))])
+def test_a_session_commits_as_the_app_without_changing_git_config(tmp_path, shell):
+    home, env_file, output = start_session(tmp_path, helper=True)
+    assert output == ""
+    show = '. "$1"; printf "%s\\n" "${PATH%%:*}" ' + " ".join(f'"${name}"' for name in IDENTITY)
+    result = subprocess.run([shell, "-c", show, shell, str(env_file)], capture_output=True, text=True,
+                            env={"PATH": os.environ["PATH"], "HOME": str(home)}, timeout=10, check=True)
+    email = "374387117+sigmarail[bot]@users.noreply.github.com"
+    assert result.stdout.splitlines() == [
+        str(home / ".config" / "sigmarail-build" / "bin"), "sigmarail[bot]", email, "sigmarail[bot]", email]
+    # Every variable reaches the commands the session runs, git among them.
+    exported = subprocess.run([shell, "-c", '. "$1"; env', shell, str(env_file)], capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], "HOME": str(home)}, timeout=10, check=True)
+    assert set(IDENTITY) <= {line.split("=", 1)[0] for line in exported.stdout.splitlines()}
+    assert sorted(path.name for path in home.iterdir()) == [".config"]
+    assert [path.name for path in (home / ".config").iterdir()] == ["sigmarail-build"]
+
+
+def test_a_session_without_the_app_keeps_its_own_author(tmp_path):
+    # Anyone who clones this public repository runs this hook: their commits stay theirs.
+    _, env_file, output = start_session(tmp_path, helper=False)
+    assert output.startswith("This session is not signed in to GitHub as the SigmaRail App: ")
+    assert not env_file.exists()

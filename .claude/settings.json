@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"$HOME/.config/sigmarail-build/bin\"; if [ -x \"$d/gh\" ] && [ -x \"$d/git\" ] && [ -n \"$CLAUDE_ENV_FILE\" ]; then echo \"export PATH=\\\"$d:\\$PATH\\\"\" >> \"$CLAUDE_ENV_FILE\"; else echo \"This session is not signed in to GitHub as the SigmaRail App: don't open, change, push or merge anything on SigmaRail's repositories (AGENTS.md, Hard rules).\"; fi",
+            "command": "d=\"$HOME/.config/sigmarail-build/bin\"; if [ -x \"$d/gh\" ] && [ -x \"$d/git\" ] && [ -n \"$CLAUDE_ENV_FILE\" ]; then n='sigmarail[bot]'; m=\"374387117+$n@users.noreply.github.com\"; printf '%s\\n' \"export PATH=\\\"$d:\\$PATH\\\"\" \"export GIT_AUTHOR_NAME='$n' GIT_AUTHOR_EMAIL='$m'\" \"export GIT_COMMITTER_NAME='$n' GIT_COMMITTER_EMAIL='$m'\" >> \"$CLAUDE_ENV_FILE\"; else echo \"This session is not signed in to GitHub as the SigmaRail App: don't open, change, push or merge anything on SigmaRail's repositories (AGENTS.md, Hard rules).\"; fi",
             "timeout": 10
           }
         ]
