@@ -24,6 +24,10 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      # Who opened the pull request, and through which app, is in its issue record (#1590).
+      issues: read
     outputs:
       python: ${{ steps.areas.outputs.python }}
       webapp: ${{ steps.areas.outputs.webapp }}
@@ -39,6 +43,14 @@ jobs:
       # change to that text alone starts no test job (#1067).
       - name: Each heading a hook cites exists
         run: python3 scripts/check_hook_citations.py
+      # A pull request the App opened holds only the App's commits (ADR 0151, rule 7).
+      - name: The App wrote what it opened
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_pr_authorship.py
       - name: Classify changed paths
         id: areas
         env:
