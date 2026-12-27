@@ -34,13 +34,14 @@ const orDash = (value: number | null | undefined, format: (known: number) => str
   isNumber(value) ? format(value) : DASH;
 
 /**
- * The comparison's figures when it has both total returns, else null (#860). The other figures
- * may be null: one that can't be calculated is shown as a dash, with its reason under the tiles.
+ * The comparison's figures when it has the benchmark's return and an answer for the strategy's,
+ * else null (#860). The strategy's return (#1546) and the other figures may be null: one that can't be calculated is shown as a dash, with its reason under the tiles.
  */
 export function comparisonMetrics(metrics: unknown): ActiveRiskMetrics | null {
   if (!metrics || typeof metrics !== "object") return null;
   const m = metrics as Record<string, unknown>;
-  return isNumber(m.strategy_total_return) && isNumber(m.benchmark_total_return) ? (m as unknown as ActiveRiskMetrics) : null;
+  const strategyAnswered = m.strategy_total_return === null || isNumber(m.strategy_total_return);
+  return strategyAnswered && isNumber(m.benchmark_total_return) ? (m as unknown as ActiveRiskMetrics) : null;
 }
 
 /**
@@ -49,7 +50,7 @@ export function comparisonMetrics(metrics: unknown): ActiveRiskMetrics | null {
  * when alpha is a number.
  */
 export function unknownReasons(metrics: ActiveRiskMetrics): string[] {
-  const tiles = ["beta", "correlation", "up_market_capture", "down_market_capture", "annualized_excess_return", "information_ratio"] as const;
+  const tiles = ["strategy_total_return", "beta", "correlation", "up_market_capture", "down_market_capture", "annualized_excess_return", "information_ratio"] as const;
   const reasons = tiles.filter((name) => !isNumber(metrics[name])).map((name) => metrics.unknown?.[name]);
   return [...new Set(reasons.filter((reason): reason is string => Boolean(reason)))];
 }
@@ -314,7 +315,11 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       {metrics ? (
         <div className="border-b border-border bg-muted/20 p-3">
         <div data-testid="benchmark-figures" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
-          <Metric label="Strategy return" value={signedReturn(metrics.strategy_total_return)} positive={metrics.strategy_total_return >= 0} />
+          <Metric
+            label="Strategy return"
+            value={orDash(metrics.strategy_total_return, signedReturn)}
+            positive={isNumber(metrics.strategy_total_return) ? metrics.strategy_total_return >= 0 : undefined}
+          />
           <Metric label={`${currentOption.symbol} return`} value={signedReturn(metrics.benchmark_total_return)} positive={metrics.benchmark_total_return >= 0} />
           <Metric
             label={`Beta / correlation against ${currentOption.symbol}`}
