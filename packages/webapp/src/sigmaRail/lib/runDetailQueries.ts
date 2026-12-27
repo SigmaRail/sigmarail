@@ -39,6 +39,14 @@ export const runOrdersQuery = (runId: string) => ({
   staleTime: RUN_DETAIL_STALE_MS,
 });
 
+// One ticker's own order events (#1569): the server picks the ticker before it applies the limit,
+// so events late in a long run are found. The ticker is in the key, apart from the run's list.
+export const runTickerOrdersQuery = (runId: string, ticker: string) => ({
+  queryKey: ["backtest-orders", runId, RUN_ORDERS_LIMIT, ticker] as const,
+  queryFn: () => fetchRunOrders(runId, RUN_ORDERS_LIMIT, { symbol: ticker }),
+  staleTime: RUN_DETAIL_STALE_MS,
+});
+
 export const runClosedTradesQuery = (runId: string) => ({
   queryKey: ["backtest-closed-trades", runId] as const,
   queryFn: () => fetchRunClosedTrades(runId, RUN_CLOSED_TRADES_LIMIT),
