@@ -69,7 +69,7 @@ from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
 from .allocation import AllocationConfig, AllocationResult, Desired, allocate, reduced_shares
-from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
+from .decision import Bar, DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
 from .session_rows import SessionRows
@@ -87,6 +87,14 @@ class CaptureFileError(ValueError):
 def _by_date(section: Mapping[str, Any], rows_as: type) -> Mapping[str, Any]:
     """A copy of ``{as_of: rows}``; rows kept on disk stay there (issue #1331)."""
     return section if isinstance(section, SessionRows) else {d: rows_as(rows) for d, rows in section.items()}
+
+
+def _bar_values(bar: Mapping[str, Any] | None) -> dict[str, float | None] | None:
+    """A file's bar with its numbers read; an unknown value, or no bar, stays ``None``."""
+    if bar is None:
+        return None
+    return {name: None if bar[name] is None else float(bar[name])
+            for name in ("open", "high", "low", "closeunadj", "volume")}
 
 
 @dataclass(frozen=True)
@@ -117,6 +125,11 @@ class Capture:
     #: ADR 0099 (amended): the hash of the query's compiled statement; each session's file
     #: must carry the same one. Extra keys a file carries (``loaded``) aren't read here.
     query_sql_hash: str | None = None
+    #: ADR 0150 rule 3, a paper deployment's only: ``bars[as_of][symbol]`` is the as-traded bar
+    #: of every ticker in the date's file, ``None`` for one without a bar that day.
+    bars: Mapping[str, Mapping[str, Mapping[str, Any] | None]] = field(default_factory=dict)
+    #: ADR 0150 rule 8: ``benchmark[as_of]`` is ``{ticker, closeunadj, actions}``.
+    benchmark: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     @staticmethod
     def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -143,6 +156,8 @@ class Capture:
             "cost_rows": _by_date(data.get("cost_rows") or {}, dict),
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
             "query_sql_hash": data.get("query_sql_hash"),
+            "bars": {d: {t: _bar_values(bar) for t, bar in bars.items()} for d, bars in (data.get("bars") or {}).items()},
+            "benchmark": _by_date(data.get("benchmark") or {}, dict),
         }
 
     @classmethod
@@ -176,12 +191,13 @@ class Capture:
         if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
             raise CaptureFileError(f"capture/{as_of}.json was queried with {parsed['query_sql_hash']}, "
                                    f"not the run's {self.query_sql_hash}")
-        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"]]
+        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"],
+                 *parsed["bars"], *parsed["benchmark"]]
         if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
             raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")
         # The frozen fields keep their mappings; a date is added once and never changes.
         self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
-        for name in ("others", "cost_rows", "classification"):
+        for name in ("others", "cost_rows", "classification", "bars", "benchmark"):
             if as_of in parsed[name]:
                 getattr(self, name)[as_of] = parsed[name][as_of]
         # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
@@ -195,6 +211,16 @@ class Capture:
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
         return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+    def bar(self, as_of: date, symbol: str) -> Bar | None:
+        """The symbol's bar in the date's file, as it traded: it already includes every split up
+        to that date. ``None`` without one, or without a close: the symbol has no price that day
+        (ADR 0042). An unknown open, high or low stays ``None``."""
+        row = self.bars.get(as_of.isoformat(), {}).get(symbol)
+        if row is None or row["closeunadj"] is None:
+            return None
+        return Bar(session=as_of, open=row["open"], high=row["high"], low=row["low"],
+                   close=row["closeunadj"], volume=row["volume"])
 
     def tickers(self) -> set[str]:
         """Every ticker captured on any date, in the Universe or dropped from it."""
@@ -233,6 +259,9 @@ class StrategyRuntime:
         self.doc: StrategyDocument = load_document(dict(document))
         self.params = param_values(self.doc, dict(params))
         self.capture = capture
+        #: On paper, each symbol's split ratio after the data date, which the harness sets before
+        #: each decision. ``None`` in a backtest: every split since the last decision is.
+        self.splits_after_data: Mapping[str, float] | None = None
         #: The run's data dates in order: its trading sessions, for counting sessions (ADR 0096).
         self._data_dates = sorted(capture.members)
         missing = set(self.doc.universe.query.fields) - set(capture.fields)
@@ -904,8 +933,11 @@ class StrategyRuntime:
         Under before_open a split LEAN applied at this session's open falls after the data date
         D-1, so its prices are divided by the ratio (ADR 0015, 0043). Under at_close the split
         reached this decision before the data date's own bar, which is already in the new
-        share terms (ADR 0096 rule 4)."""
+        share terms (ADR 0096 rule 4). On paper a split up to the data date is already in the
+        file's close, also when the last decision was before it (ADR 0150 rule 3)."""
         decide = self.doc.schedule.decide
+        if decide == "before_open" and self.splits_after_data is not None:
+            return float(self.splits_after_data.get(symbol, 1.0))
         if decide == "before_open":
             return float(context.splits.get(symbol, 1.0))
         if decide == "at_close":

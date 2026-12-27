@@ -860,32 +860,71 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return None, str(exc)
 
     def _subscribe_new_tickers(self, data_date):
-        """Rule 4: subscribe a ticker first seen in the date's file, with its data date's bar
-        from LEAN's own history. Without that bar it reads as having no price (ADR 0042).
-        Returns ``{ticker: whether its bar was found}``."""
-        capture = self._runtime.capture
+        """Rule 4: subscribe each ticker first seen in the date's file, then take every price from
+        that file (ADR 0150 rule 3). A ticker without a bar in it has no price (ADR 0042).
+        Returns ``{new ticker: whether the file has its bar}``."""
+        capture, as_of = self._runtime.capture, data_date.isoformat()
         tickers = ({str(r["ticker"]) for r in capture.rows(data_date) or ()}
-                   | set(capture.others.get(data_date.isoformat(), {})))
-        added = {}
-        for ticker in sorted(tickers - set(self._symbols)):
-            symbol = self._symbols[ticker] = self._subscribe(ticker)
-            bar = self._history_bar(symbol, data_date)
+                   | set(capture.others.get(as_of, {})) | set(capture.bars.get(as_of, {})))
+        added = sorted(tickers - set(self._symbols))
+        for ticker in added:
+            self._symbols[ticker] = self._subscribe(ticker)
+        self._take_file_prices(data_date)
+        return {ticker: capture.bar(data_date, ticker) is not None for ticker in added}
+
+    def _take_file_prices(self, data_date):
+        """ADR 0150 rule 3: the decision's bars are the file's, and each ticker's LEAN price is
+        its close, divided by a split effective since, so LEAN's account value and order checks
+        use what the decision reads. A ticker without a bar keeps its last known close there
+        (ADR 0042), but no bar."""
+        runtime = self._runtime
+        runtime.splits_after_data = later = self._splits_after(data_date)
+        for ticker, symbol in self._symbols.items():
+            bar = runtime.capture.bar(data_date, ticker)
             if bar is not None:
                 self._last_bars[ticker] = bar
-            added[ticker] = bar is not None
-        return added
+                self._set_lean_price(symbol, bar.close / later.get(ticker, 1.0))
+            elif ticker in runtime.book.last_prices:
+                # As of the last decision, so every split since then divides it.
+                self._set_lean_price(symbol, runtime.book.last_prices[ticker] / self._pending_splits.get(ticker, 1.0))
+        # LEAN keeps its account value until the next time step unless told the prices changed.
+        self.Portfolio.InvalidateTotalPortfolioValue()
+        self._take_file_benchmark(data_date)
 
-    def _history_bar(self, symbol, data_date):
-        try:
-            bars = list(self.History[TradeBar](symbol, 5, Resolution.Daily))
-        except Exception as exc:  # LEAN's history request failed: the symbol is unpriced today
-            self.Debug(f"SigmaRail v3: no history for {symbol}: {exc}")
-            return None
-        for bar in reversed(bars):
-            if _as_date(bar.Time) == data_date:
-                return Bar(session=data_date, open=float(bar.Open), high=float(bar.High), low=float(bar.Low),
-                           close=float(bar.Close), volume=float(bar.Volume))
-        return None
+    def _set_lean_price(self, symbol, price):
+        """A trade tick carries a price alone: the bar's open, high or low can be unknown."""
+        tick = Tick()
+        tick.Time, tick.Symbol, tick.Value = self.Time, symbol, price
+        self.Securities[symbol].SetMarketPrice(tick)
+
+    def _splits_after(self, data_date):
+        """``{ticker: ratio}`` (new shares per old) of the splits noted since the last decision
+        that took effect after ``data_date``: the file's close is from before them."""
+        ratios = {}
+        for ticker, points in (getattr(self, "_split_marks", None) or {}).items():
+            for point in points:
+                if point["session"] is None or point["session"] > data_date.isoformat():
+                    ratios[ticker] = ratios.get(ticker, 1.0) * float(point["ratio"])
+        return ratios
+
+    def _take_file_benchmark(self, data_date):
+        """ADR 0150 rule 8: the benchmark's close, splits and dividends from the date's file, in
+        the record's form. What the file doesn't know is left out or ``None``."""
+        found = self._runtime.capture.benchmark.get(data_date.isoformat())
+        if found is None:
+            return
+        session, record = data_date.isoformat(), self._benchmark
+        for action in sorted(found["actions"], key=lambda a: a["action"] != "split"):  # splits first
+            value = action["value"]
+            if action["action"] == "split":  # the record's factor is old/new shares, the file's ratio new/old
+                entry = {"type": "split", "split_factor": 1.0 / value if value else None}
+            else:
+                entry = {"type": "dividend", "distribution": value}
+            record["corporate_actions"].append({"session": session, **entry, "reference_price": None})
+            self._count_record_bytes(record["corporate_actions"][-1])
+        if found["closeunadj"] is not None:
+            record["closes"].append({"session": session, "close": float(found["closeunadj"])})
+            self._count_record_bytes(record["closes"][-1])
 
     def _write_paper_session(self, record, *, interrupted=False):
         """Rule 6: each decision of a paper deployment writes its own file and appends a line to
@@ -2062,12 +2101,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return
         self._ingested_slice_time = data.Time
         self._record_corporate_actions(data)
-        self._record_benchmark(data)
+        paper = getattr(self, "_paper", False)
+        if not paper:
+            self._record_benchmark(data)
         has_bars = False
         for ticker, symbol in self._symbols.items():
             if not data.Bars.ContainsKey(symbol):
                 continue
             has_bars = True
+            if paper:
+                continue  # its bars and benchmark come from each date's file (ADR 0150 rules 3 and 8)
             bar = data.Bars[symbol]
             self._last_bars[ticker] = Bar(
                 session=_as_date(bar.Time),
