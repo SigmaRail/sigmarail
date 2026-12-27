@@ -102,6 +102,16 @@ def _same_price(a: float | None, b: float | None) -> bool:
     return a is b if a is None or b is None else math.isclose(a, b)
 
 
+def _sees_buy(session: str, filled: str, order: Mapping[str, Any]) -> bool:
+    """Whether a session's decision came after a buy's fill.
+
+    An order works only after the decision that placed it. Under ``at_open`` it fills in that same
+    session, so the next decision is the first to see it. Under ``at_close`` a day order fills
+    during the next session, whose own decision, at the close, already sees it (ADR 0096).
+    """
+    return session > str(order.get("submitted_for") or filled) and session >= filled
+
+
 def _is_protective(order: Mapping[str, Any]) -> bool:
     return order.get("order_type") == "protective_stop" or str(order.get("tag") or "").startswith("v3:attach_stop")
 
@@ -291,6 +301,7 @@ class _Run:
         for fill in trade["fills"]:
             if fill["event"]["fill_quantity"] > 0:
                 buys.setdefault(id(fill["order"]), (str(fill["event"]["time"])[:10], fill["order"]))
+        opening = next(iter(buys.values()))
         attached = [b for b in buys.values() if b[1].get("attach_stop") is not None]
         order_rules = {_rule_id(order.get("tag")) for _, order in buys.values()}
         changes: list[dict[str, Any]] = []
@@ -303,7 +314,7 @@ class _Run:
 
         def fills_before(session: str | None) -> None:
             """Apply the attached stops of the buys filled before a decision, which sees their fills."""
-            while attached and (session is None or attached[0][0] < session):
+            while attached and (session is None or _sees_buy(session, *attached[0])):
                 filled, order = attached.pop(0)
                 by_id = _rule_id(order.get("tag"))
                 if not (_same_price(order["attach_stop"], price) and by_id == rule):
@@ -311,7 +322,7 @@ class _Run:
                     change(filled, order["attach_stop"], by_id, by, False)
 
         recorded, before = True, entry
-        for session in sorted(s for s in self.records if s > entry and (end is None or s <= end)):
+        for session in sorted(s for s in self.records if _sees_buy(s, *opening) and (end is None or s <= end)):
             fills_before(session)
             record = self.records[session]
             if record.get("skipped") is not None:
@@ -404,6 +415,8 @@ def explain_trade(record: Mapping[str, Any], ticker: str, entry_session: str,
     if latest and opening.get("setup") is not None and (latest[2] or latest[1]) != opening["setup"]:
         latest = None
     signal_session = latest[0] if latest else None
+    if latest and source != "order" and len(run.matched(latest[0], "alpha", ("insight",))) > 1:
+        setup, source = None, "not_recorded"  # several rules gave an insight; the record doesn't say whose stood
     stops = run.stops(trade)
     return {
         "trade": {"ticker": ticker, "entry_session": entry_session,

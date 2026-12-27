@@ -346,6 +346,27 @@ def test_two_insight_rules_in_one_session_leave_the_alpha_rule_not_recorded():
     assert [r["label"] for r in signal["rules"]] == ["Breakout", "Pullback"]
 
 
+@pytest.mark.parametrize("setup", [None, "breakout"], ids=["rules without a setup", "rules with a setup"])
+def test_two_insight_rules_and_no_setup_on_the_order_leave_the_setup_not_recorded(setup):
+    record = _record()
+    record["orders"][0]["setup"] = None
+    insight = {"kind": "insight", "direction": "up", "setup": setup}
+    record["slot_records"][0]["alpha"] = [_slot(_trace("a1", effects=[insight]), _trace("a2", effects=[insight]))]
+    facts = _read(record)
+    signal = _steps(facts)["alpha"]
+    assert (facts["trade"]["setup"], signal["setup"], signal["setup_source"]) == (None, None, "not_recorded")
+    assert (signal["session"], signal["rule"], signal["gap"]) == (D1, None, "Not recorded")
+
+
+def test_one_insight_rule_and_no_setup_on_the_order_still_gives_the_setup():
+    record = _record()
+    record["orders"][0]["setup"] = None
+    record["slot_records"][0]["alpha"] = [_slot(_trace("a1", effects=[{"kind": "insight", "direction": "up"}]))]
+    facts = _read(record)
+    signal = _steps(facts)["alpha"]
+    assert (facts["trade"]["setup"], signal["setup"], signal["setup_source"]) == ("a1", "a1", "alpha_rule")
+
+
 # --- why a rule was skipped -----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("reason, text", [
@@ -478,6 +499,67 @@ def test_a_closing_stop_no_record_explains_is_not_recorded():
     assert (steps["stops"]["changes"], steps["stops"]["text"], steps["stops"]["gap"]) == ([], None, "Not recorded")
     assert (steps["close"]["how"], steps["close"]["stop"], steps["close"]["rule"], steps["close"]["gap"]) == (
         "stop", 47.0, None, "Not recorded")
+
+
+def _set_stop(session: str, price: float) -> dict:
+    """A decision whose Risk rule r1 sets the stop, so the record holds it in force."""
+    return _session(session, [_stop(price, "r1")], risk=[_slot(
+        _trace("r1", effects=[{"kind": "set_stop", "price": price}], read={"pos.stop": None}))])
+
+
+def _at_close(*later: dict, orders: tuple = ()) -> dict:
+    """Trade at the close: decided at D1's close, AAA's limit buy fills during D2, whose close decision sees it."""
+    record = _record()
+    record["slot_records"] = [_entry(D1), *later]
+    record["orders"] = [_order(1, D1, D2, 20, 50.0, 0.0, order_type="limit_day", limit=50.0), *orders]
+    return record
+
+
+TRAILED = (D2, 48.0, ("risk", "Trail the stop"), False)
+
+
+def test_at_close_a_stop_set_in_the_fill_session_is_read_when_a_limit_sale_closes():
+    decided = _set_stop(D2, 48.0)
+    decided["portfolio"] = [_slot(_trace("p1", effects=[{"kind": "exit"}], read={"pos.is_open": True}))]
+    record = _at_close(decided, _session(D3), orders=(
+        _order(2, D2, D3, -20, 55.0, 0.0, order_type="limit_day", limit=55.0),))
+    steps = _steps(_read(record, D2))
+    assert (_changes(steps), steps["stops"]["text"], steps["stops"]["gap"]) == ([TRAILED], None, None)
+    assert (steps["close"]["session"], steps["close"]["decided_on"], steps["close"]["rule"]["label"]) == (
+        D3, D2, "Risk off")
+
+
+def test_at_close_a_stop_set_in_the_fill_session_is_the_rule_that_closed_the_trade():
+    record = _at_close(_set_stop(D2, 48.0), _session(D3), orders=(
+        _order(2, D2, D3, -20, 48.0, 0.48, order_type="protective_stop", stop=48.0, tag="v3:attach_stop:replaced-AAA"),))
+    steps = _steps(_read(record, D2))
+    assert _changes(steps) == [TRAILED]
+    close = steps["close"]
+    assert (close["session"], close["how"], close["stop"], close["gap"]) == (D3, "stop", 48.0, None)
+    assert (close["rule"]["slot"], close["rule"]["label"]) == ("risk", "Trail the stop")
+
+
+def test_at_close_a_held_positions_stop_is_dated_by_the_decision_that_set_it():
+    steps = _steps(_read(_at_close(_set_stop(D2, 48.0), _session(D3, [_stop(48.0, "r1")])), D2))
+    assert _changes(steps) == [TRAILED]
+    assert steps["close"]["how"] == "open"
+
+
+def test_at_close_an_adds_stop_comes_before_the_stop_its_fill_sessions_decision_set():
+    add = _order(4, D2, D3, 10, 54.0, 0.0, order_type="limit_day", limit=54.0, tag="v3:e2", attach_stop=51.0)
+    record = _at_close(_session(D2, [_stop(None, None)]), _set_stop(D3, 52.0), _session(D4, [_stop(52.0, "r1")]),
+                       orders=(add,))
+    assert _changes(_steps(_read(record, D2, strategy=_two_order_rules()))) == [
+        (D3, 51.0, ("execution", "Add at the stop"), False), (D3, 52.0, ("risk", "Trail the stop"), False)]
+
+
+def test_at_open_an_adds_stop_comes_after_the_stop_its_own_decision_set():
+    record = _with_add(None, 51.0)
+    record["slot_records"] = [_entry(D1), _set_stop(D2, 47.0), _set_stop(D3, 52.0)]
+    record["orders"] = record["orders"][:2]
+    assert _changes(_steps(_read(record, strategy=_two_order_rules()))) == [
+        (D2, 47.0, ("risk", "Trail the stop"), False), (D2, 51.0, ("execution", "Add at the stop"), False),
+        (D3, 52.0, ("risk", "Trail the stop"), False)]
 
 
 def test_a_part_sale_is_in_the_trade_and_the_last_sale_closes_it():
