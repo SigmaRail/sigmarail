@@ -12,6 +12,7 @@ import json
 import sys
 import types
 from datetime import date
+from itertools import pairwise
 
 import pytest
 
@@ -62,7 +63,7 @@ def _run(doc, capture, params=None):
     """Decide on each session, filling every order at the last close. Returns the runtime and its orders."""
     rt = StrategyRuntime(doc, params or {}, capture, initial_cash=100_000.0)
     cash, held, orders = 100_000.0, {}, []
-    for through, session in zip(DAYS, DAYS[1:]):
+    for through, session in pairwise(DAYS):
         intents = rt.decide(DecisionContext(
             session=session, data_through=through, strategy=doc, params=params or {}, cash=cash,
             equity=cash + sum(q * CLOSES[s] for s, q in held.items()),
@@ -103,6 +104,15 @@ def test_a_strategy_that_names_no_market_signal_adds_none():
     rt, _ = _run(_doc(reads_market=False), _capture(MARKET))
 
     assert not [r for r in rt.records if "market" in r]
+
+
+def test_an_unused_definition_naming_no_known_signal_neither_stops_the_run_nor_is_recorded():
+    doc = _doc(reads_market=True)
+    doc["defs"]["unused"] = {"type": "gte", "left": ref("mkt", "nope"), "right": lit(0.5)}
+    rt, orders = _run(doc, _capture(MARKET))
+
+    assert orders[0] == [("AAA", 800), ("BBB", 2000)]
+    assert rt.records[0]["market"] == SIGNALS
 
 
 def test_each_ordered_ticker_keeps_its_screen_row():

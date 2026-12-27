@@ -62,7 +62,7 @@ from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Iterable, Mapping, Sequence
 
-from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
+from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
@@ -1119,7 +1119,10 @@ def _state_refs(expr, *, also: tuple[str, ...] = ()) -> tuple[tuple[str, str], .
 
 
 def _market_fields(document: Mapping[str, Any]) -> tuple[str, ...]:
-    """The market signals a document names: its ``mkt`` references and its regime block's weights."""
+    """The market signals a document names: its ``mkt`` references and its regime block's weights.
+
+    A definition no rule uses may name a signal that doesn't exist. No rule reads it, so it is left out.
+    """
     found = set((document.get("regime") or {}).get("weights") or ())
 
     def walk(node: Any) -> None:
@@ -1133,7 +1136,7 @@ def _market_fields(document: Mapping[str, Any]) -> tuple[str, ...]:
                 walk(child)
 
     walk(document)
-    return tuple(sorted(found))
+    return tuple(sorted(found & {f.name for f in MARKET_FIELDS}))
 
 
 def _order_rows(intents: Iterable[OrderIntent],
