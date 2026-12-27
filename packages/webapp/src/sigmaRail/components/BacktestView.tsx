@@ -64,7 +64,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
+import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS, splitWarnings } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -401,8 +401,7 @@ function ReportPanel({
   });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
-  const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
-  const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
+  const { reader: readerWarnings, developer: developerNotes } = splitWarnings(report);
 
   const artifactsQuery = useQuery({
     ...runArtifactsQuery(report.run_id),
