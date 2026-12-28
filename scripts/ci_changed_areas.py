@@ -69,6 +69,7 @@ LEAN = (
     "deploy/lean/*",
     "tests/test_v3_lean_*.py",
     "tests/support/lean_v3.py",
+    "tests/support/lean_paper_broker.py",
     "scripts/lean-smoke-local.sh",
     "scripts/docker-slot.sh",
     *SPEC_RUNTIME,
