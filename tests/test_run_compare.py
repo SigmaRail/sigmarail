@@ -24,7 +24,9 @@ MAY_NOT_BE_STRATEGY = ("These differences can change results too, so a gap betwe
 SAME_FOUR = "Both runs cover the same 4 sessions, from 2024-01-01 to 2024-01-04."
 DRAWDOWN_BASIS = ("Max drawdown here is measured from each session's close, so it can differ slightly from the one in "
                   "a run's report.")
-SHARPE = "Sharpe covers each whole run, so the difference is shown only when both runs cover the same sessions."
+SHARPE = (
+    "Each run's Sharpe covers its whole run, including any sessions the other run doesn't have. These runs cover "
+    "different sessions, so the difference between their Sharpe ratios isn't like for like.")
 LINES_FROM_EQUITY = "Both lines start at 100, from each run's equity just before the first shared session."
 LINES_FROM_CASH = "Both lines start at 100, from each run's starting cash."
 
@@ -309,15 +311,41 @@ def _expressions(**terms):
             "slippage_bps": _lit(5), "commission": _lit(1), "fees": _lit(0)} | terms
 
 
+def _ref(ns, field):
+    return {"type": "ref", "ns": ns, "field": field}
+
+
 def test_expression_costs_use_their_own_descriptions():
-    b = _expressions(slippage_bps=_lit(8), fees=_lit(2), max_fill_quantity=_lit(500))
+    b = _expressions(slippage_bps=_lit(8), commission=_lit(1.5), fees=_lit(2), max_fill_quantity=_lit(500))
 
     assert _settings({"costs": _expressions()}, {"costs": _expressions()}) == [NOTHING_DIFFERS]
     assert _settings({"costs": _expressions()}, {"costs": b}) == [
-        "Slippage differs: 5 in run A, 8 in run B.",
-        "Fees differ: 0 in run A, 2 in run B.",
-        "The most shares one fill can take differs: ordered_quantity in run A, 500 in run B.",
+        "Slippage in bps differs. Run A: 5. Run B: 8.",
+        "Commission in dollars per order differs. Run A: 1. Run B: 1.5.",
+        "Fees in dollars per fill differ. Run A: 0. Run B: 2.",
+        "The most shares one fill can take differs. Run A: Shares to fill. Run B: 500.",
         NOT_THE_STRATEGY]
+
+
+def test_a_cost_formula_names_its_fields_by_title():
+    share = {"type": "div", "left": {"type": "mul", "left": _lit(0.01), "right": _ref("row", "adv20_dollar")},
+             "right": _ref("fill", "price")}
+    b = _expressions(max_fill_quantity={"type": "min", "args": [_ref("fill", "ordered_quantity"), share]})
+
+    assert _settings({"costs": _expressions()}, {"costs": b}) == [
+        "The most shares one fill can take differs. Run A: Shares to fill. Run B: the smaller of Shares to fill, "
+        "((0.01 × Average daily dollar volume, 20 sessions (USD)) / Price before slippage).",
+        NOT_THE_STRATEGY]
+
+
+@pytest.mark.parametrize("a, b", [
+    (_lit(5), {"type": "abs", "arg": _ref("row", "a_field_since_removed")}),
+    (_ref("row", "a_field_since_removed"), _lit(5)),
+    (_ref("row", "sma50d_trend"), _ref("row", "price_vs_sma50d")),  # two fields with one title
+])
+def test_formulas_the_words_cannot_tell_apart_point_to_the_reports(a, b):
+    assert _settings({"costs": _expressions(slippage_bps=a)}, {"costs": _expressions(slippage_bps=b)}) == [
+        "Slippage in bps differs. Read each run's report for its costs.", NOT_THE_STRATEGY]
 
 
 def test_costs_in_two_forms_are_not_compared():

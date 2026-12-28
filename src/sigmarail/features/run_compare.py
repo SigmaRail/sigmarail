@@ -65,7 +65,8 @@ DRAWDOWN_BASIS = (
     "Max drawdown here is measured from each session's close, so it can differ slightly from the one in a run's "
     "report.")
 SHARPE_LEFT_OUT = (
-    "Sharpe covers each whole run, so the difference is shown only when both runs cover the same sessions.")
+    "Each run's Sharpe covers its whole run, including any sessions the other run doesn't have. These runs cover "
+    "different sessions, so the difference between their Sharpe ratios isn't like for like.")
 MAY_NOT_BE_STRATEGY = (
     "These differences can change results too, so a gap between the runs may not come from the strategy alone.")
 NOT_THE_STRATEGY = (
@@ -76,13 +77,20 @@ NOTHING_DIFFERS = (
 COST_FORMS_DIFFER = (
     "The costs are written in different forms, so whether they are the same is unknown. "
     "Read each run's report for its costs.")
-#: The sentence for each cost term that differs, in the order they are given.
+#: The sentence for each cost written as numbers that differs, in the order they are given.
 COST_TERM_DIFFERS = {
     "slippage_bps": "Slippage differs: {a} in run A, {b} in run B.",
     "commission": "Commission differs: {a} in run A, {b} in run B.",
-    "fees": "Fees differ: {a} in run A, {b} in run B.",
-    "max_fill_quantity": "The most shares one fill can take differs: {a} in run A, {b} in run B.",
 }
+#: The same for a cost written as an expression, followed by what each run states or where to read it.
+COST_EXPRESSION_DIFFERS = {
+    "slippage_bps": "Slippage in bps differs.",
+    "commission": "Commission in dollars per order differs.",
+    "fees": "Fees in dollars per fill differ.",
+    "max_fill_quantity": "The most shares one fill can take differs.",
+}
+COST_EXPRESSIONS = "Run A: {a}. Run B: {b}."
+COST_EXPRESSIONS_UNCLEAR = "Read each run's report for its costs."
 
 
 def _named(run: str) -> str:
@@ -158,7 +166,22 @@ def _commission(costs: Any) -> str:
     return f"${_decimal(share)} a share with a {minimum} minimum per order"
 
 
-def _costs(value: Any) -> tuple[str, dict[str, Any], dict[str, str]] | None:
+def _expression_words(node: Any) -> str | None:
+    """A cost expression with its fields named by title; None when it reads a field with no title."""
+    from sigmarail_spec.edits import plain_field_titles
+    from sigmarail_spec.lang.nodes import FIELD_TITLES
+
+    with plain_field_titles():
+        titles, stack = FIELD_TITLES.get(), [node]
+        while stack:
+            part = stack.pop()
+            if part.type == "ref" and (part.ns, part.field) not in titles:
+                return None
+            stack.extend(child for _, child in part.children())
+        return node.describe()
+
+
+def _costs(value: Any) -> tuple[str, dict[str, Any], dict[str, str | None]] | None:
     """Stated costs as (form, terms to compare, terms in words); None when none can be read.
 
     An expression cost isn't checked against today's fields: the run used it as it was written.
@@ -170,7 +193,7 @@ def _costs(value: Any) -> tuple[str, dict[str, Any], dict[str, str]] | None:
         value = json.loads(value) if isinstance(value, str) else value
         if isinstance(value, dict) and "schema_version" in value:
             nodes = {term: parse_expr(value[term]) for term in COST_TERMS}
-            return "expressions", nodes, {term: node.describe() for term, node in nodes.items()}
+            return "expressions", nodes, {term: _expression_words(node) for term, node in nodes.items()}
         costs = parse_run_costs(value)
     except (KeyError, TypeError, ValueError):  # RunCostsError is a ValueError
         return None
@@ -204,6 +227,12 @@ def _unknown_setting(values: list[Any], setting: str) -> str | None:
     return f"{who} its {setting}, so whether they differ is unknown."
 
 
+def _expression_difference(term: str, a: str | None, b: str | None) -> str:
+    """Two different formulas in words, unless the words can't tell them apart."""
+    clear = a is not None and b is not None and a != b
+    return f"{COST_EXPRESSION_DIFFERS[term]} {COST_EXPRESSIONS.format(a=a, b=b) if clear else COST_EXPRESSIONS_UNCLEAR}"
+
+
 def _cost_differences(specs: list[Mapping[str, Any]]) -> list[str]:
     costs = [_costs(spec.get("costs")) for spec in specs]
     if unknown := _unknown_setting(costs, "costs"):
@@ -211,8 +240,11 @@ def _cost_differences(specs: list[Mapping[str, Any]]) -> list[str]:
     (form_a, a, words_a), (form_b, b, words_b) = costs
     if form_a != form_b:
         return [COST_FORMS_DIFFER]
+    if form_a == "expressions":
+        return [_expression_difference(term, words_a[term], words_b[term])
+                for term in COST_EXPRESSION_DIFFERS if a[term] != b[term]]
     return [sentence.format(a=words_a[term], b=words_b[term])
-            for term, sentence in COST_TERM_DIFFERS.items() if term in a and a[term] != b[term]]
+            for term, sentence in COST_TERM_DIFFERS.items() if a[term] != b[term]]
 
 
 def _benchmark_difference(specs: list[Mapping[str, Any]]) -> list[str]:

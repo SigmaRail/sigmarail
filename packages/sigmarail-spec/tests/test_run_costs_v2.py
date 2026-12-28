@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from sigmarail_spec.run_costs import (
+    FILL_FIELD_TITLES,
     CostEvaluationError,
     ExpressionCosts,
     RunCosts,
@@ -136,3 +137,8 @@ def test_without_a_limit_the_fill_is_unchanged():
                 price=99.95, row={})
     assert costs.apply(**args) == costs.apply(**args, limit=None)
     assert costs.apply(**args).fill_price == pytest.approx(99.95 * 1.001)
+
+
+def test_every_fill_field_has_a_title():
+    """A new fill field needs a title, or a cost that reads it can't be put in words (#1557)."""
+    assert list(FILL_FIELD_TITLES) == [name for name, _type, _basis in fill_fields("fees")]
