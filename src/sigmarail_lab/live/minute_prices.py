@@ -41,8 +41,11 @@ MAX_REQUESTS = 40
 #: How long after an ask starts it may start another request, and the longest timeout of one, in seconds.
 ASK_LIMIT = timedelta(seconds=20)
 REQUEST_TIMEOUT = 15.0
-#: How long asks go without halving after halving got no request accepted.
+#: How long asks go without halving after halving got no request accepted, how many tickers each
+#: of them tries alone instead, and the least time between two such tries.
 HALVING_WAIT = timedelta(minutes=10)
+PROBES = 3
+PROBE_EVERY = timedelta(seconds=30)
 _OUT_OF_TIME = f"Time ran out {ASK_LIMIT.seconds} seconds into asking Alpaca for minute prices"
 
 #: Sends one request, with a timeout in seconds, and returns the answer's JSON.
@@ -122,6 +125,35 @@ def _failure(exc: Exception) -> str:
     return f"The request to Alpaca for minute prices failed ({type(exc).__name__})"
 
 
+def _halves(group: list[str]) -> list[list[str]]:
+    half = len(group) // 2
+    return [part for part in (group[:half], group[half:]) if part]
+
+
+class _Refusals:
+    """What the asks so far learned about refused requests, for the next ask to start from."""
+
+    def __init__(self) -> None:
+        self.suspects: set[str] = set()  # tickers refused by themselves while others were accepted
+        self.wait_until: datetime | None = None  # no halving before then
+        self.left: list[list[str]] = []  # the groups of an ask that was cut off
+        self.probed: dict[str, datetime] = {}  # when each ticker was last tried alone in a wait
+
+    def groups(self, tickers: list[str]) -> list[list[str]]:
+        """The requests an ask starts with: what the last one left, the other tickers, each suspect."""
+        left = [[ticker for ticker in group if ticker in tickers and ticker not in self.suspects] for group in self.left]
+        placed = self.suspects.union(*left)
+        others = [ticker for ticker in tickers if ticker not in placed]
+        return [group for group in (*left, others, *([t] for t in tickers if t in self.suspects)) if group]
+
+    def probes(self, tickers: list[str], at: datetime) -> list[list[str]]:
+        """The tickers to try alone, least recently tried first; none so soon after the last tries."""
+        if self.probed and at - max(self.probed.values()) < PROBE_EVERY:
+            return []
+        never = datetime.min.replace(tzinfo=timezone.utc)
+        return [[ticker] for ticker in sorted(tickers, key=lambda t: self.probed.get(t, never))[:PROBES]]
+
+
 class MinutePriceSource:
     """The named source, for one run. An unknown ``name`` is refused here, at the start.
 
@@ -138,8 +170,7 @@ class MinutePriceSource:
         self._now = now
         self._started = now()
         self._seen: dict[str, datetime] = {}
-        self._refused: set[str] = set()
-        self._no_halving_until: datetime | None = None
+        self._refusals = _Refusals()
 
     def ask(self, tickers: Iterable[str], *, session_open: datetime, session_close: datetime) -> MinutePrices:
         """Each ticker's latest bar, where it is new.
@@ -151,11 +182,13 @@ class MinutePriceSource:
         It is one request, unless Alpaca refuses a ticker: one refused ticker fails the whole
         request, so its tickers are asked again in halves until the refused one stands alone,
         in at most ``MAX_REQUESTS`` requests. Later asks keep that ticker out of the others'
-        request and ask for it by itself, so it comes back if Alpaca accepts it again.
+        request and ask for it by itself, so it comes back if Alpaca accepts it again. An ask
+        that is cut off leaves its remaining groups for the next one to start with.
 
         When Alpaca accepts none of an ask's requests, nothing shows that a ticker is the cause:
-        no ticker is named, and for ``HALVING_WAIT`` an ask stops at its first refused request
-        instead of halving. The first accepted request ends that wait.
+        no ticker is named, and for ``HALVING_WAIT`` an ask whose first request is refused tries
+        ``PROBES`` tickers alone instead of halving. The first accepted request ends that wait,
+        and the same ask then goes on to halve the rest.
 
         No request starts more than ``ASK_LIMIT`` after the ask did, and each one's timeout is at
         most the time left. That isn't a hard limit on the ask: a socket's timeout bounds each
@@ -164,17 +197,13 @@ class MinutePriceSource:
         malformed = [ticker for ticker in wanted if not _TICKER.fullmatch(ticker)]
         errors = [f"These aren't tickers Alpaca can be asked for: {', '.join(map(repr, malformed))}"] if malformed else []
         well_formed = [ticker for ticker in wanted if ticker not in malformed]
-        suspects = [ticker for ticker in well_formed if ticker in self._refused]
-        others = [ticker for ticker in well_formed if ticker not in self._refused]
 
         started = self._now()
         deadline = started + ASK_LIMIT
-        may_halve = self._no_halving_until is None or started >= self._no_halving_until
-        if others or may_halve:
-            groups = [others, *([ticker] for ticker in suspects)]
-        else:
-            groups = [suspects]
-        groups = [group for group in groups if group]
+        known = self._refusals
+        waiting = known.wait_until is not None and started < known.wait_until
+        groups = known.groups(well_formed)
+        held: list[str] | None = None  # while tickers are tried alone, the group refused before them
         bars: dict[str, MinuteBar] = {}
         unreadable: set[str] = set()
         alone: dict[str, int] = {}  # each ticker refused by itself, and the HTTP status
@@ -198,19 +227,26 @@ class MinutePriceSource:
                     stopped = _OUT_OF_TIME if _timed_out(exc) and self._now() >= deadline else _failure(exc)
                     break
                 refusal = _failure(exc)
-                if not (accepted or may_halve):
-                    break
                 del groups[0]
-                if len(group) > 1:
-                    half = len(group) // 2
-                    groups += [group[:half], group[half:]]
+                if held is not None:
+                    known.probed[group[0]] = started
+                elif waiting and not accepted:
+                    held = group
+                    # A group of one was just tried alone, so any others are tried instead.
+                    groups = known.probes(group if len(group) > 1 else [t for t in well_formed if t not in group], started)
+                elif len(group) > 1:
+                    groups += _halves(group)
                 else:
                     alone[group[0]] = exc.code
                 continue
             del groups[0]
             accepted = True
-            self._no_halving_until = None
-            self._refused.difference_update(group)
+            known.wait_until = None
+            known.suspects.difference_update(group)
+            if held is not None:
+                groups = _halves([ticker for ticker in held if ticker not in group])
+                groups += [[t] for t in well_formed if t in known.suspects and t not in held]
+                held = None
             for ticker in group:
                 if ticker not in latest:
                     continue
@@ -227,12 +263,14 @@ class MinutePriceSource:
                     bars[ticker] = bar
 
         if accepted:
-            self._refused.update(alone)
+            known.suspects.update(alone)
             errors += [f"Alpaca refused the request for {ticker} (HTTP {code})" for ticker, code in alone.items()]
             unanswered = {ticker for group in groups for ticker in group}
+            answered = [ticker for ticker in well_formed if ticker not in unanswered and ticker not in alone]
+            known.left = [*groups, answered] if groups else []
         else:
-            if refusal and requests > 1:
-                self._no_halving_until = started + HALVING_WAIT
+            if refusal and requests > 1 and not waiting:
+                known.wait_until, known.left = started + HALVING_WAIT, []
             alone = {}
             stopped = stopped or refusal
             unanswered = set(well_formed)

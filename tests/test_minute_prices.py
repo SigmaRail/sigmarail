@@ -194,13 +194,14 @@ class RefusingAlpaca:
         self.refuses = set(refuses)
         self.code = code
         self.asked: list[list[str]] = []
+        self.latest = _at(15, 0)
 
     def __call__(self, request, timeout=15.0):
         [symbols] = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["symbols"]
         self.asked.append(symbols.split(","))
         if self.refuses & set(self.asked[-1]):
             raise _http(self.code)
-        return {"bars": {ticker: _raw(_at(15, 0)) for ticker in self.asked[-1]}}
+        return {"bars": {ticker: _raw(self.latest) for ticker in self.asked[-1]}}
 
 
 def test_a_malformed_ticker_is_named_and_never_asked_for():
@@ -250,20 +251,24 @@ def _minute(source: MinutePriceSource, clock: Clock, minute: int, *tickers: str)
 
 
 def test_a_refusal_that_is_not_about_a_ticker_names_none_and_halves_once_in_ten_minutes():
-    """Eight tickers take 1 + 2 + 4 + 8 = 15 requests to halve down to single ones."""
+    """Eight tickers take 1 + 2 + 4 + 8 = 15 requests to halve down to single ones. In the
+    minutes between, an ask makes four: all eight, then three alone, in turn."""
     tickers = tuple(f"T{n}" for n in range(8))
     alpaca = RefusingAlpaca(*tickers)
     clock = Clock(_at(15, 1, 5))
     source = _source(alpaca, clock)
     failure = MinutePrices(unanswered=tickers, error="Alpaca answered the request for minute prices with HTTP 400")
 
-    requests_made = []
+    requests_made, probed = [], []
     for minute in range(1, 13):
         alpaca.asked.clear()
         assert _minute(source, clock, minute, *tickers) == failure
         assert alpaca.asked[0] == list(tickers)
         requests_made.append(len(alpaca.asked))
-    assert requests_made == [15, 1, 1, 1, 1, 1, 1, 1, 1, 1, 15, 1]
+        if minute in (2, 3, 4):
+            probed += alpaca.asked[1:]
+    assert requests_made == [15, 4, 4, 4, 4, 4, 4, 4, 4, 4, 15, 4]
+    assert probed == [["T0"], ["T1"], ["T2"], ["T3"], ["T4"], ["T5"], ["T6"], ["T7"], ["T0"]]
 
     # An accepted request ends the wait: the next refused ticker is looked for at once.
     alpaca.refuses.clear()
@@ -292,7 +297,7 @@ def test_a_ticker_known_to_be_refused_does_not_hold_up_the_others_after_a_genera
     _minute(source, clock, 2, "AAPL", "BAD", "MSFT")
     alpaca.asked.clear()
     _minute(source, clock, 3, "AAPL", "BAD", "MSFT")
-    assert alpaca.asked == [["AAPL", "MSFT"]]
+    assert alpaca.asked == [["AAPL", "MSFT"], ["AAPL"], ["MSFT"]]
 
     alpaca.refuses = {"BAD"}
     alpaca.asked.clear()
@@ -328,6 +333,81 @@ def test_five_refused_of_33_cost_the_other_28_nothing_at_a_normal_answer_time():
     prices = _ask(_source(alpaca, clock), *THIRTY_THREE)
     assert (len(alpaca.asked), clock.now) == (37, _at(15, 1, 16) + timedelta(milliseconds=100))
     assert (set(prices.bars), prices.refused, prices.unanswered) == (set(THIRTY_THREE) - set(refused), refused, ())
+
+
+@pytest.mark.parametrize("bad", ["T0", "T20", "T32"])
+def test_a_refused_ticker_found_after_a_general_refusal_costs_the_other_32_nothing(bad):
+    """Every request is refused in minute 1. Alpaca recovers, but refuses one of the 33."""
+    alpaca = RefusingAlpaca(*THIRTY_THREE)
+    clock = Clock(_at(15, 1, 5))
+    source = _source(alpaca, clock)
+    _minute(source, clock, 1, *THIRTY_THREE)
+
+    alpaca.refuses = {bad}
+    prices = _minute(source, clock, 2, *THIRTY_THREE)
+    assert (set(prices.bars), prices.refused, prices.unanswered) == (set(THIRTY_THREE) - {bad}, (bad,), ())
+
+
+def test_a_good_ticker_added_to_two_refused_ones_is_priced_in_that_ask():
+    alpaca = RefusingAlpaca("BAD", "WORSE")
+    clock = Clock(_at(15, 1, 5))
+    source = _source(alpaca, clock)
+    assert _minute(source, clock, 1, "BAD", "WORSE").refused == ()
+    prices = _minute(source, clock, 2, "BAD", "WORSE", "AAPL")
+    assert (list(prices.bars), prices.refused, prices.unanswered) == (["AAPL"], ("BAD", "WORSE"), ())
+
+
+def test_a_general_refusal_ends_when_a_refused_ticker_is_accepted_alone():
+    """BAD is refused by itself, then everything is, then only NEW: BAD is what shows it's over."""
+    alpaca = RefusingAlpaca("BAD")
+    clock = Clock(_at(15, 1, 5))
+    source = _source(alpaca, clock)
+    assert _minute(source, clock, 1, "AAPL", "BAD").refused == ("BAD",)
+    alpaca.refuses = {"AAPL", "BAD"}
+    assert _minute(source, clock, 2, "AAPL", "BAD").refused == ()
+    alpaca.refuses = {"NEW"}
+    prices = _minute(source, clock, 3, "NEW", "BAD")
+    assert (list(prices.bars), prices.refused, prices.unanswered) == (["BAD"], ("NEW",), ())
+
+
+def test_asks_a_second_apart_try_tickers_alone_only_every_thirty_seconds():
+    """The measuring script asks each second: four requests each time would pass Alpaca's limit."""
+    alpaca = RefusingAlpaca("AAPL", "MSFT", "NVDA")
+    clock = Clock(_at(15, 1, 0))
+    source = _source(alpaca, clock)
+    _ask(source, "AAPL", "MSFT", "NVDA")
+    alpaca.asked.clear()
+    for second in range(1, 60):
+        clock.now = _at(15, 1, second)
+        _ask(source, "AAPL", "MSFT", "NVDA")
+    assert len(alpaca.asked) == 59 + 3 + 3  # tried alone at 1 s and 31 s
+
+
+def test_an_ask_that_was_cut_off_is_carried_on_by_the_next():
+    """Five refused of 33 take 37 requests, and 20 fit in an ask at 1 s an answer. NEW, first
+    wanted in the second ask, is a request of its own after the groups left over."""
+    clock = Clock(_at(15, 1, 5))
+    refused = ("T7", "T15", "T23", "T27", "T32")
+    alpaca = SlowAlpaca(clock, 1.0, *refused)
+    source = _source(alpaca, clock)
+
+    first = _ask(source, *THIRTY_THREE)
+    left = ("T6", "T7", "T14", "T15", *(f"T{n}" for n in range(22, 33)))
+    assert (len(alpaca.asked), first.unanswered, first.refused) == (20, left, ())
+
+    alpaca.asked.clear()
+    wanted = (*THIRTY_THREE[1:], "NEW")  # T0 is no longer wanted
+    alpaca.latest = _at(15, 1)
+    second = _minute(source, clock, 2, *wanted)
+    assert alpaca.asked[:5] == [["T22", "T23"], ["T24", "T25"], ["T26", "T27"], ["T28", "T29"], ["T30", "T31", "T32"]]
+    assert alpaca.asked[5:9] == [["T6"], ["T7"], ["T14"], ["T15"]]
+    assert (alpaca.asked[10], len(alpaca.asked)) == (["NEW"], 19)
+    assert (set(second.bars), second.refused, second.unanswered) == (set(wanted) - set(refused), refused, ())
+
+    alpaca.asked.clear()
+    alpaca.latest = _at(15, 2)
+    third = _minute(source, clock, 3, *wanted)
+    assert (len(alpaca.asked), set(third.bars)) == (6, set(wanted) - set(refused))
 
 
 def test_an_ask_stops_after_twenty_seconds_and_keeps_what_was_answered():
