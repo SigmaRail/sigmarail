@@ -8,7 +8,7 @@ import { RunRuleNames } from "../runSlots/ruleNames";
 import type { SlotRow } from "../runSlots/runSlotModel";
 import { TradeDecisionsPanel, servedRuleLabels, type ExplanationView, type TradeDecisionsView } from "../workbench/TradeDecisions";
 import type { DecisionRows } from "../workbench/tradeDecisionEntries";
-import { alphaRow, closeRow, foxaTrade, noStopsRow, openRow, portfolioRow, tradeFacts, type ExplainedFacts } from "../workbench/tradeFacts.fixture";
+import { alphaRow, breakout, buyOrder, closeRow, foxaTrade, noStopsRow, openRow, portfolioRow, tradeFacts, type ExplainedFacts } from "../workbench/tradeFacts.fixture";
 
 /* Why a version 3 trade was made (#1559) and its session list (#1212), at the trade window's side-panel
    width, or the screen's on a phone. */
@@ -188,6 +188,29 @@ export const SignalsNotRecorded = () => (
 );
 SignalsNotRecorded.storyName = "Why: market signals not recorded";
 
+const trend = { field: "mkt.trend", title: "Trend", value: null, gap: "No value" };
+const undecided = { ...breakout, id: "a2", label: "Pullback", status: "unknown", values: [trend, { field: "row.close", title: "Close", value: 34.2, gap: null }] };
+const unlabelled = { slot: "risk", id: "r9", label: "r9", status: "matched", gap: "Not recorded", values: [] };
+const noCosts = { ...buyOrder.fills[0]!, price: null, fee: null, slippage: null, slippage_bps: null, slippage_gap: "Not recorded" };
+const checked = tradeFacts({
+  rows: [
+    { ...alphaRow, rules: [breakout, undecided] },
+    { step: "orders", orders: [{ ...buyOrder, order_type: "limit_day", limit: 34, fills: [noCosts] }] },
+    {
+      step: "stops",
+      changes: [
+        { session: "2024-08-05", stop: 15.6, rule: unlabelled, split: true },
+        { session: "2024-08-06", stop: null, rule: unlabelled, split: false },
+      ],
+      gap: null,
+      text: null,
+    },
+    { ...closeRow, rule: unlabelled, rules: [unlabelled, { ...undecided, slot: "risk" }] },
+  ],
+});
+export const RuleNotDecided = () => <Foxa facts={checked} />;
+RuleNotDecided.storyName = "Why: a rule not decided, values missing";
+
 export const NoSessionRecord = () => (
   <Frame>
     <Panel view={null} explanation={{ kind: "refused", words: "This run has no session record, so its trades can't be explained. Its report is still available." }} />
@@ -215,6 +238,20 @@ export const CantTellTrade = () => (
   </Frame>
 );
 CantTellTrade.storyName = "Why: orders couldn't be loaded";
+
+const SEVERAL: ExplanationView[] = [
+  { kind: "gap", gap: "several_trades", session: "2024-08-05" },
+  { kind: "gap", gap: "no_fill_times", session: "2024-08-05" },
+  { kind: "gap", gap: "split_left_none", session: "2024-08-01" },
+];
+export const CantTellWhich = () => (
+  <Frame>
+    {SEVERAL.map((explanation, i) => (
+      <Panel key={i} ticker="FOXA" explanation={explanation} view={{ kind: "reading" }} open={false} />
+    ))}
+  </Frame>
+);
+CantTellWhich.storyName = "Why: can't tell which trade";
 
 export const Mrna = () => (
   <Frame>

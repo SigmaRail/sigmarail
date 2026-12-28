@@ -10,6 +10,7 @@ import type {
   TradeAlphaRow,
   TradeCloseRow,
   TradeFacts,
+  TradeFill,
   TradeOrder,
   TradeOrdersRow,
   TradePortfolioRow,
@@ -21,7 +22,7 @@ import type {
   TradeSummary,
   TradeValue,
 } from "../../api/runFacts";
-import { formatDate, formatDateRange, formatMoney, formatNumber } from "../../lib/format";
+import { formatDate, formatDateRange, formatMoney } from "../../lib/format";
 import { sharesWords } from "../../lib/splitWords";
 import { OUTCOME_WORDS, limitWords, reasonWords, statusWords, weightPct } from "../runSlots/portfolioWords";
 import { decisionOutcome, orderTypeWords } from "../runSlots/runSlotModel";
@@ -41,10 +42,11 @@ const money = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const known = <T,>(value: T | null | undefined): value is T => value != null;
 
-/** The view's label, or for a rule it has no label for the same words the session list uses. */
+/** The view's label; for a rule it has none for, the strategy's own when it can be read, else the id. */
 function ruleLabel(rule: TradeRule, words: Words): string {
-  if (rule.label !== rule.id) return rule.label;
-  return rule.slot ? words.rule(rule.slot as DecisionSlot, rule.id) : `rule ${rule.id}`;
+  if (rule.label !== rule.id || !rule.slot) return rule.label;
+  const said = words.rule(rule.slot as DecisionSlot, rule.id);
+  return said === `rule ${rule.id}` ? rule.id : said;
 }
 
 function valueText(value: TradeValue, words: Words): string {
@@ -56,27 +58,40 @@ function Line({ children }: { children: ReactNode }) {
   return <p className="break-words">{children}</p>;
 }
 
-function RuleLines({ rule, words }: { rule: TradeRule; words: Words }) {
+/** The values a rule read, or why they, or the rule itself, have none. */
+function RuleValues({ rule, words }: { rule: TradeRule; words: Words }) {
   const values = rule.values ?? [];
+  return (
+    <>
+      {rule.gap ? <Line>{rule.status === "skipped" ? rule.gap : `Values it read: ${rule.gap}`}</Line> : null}
+      {values.length ? <Line>{values.map((value) => valueText(value, words)).join(" · ")}</Line> : null}
+    </>
+  );
+}
+
+function RuleLines({ rule, result, words }: { rule: TradeRule; result?: string; words: Words }) {
   return (
     <div>
       <Line>
         {(rule.slot && SLOT_RULE[rule.slot]) || "Rule"}: <span className="font-semibold text-ink">{ruleLabel(rule, words)}</span>
+        {result ? ` (${result})` : null}
       </Line>
-      {rule.gap ? <Line>{rule.status === "skipped" ? rule.gap : `Values: ${rule.gap}`}</Line> : null}
-      {values.length ? <Line>{values.map((value) => valueText(value, words)).join(" · ")}</Line> : null}
+      <RuleValues rule={rule} words={words} />
     </div>
   );
 }
 
-/** The rules that matched, and those passed over with the recorded reason. */
+/** A checked rule's result; one passed over has its recorded reason instead. */
+const CHECKED: Record<string, string | undefined> = { matched: "matched", unknown: "could not be decided", skipped: undefined };
+
+/** The checked rules, but for those whose condition was simply false. */
 function TracedRules({ rules, words }: { rules: TradeRule[]; words: Words }) {
   return (
     <>
       {rules
-        .filter((rule) => rule.status === "matched" || rule.status === "skipped")
+        .filter((rule) => rule.status != null && rule.status in CHECKED)
         .map((rule) => (
-          <RuleLines key={`${rule.slot}-${rule.id}`} rule={rule} words={words} />
+          <RuleLines key={`${rule.slot}-${rule.id}`} rule={rule} result={CHECKED[rule.status!]} words={words} />
         ))}
     </>
   );
@@ -134,7 +149,7 @@ function Picked({ screen, alpha, words }: { screen?: TradeScreenRow; alpha?: Tra
       {screen ? (
         <Part title="Universe" session={screen.session}>
           <Line>In the Universe: {screen.included == null ? "Not recorded" : screen.included ? "yes" : "no"}</Line>
-          {screen.row_gap ? <Line>Screen row: {screen.row_gap}</Line> : null}
+          {screen.row_gap ? <Line>Screen values: {screen.row_gap}</Line> : null}
           <TracedRules rules={screen.rules} words={words} />
         </Part>
       ) : null}
@@ -170,7 +185,7 @@ function HowMuch({ row, words }: { row: TradePortfolioRow; words: Words }) {
   const limits = limitWords(row.limits);
   return (
     <Step title="How much to buy" session={row.session}>
-      <Line>Requested: {sizeText(row.requested_weight, row.requested_quantity) ?? row.requested_gap ?? "No value"}</Line>
+      <Line>Size the rule asked for: {sizeText(row.requested_weight, row.requested_quantity) ?? row.requested_gap ?? "No value"}</Line>
       <Line>Target: {sizeText(row.target_weight, row.target_quantity) ?? row.gap ?? "No value"}</Line>
       {row.limited_by == null ? (
         <Line>Limits: {row.limited_by_gap ?? "Not recorded"}</Line>
@@ -190,6 +205,23 @@ function HowMuch({ row, words }: { row: TradePortfolioRow; words: Words }) {
   );
 }
 
+/** "Filled 100 shares at $34.50 on 1 Jul 2024; fees $1.00."; a value the run lacks follows it by name. */
+function fillText(fill: TradeFill): string {
+  const shares = fill.quantity == null ? "" : ` ${sharesWords(Math.abs(fill.quantity))}`;
+  const price = fill.price == null ? "" : ` at ${money(fill.price)}`;
+  const fees = fill.fee == null ? "" : `; fees ${money(fill.fee)}`;
+  const bps = fill.slippage_bps == null ? "" : ` (${fill.slippage_bps.toFixed(1)} bps)`;
+  return [
+    `Filled${shares}${price} on ${formatDate(fill.time.slice(0, 10))}${fees}.`,
+    fill.quantity == null ? "Shares: Not recorded." : null,
+    fill.price == null ? "Price: Not recorded." : null,
+    fill.fee == null ? "Fees: Not recorded." : null,
+    fill.slippage == null ? `Slippage: ${fill.slippage_gap ?? "Not recorded"}.` : `Slippage ${money(fill.slippage)}${bps}.`,
+  ]
+    .filter(known)
+    .join(" ");
+}
+
 function OrderLines({ order, words }: { order: TradeOrder; words: Words }) {
   const type = order.order_type ? orderTypeWords(order.order_type) : null;
   const target = sizeText(order.target_weight, order.target_quantity);
@@ -200,8 +232,10 @@ function OrderLines({ order, words }: { order: TradeOrder; words: Words }) {
           {order.quantity < 0 ? "Sell" : "Buy"} {sharesWords(Math.abs(order.quantity))}
         </span>
         {type ? `, ${type.charAt(0).toLowerCase()}${type.slice(1)}` : ""}.
+        {order.limit != null ? ` Limit price: ${money(order.limit)}.` : ""}
+        {order.stop != null ? ` Stop price: ${money(order.stop)}.` : ""}
       </Line>
-      {target ? <Line>Target: {target}</Line> : null}
+      {target ? <Line>Target after this order: {target}</Line> : null}
       {order.traced_rules.length > 1 ? (
         <Line>More than one rule could have led to this order, and the run doesn't record which.</Line>
       ) : order.decided_by_gap ? (
@@ -212,12 +246,7 @@ function OrderLines({ order, words }: { order: TradeOrder; words: Words }) {
       ))}
       {order.rule ? <RuleLines rule={order.rule} words={words} /> : null}
       {order.fills.map((fill, i) => (
-        <Line key={i}>
-          Filled {fill.quantity == null ? "Not recorded" : formatNumber(Math.abs(fill.quantity))} at{" "}
-          {fill.price == null ? "Not recorded" : money(fill.price)} on {formatDate(fill.time.slice(0, 10))}; fees{" "}
-          {fill.fee == null ? "Not recorded" : money(fill.fee)}. Slippage{" "}
-          {fill.slippage_gap ?? `${money(fill.slippage)} (${(fill.slippage_bps ?? 0).toFixed(1)} bps)`}.
-        </Line>
+        <Line key={i}>{fillText(fill)}</Line>
       ))}
     </li>
   );
@@ -230,8 +259,8 @@ function Stops({ row, words }: { row: TradeStopsRow; words: Words }) {
       {row.changes.map((change, i) => (
         <div key={i}>
           <Line>
-            {formatDate(change.session)}: stop in force {change.stop == null ? "none" : money(change.stop)}
-            {change.split ? ", restated by a split" : ""}
+            {formatDate(change.session)}: {change.stop == null ? "no stop in force" : `stop in force ${money(change.stop)}`}
+            {change.split ? ", after a split" : ""}
           </Line>
           {change.rule ? <RuleLines rule={change.rule} words={words} /> : change.stop != null ? <Line>Rule: Not recorded</Line> : null}
         </div>
@@ -243,20 +272,21 @@ function Stops({ row, words }: { row: TradeStopsRow; words: Words }) {
 
 function Close({ row, failedOn, words }: { row: TradeCloseRow; failedOn: string | null; words: Words }) {
   const several = row.rule == null && row.rules.length > 1;
+  const namedRule = row.how === "rule" ? row.rule : null;
   const others = row.rules.filter((rule) => rule.id !== row.rule?.id || rule.slot !== row.rule?.slot);
   return (
     <Step title="What closed the trade" session={row.session}>
       {row.text ? <Line>{row.text}</Line> : null}
       {row.how === "open" && failedOn ? <Line>The run stopped with an error on {formatDate(failedOn)}.</Line> : null}
       {row.how === "stop" && row.stop != null ? <Line>Its stop, set at {money(row.stop)}, sold it.</Line> : null}
-      {row.how === "rule" && row.rule ? (
+      {namedRule ? (
         <Line>
-          Sold by the rule "{ruleLabel(row.rule, words)}", decided on {formatDate(row.decided_on)}.
+          Sold by the rule "{ruleLabel(namedRule, words)}", decided on {formatDate(row.decided_on)}.
         </Line>
       ) : null}
       {several ? <Line>More than one rule could have closed this trade, and the run doesn't record which.</Line> : null}
       {row.gap && !several ? <Line>Rule: {row.gap}</Line> : null}
-      {row.rule ? <RuleLines rule={row.rule} words={words} /> : null}
+      {namedRule ? <RuleValues rule={namedRule} words={words} /> : row.rule ? <RuleLines rule={row.rule} words={words} /> : null}
       <TracedRules rules={others} words={words} />
       <RiskSwitchLines state={row.risk_switch} words={words} />
     </Step>

@@ -125,6 +125,8 @@ export type TradeOrder = {
   order_type: string | null;
   status: string | null;
   quantity: number;
+  limit: number | null;
+  stop: number | null;
   target_weight: number | null;
   target_quantity: number | null;
   decided_by: TradeRule | null;

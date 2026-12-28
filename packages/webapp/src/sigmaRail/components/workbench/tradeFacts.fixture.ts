@@ -68,6 +68,8 @@ export const buyOrder: TradeOrder = {
   order_type: "moc",
   status: "filled",
   quantity: 100,
+  limit: null,
+  stop: null,
   target_weight: 0.2,
   target_quantity: null,
   decided_by: null,
