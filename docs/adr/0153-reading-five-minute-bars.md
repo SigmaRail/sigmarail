@@ -22,12 +22,12 @@
 3. **Coverage.** Readiness reports, for each dataset, the first and last session, bars per year, sessions missing, and the latest bar's time. `provisional` is returned with every row that has it set, so an unfinished session can't pass for a finished one.
 4. **Strategies stay daily** ([0011](0011-version-1-scope.md)). A rule doesn't read bars. It reads a **daily fact** computed from them, such as the first 65-minute bar's share of the session's volume: one value per security and session, defined once in SQL and read through `screener` like any other field. Each fact is added to the Spec first, by a record giving its definition, price basis and meaning.
 5. **Day-shape facts come first**, all computed from the six bars of `price_65m`. The owner asked for the facts, for `mixed`, and for no 30-minute facts or smaller bars (2026-12-28). The thresholds and the rules for unknown values are this record's proposals.
-   - **Each bar:** its body, upper wick and lower wick, each as a share of the bar's range; its share of the six bars' total volume; and `mixed`.
+   - **Each bar:** its body, upper wick and lower wick, each as a share of the bar's range; its share of the session's 65-minute bars' total volume; and `mixed`.
    - **`mixed`** is true when a bar closes near its open with a wick on both sides, because the order of its high and low can't be known. Starting values: body under a quarter of the range, each wick at least a quarter. That is 14% of the bars measured.
    - **The day:** the morning's move (bars 1–3) and the afternoon's (bars 4–6), as shares of the day's range, and which bars hold the day's high and low. When one bar holds both, their order is unknown.
    - **The open and the close** are read from bars 1 and 6. There are no separate 30-minute facts.
    - The facts state what happened. "Weak morning, afternoon recovery" or "strong early, sold later" is a rule the author writes from them, never a label SigmaRail assigns.
-   - A share of a range is unknown when that range is zero. A fact is unknown when a bar it needs is missing. An early close has three full bars and a 15-minute one, so facts that need bars 4–6 are unknown.
+   - A share of a range is unknown when that range is zero. A fact is unknown when a bar it needs is missing. An early close has three full bars and a 15-minute one. Each bar keeps its own facts, but the morning, afternoon and last-bar facts are unknown.
 6. **What a decision may see: bars finished before it.**
    - `before_open` on D reads facts through D−1, as [0015](0015-timing-price-basis-stops.md) already requires.
    - `at_close` on D also reads them only through D−1. The fact must sit inside a `lag`, in a backtest and live alike, and validation refuses it otherwise. A whole-session fact for D includes bars after the 15:45 data cut ([0098](0098-live-decisions-at-the-close.md)), so its `live_source` is `none`.
