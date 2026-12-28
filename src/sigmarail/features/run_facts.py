@@ -380,6 +380,12 @@ def _finite(value: Any) -> float | None:
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
+def _line(equity: list[float | None], base: Any) -> list[float | None]:
+    """Total return as a line that is 100 at ``base``; unknown throughout without a base above 0."""
+    base = _finite(base)
+    return [None if base is None or base <= 0 or value is None else value / base * 100 for value in equity]
+
+
 def _drawdowns(line: list[float | None]) -> list[float | None]:
     """Each point's fall from the line's high so far, as a positive share of it. The line starts at
     100, so the high does too: a strategy's first close can already be below it."""
@@ -415,7 +421,7 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     start = _finite(record["starting_equity"])
     start = start if start and start > 0 else None
     cash = [_finite(accounts.get(day, {}).get("cash")) for day in days]
-    strategy = [None if start is None or value is None else value / start * 100 for value in equity]
+    strategy = _line(equity, start)
 
     index = {point["date"]: point["value"] * 100 for point in captured["index"]} if captured else {}
     benchmark = [index.get(day) for day in days]
