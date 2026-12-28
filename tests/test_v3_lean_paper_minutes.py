@@ -305,8 +305,9 @@ def test_a_restart_continues_from_the_account_a_crash_left(restart) -> None:
     last = ran.one("account", at="after the fill")
     assert (last["cash"], last["unsettled"], last["holdings"]) == (
         6_796.0, 900.0, {"SYNB": [100.0, 20.10], "SYNW": [10.0, 19.00]})
-    assert [(f["symbol"], f["fill_quantity"], f["fill_price"]) for f in index if f["kind"] == "fill"] == [
-        ("SYNB", 100, 20.10), ("SYNC", 100, 10.00), ("SYNC", -100, 9.00), ("SYNW", 10, 19.00)]
+    # A fill's line names its order, not its symbol: SYNB bought, SYNC bought and sold, SYNW bought.
+    assert [(f["fill_quantity"], f["fill_price"]) for f in index if f["kind"] == "fill"] == [
+        (100, 20.10), (100, 10.00), (-100, 9.00), (10, 19.00)]
 
 
 # The parts that need no image.
