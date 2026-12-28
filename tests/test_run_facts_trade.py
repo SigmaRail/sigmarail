@@ -13,6 +13,7 @@ import pytest
 from sigmarail.artifact_codec import encode
 from sigmarail.features.run_facts import get_paper_run_facts, get_run_facts
 from sigmarail.features.run_trade import explain_trade, no_trade, strategy_copy
+from sigmarail.features.session_record import SessionRecord
 from sigmarail.sql_script import split_sql_statements
 
 RUN_ID = "00000000-0000-0000-0000-000000001558"
@@ -119,7 +120,7 @@ def _record() -> dict:
 
 
 def _read(record, entry=D1, ticker="AAA", strategy=STRATEGY):
-    return explain_trade(record, ticker, entry, strategy_copy(strategy))
+    return explain_trade(SessionRecord(record), ticker, entry, strategy_copy(strategy))
 
 
 def _steps(facts: dict) -> dict:
