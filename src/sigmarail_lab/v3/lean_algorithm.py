@@ -21,7 +21,7 @@ import os
 import re
 from collections import deque
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from sigmarail_lab.v3.decision import (
@@ -34,6 +34,7 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
+from sigmarail_lab.v3 import minute_fills
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
@@ -117,6 +118,10 @@ def _security_initializer_for(run_costs, algorithm=None):
         security.SetSlippageModel(ConstantSlippageModel(slippage))
         if fill_model is not None:
             security.SetFillModel(fill_model)
+        if getattr(algorithm, "_paper", False):
+            # #1579: when a sale's money can be spent, by the account type. LEAN's own initializer
+            # does this; this one replaces it, so a backtest spends the money at once.
+            security.SetSettlementModel(algorithm.BrokerageModel.GetSettlementModel(security))
 
     return _initialize
 
@@ -140,6 +145,8 @@ def _daily_fill_model(algorithm, market=False):
     stops, go to the algorithm, which applies ``sigmarail_lab.v3.fills``. The class is built
     here, under LEAN, so modules that import this file without LEAN don't need it.
     """
+    if getattr(algorithm, "_paper", False):
+        return _minute_fill_model(algorithm)
 
     class SigmaRailDailyFillModel(EquityFillModel):
         def LimitFill(self, asset, order):
@@ -172,6 +179,39 @@ def _daily_fill_model(algorithm, market=False):
             return event
 
     return SigmaRailDailyFillModel()
+
+
+def _minute_fill_model(algorithm):
+    """A paper deployment's fill model (ADR 0150 rule 3): every order type goes to
+    ``_minute_fill``, so none is filled by LEAN's own rules, its last data or a daily bar."""
+
+    class SigmaRailMinuteFillModel(EquityFillModel):
+        def MarketFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def MarketOnOpenFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def MarketOnCloseFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def LimitFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def StopMarketFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def StopLimitFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        # Never sent by this algorithm: with no order type of ours in the record, these fill nothing.
+        def LimitIfTouchedFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def TrailingStopFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+    return SigmaRailMinuteFillModel()
 
 
 def _rejected_on(record):
@@ -535,7 +575,7 @@ class _LeanDesk:
             "status": early.get("status", "pending"), "fill_price": early.get("fill_price"),
             "fill_quantity": early.get("fill_quantity", 0), "fees": early.get("fees", 0.0),
             "events": early.get("events", []), "stop": float(price), "entry_order_id": None,
-            "entry_session": None, "entry_bar_fill": None, "restored": "placed",
+            "entry_session": None, "entry_bar_fill": None, "restored": "placed", **algorithm._placed_now(),
         }
         algorithm._count_record_bytes(algorithm._orders[order_id])
         return order_id
@@ -627,6 +667,8 @@ class _LeanDesk:
                          else (-int(quantity), float(price)))
             # A split since the replace was asked rescaled what it asked for (see
             # ``_rescale_open_orders``): the size and price confirmed are in today's shares.
+            if asked[1] != record.get("stop"):
+                record.update(self.algorithm._placed_now())  # minutes before the new price don't count for it
             record["quantity"], record["stop"] = asked
 
     def send_sale(self, waiting, quantity):
@@ -1358,6 +1400,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "fill_quantity": 0,
             "fees": 0.0,
             "events": [],
+            **self._placed_now(),
         }
         data_through = getattr(self, "_last_data_through", None)
         if data_through is not None:
@@ -1820,6 +1863,86 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._note_stated_slippage(order, event, close)
         return event
 
+    # -- paper fills on one-minute bars (ADR 0150 rule 3, #1579) ----------------
+
+    def _placed_now(self):
+        """On paper, the record's ``placed_at``: when the order was placed, in UTC. Only the
+        minutes that start from then on can fill it."""
+        if not getattr(self, "_paper", False):
+            return {}
+        at = getattr(self, "UtcTime", None)
+        return {"placed_at": at.replace(tzinfo=timezone.utc).isoformat() if isinstance(at, datetime) else None}
+
+    def _session_minutes(self):
+        """The session's one-minute bars, the only prices a paper order fills at."""
+        if getattr(self, "_minutes", None) is None:
+            self._minutes = minute_fills.SessionMinutes()
+        return self._minutes
+
+    def _waiting(self, record):
+        """An order's record as the minute rules read it. Its stop is the one the broker last
+        confirmed; LEAN's copy of the order changes as soon as a change is asked for."""
+        tried, filled = getattr(self, "_minutes_tried", {}).get(record["order_id"], (None, None))
+        placed = record.get("placed_at")
+        return minute_fills.Waiting(
+            kind=record.get("order_type"), side="buy" if record["quantity"] > 0 else "sell",
+            placed_at=datetime.fromisoformat(placed) if placed else None,
+            stop=record.get("stop"), limit=record.get("limit"), tried=tried, filled=filled,
+            open=record["status"] in ("pending", "partially_filled") and not record.get("cancel_requested"))
+
+    def _minute_fill(self, asset, order):
+        """The fill event of any paper order, from the session's minutes alone. LEAN offers each
+        waiting order about once a second, on its own thread, so this takes no lock of ours; the
+        order's record can lag the fills already given, so what each order was offered is kept
+        here (``_minutes_tried``: order id -> the last minute it was offered and the last it
+        filled in)."""
+        event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
+        order_id = int(order.Id)
+        record = self._orders.get(order_id)
+        if record is None or order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending):
+            return event
+        waiting, minutes, others = self._waiting(record), self._session_minutes(), []
+        if waiting.side == "sell" and waiting.kind in (PROTECTIVE_STOP, "limit_day"):
+            other_kind = "limit_day" if waiting.kind == PROTECTIVE_STOP else PROTECTIVE_STOP
+            others = [self._waiting(other) for other in list(self._orders.values())
+                      if other["symbol"] == record["symbol"] and other.get("order_type") == other_kind
+                      and other["quantity"] < 0]
+        judged = minute_fills.judge(waiting, minutes.of(record["symbol"]), others=others,
+                                    session_close=minutes.close, over=minutes.over)
+        if judged is None:
+            return event
+        fill, minute = judged
+        self._minutes_tried = getattr(self, "_minutes_tried", {})
+        self._minutes_tried[order_id] = (minute.start, waiting.filled)
+        remaining = quantity = int(order.Quantity) - int(record.get("fill_quantity") or 0)
+        if remaining < 0:
+            # LEAN's holdings, which already show every fill given: no paper sale sells more.
+            quantity = -min(-remaining, max(int(self.Portfolio[asset.Symbol].Quantity), 0))
+        if quantity == 0:
+            return event
+        # Version 1 slippage is a fraction of the price; LEAN's model would take its last data's.
+        costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
+        slip = float(getattr(costs, "slippage_fraction", 0.0) or 0.0) * fill.price
+        event.Status = OrderStatus.Filled if quantity == remaining else OrderStatus.PartiallyFilled
+        event.FillQuantity = quantity
+        event.FillPrice = _capped_at_limit(record, order, fill.price + slip if quantity > 0 else fill.price - slip)
+        if fill.reason:
+            event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
+        self._note_stated_slippage(order, event, fill.price)
+        event = self._with_costs(asset, order, event)
+        if event.FillQuantity:
+            self._minutes_tried[order_id] = (minute.start, minute.start)
+        return event
+
+    def _minute_filled_at(self, order_id):
+        """The end of the minute a paper order's last fill came from, in exchange time, or None."""
+        _, filled = getattr(self, "_minutes_tried", {}).get(order_id, (None, None))
+        if filled is None:
+            return None
+        # The exchange's offset from UTC now, which is a whole number of minutes.
+        offset = timedelta(minutes=round((_as_datetime(self.Time) - _as_datetime(self.UtcTime)) / timedelta(minutes=1)))
+        return (filled + minute_fills.MINUTE).astimezone(timezone.utc).replace(tzinfo=None) + offset
+
     def _save_state(self):
         """Persist the runtime's live state with the fills no decision has counted yet."""
         fills = tuple(getattr(self, "_fills_since_decision", ()))
@@ -2029,7 +2152,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             record["fill_price"] = float(order_event.FillPrice)
         processed_at = _as_datetime(self.Time)
         executed_at = processed_at
-        if fill_quantity and record["order_type"] == "moo":
+        if fill_quantity and getattr(self, "_paper", False):
+            # #1579: a paper fill's time is the end of the minute its price came from.
+            executed_at = self._minute_filled_at(order_id) or processed_at
+        elif fill_quantity and record["order_type"] == "moo":
             # LEAN fills a market-on-open order at the daily bar's open but processes the fill
             # when that bar closes (16:00). The execution time is the session's open (ADR 0015).
             hours = self.Securities[order_event.Symbol].Exchange.Hours
@@ -2075,6 +2201,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
+        if (status == "canceled" and getattr(self, "_paper", False) and record["order_type"] == "stop_limit_day"
+                and not _has_filled(record)):
+            miss = minute_fills.stop_limit_miss(self._waiting(record), self._session_minutes().of(record["symbol"]))
+            if miss is not None:
+                record["unfilled"] = {"session": record["submitted_for"], **miss}
         self._count_record_bytes(record["events"][-1])
         if fill_quantity > 0 and record.get("attach_stop") is not None and not live:
             self._protect(record["symbol"], record)  # live: reconcile places the stop
