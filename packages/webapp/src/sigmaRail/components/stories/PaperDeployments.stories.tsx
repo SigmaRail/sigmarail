@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { PaperDeployment } from "../../api/paperDeployments";
+import runnerAlerts from "../../api/runnerAlerts.fixture.json";
 import "../../index.css";
 import { LearnProvider } from "../../learn/LearnProvider";
 import { LearnSurface } from "../../learn/LearnSurface";
@@ -132,9 +133,8 @@ const UNREAD: PromotionGateResult = {
 
 const APPROVED: PromotionGateResult = { ok: true };
 
-/** The runner's exact give-up alert (paper_runner._sale_failed, after MAX_SALE_TRIES = 3) for a missing key. */
-const GAVE_UP_ALERT =
-  "stop and sell: nothing was sold and the runner stopped trying after 3 failed tries: the keys file has no keys for paper account 'acct-paper-1'. The account still holds its positions and open orders. Add the account's keys to the runner's keys file, then ask for another stop and sell.";
+/** The runner's exact give-up alert (paper_runner.SALE_FAILED). */
+const GAVE_UP_ALERT = runnerAlerts.liquidation_failed;
 
 function client(deployments: PaperDeployment[], gate: PromotionGateResult): QueryClient {
   const c = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchInterval: false } } });

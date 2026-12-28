@@ -123,7 +123,7 @@ export type PaperDeployment = {
   open_positions?: number | null;
   next_session?: string | null;
   engine_status_at?: string | null;
-  /** The runner's clock check: host minus broker, in seconds, signed. */
+  /** The runner's clock check: host minus time server, in seconds, signed; null when it couldn't be read. */
   clock_skew_seconds?: number | null;
   clock_checked_at?: string | null;
   /**
@@ -384,8 +384,8 @@ export function ageWords(value: string | null | undefined, now: Date = new Date(
 export function clockSkew(deployment: PaperDeployment): string | null {
   const skew = deployment.clock_skew_seconds;
   if (skew == null) return null;
-  const off = formatNumber(Math.abs(skew), { digits: 1 });
-  return `${off} ${off === "1.0" ? "second" : "seconds"}`;
+  const off = formatNumber(Math.abs(skew), { digits: 2 });
+  return `${off} ${off === "1.00" ? "second" : "seconds"}`;
 }
 
 /**
@@ -421,7 +421,7 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "liquidation_failed" && answered) {
     return {
       tone: "warn",
-      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again.",
+      text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
     };
   }
   if (asked && asked !== "start") {
@@ -456,13 +456,13 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
       return { tone: "wait", text: `Waiting for a free slot: ${MAX_RUNNING} deployments already run on this server` };
     case "clock_alert": {
       const skew = clockSkew(deployment);
-      return { tone: "warn", text: `Running, but this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's` };
+      return { tone: "warn", text: `Running, but this server's clock ${skew ? `is ${skew} off the correct time` : "couldn't be checked, or is more than 2 seconds off"}` };
     }
     case "clock_skew": {
       const skew = clockSkew(deployment);
       return {
         tone: "warn",
-        text: `Refused for now: this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's. The runner tries again each minute.`,
+        text: `Waiting to start: this server's clock ${skew ? `is ${skew} off the correct time` : "couldn't be checked, or is more than 2 seconds off"}. The runner tries again each minute.`,
       };
     }
     case "start_failed":
@@ -515,11 +515,23 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: true,
       };
     case "clock":
+      // An alert has no code to tell the two apart, so its sentence does: runnerAlerts.fixture.json
+      // holds both, and the runner's own tests read it too.
+      return /couldn't be checked/.test(message)
+        ? {
+            what: "This server's clock couldn't be checked",
+            did: "No deployment starts until the check passes; one already running keeps running. The runner checks again each minute.",
+            act: true,
+          }
+        : {
+            what: "This server's clock was more than 2 seconds off the correct time",
+            did: "No deployment starts until the clock is corrected; one already running keeps running. Tell whoever runs the server.",
+            act: true,
+          };
+    case "held_unknown":
       return {
-        what: /can't be read/.test(message)
-          ? "The broker's clock couldn't be read"
-          : "This server's clock was more than 2 seconds off the broker's",
-        did: "The runner won't start it until the clocks agree; a running deployment keeps running.",
+        what: "The strategy can't make new decisions: the runner can't tell which stocks its account holds",
+        did: "It skips each session, but any protective stops it has keep working. Leaving it running doesn't fix this; stopping it sells nothing.",
         act: true,
       };
     case "protection":
@@ -542,8 +554,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "setup_failed":
       return {
-        what: "The runner couldn't set it up: its paper account's key file or its saved strategy couldn't be used",
-        did: "It wasn't started and its slot is free.",
+        what: "The runner couldn't set it up from what was saved when it was deployed",
+        did: "It wasn't started and its slot is free. Deploy the strategy again from a finished backtest, with its starting cash and account type.",
         act: true,
       };
     case "start_failed":
@@ -564,8 +576,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
     }
     case "liquidation_failed":
       return {
-        what: "The stop and sell couldn't run, so nothing was sold",
-        did: `The runner stopped trying. The paper account still holds its positions and open orders, and stays with this deployment until it sells everything.${message ? ` The runner said: ${message}` : ""}`,
+        what: "The stop and sell failed, so nothing was sold",
+        did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
         act: true,
       };
     case "liquidate_failed":

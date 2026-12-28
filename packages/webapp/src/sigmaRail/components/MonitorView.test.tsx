@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
+import runnerAlerts from "../api/runnerAlerts.fixture.json";
 import { ApiError } from "../api/httpErrors";
 import { MonitorView } from "./MonitorView";
 
@@ -113,16 +114,16 @@ describe("Monitor: a version check that fails after a start (#942 point 2)", () 
 });
 
 describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
-  it("says nothing was sold, the account still holds its positions, and shows the runner's alert", async () => {
+  it("says nothing was sold and to sell at the broker, and shows the runner's alert", async () => {
     const failed = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed", requested_at: new Date(Date.now() - 300_000).toISOString() };
-    const message = "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account.";
+    const message = runnerAlerts.liquidation_failed;
     jest.mocked(paper.fetchPaperDeployment).mockResolvedValue({
       ...failed,
       alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_failed", message, ticker: null, session: null }],
     } as never);
     renderMonitor([failed]);
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent(/nothing was sold\. The account still holds its positions/);
+    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
   });
 });
 
