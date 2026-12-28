@@ -20,35 +20,21 @@ error, or a benchmark whose read failed, is not stored. Copies are JSON, in the 
 ``SIGMARAIL_REPORT_CACHE_DIR`` names, which only this user may write. With it unset, nothing is
 kept and every call builds (tests, and any process not set up for it). Any cache failure falls
 back to building the value.
-
-Builds take turns (``building``): one at a time across every thread and worker process that uses
-the directory, so calls that arrive together for a run share one build, and the memory builds
-take doesn't add up (#1594).
 """
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import json
 import os
 import stat
 import tempfile
-import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
 _RUN_TABLES = ("strategy_runs", "strategy_run_artifacts")
-
-#: How long a call waits for its turn to build before it builds anyway, in seconds: a build stuck on
-#: the database must not stop every other run's pages. Past it, two builds can run at once.
-BUILD_TURN_SECONDS = 60.0
-_TURN = threading.local()
 
 
 @lru_cache(maxsize=1)
@@ -135,40 +121,6 @@ def kept_at(kind: str, client: Any, run_id: Any, suffix: str) -> tuple[Path | No
         return None, None
 
 
-@contextmanager
-def building(directory: Path) -> Iterator[None]:
-    """Hold the directory's one turn to build. A build inside a build already has it.
-
-    The turn is a file lock, so it holds between processes and ends with a process that is killed.
-    A call that can't get it in :data:`BUILD_TURN_SECONDS`, or at all, goes on without it.
-    """
-    if getattr(_TURN, "held", False):
-        yield
-        return
-    try:
-        handle = os.open(directory / "building.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    except OSError:
-        yield
-        return
-    try:
-        deadline = time.monotonic() + BUILD_TURN_SECONDS
-        while True:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    break
-                time.sleep(0.05)
-            except OSError:  # a file system without locks
-                break
-        _TURN.held = True
-        yield
-    finally:
-        _TURN.held = False
-        os.close(handle)  # and with it the lock
-
-
 def _still_holds(client: Any, stored: dict[str, Any], fingerprint: str) -> bool:
     if stored.get("fingerprint") != fingerprint:
         return False
@@ -188,26 +140,12 @@ def cached(kind: str, client: Any, run_id: str, build: Callable[[Any, str], Any]
     path, fingerprint = kept_at(kind, client, run_id, ".json")
     if path is None or fingerprint is None:
         return build(client, run_id)
-    found, value = _stored(client, path, fingerprint)
-    if found:
-        return value
-    with building(path.parent):
-        found, value = _stored(client, path, fingerprint)  # built while this call waited its turn
-        return value if found else _build(client, run_id, path, fingerprint, build, keep)
-
-
-def _stored(client: Any, path: Path, fingerprint: str) -> tuple[bool, Any]:
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
         if _still_holds(client, stored, fingerprint):
-            return True, stored["value"]
+            return stored["value"]
     except Exception:  # noqa: BLE001 - a missing, unreadable or stale copy is rebuilt
         pass
-    return False, None
-
-
-def _build(client: Any, run_id: str, path: Path, fingerprint: str, build: Callable[[Any, str], Any],
-           keep: Callable[[Any], bool]) -> Any:
     recording = _Recording(client, run_id)
     value = build(recording, run_id)
     if not keep(value):

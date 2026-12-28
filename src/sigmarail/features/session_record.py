@@ -9,34 +9,51 @@ of the code, so a replaced or removed run is never answered from an old copy. Th
 stays the only source: a missing, stale or damaged copy is built again, and with no directory set
 nothing is kept and every call decodes.
 
-- **Shared by every worker process:** the copies on disk, and the turn to build one
-  (:func:`.report_cache.building`). Calls that arrive together for a run wait for one build.
+- **Shared by every worker process:** the copies on disk, and the turn to decode a record and write
+  its copy (:func:`_decode_turn`). Calls that arrive together for a run wait for one decode. No
+  database query runs inside the turn.
 - **Not shared:** anything in memory. Each call decodes its own sessions and keeps none of them.
-- **Bounds:** one whole stored record is decoded at a time across the workers (see ``building`` for
-  the one exception), and the copies take at most :data:`COPIES_MAX_BYTES` of disk, the least
-  recently read going first.
+- **Bounds:** one whole stored record is decoded at a time across the workers, or two when a call has
+  waited :data:`TURN_SECONDS`. The copies take at most :data:`COPIES_MAX_BYTES` of disk, the least
+  recently read going first. Outside the turn, a report puts the whole record together again for
+  itself, and a call whose record could not be kept holds it until it has its answer.
 """
 
 from __future__ import annotations
 
+import errno
+import fcntl
 import json
 import os
 import tempfile
+import threading
+import time
 import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, TypeVar
 
 from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from .artifact_redaction import sanitize_artifact, sanitize_json_text
-from .report_cache import building, kept_at
+from .report_cache import kept_at
 
 T = TypeVar("T")
 
 #: Most disk all runs' copies take together. The largest record is 200 MB of JSON, so one always fits.
 COPIES_MAX_BYTES = 1024**3
 _SUFFIX = ".record"
+#: A half-written copy this old, in seconds, was left by a worker that was killed.
+_ABANDONED_SECONDS = 600.0
+
+#: How long a call waits for the one turn to decode, in seconds, and then how long for that or the late
+#: turn. Past both it fails: nobody waits for ever, and no third record is decoded.
+TURN_SECONDS = 60.0
+LATE_TURN_SECONDS = 60.0
+_TURNS = ("decoding.lock", "decoding-late.lock")
+#: The turn where the directory can't hold a lock: one decode per process.
+_PROCESS_TURN = threading.Lock()
 
 #: The record's long lists, and the key that names each item's session. The rest is read whole.
 _LISTS = {"slot_records": "session", "decisions": "session", "sessions": "session", "orders": "submitted_for"}
@@ -139,6 +156,9 @@ class _Copy(SessionRecord):
         self._file = file
         self._head, self._parts, self._counts = index["head"], index["parts"], index["counts"]
 
+    def close(self) -> None:
+        self._file.close()
+
     def _load(self, name: str, group: str) -> Any:
         try:
             offset, length = self._parts[name][group]
@@ -204,7 +224,10 @@ def _open(path: Path, fingerprint: str) -> _Copy | None:
         file.seek(end - length)
         index = json.loads(file.read(length))
         if index["fingerprint"] == fingerprint:
-            os.utime(path)  # read just now, so among the last to be deleted
+            try:
+                os.utime(path)  # read just now, so among the last to be deleted
+            except OSError:
+                pass  # a read-only directory: the copy is as good
             return _Copy(file, index)
     except (OSError, ValueError, KeyError, TypeError):
         pass  # damaged: built again
@@ -213,39 +236,118 @@ def _open(path: Path, fingerprint: str) -> _Copy | None:
 
 
 def _keep(path: Path, fingerprint: str, record: dict[str, Any]) -> None:
-    """Replace the run's copy, then delete the least recently read copies past the bound."""
-    try:
-        handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=_SUFFIX)
+    """Replace the run's copy and keep the copies in their bound.
+
+    A write that fails is tried once more after deleting old copies, down to half of what they take
+    when the disk is full. If it fails again, the record simply isn't kept.
+    """
+    for _ in range(2):
+        limit, written = COPIES_MAX_BYTES, False
         try:
-            with os.fdopen(handle, "wb") as file:
-                _write(file, fingerprint, record)
-            os.replace(temporary, path)  # atomic: a reader has the old copy open or opens this one
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
-        # Files a killed worker left half written match too, so they count and go in their turn.
-        files = sorted(((f.stat(), f) for f in path.parent.glob("*" + _SUFFIX)),
-                       key=lambda pair: pair[0].st_mtime_ns, reverse=True)
-        total = 0
-        for stat, file in files:
-            total += stat.st_size
-            if total > COPIES_MAX_BYTES:
+            _replace(path, fingerprint, record)
+            written = True
+        except OSError as error:
+            if error.errno in (errno.ENOSPC, errno.EDQUOT):
+                limit = min(limit, sum(size for _, size, _ in _files(path.parent)) // 2)
+        except Exception:  # noqa: BLE001 - a record that can't be split is served as decoded
+            return
+        _delete_past(path.parent, limit)
+        if written:
+            return
+
+
+def _replace(path: Path, fingerprint: str, record: dict[str, Any]) -> None:
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=_SUFFIX)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            _write(file, fingerprint, record)
+        os.replace(temporary, path)  # atomic: a reader has the old copy open or opens this one
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _files(directory: Path) -> list[tuple[float, int, Path]]:
+    """Every copy, finished or half written: when it was last read, its size and its path; newest first."""
+    found = []
+    for file in directory.glob("*" + _SUFFIX):
+        try:
+            info = file.stat()
+        except OSError:
+            continue  # deleted meanwhile
+        found.append((info.st_mtime, info.st_size, file))
+    return sorted(found, reverse=True)
+
+
+def _delete_past(directory: Path, limit: int) -> None:
+    """Delete abandoned files, then the least recently read copies past ``limit`` bytes."""
+    total = 0
+    for read, size, file in _files(directory):
+        abandoned = file.name.startswith(".tmp-") and time.time() - read > _ABANDONED_SECONDS
+        total += 0 if abandoned else size
+        if abandoned or total > limit:
+            try:
                 file.unlink(missing_ok=True)
-    except Exception:  # noqa: BLE001 - a copy that can't be written is simply not kept
-        pass
+            except OSError:
+                pass
 
 
-def _decode(client: Any, run_id: str) -> Any:
-    """The run's whole record from its stored artifact, redacted; None without one that reads."""
+@contextmanager
+def _decode_turn(directory: Path) -> Iterator[None]:
+    """Hold a turn to decode one whole record, alone among every thread and worker process.
+
+    The turn is a file lock, so it ends with a process that is killed.
+    """
+    late = time.monotonic() + TURN_SECONDS
+    end = late + LATE_TURN_SECONDS
+    handles: list[int] = []
+    try:
+        try:
+            for name in _TURNS:
+                handles.append(os.open(directory / name, os.O_RDWR | os.O_CREAT, 0o600))
+            while not any(_locked(h) for h in handles[:1 if time.monotonic() < late else 2]):
+                if time.monotonic() >= end:
+                    raise _NoTurn
+                time.sleep(0.05)
+        except OSError:  # a directory that is read-only or can't lock
+            if not _PROCESS_TURN.acquire(timeout=max(0.0, end - time.monotonic())):
+                raise _NoTurn from None
+            try:
+                yield
+            finally:
+                _PROCESS_TURN.release()
+            return
+        yield
+    finally:
+        for handle in handles:
+            os.close(handle)  # and with it the lock
+
+
+def _locked(handle: int) -> bool:
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
+class _NoTurn(Exception):
+    """Two decodes held their turns the whole time this call could wait."""
+
+
+def _stored(client: Any, run_id: str) -> Any:
+    """The run's record as stored, still compressed; None when it has none."""
     rows = client.query(
         "SELECT artifact_json FROM strategy_run_artifacts FINAL"
         " WHERE run_id = %(run_id)s AND artifact_type = 'v3_sessions' LIMIT 1",
         parameters={"run_id": run_id},
     )
-    if not rows.result_rows:
-        return None
+    return rows.result_rows[0][0] if rows.result_rows else None
+
+
+def _decode(stored: Any) -> Any:
+    """The whole record, redacted; None when it can't be read."""
     try:
-        text = decode_artifact(rows.result_rows[0][0])
+        text = decode_artifact(stored)
         # #860: the same answer as sanitize_artifact(load_artifact(...)), without walking a
         # record redaction would leave as it is.
         return sanitize_json_text(text) if isinstance(text, str) else sanitize_artifact(load_artifact(text))
@@ -256,33 +358,43 @@ def _decode(client: Any, run_id: str) -> Any:
 def read_session_record(client: Any, run_id: str, use: Callable[[SessionRecord | None], T]) -> T:
     """``use(record)``: the run's record, or None when it has none that can be read.
 
-    ``record`` is good only inside ``use``. Ask it for the sessions and lists needed;
-    :meth:`SessionRecord.whole` puts the whole record in memory.
+    ``record`` is good only inside ``use``, which never runs inside the turn to decode. Ask it for
+    the sessions and lists needed; :meth:`SessionRecord.whole` puts the whole record in memory.
     """
     path, fingerprint = kept_at("v3_record", client, run_id, _SUFFIX)
-    if path is None or fingerprint is None:
-        value = _decode(client, run_id)
-        return use(None if value is None else SessionRecord(value))
-
-    def from_copy() -> tuple[bool, Any]:
-        copy = _open(path, fingerprint)
-        if copy is None:
-            return False, None
+    keep = path is not None and fingerprint is not None
+    if keep and (copy := _open(path, fingerprint)):
         try:
-            return True, use(copy)
+            return _use(copy, use)
         except _Damaged:
-            return False, None
-        finally:
-            copy._file.close()
-
-    found, answer = from_copy()
-    if found:
-        return answer
-    with building(path.parent):
-        found, answer = from_copy()  # a call that held the turn before this one may have built it
-        if found:
-            return answer
-        value = _decode(client, run_id)
-        if isinstance(value, dict):
-            _keep(path, fingerprint, value)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                keep = False  # it can't be replaced either
+    stored = _stored(client, run_id)
+    if stored is None:
+        return use(None)
+    if path is None:
+        value = _decode(stored)
         return use(None if value is None else SessionRecord(value))
+
+    value = None
+    with _decode_turn(path.parent):
+        copy = _open(path, fingerprint) if keep else None  # a call before this one may have kept it
+        if copy is None:
+            value = _decode(stored)
+            if keep and isinstance(value, dict):
+                _keep(path, fingerprint, value)
+                copy = _open(path, fingerprint)
+        if copy is not None:
+            value = None  # freed before the next call's decode
+    if copy is not None:
+        return _use(copy, use)
+    return use(None if value is None else SessionRecord(value))
+
+
+def _use(copy: _Copy, use: Callable[[SessionRecord | None], T]) -> T:
+    try:
+        return use(copy)
+    finally:
+        copy.close()
