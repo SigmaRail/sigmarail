@@ -303,6 +303,7 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
     from . import promotion_records
     from .deployments import _accessible_strategy
 
+    content_hash = str(content_hash or "").strip()
     strategy = _accessible_strategy(tenant, user, str(ir_id or "").strip())
     if strategy is None:
         return _refused("not_found", "No version 3 strategy with that irId that you may use in this workspace.")

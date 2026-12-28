@@ -472,6 +472,7 @@ def test_reviews_are_of_the_named_version_and_empty_for_one_never_saved(setup):
 
     assert _reviews(setup)[0]["code"] == "risk_sign_off_missing"  # the current version, not signed off
     assert _reviews(setup, setup.hash)[0]["code"] is None  # the earlier one, by its hash
+    assert _reviews(setup, f" {setup.hash} ")[0]["code"] is None  # stray spaces are not another version
     assert _reviews(setup, "f" * 64) == []
 
 
