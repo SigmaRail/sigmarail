@@ -31,8 +31,9 @@ it shows the model's rule, not that LEAN calls it. From LEAN's source, its main 
 the start of every hour (``AlgorithmManager``). ClickHouse isn't reached, so its data providers
 aren't tested, and neither is a decision or its capture file.
 
-Run with ``SIGMARAIL_LEAN_SMOKE=1 SIGMARAIL_LEAN_IMAGE=<image> pytest tests/test_v3_lean_paper_minutes.py``.
-It takes about 20 minutes, and can't start in the last quarter of an hour before midnight in New York.
+CI's ``lean-paper-minutes`` job runs it, and a skipped test fails that job. By hand:
+``SIGMARAIL_LEAN_SMOKE=1 SIGMARAIL_LEAN_IMAGE=<image> pytest -s tests/test_v3_lean_paper_minutes.py``.
+It takes about 20 minutes. A run that would cross midnight in New York waits until midnight has passed.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import sleep
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -70,6 +72,18 @@ RUN = timedelta(minutes=15)
 LIMIT = 780
 
 
+#: Made up, and unlike any other text, so the test can look for them in LEAN's log.
+KEYS = Keys("MADE-UP-KEY-ID", "MADE-UP-SECRET-KEY")
+
+
+def wait_before_start(now: datetime) -> timedelta:
+    """How long a run waits at ``now`` (UTC): until midnight in New York when it would cross it, else
+    nothing. One minute more than ``RUN``, for staging the project."""
+    local = now.astimezone(NEW_YORK).replace(tzinfo=None)
+    midnight = datetime.combine(local.date() + timedelta(days=1), datetime.min.time())
+    return midnight - local if local + RUN + MINUTE >= midnight else timedelta(0)
+
+
 def session_times(now: datetime) -> tuple[datetime, datetime]:
     """The session's open and close in New York time (no zone attached), for a start at ``now`` (UTC)."""
     local = now.astimezone(NEW_YORK).replace(tzinfo=None)
@@ -92,7 +106,7 @@ def start(work: Path, account_type: str) -> tuple[DeploymentFolder, EngineLaunch
         root=work / "deployments", tmp_root=work / "engine", repo_root=ROOT,
         lean_config=ROOT / "trading_lab" / "lean_config_template.json",
         image=os.environ.get("SIGMARAIL_LEAN_IMAGE", "no-image"), data_folder=work / "data",
-        clickhouse=ClickHouse("none", 8123, "none", "none", ""), data_keys=Keys("synthetic", "synthetic"),
+        clickhouse=ClickHouse("none", 8123, "none", "none", ""), data_keys=KEYS,
         price_source="alpaca_iex", monitor_root=work / "monitor")
     now = datetime.now(timezone.utc)
     docker = FakeDocker()  # records the container it is asked for, and starts none
@@ -143,6 +157,10 @@ def lines(path: Path) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module", params=["cash", "margin"])
 def session(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Session:
+    # Before each run, not once: the margin run starts about ten minutes after the cash run.
+    while wait := wait_before_start(datetime.now(timezone.utc)):
+        print(f"\n{request.param}: waiting {wait} for midnight in New York to pass", flush=True)
+        sleep(wait.total_seconds())
     work = tmp_path_factory.mktemp(f"paper-minutes-{request.param}")
     copy_data(work)
     folder, launch = start(work, request.param)
@@ -223,7 +241,29 @@ def test_a_sales_money_is_spendable_when_the_account_type_says(session: Session)
     assert session.one("account")["shares"] == 0
 
 
+@lean
+def test_leans_log_holds_no_key(session: Session) -> None:
+    """CI uploads the log after a failure."""
+    assert "BacktestingTransactionHandler" in session.log  # LEAN lists its handlers at the start
+    assert KEYS.key_id not in session.log
+    assert KEYS.secret_key not in session.log
+
+
 # The parts that need no image.
+
+@pytest.mark.parametrize("now, wait", [
+    (datetime(2026, 12, 29, 4, 43, 59, tzinfo=timezone.utc), timedelta(0)),  # 23:43:59: ends at 23:59:59
+    (datetime(2026, 12, 29, 4, 44, tzinfo=timezone.utc), timedelta(minutes=16)),
+    (datetime(2026, 12, 29, 4, 59, 30, tzinfo=timezone.utc), timedelta(seconds=30)),
+    (datetime(2026, 12, 29, 5, 0, tzinfo=timezone.utc), timedelta(0)),  # midnight
+    (datetime(2026, 7, 2, 3, 50, tzinfo=timezone.utc), timedelta(minutes=10)),  # summer time: 23:50
+])
+def test_a_run_that_would_cross_midnight_waits_until_it_has_passed(now: datetime, wait: timedelta) -> None:
+    assert wait_before_start(now) == wait
+    opens, closes = session_times(now + wait)
+    assert opens.date() == closes.date()
+
+
 
 def test_the_session_is_four_minutes_in_new_york_and_never_crosses_midnight() -> None:
     # 15:00:20 UTC is 10:00:20 in New York; 75 s later is 10:01:35, so the next whole minute.
