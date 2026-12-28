@@ -573,7 +573,10 @@ def test_a_deployment_uses_its_approval_runs_copy_after_the_strategy_changed(
         # The 0036/0037 sign-off stores (#904) say the run may be promoted; the gate fails closed.
         patch("apps.sigmarail_bridge.promotion_records.load", return_value=PROMOTED),
     ):
-        response, upstream = _deploy(client, tenant, {"ir_id": "leaders", "approval_backtest_run_id": "approval"})
+        response, upstream = _deploy(client, tenant, {
+            "ir_id": "leaders", "approval_backtest_run_id": "approval",
+            "starting_cash": "100000", "account_type": "cash",
+        })
 
     assert response.status_code == 201, response.json()
     upstream.assert_not_called()

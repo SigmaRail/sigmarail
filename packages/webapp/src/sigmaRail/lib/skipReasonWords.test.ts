@@ -25,4 +25,9 @@ describe("a paper session's skip reason in plain words (#883)", () => {
     expect(skipReasonWords("unreadable /data/2026-12-10.csv", "paper")).toBe("that day's members file couldn't be used");
     expect(skipReasonWords(null, "paper")).toBe("no reason was recorded");
   });
+  it("says a decision started too late, and never blames the members file (#1579)", () => {
+    expect(skipReasonWords("the decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open", "paper")).toBe(
+      "the decision didn't start before 09:25 ET, the limit for trading at the open",
+    );
+  });
 });

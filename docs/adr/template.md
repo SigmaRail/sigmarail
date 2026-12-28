@@ -3,7 +3,7 @@
 - **Status:** Proposed | Accepted | Superseded by NNNN | Rejected
 - **Date:** YYYY-MM-DD
 - **Context doc:** link to the relevant section of `docs/architecture/`
-- **Need:** a #267 gap, a #33 milestone, a product-spec answer, or a quoted owner request with its link (ADR 0063)
+- **Need:** a #267 gap, a #33 milestone, a product-spec answer, or a quoted owner request with its link (ADR 0063); link the issue where it was decided
 - **Cost:** tables, rows or bytes, populate time and maintenance added; or `none`
 
 ## Decision

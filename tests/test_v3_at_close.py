@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import math
 import sys
 import types
 from datetime import date, datetime, time
@@ -102,6 +103,108 @@ def test_a_split_between_d_and_d1_rescales_the_book_but_not_d1s_post_split_price
     pos = rt.book.positions["SPY"]
     assert (pos.quantity, pos.entry_price, pos.stop) == (200, 50.0, 45.0)
     assert pos.last_price == pytest.approx(51.0)  # not 25.5: D+1's bar is post-split
+
+
+def _held(rt):
+    pos = rt.book.positions["SPY"]
+    return pos.quantity, pos.entry_price, pos.highest_price, pos.lowest_price
+
+
+@pytest.mark.parametrize("ratio, held, closes, on_split_day, next_day", [
+    # 100 shares at 100, then 2-for-1: old lows of 100 are 50 in new shares, never 25.5.
+    (2.0, (200, 50.0), (51.0, 52.0), (200, 50.0, 51.0, 50.0), (200, 50.0, 52.0, 50.0)),
+    # 1-for-10: the high is the 1,000 close, never 10,000.
+    (0.1, (10, 1000.0), (1000.0, 980.0), (10, 1000.0, 1000.0, 1000.0), (10, 1000.0, 1000.0, 980.0)),
+], ids=["2-for-1", "1-for-10"])
+def test_shares_held_through_a_split_keep_their_highest_and_lowest_price(ratio, held, closes, on_split_day, next_day):
+    """#1607: D's close is in new shares (ADR 0096 rule 4), so it marks the position in them."""
+    rt = _runtime(_quiet(SPY_DOC), [D[2], D[3], D[4]])
+    _decide(rt, D[2], D[2], cash=0.0, held={"SPY": (100, 100.0)}, closes={"SPY": 100.0},
+            fills=[(100, 100.0, D[2])])
+    _decide(rt, D[3], D[3], cash=0.0, held={"SPY": held}, closes={"SPY": closes[0]}, splits={"SPY": ratio})
+    assert _held(rt) == on_split_day
+    _decide(rt, D[4], D[4], cash=0.0, held={"SPY": held}, closes={"SPY": closes[1]})
+    assert _held(rt) == next_day
+
+
+@pytest.mark.parametrize("cost, ratios, held, close, side", [
+    (111.72, (3.0,), (300, 37.24), 43.58, "highest_price"),
+    (111.72, (3.0,), (300, 37.24), 30.15, "lowest_price"),
+    (100.0, (0.1,), (10, 1000.0), 1001.03, "highest_price"),
+    (111.72, (3.0, 2.0), (600, 18.62), 21.79, "highest_price"),
+    (111.72, (3.0, 2.0), (600, 18.62), 15.09, "lowest_price"),
+], ids=["3-for-1-high", "3-for-1-low", "1-for-10-high", "two-splits-high", "two-splits-low"])
+def test_a_new_high_or_low_on_the_split_day_is_exactly_that_days_close(cost, ratios, held, close, side):
+    """#1607: so a rule such as ``row.closeunadj >= pos.highest_price`` sees it. These closes, times
+    the ratio and divided by it again, don't come back to the same number."""
+    rt = _runtime(_quiet(SPY_DOC), [D[2], D[3]])
+    _decide(rt, D[2], D[2], cash=0.0, held={"SPY": (100, cost)}, closes={"SPY": cost}, fills=[(100, cost, D[2])])
+    _decide(rt, D[3], D[3], cash=0.0, held={"SPY": held}, closes={"SPY": close},
+            splits={"SPY": math.prod(ratios)}, split_points={"SPY": tuple((0, r) for r in ratios)})
+    assert rt.book.positions["SPY"].quantity == held[0]
+    assert _read(rt, "pos", side) == close
+    assert _read(rt, "pos", "last_price") == close
+    assert (_read(rt, "sym", "price_known"), rt.book.last_price_session["SPY"]) == (True, rt.book.session)
+
+
+def test_a_split_of_one_holding_leaves_the_others_prices_alone():
+    rt = _runtime(_quiet(SPY_DOC), [D[2], D[3]])
+    _decide(rt, D[2], D[2], cash=0.0, held={"AAA": (10, 50.0), "SPY": (100, 111.72)},
+            closes={"AAA": 50.0, "SPY": 111.72}, fills=[(100, 111.72, D[2])])
+    _decide(rt, D[3], D[3], cash=0.0, held={"AAA": (10, 50.0), "SPY": (300, 37.24)},
+            closes={"AAA": 53.0, "SPY": 43.58}, splits={"SPY": 3.0})
+    aaa, spy = rt.book.positions["AAA"], rt.book.positions["SPY"]
+    assert (aaa.quantity, aaa.highest_price, aaa.lowest_price, aaa.last_price) == (10, 53.0, 50.0, 53.0)
+    assert (spy.quantity, spy.highest_price, spy.last_price) == (300, 43.58, 43.58)
+    assert rt.book.stale_holdings() == []
+
+
+def test_a_position_opened_on_the_split_day_starts_in_new_shares():
+    """Bought at 40 after the 3-for-1 split at the open: its low is its price, its high the close."""
+    rt = _runtime(_quiet(SPY_DOC), [D[2], D[3]])
+    _decide(rt, D[2], D[2], closes={"SPY": 111.72})
+    _decide(rt, D[3], D[3], cash=96_000.0, held={"SPY": (100, 40.0)}, closes={"SPY": 43.58}, splits={"SPY": 3.0},
+            fills=[(100, 40.0, D[3])], split_points={"SPY": ((0, 3.0),)})
+    assert _held(rt) == (100, 40.0, 43.58, 40.0)
+    assert rt.book.symbols["SPY"].trade_quantity == 100
+    assert rt.book.symbols["SPY"].trade_buys == 4_000.0
+
+
+@pytest.mark.parametrize("ratio, add, sale, held, close, after, last_sale, pnl, bought", [
+    # 125 shares for 12,750 become 250 at 51; 30 are sold at 55 and the other 220 at 52.
+    (2.0, (25, 110.0), (-30, 55.0), (220, 51.0), 52.0, (220, 51.0, 52.0, 50.0), (-220, 52.0), 340.0, 12_750.0),
+    # 120 shares for 12,000 become 12 at 1,000; 2 are sold at 1,010 and the other 10 at 990.
+    (0.1, (20, 100.0), (-2, 1010.0), (10, 1000.0), 1005.0, (10, 1000.0, 1005.0, 1000.0), (-10, 990.0), -80.0, 12_000.0),
+], ids=["2-for-1", "1-for-10"])
+def test_fills_either_side_of_a_split_count_in_their_own_shares(ratio, add, sale, held, close, after, last_sale,
+                                                                pnl, bought):
+    """#896, #1607: an add filled at D's close is in old shares and a sale after the split in new
+    ones, both first seen at D+1's decision; the trade's result shows each was counted so."""
+    rt = _runtime(_quiet(SPY_DOC), [D[2], D[3], D[4]])
+    _decide(rt, D[2], D[2], cash=0.0, held={"SPY": (100, 100.0)}, closes={"SPY": 100.0},
+            fills=[(100, 100.0, D[2])])
+    _decide(rt, D[3], D[3], cash=0.0, held={"SPY": held}, closes={"SPY": close}, splits={"SPY": ratio},
+            fills=[(*add, D[2]), (*sale, D[3])], split_points={"SPY": ((1, ratio),)})
+    assert _held(rt) == pytest.approx(after, rel=1e-12)
+    _decide(rt, D[4], D[4], cash=0.0, closes={"SPY": last_sale[1]}, fills=[(*last_sale, D[4])])
+    assert rt.records[-1]["closed_trades"] == [{"symbol": "SPY", "session": "2024-12-04", "pnl": pytest.approx(pnl),
+                                                "return": pytest.approx(pnl / bought)}]
+
+
+@pytest.mark.parametrize("ratio, held, after", [
+    (2.0, (200, 50.0), (200, 50.0, 51.0, 50.0)),
+    (0.1, (10, 1000.0), (10, 1000.0, 1020.0, 1000.0)),
+], ids=["2-for-1", "1-for-10"])
+def test_before_open_marks_the_close_before_a_split_in_old_shares(ratio, held, after):
+    """ADR 0015: under before_open the split follows D-1's close (102, in old shares)."""
+    doc = _quiet(SPY_DOC)
+    doc["schedule"] = {"decide": "before_open", "minutes": 30}
+    doc["execution"]["rules"][0]["then"][0]["session"] = "open"
+    rt = _runtime(doc, [D[2], D[3]])
+    _decide(rt, D[3], D[2], cash=0.0, held={"SPY": (100, 100.0)}, closes={"SPY": 100.0},
+            fills=[(100, 100.0, D[2])])
+    _decide(rt, D[4], D[3], cash=0.0, held={"SPY": held}, closes={"SPY": 102.0}, splits={"SPY": ratio})
+    assert _held(rt) == after
 
 
 def test_a_stop_out_after_a_split_at_the_open_is_booked_in_new_shares():

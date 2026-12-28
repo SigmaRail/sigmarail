@@ -19,7 +19,8 @@ from datetime import date
 from functools import lru_cache
 from typing import Any
 
-from .backtest_report import _is_delisting_sale, _v3_alpha_insight_rules, v3_trades
+from .backtest_report import _is_delisting_sale, v3_trades
+from .session_record import SessionRecord
 
 NOT_RECORDED = "Not recorded"
 NO_VALUE = "No value"
@@ -116,13 +117,38 @@ def _is_protective(order: Mapping[str, Any]) -> bool:
     return order.get("order_type") == "protective_stop" or str(order.get("tag") or "").startswith("v3:attach_stop")
 
 
+class _Records(Mapping[str, dict[str, Any]]):
+    """Each session's slot record, read when it is asked for and kept with only one ticker's items."""
+
+    def __init__(self, record: SessionRecord, ticker: str) -> None:
+        self._record, self._ticker = record, ticker
+        self._days = record.days("slot_records")
+        self._read: dict[str, dict[str, Any]] = {}
+
+    def __getitem__(self, session: str) -> dict[str, Any]:
+        if session not in self._read:
+            found = self._record.part(("slot_records",), (session,)).get("slot_records")
+            if not found:
+                raise KeyError(session)
+            self._read[session] = {
+                key: [i for i in value if isinstance(i, dict) and i.get("symbol") == self._ticker]
+                if isinstance(value, list) else value for key, value in found[-1].items()}
+        return self._read[session]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._days)
+
+    def __len__(self) -> int:
+        return len(self._days)
+
+
 class _Run:
     """The run's record, indexed for one ticker, and the strategy copy stored with it."""
 
-    def __init__(self, record: Mapping[str, Any], ticker: str, doc: Mapping[str, Any] | None) -> None:
+    def __init__(self, record: Mapping[str, Any], records: Mapping[str, dict[str, Any]], ticker: str,
+                 doc: Mapping[str, Any] | None) -> None:
         self.ticker = ticker
-        self.records = {str(r["session"]): r for r in record.get("slot_records") or []
-                        if isinstance(r, dict) and r.get("session")}
+        self.records = records
         self.splits = {str(a.get("session")) for a in record.get("corporate_actions") or []
                        if isinstance(a, dict) and a.get("type") == "split" and a.get("symbol") == ticker}
         from sigmarail_spec.document import inline_defs
@@ -401,24 +427,25 @@ def _fill(order: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
             "slippage_gap": NOT_RECORDED if slippage is None or bps is None else None}
 
 
-def explain_trade(record: Mapping[str, Any], ticker: str, entry_session: str,
+def explain_trade(kept: SessionRecord, ticker: str, entry_session: str,
                   doc: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The trade in ``ticker`` whose first fill was on ``entry_session``, or None if there is none.
 
     ``doc`` is the strategy copy stored with the run; without it rules are named by their IDs.
     """
-    in_ticker = [t for t in v3_trades(record) if t["symbol"] == ticker]  # in the order they opened
+    record, insights = kept.part(("orders",)), kept.insights(ticker)
+    # In the order they opened. Only this ticker's trades are used, so only its insights are needed.
+    in_ticker = [t for t in v3_trades(record, {ticker: insights}) if t["symbol"] == ticker]
     trades = [t for t in in_ticker if t["entry_time"][:10] == entry_session]
     if not trades:
         return None
     trade = trades[0]
-    run = _Run(record, ticker, doc)
+    run = _Run(record, _Records(kept, ticker), ticker, doc)
     opening = trade["fills"][0]["order"]
     decided_on = str(opening.get("submitted_for") or entry_session)
-    insights = _v3_alpha_insight_rules(dict(record)).get(ticker)
     setup, source = trade["entry_setup"], trade["setup_source"]
     # A new insight replaces the live one, so the entry acted on the latest, if its setup is the order's.
-    latest = next((i for i in reversed(insights or []) if i[0] <= decided_on), None)
+    latest = next((i for i in reversed(insights) if i[0] <= decided_on), None)
     if latest and opening.get("setup") is not None and (latest[2] or latest[1]) != opening["setup"]:
         latest = None
     signal_session = latest[0] if latest else None

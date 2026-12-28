@@ -5,8 +5,9 @@ import {
   fetchPaperDeployments,
   requestDeployment,
   alertWords,
+  accountTypeWords,
   canRestart,
-  releasesAccount,
+  startingCashWords,
   saleRetryWaiting,
   clockSkew,
   orderWords,
@@ -16,6 +17,7 @@ import {
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
+import runnerAlerts from "./runnerAlerts.fixture.json";
 
 jest.mock("./authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 const fetchMock = jest.mocked(authenticatedFetch);
@@ -28,8 +30,8 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: true, ended: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
-  configuration: { account_profile_id: "acct-1" },
+  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  starting_cash: 100000, account_type: "cash",
 };
 
 describe("paper deployments client (#883)", () => {
@@ -40,13 +42,31 @@ describe("paper deployments client (#883)", () => {
 
   it("asks for a start through sigmarailRequestDeployment with the workspace", async () => {
     fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: true, deployment: base } }));
-    const result = await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1", accountProfileId: "a1" });
+    const result = await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1", startingCash: "100000", accountType: "cash" });
     expect(result).toEqual({ ok: true, deployment: base });
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.query).toContain("sigmarailRequestDeployment(");
     expect(body.variables).toEqual({
-      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", accountProfileId: "a1",
+      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1",
+      startingCash: "100000", accountType: "cash",
     });
+  });
+
+  it("sends no cash or account type nobody stated: null, never a stand-in (#1576)", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: false, code: "cash_missing", message: "m" } }));
+    await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1" });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.variables).toEqual({
+      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", startingCash: null, accountType: null,
+    });
+  });
+
+  it("writes the stated cash in dollars and the account type in words, and what isn't on record as such (#1576)", () => {
+    expect([100000, 25000.5, "2500", null, undefined, ""].map(startingCashWords))
+      .toEqual(["$100,000", "$25,000.50", "$2,500", "Not recorded", "Not recorded", "Not recorded"]);
+    expect(startingCashWords("ten")).toBe("ten");
+    expect(["cash", "margin", null, "other"].map(accountTypeWords))
+      .toEqual(["Cash, no real money", "Margin, no real money", "Not recorded", "Not recorded"]);
   });
 
   it("a start over a pending sale sends cancelPendingSale and reads cancelled_sale (#909)", async () => {
@@ -77,7 +97,10 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
       .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
-      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again\.$/) });
+      .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker." });
+    // The broker may have taken the sale, so nothing here says whether it sold (#1578).
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown" }, now))
+      .toEqual({ tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -99,6 +122,7 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false, ended: true })).toBe(true);
     const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
     expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: runnerAlerts.liquidate_unanswered }).what).toBe(runnerAlerts.liquidate_unanswered);
     expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toBe("The runner tries it again after a wait, and stops trying if it keeps failing.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
@@ -122,7 +146,7 @@ describe("paper deployments client (#883)", () => {
     const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
     expect(runnerWords(pending, now)).toEqual({ tone: "wait", text: "Stopped; selling everything" });
     expect(runnerWords({ ...pending, alerts: [refused] }, now))
-      .toEqual({ tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" });
+      .toEqual({ tone: "warn", text: "Stopped; the sale isn't confirmed, and the runner will try it again" });
     // An alert from before this request is about an earlier sale; an engine alert isn't the runner's.
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, at: "2026-12-10T14:40:00Z" }] })).toBe(false);
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, source: "engine" }] })).toBe(false);
@@ -130,19 +154,11 @@ describe("paper deployments client (#883)", () => {
     expect(saleRetryWaiting({ ...pending, sale_pending: false, alerts: [refused] })).toBe(false);
   });
 
-  it("reads releasing the account and starting again from the served states (ADR 0103 rule 2)", () => {
+  it("reads starting again from the served states (ADR 0103 rule 2)", () => {
     const ended = {
       ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false, ended: true,
       requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:51:00Z",
     };
-    expect(releasesAccount({ ...ended, open_positions: 0 })).toBe(true);
-    expect(releasesAccount({ ...ended, open_positions: 2 })).toBe(false);
-    expect(releasesAccount({ ...ended, open_positions: null })).toBe(false);
-    // A full sale frees the account: nothing is left to release.
-    expect(releasesAccount({ ...ended, open_positions: 0, holds_account: false })).toBe(false);
-    expect(releasesAccount({ ...base, open_positions: 0 })).toBe(false);
-    // After a sale that ended partly sold or given up, the broker may still hold what it didn't sell.
-    expect(releasesAccount({ ...ended, requested_action: "stop_and_liquidate", runner_status: "partially_liquidated", open_positions: 0 })).toBe(false);
     expect(canRestart(ended)).toBe(true);
     expect(canRestart({ ...ended, can_start: false })).toBe(false);
     expect(canRestart(base)).toBe(false);
@@ -160,19 +176,60 @@ describe("paper deployments client (#883)", () => {
       message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
     expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
     expect(words.act).toBe(true);
-    // A sale that couldn't run ends liquidation_failed: nothing sold, another can be asked for (#942 point 1).
-    const failWords = alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null,
-      message: "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account." });
-    expect(failWords.what).toBe("The stop and sell couldn't run, so nothing was sold");
-    expect(failWords.did).toMatch(/still holds its positions.*The runner said: stop and sell: nothing was sold/);
-    expect(failWords.act).toBe(true);
+    // A sale that couldn't run ends liquidation_failed: nothing sold, and it is sold at the broker (#1578).
+    expect(alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null, message: runnerAlerts.liquidation_failed })).toEqual({
+      what: "The stop and sell failed, so nothing was sold",
+      did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+      act: true,
+    });
+    expect(alertWords({ at: "", source: "runner", kind: "liquidation_unknown", ticker: null, session: null, message: runnerAlerts.liquidation_unknown })).toEqual({
+      what: "The stop and sell isn't confirmed: the positions may or may not be sold",
+      did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
+      act: true,
+    });
   });
 
   it("reads how far off the clock is from the runner's numeric check", () => {
     const skewed = { ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", clock_skew_seconds: -3.42 };
-    expect(clockSkew(skewed)).toBe("3.4 seconds");
-    expect(runnerWords(skewed).text).toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
-    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text).toMatch(/more than 2 seconds/);
+    expect(clockSkew(skewed)).toBe("3.42 seconds");
+    // Rounded up: a refused clock never reads as at the 2-second limit (#1578).
+    expect([2.001, -2.004, 2.01, 3].map((off) => clockSkew({ ...skewed, clock_skew_seconds: off })))
+      .toEqual(["2.01 seconds", "2.01 seconds", "2.01 seconds", "3.00 seconds"]);
+    expect(runnerWords(skewed).text).toBe("Waiting to start: this server's clock is 3.42 seconds off the correct time. The runner tries again each minute.");
+    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text)
+      .toBe("Waiting to start: this server's clock couldn't be checked, or is more than 2 seconds off. The runner tries again each minute.");
+    const running = { ...skewed, runner_status: "clock_alert" };
+    expect(runnerWords(running).text).toBe("Running, but this server's clock is 3.42 seconds off the correct time");
+    expect(runnerWords({ ...running, clock_skew_seconds: null }).text)
+      .toBe("Running, but this server's clock couldn't be checked, or is more than 2 seconds off");
+  });
+
+  it("tells a clock that couldn't be checked from one that is off, by the runner's own sentences (#1578)", () => {
+    const clock = (message: string) => alertWords({ at: null, source: "runner", kind: "clock", ticker: null, session: null, message });
+    expect(clock(runnerAlerts.clock_unread)).toEqual({
+      what: "This server's clock couldn't be checked",
+      did: "No deployment starts until the check passes; one already running keeps running. The runner checks again each minute.",
+      act: true,
+    });
+    expect(clock(runnerAlerts.clock_skewed)).toEqual({
+      what: "This server's clock was more than 2 seconds off the correct time",
+      did: "No deployment starts until the clock is corrected; one already running keeps running. Tell whoever runs the server.",
+      act: true,
+    });
+  });
+
+  it("says what to do when it couldn't be set up, and when what the account holds isn't known (#1578)", () => {
+    const words = (kind: string) => alertWords({ at: null, source: "runner", kind, ticker: null, session: null, message: "x" });
+    expect(words("setup_failed")).toEqual({
+      what: "The runner couldn't set it up from what was saved when it was deployed",
+      did: "It wasn't started and its slot is free. Deploy the strategy again from a finished backtest, with its starting cash and account type.",
+      act: true,
+    });
+    expect(words("held_unknown")).toEqual({
+      what: "The strategy can't make new decisions: the runner can't tell which stocks its account holds",
+      did: "It skips each session, but any protective stops it has keep working. Leaving it running doesn't fix this; stopping it sells nothing.",
+      act: true,
+    });
   });
 
   it("shows the server's refusal sentence, the MCP's too, and one fallback when none came", () => {
@@ -191,6 +248,10 @@ describe("paper deployments client (#883)", () => {
       .toBe("Buy 120 AAPL, at the open, filled 120 at $101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "pending", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, placed");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "rejected", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, rejected");
     expect(unreadableWords([
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
@@ -199,11 +260,41 @@ describe("paper deployments client (#883)", () => {
     expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
   });
 
+  it("says when an order at the open never got a price, and when live prices stopped, without the engine's message (#1579)", () => {
+    const words = (kind: string, ticker: string | null, session: string | null) =>
+      alertWords({ at: null, source: "engine", kind, ticker, session, message: "the engine's own words" });
+    expect(words("never_filled", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order.",
+      act: false,
+    });
+    expect(words("never_filled_failing", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
+      act: true,
+    });
+    expect(words("price_source", null, null)).toEqual({
+      what: "Live prices stopped arriving for some or all of this strategy's stocks",
+      did: "Until they come back, orders and protective stops for those stocks can't fill, and a stop price reached in the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that the price provider has no outage, and that the key for market prices still works. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+  });
+
+  it("asks a person to look when a decision started too late, in Studio's words only (#1579)", () => {
+    // The engine's whole alert, as tests/test_v3_lean_late_decision.py pins it.
+    const message = "The strategy made no decision for 2025-06-04. The decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open. No new orders were placed, and protective stops already in place were left as they were. If the engine wasn't running after the open, a stop price reached in that time may have been missed. The strategy decides again before the next session. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.";
+    expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message })).toEqual({
+      what: "Skipped 4 Jun 2025: the decision didn't start before 09:25 ET, the limit for trading at the open",
+      did: "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+  });
+
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
-    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
-    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "new_kind"]) {
+    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }
@@ -222,23 +313,23 @@ describe("a version check that fails after a start (#942 point 2)", () => {
       .toBe("Not approved for paper: something new.");
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
     const tail = " It keeps running until you stop it. A new start will be refused until this is resolved.";
-    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator rejected this version.${tail}`);
+    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator review rejected this version.${tail}`);
     // It may predate the accept rule, so no "since it started".
     const accept = versionCheckWords({ code: "validator_accept_missing", message: "x" });
-    expect(accept).toBe(`This version doesn't have the Validator's accept, which paper now needs.${tail}`);
+    expect(accept).toBe(`This version has no accepted Validator review, which paper now needs.${tail}`);
     expect(accept).not.toMatch(/since/i);
     // A code Studio has no words for: the gate's served sentence, with the same ending.
     expect(versionCheckWords({ code: "new_code" as never, message: "Not approved for paper: something new." })).toBe(`Not approved for paper: something new.${tail}`);
 
     // The stage bar's Next line per code (Architect, #942).
     const { versionCheckNext } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
-    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
-    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or the Validator accepts this version. It keeps running until then.");
+    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.");
+    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or have this version accepted in a Validator review. It keeps running until you stop it.");
     expect(versionCheckNext({ code: "new_code" as never, message: "Served." })).toBe(`Served.${tail}`);
   });
 
   it("has a chip for the Validator's two codes only: paper doesn't need Risk's sign-off (ADR 0149)", () => {
     const { VERSION_CHECK_CHIP } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
-    expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "Validator rejected", validator_accept_missing: "no Validator accept" });
+    expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "rejected in Validator review", validator_accept_missing: "no Validator review" });
   });
 });

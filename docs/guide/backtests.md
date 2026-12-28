@@ -201,8 +201,9 @@ It can't show what the market will do next, and its fills are a model:
 ### From a good result to paper
 
 A good backtest is not enough to trade a strategy on paper. [Promotion to
-paper](glossary.md#promotion) also needs one review: the Validator's accept of that exact version, or
-the owner's override if the Validator rejected it. [Getting
+paper](glossary.md#promotion) also needs a [Validator review](glossary.md#validator_review) that
+accepted that exact version or, if anyone rejected it, the workspace's owner's override of each
+rejection. [Getting
 started](getting-started.md#4-run-it-on-paper) explains the review, and what it means when you work
 alone.
 

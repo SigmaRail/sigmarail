@@ -5,7 +5,13 @@ function withDates(text: string): string {
   return text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => formatDate(iso));
 }
 
+/** Whether a paper decision was skipped for starting too late; the engine's reason and its alert share these words (#1579). */
+export function startedTooLate(text: string): boolean {
+  return /must start before 09:25 ET/.test(text);
+}
+
 function paperWords(text: string): string {
+  if (startedTooLate(text)) return "the decision didn't start before 09:25 ET, the limit for trading at the open";
   // A paper session reads its day's members file; the runtime writes file names and paths.
   if (/data not loaded/.test(text)) return "that day's market data hadn't loaded";
   if (/has \d+ lines for/.test(text)) return "that day's data file was listed twice";
@@ -29,7 +35,7 @@ function backtestWords(text: string): string {
 
 /**
  * A skipped session's recorded reason in plain words (#566, #871, #883, #1003). A backtest keeps any
- * other reason as recorded; a paper session's other reasons are about its members file.
+ * other reason as recorded; a paper session's other reasons are about its members file, or a decision that started too late.
  */
 export function skipReasonWords(reason: string | null | undefined, run: "paper" | "backtest"): string {
   const text = (reason ?? "").trim();

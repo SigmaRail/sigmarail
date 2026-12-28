@@ -68,6 +68,9 @@ def on(*names: str) -> dict[str, bool]:
     (["deploy/compose.e2e.yml"], on("e2e", "e2e_lean")),
     # The Docker slot the workstation's LEAN jobs and live backtests share (#197).
     (["scripts/docker-slot.sh"], on("python", "lean", "e2e", "e2e_lean")),
+    (["tests/support/lean_paper_broker.py"], on("python", "lean", "e2e_lean")),
+    (["tests/support/lean_paper_minutes.py"], on("python", "lean", "e2e_lean")),
+    (["tests/support/paper_minutes_feed.py"], on("python", "lean", "e2e_lean")),
     (["packages/backend/apps/sigmarail_bridge/backtest_runs.py"], on("python", "e2e", "e2e_lean")),
     # The agents' hooks and the table of generated files they read: the unit job tests them (#1062).
     ([".claude/hooks/bash_guard.py"], on("python")),

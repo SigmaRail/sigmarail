@@ -1,6 +1,11 @@
-# Read a strategy's Risk sign-offs, Validator decisions and owner overrides, with what stands on each version (ADR 0036, 0037). contentHash narrows it to one version.
+# Read a strategy's Risk sign-offs, Validator review decisions and owner overrides, with what stands on each version (ADR 0036, 0037). contentHash narrows it to one version.
 # versions[].saved_at and current_saved_at are when that version was first saved, in UTC, or null when no save of
 # it is on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
+# reviews is the Risk review and the Validator review of the version contentHash names, or of the current saved version
+# without it: {area, title, passed, code, message, next, actor, recorded}, area being risk or validator. code, next and
+# actor are null when it passes. actor is who takes the next step: risk_review, validator_review or you. recorded is
+# {at, by} for the sign-off, decision or owner override that stands on the version, or null. title, message and next are
+# words to show, never to match. reviews is empty when contentHash is not a saved version of the strategy (ADR 0103).
 query GetSigmaRailStrategyEvidence($tenantId: ID!, $irId: String!, $contentHash: String) {
   sigmarailStrategyEvidence(tenantId: $tenantId, irId: $irId, contentHash: $contentHash)
 }

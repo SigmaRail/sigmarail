@@ -244,7 +244,7 @@ export const ConnectedApps = () => {
         </p>
         <p>
           <FormattedMessage
-            defaultMessage="No app can change these permissions, your sign-in or security settings, billing or your organization, start paper trading, sell positions, or override a Validator rejection."
+            defaultMessage="No app can change these permissions, your sign-in or security settings, billing or your organization, start paper trading, sell positions, or override a Validator review's rejection."
             id="Connected apps / Never"
           />
         </p>

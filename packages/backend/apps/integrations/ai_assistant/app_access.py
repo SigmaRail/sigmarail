@@ -59,12 +59,13 @@ PERMISSIONS = (
     ),
     AppPermission(
         "decisions.record", "write", "Record decisions",
-        "Record research, risk and Validator decisions, and withdraw a risk sign-off. "
-        "Paper trading needs a Validator accept, and an app can record one.",
+        "Record research decisions, Risk sign-offs and Validator reviews, and withdraw a Risk sign-off. "
+        "An app can record the Validator review that paper trading needs, and accept a version in it.",
     ),
     AppPermission(
         "deployments.stop", "write", "Stop paper trading",
-        "Ask a paper deployment to stop. Its positions and orders stay at the broker.",
+        "Ask a paper deployment to stop. Nothing is sold, but its simulated account isn't saved: its positions and "
+        "open orders are lost.",
     ),
 )
 PERMISSION_BY_CODE = {permission.code: permission for permission in PERMISSIONS}

@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 from .accounting import reconcile_accounting
-from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
+from ..artifact_codec import ArtifactCodecError, loads as load_artifact
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 from .benchmark_statistics import (
     DEFINITIONS as BENCHMARK_STATISTIC_DEFINITIONS, reason_text, run_benchmark_statistics, session_equity,
 )
-from .artifact_redaction import safe_artifact_output, sanitize_artifact, sanitize_json_text
+from .artifact_redaction import safe_artifact_output, sanitize_artifact
 from .report_cache import cached
+from .session_record import SessionRecord, alpha_insight_rules, read_session_record, record_sessions
 
 import json
 import hashlib
 import time
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -235,16 +237,20 @@ def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
     """What one read of a run's ``v3_sessions`` gives the readers that chart it by session.
 
     ``record`` is what it says of the whole run: every session it names, the starting equity (the
-    run spec's cash) and the failure it ended with. None without a session record.
+    run spec's cash), the failure it ended with, the run spec and the risk switch by session, for
+    the sessions that recorded it. None without a session record.
     """
-    v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"])
-    record = None
-    if isinstance(v3_sessions, dict):
-        run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
-        record = {"sessions": _record_sessions(v3_sessions), "starting_equity": run_spec.get("cash"),
-                  "failure": v3_sessions.get("failure")}
-    return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions),
-            "accounts": _session_accounts(v3_sessions), "record": record}
+    def read(kept: SessionRecord | None) -> dict[str, Any]:
+        v3_sessions = kept.part(("sessions",)) if kept is not None else None
+        record = None
+        if isinstance(v3_sessions, dict):
+            run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
+            record = {"sessions": kept.days(), "starting_equity": run_spec.get("cash"),
+                      "failure": v3_sessions.get("failure"), "run_spec": run_spec, "regimes": kept.regimes()}
+        return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions),
+                "accounts": _session_accounts(v3_sessions), "record": record}
+
+    return read_session_record(client, run_id, read)
 
 
 def v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
@@ -855,13 +861,16 @@ def v3_classification(v3_sessions: Any) -> dict[str, Any] | None:
             "share_not_point_in_time": (not_pit / rows) if rows else None}
 
 
-def v3_trades(v3_sessions: dict[str, Any]) -> list[dict[str, Any]]:
+def v3_trades(v3_sessions: Mapping[str, Any],
+              alpha_rules: Mapping[str, list[Any]] | None = None) -> list[dict[str, Any]]:
     """Every trade a version 3 run opened, closed ones first, each with its ``fills`` (order and event).
 
     A trade runs from the fill that opens a position to the fill that closes it; ``exit_time`` is
     None while it is open. The report's trades and the trade explainer both read this one walk.
+    ``alpha_rules`` is ``alpha_insight_rules(v3_sessions)`` when the caller already has it.
     """
-    alpha_rules = _v3_alpha_insight_rules(v3_sessions)
+    if alpha_rules is None:
+        alpha_rules = alpha_insight_rules(v3_sessions)
     events: list[tuple[str, int, int, dict[str, Any]]] = []
     for order in v3_sessions.get("orders") or []:
         if not isinstance(order, dict):
@@ -1000,34 +1009,6 @@ def _group_trades(closed: list[dict[str, Any]], open_trades: Any, key: str) -> l
         g["win_rate"] = (g["wins"] / g["closed"]) if g["closed"] else None
         rows.append(g)
     return rows
-
-
-def _v3_alpha_insight_rules(v3_sessions: dict[str, Any]) -> dict[str, list[tuple[str, str, Any]]]:
-    """Per symbol, each session's Alpha insight from the trace: (session, rule id, setup).
-
-    Since ADR 0040 one rule sets a symbol's insight per decision; before it the last matching
-    rule's insight was kept, so the last insight effect in rule order is the one that stood.
-    """
-    found: dict[str, list[tuple[str, str, Any]]] = {}
-    for record in v3_sessions.get("slot_records") or []:
-        if not isinstance(record, dict) or not isinstance(record.get("alpha"), list):
-            continue
-        session = str(record.get("session") or "")
-        for entry in record["alpha"]:
-            if not isinstance(entry, dict):
-                continue
-            winner = None
-            for rule in entry.get("rules") or []:
-                if not isinstance(rule, dict) or rule.get("status") != "matched":
-                    continue
-                for effect in rule.get("effects") or []:
-                    if isinstance(effect, dict) and effect.get("kind") == "insight":
-                        winner = (session, str(rule.get("id") or ""), effect.get("setup"))
-            if winner is not None and winner[1]:
-                found.setdefault(str(entry.get("symbol") or ""), []).append(winner)
-    for rows in found.values():
-        rows.sort(key=lambda row: row[0])
-    return found
 
 
 def _entry_setup(recorded: Any, insights: list[tuple[str, str, Any]] | None, session: str) -> tuple[Any, str]:
@@ -1520,7 +1501,7 @@ def _v3_sessions_for_report(v3_sessions: dict[str, Any]) -> dict[str, Any]:
     size = len(json.dumps(v3_sessions, separators=(",", ":"), default=str))
     if size <= REPORT_INLINE_SESSION_BYTES:
         return v3_sessions
-    days = _record_sessions(v3_sessions)
+    days = record_sessions(v3_sessions)
     return {
         "kind": v3_sessions.get("kind"),
         "inline": False,
@@ -1534,13 +1515,6 @@ def _v3_sessions_for_report(v3_sessions: dict[str, Any]) -> dict[str, Any]:
         **({"failure": v3_sessions["failure"]} if v3_sessions.get("failure") else {}),
         "read_with": f"GetSigmaRailRunFacts, up to {RUN_FACTS_PAGE} sessions per read",
     }
-
-
-def _record_sessions(v3_sessions: dict[str, Any]) -> list[str]:
-    """Every session the record names, in order (decisions and recorded sessions)."""
-    days = {str(item.get("session")) for key in ("decisions", "sessions", "slot_records")
-            for item in v3_sessions.get(key) or [] if isinstance(item, dict) and item.get("session")}
-    return sorted(days)
 
 
 @safe_artifact_output
@@ -1561,20 +1535,7 @@ def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str]) -> An
     """A version 3 run's ``sigmarail-v3-sessions.json``: decisions, slot records, sessions, orders."""
     if "v3_sessions" not in artifact_types:
         return None
-    rows = client.query(
-        "SELECT artifact_json FROM strategy_run_artifacts FINAL"
-        " WHERE run_id = %(run_id)s AND artifact_type = 'v3_sessions' LIMIT 1",
-        parameters={"run_id": run_id},
-    )
-    if not rows.result_rows:
-        return None
-    try:
-        text = decode_artifact(rows.result_rows[0][0])
-        # #860: the same answer as sanitize_artifact(load_artifact(...)), without walking a
-        # record redaction would leave as it is.
-        return sanitize_json_text(text) if isinstance(text, str) else sanitize_artifact(load_artifact(text))
-    except (ValueError, TypeError, RecursionError, ArtifactCodecError):
-        return None
+    return read_session_record(client, run_id, lambda record: None if record is None else record.whole())
 
 
 def _strategy_lineage(client: Any, run_id: str, ir_content_hash: Any) -> dict[str, Any]:
@@ -1935,8 +1896,9 @@ def get_backtest_accounting(client: Any, run_id: str) -> dict[str, Any]:
     )
     artifact_types = [str(row[0]) for row in rows.result_rows]
     ledger, events = _read_accounting_artifacts(client, run_id, artifact_types)
-    if ledger is None:
-        ledger = _v3_accounting_ledger(_read_v3_sessions(client, run_id, artifact_types))
+    if ledger is None and "v3_sessions" in artifact_types:
+        ledger = read_session_record(client, run_id, lambda record: _v3_accounting_ledger(
+            None if record is None else record.part(("orders", "sessions"))))
     return {
         "run_id": run_id,
         "accounting_evidence": _accounting_summary(ledger, events),

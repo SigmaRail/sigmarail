@@ -13,22 +13,23 @@ jest.mock("../api/paperDeployments", () => ({ ...jest.requireActual("../api/pape
 
 const run: BacktestRunSummary = { run_id: "r1", ir_id: "s1", status: "done", schedule: { decide: "before_open", minutes: 30, title: "Trade at the open" } };
 const REQUIREMENT =
-  "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.";
+  "Paper needs a finished run with its trading costs stated, and a Validator review that accepted that version. The workspace's owner can override a rejection.";
 const STRATEGY_APPROVED = "A finished run of this strategy is approved for paper. A person starts that run's version on Deploy.";
 const STOPPED: paper.PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
   runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: false, ended: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
+  holds_slot: false, ended: true, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  starting_cash: 100000, account_type: "cash",
 };
 const byId = (stages: ReturnType<typeof stagesFor>) => Object.fromEntries(stages.map((s) => [s.id, s]));
 
 describe("a strategy's stages (#929)", () => {
   it("says each stage's state, its gate and who can pass it", () => {
-    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "closed", text: "x" }, paperRunning: 0, paperEver: 0 }));
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "closed", text: "x" }, paperRunning: 0, paperEver: 0, deployments: "read" }));
     expect(s.strategy).toMatchObject({ state: "Written", status: "reached" });
     expect(s.backtests).toMatchObject({ state: "1 run", status: "reached" });
     expect(s.backtests!.gate).toBe(
-      "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.",
+      "Paper needs a finished run with its trading costs stated, and a Validator review that accepted that version. The workspace's owner can override a rejection.",
     );
     expect(s.paper).toMatchObject({ state: "Not approved", status: "closed" });
     // How it got to Paper is apart from what comes after it (#929 review 4).
@@ -39,28 +40,28 @@ describe("a strategy's stages (#929)", () => {
   });
 
   it("says a running deployment's version was rejected, and that it keeps running (#942)", () => {
-    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, paperLapse: { code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy." } }));
-    expect(s.paper).toMatchObject({ state: "Running, Validator rejected", status: "reached" });
-    expect(s.paper!.gate).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
+    const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, deployments: "read", paperLapse: { code: "validator_rejected", message: "Not approved for paper: the Validator review rejected this version." } }));
+    expect(s.paper).toMatchObject({ state: "Running, rejected in Validator review", status: "reached" });
+    expect(s.paper!.gate).toBe("Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.");
   });
 
   it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {
-    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 })).paper)
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0, deployments: "read" })).paper)
       .toMatchObject({ state: "Approved", status: "open" });
-    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1 })).paper)
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, deployments: "read" })).paper)
       .toMatchObject({ state: "Running", status: "reached" });
   });
 
   it("never calls an unread approval open, and a strategy without runs isn't approved", () => {
-    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "unknown", text: "x" }, paperRunning: 0, paperEver: 0 })).paper!.state)
+    expect(byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "unknown", text: "x" }, paperRunning: 0, paperEver: 0, deployments: "read" })).paper!.state)
       .toBe("Couldn't check");
-    expect(byId(stagesFor({ saved: true, runs: [], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 })).paper)
+    expect(byId(stagesFor({ saved: true, runs: [], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0, deployments: "read" })).paper)
       .toMatchObject({ state: "Not deployed", status: "closed" });
   });
 
   it("never calls a strategy approved when all its runs trade at the close: none of them is checked (#929 review 1)", () => {
     const atClose: BacktestRunSummary = { ...run, schedule: { decide: "at_close", title: "Trade at the close" } };
-    const s = byId(stagesFor({ saved: true, runs: [atClose], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0 }));
+    const s = byId(stagesFor({ saved: true, runs: [atClose], readiness: { kind: "open" }, paperRunning: 0, paperEver: 0, deployments: "read" }));
     expect(s.paper).toMatchObject({ state: "Not at the close", status: "closed" });
     expect(s.backtests!.gate).toMatch(/^This strategy trades at the close\. Paper trading at the close isn't available yet/);
   });
@@ -119,11 +120,24 @@ describe("a strategy's stages (#929)", () => {
     const verdict = { kind: "gate_failed" as const, text: "Not approved." };
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <StageBar irId="s1" current="paper" paper={{ verdict, next: "Ask the Validator to review this version." }} />
+        <StageBar irId="s1" current="paper" paper={{ verdict, next: "Run a new backtest of this version; every new run states its trading costs." }} />
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.getByTestId("stage-paper")).toHaveAttribute("data-status", "reached"));
-    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Ask the Validator to review this version.");
+    expect(screen.getByTestId("stage-next")).toHaveTextContent("Next: Run a new backtest of this version; every new run states its trading costs.");
+  });
+
+  it("a next step said elsewhere on the page (null) leaves no Next line, whatever stage was reached (#999)", async () => {
+    jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([run]);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: false, code: "validator_accept_missing" });
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([STOPPED]);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <StageBar irId="s1" current="paper" paper={{ verdict: { kind: "gate_failed", text: "Not approved." }, next: null }} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("stage-paper")).toHaveAttribute("data-status", "reached"));
+    expect(screen.queryByTestId("stage-next")).toBeNull();
   });
 
   it("the Backtests chip leads to this strategy's runs (#949 point 3)", async () => {
@@ -145,7 +159,7 @@ describe("a strategy's stages (#929)", () => {
 describe("what comes next for an approved run (#1602)", () => {
   type Gate = Awaited<ReturnType<typeof live.fetchPromotionGate>>;
   const AT_CLOSE_TEXT = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
-  const CAN_DEPLOY = { kind: "can_deploy" as const, text: "This strategy trades at the open. You can run it on a paper account." };
+  const CAN_DEPLOY = { kind: "can_deploy" as const, text: "This strategy trades at the open. You can run it on a simulated account." };
 
   function renderBar(
     bar: Partial<Parameters<typeof StageBar>[0]>,
@@ -183,7 +197,7 @@ describe("what comes next for an approved run (#1602)", () => {
   });
 
   it("keeps an unapproved run's own steps when another run of the strategy is approved", async () => {
-    const steps = "Ask the Validator to review this version.";
+    const steps = "Run a new backtest of this version; every new run states its trading costs.";
     const otherRunsGate = jest.fn(async () => ({ ok: true }));
     renderBar({ current: "backtests", paper: { verdict: { kind: "gate_failed", text: "Not approved." }, next: steps } }, { gate: otherRunsGate });
     await waitFor(() => expect(otherRunsGate).toHaveBeenCalledTimes(1));
@@ -200,6 +214,7 @@ describe("what comes next for an approved run (#1602)", () => {
     ["the check failed", async () => { throw new Error("down"); }, "Couldn't check"],
   ])("keeps the requirement in the editor while %s", async (_case, gate, state) => {
     renderBar({}, { gate });
+    await waitFor(() => expect(screen.getByTestId("stage-backtests-state").textContent).toBe("1 run"));
     await paperState(state);
     expect(next()).toBe(`Next: ${REQUIREMENT}`);
     expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
@@ -233,5 +248,43 @@ describe("what comes next for an approved run (#1602)", () => {
     await waitFor(() => expect(client.getQueryState(["paper-deployments"])?.status).toBe(status));
     expect(next()).toBe(`Next: ${REQUIREMENT}`);
     expect(await toGoOn()).toBe(`To go on: ${REQUIREMENT}`);
+  });
+});
+
+describe("the Paper stage while the runs or the deployments aren't known (#1606)", () => {
+  type Deployments = () => Promise<paper.PaperDeployment[]>;
+  const approvedRun = async () => [run];
+  const none: Deployments = async () => [];
+  const loading = () => new Promise<never>(() => undefined);
+  const down = async () => { throw new Error("down"); };
+  const othersOnly: Deployments = async () => Array.from({ length: 50 }, (_, i) => ({ ...STOPPED, deployment_id: `o${i}`, ir_id: "other" }));
+
+  it.each<[string, () => Promise<BacktestRunSummary[]>, Deployments, string, string, string]>([
+    ["the runs are loading", loading, none, "pending", "success", "Checking…"],
+    ["the deployments are loading and it has no run", async () => [], loading, "success", "pending", "Checking…"],
+    ["the deployments are loading and a run is approved", approvedRun, loading, "success", "pending", "Checking…"],
+    ["the runs couldn't be read", down, none, "error", "success", "Couldn't check"],
+    ["the deployments couldn't be read and it has no run", async () => [], down, "success", "error", "Couldn't check"],
+    ["the deployments couldn't be read and a run is approved", approvedRun, down, "success", "error", "Couldn't check"],
+    ["the list is full without this strategy's and it has no run", async () => [], othersOnly, "success", "success", "Couldn't check"],
+    ["both were read and it has neither", async () => [], none, "success", "success", "Not deployed"],
+    ["the runs are loading but a deployment was read", loading, async () => [STOPPED], "pending", "success", "Stopped"],
+  ])("when %s", async (_case, runs, deployments, runsStatus, deploymentsStatus, state) => {
+    jest.mocked(backtests.fetchBacktestRuns).mockImplementation(runs);
+    jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true });
+    jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <StageBar irId="s1" current="strategy" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(client.getQueryState(["backtest-runs", "stages", "s1"])?.status).toBe(runsStatus);
+      expect(client.getQueryState(["paper-deployments"])?.status).toBe(deploymentsStatus);
+      // The approval was read too, so "Checking…" isn't only the moment before its answer.
+      expect(client.getQueryState(["promotion-gate", "r1", "s1"])?.status).toBe(runs === approvedRun ? "success" : undefined);
+    });
+    await waitFor(() => expect(screen.getByTestId("stage-paper-state").textContent).toBe(state));
   });
 });

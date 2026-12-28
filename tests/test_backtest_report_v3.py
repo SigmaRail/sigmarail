@@ -857,7 +857,7 @@ def test_a_v3_cash_residual_still_flags_the_run(client):
                                                                "effects": [{"kind": "insight", "setup": "a=1"}]}]}]}]},
 ], ids=["plain", "redacted"])
 def test_v3_report_output_is_unchanged_by_the_faster_read(monkeypatch, record, inline_bytes):
-    from sigmarail.features import backtest_report
+    from sigmarail.features import backtest_report, session_record
     from sigmarail.features.artifact_redaction import sanitize_artifact
 
     if inline_bytes is not None:
@@ -865,7 +865,7 @@ def test_v3_report_output_is_unchanged_by_the_faster_read(monkeypatch, record, i
     client = _Client({"v3_sessions": json.dumps(record, separators=(",", ":"))})
 
     faster = get_backtest_report(client, RUN_ID)
-    monkeypatch.setattr(backtest_report, "sanitize_json_text", lambda text: sanitize_artifact(json.loads(text)))
+    monkeypatch.setattr(session_record, "sanitize_json_text", lambda text: sanitize_artifact(json.loads(text)))
     walked = get_backtest_report(client, RUN_ID)
 
     assert faster == walked

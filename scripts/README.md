@@ -13,6 +13,7 @@ it today.
 | `data-secrets.sh` | The Keychain reads and Compose settings the two data scripts share. | Sourced by `data-dev.sh` and `data-updater.sh` | live |
 | `daily-update.sh` | The nightly job itself: the Sharadar load, then the derived-table populate. | The updater container's scheduler | live |
 | `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
+| `measure-minute-bars.py` | Measures how soon a finished minute's bar appears at Alpaca, through one live regular session; read-only, no orders (#1577). | The Lead, once, in a session | live |
 | `docker-slot.sh` | The one Docker slot that LEAN backtests and LEAN or end-to-end test runs share. | The backtest worker and the local test scripts | live |
 | `docker-test-cleanup.sh` | Removes every test container and its network; never touches the staging stack. | Anyone, after a local test run | live |
 | `e2e-local.sh` | Builds this checkout's end-to-end stack and runs the Playwright tests against it. | A developer, only when the Lead asks | live |

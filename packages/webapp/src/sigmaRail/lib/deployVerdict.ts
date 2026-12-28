@@ -17,7 +17,7 @@ export type DeployVerdict =
 /** The check itself failed (no login, no access, the server down): not a refusal (#923 review). */
 export const CHECK_FAILED = "Studio couldn't check whether this run can go to paper just now. Try again in a minute.";
 
-const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
+const CAN_DEPLOY = "This strategy trades at the open. You can run it on a simulated account.";
 export const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
 /** The refusal's code; null when the gate passed or hasn't answered, "" when the check itself failed. */

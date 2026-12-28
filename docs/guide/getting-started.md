@@ -1,8 +1,8 @@
 # Getting started
 
 SigmaRail is for researching U.S. stocks and trading them by rules you write. You find stocks
-with a screen, turn an idea into a strategy, test it on past data, and then run it on a paper
-account, where the money is pretend and the market prices are real.
+with a screen, turn an idea into a strategy and test it on past data. The step after that, running
+it on paper with pretend money, isn't available yet.
 
 This page walks that path once and names the Studio page for each step. Installing SigmaRail
 and loading its data are covered in the [README](../../README.md#get-started).
@@ -98,35 +98,36 @@ other questions to ask.
 
 ### 4. Run it on paper
 
-**Deploy** starts a strategy on a paper account from a finished backtest, once that run is approved
-for paper. Approval needs two things:
+Paper trading runs a strategy day by day in a simulated account, with pretend cash and no broker. **It
+isn't available yet.** A finished backtest can already be approved for it, and **Deploy** shows what
+each run still needs, but a start you ask for there only waits. Approval needs two things:
 
-- **The Validator has accepted.** Someone examined runs of this version, looked for what is wrong
-  with the result, and recorded an accept. If they rejected it, the owner's override of that
-  rejection counts instead.
+- **A [Validator review](glossary.md#validator_review) accepted this version.** Someone examined runs
+  of this version, tried to prove the result wrong, and recorded an accept. If anyone rejected the
+  version, the workspace's owner must have overridden each rejection instead.
 - **The run states its trading costs.** Every run you make from the form does.
 
-The Validator is a review, not a person SigmaRail provides. If you work alone, it is yours, and
+SigmaRail stores the review; it doesn't do it. If you work alone, you do the review yourself, and
 SigmaRail doesn't check that someone else recorded it. It still helps if you do it honestly: try to
 prove the result wrong before you accept it. It is easier to be honest if you decide, before you see
 a result, what would make you reject it, such as the largest drawdown you accept. SigmaRail doesn't
-ask for that before paper trading. Studio shows the Validator's record but has no button that makes
-it. For now it is recorded through an AI assistant connected to SigmaRail MCP.
+ask for that before paper trading. Studio shows the review but has no button that records one. For
+now it is recorded through an AI assistant connected to SigmaRail MCP.
 
-If the Validator rejects a version, a later accept doesn't clear the rejection. Change the strategy,
-run a new backtest and have the new version reviewed. Or the workspace's owner can override the
-rejection: open that version in the editor and, under **Sign-offs and decisions**, press **Override
-this rejection** and give a reason. That part of the page may also say "No Risk sign-off". Paper
-trading doesn't need one.
+If a Validator review rejects a version, a later accept doesn't clear the rejection. Change the
+strategy, run a new backtest and have the new version reviewed. Or, while the rejected version is
+still the strategy's saved version, the workspace's owner can override the rejection: open the
+strategy in the editor and, under **Sign-offs and decisions**, press **Override this rejection**,
+give a reason and confirm. That part of the page also shows a Risk review, which may say "None
+recorded." Paper trading doesn't need one.
 
-So your first backtest can go to paper once the Validator accepts its version, if the strategy trades
-at the open, as this example does. You don't need to run it again. Any edit makes a new version,
-which needs its own finished backtest and its own accept. Choose a run on **Deploy** to see what it
-still needs.
+So your first backtest is approved once a Validator review accepts its version, if the strategy
+trades at the open, as this example does. You don't need to run it again. Any edit you save makes a
+new version, which needs its own finished backtest and its own Validator review. Choose a run on
+**Deploy** to see what it still needs.
 
-Once a deployment is running, **Monitor** shows what the paper runner last reported for each
-one; its alerts and the button that stops it are on Deploy. [Paper trading](paper-trading.md)
-covers deploying and stopping.
+[Paper trading](paper-trading.md) says what happens today if you ask for a start, and how to withdraw
+it.
 
 ## Working with an AI assistant
 

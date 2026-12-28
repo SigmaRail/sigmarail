@@ -647,7 +647,7 @@
       "term": "Reading a strategy"
     },
     {
-      "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.",
+      "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. A Validator review and Risk's sign-off each belong to one saved version, so neither carries over when you save a change.",
       "fields": [],
       "id": "save_strategy",
       "records": [
@@ -656,7 +656,8 @@
       ],
       "see_also": [
         "run_backtest",
-        "backtest"
+        "backtest",
+        "validator_review"
       ],
       "term": "Saving a strategy"
     },
@@ -1138,13 +1139,14 @@
       "term": "Allocation: Clipped"
     },
     {
-      "definition": "A paper deployment runs one strategy version every trading day against today's market. It uses a paper account at the broker, so the account holds pretend cash and no real money moves.\n\nEach morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. It then sends real orders to the broker's paper account. The broker fills them at real market prices and reports the fills back, the same way it would for real money.",
-      "example": "On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. At Tuesday's open the broker fills the order at that morning's real opening price.",
+      "definition": "A paper deployment runs one strategy version every trading day against today's market, in a simulated account. The account holds pretend cash, and no real money moves. You state its starting cash and its type, Cash or Margin, when you deploy.\n\nEach morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. The trading engine keeps the simulated account itself and places the strategy's orders in it. No order goes to a broker.\n\n**Paper trading isn't available yet.** Studio records a start you ask for, but nothing runs until paper trading is turned on.",
+      "example": "On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. The engine places that order in the simulated account. No broker receives it.",
       "fields": [],
       "id": "paper_trading",
       "records": [
         "0100",
-        "0099"
+        "0099",
+        "0150"
       ],
       "see_also": [
         "paper_trading_limits",
@@ -1155,12 +1157,13 @@
       "term": "Paper trading"
     },
     {
-      "definition": "Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.\n\nPaper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated.",
+      "definition": "Paper trading can show whether the strategy behaves the same way day by day as it did in the backtest: the same rules, on the same kind of data. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.\n\nPaper fills can also be kinder than real ones. Your orders never reach a broker, so they don't move the price, and they can't show how a broker would have filled them. The account is charged the costs the backtest stated, which may differ from what a broker would charge.",
       "fields": [],
       "id": "paper_trading_limits",
       "records": [
         "0100",
-        "0099"
+        "0099",
+        "0150"
       ],
       "see_also": [
         "paper_trading"
@@ -1168,7 +1171,7 @@
       "term": "What paper trading can't tell you"
     },
     {
-      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:\n- the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.\n\nAn edit makes a new version, which needs its own finished backtest and the Validator's accept. Paper trading doesn't need Risk's sign-off.",
+      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:\n- a **Validator review** accepted this exact version or, if anyone rejected it, the workspace's owner overrode each rejection;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.\n\nAn edit makes a new version, which needs its own finished backtest and its own Validator review. Paper trading doesn't need Risk's sign-off.",
       "fields": [],
       "id": "promotion",
       "records": [
@@ -1180,9 +1183,28 @@
       ],
       "see_also": [
         "paper_trading",
-        "deployment_slots"
+        "deployment_slots",
+        "validator_review"
       ],
       "term": "Promotion to paper"
+    },
+    {
+      "definition": "A Validator review is an attempt to prove one saved version's backtest wrong. A reviewer looks, for example, for a profit that rests on two or three trades, costs set too low, or rules tuned to the dates tested. It ends in one of two decisions:\n- **Accept:** the reviewer found no reason to distrust the result. It doesn't mean the strategy will make money.\n- **Reject:** the reviewer gives at least one reason to distrust it. The version can't start on paper unless the workspace's owner overrides the rejection. An accept doesn't clear a rejection, whether it was recorded before or after.\n\nA paper start needs a finished backtest of the version with its trading costs stated. It also needs an accept or, if anyone rejected the version, the owner's override of each rejection. It doesn't need Risk's sign-off. A rejection recorded after the start doesn't stop the deployment. Once that deployment has stopped, it can't be started again unless the owner overrides the rejection.\n\nSigmaRail stores the review. It doesn't do the review, or check that the reviewer is independent of the strategy's author. Anyone in the workspace who may use the strategy can record one; if you work alone, that can be you. It is recorded through an AI assistant connected to SigmaRail MCP, not in Studio. It must name at least one backtest of that version, which needn't be the one you deploy.\n\nA change you save makes a new version, which needs its own review. The review isn't one of the strategy's five slots.",
+      "example": "A backtest made $30,000 over 60 trades. The reviewer finds that two of them made $24,000 of it, and records a reject with that reason. An accept recorded the next day changes nothing: the version still can't start on paper without the owner's override. The author changes the strategy, saves it, runs a new backtest and has the new version reviewed.",
+      "fields": [],
+      "id": "validator_review",
+      "records": [
+        "0037",
+        "0103",
+        "0149"
+      ],
+      "see_also": [
+        "promotion",
+        "save_strategy",
+        "backtest",
+        "slot"
+      ],
+      "term": "Validator review"
     },
     {
       "definition": "This server runs at most two paper deployments at once. Each one keeps a trading engine running for weeks.\n\nA deployment uses a slot from the moment you ask to start it until it is stopped, or until the runner gives up on it. While two slots are in use, a third start is refused. To free a slot, stop a deployment.",
@@ -1211,12 +1233,13 @@
       "term": "Paper runner"
     },
     {
-      "definition": "What the paper runner last said about a deployment, and whether you need to act:\n- **Requested, waiting for the runner:** your request is recorded, but the runner hasn't picked it up yet. Act only if it stays this way.\n- **Starting:** the runner is setting up the engine. Nothing to do.\n- **Running:** the engine is running and decides each morning. Nothing to do.\n- **Waiting for a free slot:** two trading engines already run on this server, so the runner starts this one once one of them ends. Act only if it stays this way; stopping another deployment frees a slot.\n- **Running, but this server's clock is N seconds off the broker's:** the clock is more than 2 seconds from the broker's; the engine keeps running. Tell whoever runs the server.\n- **Refused for now: this server's clock is N seconds off the broker's:** the runner won't start the engine yet and tries again each minute. Tell whoever runs the server.\n- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. Act only if it repeats.\n- **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.\n- **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.\n- **Stopping / Stopping and selling everything:** your stop, or your stop and sale, is under way. Nothing to do.\n- **Stopped at HH:MM / Stopped and sold everything at HH:MM:** done; the slot is free.",
-      "example": "\"Restarting\" at 9:02 and \"Running\" at 9:03 means the engine failed once and the runner brought it back. \"Refused\" after three restarts in one day means it has given up.",
+      "definition": "What the paper runner last said about a deployment, and whether you need to act:\n- **Requested, waiting for the runner:** your request is recorded, but the runner hasn't picked it up yet. Act only if it stays this way.\n- **Starting:** the runner is setting up the engine. Nothing to do.\n- **Running:** the engine is running and decides each morning. Nothing to do.\n- **Waiting for a free slot:** two trading engines already run on this server, so the runner starts this one once one of them ends. Act only if it stays this way; stopping another deployment frees a slot.\n- **Running, but this server's clock is N.NN seconds off the correct time:** the clock is more than 2 seconds off. The engine keeps running, but if it stops, it can't start again until the clock is corrected. Tell whoever runs the server.\n- **Waiting to start: this server's clock is N.NN seconds off the correct time. The runner tries again each minute:** the engine starts once the clock is corrected. Tell whoever runs the server.\n- **This server's clock couldn't be checked, or is more than 2 seconds off:** either line above says this when the runner has no measurement to show. The same limits apply. If it goes on, tell whoever runs the server.\n- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. If the engine had been running, its simulated account is lost: the account starts again with its starting cash and no shares, orders or stops. Act only if it repeats.\n- **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.\n- **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.\n- **Stopping:** your stop is under way. Nothing to do.\n- **Stopped at HH:MM:** done; the slot is free.",
+      "example": "\"Restarting\" at 9:02 and \"Running\" at 9:03 means the engine failed once and the runner started it again, with a new simulated account. \"Refused\" after three restarts in one day means it has given up.",
       "fields": [],
       "id": "runner_status",
       "records": [
-        "0100"
+        "0100",
+        "0150"
       ],
       "see_also": [
         "paper_runner",
@@ -1241,12 +1264,13 @@
       "term": "Deployment alert"
     },
     {
-      "definition": "Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.\n\nThe next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. The session is *skipped*, and an alert names the date and the reason. It never decides on old or unchecked data instead.",
+      "definition": "Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.\n\nThe next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. It never decides on old or unchecked data instead. It also doesn't decide if the decision hasn't started before 09:25 ET, five minutes before the open, for example because the server was asleep. In each of these cases the session is *skipped*, and an alert names the date and the reason. A skipped decision isn't made later that day. If the engine is paused for several days, the sessions it misses in between get no record and no alert.",
       "example": "Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop price changes. On Wednesday the strategy decides again as normal, from Tuesday's file.",
       "fields": [],
       "id": "skipped_session",
       "records": [
-        "0099"
+        "0099",
+        "0150"
       ],
       "see_also": [
         "skipped_session_orders",
@@ -1256,12 +1280,13 @@
       "term": "Skipped session"
     },
     {
-      "definition": "A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting at the broker, and the stops protecting your shares, stay in place and can still fill that day.",
+      "definition": "A skipped session means no *new* decision. The stops protecting your shares stay in place, and can still sell that day while the trading engine is running. No other order is left waiting: in the simulated account, every order except a protective stop expires with its session.\n\nA stop can't sell while the engine is paused. If the price is still at or below the stop when the engine resumes, the shares sell then, at the stop price or lower. If the price reached the stop and recovered in the meantime, that sale is missed.\n\nIf the engine stops or restarts, the stops are lost. The simulated account isn't saved, so it starts again with its starting cash and no shares, orders or stops.",
       "fields": [],
       "id": "skipped_session_orders",
       "records": [
         "0099",
-        "0028"
+        "0028",
+        "0150"
       ],
       "see_also": [
         "skipped_session",
@@ -1270,11 +1295,12 @@
       "term": "Orders in a skipped session"
     },
     {
-      "definition": "**Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.\n\nEverything already at the broker stays as it is. Your shares stay in the account, and the orders resting there, including the stops, stay at their last price. Nothing adjusts those stops any more. Stop is useful when you want to look at the positions yourself or hand them to another deployment.",
+      "definition": "**Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.\n\nStop sells nothing. The simulated account isn't saved, so its positions and open orders are lost. If you start the deployment again, the account begins with its starting cash and no positions.",
       "fields": [],
       "id": "deployment_stop",
       "records": [
-        "0100"
+        "0100",
+        "0150"
       ],
       "see_also": [
         "stop_and_sell",
@@ -1283,12 +1309,12 @@
       "term": "Stop a deployment"
     },
     {
-      "definition": "**Stop and sell everything** shuts down the engine as Stop does. It then cancels every open order in this paper account and sells every position there at the market price. That includes the orders and shares of any other deployment trading the same account. It can't be undone: you have to buy the positions back yourself.\n\nThe sales are market orders, so you get whatever price the market gives. The paper account fills them during market hours.",
-      "example": "The deployment holds 288 shares of one stock and 134 of another, each with a stop. Stop and sell everything cancels both stops and sends two market sales, one for 288 shares and one for 134. The account ends up holding only cash.",
+      "definition": "**Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.\n\nIt isn't available yet. You can only stop a deployment, which sells nothing.",
       "fields": [],
       "id": "stop_and_sell",
       "records": [
-        "0100"
+        "0100",
+        "0150"
       ],
       "see_also": [
         "deployment_stop"

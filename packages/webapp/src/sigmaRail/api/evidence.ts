@@ -2,6 +2,7 @@
  * A strategy version's Risk sign-offs and Validator decisions (ADR 0036, 0037, #904), the same
  * GraphQL field the research desk records through the MCP. Studio only reads them.
  */
+import type { PromotionCheck } from "../types";
 import { sigmarailGraphql } from "./paperDeployments";
 
 export type EvidenceVersion = {
@@ -51,6 +52,8 @@ export type StrategyEvidence = {
   current_saved_at?: string | null;
   sign_offs: EvidenceSignOff[];
   decisions: EvidenceDecision[];
+  /** The version's Risk review and Validator review, in the served words; empty when it isn't a saved version (ADR 0103 rule 7). */
+  reviews: PromotionCheck[];
 };
 
 export const STRATEGY_EVIDENCE_QUERY = `query SigmaRailStrategyEvidence($tenantId: ID!, $irId: String!, $contentHash: String) {
@@ -68,6 +71,7 @@ export async function fetchStrategyEvidence(irId: string, contentHash: string): 
     current_saved_at: data.current_saved_at ?? null,
     sign_offs: data.sign_offs ?? [],
     decisions: data.decisions ?? [],
+    reviews: data.reviews ?? [],
   };
 }
 

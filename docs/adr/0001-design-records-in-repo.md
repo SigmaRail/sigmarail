@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
+- **Refined by:** [#1636](https://github.com/SigmaRail/sigmarail/issues/1636) (2026-12-28, the owner): design changes are decided in the issue and the record arrives in the pull request that builds it.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md)
 
 ## Decision

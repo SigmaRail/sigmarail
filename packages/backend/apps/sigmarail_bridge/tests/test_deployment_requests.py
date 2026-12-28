@@ -1,12 +1,14 @@
 """Start and stop requests for version 3 paper deployments (ADR 0100 rules 1, 2 and 6; #883).
 
 The mutation records the request on ``WorkspaceDeploymentReference``; the paper runner acts on
-it. A start passes the version 3 promotion gate on the approval run. Synthetic data only;
+it. A start passes the version 3 promotion gate on the approval run, and states the simulated
+account's cash and type, which nothing fills in (ADR 0150 rules 2 and 10). Synthetic data only;
 ClickHouse is a fake and nothing is launched.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone as datetime_timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -28,6 +30,9 @@ from .v3_examples import at_the_open, example
 
 pytestmark = pytest.mark.django_db
 
+#: The approval run's spec: a deployment takes its benchmark and costs from it.
+RUN_SPEC = {"cash": 250000.0, "benchmark": "SPY", "costs": {"slippage_bps": 5}, "brokerage": {"account_type": "cash"}}
+
 
 @pytest.fixture
 def promoted():
@@ -38,8 +43,8 @@ def promoted():
 
 @pytest.fixture
 def setup(user, tenant, tenant_membership_factory, promoted):
-    """A saved version 3 strategy, a finished approval run of it that may be promoted, and a
-    paper account."""
+    """A saved version 3 strategy and a finished approval run of it that may be promoted. There is
+    no broker account in the workspace: a paper start needs none."""
     tenant_membership_factory(user=user, tenant=tenant)
     api = APIClient()
     api.force_authenticate(user=user)
@@ -52,9 +57,7 @@ def setup(user, tenant, tenant_membership_factory, promoted):
     WorkspaceBacktestReference.objects.create(
         tenant=tenant, created_by=user, ir_id="leaders", job_id="approval", run_id="approval",
         strategy_content_hash=content_hash, strategy_snapshot=document, status="done",
-    )
-    WorkspaceBrokerAccountReference.objects.create(
-        tenant=tenant, created_by=user, profile_id="paper-1", provider="alpaca", environment="paper",
+        configuration={"v3_run_spec": RUN_SPEC},
     )
     fake = FakeClickHouse({"approval": _run_row("approval", content_hash)})
     return SimpleNamespace(user=user, tenant=tenant, api=api, document=document, hash=content_hash, fake=fake)
@@ -66,8 +69,35 @@ def _ask(setup, user=None, **kwargs):
                                          **kwargs)
 
 
-def _start_new(setup):
-    return _ask(setup, action="start", ir_id="leaders", approval_run_id="approval", account_profile_id="paper-1")
+def _start_new(setup, starting_cash="100000", account_type="margin", ir_id="leaders", approval_run_id="approval",
+               **kwargs):
+    return _ask(setup, action="start", ir_id=ir_id, approval_run_id=approval_run_id, starting_cash=starting_cash,
+                account_type=account_type, **kwargs)
+
+
+def _start_another(setup, ir_id):
+    """Start a new deployment of a strategy of its own, saved with its approval run when first named."""
+    run_id = f"{ir_id}-approval"
+    if not WorkspaceStrategyReference.objects.filter(ir_id=ir_id).exists():
+        created = setup.api.post("/api/backtests/specs", {"ir_id": ir_id, "title": ir_id, "spec": setup.document},
+                                 format="json")
+        assert created.status_code == 201, created.json()
+        content_hash = created.json()["ir_content_hash"]
+        WorkspaceBacktestReference.objects.create(
+            tenant=setup.tenant, created_by=setup.user, ir_id=ir_id, job_id=run_id, run_id=run_id,
+            strategy_content_hash=content_hash, strategy_snapshot=setup.document, status="done",
+            configuration={"v3_run_spec": RUN_SPEC})
+        setup.fake.runs[run_id] = _run_row(run_id, content_hash, ir_id)
+    return _start_new(setup, ir_id=ir_id, approval_run_id=run_id)
+
+
+def _row(deployment_id):
+    return WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+
+
+def _record(deployment_id, **fields):
+    """A state another service or an earlier request left on the record."""
+    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(**fields)
 
 
 def test_a_start_registers_the_approval_runs_document_and_records_the_request(setup):
@@ -76,11 +106,106 @@ def test_a_start_registers_the_approval_runs_document_and_records_the_request(se
     deployment = result["deployment"]
     assert (deployment["requested_action"], deployment["status"]) == ("start", "registered")
     assert deployment["runner_status"] is None and deployment["container_name"] is None
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment["deployment_id"])
+    assert (deployment["starting_cash"], deployment["account_type"]) == (100000.0, "margin")
+    row = _row(deployment["deployment_id"])
     assert row.strategy_snapshot == setup.document and row.strategy_content_hash == setup.hash
-    assert row.approval_run_id == "approval" and row.configuration == {"account_profile_id": "paper-1"}
+    assert row.approval_run_id == "approval"
     assert result["promotion_gate"]["ok"] and setup.fake.closed
     assert setup.fake.inserts == []  # version 3 never writes ClickHouse live_deployments
+
+
+#: Thursday evening in New York, already Friday in UTC: the next New York weekday is Friday.
+THURSDAY_EVENING = datetime(2026, 12, 18, 2, 0, tzinfo=datetime_timezone.utc)
+
+
+def test_a_first_start_records_what_it_started_with_and_a_restart_rewrites_nothing(setup, monkeypatch):
+    """ADR 0150 rule 10. The approval run's own cash and account type are not the deployment's."""
+    monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", "a" * 40)
+    monkeypatch.setenv("LEAN_IMAGE", "lean@sha256:first")
+    with patch("django.utils.timezone.now", return_value=THURSDAY_EVENING):
+        deployment_id = _start_new(setup, starting_cash="1500.50", account_type="Margin")["deployment"][
+            "deployment_id"]
+    started_with = {
+        "starting_cash": 1500.5, "account_type": "margin", "start_session": "2026-12-18", "benchmark": "SPY",
+        "costs": {"slippage_bps": 5}, "code_revision": "a" * 40, "lean_image": "lean@sha256:first",
+    }
+    assert _row(deployment_id).configuration == started_with
+    assert _row(deployment_id).strategy_content_hash == setup.hash
+
+    monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", "b" * 40)
+    monkeypatch.setenv("LEAN_IMAGE", "lean@sha256:second")
+    WorkspaceBacktestReference.objects.filter(run_id="approval").update(configuration={})
+    assert _ask(setup, action="stop", deployment_id=deployment_id)["ok"]
+    assert _ask(setup, action="start", deployment_id=deployment_id)["ok"]
+    assert _row(deployment_id).configuration == started_with
+
+
+def test_a_start_value_nobody_recorded_is_null(setup, monkeypatch):
+    monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", "unknown")
+    monkeypatch.delenv("LEAN_IMAGE", raising=False)
+    WorkspaceBacktestReference.objects.filter(run_id="approval").update(configuration={})
+    config = _row(_start_new(setup)["deployment"]["deployment_id"]).configuration
+    assert {key: config[key] for key in ("benchmark", "costs", "code_revision", "lean_image")} == {
+        "benchmark": None, "costs": None, "code_revision": None, "lean_image": None}
+
+
+@pytest.mark.parametrize(("starting_cash", "account_type", "code"), [
+    (None, "cash", "cash_missing"),
+    ("", "cash", "cash_missing"),
+    ("  ", None, "cash_missing"),
+    ("0", "cash", "cash_not_positive"),
+    ("-5", "cash", "cash_not_positive"),
+    ("lots", None, "cash_not_positive"),
+    ("NaN", "cash", "cash_not_positive"),
+    ("Infinity", "cash", "cash_not_positive"),
+    ("1e999", "cash", "cash_not_positive"),
+    ("1_000", "cash", "cash_not_positive"),
+    ("100,000", "cash", "cash_not_positive"),
+    ("100000", None, "account_type_missing"),
+    ("100000", " ", "account_type_missing"),
+    ("100000", "portfolio_margin", "account_type_not_supported"),
+])
+def test_a_start_without_a_usable_cash_amount_and_account_type_is_refused(setup, starting_cash, account_type, code):
+    """ADR 0150 rule 2: neither has a default, and the first missing or unusable one is named."""
+    refused = _start_new(setup, starting_cash=starting_cash, account_type=account_type)
+    assert (refused["ok"], refused["code"], refused["message"]) == (False, code, REFUSAL_WORDS[code])
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+def test_the_account_refusals_are_the_agreed_sentences():
+    """#1576's agreed words."""
+    assert {code: REFUSAL_WORDS[code] for code in (
+        "cash_missing", "cash_not_positive", "account_type_missing", "account_type_not_supported", "account_mismatch",
+        "missing_fields", "sale_not_available")} == {
+        "cash_missing": "The deployment wasn't started because it has no starting cash. Enter an amount in US "
+                        "dollars, then start it again.",
+        "cash_not_positive": "The deployment wasn't started because its starting cash isn't a number above zero. "
+                             "Enter an amount above zero in US dollars, then start it again.",
+        "account_type_missing": "The deployment wasn't started because it has no account type. Choose Cash or "
+                                "Margin, then start it again.",
+        "account_type_not_supported": "The deployment wasn't started because paper trading can't run that account "
+                                      "type. Choose Cash or Margin, then start it again.",
+        "account_mismatch": "This deployment already has its starting cash and account type, and they can't be "
+                            "changed. To use others, deploy the strategy again.",
+        "missing_fields": "Choose a finished backtest first.",
+        "sale_not_available": "This deployment can't be stopped and sold yet. You can stop it, which sells nothing.",
+    }
+
+
+@pytest.mark.parametrize(("stated", "code"), [
+    ({}, None),
+    ({"starting_cash": "100000.00", "account_type": "MARGIN"}, None),
+    ({"starting_cash": "", "account_type": ""}, None),
+    ({"starting_cash": "50000"}, "account_mismatch"),
+    ({"account_type": "cash"}, "account_mismatch"),
+    ({"starting_cash": "lots"}, "account_mismatch"),
+])
+def test_a_restart_keeps_the_recorded_account(setup, stated, code):
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    before = _row(deployment_id).configuration
+    restarted = _ask(setup, action="start", deployment_id=deployment_id, **stated)
+    assert restarted.get("code") == code
+    assert _row(deployment_id).configuration == before
 
 
 def test_a_refused_gate_records_nothing(setup):
@@ -90,124 +215,81 @@ def test_a_refused_gate_records_nothing(setup):
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
-def test_a_start_needs_the_strategy_run_and_a_paper_account(setup):
-    assert _ask(setup, action="start", ir_id="leaders")["code"] == "missing_fields"
-    assert _ask(setup, action="start", ir_id="leaders", approval_run_id="nope",
-                account_profile_id="paper-1")["code"] == "not_found"
-    WorkspaceBrokerAccountReference.objects.filter(profile_id="paper-1").update(environment="live")
-    assert _start_new(setup)["code"] == "account_not_found"
+def test_a_start_needs_the_strategy_and_a_run_of_it(setup):
+    account = {"starting_cash": "100000", "account_type": "cash"}
+    assert _ask(setup, action="start", ir_id="leaders", **account)["code"] == "missing_fields"
+    assert _ask(setup, action="start", approval_run_id="approval", **account)["code"] == "missing_fields"
+    assert _ask(setup, action="start", ir_id="leaders", approval_run_id="nope", **account)["code"] == "not_found"
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
 def test_stop_and_restart_record_the_request_and_restart_rechecks_the_gate(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    stopped = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
-    assert stopped["ok"] and stopped["deployment"]["requested_action"] == "stop_and_liquidate"
+    stopped = _ask(setup, action="stop", deployment_id=deployment_id)
+    assert stopped["ok"] and stopped["deployment"]["requested_action"] == "stop"
     setup.fake.runs["approval"] = _run_row("approval", "f" * 64)
     refused = _ask(setup, action="start", deployment_id=deployment_id)
     assert refused["code"] == "run_snapshot_mismatch"
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
-    assert row.requested_action == "stop_and_liquidate"
+    assert _row(deployment_id).requested_action == "stop"
     setup.fake.runs["approval"] = _run_row("approval", setup.hash)
-    # The sale is still pending, so the start says it cancels it (#909 finding 3).
-    restarted = _ask(setup, action="start", deployment_id=deployment_id, cancel_pending_sale=True)
+    restarted = _ask(setup, action="start", deployment_id=deployment_id)
     assert restarted["deployment"]["requested_action"] == "start"
 
 
-def _account(setup, profile_id):
-    WorkspaceBrokerAccountReference.objects.create(
-        tenant=setup.tenant, created_by=setup.user, profile_id=profile_id, provider="alpaca", environment="paper")
-    return profile_id
-
-
-def _start_on(setup, profile_id):
-    return _ask(setup, action="start", ir_id="leaders", approval_run_id="approval", account_profile_id=profile_id)
-
-
 def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees_one(setup):
-    accounts = ["paper-1"] + [_account(setup, f"paper-{n}") for n in range(2, 6)]
-    first, second = (_start_on(setup, accounts[n])["deployment"]["deployment_id"] for n in range(MAX_RUNNING))
-    assert _start_on(setup, accounts[2])["code"] == "deployment_limit"
+    """Slots are the only limit: with no broker account to share, two run at once (ADR 0150)."""
+    assert not WorkspaceBrokerAccountReference.objects.exists()
+    assert MAX_RUNNING == 2
+    first, second = (_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("one", "two"))
+    assert _start_another(setup, "three")["code"] == "deployment_limit"
     assert WorkspaceDeploymentReference.objects.count() == MAX_RUNNING
     # A repeated start of a deployment that holds a slot needs no second slot.
     assert _ask(setup, action="start", deployment_id=first)["ok"]
     # A runner that reports the deployment failed frees its slot.
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="failed")
-    third = _start_on(setup, accounts[2])["deployment"]["deployment_id"]
-    assert _start_on(setup, accounts[3])["code"] == "deployment_limit"
+    _record(first, runner_status="failed")
+    assert _start_another(setup, "three")["ok"]
+    assert _start_another(setup, "four")["code"] == "deployment_limit"
     # So does a stop request, which always succeeds.
     assert _ask(setup, action="stop", deployment_id=second)["deployment"]["requested_action"] == "stop"
-    assert _start_on(setup, accounts[4])["ok"]
-    assert third
+    assert _start_another(setup, "four")["ok"]
 
 
-def test_one_paper_account_is_traded_by_one_deployment_at_a_time(setup):
-    """#917 review 2, ADR 0028 rule 6: two engines on one account each count the other's shares
-    as their own. A start is refused while another deployment holds a slot on that account."""
+def test_a_retried_start_of_a_strategy_that_holds_a_slot_is_refused(setup):
+    """#1576: a start whose answer was lost can be retried and would fill both slots."""
     first = _start_new(setup)["deployment"]["deployment_id"]
 
-    refused = _start_new(setup)
-    assert refused["code"] == "account_in_use" and refused["message"] == REFUSAL_WORDS["account_in_use"]
-    assert WorkspaceDeploymentReference.objects.count() == 1
-    assert _ask(setup, action="start", deployment_id=first)["ok"]  # its own restart is fine
+    retried = _start_new(setup)
 
-    # Sold in full, the account is free again.
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=first)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="liquidated")
-    second = _start_new(setup)
-    assert second["ok"], second
-    # And now the first can't restart onto the account the second trades.
-    assert _ask(setup, action="start", deployment_id=first)["code"] == "account_in_use"
+    assert (retried["ok"], retried["code"], retried["message"]) == (
+        False, "strategy_already_deployed",
+        "This strategy already has a paper deployment running or starting. Stop that one before you start another.")
+    assert list(WorkspaceDeploymentReference.objects.values_list("deployment_id", flat=True)) == [first]
+    # A different strategy still starts, and the full host doesn't hide the reason of a retry.
+    assert _start_another(setup, "other")["ok"]
+    assert _start_new(setup)["code"] == "strategy_already_deployed"
+    # The deployment itself starts again by its own id, and takes no second row.
+    assert _ask(setup, action="start", deployment_id=first)["ok"]
+    assert WorkspaceDeploymentReference.objects.count() == 2
 
 
-@pytest.mark.parametrize("runner_status", ["", "stopped", "failed"])
-def test_a_plain_stop_keeps_the_account_until_a_full_sale(setup, runner_status):
-    """#917 recheck, the Lead's rule: an account stays held until the runner has reported the
-    deployment stopped and it holds nothing there. A plain stop leaves positions and open orders
-    at the broker, which the backend can't see, so only a full sale frees it: before the runner
-    stops the container both engines would trade, and after it the new one would count the old
-    one's shares as its own."""
+@pytest.mark.parametrize("freed", [{"requested_action": "stop"}, {"runner_status": "stopped"},
+                                   {"runner_status": "failed"}])
+def test_a_strategy_starts_again_once_its_deployment_holds_no_slot(setup, freed):
     first = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop", deployment_id=first)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status=runner_status)
+    _record(first, runner_status="running")
+    assert _start_new(setup)["code"] == "strategy_already_deployed"
+    _record(first, **freed)
 
-    refused = _start_new(setup)
-    assert refused["code"] == "account_in_use" and refused["message"] == REFUSAL_WORDS["account_in_use"]
+    again = _start_new(setup)
 
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=first)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="liquidated")
-    assert _start_new(setup)["ok"]
-
-
-def test_a_sale_is_refused_while_another_deployment_holds_its_account(setup):
-    """#917 recheck: selling closes every position in the account, so it would close another
-    deployment's too. Starts can't put two on one account; this holds if one ever does."""
-    first = _start_new(setup)["deployment"]["deployment_id"]
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
-    other = WorkspaceDeploymentReference.objects.create(
-        tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="other",
-        configuration={"account_profile_id": "paper-1"}, requested_action="start")
-
-    refused = _ask(setup, action="stop_and_liquidate", deployment_id=first)
-
-    assert refused["code"] == "account_in_use" and refused["message"] == REFUSAL_WORDS["account_in_use"]
-    assert WorkspaceDeploymentReference.objects.get(pk=row.pk).requested_action == "start"
-    # A plain stop is always allowed: it is how an engine is taken off the account.
-    assert _ask(setup, action="stop", deployment_id=first)["ok"]
-    assert other.requested_action == "start"
+    assert again["ok"], again
+    assert again["deployment"]["deployment_id"] != first
+    assert WorkspaceDeploymentReference.objects.count() == 2
 
 
-@pytest.mark.parametrize("runner_status", ["", "failed", "partially_liquidated", "liquidation_failed"])
-def test_an_account_with_a_sale_still_to_finish_is_in_use(setup, runner_status):
-    """A pending sale sells everything in the account, and a partial one leaves shares there:
-    another deployment started on it would count them as its own."""
-    first = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=first)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status=runner_status)
-
-    assert _start_new(setup)["code"] == "account_in_use"
-
-    WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(runner_status="liquidated")
+def test_another_workspaces_deployment_doesnt_refuse_a_start(setup, tenant_factory, user):
+    WorkspaceDeploymentReference.objects.create(
+        tenant=tenant_factory(), created_by=user, deployment_id="theirs", ir_id="leaders", requested_action="start")
     assert _start_new(setup)["ok"]
 
 
@@ -240,9 +322,9 @@ def test_a_warehouse_failure_is_its_own_refusal(setup):
 def test_a_member_who_may_not_run_the_strategy_cant_start_it(setup, user_factory, tenant_membership_factory):
     other = user_factory()
     tenant_membership_factory(user=other, tenant=setup.tenant)
-    assert _start_new_as(setup, other)["code"] == "not_found"
+    assert _start_new(setup, user=other)["code"] == "not_found"
     WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
-    assert _start_new_as(setup, other)["ok"]
+    assert _start_new(setup, user=other)["ok"]
 
 
 def test_any_member_may_stop_but_selling_needs_starts_access(setup, user_factory, tenant_membership_factory):
@@ -260,7 +342,7 @@ def test_any_member_may_stop_but_selling_needs_starts_access(setup, user_factory
 def test_a_stop_never_downgrades_a_pending_stop_and_sell(setup):
     """#896 review point 3."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    _record(deployment_id, requested_action="stop_and_liquidate")
     result = _ask(setup, action="stop", deployment_id=deployment_id)
     assert result["ok"] and result["deployment"]["requested_action"] == "stop_and_liquidate"
 
@@ -271,8 +353,7 @@ def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
     first = _start_new(setup)["deployment"]["deployment_id"]
     WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(
         requested_action="stop", runner_status="stopped", heartbeat_at=timezone.now())
-    second, third = (_start_on(setup, _account(setup, f"paper-{n}"))["deployment"]["deployment_id"]
-                     for n in range(2, 2 + MAX_RUNNING))
+    second, _third = (_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("two", "three"))
     assert _ask(setup, action="start", deployment_id=first)["code"] == "deployment_limit"  # it counts
     WorkspaceDeploymentReference.objects.filter(deployment_id=second).update(runner_status="failed")
 
@@ -281,50 +362,27 @@ def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
     assert reopened["ok"], reopened
     row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
     assert (row.requested_action, row.runner_status, row.heartbeat_at) == ("start", "", None)
-    assert holds_slot(row) and _start_on(setup, _account(setup, "paper-9"))["code"] == "deployment_limit"
-    assert third
+    assert holds_slot(row) and _start_another(setup, "four")["code"] == "deployment_limit"
 
 
-def test_a_stop_and_sell_of_an_ended_deployment_is_recorded_for_the_runner(setup):
-    """#896 review point 1: the runner sells for an ended deployment too. It lists a
-    stop-and-sell whatever the status until it reports liquidated, which ends it like a stop."""
+@pytest.mark.parametrize("runner_status", ["", "running", "stopped", "failed", "partially_liquidated"])
+def test_a_stop_and_sell_isnt_available_and_changes_nothing(setup, runner_status):
+    """#1576: nothing can sell inside a simulated account yet, so the request says so (#1582 builds it)."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(
-        requested_action="stop", runner_status="failed")
+    _record(deployment_id, runner_status=runner_status)
 
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+    refused = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
 
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
-    assert (row.requested_action, row.runner_status) == ("stop_and_liquidate", "failed")
-    assert not holds_slot(row)  # selling takes no slot
-    row.runner_status = "liquidated"
-    assert not holds_slot(row)
-    assert _ask(setup, action="stop", deployment_id=deployment_id)["deployment"]["requested_action"] == (
-        "stop_and_liquidate")  # a plain stop on a liquidated deployment changes nothing
-
-
-def test_a_sale_needs_the_deployments_active_paper_account(setup):
-    """#909 finding 1: a sale with no account to sell from would retry for good."""
-    WorkspaceDeploymentReference.objects.create(
-        tenant=setup.tenant, created_by=setup.user, deployment_id="no-account", ir_id="leaders",
-        approval_run_id="approval", strategy_snapshot=setup.document, strategy_content_hash=setup.hash,
-        status="registered")
-    refused = _ask(setup, action="stop_and_liquidate", deployment_id="no-account")
-    assert refused["code"] == "nothing_to_sell" and refused["message"] == REFUSAL_WORDS["nothing_to_sell"]
-
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    WorkspaceBrokerAccountReference.objects.filter(profile_id="paper-1").update(active=False)
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["code"] == "account_not_found"
-    assert WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id).requested_action == "start"
-    assert _ask(setup, action="stop", deployment_id=deployment_id)["ok"]  # a plain stop needs no account
+    assert (refused["ok"], refused["code"]) == (False, "sale_not_available")
+    assert refused["message"] == REFUSAL_WORDS["sale_not_available"]
+    assert (_row(deployment_id).requested_action, _row(deployment_id).runner_status) == ("start", runner_status)
+    assert _ask(setup, action="stop", deployment_id=deployment_id)["ok"]  # a plain stop always is
 
 
 def test_a_sale_the_runner_reported_done_is_refused(setup):
     """#909 finding 5: asking again for a finished sale did nothing and said ok."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]  # still pending
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="liquidated")
+    _record(deployment_id, requested_action="stop_and_liquidate", runner_status="liquidated")
 
     refused = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
 
@@ -334,8 +392,7 @@ def test_a_sale_the_runner_reported_done_is_refused(setup):
 def test_a_start_cancels_a_pending_sale_only_when_asked_to(setup):
     """#909 finding 3: a start replaces a pending stop-and-sell, so it must say so."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="failed")
+    _record(deployment_id, requested_action="stop_and_liquidate", runner_status="failed")
 
     refused = _ask(setup, action="start", deployment_id=deployment_id)
     assert refused["code"] == "sale_pending" and refused["message"] == REFUSAL_WORDS["sale_pending"]
@@ -348,29 +405,10 @@ def test_a_start_cancels_a_pending_sale_only_when_asked_to(setup):
     assert (row.requested_action, row.runner_status) == ("start", "")
 
 
-@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed"])
-def test_after_a_partial_or_given_up_sale_another_sale_may_be_asked_for(setup, ended_sale):
-    """#917 review 1, #942: a sale that closed only some positions, or that the runner gave up on,
-    isn't done; already_sold is only for a full one. Asking again clears the runner's status, so
-    the runner lists the new sale and it shows as pending."""
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(
-        runner_status=ended_sale, heartbeat_at=timezone.now())
-
-    again = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
-
-    assert again["ok"], again
-    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
-    assert (row.requested_action, row.runner_status, row.heartbeat_at) == ("stop_and_liquidate", "", None)
-    assert not holds_slot(row)
-
-
-@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed"])
+@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed", "liquidation_unknown"])
 def test_a_start_after_a_partial_or_given_up_sale_cancels_nothing_pending(setup, ended_sale):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status=ended_sale)
+    _record(deployment_id, requested_action="stop_and_liquidate", runner_status=ended_sale)
 
     started = _ask(setup, action="start", deployment_id=deployment_id)
 
@@ -380,29 +418,28 @@ def test_a_start_after_a_partial_or_given_up_sale_cancels_nothing_pending(setup,
 
 def test_a_start_after_a_finished_sale_cancels_nothing(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
-    WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(runner_status="liquidated")
+    _record(deployment_id, requested_action="stop_and_liquidate", runner_status="liquidated")
 
     started = _ask(setup, action="start", deployment_id=deployment_id)
 
     assert started["ok"] and started["cancelled_sale"] is False
 
 
-def _start_new_as(setup, user):
-    return _ask(setup, user=user, action="start", ir_id="leaders", approval_run_id="approval",
-                account_profile_id="paper-1")
-
-
 def test_a_deployment_registered_without_an_account_takes_one_at_its_first_start(setup):
-    row = WorkspaceDeploymentReference.objects.create(
+    """``POST live/deployments`` registers; the first start completes what it started with."""
+    WorkspaceDeploymentReference.objects.create(
         tenant=setup.tenant, created_by=setup.user, deployment_id="registered", ir_id="leaders",
         approval_run_id="approval", strategy_snapshot=setup.document, strategy_content_hash=setup.hash,
-        status="registered")
-    assert _ask(setup, action="start", deployment_id="registered")["code"] == "account_missing"
-    started = _ask(setup, action="start", deployment_id="registered", account_profile_id="paper-1")
-    assert started["ok"] and started["deployment"]["account_profile_id"] == "paper-1"
-    row.refresh_from_db()
-    assert row.requested_action == "start"
+        status="registered", configuration={"note": "kept"})
+    assert _ask(setup, action="start", deployment_id="registered")["code"] == "cash_missing"
+    assert _ask(setup, action="start", deployment_id="registered", starting_cash="5")["code"] == "account_type_missing"
+    with patch("django.utils.timezone.now", return_value=THURSDAY_EVENING):
+        started = _ask(setup, action="start", deployment_id="registered", starting_cash="5000", account_type="cash")
+    assert started["ok"], started
+    config = _row("registered").configuration
+    assert {key: config[key] for key in ("note", "starting_cash", "account_type", "start_session", "benchmark")} == {
+        "note": "kept", "starting_cash": 5000.0, "account_type": "cash", "start_session": "2026-12-18",
+        "benchmark": "SPY"}
 
 
 def test_unknown_actions_and_other_tenants_deployments_are_refused(setup, tenant_factory, user):
@@ -435,6 +472,45 @@ def test_the_mutation_needs_a_member_and_returns_the_request(setup, user_factory
     stranger.force_authenticate(user=user_factory())
     body = stranger.post("/api/graphql/", {"query": REQUEST, "variables": variables}, format="json").json()
     assert body.get("errors") and not (body.get("data") or {}).get("sigmarailRequestDeployment")
+
+
+START = """
+  mutation Start($tenantId: ID!, $cash: String, $type: String) {
+    sigmarailRequestDeployment(tenantId: $tenantId, action: "start", irId: "leaders", approvalRunId: "approval",
+                               startingCash: $cash, accountType: $type)
+  }
+"""
+
+READ = """
+  query Read($tenantId: ID!, $id: String!) { sigmarailLiveDeployment(tenantId: $tenantId, deploymentId: $id) }
+"""
+
+
+def test_graphql_starts_with_a_stated_account_and_serves_what_it_started_with(setup, monkeypatch):
+    monkeypatch.setenv("SIGMARAIL_BUILD_REVISION", "a" * 40)
+    monkeypatch.setenv("LEAN_IMAGE", "lean@sha256:first")
+    tenant_id = to_global_id("TenantType", setup.tenant.id)
+
+    def ask(query, **variables):
+        body = setup.api.post("/api/graphql/", {"query": query, "variables": {"tenantId": tenant_id, **variables}},
+                              format="json").json()
+        assert not body.get("errors"), body
+        return next(iter(body["data"].values()))
+
+    with (patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={"metrics": {}}),
+          patch("apps.sigmarail_bridge.promotion_gate._clickhouse_client", return_value=setup.fake),
+          patch("apps.sigmarail_bridge.graphql._clickhouse_client", side_effect=ConnectionError("synthetic")),
+          patch("django.utils.timezone.now", return_value=THURSDAY_EVENING)):
+        refused = ask(START, type="cash")
+        assert refused["message"] == REFUSAL_WORDS["cash_missing"]
+        started = ask(START, cash="250000", type="cash")
+        served = ask(READ, id=started["deployment"]["deployment_id"])
+
+    assert (served["starting_cash"], served["account_type"], served["can_sell"]) == (250000.0, "cash", False)
+    assert served["strategy_content_hash"] == setup.hash
+    assert served["configuration"] == {
+        "starting_cash": 250000.0, "account_type": "cash", "start_session": "2026-12-18", "benchmark": "SPY",
+        "costs": {"slippage_bps": 5}, "code_revision": "a" * 40, "lean_image": "lean@sha256:first"}
 
 
 @pytest.mark.django_db(transaction=True)
