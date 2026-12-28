@@ -262,7 +262,11 @@ def record_validator_decision(tenant, user, *, ir_id, content_hash, decision, ru
     content_hash = str(content_hash).strip()
     run_ids = list(dict.fromkeys(str(r).strip() for r in (run_ids or []) if str(r).strip()))
     if not run_ids:
-        return _refused("invalid_input", "runIds names the runs the Validator reproduced or examined.")
+        return _refused(
+            "invalid_input",
+            "A Validator review must name at least one run of this version that the reviewer reproduced or examined. "
+            "List the run IDs in runIds.",
+        )
     found = set(WorkspaceBacktestReference.objects.filter(
         tenant=tenant, ir_id=strategy.ir_id, strategy_content_hash=content_hash, run_id__in=run_ids,
     ).values_list("run_id", flat=True))
@@ -281,13 +285,13 @@ def override_rejection(tenant, user, *, rejection_id, reason) -> dict[str, Any]:
     action: its mutation is no Apollo operation, so the MCP can't call it."""
     if not TenantMembership.objects.filter(tenant=tenant, user=user, role=TenantUserRole.OWNER,
                                            is_accepted=True).exists():
-        return _refused("owner_only", "Only the workspace's owner may override a Validator rejection.")
+        return _refused("owner_only", "Only the workspace's owner can override a Validator review's rejection.")
     reason, refused = _text(reason, "reason")
     if refused:
         return refused
     rejection = ValidatorDecision.objects.filter(tenant=tenant, id=_uuid(rejection_id)).first()
     if rejection is None:
-        return _refused("not_found", "No Validator decision with that rejectionId in this workspace.")
+        return _refused("not_found", "That rejection wasn't found in this workspace. Reload the page and try again.")
     if rejection.decision != "reject":
         return _refused("not_a_rejection", "Only a rejection can be overridden.")
     row = ValidatorOverride.objects.create(tenant=tenant, user=user, rejection=rejection, reason=reason)

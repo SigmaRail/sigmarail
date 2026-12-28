@@ -1,4 +1,4 @@
-# Record the Validator's accept or reject on one strategy version (ADR 0037), naming the runs of that version it reproduced or examined; a rejection lists its reasons. Paper needs the Validator's accept; a rejection stands until the owner overrides it, and a later accept doesn't clear it. This records only; it never promotes a strategy or places trades, and only the owner can override a rejection, in Studio.
+# Record a Validator review's accept or reject on one strategy version (ADR 0037), naming the runs of that version the reviewer reproduced or examined; a rejection lists its reasons. A paper start needs a Validator review that accepted the version or, if any review rejected it, the workspace owner's override of each rejection; a later accept doesn't clear a rejection. This records only; it never promotes a strategy or places trades, and only the workspace's owner can override a rejection, in Studio.
 mutation RecordSigmaRailValidatorDecision(
   $tenantId: ID!
   $irId: String!
