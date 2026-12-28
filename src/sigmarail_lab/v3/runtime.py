@@ -260,7 +260,8 @@ class StrategyRuntime:
         self.params = param_values(self.doc, dict(params))
         self.capture = capture
         #: On paper, each symbol's split ratio after the data date, which the harness sets before
-        #: each decision. ``None`` in a backtest: every split since the last decision is.
+        #: each decision. ``None`` in a backtest: under before_open every split since the last
+        #: decision is, under at_close none.
         self.splits_after_data: Mapping[str, float] | None = None
         #: The run's data dates in order: its trading sessions, for counting sessions (ADR 0096).
         self._data_dates = sorted(capture.members)
@@ -944,13 +945,11 @@ class StrategyRuntime:
             return 1.0
         raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
-    def _split_in_close(self, context: DecisionContext, symbol: str) -> float:
-        """On paper, the ratio of the splits already in the data date's close that the book hasn't
-        applied yet: the close times it is in the book's shares, so a split doesn't move a
-        position's highest or lowest price (ADR 0150 rule 3). 1 in a backtest."""
-        if self.splits_after_data is None:
-            return 1.0
-        return float(context.splits.get(symbol, 1.0)) / self._split_after_data(context, symbol)
+    def _split_in_close(self, context: DecisionContext, symbol: str) -> bool:
+        """Whether the data date's close already includes a split the book hasn't applied yet.
+        Under at_close every split since the last decision is in it (ADR 0096 rule 4); under
+        before_open only paper's file can hold one (ADR 0150 rule 3), never a backtest's bar."""
+        return float(context.splits.get(symbol, 1.0)) != self._split_after_data(context, symbol)
 
     def _price(self, symbol: str) -> float:
         price = self.book.last_prices.get(symbol)
@@ -968,7 +967,10 @@ class StrategyRuntime:
         self.book.begin_session(context.data_through, sessions=1 if previous is None
                                 else self._sessions_between(previous, context.data_through))
         for symbol, bar in context.bars.items():
-            self.book.mark(symbol, bar.close * self._split_in_close(context, symbol))
+            # A close already in new shares can't mark a position still in old ones: ``split``
+            # below marks it once the book has every split, exactly as it is (#1607).
+            if not self._split_in_close(context, symbol):
+                self.book.mark(symbol, bar.close)
         # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
         # (the fills since the last decision precede it).
         fills, self._held_fills = [*self._held_fills, *context.fills], []

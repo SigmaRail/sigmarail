@@ -372,6 +372,11 @@ def test_a_split_the_file_lists_does_not_change_its_close(paper):
     # A second 2-for-1 after the file's date: 40 shares at 25, and the 51 is 25.5. 500 + 40 x 25.5.
     pytest.param(10, 51.0, [("2025-06-05", 2.0), ("2025-06-06", 2.0)], (40, 25.0, 25.5, 25.0, 1520.0),
                  id="2-for-1-and-another-after-the-file"),
+    # 3-for-1 to a new high: it is the file's close exactly, though 43.58 x 3 / 3 isn't 43.58.
+    pytest.param(10, 43.58, [("2025-06-05", 3.0)], (30, 100 / 3, 43.58, 100 / 3, 500 + 30 * 43.58), id="3-for-1"),
+    # Then a 2-for-1 after the file's date: 60 shares, and the 43.58 is 21.79.
+    pytest.param(10, 43.58, [("2025-06-05", 3.0), ("2025-06-06", 2.0)],
+                 (60, 100 / 6, 21.79, 100 / 6, 500 + 60 * 21.79), id="3-for-1-and-another-after-the-file"),
 ])
 def test_shares_held_across_a_split_in_the_files_close_keep_their_highest_and_lowest_price(
         paper, held, close, splits, after):
