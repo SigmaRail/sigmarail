@@ -38,4 +38,4 @@ Do not paste whole design documents or conversation history into the brief. The 
 
 ## Implementation work
 
-Implementation is tracked by GitHub issues labeled `design`. Each issue and PR names the records it implements. Report any gap found during implementation as a proposed record or a PR comment, not as an undocumented code choice.
+Implementation is tracked by GitHub issues labeled `design`. Each issue and PR names the records it implements. Report any gap found during implementation on the issue, not as an undocumented code choice.

@@ -9,7 +9,7 @@ The owner's rules of 2026-12-28 ([#1636](https://github.com/SigmaRail/sigmarail/
 1. **Decide in the issue.** The proposal, the discussion and the owner's yes stay on the GitHub issue. A decision reached in a chat is quoted there. The Lead runs the `scope-critic` and, for a contract, the `spec-checker` on the issue before the build starts.
 2. **Write a record only for a contract, or a choice that is costly to reverse.** Any other decision stays in its issue.
 3. **Write the record in the pull request that builds it.** There are no record-only pull requests. Copy [template.md](template.md) to the next free number (check open pull requests too) with status `Proposed`, link the issue and the section of `docs/architecture/` it implements, and add its index row.
-4. **Accept before the merge.** The Lead accepts a record under ADR 0065 rule 8; a removal, rename or redefinition of a contract surface still needs the owner's yes (ADR 0066), quoted with its link. Set the status to `Accepted` with the date and the pull request, which then merges under the usual checks and approvals.
+4. **Accept before the merge.** A record is accepted once the owner agrees, or the Lead accepts it under ADR 0065 rule 8; a removal, rename or redefinition of a contract surface still needs the owner's yes (ADR 0066), quoted with its link. Set the status to `Accepted` with the date and the pull request, which then merges under the usual checks and approvals.
 5. **Change:** never rewrite an accepted record's decision. Write a new record, in the pull request that builds the change, and set the old one to `Superseded by NNNN`.
 6. **Issues track what is built.** The pull request cites its record and closes its issue. When it builds only part of a record, an open issue names the rest.
 

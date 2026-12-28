@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Write proposed SigmaRail design records (one decision each) for a contract or authoring change, spec-checked against accepted records. Give it the issue and the area.
+description: Write SigmaRail design proposals on the issue (one decision each) for a contract or authoring change, spec-checked against accepted records, and the record in the pull request that builds it. Give it the issue and the area.
 model: claude-opus-5-6
 effort: medium
 ---
