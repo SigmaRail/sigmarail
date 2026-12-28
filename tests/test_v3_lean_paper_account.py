@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_lab.v3 import account_file, paper_clock
+from sigmarail_lab.v3 import account_file, paper_account, paper_clock
 from sigmarail_lab.v3.decision import OrderIntent
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_minute_fills import _stubs
@@ -35,23 +35,27 @@ class _Cash:
 
 
 class _Runtime:
-    """The strategy's state is its stop prices."""
+    """The strategy's state: its stop prices, the once rules that fired, its pending orders and the
+    data dates it has counted."""
 
     def __init__(self, stops):
-        self.records, self.skipped = [], []
+        self.records = []
         self.capture = types.SimpleNamespace(cost_row=lambda day, ticker: {"avg_vol_20d": 400.0},
                                              classification={})
         self.restore({"stops": stops})
 
     def snapshot(self, fills=(), splits=None):
-        return {"stops": {t: p.stop for t, p in self.book.positions.items()}}
+        return {"stops": {t: p.stop for t, p in self.book.positions.items()}, "fired": list(self.fired),
+                "pending": list(self.pending), "dates": list(self.dates)}
 
     def restore(self, state):
+        self.fired, self.pending, self.dates = (list(state.get(k, ())) for k in ("fired", "pending", "dates"))
         self.book = types.SimpleNamespace(orders={}, positions={
             t: types.SimpleNamespace(stop=stop, stop_attached=True) for t, stop in state["stops"].items()})
 
     def note_skipped_data_date(self, day):
-        self.skipped.append(day)
+        if day.isoformat() not in self.dates:
+            self.dates.append(day.isoformat())
 
 
 class Paper(World):
@@ -328,6 +332,27 @@ def test_a_stop_that_sold_in_part_today_does_not_sell_again_after_a_restart(pape
     assert third.stops() == [(6, 45.0)]
 
 
+def test_a_stop_that_sold_in_part_and_is_refused_after_a_restart_is_replaced_and_sells(paper, monkeypatch):
+    first = _decided(paper, stops={"AAA": 45.0}, AAA=10)
+    _limit_of_4(first)
+    first.trade("AAA", "09:30", 44.0, 44.5, 43.5, 44.0)
+    first.run(WED, "09:29", "09:33")
+    assert first.fills == [("Wed 09:31", "protective_stop", -4, 44.0)]
+
+    refused = types.SimpleNamespace(OrderId=-1, SubmitRequest=types.SimpleNamespace(
+        Response=types.SimpleNamespace(ErrorMessage="no")))
+    monkeypatch.setattr(paper_account.PaperAccount, "_send", lambda self, record, quantity: refused)
+    again = paper(WED, "11:00")
+    again.trade("AAA", "11:01", 43.0, 43.5, 42.5, 43.0)
+    again.run(WED, "11:00", "11:05")
+
+    alerts = [line for line in _lines(again.monitor / "alerts.jsonl") if line["kind"] != "order"]
+    assert [line["kind"] for line in alerts] == ["not_placed_again", "late_stop"]
+    assert alerts[0]["message"] == paper_clock.stop_not_placed_again_words("AAA", 4, 6)
+    assert again.fills == [("Wed 11:02", "protective_stop", -6, 43.0)]
+    assert again.amounts() == (0.0, 434.0, {})  # 4 at 44 and 6 at 43
+
+
 def test_a_buy_that_filled_in_part_keeps_its_fill_and_never_fills_again(paper):
     first = _decided(paper, cash=1000.0)
     _limit_of_4(first)
@@ -468,6 +493,156 @@ def test_each_session_that_passed_with_no_decision_is_recorded_once_with_an_aler
     assert _alerts(again) == [("session_skipped", None, session) for session in missed]
 
 
+# ----- a decision the engine didn't finish -------------------------------------------------------------
+
+
+class _Stopped(BaseException):
+    """The process is gone: nothing after this line runs."""
+
+
+def _decides(paper, day=WED):
+    """A strategy that buys 5 BBB once, at 09:00 on ``day`` with the data it needs. It uses up its
+    once rule and notes the order as pending while it decides, as the runtime does."""
+    algorithm, runtime = paper.algorithm, paper.algorithm._runtime
+    previous = paper._session(datetime(day.year, day.month, day.day), -1).date()
+
+    def decide(context):
+        runtime.note_skipped_data_date(context.data_through)
+        if "buy_once" in runtime.fired:
+            return []
+        runtime.fired.append("buy_once")
+        runtime.pending.append("BBB")
+        return [OrderIntent("BBB", 5, "moo", "v3:buy_once")]
+    algorithm._decide = decide
+    algorithm._package.strategy, algorithm._package.params = {}, {}
+    algorithm._read_capture_file = lambda previous: ("sha256:capture", None)
+    algorithm._subscribe_new_tickers = lambda previous: []
+    algorithm._benchmark = {"closes": [{"session": previous.isoformat()}]}
+    paper.at(day, "09:00")
+    return paper
+
+
+def _stopped_while_deciding(paper):
+    first = paper(WED, "08:59", cash=1000.0, stops={"AAA": 45.0}, AAA=10)
+    first.algorithm._protection_pass()
+    decide = _decides(first).algorithm._decide
+
+    def stops(context):
+        decide(context)
+        raise _Stopped
+    first.algorithm._decide = stops
+    with pytest.raises(_Stopped):
+        first.algorithm._decide_session()
+    return first
+
+
+def _session_files(paper):
+    return sorted(path.name for path in (paper.results / "sessions").glob("20*"))
+
+
+@pytest.mark.parametrize("day, clock, missed", [
+    (WED, "09:05", []), (WED, "16:30", []), (FRI, "08:00", ["2025-06-05"]),
+], ids=["the same morning", "later that day", "a later day"])
+def test_a_decision_the_engine_stopped_in_is_skipped_for_that_reason_and_never_made_again(paper, day, clock, missed):
+    _stopped_while_deciding(paper)
+
+    for _ in range(2):
+        again = paper(day, clock)
+        again.algorithm._protection_pass()
+
+    unfinished = "the engine stopped while the strategy was deciding, and an unfinished decision isn't made again"
+    assert _sessions(again) == [("2025-06-04", unfinished)] + [(s, paper_clock.MISSED_DECISION_REASON) for s in missed]
+    assert [line["message"] for line in _lines(again.monitor / "alerts.jsonl")] == [
+        paper_clock.unfinished_decision_words(WED)] + [
+        paper_clock.missed_decision_words(date.fromisoformat(s), first_start=False) for s in missed]
+    assert again.amounts() == (1000.0, 0.0, {"AAA": 10})
+    assert again.waiting() == [("stop", "AAA", -10, "2025-06-04")]
+    assert again.saved()["state"]["fired"] == [] and again.saved()["state"]["dates"][0] == "2025-06-03"
+    assert _session_files(again) == [f"{s}.json" for s in ["2025-06-04", *missed]]  # the note is gone
+
+
+def test_the_note_that_a_decision_began_is_on_disk_also_while_the_account_cannot_be_saved(paper):
+    first = paper(WED, "08:59", cash=1000.0)
+    first.algorithm._protection_pass()
+    first.algorithm._account._fill_on_its_way = lambda: True
+    seen = []
+    _decides(first).algorithm._decide = lambda context: seen.append(_session_files(first)) or []
+    first.algorithm._decide_session()
+    assert seen == [["2025-06-04.deciding"]]
+    assert _session_files(first) == ["2025-06-04.decided", "2025-06-04.json"]
+
+
+def test_a_decision_whose_note_cannot_be_written_does_not_begin(paper, monkeypatch, harness):  # noqa: F811
+    first = paper(WED, "08:59", cash=1000.0)
+    first.algorithm._protection_pass()
+    _decides(first)
+    write = harness._write_durable
+
+    def full(path, data):
+        if path.suffix == ".deciding":
+            raise OSError("no space left")
+        write(path, data)
+    monkeypatch.setattr(harness, "_write_durable", full)
+    with pytest.raises(OSError, match="no space left"):
+        first.algorithm._decide_session()
+    assert first.algorithm._runtime.fired == [] and first.waiting() == [] and _session_files(first) == []
+
+
+def _stopped_between_the_mark_and_the_state(paper):
+    first = paper(WED, "08:59", cash=1000.0)
+    first.algorithm._protection_pass()
+    algorithm, written = _decides(first).algorithm, []
+
+    def one_of_two(name):
+        write = getattr(algorithm, name)
+
+        def step(*args):
+            if written:
+                raise _Stopped
+            write(*args)
+            written.append(name)
+        return step
+    for name in ("_write_decided_marker", "_save_state"):
+        setattr(algorithm, name, one_of_two(name))
+    with pytest.raises(_Stopped):
+        algorithm._decide_session()
+
+
+def test_a_stop_between_the_mark_and_the_state_keeps_the_account_from_before_the_decision(paper):
+    _stopped_between_the_mark_and_the_state(paper)
+    again = paper(WED, "09:05")
+    again.algorithm._protection_pass()
+
+    state = again.saved()["state"]
+    assert (state["fired"], state["pending"], state["dates"]) == ([], [], ["2025-06-03"])
+    assert again.waiting() == [] and again.amounts() == (1000.0, 0.0, {})
+    record = json.loads((again.results / "sessions" / "2025-06-04.json").read_text())["decision"]
+    assert (record["skipped"], record["interrupted"], record["order_ids"]) == (False, True, [])
+    (alert,) = _lines(again.monitor / "alerts.jsonl")
+    assert (alert["kind"], alert["message"]) == ("session_record", paper_clock.interrupted_decision_words(WED))
+
+
+@pytest.mark.parametrize("stopped, kind", [
+    (_stopped_while_deciding, "session_skipped"), (_stopped_between_the_mark_and_the_state, "session_record")],
+    ids=["before the mark", "after the mark"])
+def test_the_session_after_an_unfinished_one_decides_as_usual(paper, stopped, kind):
+    stopped(paper)
+    again = paper(WED, "09:05")
+    again.algorithm._protection_pass()
+
+    _decides(again, THU).algorithm._decide_session()
+    third = paper(THU, "09:05")
+    third.algorithm._protection_pass()
+
+    record = json.loads((third.results / "sessions" / "2025-06-05.json").read_text())["decision"]
+    assert record["skipped"] is False and "interrupted" not in record and len(record["order_ids"]) == 1
+    assert ("moo", "BBB", 5, "2025-06-05") in third.waiting()  # the once rule was still there to fire
+    state = third.saved()["state"]
+    assert (state["fired"], state["pending"], state["dates"]) == (["buy_once"], ["BBB"], ["2025-06-03", "2025-06-04"])
+    assert _alerts(third) == [(kind, None, "2025-06-04")]
+    assert [n for n in _session_files(third) if n.endswith(".deciding")] == []
+
+
 def test_a_first_start_after_nine_says_the_first_decision_is_the_next_session(paper):
     first = paper(WED, "11:00")
     first.algorithm._protection_pass()
@@ -512,6 +687,9 @@ def test_the_alerts_words_are_the_agreed_ones():
     assert paper_clock.expired_while_down_words("BBB", -5, -2, "2025-06-04") == fixture["expired_while_down"]
     assert paper_clock.not_placed_again_words("AAA", -5, "2025-06-04") == fixture["not_placed_again"]
     assert paper_clock.late_stop_words("AAA", -10, 45.0, 41.0) == fixture["late_stop"]
+    assert paper_clock.unfinished_decision_words(WED) == fixture["unfinished_decision"]
+    assert paper_clock.stop_not_placed_again_words("AAA", -4, 6) == fixture["stop_not_placed_again"]
+    assert paper_clock.interrupted_decision_words(WED) == fixture["interrupted_decision"]
     assert paper_clock.MISSED_DECISION_REASON == (
         "the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't made later")
 
@@ -528,5 +706,7 @@ def test_the_alerts_words_for_a_buy_and_for_one_share():
         "BBB: after a restart, SigmaRail couldn't place the order to buy 1 share for 2025-06-04 again, so it won't be "
         "filled. The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this "
         "shouldn't happen.")
+    assert paper_clock.stop_not_placed_again_words("AAA", -1, -1).startswith(
+        "AAA: a protective stop had sold 1 share before a restart, and SigmaRail couldn't place it again for the other 1. ")
     assert paper_clock.late_stop_words("AAA", -1, 45.0, 41.5).startswith(
         "AAA: a protective stop sold 1 share late, at $41.50. Its stop price is $45.00. ")

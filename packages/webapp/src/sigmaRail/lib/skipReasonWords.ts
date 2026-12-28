@@ -20,7 +20,13 @@ export function firstStartedAfter(text: string): boolean {
   return /deployment started after 09:00 ET/.test(text);
 }
 
+/** Whether the engine stopped during a paper decision, which isn't made again (#1580). */
+export function stoppedWhileDeciding(text: string): boolean {
+  return /stopped while the strategy was deciding/.test(text);
+}
+
 function paperWords(text: string): string {
+  if (stoppedWhileDeciding(text)) return "the engine stopped while the strategy was deciding";
   if (engineWasDown(text)) return "the engine wasn't running at 09:00 ET, when the decision is made";
   if (firstStartedAfter(text)) return "the deployment started after 09:00 ET, when the decision is made";
   if (startedTooLate(text)) return "the decision didn't start before 09:25 ET, the limit for trading at the open";

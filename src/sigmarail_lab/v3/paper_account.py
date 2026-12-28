@@ -284,8 +284,11 @@ class PaperAccount:
             order_id = refused_id
             reason = str(ticket.SubmitRequest.Response.ErrorMessage or "refused")
             record.update(status="rejected", events=[*record["events"], self._event("rejected", reason)])
-            algorithm._alert(paper_clock.NOT_PLACED_AGAIN, paper_clock.not_placed_again_words(ticker, rest, session),
-                             ticker=ticker, session=session)
+            # A stop comes here only when it sold in part today; the protection replaces it.
+            words = (paper_clock.stop_not_placed_again_words(ticker, int(record["fill_quantity"] or 0), rest)
+                     if record["order_type"] == PROTECTIVE_STOP
+                     else paper_clock.not_placed_again_words(ticker, rest, session))
+            algorithm._alert(paper_clock.NOT_PLACED_AGAIN, words, ticker=ticker, session=session)
         record["order_id"] = order_id
         algorithm._orders[order_id] = record
         if order_id > 0:

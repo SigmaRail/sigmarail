@@ -49,6 +49,9 @@ from sigmarail_lab.v3.run_package import (
 
 #: ``sessions/<session>.decided``: the session was decided and its orders may be at the broker.
 DECIDED_SUFFIX = ".decided"
+#: ``sessions/<session>.deciding``: a decision for the session began. Alone, without the marker or
+#: the session's file, it says the engine stopped while the strategy was deciding (#1580).
+DECIDING_SUFFIX = ".deciding"
 #: Strategy section 4.7 decides 30 minutes before the open.
 DECISION_MINUTES_BEFORE_OPEN = 30
 SESSIONS_ARTIFACT = "sigmarail-v3-sessions.json"
@@ -1051,7 +1054,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._write_engine_status(force=True)
 
     def _session_recorded(self, session):
-        """The session has its record: the saved account, now with the decision's orders, says so."""
+        """The session has its record: the saved account, now with the decision's orders, says so,
+        and the note that its decision began has done its work."""
+        self._deciding_note(session).unlink(missing_ok=True)
         account = getattr(self, "_account", None)
         if account is not None:
             account.last_session = max(account.last_session or session, session)
@@ -1156,20 +1161,56 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "sha256": "sha256:" + hashlib.sha256(raw).hexdigest()})
         self._alert("session_record", f"{PAPER_SESSIONS_DIR}/{name} had no index line; added", session=session)
 
+    def _deciding_note(self, session):
+        return self._paper_sessions_dir() / f"{session}{DECIDING_SUFFIX}"
+
+    def _note_deciding(self, now):
+        """Say on disk that today's decision begins, before any of it runs: a restart that finds
+        only this never decides the session again, and says why it was skipped (#1580). It is a
+        file of its own, so it doesn't wait for a moment when the account can be saved. A decision
+        whose note can't be written doesn't begin."""
+        session, directory = now.date(), self._paper_sessions_dir()
+        if session in self._decided_sessions or any(
+                (directory / f"{session.isoformat()}{suffix}").exists()
+                for suffix in (".json", DECIDED_SUFFIX, DECIDING_SUFFIX)):
+            return
+        note = {"session": session.isoformat(), "began": now.isoformat()}
+        _write_durable(self._deciding_note(session.isoformat()), json.dumps(note, sort_keys=True).encode("utf-8"))
+        self._deciding = session
+
+    def _decision_was_cut_short(self, session, now):
+        """Whether this session's decision began and never reached its marker. Today's own note
+        only says that the decision is running now."""
+        running = session == now.date() and session == getattr(self, "_deciding", None)
+        return not running and self._deciding_note(session.isoformat()).exists()
+
+    def _skip_unfinished_decision(self, session, previous):
+        self._runtime.note_skipped_data_date(previous)
+        self._skip_session({"session": session.isoformat(), "data_through": previous.isoformat()},
+                           paper_clock.UNFINISHED_DECISION_REASON,
+                           message=paper_clock.unfinished_decision_words(session))
+
     def _write_decided_marker(self, record):
-        """``sessions/<session>.decided``, written and synced before the first order is sent: a
-        restart after it never decides the session again (#896 finding 4)."""
+        """``sessions/<session>.decided``, written and synced before the decision's state is saved
+        and its first order is sent: a restart after it never decides the session again (#896
+        finding 4, #1580)."""
         path = self._paper_sessions_dir() / f"{record['session']}{DECIDED_SUFFIX}"
         _write_durable(path, json.dumps(record, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8"))
 
     def _write_interrupted_session(self, session):
         """The process stopped after deciding and before the session's file: its orders may be
         at the broker, so it isn't decided again. Its file records the decision as interrupted;
-        the orders it did send come back as orders of an earlier process (#224)."""
+        the orders it did send come back as orders of an earlier process (#224). When it stopped
+        before the decision's state was saved, the state is the one from before the decision: the
+        orders it meant to send and the once rules it used up aren't in it (#1580)."""
         record = json.loads((self._paper_sessions_dir() / f"{session}{DECIDED_SUFFIX}").read_text(encoding="utf-8"))
         record.update({"interrupted": True, "order_ids": []})
-        self._alert("session_record", f"session {session} stopped while placing its orders; not decided again",
+        self._alert("session_record", paper_clock.interrupted_decision_words(date.fromisoformat(session)),
                     session=session)
+        if getattr(self, "_account", None) is not None:
+            # The session counts, also when the state is from before its decision.
+            self._runtime.note_skipped_data_date(date.fromisoformat(record["data_through"]))
+            self._save_state()
         self._write_paper_session(record, interrupted=True)
 
     def _paper_sessions_dir(self):
@@ -1240,8 +1281,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if getattr(self, "_paper", False):
                 # Nothing ran at the last close: its orders expire before this decision reads them.
                 # A pause can also have passed over whole sessions; each gets its record first.
-                self._live_protection().run(lambda: (self._settle_orders(now.date()), self._settle_cash(now),
-                                                     self._record_missed_sessions(now)))
+                # The note is first, but after the account is put back: a start tells a new
+                # deployment by its empty sessions folder.
+                self._live_protection().run(lambda: (self._note_deciding(now), self._settle_orders(now.date()),
+                                                     self._settle_cash(now), self._record_missed_sessions(now)))
             # One pass at a time over the orders and the stops: the broker's events wait (#896).
             return self._live_protection().run(lambda: self._decide_session_now(now))
         return self._decide_session_now(now)
@@ -1252,9 +1295,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._account.settle(now)
 
     def _record_missed_sessions(self, now):
-        """Record each session no decision ran for, with an alert (ADR 0150 rule 7, #1580): those
-        a stop or a pause passed over whole, and today's when the engine started at or after its
-        decision time, since LEAN runs no event from before its start."""
+        """Record each session no decision ran for or finished, with an alert (ADR 0150 rule 7,
+        #1580): those a stop or a pause passed over whole, and today's when the engine started at
+        or after its decision time, since LEAN runs no event from before its start."""
         account = getattr(self, "_account", None)
         if account is None or self._decide_mode != "before_open":
             return
@@ -1274,6 +1317,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             else:
                 previous = _as_date(self.Securities[self._anchor].Exchange.Hours.GetPreviousTradingDay(
                     datetime(day.year, day.month, day.day)))
+                if self._decision_was_cut_short(day, now):
+                    self._skip_unfinished_decision(day, previous)
+                    continue
                 self._runtime.note_skipped_data_date(previous)
                 self._skip_session({"session": name, "data_through": previous.isoformat()},
                                    paper_clock.MISSED_DECISION_REASON, message=paper_clock.missed_decision_words(
@@ -1331,6 +1377,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if (directory / f"{session.isoformat()}{DECIDED_SUFFIX}").exists():
                 # #896 finding 4: stopped while placing; what was sent stands and isn't sent again.
                 return self._write_interrupted_session(session.isoformat())
+            if self._decision_was_cut_short(session, now):
+                return self._skip_unfinished_decision(session, previous)
             if mode == "before_open":
                 hour, minute, second = BEFORE_OPEN_DEADLINE
                 if now >= datetime(session.year, session.month, session.day, hour, minute, second):
@@ -1392,12 +1440,6 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._split_marks = {}
         self._fills_since_decision = []
         intents = list(self._decide(context))
-        if getattr(self, "_state_key", None) is not None:
-            # The orders this decision records as pending are in the state: after a restart,
-            # their fills explain the broker's positions (ADR 0012).
-            if getattr(self, "_account", None) is not None:
-                self._account.note_decision()
-            self._save_state()
         record.update(
             {
                 "skipped": False,
@@ -1410,8 +1452,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             }
         )
         if getattr(self, "_paper", False):
-            # #896 finding 4: the session counts as decided before its first order is sent.
+            # #896 finding 4: the session counts as decided before its first order is sent, and
+            # before its state is saved, so no restart applies the decision twice (#1580).
             self._write_decided_marker(record)
+        if getattr(self, "_state_key", None) is not None:
+            # The orders this decision records as pending are in the state: after a restart,
+            # their fills explain the broker's positions (ADR 0012).
+            if getattr(self, "_account", None) is not None:
+                self._account.note_decision()
+            self._save_state()
         placed = []
         protection = self._live_protection() if getattr(self, "LiveMode", False) else None
         for intent in intents:

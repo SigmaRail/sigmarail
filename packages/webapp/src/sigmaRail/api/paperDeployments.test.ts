@@ -326,6 +326,34 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("says a decision the engine stopped in, and one it hadn't fully recorded, aren't made again (#1580)", () => {
+    expect(afterRestart("session_skipped", runnerAlerts.unfinished_decision, null)).toEqual({
+      what: "Skipped 4 Jun 2025: the engine stopped while the strategy was deciding",
+      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way.",
+      act: true,
+    });
+    expect(afterRestart("session_record", runnerAlerts.interrupted_decision, null)).toEqual({
+      what: "4 Jun 2025: the engine stopped after the strategy decided, before the decision was fully recorded",
+      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+      act: true,
+    });
+    expect(afterRestart("session_record", "sessions/2025-06-04.json had no index line; added", null)).toEqual({
+      what: "4 Jun 2025: a session's record was found incomplete after a restart",
+      did: "The first record is kept, and the session isn't decided again.",
+      act: false,
+    });
+  });
+
+  it("says a protective stop that couldn't be placed again is replaced (#1580)", () => {
+    const replaced = (sold: string) => ({
+      what: "AAA: a protective stop couldn't be placed again after a restart",
+      did: `It had sold ${sold}. SigmaRail places a new stop for the other 6, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+      act: false,
+    });
+    expect(afterRestart("not_placed_again", runnerAlerts.stop_not_placed_again)).toEqual(replaced("4 shares"));
+    expect(afterRestart("not_placed_again", runnerAlerts.stop_not_placed_again.replace("4 shares", "1 share"))).toEqual(replaced("1 share"));
+  });
+
   it("says no shares are held for a buy, and names no size when the alert gives none (#1580)", () => {
     const buy = (message: string) => message.replace("to sell 5 shares", "to buy 1 share");
     expect(afterRestart("expired_while_down", buy(runnerAlerts.expired_while_down))).toMatchObject({

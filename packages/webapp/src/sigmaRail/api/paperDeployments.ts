@@ -12,7 +12,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate } from "../lib/skipReasonWords";
+import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -517,17 +517,20 @@ export function alertWords(alert: PaperAlert): AlertWords {
       const late = startedTooLate(message);
       const down = engineWasDown(message);
       const startedAfter = firstStartedAfter(message);
+      const unfinished = stoppedWhileDeciding(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
         did: startedAfter
           ? "No orders were placed. The strategy makes its first decision before the next session."
+          : unfinished
+          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
           : down
           ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
           : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
-        act: down || late,
+        act: down || late || unfinished,
       };
     }
     case "correction":
@@ -607,6 +610,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     }
     case "not_placed_again": {
+      const stop = /a protective stop had sold (\d+ shares?) before a restart.* for the other (\d+)\./.exec(message);
+      if (stop) {
+        return {
+          what: `${ticker}a protective stop couldn't be placed again after a restart`,
+          did: `It had sold ${stop[1]}. SigmaRail places a new stop for the other ${stop[2]}, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+          act: false,
+        };
+      }
       const { order, sale } = orderIn(message);
       return {
         what: `${ticker}the order${order}${on ? ` for ${on}` : ""} couldn't be placed again after a restart`,
@@ -681,9 +692,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: false,
       };
     case "session_record":
+      if (/stopped after the strategy decided/.test(message)) {
+        return {
+          what: `${on ? `${on}: ` : ""}the engine stopped after the strategy decided, before the decision was fully recorded`,
+          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+          act: true,
+        };
+      }
       return {
         what: `${on ? `${on}: ` : ""}a session's record was found incomplete after a restart`,
-        did: "What was already sent stands and isn't sent again.",
+        did: "The first record is kept, and the session isn't decided again.",
         act: false,
       };
     case "capture_gap": {
