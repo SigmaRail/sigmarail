@@ -26,7 +26,7 @@ Sections 2 to 4 below hold for every goal.
 1. Run `scripts/agent-board.py` and read open pull requests. Finish before starting: a pull request that fixes `main` or CI goes first, and an issue whose code is already merged is verified, not rebuilt.
 2. Take candidates only from `mvp-path` issues on the path to #33's next open milestone.
 3. Run the `scope-critic` agent on each candidate ([ADR 0063](../../../docs/adr/0063-scope-gate.md)). Only `BUILD NOW` is queued; post its reasons on `LATER` and `PARK` issues and leave them open. Split a request into several issues only when each cites its own Need.
-4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker`. If it reports that a record is needed, queue the record as its own issue first.
+4. For an issue that changes a strategy, expression, metric, query, rule, slot or run contract, run the `spec-checker`. If it reports that a record is needed, decide the design on the same issue first; the record is written in the pull request that builds it ([#1636](https://github.com/SigmaRail/sigmarail/issues/1636)).
 5. For an issue that changes what a person sees or does in Studio or the MCP, run the `product-designer` agent in spec mode before queuing it, unless its "Done when" already came from one. It writes the issue's "Done when" from a person's point of view and files any `[backend]` or `[design]` issue the screen depends on; queue those first.
    - **Words and mock first** (owner, 2026-12-12, #1061). An item that adds or changes text a person reads (Studio, MCP tool and field descriptions, refusals, alerts) goes out only once the issue holds that text, agreed: the Product designer writes it with the `served-text` skill, and the Architect checks it when it states what the runtime does. A change to a screen's layout goes out only once the issue links the Storybook story the designer agreed. The builder changes words only through the issue. Glossary, Learn, intro and tour text is the Documentation writer's (section 3).
    - **Plan first** (owner, 2026-12-12, #1059 A9). For a goal that adds or changes states (a lifecycle, a gate, a sale, a run) or spans two or more areas, the brief says "Plan first". About a third of the post-build corrections measured on #1059 were behaviour that review caught in the deployment states, not words.
@@ -35,7 +35,7 @@ Sections 2 to 4 below hold for every goal.
 
 ## 2. Start a goal and give each role its part
 
-In flight at once: **one** design record (the Architect's) and **one goal**, plus the Operator's production work ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md) rule 7). A goal is one issue, or a group of issues that lands as a single pull request.
+In flight at once: **one** design proposal (the Architect's, on its issue) and **one goal**, plus the Operator's production work ([ADR 0085](../../../docs/adr/0085-standing-team-and-live-review.md) rule 7). A goal is one issue, or a group of issues that lands as a single pull request.
 
 1. Claim the goal's first issue: `scripts/agent-board.py claim <n> <type>/<n>-<slug> --session "Lead: <goal>" --area <area>`. It creates the goal branch on origin, and, until #707 changes the script, a worktree you remove at once (`git worktree remove <path>`; per-task worktrees are retired). Then switch the work folder `~/FinanceProjects/sigmarail` to the goal branch (`git fetch && git switch <goal branch>`).
 2. At the first push after a developer's first commit, open the draft pull request: `Closes #<n>` for each issue in the goal, and the sign-off checklist below.
@@ -95,7 +95,7 @@ A change to Studio (`packages/webapp/`) also passes the Product designer's check
 
 Once each cycle, launch the Product designer for a sweep (sweep mode in the role file) of the main Studio screens, and queue the issues it files.
 
-With every box on the checklist ticked, squash-merge with a clean message: `gh pr merge --squash --match-head-commit <reviewed sha> --subject "<goal> (#<n>)"`. Never merge red. After a merge, an open record branch merges `origin/main` and re-runs CI.
+With every box on the checklist ticked, squash-merge with a clean message: `gh pr merge --squash --match-head-commit <reviewed sha> --subject "<goal> (#<n>)"`. Never merge red.
 
 Design records: the Architect commits them as Proposed on the goal branch, and they land with the goal's pull request (ADR 0085 rule 7); accept each before the goal merges. You accept a record when the `scope-critic` says `BUILD NOW` and the `spec-checker` finds no conflict and no owner needed; a removal, rename or redefinition of a contract surface goes to the owner (ADR 0066). Pushback on the guidelines goes to the owner.
 
@@ -123,7 +123,7 @@ Once a week, run `scripts/sdlc-measures.py` (#1063): per merged goal, its commit
 
 ## Rules the Lead keeps
 
-- **One queue, standing roles.** Nothing starts outside the queue; at most one record and one goal are in flight, with at most two subagents running. You never design; you build database work yourself, in the work folder (ADR 0133).
+- **One queue, standing roles.** Nothing starts outside the queue; at most one design proposal and one goal are in flight, with at most two subagents running. You never design; you build database work yourself, in the work folder (ADR 0133).
 - **Claim before you start.** The Lead claims a goal with `scripts/agent-board.py claim <issue> <type>/<issue>-<slug> --session "Lead: <goal>" --area <area>`. It creates the branch and fails if the issue is taken. Until #707, remove the worktree it also creates (per-task worktrees are retired) and run `git switch <branch>` in the work folder. Session names stay out of issues, pull requests and commits, because the repository is public.
 - **CI runs the full suite** (owner, 2026-12-08). Developers run only the tests for their changed files, on one worker. For a CI failure, run `ci-triage` first; ask for one local e2e, Playwright, lean-smoke or full `--sigmarail-clickhouse` run only when it can't explain the failure.
 - **Merge on green** after review; never merge red. Findings on an already merged pull request become new issues.
