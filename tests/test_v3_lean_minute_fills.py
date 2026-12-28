@@ -129,8 +129,7 @@ def test_each_order_type_fills_once_at_its_minutes_price(paper, order_type, quan
     _clock(paper, first + 1, 5)
     assert _scan(paper, handle=False) == [(1, quantity, price)]
     paper.lean[1].Status = 1  # offered again before our record shows the fill
-    if order_type != "protective_stop":
-        _minutes(paper, MINUTE, first=first + 1)
+    _minutes(paper, MINUTE, first=first + 1)
     assert _scan(paper) == []
 
 
@@ -142,6 +141,29 @@ def test_a_paper_fill_is_timed_at_the_end_of_its_minute(paper):
     (event,) = paper._orders[1]["events"]
     assert (event["time"], event["processed_at"]) == ("2025-06-04T09:33:00", "2025-06-04T09:34:07")
     assert paper._fills_since_decision[0].session.isoformat() == "2025-06-04"
+
+
+@pytest.mark.parametrize("zoned", [True, False])
+@pytest.mark.parametrize(("utc_open", "hours"), [
+    (datetime(2025, 7, 1, 13, 30), 4), (datetime(2025, 1, 15, 14, 30), 5)])
+def test_a_fills_time_is_new_yorks_whichever_form_leans_utc_clock_has(paper, utc_open, hours, zoned):
+    """LEAN's ``Time`` has no zone; its ``UtcTime`` may have one, and the two can't be subtracted then."""
+    def clock(**after):
+        now = utc_open + timedelta(**after)
+        paper.Time = now - timedelta(hours=hours)
+        paper.UtcTime = now.replace(tzinfo=timezone.utc) if zoned else now
+
+    clock(minutes=-30)
+    _place(paper, 1, "moo", 5)
+    start = utc_open.replace(tzinfo=timezone.utc)
+    paper._session_minutes().add(
+        [types.SimpleNamespace(ticker="AAA", start=start, end=start + timedelta(minutes=1), open=100, high=104, low=96,
+                               close=101)], session_open=start, session_close=start + timedelta(minutes=390))
+    clock(minutes=1, seconds=7)
+    assert _scan(paper) == [(1, 5, 100)]
+    (event,) = paper._orders[1]["events"]
+    day = utc_open.date().isoformat()
+    assert (event["time"], event["processed_at"]) == (f"{day}T09:31:00", f"{day}T09:31:07")
 
 
 def test_a_stop_placed_partway_through_a_minute_waits_for_a_later_one(paper):
@@ -205,6 +227,93 @@ def test_an_order_with_no_record_or_whose_cancel_was_asked_fills_nothing(paper):
     assert _scan(paper) == []
 
 
+@pytest.mark.parametrize("status", [5, 8])
+def test_an_order_lean_has_cancelled_or_is_cancelling_fills_nothing(paper, status):
+    _place(paper, 1, "moo", 5)
+    _minutes(paper, MINUTE)
+    paper.lean[1].Status = status
+    assert paper._orders[1]["status"] == "pending"  # our record doesn't show it yet
+    assert _scan(paper) == []
+
+
+def test_another_tickers_stop_does_not_hold_back_a_sell_limit(paper):
+    _place(paper, 1, "limit_day", -10, limit=105.0)
+    _place(paper, 2, "protective_stop", -10, stop=97.0)
+    paper._orders[2]["symbol"] = "BBB"
+    del paper.lean[2]
+    _minutes(paper, (100, 106, 95, 100))  # reaches both prices, but the stop guards BBB
+    assert _scan(paper) == [(1, -10, 105.0)]
+
+
+def test_a_buy_limit_does_not_hold_back_the_tickers_stop(paper):
+    _place(paper, 1, "protective_stop", -10, stop=97.0)
+    _place(paper, 2, "limit_day", 5, limit=98.0)
+    _minutes(paper, (100, 101, 95, 96))
+    assert _scan(paper) == [(1, -10, 97.0), (2, 5, 98.0)]
+
+
+def _lit(value):
+    return {"type": "lit", "value": value}
+
+
+def _fill_limit(algorithm, shares):
+    """Costs that only cap each fill at ``shares``."""
+    costs = {"schema_version": 2, "slippage_bps": _lit(0), "commission": _lit(0), "fees": _lit(0),
+             "max_fill_quantity": _lit(shares)}
+    algorithm._package = types.SimpleNamespace(run_spec=types.SimpleNamespace(costs=parse_run_costs(costs)))
+    algorithm._runtime = types.SimpleNamespace(capture=types.SimpleNamespace(cost_row=lambda date, ticker: {}))
+    algorithm._ticker_of = lambda symbol: "AAA"
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize("ordered", [10, 6])
+def test_a_stop_cut_by_the_fill_limit_sells_once_and_its_rest_expires(paper, ordered, recorded):
+    _fill_limit(paper, 4)
+    _place(paper, 1, "protective_stop", -ordered, stop=50.0)
+    _minutes(paper, (51, 51, 49, 49.5), first=46)
+    assert _scan(paper, handle=recorded) == [(1, -4, 50.0)]
+    _minutes(paper, (49, 49.5, 48, 48.5), (48, 49, 47, 48), first=47)
+    # Not even while our record doesn't show the first fill yet.
+    assert _scan(paper, handle=recorded) == []
+    assert _scan(paper, handle=recorded) == []
+    assert (paper.held, paper.lean[1].Status) == (6, 2)  # 2: partially filled
+
+
+@pytest.mark.parametrize("status", ["partially_filled", "pending"])  # a confirmed change sets "pending" again
+def test_an_order_whose_record_shows_a_fill_is_done_whatever_minutes_it_was_offered(paper, status):
+    _place(paper, 1, "protective_stop", -10, stop=97.0)
+    paper._orders[1].update(status=status, fill_quantity=-4)
+    _minutes(paper, MINUTE)
+    assert _scan(paper) == []
+
+
+def test_a_sell_limit_does_not_wait_for_a_stop_that_has_filled(paper):
+    _fill_limit(paper, 4)
+    _place(paper, 1, "limit_day", -10, limit=105.0)
+    _place(paper, 2, "protective_stop", -10, stop=97.0)
+    _minutes(paper, (100, 101, 96, 98))
+    assert _scan(paper) == [(2, -4, 97.0)]
+    _minutes(paper, (100, 106, 95, 100), first=1)  # reaches both prices
+    assert _scan(paper) == [(1, -4, 105.0)]
+
+
+def test_slippage_never_takes_a_limit_order_past_its_limit(paper):
+    paper._package = types.SimpleNamespace(run_spec=types.SimpleNamespace(costs=parse_run_costs(V1)))
+    _place(paper, 1, "limit_day", 5, limit=98.0)
+    _place(paper, 2, "limit_day", -10, limit=103.0)
+    _minutes(paper, MINUTE)
+    # 10 basis points would buy at 98.098 and sell at 102.897.
+    assert _scan(paper) == [(1, 5, 98.0), (2, -10, 103.0)]
+
+
+def test_a_sale_at_the_close_takes_the_last_minute_that_traded_once_the_session_is_over(paper):
+    _place(paper, 1, "moc", -10)
+    _minutes(paper, MINUTE, first=386)  # the last trade was in the minute from 15:56
+    assert _scan(paper) == []
+    paper._session_minutes().end()
+    assert _scan(paper) == [(1, -10, 101)]
+
+
 def test_version_1_slippage_is_a_fraction_of_the_minutes_price(paper):
     paper._package = types.SimpleNamespace(run_spec=types.SimpleNamespace(costs=parse_run_costs(V1)))
     _place(paper, 1, "moo", 5)
@@ -214,10 +323,6 @@ def test_version_1_slippage_is_a_fraction_of_the_minutes_price(paper):
     assert _scan(paper) == [(1, 5, 100.1), (2, -10, 96.903)]
     assert paper._orders[1]["events"][0]["costs"] == {
         "slippage_bps": 10.0, "slippage": pytest.approx(0.5), "commission": 1.0, "fees": 0.0}
-
-
-def _lit(value):
-    return {"type": "lit", "value": value}
 
 
 def test_an_order_at_the_open_that_its_fill_limit_gives_no_shares_is_not_offered_again(paper):

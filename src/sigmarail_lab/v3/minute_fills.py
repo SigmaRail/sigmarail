@@ -90,8 +90,8 @@ class Waiting:
             return False
         if self.tried is None:
             return True
-        # A filled order's rest expires, except a stop's, which goes on guarding what is held.
-        done = self.kind in ONE_TRY_TYPES or (self.filled is not None and self.kind != PROTECTIVE_STOP)
+        # A filled order takes no second fill: its rest expires (ADR 0046 rule 4).
+        done = self.kind in ONE_TRY_TYPES or self.filled is not None
         return not done and minute.start > self.tried
 
 

@@ -23,6 +23,7 @@ from collections import deque
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sigmarail_lab.v3.decision import (
     Bar,
@@ -1888,7 +1889,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             kind=record.get("order_type"), side="buy" if record["quantity"] > 0 else "sell",
             placed_at=datetime.fromisoformat(placed) if placed else None,
             stop=record.get("stop"), limit=record.get("limit"), tried=tried, filled=filled,
-            open=record["status"] in ("pending", "partially_filled") and not record.get("cancel_requested"))
+            open=record["status"] == "pending" and not record.get("cancel_requested") and not _has_filled(record))
 
     def _minute_fill(self, asset, order):
         """The fill event of any paper order, from the session's minutes alone. LEAN offers each
@@ -1914,16 +1915,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         fill, minute = judged
         self._minutes_tried = getattr(self, "_minutes_tried", {})
         self._minutes_tried[order_id] = (minute.start, waiting.filled)
-        remaining = quantity = int(order.Quantity) - int(record.get("fill_quantity") or 0)
-        if remaining < 0:
+        quantity = int(order.Quantity)
+        if quantity < 0:
             # LEAN's holdings, which already show every fill given: no paper sale sells more.
-            quantity = -min(-remaining, max(int(self.Portfolio[asset.Symbol].Quantity), 0))
+            quantity = -min(-quantity, max(int(self.Portfolio[asset.Symbol].Quantity), 0))
         if quantity == 0:
             return event
         # Version 1 slippage is a fraction of the price; LEAN's model would take its last data's.
         costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
         slip = float(getattr(costs, "slippage_fraction", 0.0) or 0.0) * fill.price
-        event.Status = OrderStatus.Filled if quantity == remaining else OrderStatus.PartiallyFilled
+        event.Status = OrderStatus.Filled if quantity == int(order.Quantity) else OrderStatus.PartiallyFilled
         event.FillQuantity = quantity
         event.FillPrice = _capped_at_limit(record, order, fill.price + slip if quantity > 0 else fill.price - slip)
         if fill.reason:
@@ -1939,9 +1940,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         _, filled = getattr(self, "_minutes_tried", {}).get(order_id, (None, None))
         if filled is None:
             return None
-        # The exchange's offset from UTC now, which is a whole number of minutes.
-        offset = timedelta(minutes=round((_as_datetime(self.Time) - _as_datetime(self.UtcTime)) / timedelta(minutes=1)))
-        return (filled + minute_fills.MINUTE).astimezone(timezone.utc).replace(tzinfo=None) + offset
+        # From the minute itself: LEAN's UtcTime may have a zone where its Time has none.
+        return (filled + minute_fills.MINUTE).astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
 
     def _save_state(self):
         """Persist the runtime's live state with the fills no decision has counted yet."""

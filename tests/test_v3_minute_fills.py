@@ -118,11 +118,11 @@ def test_an_order_at_the_open_has_one_try(kind):
     assert judge(order(kind, tried=at(0)), MINUTES) is None
 
 
-def test_a_filled_order_takes_no_later_minute_but_a_stop_goes_on():
+def test_a_filled_order_takes_no_later_minute():
     done = {"tried": at(0), "filled": at(0)}
     assert judge(order("limit_day", limit=99.5, **done), MINUTES) is None
     assert judge(order("stop_day", stop=100.6, **done), MINUTES) is None
-    assert result(judge(order("protective_stop", "sell", stop=99.2, **done), MINUTES)) == (90, False, at(1))
+    assert judge(order("protective_stop", "sell", stop=99.2, **done), MINUTES) is None
 
 
 def test_an_order_type_the_rules_do_not_know_fills_nothing():
