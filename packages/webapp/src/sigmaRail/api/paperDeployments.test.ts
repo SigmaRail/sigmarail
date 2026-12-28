@@ -17,6 +17,7 @@ import {
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
+import runnerAlerts from "./runnerAlerts.fixture.json";
 
 jest.mock("./authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
 const fetchMock = jest.mocked(authenticatedFetch);
@@ -96,7 +97,10 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
       .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
-      .toMatchObject({ tone: "warn", text: expect.stringMatching(/nothing was sold\. The account still holds its positions.*then stop and sell again\.$/) });
+      .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker." });
+    // The broker may have taken the sale, so nothing here says whether it sold (#1578).
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown" }, now))
+      .toEqual({ tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -118,6 +122,7 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false, ended: true })).toBe(true);
     const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
     expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: runnerAlerts.liquidate_unanswered }).what).toBe(runnerAlerts.liquidate_unanswered);
     expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toBe("The runner tries it again after a wait, and stops trying if it keeps failing.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
@@ -141,7 +146,7 @@ describe("paper deployments client (#883)", () => {
     const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
     expect(runnerWords(pending, now)).toEqual({ tone: "wait", text: "Stopped; selling everything" });
     expect(runnerWords({ ...pending, alerts: [refused] }, now))
-      .toEqual({ tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" });
+      .toEqual({ tone: "warn", text: "Stopped; the sale isn't confirmed, and the runner will try it again" });
     // An alert from before this request is about an earlier sale; an engine alert isn't the runner's.
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, at: "2026-12-10T14:40:00Z" }] })).toBe(false);
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, source: "engine" }] })).toBe(false);
@@ -171,19 +176,60 @@ describe("paper deployments client (#883)", () => {
       message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
     expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
     expect(words.act).toBe(true);
-    // A sale that couldn't run ends liquidation_failed: nothing sold, another can be asked for (#942 point 1).
-    const failWords = alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null,
-      message: "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account." });
-    expect(failWords.what).toBe("The stop and sell couldn't run, so nothing was sold");
-    expect(failWords.did).toMatch(/still holds its positions.*The runner said: stop and sell: nothing was sold/);
-    expect(failWords.act).toBe(true);
+    // A sale that couldn't run ends liquidation_failed: nothing sold, and it is sold at the broker (#1578).
+    expect(alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null, message: runnerAlerts.liquidation_failed })).toEqual({
+      what: "The stop and sell failed, so nothing was sold",
+      did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+      act: true,
+    });
+    expect(alertWords({ at: "", source: "runner", kind: "liquidation_unknown", ticker: null, session: null, message: runnerAlerts.liquidation_unknown })).toEqual({
+      what: "The stop and sell isn't confirmed: the positions may or may not be sold",
+      did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
+      act: true,
+    });
   });
 
   it("reads how far off the clock is from the runner's numeric check", () => {
     const skewed = { ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", clock_skew_seconds: -3.42 };
-    expect(clockSkew(skewed)).toBe("3.4 seconds");
-    expect(runnerWords(skewed).text).toMatch(/^Refused for now: this server's clock is 3.4 seconds off the broker's/);
-    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text).toMatch(/more than 2 seconds/);
+    expect(clockSkew(skewed)).toBe("3.42 seconds");
+    // Rounded up: a refused clock never reads as at the 2-second limit (#1578).
+    expect([2.001, -2.004, 2.01, 3].map((off) => clockSkew({ ...skewed, clock_skew_seconds: off })))
+      .toEqual(["2.01 seconds", "2.01 seconds", "2.01 seconds", "3.00 seconds"]);
+    expect(runnerWords(skewed).text).toBe("Waiting to start: this server's clock is 3.42 seconds off the correct time. The runner tries again each minute.");
+    expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text)
+      .toBe("Waiting to start: this server's clock couldn't be checked, or is more than 2 seconds off. The runner tries again each minute.");
+    const running = { ...skewed, runner_status: "clock_alert" };
+    expect(runnerWords(running).text).toBe("Running, but this server's clock is 3.42 seconds off the correct time");
+    expect(runnerWords({ ...running, clock_skew_seconds: null }).text)
+      .toBe("Running, but this server's clock couldn't be checked, or is more than 2 seconds off");
+  });
+
+  it("tells a clock that couldn't be checked from one that is off, by the runner's own sentences (#1578)", () => {
+    const clock = (message: string) => alertWords({ at: null, source: "runner", kind: "clock", ticker: null, session: null, message });
+    expect(clock(runnerAlerts.clock_unread)).toEqual({
+      what: "This server's clock couldn't be checked",
+      did: "No deployment starts until the check passes; one already running keeps running. The runner checks again each minute.",
+      act: true,
+    });
+    expect(clock(runnerAlerts.clock_skewed)).toEqual({
+      what: "This server's clock was more than 2 seconds off the correct time",
+      did: "No deployment starts until the clock is corrected; one already running keeps running. Tell whoever runs the server.",
+      act: true,
+    });
+  });
+
+  it("says what to do when it couldn't be set up, and when what the account holds isn't known (#1578)", () => {
+    const words = (kind: string) => alertWords({ at: null, source: "runner", kind, ticker: null, session: null, message: "x" });
+    expect(words("setup_failed")).toEqual({
+      what: "The runner couldn't set it up from what was saved when it was deployed",
+      did: "It wasn't started and its slot is free. Deploy the strategy again from a finished backtest, with its starting cash and account type.",
+      act: true,
+    });
+    expect(words("held_unknown")).toEqual({
+      what: "The strategy can't make new decisions: the runner can't tell which stocks its account holds",
+      did: "It skips each session, but any protective stops it has keep working. Leaving it running doesn't fix this; stopping it sells nothing.",
+      act: true,
+    });
   });
 
   it("shows the server's refusal sentence, the MCP's too, and one fallback when none came", () => {
@@ -238,7 +284,7 @@ describe("paper deployments client (#883)", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
     expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
-    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "new_kind"]) {
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }

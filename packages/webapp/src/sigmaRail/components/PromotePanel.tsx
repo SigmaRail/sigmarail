@@ -128,15 +128,15 @@ export function DeploymentRow({
 }) {
   const heard = ageWords(deployment.heartbeat_at);
   const lapse = failingVersionCheck(deployment);
-  // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
-  const saleFailed = deployment.runner_status === "liquidation_failed";
+  // A sale that gave up: its alert says what to do, so the row shows it (#942 point 1).
+  const saleFailed = ["liquidation_failed", "liquidation_unknown"].includes(deployment.runner_status ?? "");
   const detailQuery = useQuery({
     queryKey: ["paper-deployment", deployment.deployment_id],
     queryFn: () => fetchPaperDeployment(deployment.deployment_id),
     enabled: saleFailed,
   });
   const failure = saleFailed
-    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === "liquidation_failed")?.message
+    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message
     : null;
   return (
     <Button

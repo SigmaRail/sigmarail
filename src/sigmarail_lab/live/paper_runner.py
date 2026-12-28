@@ -3,36 +3,43 @@
 Each pass (:meth:`PaperRunner.tick`) reads the deployments with something to do from the
 canonical record (``WorkspaceDeploymentReference``) and:
 
-* **start**: checks the host clock against the broker's (rule 4), stages the project and
-  builds the package at the first start (ADR 0099 rule 5, cash from the broker), and starts
-  the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
+* **start**: checks the host clock against a time server's (rule 4), stages the project and
+  builds the package at the first start, with the cash and account type stated there (ADR 0150
+  rule 2), and starts the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
   CLI and no QuantConnect account (rule 2, amended in #898; :mod:`sigmarail_lab.live.engine`).
   A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
   and log kept in the output folder, is removed, and is started again, up to
   :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
-  is started again, and its state restores as ADR 0012 says.
+  is started again. The strategy's state is restored (ADR 0012); the account isn't until #1580:
+  each start gives the engine the stated cash and no holdings.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
-  deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
+  deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
   ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
   A sale that fails :data:`MAX_SALE_TRIES` times, spaced by :data:`SALE_RETRY_WAITS`, the account's
-  keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954).
+  keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954), or
+  ``liquidation_unknown`` when the broker may have taken one of the tries. With no broker keys
+  file set, the first failure ends it (#1578).
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
 At most :data:`MAX_LIVE` containers run at once on this host. Containers outlive the runner: a
 rebuilt or restarted runner finds them by name, and at its start removes only the engine configs
-whose deployment has no running container. Agents never handle keys: the runner reads them from
-the mounted secret and writes them only into the engine's mode-600 config, at every start.
+whose deployment has no running container. A start needs no broker account. The one key a
+container gets is the data updater's, for prices: the runner reads it from the mounted secret and
+writes it only to a mode-600 file, at every start. Agents never handle keys.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import math
 import os
 import re
 import time
+import urllib.error
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -40,7 +47,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sigmarail_lab.live import engine, project
-from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
+from sigmarail_lab.live.alpaca import KEYS_FILE_ENV, AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.minute_prices import SOURCES
+from sigmarail_lab.live.network_time import network_time
 from sigmarail_lab.live.statuses import (
     CLOCK_ALERT,
     CLOCK_SKEW,
@@ -48,6 +57,7 @@ from sigmarail_lab.live.statuses import (
     FAILED,
     LIQUIDATED,
     LIQUIDATION_FAILED,
+    LIQUIDATION_UNKNOWN,
     PARTIALLY_LIQUIDATED,
     RUNNING,
     SALE_DONE,
@@ -62,8 +72,10 @@ logger = logging.getLogger("sigmarail.paper_runner")
 
 #: ADR 0100 rule 2: at most this many deployments run at once on this Mac.
 MAX_LIVE = 2
-#: ADR 0100 rule 4: the host clock may differ from the broker's by at most this.
+#: ADR 0100 rule 4: the host clock may differ from the time server's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
+#: The time server is a shared public one: asked at most this often, whatever the answer.
+CLOCK_ASK_SECONDS = 60.0
 #: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
@@ -92,8 +104,57 @@ def listed(requested_action: str, runner_status: str) -> bool:
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 #: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
-#: broker, or null when the broker's clock couldn't be read. Replaced whole.
+#: time server, or null when the time server couldn't be read. Replaced whole.
 RUNNER_STATUS_FILE = "runner-status.json"
+
+
+#: What a person reads in the runner's alerts, agreed in #1578. The cause of an unread clock, a
+#: set-up that failed and a sale given up on is in the runner's log only.
+CLOCK_SKEWED = (
+    "This server's clock is {skew} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
+    "until the clock passes this check. One already running keeps running, but if it stops, it can't start again until "
+    "then. The runner checks again each minute. Ask whoever runs the server to correct its clock.")
+CLOCK_UNREAD = (
+    "This server's clock couldn't be checked, because the public time server it is compared with gave no usable "
+    "answer. No deployment starts until the clock passes this check. One already running keeps running, but if it "
+    "stops, it can't start again until then. The runner checks again each minute. If this goes on, tell whoever runs "
+    "the server.")
+SETUP_FAILED = (
+    "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
+    "Run a new backtest and deploy that run.")
+HELD_UNKNOWN = (
+    "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
+    "file for {day} wasn't written, so the strategy skips the session after it and every later one. Any protective "
+    "stops it has keep working. Leaving it running doesn't fix this. You can stop it, which sells nothing.")
+SALE_FAILED = (
+    "The strategy is stopped, but its stop and sell failed and nothing was sold. SigmaRail can't sell from this "
+    "account. The account may still hold its positions and open orders. Sign in to the paper account at the broker, "
+    "cancel any open orders and sell the positions there.")
+#: The same, when the broker may have taken one of the tries.
+SALE_UNKNOWN = (
+    "The strategy is stopped, but SigmaRail can't tell whether its positions were sold. The broker may have sold "
+    "them, or may still be selling them. The runner has stopped trying. Sign in to the paper account at the "
+    "broker and look at its positions and open orders first. Leave any position that is already being sold; a "
+    "stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.")
+#: After a try that isn't the last, which the broker may have taken.
+SALE_UNANSWERED = (
+    "The runner asked the broker to sell everything but got no clear answer, so the sale may have gone through. "
+    "The runner asks again in {minutes} minutes.")
+
+
+def round_up(seconds: float, digits: int) -> float:
+    """The size of ``seconds``, rounded up, so a clock just past the limit never reads as at it."""
+    micros, step = round(abs(seconds) * 1e6), 10 ** (6 - digits)
+    return math.ceil(micros / step) * step / 1e6
+
+
+def may_have_sold(exc: Exception) -> bool:
+    """Whether the broker may have acted on a sale it was asked for that failed with ``exc``. Not
+    when it refused the request (4xx) or no connection was made (``URLError``). Any other failure
+    came after the request went out: no answer, an unreadable one, or a server's error."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500
+    return not isinstance(exc, urllib.error.URLError)
 
 
 @dataclass
@@ -107,6 +168,9 @@ class Deployment:
     document: Mapping[str, Any]
     params: Mapping[str, Any]
     approval_spec: Mapping[str, Any]
+    #: What the person stated at the start (ADR 0150 rule 2); None when the record has none.
+    starting_cash: float | None = None
+    account_type: str | None = None
 
 
 class Store(Protocol):
@@ -139,6 +203,9 @@ class Settings:
     image: str  # the one pinned LEAN fork image, as backtests
     data_folder: Path  # the host's LEAN data folder, mounted at /Lean/Data as backtests
     clickhouse: engine.ClickHouse
+    data_keys: Keys  # the data updater's Alpaca key, for prices only (ADR 0150)
+    price_source: str  # one of minute_prices.SOURCES (ADR 0150 rule 3)
+    #: The paper accounts' trading keys, only for a stop and sell at the broker; a start reads none.
     keys_file: Path | None = None
     network: str | None = None  # the stack's network, so the engine reaches ClickHouse as backtests do
     oom_score_adj: int | None = None  # as backtests (#447)
@@ -163,12 +230,23 @@ class PaperRunner:
     docker: Docker
     settings: Settings
     broker_for: Callable[[str], AlpacaPaper]
-    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], Produced]
+    produce: Callable[[project.DeploymentFolder, Mapping[str, Any]], Produced]
+    #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
+    time_source: Callable[[], datetime]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
+    #: The causes, ``unread`` and ``skewed``, each deployment has had a clock alert for: each is
+    #: said once, until a check passes.
+    clock_alerted: dict[str, set[str]] = field(default_factory=dict)
+    #: The time server's last answer (None when it couldn't be read), shared by a pass's
+    #: deployments, and when it came, by a clock that a change to the host's time doesn't move.
+    clock_answer: datetime | None = None
+    clock_asked: float | None = None
+    clock_in_pass: bool = False
+    monotonic: Callable[[], float] = time.monotonic
     captured_at: dict[str, datetime] = field(default_factory=dict)
     corrections_checked: dict[str, date] = field(default_factory=dict)
     #: The capture job's alerts already raised for each deployment: a gap stays until someone
@@ -178,6 +256,8 @@ class PaperRunner:
     #: memory, as ``restarts``: a runner restart clears them, so a failing sale gets its tries
     #: again, which is acceptable; every failure is still an alert.
     sale_failures: dict[str, tuple[int, datetime]] = field(default_factory=dict)
+    #: The pending sales with a try the broker may have taken (:func:`may_have_sold`).
+    sale_unknown: set[str] = field(default_factory=set)
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -186,6 +266,7 @@ class PaperRunner:
         if not self.swept:
             self._sweep()
             self.swept = True
+        self.clock_in_pass = False
         for deployment in self.store.deployments():
             try:
                 if deployment.requested_action == "start":
@@ -200,6 +281,8 @@ class PaperRunner:
             # A person's start, a new one or of an ended deployment (#896): not a restart.
             self.restarts.pop(deployment.deployment_id, None)
             self.sale_failures.pop(deployment.deployment_id, None)
+            self.sale_unknown.discard(deployment.deployment_id)
+            self.clock_alerted.pop(deployment.deployment_id, None)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
@@ -225,18 +308,22 @@ class PaperRunner:
     def _start(self, deployment: Deployment, name: str) -> None:
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         try:
-            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
             package = folder.package()
             if package is None:
-                cash, account_type = self.broker_for(deployment.account_profile_id).cash_and_type()
+                cash, account_type = _stated_account(deployment)
                 package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
                                                 cash=cash, account_type=account_type, today=self.now().date())
                 project.stage(folder, repo_root=self.settings.repo_root, package=package,
                               deployment_id=deployment.deployment_id)
-        except (BrokerKeysError, project.DeploymentSetupError) as exc:
-            # Only what can't change on a retry; a bad broker reply is tried again next pass.
-            # It can't start as recorded; it ends, and its slot frees (ENDED).
-            self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
+        except project.DeploymentSetupError as exc:
+            # A retry can't change it: it can't start as recorded, so it ends, and its slot frees (ENDED).
+            if isinstance(exc, AccountNotStated):
+                message = str(exc)
+            else:
+                message = SETUP_FAILED
+                logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id,
+                             engine.redact(str(exc), self._secrets(deployment)))
+            self._alert(deployment, "setup_failed", message)
             self._report(deployment, FAILED, name)
             return
         self._report(deployment, STARTING, name)
@@ -245,7 +332,7 @@ class PaperRunner:
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
         try:
-            self.docker.run(self._launch(deployment, folder, keys))
+            self.docker.run(self._launch(deployment, folder, package))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
             self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
         if self.docker.state(name) != "running":
@@ -258,14 +345,17 @@ class PaperRunner:
             return
         self._report(deployment, RUNNING, name)
 
-    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
-        """The engine's config, written afresh from the secret at every start, and the container."""
+    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder,
+                package: Mapping[str, Any]) -> engine.EngineLaunch:
+        """The engine's config and the data key, written afresh at every start, and the container."""
         staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
         template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
         tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
         config = engine.write_config(tmp, engine.engine_config(
-            template, keys=keys, clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id,
-            parameters=staged["parameters"], algorithm_type=staged["algorithm-type-name"]))
+            template, cash=package["run_spec"]["cash"], clickhouse=self.settings.clickhouse,
+            deployment_id=deployment.deployment_id, parameters=staged["parameters"],
+            algorithm_type=staged["algorithm-type-name"]))
+        data_key = engine.write_data_key(tmp, self.settings.data_keys)
         folder.storage.mkdir(parents=True, exist_ok=True)
         monitor = self._monitor(deployment)
         if monitor is not None:
@@ -273,7 +363,8 @@ class PaperRunner:
         return engine.EngineLaunch(
             deployment_id=deployment.deployment_id, image=self.settings.image, config=config,
             project=folder.project, output=folder.output, storage=folder.storage,
-            data_folder=self.settings.data_folder, network=self.settings.network,
+            data_folder=self.settings.data_folder, data_key=data_key,
+            price_source=self.settings.price_source, network=self.settings.network,
             oom_score_adj=self.settings.oom_score_adj, monitor=monitor)
 
     def _monitor(self, deployment: Deployment) -> Path | None:
@@ -299,7 +390,8 @@ class PaperRunner:
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
 
     def _secrets(self, deployment: Deployment) -> list[str]:
-        secrets = [self.settings.clickhouse.password]
+        data = self.settings.data_keys
+        secrets = [self.settings.clickhouse.password, data.key_id, data.secret_key]
         try:
             keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
             secrets += [keys.key_id, keys.secret_key]
@@ -348,12 +440,21 @@ class PaperRunner:
                 # heartbeat stays fresh through the wait (#958 point 1).
                 self._report(deployment, STOPPED, name)
                 return
+            asked = False
             try:
-                sold = self.broker_for(deployment.account_profile_id).liquidate()
-            except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
-                self._sale_failed(deployment, name, failed + 1, exc)
+                if self.settings.keys_file is None:
+                    raise BrokerKeysError(f"{KEYS_FILE_ENV} isn't set")
+                broker = self.broker_for(deployment.account_profile_id)
+                asked = True
+                sold = broker.liquidate()
+            except (BrokerKeysError, OSError, ValueError, KeyError, http.client.HTTPException) as exc:
+                unanswered = asked and may_have_sold(exc)
+                if unanswered:
+                    self.sale_unknown.add(deployment.deployment_id)
+                self._sale_failed(deployment, name, failed + 1, exc, unanswered=unanswered)
                 return
             self.sale_failures.pop(deployment.deployment_id, None)
+            self.sale_unknown.discard(deployment.deployment_id)
             if sold.held:
                 still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
                 self._alert(deployment, "partially_liquidated", (
@@ -367,26 +468,36 @@ class PaperRunner:
             return
         self._report(deployment, STOPPED, name)
 
-    def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
-        """A stop and sell nothing was sold by, its ``count``-th failure: tried again after the
-        next of :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed``
-        with one alert naming the cause and the fix, which the runner doesn't act on until a
-        person's new stop and sell (#942 point 1, #954). The account stays held: nothing shows
-        what it still holds."""
-        if count < MAX_SALE_TRIES:
+    def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception, *,
+                     unanswered: bool) -> None:
+        """A stop and sell's ``count``-th failure: tried again after the next of
+        :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed`` with
+        one alert saying to sell at the broker, which the runner doesn't act on until a person's
+        new stop and sell (#942 point 1, #954). The account stays held: nothing shows
+        what it still holds. With no keys file set no try can work, so the first failure is the
+        last. If the broker may have taken any of the tries, it ends ``liquidation_unknown``."""
+        if count < MAX_SALE_TRIES and self.settings.keys_file is not None:
             wait = SALE_RETRY_WAITS[count - 1]
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
+            minutes = f"{wait.total_seconds() / 60:g}"
+            if unanswered:
+                logger.warning("paper deployment %s: no clear answer to the sale: %s",
+                               deployment.deployment_id, engine.redact(str(exc), self._secrets(deployment)))
             # The cause may be the broker, the network or the account's keys, so it isn't named a refusal.
-            self._alert(deployment, "liquidate_failed",
-                        f"The sale failed: {exc}. The runner tries again in {wait.total_seconds() / 60:g} minutes.")
+            self._alert(deployment, "liquidate_failed", SALE_UNANSWERED.format(minutes=minutes) if unanswered else
+                        f"The sale failed: {exc}. The runner tries again in {minutes} minutes.")
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
-        fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."
-               if isinstance(exc, BrokerKeysError) else "Ask for another stop and sell to try again.")
-        self._alert(deployment, "liquidation_failed", (
-            f"stop and sell: nothing was sold and the runner stopped trying after {count} failed tries: "
-            f"{exc}. The account still holds its positions and open orders. {fix}"))
+        unknown = deployment.deployment_id in self.sale_unknown
+        self.sale_unknown.discard(deployment.deployment_id)
+        logger.warning("paper deployment %s: the sale failed (tries: %d) and isn't tried again: %s",
+                       deployment.deployment_id, count, engine.redact(str(exc), self._secrets(deployment)))
+        if unknown:
+            self._alert(deployment, "liquidation_unknown", SALE_UNKNOWN)
+            self._report(deployment, LIQUIDATION_UNKNOWN, name)
+            return
+        self._alert(deployment, "liquidation_failed", SALE_FAILED)
         self._report(deployment, LIQUIDATION_FAILED, name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------
@@ -395,20 +506,43 @@ class PaperRunner:
         today = self.now().date()
         if daily and self.clock_checked.get(deployment.deployment_id) == today:
             return True
-        try:
-            broker = self.broker_for(deployment.account_profile_id).clock()
-        except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
-            self._write_status(deployment, None)
-            self._alert(deployment, "clock", f"the broker's clock can't be read: {exc}")
+        signed = self._ask_clock()
+        self._write_status(deployment, None if signed is None else math.copysign(round_up(signed, 3), signed))
+        if signed is None:
+            self._clock_failed(deployment, "unread", CLOCK_UNREAD)
             return False
-        signed = (self.now() - broker).total_seconds()
-        self._write_status(deployment, round(signed, 3))
-        skew = abs(signed)
-        if skew > MAX_CLOCK_SKEW_SECONDS:
-            self._alert(deployment, "clock", f"the host clock is {skew:.1f} s from the broker's")
+        if abs(signed) > MAX_CLOCK_SKEW_SECONDS:
+            self._clock_failed(deployment, "skewed", CLOCK_SKEWED.format(skew=f"{round_up(signed, 2):.2f}"))
             return False
+        self.clock_alerted.pop(deployment.deployment_id, None)
         self.clock_checked[deployment.deployment_id] = today
         return True
+
+    def _ask_clock(self) -> float | None:
+        """How many seconds the host's clock is ahead of the time server's, or None when that
+        can't be read. Asked once a pass at most, and no sooner than :data:`CLOCK_ASK_SECONDS`
+        after the last answer or failure. Until then that answer, moved on by the time since, is
+        compared with the host's clock as it is now, so a clock that goes wrong meanwhile fails."""
+        due = self.clock_asked is None or self.monotonic() - self.clock_asked >= CLOCK_ASK_SECONDS
+        if due and not self.clock_in_pass:
+            self.clock_answer = None  # an old answer never stands in for one that fails
+            try:
+                self.clock_answer = self.time_source()
+            except (OSError, ValueError) as exc:
+                logger.warning("the time server couldn't be read: %s", exc)
+            finally:
+                self.clock_asked = self.monotonic()  # when it answered: a slow lookup comes before the request
+        self.clock_in_pass = True
+        if self.clock_answer is None:
+            return None
+        since = timedelta(seconds=self.monotonic() - self.clock_asked)
+        return (self.now() - self.clock_answer - since).total_seconds()
+
+    def _clock_failed(self, deployment: Deployment, cause: str, message: str) -> None:
+        alerted = self.clock_alerted.setdefault(deployment.deployment_id, set())
+        if cause not in alerted:
+            alerted.add(cause)
+            self._alert(deployment, "clock", message)
 
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
@@ -421,12 +555,11 @@ class PaperRunner:
         last = self.captured_at.get(deployment.deployment_id)
         if not force and last is not None and now - last < CAPTURE_EVERY:
             return
-        # A failure here (the warehouse or the broker briefly away) is logged and tried again
+        # A failure here (the warehouse briefly away) is logged and tried again
         # at the next pass, not 10 minutes later (#896 round 3, finding 6); it never stops a
         # start or a heartbeat.
         try:
-            held = self.broker_for(deployment.account_profile_id).held_tickers()
-            produced = self.produce(folder, package, held)
+            produced = self.produce(folder, package)
         except Exception as exc:  # tried again at the next pass
             logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
             self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
@@ -498,6 +631,26 @@ class PaperRunner:
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
 
+class AccountNotStated(project.DeploymentSetupError):
+    """The record has no starting cash or no account type. The message is what the person reads."""
+
+
+def _stated_account(deployment: Deployment) -> tuple[float, str]:
+    """The cash and account type the person stated; there is no default for either."""
+    cash, account_type = deployment.starting_cash, deployment.account_type
+    if cash is None and account_type is None:
+        raise AccountNotStated(
+            "The deployment wasn't started because it has no starting cash and no account type on record. Deploy the "
+            "strategy again, enter an amount in US dollars, and choose Cash or Margin.")
+    if cash is None:
+        raise AccountNotStated("The deployment wasn't started because it has no starting cash on record. Deploy the "
+                               "strategy again and enter an amount in US dollars.")
+    if account_type is None:
+        raise AccountNotStated("The deployment wasn't started because it has no account type on record. Deploy the "
+                               "strategy again and choose Cash or Margin.")
+    return cash, account_type
+
+
 def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
     """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
     reader sees the old document or the new one, never half of one."""
@@ -532,7 +685,7 @@ def _append_line(path: Path, line: Mapping[str, Any]) -> None:
 # ----- the production collaborators --------------------------------------------------------------
 
 
-def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str], *,
+def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str] | None, *,
                 client_factory: Callable[[], Any], sessions: Callable[[Any, str, str], Iterable[str]] | None = None,
                 producer: Callable[..., Any] | None = None) -> Produced:
     """Write every loaded session's file the deployment doesn't have yet, in date order, from
@@ -543,7 +696,11 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
     of any length is caught up (#932). Files go in date order, so a session missing before the
     last indexed date can't be written: it is a ``capture_gap`` alert. A torn last line of the
     index (a crash mid-append, which the producer cuts at its next append and only logs) is a
-    ``capture_repaired`` alert."""
+    ``capture_repaired`` alert.
+
+    ``held`` is what the account holds, or None when nothing can say. A session before the first
+    decision needs no answer: the account is new and holds nothing. A later one isn't written
+    without it, since the file is never rewritten: it is a ``held_unknown`` alert."""
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
     from sigmarail.v3_session_capture import (
@@ -577,9 +734,12 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
                 f"no capture file for {', '.join(missing)}: the capture index skips past it, and files are written "
                 "in date order, so it can't be written now. Those sessions' members are missing from the record.")))
         for day in [s for s in expected if s > last]:
+            if held is None and day >= start:
+                produced.alerts.append(("held_unknown", HELD_UNKNOWN.format(day=day)))
+                break
             try:
-                produce(folder.project, package["strategy"], package["params"], data_date=day, held=held,
-                        client=client, cost_fields=cost_fields)
+                produce(folder.project, package["strategy"], package["params"], data_date=day, held=held or set(),
+                        client=client, cost_fields=cost_fields, benchmark=package["run_spec"]["benchmark"])
             except NotLoaded as exc:
                 logger.info("paper capture %s waits: %s", day, exc)
                 break
@@ -676,22 +836,69 @@ class DockerSdk:
 _DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
+class SettingError(RuntimeError):
+    """One of the runner's settings is missing or can't be used. The message names it."""
+
+
+def _required(environ: Mapping[str, str], name: str) -> str:
+    value = (environ.get(name) or "").strip()
+    if not value:
+        raise SettingError(f"The paper runner can't start, because {name} isn't set. Set it in the runner's "
+                           "Compose settings, then recreate the runner's container.")
+    return value
+
+
+def settings_from_env(environ: Mapping[str, str]) -> Settings:
+    """The runner's settings, all checked before any deployment is read or container started."""
+    price_source = _required(environ, engine.PRICE_SOURCE_ENV)
+    if price_source not in SOURCES:
+        raise SettingError(f"The paper runner can't start, because {engine.PRICE_SOURCE_ENV} is {price_source}, "
+                           "which isn't a price source. Set it to one of these, then recreate the runner's "
+                           f"container: {', '.join(sorted(SOURCES))}.")
+    for name in ("CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"):
+        _required(environ, name)
+    oom = (environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
+    keys_file, monitor = environ.get(KEYS_FILE_ENV), environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
+    return Settings(
+        root=Path(_required(environ, "SIGMARAIL_PAPER_ROOT")),
+        tmp_root=Path(_required(environ, "SIGMARAIL_PAPER_CONFIG_ROOT")),
+        repo_root=Path(environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
+        lean_config=Path(_required(environ, "SIGMARAIL_PAPER_LEAN_CONFIG")),
+        image=_required(environ, "LEAN_IMAGE"),
+        data_folder=Path(_required(environ, "SIGMARAIL_PAPER_DATA_FOLDER")),
+        clickhouse=engine.ClickHouse.from_env(environ),
+        data_keys=_data_keys(Path(_required(environ, engine.DATA_KEY_ENV))),
+        price_source=price_source,
+        keys_file=Path(keys_file) if keys_file else None,
+        network=environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
+        oom_score_adj=int(oom) if oom else None,
+        monitor_root=Path(monitor) if monitor else None)
+
+
+def _data_keys(path: Path) -> Keys:
+    """The data updater's Alpaca key, from its secret file. An error never quotes the file."""
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        keys = Keys(entry["api_key"].strip(), entry["api_secret"].strip())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        keys = None
+    if keys is None or not keys.key_id or not keys.secret_key:
+        raise SettingError(f"The paper runner can't start, because the file that {engine.DATA_KEY_ENV} names can't be "
+                           "read or holds no usable key. Save the data updater's key for market prices there, then "
+                           "recreate the runner's container.")
+    return keys
+
+
 def main() -> int:  # pragma: no cover - the service's entry point
     from sigmarail_lab.live.store import DjangoStore
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    oom = (os.environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
-    settings = Settings(
-        root=Path(os.environ["SIGMARAIL_PAPER_ROOT"]), tmp_root=Path(os.environ["SIGMARAIL_PAPER_CONFIG_ROOT"]),
-        repo_root=Path(os.environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
-        lean_config=Path(os.environ["SIGMARAIL_PAPER_LEAN_CONFIG"]), image=os.environ["LEAN_IMAGE"],
-        data_folder=Path(os.environ["SIGMARAIL_PAPER_DATA_FOLDER"]),
-        clickhouse=engine.ClickHouse.from_env(os.environ),
-        keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]),
-        network=os.environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
-        oom_score_adj=int(oom) if oom else None,
-        monitor_root=Path(os.environ["SIGMARAIL_PAPER_MONITOR_ROOT"]) if os.environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
-        else None)
+    try:
+        settings = settings_from_env(os.environ)
+        time_server = _required(os.environ, "SIGMARAIL_PAPER_TIME_SERVER")
+    except SettingError as exc:
+        logger.error("%s", exc)
+        return 2
 
     def client_factory() -> Any:
         from sigmarail.database import get_client
@@ -701,7 +908,9 @@ def main() -> int:  # pragma: no cover - the service's entry point
     runner = PaperRunner(
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
-        produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory),
+        # Nothing here knows what the account holds until LEAN's saved account is read (ADR 0150 rule 4).
+        produce=lambda folder, package: produce_due(folder, package, None, client_factory=client_factory),
+        time_source=lambda: network_time(time_server),
         corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:

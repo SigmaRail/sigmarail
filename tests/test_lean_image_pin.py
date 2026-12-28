@@ -5,6 +5,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,14 +17,20 @@ def _ci_image() -> str:
     return match.group(1)
 
 
-def _worker_image() -> str:
-    compose = (ROOT / "deploy/compose.primary.yml").read_text()
-    worker = compose[compose.index("\n  backtest-worker:"):]
-    match = re.search(r"^\s*LEAN_IMAGE:\s*\$\{SIGMARAIL_LEAN_IMAGE:-(\S+)\}\s*$", worker, re.M)
-    assert match, "backtest-worker sets no LEAN_IMAGE default"
-    return match.group(1)
+def _service(name: str) -> dict:
+    return yaml.safe_load((ROOT / "deploy/compose.primary.yml").read_text())["services"][name]
 
 
-def test_worker_and_ci_pin_the_same_lean_image_by_digest():
+@pytest.mark.parametrize("service", ["backtest-worker", "paper-runner", "backend"])
+def test_each_service_and_ci_pin_the_same_lean_image_by_digest(service):
+    """The backend records the image a paper start runs (#1578), so it must be the runner's."""
     assert "@sha256:" in _ci_image()
-    assert _worker_image() == _ci_image()
+    assert _service(service)["environment"]["LEAN_IMAGE"] == f"${{SIGMARAIL_LEAN_IMAGE:-{_ci_image()}}}"
+
+
+def test_the_paper_runner_is_given_the_data_key_and_no_trading_key():
+    runner = _service("paper-runner")
+    assert runner["secrets"] == ["alpaca_credentials"]
+    assert "SIGMARAIL_PAPER_BROKER_KEYS" not in runner["environment"]
+    for name in ("SIGMARAIL_ALPACA_CREDENTIALS_FILE", "SIGMARAIL_PAPER_PRICE_SOURCE", "SIGMARAIL_PAPER_TIME_SERVER"):
+        assert runner["environment"][name]

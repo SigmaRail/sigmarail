@@ -1,5 +1,6 @@
 # Inspect one tenant-owned deployment, its most recent analytical snapshot and, for a paper deployment, its monitor:
-# alerts, sessions (skipped ones with their reasons), open positions, the next session and the clock skew. ended,
+# alerts, sessions (skipped ones with their reasons), open positions, the next session and how far this server's
+# clock is off the correct time. ended,
 # holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, from the checks
 # that admit requests (ADR 0103): whether the runner reported the deployment ended (no engine runs; a start opens it
 # again); whether it holds one of the deployment slots; whether it holds a paper account at a broker (false for a
