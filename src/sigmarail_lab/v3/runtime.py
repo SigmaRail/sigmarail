@@ -260,7 +260,8 @@ class StrategyRuntime:
         self.params = param_values(self.doc, dict(params))
         self.capture = capture
         #: On paper, each symbol's split ratio after the data date, which the harness sets before
-        #: each decision. ``None`` in a backtest: every split since the last decision is.
+        #: each decision. ``None`` in a backtest: under before_open every split since the last
+        #: decision is, under at_close none.
         self.splits_after_data: Mapping[str, float] | None = None
         #: The run's data dates in order: its trading sessions, for counting sessions (ADR 0096).
         self._data_dates = sorted(capture.members)
@@ -945,11 +946,11 @@ class StrategyRuntime:
         raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
 
     def _split_in_close(self, context: DecisionContext, symbol: str) -> float:
-        """On paper, the ratio of the splits already in the data date's close that the book hasn't
-        applied yet: the close times it is in the book's shares, so a split doesn't move a
-        position's highest or lowest price (ADR 0150 rule 3). 1 in a backtest."""
-        if self.splits_after_data is None:
-            return 1.0
+        """The ratio of the splits already in the data date's close that the book hasn't applied
+        yet: the close times it is in the book's shares, so a split doesn't move a position's
+        highest or lowest price. Under at_close that is every split since the last decision (ADR
+        0096 rule 4); under before_open only paper has any (ADR 0150 rule 3), and it is 1 in a
+        backtest."""
         return float(context.splits.get(symbol, 1.0)) / self._split_after_data(context, symbol)
 
     def _price(self, symbol: str) -> float:
