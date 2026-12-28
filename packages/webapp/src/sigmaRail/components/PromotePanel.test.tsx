@@ -343,11 +343,12 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
     expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
-    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
     const skipped = within(monitor).getByTestId("deployment-skipped");
     expect(skipped).toHaveTextContent("Skipped sessions (1)");
+    expect(skipped).toHaveTextContent("A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.");
     expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });

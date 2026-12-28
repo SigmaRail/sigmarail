@@ -280,10 +280,20 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("asks a person to look when a decision started too late, in Studio's words only (#1579)", () => {
+    // The engine's whole alert, as tests/test_v3_lean_late_decision.py pins it.
+    const message = "The strategy made no decision for 2025-06-04. The decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open. No new orders were placed, and protective stops already in place were left as they were. If the engine wasn't running after the open, a stop price reached in that time may have been missed. The strategy decides again before the next session. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.";
+    expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message })).toEqual({
+      what: "Skipped 4 Jun 2025: the decision didn't start before 09:25 ET, the limit for trading at the open",
+      did: "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+  });
+
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
-    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
+    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
     for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);

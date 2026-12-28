@@ -520,7 +520,7 @@ function DeploymentMonitor({
               <>
                 <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    A skipped session places no new orders; its resting orders and stops keep working.
+                    A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.
                   </p>
                 </Learnable>
                 <ul className="mt-1 space-y-1">

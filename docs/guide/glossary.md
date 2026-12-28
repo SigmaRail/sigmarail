@@ -336,9 +336,11 @@ Buy or sell, from the target compared with what is held: up is a buy, down or to
 
 ## Orders in a skipped session
 
-A skipped session means no *new* decision. While the trading engine keeps running, orders already resting in the simulated account, and the stops protecting your shares, stay in place and can still fill that day.
+A skipped session means no *new* decision. The stops protecting your shares stay in place, and can still sell that day while the trading engine is running. No other order is left waiting: in the simulated account, every order except a protective stop expires with its session.
 
-If the engine stops or restarts, they are lost. The simulated account isn't saved, so it starts again with its starting cash and no shares, orders or stops.
+A stop can't sell while the engine is paused. If the price is still at or below the stop when the engine resumes, the shares sell then, at the stop price or lower. If the price reached the stop and recovered in the meantime, that sale is missed.
+
+If the engine stops or restarts, the stops are lost. The simulated account isn't saved, so it starts again with its starting cash and no shares, orders or stops.
 
 **See also:** [Skipped session](#skipped_session), [Stop](#stop)
 
@@ -561,7 +563,7 @@ An order not placed because sizing it at its stop or limit price gave zero share
 
 Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.
 
-The next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. The session is *skipped*, and an alert names the date and the reason. It never decides on old or unchecked data instead.
+The next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. It never decides on old or unchecked data instead. It also doesn't decide if the decision hasn't started before 09:25 ET, five minutes before the open, for example because the server was asleep. In each of these cases the session is *skipped*, and an alert names the date and the reason. A skipped decision isn't made later that day. If the engine is paused for several days, the sessions it misses in between get no record and no alert.
 
 **Example:** Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop price changes. On Wednesday the strategy decides again as normal, from Tuesday's file.
 

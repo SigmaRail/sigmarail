@@ -12,6 +12,7 @@ import importlib
 import sys
 import types
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -50,7 +51,10 @@ def _algorithm(harness, bars, *, benchmark_closes=(), decide=None, tickets=None)
     algorithm = harness.SigmaRailV3Algorithm()
     algorithm._decide_mode = "before_open"  # Initialize sets it from the document's schedule
     algorithm.Time = SESSION
-    hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0))
+    # The real clock, told to agree with LEAN's; a test of a late decision sets it apart.
+    algorithm._wall_clock = lambda: algorithm.Time.replace(tzinfo=ZoneInfo("America/New_York"))
+    hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0),
+                                  GetNextMarketOpen=lambda t, extended: datetime(t.year, t.month, t.day, 9, 30))
     algorithm._anchor = "SPY"
     algorithm.Securities = {"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))}
     algorithm._symbols = {"AAA": "sym-AAA", "SATS": "sym-SATS"}

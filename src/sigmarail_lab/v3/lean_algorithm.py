@@ -1202,6 +1202,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _decide_session_now(self):
         session = _as_date(self.Time)
+        if getattr(self, "_paper", False) and self._opening_today() is None:
+            # LEAN runs a decision missed in a pause when the engine wakes, whatever day that is (#1579).
+            self.Log(f"SigmaRail v3: the exchange is closed on {session.isoformat()}, so there is no decision")
+            return
         if session in self._decided_sessions:
             # LEAN fires a scheduled event again at the next time step when its callback raised.
             # The first error stands; deciding the session twice would only mask it.
@@ -1237,6 +1241,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if (directory / f"{session.isoformat()}{DECIDED_SUFFIX}").exists():
                 # #896 finding 4: stopped while placing; what was sent stands and isn't sent again.
                 return self._write_interrupted_session(session.isoformat())
+            if mode == "before_open":
+                started = self._new_york_now()
+                hour, minute, second = BEFORE_OPEN_DEADLINE
+                if started >= datetime(session.year, session.month, session.day, hour, minute, second):
+                    # ADR 0150 rule 7: too late for the open, so there is no decision.
+                    self._runtime.note_skipped_data_date(previous)
+                    return self._skip_session(record, paper_clock.late_decision_reason(session, started),
+                                              message=paper_clock.late_decision_words(session, started))
             # ADR 0099 rule 3: no file, no decision. Resting orders and stops keep working.
             sha256, reason = self._read_capture_file(previous)
             if reason is not None:
@@ -1349,13 +1361,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_paper", False):
             self._write_paper_session(record)
 
-    def _skip_session(self, record, reason):
-        """Skip the session with an alert (ADR 0015, 0099 rule 3)."""
+    @staticmethod
+    def _wall_clock():
+        return datetime.now(timezone.utc)
+
+    def _new_york_now(self):
+        """The real time in New York. LEAN's own can lag just after the engine was paused."""
+        real = self._wall_clock().astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        return max(real, _as_datetime(self.Time))
+
+    def _skip_session(self, record, reason, *, message=None):
+        """Skip the session with an alert (ADR 0015, 0099 rule 3); ``message`` is its whole text."""
         record.update({"skipped": True, "reason": reason})
         self._decisions.append(record)
         # #896 finding 8: a paper session's file says it was skipped, so it isn't tried again today.
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
-        self._alert("session_skipped", f"session {record['session']} skipped, {reason}{retry}",
+        self._alert("session_skipped", message or f"session {record['session']} skipped, {reason}{retry}",
                     session=record["session"])
         self._count_record_bytes(record)
         self._check_record_size()
@@ -1631,11 +1652,17 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         elif due == "settle":
             clock.settled = protection.run(lambda: self._settle_orders(today + timedelta(days=1)))[1]
 
+    def _opening_today(self):
+        """Today's regular open in New York, from LEAN's exchange calendar; None when the exchange is closed today."""
+        today = _as_date(self.Time)
+        hours = self.Securities[self._anchor].Exchange.Hours
+        opening = _as_datetime(hours.GetNextMarketOpen(_as_datetime(today), False))
+        return opening if opening.date() == today else None
+
     def _todays_session(self):
         """Now, and today's regular open and close, in UTC; None when the exchange is closed today."""
-        hours, today = self.Securities[self._anchor].Exchange.Hours, _as_date(self.Time)
-        opening = _as_datetime(hours.GetNextMarketOpen(_as_datetime(today), False))
-        if opening.date() != today:
+        hours, opening = self.Securities[self._anchor].Exchange.Hours, self._opening_today()
+        if opening is None:
             return None
         new_york = ZoneInfo("America/New_York")
         return (self.UtcTime.replace(tzinfo=timezone.utc),

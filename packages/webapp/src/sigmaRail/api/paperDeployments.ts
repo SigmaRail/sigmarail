@@ -12,7 +12,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { skipReasonWords } from "../lib/skipReasonWords";
+import { skipReasonWords, startedTooLate } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -508,11 +508,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
   const message = alert.message ?? "";
   switch (alert.kind) {
     case "session_skipped": {
+      const late = startedTooLate(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: "No new orders that session; resting orders and stops kept.",
-        act: false,
+        did: late
+          ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
+          : "No new orders that session; protective stops kept.",
+        act: late,
       };
     }
     case "correction":
