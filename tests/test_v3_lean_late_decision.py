@@ -301,3 +301,137 @@ def test_a_paper_decision_at_the_close_is_not_late(paper):  # noqa: F811
 def test_the_real_clock_is_the_computers(harness):  # noqa: F811
     before = datetime.now(timezone.utc)
     assert before <= harness.SigmaRailV3Algorithm()._wall_clock() <= datetime.now(timezone.utc)
+
+
+# ----- the stop protection, and what is recorded, on the real clock -------------------------------------
+
+
+def test_a_decision_on_waking_cancels_the_stop_and_sends_the_sale(paper):  # noqa: F811
+    """LEAN's time stands on June 3 at 20:00, past that day's deadline; it is June 4 at 09:05."""
+    harness, _ = paper  # noqa: F811
+    algorithm = _resting(harness, 9, 5)
+    algorithm.Time = datetime(2025, 6, 3, 20)
+
+    algorithm._decide_session()
+
+    (held,) = algorithm._decisions[0]["held_for_cancel"]
+    assert algorithm.broker.cancels == [31] and held["outcome"] == "waiting"
+
+    algorithm.broker.confirm_cancel(31)
+
+    assert held["outcome"] == "sent" and algorithm.broker.stops() == []
+    (sale,) = [r for r in algorithm._orders.values() if r["order_type"] == "moo"]
+    assert (sale["quantity"], sale["submitted_for"], sale["placed_at"]) == (
+        -10, "2025-06-04", "2025-06-04T13:05:00+00:00")
+
+
+def test_a_waiting_sale_is_not_sent_after_the_deadline(paper):  # noqa: F811
+    """The sale waits from 09:05; the stop's cancel is confirmed at 09:40, LEAN's time at 09:24:30."""
+    harness, _ = paper  # noqa: F811
+    algorithm = _resting(harness, 9, 5)
+    algorithm._decide_session()
+    _at(algorithm, 9, 40, lean=(9, 24, 30))
+
+    algorithm.broker.confirm_cancel(31)
+
+    assert algorithm.broker.sales() == []
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == "cancel_unconfirmed"
+    assert [(quantity, stop) for _, quantity, stop in algorithm.broker.stops()] == [(10, 45.0)]  # guarded again
+
+
+@pytest.mark.parametrize("clock, outcome", [((9, 24, 59), "waiting"), ((9, 25, 0), "after_deadline")])
+def test_real_moneys_deadline_is_on_leans_clock(harness, clock, outcome):  # noqa: F811
+    algorithm = _restarted(harness, at=clock)
+    _really(algorithm, datetime(2025, 7, 5, 12))  # the computer's clock isn't read
+
+    algorithm._decide_session()
+
+    assert algorithm._decisions[0]["held_for_cancel"][0]["outcome"] == outcome
+    assert algorithm.broker.cancels == ([31] if outcome == "waiting" else [])
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_real_money_and_a_backtest_read_leans_clock(harness, live):  # noqa: F811
+    algorithm = _really(_restarted(harness), datetime(2025, 7, 5, 12))
+    algorithm.LiveMode = live
+    algorithm.Time, algorithm.UtcTime = datetime(2025, 6, 4, 9, 7), datetime(2025, 6, 4, 13, 7)
+
+    assert algorithm._live_protection().desk.now() == algorithm._now() == datetime(2025, 6, 4, 9, 7)
+    assert algorithm._utc_now() == datetime(2025, 6, 4, 13, 7) and algorithm._utc_stamp() == "2025-06-04T13:07:00Z"
+
+
+def test_the_next_session_is_counted_from_the_real_time(july):
+    """LEAN's time stands on Sunday; Monday's and Tuesday's decision times are past."""
+    algorithm, _ = july
+    assert _really(algorithm, MON_9.replace(hour=8))._next_session() == "2025-07-07"
+    assert _really(algorithm, MON_EVENING)._next_session() == "2025-07-08"
+
+
+def test_an_adopted_stop_and_an_order_event_carry_the_real_time(paper):  # noqa: F811
+    harness, _ = paper  # noqa: F811
+    algorithm = _resting(harness, 9, 5)
+    algorithm.Time = algorithm.UtcTime = datetime(2025, 6, 3, 20)
+
+    algorithm._protection_pass()  # finds a stop this process has no record of
+    algorithm.broker.broker_cancel(31)
+
+    record = algorithm._orders[31]
+    assert (record["restored"], record["submitted_for"]) == ("adopted", "2025-06-04")
+    assert [(e["time"], e["processed_at"], e["status"]) for e in record["events"]] == [
+        ("2025-06-04T09:05:00", "2025-06-04T09:05:00", "canceled")]
+
+
+def test_a_stop_for_an_entry_at_the_close_is_due_by_the_real_time(paper):  # noqa: F811
+    harness, _ = paper  # noqa: F811
+    algorithm = _resting(harness, 9, 5)
+    desk = algorithm._live_protection().desk
+    desk._filled_entries = lambda ticker: [{"order_type": "moc", "submitted_for": "2025-06-04"}]
+
+    assert [_at(algorithm, *clock, lean=(12,)) and desk.stop_due("AAA") for clock in ((15, 59, 59), (16, 0))] == [
+        False, True]
+
+
+def test_a_run_whose_costs_fail_is_recorded_on_the_real_day(paper):  # noqa: F811
+    harness, _ = paper  # noqa: F811
+    algorithm, failures = _resting(harness, 9, 35), []
+    algorithm.Time = datetime(2025, 6, 3, 20)
+    algorithm._runtime.capture.cost_row = lambda as_of, ticker: {}
+    algorithm._package.run_spec = types.SimpleNamespace(costs=types.SimpleNamespace(apply=lambda **fill: 1 / 0))
+    algorithm._write_sessions_artifact = lambda failure: failures.append(failure)
+    order = types.SimpleNamespace(Id=5, Quantity=10)
+
+    with pytest.raises(ZeroDivisionError):
+        algorithm._with_costs(types.SimpleNamespace(Symbol=algorithm._symbols["AAA"]), order,
+                              types.SimpleNamespace(FillQuantity=10, FillPrice=50.0))
+
+    assert failures == [{"session": "2025-06-04", "error": "ZeroDivisionError: division by zero"}]
+
+
+def test_a_refused_an_unknown_and_a_protection_record_carry_the_real_time(paper):  # noqa: F811
+    harness, root = paper  # noqa: F811
+    algorithm = _resting(harness, 9, 5)
+    algorithm.Time = algorithm.UtcTime = datetime(2025, 6, 3, 20)
+    response = types.SimpleNamespace(ErrorCode="SecurityPriceZero", ErrorMessage="")
+    algorithm._new_order_record = lambda order_id, intent, session: {"events": []}
+    refused = algorithm._rejected_at_submission(
+        -1, None, None, types.SimpleNamespace(SubmitRequest=types.SimpleNamespace(Response=response)))
+    algorithm.broker.rest(40, "AAA", 5, None, "an earlier entry")
+    algorithm.broker.broker_cancel(40)
+    algorithm._note_protection("AAA", "stop_restored_triggered", {})
+
+    assert [(e["time"], e["processed_at"]) for e in refused["events"]] == [("2025-06-04T09:05:00",) * 2]
+    assert (algorithm._orders[40]["order_type"], algorithm._orders[40]["submitted_for"]) == (None, "2025-06-04")
+    assert [line["session"] for line in _index(root) if line["kind"] == "protection"] == ["2025-06-04"]
+
+
+def test_a_run_whose_decision_fails_is_recorded_on_the_real_day(paper):  # noqa: F811
+    harness, _ = paper  # noqa: F811
+    algorithm, failures = _resting(harness, 9, 5), []
+    algorithm.Time = datetime(2025, 6, 3, 20)
+    algorithm._decide = lambda context: 1 / 0
+    algorithm._write_sessions_artifact = lambda failure: failures.append(failure)
+
+    with pytest.raises(ZeroDivisionError):
+        algorithm._decide_session_or_record_failure()
+
+    assert failures == [{"session": "2025-06-04", "error": "ZeroDivisionError: division by zero"}]

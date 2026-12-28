@@ -545,7 +545,7 @@ class _LeanDesk:
         algorithm = self.algorithm
         hours = algorithm.Securities[algorithm._anchor].Exchange.Hours
         close = hours.GetNextMarketClose(_as_datetime(date.fromisoformat(entries[-1]["submitted_for"])), False)
-        return _as_datetime(algorithm.Time) >= _as_datetime(close)
+        return algorithm._now() >= _as_datetime(close)
 
     def unexplained(self, ticker, held):
         runtime = getattr(self.algorithm, "_runtime", None)
@@ -738,7 +738,7 @@ class _LeanDesk:
             quit_(message)
 
     def now(self):
-        return self.algorithm.Time
+        return self.algorithm._now()
 
     def load(self):
         key = getattr(self.algorithm, "_held_key", None)
@@ -1380,7 +1380,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _now(self):
         """The time in New York: the real one on paper, since LEAN's own stands still while the
-        engine is paused and lags just after (#1579); LEAN's otherwise."""
+        engine is paused and lags just after (#1579); LEAN's otherwise. ``self.Time`` stays only for
+        what LEAN itself hands over or compares: its prices, slices, fills and split history."""
         if getattr(self, "_paper", False):
             return self._wall_clock().astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
         return _as_datetime(self.Time)
@@ -2226,7 +2227,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                                limit=_limit_of(record, order))
         except Exception as exc:  # CostEvaluationError: the run fails, naming the term and symbol
             self._cost_failure = f"{type(exc).__name__}: {exc}"
-            self._write_sessions_artifact(failure={"session": _as_date(self.Time).isoformat(), "error": self._cost_failure})
+            self._write_sessions_artifact(failure={"session": self._now().date().isoformat(), "error": self._cost_failure})
             raise
         self._fill_costs = getattr(self, "_fill_costs", {})
         self._fill_costs[int(order.Id)] = {"slippage_bps": fill.slippage_bps,
