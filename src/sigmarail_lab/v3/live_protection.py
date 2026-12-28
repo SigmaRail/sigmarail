@@ -310,6 +310,16 @@ class Protection:
         self.held_sales.setdefault(intent.symbol, []).append(waiting)
         self._save()
 
+    def cancel_stop(self, order_id: int, reason: str) -> bool:
+        """Cancel one resting stop as its ticker's change; the cancel's answer reconciles the
+        ticker, which places a new one for the shares held. False while it can't be asked for: a
+        change is in flight, or the ticker gets no stop action (ADR 0012)."""
+        stop = next((o for o in self.desk.open_orders() if o.order_id == order_id and o.is_stop), None)
+        if stop is None or self.halted or stop.ticker in self.suspect or stop.ticker in self.changes:
+            return False
+        self._change(stop.ticker, stop, 0, None, reason)
+        return True
+
     # ----- the broker's answers --------------------------------------------------------------
 
     def on_event(self, order_id: int, ticker: str, kind: str, message: str = "", is_stop: bool = False,

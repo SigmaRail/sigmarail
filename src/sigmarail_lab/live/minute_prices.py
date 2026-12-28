@@ -77,7 +77,7 @@ class MinutePrices:
     couldn't be read; ``refused``, which can't be asked for; and ``unanswered``, whose request
     failed or was never made. The rest of the tickers were answered for, with or without a new bar."""
 
-    bars: Mapping[str, MinuteBar] = field(default_factory=dict)
+    bars: Mapping[str, tuple[MinuteBar, ...]] = field(default_factory=dict)
     unreadable: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
     unanswered: tuple[str, ...] = ()
@@ -173,7 +173,7 @@ class MinutePriceSource:
         self._refusals = _Refusals()
 
     def ask(self, tickers: Iterable[str], *, session_open: datetime, session_close: datetime) -> MinutePrices:
-        """Each ticker's latest bar, where it is new.
+        """Each ticker's new bars, oldest first: today at most one, its latest.
 
         New means finished when the request was made, inside the regular session given (its open
         and close, with time zones), and later than the last bar this source returned for that
@@ -204,7 +204,7 @@ class MinutePriceSource:
         waiting = known.wait_until is not None and started < known.wait_until
         groups = known.groups(well_formed)
         held: list[str] | None = None  # while tickers are tried alone, the group refused before them
-        bars: dict[str, MinuteBar] = {}
+        bars: dict[str, tuple[MinuteBar, ...]] = {}
         unreadable: set[str] = set()
         alone: dict[str, int] = {}  # each ticker refused by itself, and the HTTP status
         accepted = False
@@ -260,7 +260,7 @@ class MinutePriceSource:
                 seen = self._seen.get(ticker)
                 if in_session and finished_since_start and (seen is None or bar.start > seen):
                     self._seen[ticker] = bar.start
-                    bars[ticker] = bar
+                    bars[ticker] = (bar,)
 
         if accepted:
             known.suspects.update(alone)

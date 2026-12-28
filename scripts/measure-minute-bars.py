@@ -147,10 +147,11 @@ class Measurement:
             self._last_answer[ticker] = at
             if ticker not in prices.bars:
                 continue
-            if last is not None and (at - last).total_seconds() <= LONGEST_GAP:
-                self.seconds.append((at - prices.bars[ticker].end).total_seconds())
-            else:
-                self.untimed += 1
+            for bar in prices.bars[ticker]:
+                if last is not None and (at - last).total_seconds() <= LONGEST_GAP:
+                    self.seconds.append((at - bar.end).total_seconds())
+                else:
+                    self.untimed += 1
 
     def _refusals(self) -> list[str]:
         lines = []

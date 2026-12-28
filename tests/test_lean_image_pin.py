@@ -1,8 +1,7 @@
-"""The production backtest worker runs the LEAN image that CI's lean-smoke tests."""
+"""The production services run the LEAN image that CI's LEAN jobs test."""
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -12,9 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _ci_image() -> str:
-    match = re.search(r"^\s*LEAN_IMAGE:\s*(\S+)\s*$", (ROOT / ".github/workflows/ci.yml").read_text(), re.M)
-    assert match, "ci.yml sets no LEAN_IMAGE"
-    return match.group(1)
+    """The one image every LEAN job in CI pins."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    pins = {name: job["env"]["LEAN_IMAGE"] for name, job in jobs.items() if "LEAN_IMAGE" in job.get("env", {})}
+    assert set(pins) == {"lean-smoke", "lean-paper-minutes", "e2e-lean"}
+    assert len(set(pins.values())) == 1, pins
+    return pins["lean-smoke"]
 
 
 def _service(name: str) -> dict:

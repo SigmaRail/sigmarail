@@ -205,6 +205,14 @@ def test_a_stop_limit_whose_first_minute_opened_above_its_limit_is_done_as_in_a_
         "high": 111.0, "stop": 102.0, "limit": 103.0}
 
 
+def test_a_stop_limit_given_no_shares_is_judged_by_the_sessions_first_minute_not_by_its_next():
+    # Offered the first minute, which its fill limit gave no shares, it still waits. The next one
+    # opens above its limit and comes back to it: only the first minute's open ends the order.
+    minutes = day((100, 102.5, 99, 101), (110, 111, 100, 103))
+    waiting = order("stop_limit_day", stop=102.0, limit=103.0, tried=at(0))
+    assert result(judge(waiting, (*minutes, *day((101, 104, 100, 103), first=2)))) == (102.0, False, at(2))
+
+
 def test_a_stop_limit_that_missed_says_why():
     waiting = order("stop_limit_day", stop=102.0, limit=103.0)
     quiet = day((100, 101, 99, 100), (100, 101.5, 99, 101))

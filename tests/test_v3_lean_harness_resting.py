@@ -94,6 +94,19 @@ def test_a_day_order_from_an_earlier_session_expires_before_the_next_decision(ha
     assert "expired" not in algorithm._orders[3] and algorithm._orders[2]["status"] == "pending"
 
 
+@pytest.mark.parametrize(("paper", "cancels"), [(False, [21, 21]), (True, [21])])
+def test_a_part_that_fills_after_the_cancel_is_cancelled_again_with_real_money(harness, paper, cancels):
+    algorithm = _algorithm(harness)
+    algorithm._paper = paper
+    if paper:
+        algorithm._note_expiring = lambda record: None  # the alert has its own tests
+    algorithm._orders = {21: _record(21, "limit_day", 10, limit=98.0)}
+    algorithm._expire_day_orders(date(2025, 6, 4))
+    algorithm._orders[21].update(status="partially_filled", fill_quantity=4)
+    algorithm._expire_day_orders(date(2025, 6, 5))
+    assert [order_id for order_id, _ in algorithm.Transactions.canceled] == cancels
+
+
 def test_protective_stops_are_not_the_targets_orders(harness):
     algorithm = _algorithm(harness)
     algorithm._orders = {1: _record(1, "stop_day", 10), 2: _record(2, harness.PROTECTIVE_STOP, -10)}

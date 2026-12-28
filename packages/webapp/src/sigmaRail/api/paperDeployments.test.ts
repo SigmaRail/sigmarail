@@ -248,6 +248,10 @@ describe("paper deployments client (#883)", () => {
       .toBe("Buy 120 AAPL, at the open, filled 120 at $101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "pending", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, placed");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "rejected", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, rejected");
     expect(unreadableWords([
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
@@ -256,10 +260,40 @@ describe("paper deployments client (#883)", () => {
     expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
   });
 
+  it("says when an order at the open never got a price, and when live prices stopped, without the engine's message (#1579)", () => {
+    const words = (kind: string, ticker: string | null, session: string | null) =>
+      alertWords({ at: null, source: "engine", kind, ticker, session, message: "the engine's own words" });
+    expect(words("never_filled", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order.",
+      act: false,
+    });
+    expect(words("never_filled_failing", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
+      act: true,
+    });
+    expect(words("price_source", null, null)).toEqual({
+      what: "Live prices stopped arriving for some or all of this strategy's stocks",
+      did: "Until they come back, orders and protective stops for those stocks can't fill, and a stop price reached in the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that the price provider has no outage, and that the key for market prices still works. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+  });
+
+  it("asks a person to look when a decision started too late, in Studio's words only (#1579)", () => {
+    // The engine's whole alert, as tests/test_v3_lean_late_decision.py pins it.
+    const message = "The strategy made no decision for 2025-06-04. The decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open. No new orders were placed, and protective stops already in place were left as they were. If the engine wasn't running after the open, a stop price reached in that time may have been missed. The strategy decides again before the next session. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.";
+    expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message })).toEqual({
+      what: "Skipped 4 Jun 2025: the decision didn't start before 09:25 ET, the limit for trading at the open",
+      did: "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+  });
+
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
-    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; resting orders and stops kept.", act: false });
+    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
     for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);

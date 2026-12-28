@@ -343,11 +343,12 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
     expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
-    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
     const skipped = within(monitor).getByTestId("deployment-skipped");
     expect(skipped).toHaveTextContent("Skipped sessions (1)");
+    expect(skipped).toHaveTextContent("A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.");
     expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
@@ -642,7 +643,7 @@ describe("The engine's report and each session's record (#883)", () => {
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed at the decision (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 
