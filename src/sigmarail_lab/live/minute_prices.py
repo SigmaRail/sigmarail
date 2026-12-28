@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sigmarail_lab.live.alpaca import Fetch, Keys, _urlopen
+from sigmarail_lab.live.alpaca import Keys, _urlopen
 
 #: Each source's name, as the run's settings give it, and the Alpaca feed it reads.
 SOURCES = {"alpaca_iex": "iex"}
@@ -38,6 +38,15 @@ _TICKER = re.compile(r"[A-Z][A-Z0-9]*(\.[A-Z0-9]+)?")
 TICKER_REFUSALS = (400, 422)
 #: The most requests one ask makes, of the 200 a minute Alpaca allows.
 MAX_REQUESTS = 40
+#: How long after an ask starts it may start another request, and the longest timeout of one, in seconds.
+ASK_LIMIT = timedelta(seconds=20)
+REQUEST_TIMEOUT = 15.0
+#: How long asks go without halving after halving got no request accepted.
+HALVING_WAIT = timedelta(minutes=10)
+_OUT_OF_TIME = f"Time ran out {ASK_LIMIT.seconds} seconds into asking Alpaca for minute prices"
+
+#: Sends one request, with a timeout in seconds, and returns the answer's JSON.
+Fetch = Callable[[urllib.request.Request, float], Any]
 
 
 @dataclass(frozen=True)
@@ -63,7 +72,7 @@ class MinutePrices:
 
     The tickers named in the other fields have no new price: ``unreadable``, whose bar came but
     couldn't be read; ``refused``, which can't be asked for; and ``unanswered``, whose request
-    failed. The rest of the tickers were answered for, with or without a new bar."""
+    failed or was never made. The rest of the tickers were answered for, with or without a new bar."""
 
     bars: Mapping[str, MinuteBar] = field(default_factory=dict)
     unreadable: tuple[str, ...] = ()
@@ -91,6 +100,10 @@ def _bar(ticker: str, raw: Mapping[str, Any]) -> MinuteBar:
     return MinuteBar(ticker, start.astimezone(timezone.utc), *prices, volume)
 
 
+def _timed_out(exc: Exception) -> bool:
+    return isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError)
+
+
 def _failure(exc: Exception) -> str:
     """Why an ask failed, in words that never quote ``exc``: a malformed key is quoted in the
     message of the standard library's own header error."""
@@ -100,7 +113,7 @@ def _failure(exc: Exception) -> str:
         if exc.code == 429:
             return "Alpaca's limit on requests was reached (HTTP 429)"
         return f"Alpaca answered the request for minute prices with HTTP {exc.code}"
-    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+    if _timed_out(exc):
         return "Alpaca didn't answer the request for minute prices in time"
     if isinstance(exc, _NoBarList):
         return "Alpaca's answer to the request for minute prices has no list of bars"
@@ -126,6 +139,7 @@ class MinutePriceSource:
         self._started = now()
         self._seen: dict[str, datetime] = {}
         self._refused: set[str] = set()
+        self._no_halving_until: datetime | None = None
 
     def ask(self, tickers: Iterable[str], *, session_open: datetime, session_close: datetime) -> MinutePrices:
         """Each ticker's latest bar, where it is new.
@@ -137,42 +151,65 @@ class MinutePriceSource:
         It is one request, unless Alpaca refuses a ticker: one refused ticker fails the whole
         request, so its tickers are asked again in halves until the refused one stands alone,
         in at most ``MAX_REQUESTS`` requests. Later asks keep that ticker out of the others'
-        request and ask for it by itself, so it comes back if Alpaca accepts it again."""
+        request and ask for it by itself, so it comes back if Alpaca accepts it again.
+
+        When Alpaca accepts none of an ask's requests, nothing shows that a ticker is the cause:
+        no ticker is named, and for ``HALVING_WAIT`` an ask stops at its first refused request
+        instead of halving. The first accepted request ends that wait.
+
+        No request starts more than ``ASK_LIMIT`` after the ask did, and each one's timeout is at
+        most the time left. That isn't a hard limit on the ask: a socket's timeout bounds each
+        wait for data, so an answer that trickles in can take longer in all."""
         wanted = list(dict.fromkeys(tickers))
         malformed = [ticker for ticker in wanted if not _TICKER.fullmatch(ticker)]
-        refused, unanswered = set(malformed), set()
         errors = [f"These aren't tickers Alpaca can be asked for: {', '.join(map(repr, malformed))}"] if malformed else []
+        well_formed = [ticker for ticker in wanted if ticker not in malformed]
+        suspects = [ticker for ticker in well_formed if ticker in self._refused]
+        others = [ticker for ticker in well_formed if ticker not in self._refused]
+
+        started = self._now()
+        deadline = started + ASK_LIMIT
+        may_halve = self._no_halving_until is None or started >= self._no_halving_until
+        if others or may_halve:
+            groups = [others, *([ticker] for ticker in suspects)]
+        else:
+            groups = [suspects]
+        groups = [group for group in groups if group]
         bars: dict[str, MinuteBar] = {}
         unreadable: set[str] = set()
-
-        well_formed = [ticker for ticker in wanted if ticker not in refused]
-        groups = [[ticker for ticker in well_formed if ticker not in self._refused],
-                  *([ticker] for ticker in well_formed if ticker in self._refused)]
-        groups = [group for group in groups if group]
+        alone: dict[str, int] = {}  # each ticker refused by itself, and the HTTP status
+        accepted = False
+        refusal = stopped = None
         requests = 0
         while groups:
-            if requests == MAX_REQUESTS:
-                unanswered.update(*groups)
-                errors.append(f"Alpaca kept refusing the request for minute prices, and asking stopped after {requests} requests")
-                break
-            group = groups.pop(0)
-            requests += 1
             asked = self._now()
+            if asked >= deadline:
+                stopped = _OUT_OF_TIME
+                break
+            if requests == MAX_REQUESTS:
+                stopped = f"Alpaca kept refusing the request for minute prices, and asking stopped after {requests} requests"
+                break
+            group = groups[0]
+            requests += 1
             try:
-                latest = self._latest(group)
+                latest = self._latest(group, min(REQUEST_TIMEOUT, (deadline - asked).total_seconds()))
             except Exception as exc:  # noqa: BLE001 - any failure is "no price this minute", never a stopped run
                 if not (isinstance(exc, urllib.error.HTTPError) and exc.code in TICKER_REFUSALS):
-                    unanswered.update(group, *groups)
-                    errors.append(_failure(exc))
+                    stopped = _OUT_OF_TIME if _timed_out(exc) and self._now() >= deadline else _failure(exc)
                     break
+                refusal = _failure(exc)
+                if not (accepted or may_halve):
+                    break
+                del groups[0]
                 if len(group) > 1:
                     half = len(group) // 2
                     groups += [group[:half], group[half:]]
                 else:
-                    self._refused.update(group)
-                    refused.update(group)
-                    errors.append(f"Alpaca refused the request for {group[0]} (HTTP {exc.code})")
+                    alone[group[0]] = exc.code
                 continue
+            del groups[0]
+            accepted = True
+            self._no_halving_until = None
             self._refused.difference_update(group)
             for ticker in group:
                 if ticker not in latest:
@@ -189,17 +226,31 @@ class MinutePriceSource:
                     self._seen[ticker] = bar.start
                     bars[ticker] = bar
 
+        if accepted:
+            self._refused.update(alone)
+            errors += [f"Alpaca refused the request for {ticker} (HTTP {code})" for ticker, code in alone.items()]
+            unanswered = {ticker for group in groups for ticker in group}
+        else:
+            if refusal and requests > 1:
+                self._no_halving_until = started + HALVING_WAIT
+            alone = {}
+            stopped = stopped or refusal
+            unanswered = set(well_formed)
+        if stopped:
+            errors.append(stopped)
+        refused = {*malformed, *alone}
+
         def named(some: set[str]) -> tuple[str, ...]:
             return tuple(ticker for ticker in wanted if ticker in some)
 
         return MinutePrices(bars=bars, unreadable=named(unreadable), refused=named(refused),
                             unanswered=named(unanswered), error="; ".join(errors) or None)
 
-    def _latest(self, tickers: list[str]) -> dict[str, Any]:
+    def _latest(self, tickers: list[str], timeout: float) -> dict[str, Any]:
         """One request: the raw bar of each ticker that has one."""
         query = urllib.parse.urlencode({"symbols": ",".join(tickers), "feed": SOURCES[self.name]})
         answer = self._fetch(urllib.request.Request(f"{LATEST_BARS_URL}?{query}", headers={
-            "APCA-API-KEY-ID": self._keys.key_id, "APCA-API-SECRET-KEY": self._keys.secret_key}))
+            "APCA-API-KEY-ID": self._keys.key_id, "APCA-API-SECRET-KEY": self._keys.secret_key}), timeout)
         bars = answer.get("bars", False) if isinstance(answer, dict) else False
         if bars is None:  # an answer with no bars; any other value that isn't an object is no answer
             return {}

@@ -43,7 +43,7 @@ class Alpaca:
         self.answers = list(answers)
         self.requests: list = []
 
-    def __call__(self, request):
+    def __call__(self, request, timeout=15.0):
         self.requests.append(request)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
@@ -195,7 +195,7 @@ class RefusingAlpaca:
         self.code = code
         self.asked: list[list[str]] = []
 
-    def __call__(self, request):
+    def __call__(self, request, timeout=15.0):
         [symbols] = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["symbols"]
         self.asked.append(symbols.split(","))
         if self.refuses & set(self.asked[-1]):
@@ -244,6 +244,113 @@ def test_a_request_refused_whatever_the_tickers_stops_after_forty_requests():
                             "and asking stopped after 40 requests")
 
 
+def _minute(source: MinutePriceSource, clock: Clock, minute: int, *tickers: str) -> MinutePrices:
+    clock.now = _at(15, minute, 5)
+    return _ask(source, *tickers)
+
+
+def test_a_refusal_that_is_not_about_a_ticker_names_none_and_halves_once_in_ten_minutes():
+    """Eight tickers take 1 + 2 + 4 + 8 = 15 requests to halve down to single ones."""
+    tickers = tuple(f"T{n}" for n in range(8))
+    alpaca = RefusingAlpaca(*tickers)
+    clock = Clock(_at(15, 1, 5))
+    source = _source(alpaca, clock)
+    failure = MinutePrices(unanswered=tickers, error="Alpaca answered the request for minute prices with HTTP 400")
+
+    requests_made = []
+    for minute in range(1, 13):
+        alpaca.asked.clear()
+        assert _minute(source, clock, minute, *tickers) == failure
+        assert alpaca.asked[0] == list(tickers)
+        requests_made.append(len(alpaca.asked))
+    assert requests_made == [15, 1, 1, 1, 1, 1, 1, 1, 1, 1, 15, 1]
+
+    # An accepted request ends the wait: the next refused ticker is looked for at once.
+    alpaca.refuses.clear()
+    alpaca.asked.clear()
+    assert _minute(source, clock, 13, *tickers).error is None
+    assert alpaca.asked == [list(tickers)]
+    alpaca.refuses.add("T3")
+    named = _minute(source, clock, 14, *tickers)
+    assert (named.refused, named.unanswered) == (("T3",), ())
+
+
+def test_a_lone_ticker_refused_is_a_failed_request_not_a_refused_ticker():
+    alpaca = RefusingAlpaca("AAPL")
+    prices = _ask(_source(alpaca, Clock(_at(15, 1, 5))), "AAPL")
+    assert alpaca.asked == [["AAPL"]]
+    assert prices == MinutePrices(unanswered=("AAPL",),
+                                  error="Alpaca answered the request for minute prices with HTTP 400")
+
+
+def test_a_ticker_known_to_be_refused_does_not_hold_up_the_others_after_a_general_refusal():
+    alpaca = RefusingAlpaca("BAD")
+    clock = Clock(_at(15, 1, 5))
+    source = _source(alpaca, clock)
+    _minute(source, clock, 1, "AAPL", "BAD", "MSFT")
+    alpaca.refuses.update(["AAPL", "MSFT"])
+    _minute(source, clock, 2, "AAPL", "BAD", "MSFT")
+    alpaca.asked.clear()
+    _minute(source, clock, 3, "AAPL", "BAD", "MSFT")
+    assert alpaca.asked == [["AAPL", "MSFT"]]
+
+    alpaca.refuses = {"BAD"}
+    alpaca.asked.clear()
+    after = _minute(source, clock, 4, "AAPL", "BAD", "MSFT")
+    assert alpaca.asked == [["AAPL", "MSFT"], ["BAD"]]
+    assert (after.refused, after.unanswered) == (("BAD",), ())
+
+
+class SlowAlpaca(RefusingAlpaca):
+    """Takes ``seconds`` to answer, or fails at the request's timeout when that comes first."""
+
+    def __init__(self, clock: Clock, seconds: float, *refuses: str) -> None:
+        super().__init__(*refuses)
+        self.clock, self.seconds = clock, seconds
+        self.timeouts: list[float] = []
+
+    def __call__(self, request, timeout=15.0):
+        self.timeouts.append(timeout)
+        self.clock.now += timedelta(seconds=min(self.seconds, timeout))
+        if timeout < self.seconds:
+            raise TimeoutError
+        return super().__call__(request, timeout)
+
+
+THIRTY_THREE = tuple(f"T{n}" for n in range(33))
+
+
+def test_five_refused_of_33_cost_the_other_28_nothing_at_a_normal_answer_time():
+    """The five placed where they take the most requests: 37, or 11.1 s at 0.3 s each."""
+    clock = Clock(_at(15, 1, 5))
+    refused = ("T7", "T15", "T23", "T27", "T32")
+    alpaca = SlowAlpaca(clock, 0.3, *refused)
+    prices = _ask(_source(alpaca, clock), *THIRTY_THREE)
+    assert (len(alpaca.asked), clock.now) == (37, _at(15, 1, 16) + timedelta(milliseconds=100))
+    assert (set(prices.bars), prices.refused, prices.unanswered) == (set(THIRTY_THREE) - set(refused), refused, ())
+
+
+def test_an_ask_stops_after_twenty_seconds_and_keeps_what_was_answered():
+    """At 8 s an answer: all 33 refused at 8 s, the first 16 answered at 16 s, and the request
+    for the other 17, among them the refused one, is cut off after the 4 s left."""
+    clock = Clock(_at(15, 1, 5))
+    alpaca = SlowAlpaca(clock, 8.0, "T32")
+    prices = _ask(_source(alpaca, clock), *THIRTY_THREE)
+    assert (alpaca.timeouts, clock.now) == ([15.0, 12.0, 4.0], _at(15, 1, 25))
+    assert (tuple(prices.bars), prices.refused, prices.unanswered, prices.error) == (
+        THIRTY_THREE[:16], (), THIRTY_THREE[16:], "Time ran out 20 seconds into asking Alpaca for minute prices")
+
+
+def test_no_request_starts_after_the_twenty_seconds():
+    """Every request refused at 2 s an answer: ten requests, and none at 20 s."""
+    clock = Clock(_at(15, 1, 5))
+    alpaca = SlowAlpaca(clock, 2.0, *THIRTY_THREE)
+    prices = _ask(_source(alpaca, clock), *THIRTY_THREE)
+    assert (len(alpaca.asked), clock.now) == (10, _at(15, 1, 25))
+    assert prices == MinutePrices(unanswered=THIRTY_THREE,
+                                  error="Time ran out 20 seconds into asking Alpaca for minute prices")
+
+
 def test_a_failure_while_looking_for_a_refused_ticker_stops_the_asking():
     """The bars already answered are kept; the rate limit sets off no further request."""
     alpaca = Alpaca(_http(400), {"bars": {"AAPL": _raw(_at(15, 0))}}, _http(429))
@@ -258,7 +365,7 @@ def test_a_minute_that_ends_while_the_answer_is_on_its_way_is_not_finished():
     clock = Clock(_at(15, 0, 59) + timedelta(milliseconds=800))
     closes = iter([101.0, 101.5])
 
-    def slow(_request):
+    def slow(_request, timeout=15.0):
         clock.now += timedelta(milliseconds=400)
         return {"bars": {"AAPL": _raw(_at(15, 0), close=next(closes))}}
 
@@ -311,13 +418,13 @@ def test_percentiles_are_values_that_were_measured(script):
 
 def test_the_measurement_times_each_bar_from_its_minutes_end(script):
     """A two-minute session. The first minute's bar appears 3 seconds after it ends, and the
-    ask at 15:01:03.63 is the first to see it. Asks then
-    fail for 10 seconds around the second minute's end, so its bar can't be timed."""
+    ask at 15:01:03.63 is the first to see it. Asks then fail for 10 seconds around the second
+    minute's end, so its bar can't be timed."""
     opens, closes = _at(15, 0), _at(15, 2)
     clock = Clock(_at(14, 58, 30))
 
     class Session:
-        def __call__(self, request):
+        def __call__(self, request, timeout=15.0):
             if _at(15, 1, 55) <= clock.now < _at(15, 2, 5):
                 raise TimeoutError
             if clock.now >= _at(15, 2, 1):
@@ -347,7 +454,7 @@ def test_the_measurement_times_each_bar_from_its_minutes_end(script):
     assert said == ["10:01 ET: Alpaca didn't answer the request for minute prices in time"]
 
 
-def test_the_measurement_leaves_out_a_refused_ticker_and_times_the_others(script):
+def test_the_measurement_asks_for_a_refused_ticker_once_a_minute_and_times_the_others(script):
     clock = Clock(_at(15, 0))
     alpaca = RefusingAlpaca("BAD")
     measurement = script.Measurement()
@@ -360,7 +467,39 @@ def test_the_measurement_leaves_out_a_refused_ticker_and_times_the_others(script
 
     assert alpaca.asked[:5] == [["SPY", "BAD"], ["SPY"], ["BAD"], ["SPY"], ["SPY"]]
     assert [round(s, 2) for s in measurement.seconds] == [0.6]  # the ask at 15:01:00.60
-    assert measurement.errors == {"Alpaca refused the request for BAD (HTTP 400)": 1}
+    assert measurement.errors == {"Alpaca refused the request for BAD (HTTP 400)": 3}  # at 0, 60.6 and 121.2 s
+
+
+@pytest.mark.parametrize(("refused", "until", "lines"), [
+    # Five seconds of refusing everything: no ticker is to blame, and the run goes on.
+    (None, _at(15, 0, 5), ["refused: BAD/X for 7.0 minutes, still refused"]),
+    # Asked for at 0, 60.6, 121.2 and 181.8 s, T9 is first accepted at 181.8 s, 3.0 minutes on.
+    ("T9", _at(15, 2, 30), ["refused: BAD/X for 7.0 minutes, still refused",
+                            "refused: T9 for 3.0 minutes, accepted again"]),
+])
+def test_a_refusal_never_ends_the_measurement_and_the_report_says_how_long_it_lasted(script, refused, until, lines):
+    """A five-minute session, asked about until two minutes after its close: the last ask is at
+    419.15 s. BAD/X is malformed, so it is refused throughout."""
+    clock = Clock(_at(15, 0))
+    asked_at = []
+
+    def alpaca(request, timeout=15.0):
+        [symbols] = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["symbols"]
+        asked_at.append(clock.now)
+        if clock.now < until and (refused is None or refused in symbols.split(",")):
+            raise _http(400)
+        return {"bars": {}}
+
+    def sleep(seconds: float) -> None:
+        clock.now += timedelta(seconds=seconds)
+
+    measurement = script.Measurement()
+    script.measure(MinutePriceSource("alpaca_iex", Keys(KEY, SECRET), fetch=alpaca, now=clock),
+                   [*(f"T{n}" for n in range(10)), "BAD/X"], _at(15, 0), _at(15, 5),
+                   measurement=measurement, now=clock, sleep=sleep, say=lambda _: None)
+
+    assert asked_at[-1] == _at(15, 6, 59) + timedelta(milliseconds=150)
+    assert [line for line in measurement.report().splitlines() if line.startswith("refused: ")] == lines
 
 
 class _Response:
@@ -392,7 +531,7 @@ def test_the_report_gives_the_clocks_offset_from_the_servers_and_its_precision(s
     monkeypatch.setattr(script.urllib.request, "urlopen", urlopen)
     fetch = script.dated_fetch(offset, now=lambda: server.now + timedelta(seconds=ahead))
     for _ in range(120):
-        assert fetch(None) == {"bars": {}}
+        assert fetch(None, 15.0) == {"bars": {}}
         server.now += timedelta(milliseconds=920)
     assert offset.report() == (
         f"this Mac's clock against Alpaca's: {reported} seconds, give or take 0.05 "
@@ -402,7 +541,7 @@ def test_the_report_gives_the_clocks_offset_from_the_servers_and_its_precision(s
 def test_an_answer_without_a_date_leaves_the_offset_unknown(script, monkeypatch):
     offset = script.ClockOffset()
     monkeypatch.setattr(script.urllib.request, "urlopen", lambda *_a, **_k: _Response(None))
-    script.dated_fetch(offset, now=Clock(_at(15, 0)))(None)
+    script.dated_fetch(offset, now=Clock(_at(15, 0)))(None, 15.0)
     offset.add(_at(15, 0), _at(15, 0), "not a date")
     assert offset.report() == (
         "this Mac's clock against Alpaca's: unknown, so the seconds may be wrong by any difference")

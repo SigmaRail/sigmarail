@@ -49,6 +49,8 @@ AFTER_CLOSE = timedelta(minutes=2)
 #: A bar is timed only if the answer before it came within this many seconds. After a longer
 #: gap (failed asks, a sleeping Mac) the bar may have been there for some time.
 LONGEST_GAP = 5.0
+#: Between asks for a ticker that was refused, so it adds few requests to the one each second.
+REFUSED_EVERY = timedelta(minutes=1)
 REPORT_EVERY = timedelta(minutes=30)
 
 
@@ -103,11 +105,11 @@ class ClockOffset:
                 "(+ is ahead, which makes the seconds too long by that much; they are not corrected)")
 
 
-def dated_fetch(offset: ClockOffset, now: Callable[[], datetime] = _utc_now) -> Callable[[urllib.request.Request], Any]:
+def dated_fetch(offset: ClockOffset, now: Callable[[], datetime] = _utc_now) -> Callable[[urllib.request.Request, float], Any]:
     """The price source's fetch, which also gives each answer's ``Date`` to ``offset``."""
-    def fetch(request: urllib.request.Request) -> Any:
+    def fetch(request: urllib.request.Request, timeout: float) -> Any:
         sent = now()
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             received = now()
             body = response.read()
         offset.add(sent, received, response.headers.get("Date"))
@@ -124,14 +126,23 @@ class Measurement:
         self.untimed = 0
         self.unreadable = 0
         self.errors: dict[str, int] = {}
+        self.refused: dict[str, datetime] = {}  # each ticker refused now, and since when
+        self._refused_for: dict[str, timedelta] = {}  # its refusals that ended
         self._last_answer: dict[str, datetime] = {}
+        self._last_ask: datetime | None = None
 
     def add(self, tickers: Sequence[str], prices: MinutePrices, at: datetime) -> None:
         """One ask's answer for ``tickers``, received ``at``."""
         if prices.error:
             self.errors[prices.error] = self.errors.get(prices.error, 0) + 1
         self.unreadable += len(prices.unreadable)
+        self._last_ask = at
+        for ticker in prices.refused:
+            self.refused.setdefault(ticker, at)
         for ticker in set(tickers) - {*prices.refused, *prices.unanswered}:
+            if ticker in self.refused:
+                ended = at - self.refused.pop(ticker)
+                self._refused_for[ticker] = self._refused_for.get(ticker, timedelta()) + ended
             last = self._last_answer.get(ticker)
             self._last_answer[ticker] = at
             if ticker not in prices.bars:
@@ -140,6 +151,16 @@ class Measurement:
                 self.seconds.append((at - prices.bars[ticker].end).total_seconds())
             else:
                 self.untimed += 1
+
+    def _refusals(self) -> list[str]:
+        lines = []
+        for ticker in sorted({*self.refused, *self._refused_for}):
+            total = self._refused_for.get(ticker, timedelta())
+            if ticker in self.refused:
+                total += self._last_ask - self.refused[ticker]
+            state = "still refused" if ticker in self.refused else "accepted again"
+            lines.append(f"refused: {ticker} for {total.total_seconds() / 60:.1f} minutes, {state}")
+        return lines
 
     def report(self) -> str:
         if self.seconds:
@@ -150,7 +171,7 @@ class Measurement:
             timing = "no bar was timed"
         counts = (f"bars timed: {len(self.seconds)}; not timed, after a gap in the answers: {self.untimed}; "
                   f"unreadable: {self.unreadable}; asks with an error: {sum(self.errors.values())}")
-        return "\n".join([timing, self.offset.report(), counts, *(f"  {count} x {error}" for error, count in sorted(self.errors.items()))])
+        return "\n".join([timing, self.offset.report(), counts, *self._refusals(), *(f"  {count} x {error}" for error, count in sorted(self.errors.items()))])
 
 
 def measure(source: MinutePriceSource, tickers: Sequence[str], session_open: datetime, session_close: datetime, *,
@@ -158,17 +179,21 @@ def measure(source: MinutePriceSource, tickers: Sequence[str], session_open: dat
             sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] = print) -> None:
     """Ask every second from the open until two minutes after the close, adding to ``measurement``.
 
-    A refused ticker is reported once and then left out, so it adds no request to each second."""
+    A refused ticker is asked for once a minute until it is accepted again."""
+    next_refused = now()
     while (wait := (session_open - now()).total_seconds()) > 0:
         sleep(min(wait, 60.0))
     next_report = now() + REPORT_EVERY
-    while tickers and (asked := now()) < session_close + AFTER_CLOSE:
-        prices = source.ask(tickers, session_open=session_open, session_close=session_close)
+    while (asked := now()) < session_close + AFTER_CLOSE:
+        if asked >= next_refused:
+            asking, next_refused = tickers, asked + REFUSED_EVERY
+        else:
+            asking = [ticker for ticker in tickers if ticker not in measurement.refused]
+        prices = source.ask(asking, session_open=session_open, session_close=session_close)
         answered = now()
         if prices.error and prices.error not in measurement.errors:
             say(f"{answered.astimezone(NY):%H:%M} ET: {prices.error}")
-        measurement.add(tickers, prices, answered)
-        tickers = [ticker for ticker in tickers if ticker not in prices.refused]
+        measurement.add(asking, prices, answered)
         if answered >= next_report:
             say(f"{answered.astimezone(NY):%H:%M} ET so far: {measurement.report()}")
             next_report = answered + REPORT_EVERY

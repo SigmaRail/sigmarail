@@ -59,8 +59,8 @@ class Liquidation:
     held: dict[str, str]
 
 
-def _urlopen(request: urllib.request.Request) -> Any:
-    with urllib.request.urlopen(request, timeout=15) as response:
+def _urlopen(request: urllib.request.Request, timeout: float = 15) -> Any:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         body = response.read()
     return json.loads(body) if body else None
 
