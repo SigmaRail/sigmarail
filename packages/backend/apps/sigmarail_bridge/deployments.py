@@ -64,6 +64,18 @@ START_KEYS = (*ACCOUNT_KEYS, "start_session", "benchmark", "costs", "code_revisi
 #: reads "NaN", "Infinity" and "1_000".
 AMOUNT = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
 
+#: The step that clears each failing Validator review (#999), said the same way in the refusal, on the
+#: gate's checklist and in a version's ``reviews``.
+_VALIDATOR_MISSING_NEXT = (
+    "Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, "
+    "that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.")
+# A rejection stands until the owner overrides it; a later accept doesn't clear it (#936). The editor
+# shows only the strategy's current saved version, so the override is there only while it is this one.
+_VALIDATOR_REJECTED_NEXT = (
+    "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the "
+    "strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and "
+    "decisions.")
+
 #: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
 #: never a code, field name or record number. ``detail`` keeps the technical reason.
 REFUSAL_WORDS = {
@@ -101,12 +113,10 @@ REFUSAL_WORDS = {
                               "version. Once Risk signs off, run a new backtest of it."),
     "risk_sign_off_withdrawn": ("Not approved for real money: Risk withdrew its sign-off on this run's limits. Ask "
                                 "Risk to sign off on this version again, then run a new backtest of it."),
-    # A rejection stands until the owner overrides it; a later accept doesn't clear it (#936).
-    "validator_rejected": ("Not approved for paper: the Validator rejected this version of the strategy. "
-                           "Change the strategy, run a new backtest and ask the Validator to review the new version, "
-                           "or ask the owner to override the rejection."),
-    "validator_accept_missing": ("Not approved for paper yet: the Validator hasn't accepted this version of the "
-                                 "strategy. Ask the Validator to review this version."),
+    "validator_rejected": ("Not approved for paper: the Validator review rejected this version. "
+                           + _VALIDATOR_REJECTED_NEXT),
+    "validator_accept_missing": ("Not approved for paper yet: this version has no Validator review. "
+                                 + _VALIDATOR_MISSING_NEXT),
     "costs_not_stated": ("Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
                          "backtest of this version; every new run states its trading costs."),
     "sale_not_available": "This deployment can't be stopped and sold yet. You can stop it, which sells nothing.",
@@ -121,9 +131,8 @@ NEXT_WORDS = {
     "not_promoted": "Try again in a minute.",
     "risk_sign_off_missing": "Ask Risk to sign off on this version, then run a new backtest of it.",
     "risk_sign_off_withdrawn": "Ask Risk to sign off on this version again, then run a new backtest of it.",
-    "validator_rejected": ("Change the strategy, run a new backtest and ask the Validator to review the new "
-                           "version, or ask the owner to override the rejection."),
-    "validator_accept_missing": "Ask the Validator to review this version.",
+    "validator_rejected": _VALIDATOR_REJECTED_NEXT,
+    "validator_accept_missing": _VALIDATOR_MISSING_NEXT,
     "costs_not_stated": "Run a new backtest of this version; every new run states its trading costs.",
 }
 
@@ -134,8 +143,8 @@ MISSING_WORDS = {
     "not_promoted": "This run's approval records couldn't be read.",
     "risk_sign_off_missing": "This run wasn't made under a Risk sign-off on its version.",
     "risk_sign_off_withdrawn": "Risk withdrew its sign-off on this run's limits.",
-    "validator_rejected": "The Validator rejected this version of the strategy.",
-    "validator_accept_missing": "The Validator hasn't accepted this version of the strategy yet.",
+    "validator_rejected": "The Validator review rejected this version.",
+    "validator_accept_missing": "This version has no Validator review yet.",
     "costs_not_stated": "This run's trading costs haven't been stated.",
 }
 
@@ -146,12 +155,32 @@ NOT_CHECKED = "Not checked, because this run's approval records couldn't be read
 #: Each approval area's sentence when it passes (ADR 0103 rule 3).
 PASSED_WORDS = {
     "risk": "Risk signed off on this version, and this run was made under that sign-off.",
-    "validator": "The Validator accepted this version.",
+    "validator": "The Validator review accepted this version.",
     "costs": "This run's trading costs are stated.",
 }
 
 #: The validator area's passed line when the owner's override, not an accept, let the version through.
-OVERRIDE_PASSED = "The owner overrode the Validator's rejection of this version."
+OVERRIDE_PASSED = "The workspace's owner overrode the Validator review's rejection of this version."
+
+#: Each approval area's name to show (ADR 0103 rule 7). Never "Risk" alone, which is also a slot's name.
+TITLES = {"risk": "Risk review", "validator": "Validator review", "costs": "Trading costs"}
+
+#: The ``by`` of an owner's override, which carries no declared label (ADR 0103 rule 7).
+OVERRIDE_BY = "workspace owner"
+
+#: A version's Risk review in its ``reviews``, where no run is chosen (ADR 0103 rule 7, #999): its
+#: line when a sign-off stands, its line for each failing code, and the next step of both codes.
+REVIEW_RISK_PASSED = "Signed off."
+REVIEW_RISK_MISSING = {
+    "risk_sign_off_missing": "None recorded.",
+    "risk_sign_off_withdrawn": "The sign-off was withdrawn.",
+}
+REVIEW_RISK_NEXT = ("Paper trading doesn't need one. A sign-off is recorded outside Studio, through an AI assistant "
+                    "connected to SigmaRail MCP.")
+
+#: Starts a missing Validator review's next step in ``reviews``: a version there can have no backtest
+#: yet, and a review names at least one run.
+REVIEW_NEEDS_RUN = "Run a backtest of this version if it has none."
 
 #: The words for a run made before its version's standing sign-off: its refusal sentence, its
 #: checklist line and its next step. Its code stays ``risk_sign_off_missing`` (ADR 0103 rule 4,
