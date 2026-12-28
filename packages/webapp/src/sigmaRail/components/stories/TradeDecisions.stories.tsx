@@ -242,6 +242,7 @@ CantTellTrade.storyName = "Why: orders couldn't be loaded";
 const SEVERAL: ExplanationView[] = [
   { kind: "gap", gap: "several_trades", session: "2024-08-05" },
   { kind: "gap", gap: "no_fill_times", session: "2024-08-05" },
+  { kind: "gap", gap: "fill_order_unknown", session: "2024-08-05" },
   { kind: "gap", gap: "split_left_none", session: "2024-08-01" },
 ];
 export const CantTellWhich = () => (

@@ -245,6 +245,13 @@ describe("why this trade, drawn from the trade view (#1559)", () => {
       "Filled 100 shares on 1 Jul 2024. Price: Not recorded. Fees: Not recorded. Slippage: Not recorded.",
     );
     expect(said({ fee: null })).toBe("Filled 100 shares at $34.50 on 1 Jul 2024. Fees: Not recorded. Slippage $1.73 (5.0 bps).");
+    expect(said({ quantity: null })).toBe("Filled at $34.50 on 1 Jul 2024; fees $1.00. Shares: Not recorded. Slippage $1.73 (5.0 bps).");
+    expect(said({ slippage_bps: null, slippage_gap: "Not recorded" })).toBe(
+      "Filled 100 shares at $34.50 on 1 Jul 2024; fees $1.00. Slippage $1.73. Basis points: Not recorded.",
+    );
+    expect(said({ slippage: null, slippage_gap: "Not recorded" })).toBe(
+      "Filled 100 shares at $34.50 on 1 Jul 2024; fees $1.00. Slippage 5.0 bps. Dollar amount: Not recorded.",
+    );
   });
 
   it("says when no stop is in force, and which stop followed a split", () => {

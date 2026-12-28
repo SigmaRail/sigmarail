@@ -919,7 +919,9 @@ describe("the trade a row belongs to (#1559)", () => {
     expect(tradeEntryGapWords({ gap: "not_loaded" }, "FOXA")).toBe(
       "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.",
     );
-    expect(tradeEntryGapWords({ gap: "fill_order_unknown", session: "2024-08-05" }, "FOXA")).toBe("This window can't tell which trade this row belongs to.");
+    expect(tradeEntryGapWords({ gap: "fill_order_unknown", session: "2024-08-05" }, "FOXA")).toBe(
+      "This run's orders don't show the full sequence of FOXA buys and sales on 5 Aug 2024, so this window can't tell which trade this row belongs to.",
+    );
     expect(tradeEntryGapWords({ gap: "several_trades", session: "2024-08-05" }, "FOXA")).toBe(
       "This run bought FOXA in more than one trade on 5 Aug 2024, so this window can't tell which trade this row belongs to.",
     );

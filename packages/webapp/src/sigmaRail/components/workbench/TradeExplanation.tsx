@@ -205,18 +205,24 @@ function HowMuch({ row, words }: { row: TradePortfolioRow; words: Words }) {
   );
 }
 
+/** The dollars and the basis points, each as recorded; when only one is, the other says it isn't. */
+function slippageText({ slippage, slippage_bps, slippage_gap }: TradeFill): string {
+  const bps = slippage_bps == null ? null : `${slippage_bps.toFixed(1)} bps`;
+  if (slippage == null) return bps ? `Slippage ${bps}. Dollar amount: Not recorded.` : `Slippage: ${slippage_gap ?? "Not recorded"}.`;
+  return bps ? `Slippage ${money(slippage)} (${bps}).` : `Slippage ${money(slippage)}. Basis points: Not recorded.`;
+}
+
 /** "Filled 100 shares at $34.50 on 1 Jul 2024; fees $1.00."; a value the run lacks follows it by name. */
 function fillText(fill: TradeFill): string {
   const shares = fill.quantity == null ? "" : ` ${sharesWords(Math.abs(fill.quantity))}`;
   const price = fill.price == null ? "" : ` at ${money(fill.price)}`;
   const fees = fill.fee == null ? "" : `; fees ${money(fill.fee)}`;
-  const bps = fill.slippage_bps == null ? "" : ` (${fill.slippage_bps.toFixed(1)} bps)`;
   return [
     `Filled${shares}${price} on ${formatDate(fill.time.slice(0, 10))}${fees}.`,
     fill.quantity == null ? "Shares: Not recorded." : null,
     fill.price == null ? "Price: Not recorded." : null,
     fill.fee == null ? "Fees: Not recorded." : null,
-    fill.slippage == null ? `Slippage: ${fill.slippage_gap ?? "Not recorded"}.` : `Slippage ${money(fill.slippage)}${bps}.`,
+    slippageText(fill),
   ]
     .filter(known)
     .join(" ");
