@@ -74,6 +74,7 @@ export type TradeEntryGap =
   | "not_loaded"
   | "several_trades"
   | "no_fill_times"
+  | "fill_order_unknown"
   | "split_left_none";
 
 /** The trade isn't known; `session` is the day its sentence names, for the gaps that name one. */
@@ -363,25 +364,30 @@ type ParsedFill = {
 };
 
 /**
- * One day's fills in the order they filled, by time and then by order number, as the server's
- * trades read them; null when the orders don't settle it.
+ * One day's fills in the order they filled, in groups: each group filled after the one before it,
+ * and the times don't say in which order the fills inside a group did. Fills of one moment are one
+ * group: the run's record dates some of them earlier than its orders do, so order numbers don't
+ * settle it. Without every fill's time the day is one group, as stored.
  */
-function inFillOrder(day: ParsedFill[]): ParsedFill[] | null {
-  if (day.some((fill) => fill.at == null || fill.from == null)) return null;
-  const before = (a: ParsedFill, b: ParsedFill) =>
-    a.at! < b.from! || (a.at === b.from && a.from === b.at && a.orderId != null && b.orderId != null && a.orderId < b.orderId);
-  const unsettled = day.some((a) => day.some((b) => a.side !== b.side && !before(a, b) && !before(b, a)));
-  return unsettled ? null : [...day].sort((a, b) => a.at! - b.at! || (a.orderId ?? 0) - (b.orderId ?? 0));
+function inFillOrder(day: ParsedFill[]): ParsedFill[][] {
+  if (day.some((fill) => fill.at == null)) return [day];
+  const groups: Array<{ until: number; fills: ParsedFill[] }> = [];
+  for (const fill of [...day].sort((a, b) => a.at! - b.at! || (a.orderId ?? 0) - (b.orderId ?? 0))) {
+    let fills = [fill];
+    while (groups.length > 0 && groups.at(-1)!.until >= (fill.from ?? -Infinity)) fills = [...groups.pop()!.fills, ...fills];
+    groups.push({ until: fill.at!, fills });
+  }
+  return groups.map((group) => group.fills);
 }
 
 /**
- * Whether the order of a day's fills decides which trade its buys belong to: whether some of its
+ * Whether the order of a group's fills decides which trade its buys belong to: whether some of its
  * sales could have left no shares while a buy was still to come.
  */
-function orderDecidesTrade(open: number, day: ParsedFill[]): boolean {
+function orderDecidesTrade(open: number, group: ParsedFill[]): boolean {
   const key = (shares: number) => Math.round(shares / SHARE_TOLERANCE);
   const sums = (side: ParsedFill["side"]) =>
-    day
+    group
       .filter((fill) => fill.side === side)
       .reduce((all, fill) => new Set([...all, ...[...all].map((sum) => sum + key(fill.qty))]), new Set([0]));
   const bought = sums("buy");
@@ -446,11 +452,9 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   }
   const byDay = new Map<string, ParsedFill[]>();
   for (const fill of read) byDay.set(fill.date, [...(byDay.get(fill.date) ?? []), fill]);
-  // A day whose fills can't be put in order keeps the order they are stored in.
-  const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => {
-    const ordered = inFillOrder(day);
-    return { date, day: ordered ?? day, inOrder: ordered != null };
-  });
+  const groups = [...byDay]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, day]) => inFillOrder(day).map((group) => ({ date, group })));
 
   const recorded = [...(splits ?? [])].sort((a, b) => a.session.localeCompare(b.session));
   const fills: Array<Omit<CampaignFill, "shares">> = [];
@@ -496,18 +500,18 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       nextSplit += 1;
     }
   };
-  /** The trade a buy belongs to. `unordered` is its day's, when the day's order decides it. */
+  /** The trade a buy belongs to. `unordered` is its group's, when the order inside it decides it. */
   const tradeOfBuy = (session: string, dayCertain: boolean, unordered: HeldTrade | null): HeldTrade => {
     if (held?.emptiedOn != null) held.entry = { gap: "split_left_none", session: held.emptiedOn };
     held = unordered ?? held ?? { entry: { session, dayCertain }, emptiedOn: null };
     return heldGap ? { entry: { gap: heldGap }, emptiedOn: null } : held;
   };
-  for (const { date, day, inOrder } of days) {
-    if (splits == null && date > days[0]!.date) heldGap ??= "no_split_record";
+  for (const { date, group } of groups) {
+    if (splits == null && date > groups[0]!.date) heldGap ??= "no_split_record";
     applySplitsTo(date);
-    const unordered: HeldTrade | null =
-      !inOrder && orderDecidesTrade(openQty, day) ? { entry: { gap: "no_fill_times", session: date }, emptiedOn: null } : null;
-    for (const { side, qty, price, at, orderId, dayCertain } of day) {
+    const unorderedGap = group.some((fill) => fill.at == null) ? "no_fill_times" : "fill_order_unknown";
+    const unordered: HeldTrade | null = orderDecidesTrade(openQty, group) ? { entry: { gap: unorderedGap, session: date }, emptiedOn: null } : null;
+    for (const { side, qty, price, at, orderId, dayCertain } of group) {
       const fill = { date, side, qty, price };
       if (fill.side === "buy") {
         const kind: CampaignFillKind =

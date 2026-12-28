@@ -95,6 +95,9 @@ export function tradeEntryGapWords({ gap, session }: TradeEntryUnknown, symbol: 
       return `This run bought ${symbol} in more than one trade on ${formatDate(session)}, so this window can't tell which trade this row belongs to.`;
     case "no_fill_times":
       return `This run's orders don't give the times of the ${symbol} fills on ${formatDate(session)}, so this window can't tell which trade this row belongs to.`;
+    case "fill_order_unknown":
+      // Names no cause until #1559 agrees one: the times are given, but not which fill came first.
+      return "This window can't tell which trade this row belongs to.";
     case "split_left_none":
       return `The split on ${formatDate(session)} left no shares of ${symbol}, and this run bought ${symbol} again later, so this window can't tell which trade this row belongs to.`;
   }

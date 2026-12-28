@@ -807,12 +807,15 @@ describe("the trade a row belongs to (#1559)", () => {
       expect(entry(soldAndRebought, "2024-08-01T15:30:00Z")).toEqual(several);
     });
 
-    it("can't tell when both buys filled at the same moment", () => {
+    it("can't tell when both buys filled at the same moment as the sale, whichever order the row names", () => {
       const sameMoment = [at("2024-07-01T14:30:00", 100, 1), ...[50, -150, 80].map((n, i) => at("2024-08-01T20:00:00", n, i + 2))];
-      expect(entry(sameMoment, "2024-08-01T20:00:00Z")).toEqual(several);
-      // A held lot's id names the order that bought it.
-      expect(entry(sameMoment, "2024-08-01T20:00:00Z", [], "open_4")).toEqual(certain("2024-08-01"));
-      expect(entry(sameMoment, "2024-08-01T20:00:00Z", [], "open_9")).toEqual(several);
+      expect(entry(sameMoment, "2024-08-01T20:00:00Z")).toEqual({ gap: "fill_order_unknown", session: "2024-08-01" });
+      expect(entry(sameMoment, "2024-08-01T20:00:00Z", [], "open_4")).toEqual({ gap: "fill_order_unknown", session: "2024-08-01" });
+    });
+
+    it("tells them apart by the order a held lot's id names, when the row's time doesn't", () => {
+      expect(entry(soldAndRebought, "2024-08-01", [], "open_4")).toEqual(certain("2024-08-01"));
+      expect(entry(soldAndRebought, "2024-08-01", [], "open_9")).toEqual(several);
     });
 
     it("still explains the days around it", () => {
@@ -828,15 +831,32 @@ describe("the trade a row belongs to (#1559)", () => {
 
   describe("a day's fills in the order they filled", () => {
     const untimed = { gap: "no_fill_times", session: "2024-08-01" };
+    const unordered = { gap: "fill_order_unknown", session: "2024-08-01" };
+    const heldFromJuly = at("2024-07-01T20:00:00", 100, 1);
 
     it("starts a new trade with a buy stored first that filled after the sale", () => {
       const orders = [at("2024-07-01T14:30:00", 100, 1), at("2024-08-01T16:00:00", 80, 2), at("2024-08-01T15:00:00", -100, 3)];
       expect(entry(orders, "2024-08-01T16:00:00Z")).toEqual(certain("2024-08-01"));
     });
 
-    it("orders fills of one moment by their order's number, as the run's trades do", () => {
-      const orders = [at("2024-07-01T14:30:00", 100, 1), at("2024-08-01T20:00:00", 80, 3), at("2024-08-01T20:00:00", -100, 2)];
-      expect(entry(orders, "2024-08-01T20:00:00Z")).toEqual(certain("2024-08-01"));
+    it("can't tell a buy at the open from a resting stop's sale of every share, at one moment", () => {
+      const orders = [heldFromJuly, at("2024-08-01T20:00:00", -100, 5), at("2024-08-01T20:00:00", 50, 9)];
+      expect(entry(orders, "2024-08-01T20:00:00Z")).toEqual(unordered);
+      expect(entry(orders, "2024-08-01T20:00:00Z", [], "open_9")).toEqual(unordered);
+      expect(entry(orders, "2024-07-01T20:00:00Z")).toEqual(certain("2024-07-01"));
+    });
+
+    it("can't tell a limit buy from a sale of every share at the open, at one moment", () => {
+      const orders = [heldFromJuly, at("2024-08-01T20:00:00", 50, 8), at("2024-08-01T20:00:00", -100, 9)];
+      expect(entry(orders, "2024-08-01T20:00:00Z")).toEqual(unordered);
+    });
+
+    it("explains a buy and a sale of one moment when either order gives the same trade", () => {
+      const part = [heldFromJuly, at("2024-08-01T20:00:00", -30, 5), at("2024-08-01T20:00:00", 50, 9)];
+      expect(entry(part, "2024-08-01T20:00:00Z")).toEqual(certain("2024-07-01"));
+      // Every share was sold that morning, so the pair after it is a new trade's either way.
+      const after = [heldFromJuly, at("2024-08-01T15:00:00", -100, 5), at("2024-08-01T20:00:00", 80, 8), at("2024-08-01T20:00:00", -20, 9)];
+      expect(entry(after, "2024-08-01T20:00:00Z")).toEqual(certain("2024-08-01"));
     });
 
     it("can't tell without the times when the order decides the trade, until a sale leaves none", () => {
@@ -858,7 +878,7 @@ describe("the trade a row belongs to (#1559)", () => {
       const sale = stored("2024-08-01T15:00:00Z", "2024-08-01T15:00:00Z", -100, 2);
       const around = stored("2024-08-01T14:30:00Z", "2024-08-01T16:00:00Z", 80, 3);
       const after = stored("2024-08-01T15:30:00Z", "2024-08-01T16:00:00Z", 80, 3);
-      expect(entry([first, sale, around], "2024-08-01T16:00:00Z")).toEqual(untimed);
+      expect(entry([first, sale, around], "2024-08-01T16:00:00Z")).toEqual(unordered);
       expect(entry([first, after, sale], "2024-08-01T16:00:00Z")).toEqual(certain("2024-08-01"));
     });
   });
@@ -899,6 +919,7 @@ describe("the trade a row belongs to (#1559)", () => {
     expect(tradeEntryGapWords({ gap: "not_loaded" }, "FOXA")).toBe(
       "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.",
     );
+    expect(tradeEntryGapWords({ gap: "fill_order_unknown", session: "2024-08-05" }, "FOXA")).toBe("This window can't tell which trade this row belongs to.");
     expect(tradeEntryGapWords({ gap: "several_trades", session: "2024-08-05" }, "FOXA")).toBe(
       "This run bought FOXA in more than one trade on 5 Aug 2024, so this window can't tell which trade this row belongs to.",
     );
