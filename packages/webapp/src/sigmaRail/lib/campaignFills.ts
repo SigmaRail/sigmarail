@@ -65,7 +65,18 @@ export type PartShare = {
   shares: number;
 };
 
+/** Why the trade a row belongs to can't be told from the run's orders (#1559). */
+export type TradeEntryGap = "orders_cut_short" | "no_split_record" | "shares_not_matched" | "no_first_buy" | "not_loaded";
+
+/** A buy, with the trade it belongs to: the session of that trade's first buy after holding none. */
+type TradeBuy = {
+  date: string;
+  entry: { session: string; dayCertain: boolean } | { gap: TradeEntryGap };
+};
+
 export type Campaign = {
+  /** Every buy in order, each with its own trade's entry session. */
+  buys: TradeBuy[];
   fills: CampaignFill[];
   partShares: PartShare[];
   /**
@@ -162,6 +173,17 @@ function orderDate(row: Record<string, unknown>): string | null {
     return t.slice(0, 10);
   }
   return null;
+}
+
+/**
+ * Whether the row's date is the day of its first fill. An order event is one fill. An order kept
+ * as one row has only its last fill's time, so one placed on an earlier day may have started
+ * filling before it.
+ */
+function orderDayCertain(row: Record<string, unknown>, date: string): boolean {
+  if (row.lastFillTime == null) return true;
+  const placed = orderDate({ time: row.time ?? row.Time });
+  return placed != null && placed >= date;
 }
 
 function orderSideQty(
@@ -306,6 +328,17 @@ export function sameSharesOnBars(bars: PriceBar[], day: string, other: string): 
 }
 
 /**
+ * The trade a row of the Trades tab belongs to (#1559): the session its shares were first bought
+ * after holding none. The row's own buy must be in the orders; no earlier trade stands in for it.
+ */
+export function tradeEntryFor(
+  { buys }: Pick<Campaign, "buys">,
+  rowDate: string,
+): { session: string; dayCertain: boolean } | { gap: TradeEntryGap } {
+  return buys.filter((buy) => buy.date === rowDate).at(-1)?.entry ?? { gap: "no_first_buy" };
+}
+
+/**
  * The symbol's fills, oldest first, with the part shares its splits left. A split takes effect
  * before the open of its session, so the shares open are restated at each of the run's recorded
  * `splits` before a fill on or after it, and become the whole shares the run recorded holding.
@@ -320,6 +353,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     side: "buy" | "sell";
     qty: number;
     price: number;
+    dayCertain: boolean;
   }> = [];
   for (const raw of orders) {
     if (!raw || typeof raw !== "object") continue;
@@ -330,7 +364,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     const sideQty = orderSideQty(row);
     const price = orderPrice(row);
     if (!date || !sideQty || !(price > 0)) continue;
-    parsed.push({ date, side: sideQty.side, qty: sideQty.qty, price });
+    parsed.push({ date, side: sideQty.side, qty: sideQty.qty, price, dayCertain: orderDayCertain(row, date) });
   }
   parsed.sort((a, b) => a.date.localeCompare(b.date));
 
@@ -341,11 +375,17 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   let openQty = 0;
   let buyIndex = 0;
   let nextSplit = 0;
+  // The trade the shares held belong to, from its first buy to the sale that leaves none; and why
+  // it can't be told, once a count is in doubt: no later sale is then known to leave none.
+  const buys: TradeBuy[] = [];
+  let held: { session: string; dayCertain: boolean } | null = null;
+  let heldGap: TradeEntryGap | null = null;
   const applySplit = (split: RecordedSplit) => {
     const factor = split.split_factor != null && split.split_factor > 0 ? split.split_factor : null;
     if (factor == null) {
       // Fills before and after it are in shares of two kinds, whether or not any were open.
       if (fills.length > 0) basisKnown = false;
+      if (openQty > 0) heldGap ??= "shares_not_matched";
       return;
     }
     // Nothing held and no count recorded: nothing to compare.
@@ -354,6 +394,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     const part = partShareAtSplit(restated, split.quantity_after);
     if (part == null) {
       basisKnown = false;
+      heldGap ??= "shares_not_matched";
       openQty = wholeIfClose(restated);
       return;
     }
@@ -363,7 +404,8 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     openQty = split.quantity_after!;
     if (openQty === 0) buyIndex = 0;
   };
-  for (const fill of parsed) {
+  for (const { dayCertain, ...fill } of parsed) {
+    if (splits == null && fill.date > parsed[0]!.date) heldGap ??= "no_split_record";
     while (nextSplit < recorded.length && recorded[nextSplit]!.session <= fill.date) {
       applySplit(recorded[nextSplit]!);
       nextSplit += 1;
@@ -373,6 +415,8 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
         buyIndex === 0 ? "test" : buyIndex === 1 ? "add" : "full";
       buyIndex += 1;
       openQty += fill.qty;
+      held ??= { session: fill.date, dayCertain };
+      buys.push({ date: fill.date, entry: heldGap ? { gap: heldGap } : held });
       fills.push({
         ...fill,
         kind,
@@ -383,9 +427,11 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     }
     const frac = openQty > 0 ? fill.qty / openQty : 1;
     const kind = sellKindFromFrac(frac);
+    if (fill.qty > openQty + SHARE_TOLERANCE) heldGap ??= "shares_not_matched";
     openQty = wholeIfClose(Math.max(0, openQty - fill.qty));
     if (openQty === 0) {
       buyIndex = 0;
+      held = null;
     }
     fills.push({
       ...fill,
@@ -421,6 +467,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       split.split_factor > 0,
   );
   return {
+    buys,
     fills: fills.map(onBasis),
     partShares,
     splits: basisKnown

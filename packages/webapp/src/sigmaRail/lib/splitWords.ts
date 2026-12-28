@@ -1,7 +1,7 @@
 /** The sentences about splits on the Trades tab and the trade chart. The words are agreed in #1499. */
 
 import type { ClosedTradeItem } from "../types";
-import type { PartShare } from "./campaignFills";
+import type { PartShare, TradeEntryGap } from "./campaignFills";
 import { formatDate, formatMoney, formatNumber } from "./format";
 
 const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
@@ -76,4 +76,20 @@ export function fillsSplitNote(paidOut: number): string {
   const words =
     "Each row shows shares and price as traded. Bought, sold and Net are counted in the shares as they were after the last split in this table.";
   return paidOut > 0 ? `${words} Sold includes the ${partShareWords(paidOut)} paid out in cash.` : words;
+}
+
+/** Why the trade window can't tell which trade its row belongs to. The words are agreed in #1559. */
+export function tradeEntryGapWords(gap: TradeEntryGap, symbol: string): string {
+  switch (gap) {
+    case "orders_cut_short":
+      return `This window can't read all of this run's orders for ${symbol}, so it can't tell which trade this row belongs to.`;
+    case "no_split_record":
+      return "This run has no record of splits, so this window can't tell which trade this row belongs to.";
+    case "shares_not_matched":
+      return "The shares in this run's orders can't be matched to the shares it recorded holding, so this window can't tell which trade this row belongs to.";
+    case "no_first_buy":
+      return "This run's orders hold no first buy for this row, so this window can't tell which trade it belongs to.";
+    case "not_loaded":
+      return "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.";
+  }
 }

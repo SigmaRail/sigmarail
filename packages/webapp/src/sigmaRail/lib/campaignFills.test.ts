@@ -13,7 +13,9 @@ import {
   sameSharesOnBars,
   splitPriceFactor,
   tickerKey,
+  tradeEntryFor,
 } from "./campaignFills";
+import { tradeEntryGapWords } from "./splitWords";
 
 describe("campaignFillsForSymbol", () => {
   it("labels NVDA test/add then time-stop and T1 from order_events fills", () => {
@@ -683,5 +685,113 @@ describe("the run's last session (#1593)", () => {
     expect(runLastSession({ ...report, v3_sessions: { inline: false, last_session: "2026-06-30" } })).toBe("2026-06-30");
     expect(runLastSession({ ...report, v3_sessions: null })).toBeNull();
     expect(runLastSession(report)).toBeNull();
+  });
+});
+
+describe("the trade a row belongs to (#1559)", () => {
+  const fill = (day: string, shares: number, more: object = {}) => ({
+    symbolValue: "FOXA",
+    status: "filled",
+    time: Date.parse(`${day}T14:30:00Z`) / 1000,
+    fillQuantity: shares,
+    fillPrice: 30,
+    ...more,
+  });
+  const split = (session: string, split_factor: number | null, quantity_after: number | null) => ({
+    session,
+    split_factor,
+    quantity_after,
+    part_share_price: null,
+  });
+  const entry = (orders: unknown[], rowDate: string, splits: Parameters<typeof campaignForSymbol>[2] = []) =>
+    tradeEntryFor(campaignForSymbol(orders, "FOXA", splits), rowDate);
+  const certain = (session: string) => ({ session, dayCertain: true });
+
+  const twoTrades = [
+    fill("2024-07-01", 100),
+    fill("2024-08-05", 50),
+    fill("2024-09-03", -150),
+    fill("2024-10-01", 80),
+    fill("2024-11-04", 20),
+  ];
+
+  it("explains a lot added later by the trade it was added to, and a second trade by its own first buy", () => {
+    expect(entry(twoTrades, "2024-07-01")).toEqual(certain("2024-07-01"));
+    expect(entry(twoTrades, "2024-08-05")).toEqual(certain("2024-07-01"));
+    expect(entry(twoTrades, "2024-10-01")).toEqual(certain("2024-10-01"));
+    expect(entry(twoTrades, "2024-11-04")).toEqual(certain("2024-10-01"));
+  });
+
+  it("never lends a row an earlier trade when its own buy is not in the orders", () => {
+    expect(entry(twoTrades, "2024-08-06")).toEqual({ gap: "no_first_buy" });
+    expect(entry([], "2024-07-01")).toEqual({ gap: "no_first_buy" });
+  });
+
+  it("dates an opening order filled over two sessions by its first fill", () => {
+    const orders = [
+      fill("2024-07-01", 60, { orderId: 1, status: "partiallyFilled" }),
+      fill("2024-07-02", 40, { orderId: 1 }),
+      fill("2024-08-05", 50, { orderId: 2 }),
+    ];
+    expect(entry(orders, "2024-07-01")).toEqual(certain("2024-07-01"));
+    expect(entry(orders, "2024-07-02")).toEqual(certain("2024-07-01"));
+    expect(entry(orders, "2024-08-05")).toEqual(certain("2024-07-01"));
+  });
+
+  it("says the day isn't certain for an opening order kept as one row with only its last fill's time", () => {
+    const kept = (placed: string, lastFill: string, quantity: number) => ({
+      symbol: { value: "FOXA" }, status: 3, time: `${placed}T20:00:00Z`, lastFillTime: `${lastFill}T14:30:00Z`, quantity, price: 30,
+    });
+    const orders = [kept("2024-07-01", "2024-07-02", 100), kept("2024-08-05", "2024-08-05", 50)];
+    expect(entry(orders, "2024-07-01")).toEqual({ gap: "no_first_buy" });
+    expect(entry(orders, "2024-08-05")).toEqual({ session: "2024-07-02", dayCertain: false });
+    expect(entry([kept("2024-07-02", "2024-07-02", 100)], "2024-07-02")).toEqual(certain("2024-07-02"));
+  });
+
+  it("follows the shares through a split the run recorded", () => {
+    // 100 shares become 200 at a 2-for-1; selling 200 ends the trade, so the next buy opens another.
+    const orders = [fill("2024-07-01", 100), fill("2024-09-03", -200), fill("2024-10-01", 80)];
+    expect(entry(orders, "2024-10-01", [split("2024-08-01", 0.5, 200)])).toEqual(certain("2024-10-01"));
+  });
+
+  it("explains a trade whose part share has no recorded price", () => {
+    // 101 shares at a 1-for-10 leave 10 held and 0.1 of a share paid out.
+    const orders = [fill("2024-07-01", 101), fill("2024-09-03", 5)];
+    expect(entry(orders, "2024-09-03", [split("2024-08-01", 10, 10)])).toEqual(certain("2024-07-01"));
+  });
+
+  it("can't tell the trade after a split whose shares don't match, nor after a sale of more than is held", () => {
+    const unmatched = [split("2024-08-01", 0.5, 150)];
+    const orders = [fill("2024-07-01", 100), fill("2024-09-03", 10)];
+    expect(entry(orders, "2024-07-01", unmatched)).toEqual(certain("2024-07-01"));
+    expect(entry(orders, "2024-09-03", unmatched)).toEqual({ gap: "shares_not_matched" });
+    expect(entry(orders, "2024-09-03", [split("2024-08-01", null, 200)])).toEqual({ gap: "shares_not_matched" });
+    expect(entry([fill("2024-07-01", 100), fill("2024-08-01", -120), fill("2024-09-03", 10)], "2024-09-03")).toEqual({
+      gap: "shares_not_matched",
+    });
+  });
+
+  it("with no record of splits knows only the first buy's own session", () => {
+    expect(entry(twoTrades, "2024-07-01", null)).toEqual(certain("2024-07-01"));
+    expect(entry(twoTrades, "2024-08-05", null)).toEqual({ gap: "no_split_record" });
+    expect(entry(twoTrades, "2024-10-01", null)).toEqual({ gap: "no_split_record" });
+  });
+
+  it("gives one sentence for each cause", () => {
+    expect(tradeEntryGapWords("orders_cut_short", "FOXA")).toBe(
+      "This window can't read all of this run's orders for FOXA, so it can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords("no_split_record", "FOXA")).toBe(
+      "This run has no record of splits, so this window can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords("shares_not_matched", "FOXA")).toBe(
+      "The shares in this run's orders can't be matched to the shares it recorded holding, so this window can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords("no_first_buy", "FOXA")).toBe(
+      "This run's orders hold no first buy for this row, so this window can't tell which trade it belongs to.",
+    );
+    expect(tradeEntryGapWords("not_loaded", "FOXA")).toBe(
+      "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.",
+    );
   });
 });
