@@ -642,7 +642,17 @@ class Query(graphene.ObjectType):
         run_id_a=graphene.String(required=True),
         run_id_b=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Compare two tenant-owned backtest reports and their principal performance metrics.",
+        description=(
+            "Compare two finished backtests of one workspace. Read differences first: it says in sentences "
+            "which sessions the runs share, and how their strategy, version, period, costs, benchmark and "
+            "starting cash differ. shared_sessions covers only the sessions both runs have: how many, the "
+            "first and last, and for each run its total return, its max drawdown and its line, which starts "
+            "at 100 from the run's equity just before the first shared session. Returns and drawdowns there "
+            "are fractions (0.12 = 12%), and max drawdown is measured from each session's close. run_a, run_b "
+            "and diff cover each whole run: diff gives run A's value, run B's value and B minus A, so when "
+            "the periods differ its figures aren't like for like. When the runs can't be compared, or one "
+            "isn't finished, reason says why and shared_sessions has no figures; go by reason, not by error."
+        ),
     )
     sigmarail_live_deployments = GenericScalar(
         limit=graphene.Int(),
@@ -1812,25 +1822,40 @@ class Query(graphene.ObjectType):
         from django.db.models import Q
         from .models import WorkspaceBacktestReference
         from sigmarail.features.backtest_report import get_backtest_report
+        from sigmarail.features.run_compare import NOT_FOUND, compare_runs, unfinished
 
         run_ids = [str(run_id_a).strip(), str(run_id_b).strip()]
-        if not all(run_ids) or any(
-            not WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
-                Q(run_id=run_id) | Q(job_id=run_id)
-            ).exists()
+        rows = [
+            WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(Q(run_id=run_id) | Q(job_id=run_id)).first()
+            if run_id else None
             for run_id in run_ids
-        ):
-            return {"error": "One or more backtest runs were not found.", "code": "not_found"}
+        ]
+        if None in rows:  # Neither run's state is told, not even one the workspace owns.
+            return {"error": "One or more backtest runs were not found.", "code": "not_found", "reason": NOT_FOUND}
         client = _clickhouse_client()
         try:
             reports = [get_backtest_report(client, run_id) for run_id in run_ids]
+            if any("error" in report or report.get("status") == "failed" for report in reports):
+                shared = unfinished(
+                    [{"status": row.status, "error_message": row.error_message} for row in rows], reports)
+            else:
+                shared = compare_runs(client, [
+                    {"run_id": run_id, "strategy_id": row.ir_id, "strategy_hash": row.strategy_content_hash,
+                     "strategy": row.strategy_snapshot}
+                    for run_id, row in zip(run_ids, rows, strict=True)
+                ])
         finally:
             client.close()
+        shared["run_states"] = {
+            key: "failed" if report.get("status") == "failed" else row.status
+            for key, row, report in zip(("run_a", "run_b"), rows, reports, strict=True)
+        }
         for index, report in enumerate(reports):
             if "error" in report:
-                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code")}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code"), **shared}
             if report.get("status") == "failed":
-                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed"}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed",
+                        **shared}
         metrics_a = reports[0].get("metrics", {})
         metrics_b = reports[1].get("metrics", {})
         comparable = (
@@ -1851,6 +1876,7 @@ class Query(graphene.ObjectType):
             "run_a": {"run_id": reports[0].get("run_id"), "ir_id": reports[0].get("ir_id"), "period": reports[0].get("period")},
             "run_b": {"run_id": reports[1].get("run_id"), "ir_id": reports[1].get("ir_id"), "period": reports[1].get("period")},
             "diff": diff,
+            **shared,
         }
 
     @staticmethod
