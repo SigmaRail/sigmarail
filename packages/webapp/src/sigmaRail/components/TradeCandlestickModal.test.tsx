@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 
 import type { ClosedTradeItem, ClosedTradesResponse } from "../types";
+import { RunFactsRefusal, type TradeFactsRequest } from "../api/runFacts";
 import { TradeCandlestickModal } from "./TradeCandlestickModal";
+import { foxaTrade, openRow, tradeFacts } from "./workbench/tradeFacts.fixture";
 
 const mockFetchRunOrders = jest.fn();
 const mockFetchRunClosedTrades = jest.fn();
 const mockFetchTickerCandles = jest.fn();
+const mockFetchRunFacts = jest.fn();
 
 jest.mock("../api/backtests", () => ({
   fetchRunOrders: (...args: unknown[]) => mockFetchRunOrders(...args),
@@ -14,9 +18,16 @@ jest.mock("../api/backtests", () => ({
   fetchTickerCandles: (...args: unknown[]) => mockFetchTickerCandles(...args),
 }));
 
-jest.mock("./workbench/StockIntrospectionPanel", () => ({
-  StockIntrospectionPanel: () => <div data-testid="stock-panel" />,
+jest.mock("../api/runFacts", () => ({
+  ...jest.requireActual("../api/runFacts"),
+  fetchRunFacts: (...args: unknown[]) => mockFetchRunFacts(...args),
 }));
+
+jest.mock("./workbench/StockIntrospectionPanel", () => ({
+  StockIntrospectionPanel: ({ decisions }: { decisions?: ReactNode }) => <div data-testid="stock-panel">{decisions}</div>,
+}));
+
+jest.mock("../lib/useAuthoring", () => ({ useAuthoring: () => null }));
 
 const day = (iso: string) => Math.floor(Date.parse(`${iso}T15:00:00Z`) / 1000);
 
@@ -102,7 +113,7 @@ it("headlines the clicked trade and labels the campaign total as secondary", asy
   // Campaign at the run's last price 90: sold for 30×70=2,100, held 30×90=2,700, paid 3,200.
   await waitFor(() => expect(total).toHaveTextContent(/^Whole campaign \+\$1,600\.00 \(\+/));
   expect(screen.queryByTestId("campaign-not-priced")).not.toBeInTheDocument();
-  expect(screen.getByText("Part of a NVDA campaign")).toBeInTheDocument();
+  expect(screen.getByText("Part of the NVDA campaign")).toBeInTheDocument();
   const campaign = screen.getByTestId("campaign-details");
   expect(within(campaign).getByText(/Whole NVDA campaign/)).toBeInTheDocument();
 });
@@ -1135,5 +1146,108 @@ describe("the chart reaches the run's last session while shares are held (#1603)
     await waitFor(() => expect(screen.getByTestId("campaign-total")).toHaveTextContent(/^Whole campaign \+\$1,600\.00/));
     // 6 Feb + 20 days is 26 Feb, + 15 days is 12 Mar.
     expect(new Set(askedTo())).toEqual(new Set(["2024-03-12"]));
+  });
+});
+
+describe("which trade the window explains (#1559)", () => {
+  const fill = (date: string, shares: number, more: object = {}) => ({
+    symbolValue: "NVDA", time: day(date), status: "filled", fillQuantity: shares, fillPrice: 50, quantity: shares, ...more,
+  });
+  const NO_TRADE = "This run opened no trade in NVDA on 7 February 2024.";
+
+  /** The run's record holds one trade in NVDA for each of these entry sessions, still open. */
+  function runExplains(...entrySessions: string[]) {
+    mockFetchRunFacts.mockImplementation(async (r: TradeFactsRequest) => {
+      if (r.view !== "trade") return { run_id: r.run, view: r.view, rows: [], next_cursor: null, last_session: "2024-02-28" };
+      if (!entrySessions.includes(r.entrySession)) throw new RunFactsRefusal("not_found", NO_TRADE);
+      const trade = { ...foxaTrade, ticker: "NVDA", entry_session: r.entrySession, exit_session: null, open: true };
+      return tradeFacts({ trade, rows: [openRow] });
+    });
+  }
+  const asked = () =>
+    mockFetchRunFacts.mock.calls.filter(([r]: [TradeFactsRequest]) => r.view === "trade").map(([r]: [TradeFactsRequest]) => [r.run, ...r.tickers, r.entrySession]);
+
+  function openRowOf(entry: string, orders: unknown[] = ORDERS, more: object = {}) {
+    mockFetchRunOrders.mockResolvedValue({ run_id: "run-abc", orders, count: orders.length, ...more });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TradeCandlestickModal
+          trade={{ ...OPEN_LOT, entry_time: `${entry}T15:00:00Z` }}
+          runId="run-abc"
+          runLastSession="2024-02-28"
+          v3
+          onClose={() => {}}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("explains a lot added later by the trade it was added to", async () => {
+    runExplains("2024-02-06");
+    openRowOf("2024-02-13");
+    expect(
+      await screen.findByText("This lot was bought on 13 Feb 2024, in a trade that opened on 6 Feb 2024. The whole trade is explained here."),
+    ).toBeInTheDocument();
+    expect(asked()).toEqual([["run-abc", "NVDA", "2024-02-06"]]);
+  });
+
+  it("explains a second trade in the ticker by its own first buy", async () => {
+    runExplains("2024-02-06", "2024-02-21");
+    openRowOf("2024-02-21", [fill("2024-02-06", 40), fill("2024-02-13", -40), fill("2024-02-21", 20)]);
+    expect(await screen.findByText("21 Feb 2024, still open")).toBeInTheDocument();
+    expect(asked()).toEqual([["run-abc", "NVDA", "2024-02-21"]]);
+  });
+
+  it("explains an opening order filled over two sessions by its first fill, from either day's row", async () => {
+    runExplains("2024-02-06");
+    openRowOf("2024-02-07", [fill("2024-02-06", 25, { orderId: 1, status: "partiallyFilled" }), fill("2024-02-07", 15, { orderId: 1 })]);
+    expect(await screen.findByText("6 Feb 2024, still open")).toBeInTheDocument();
+    expect(screen.queryByText(NO_TRADE)).not.toBeInTheDocument();
+    expect(asked()).toEqual([["run-abc", "NVDA", "2024-02-06"]]);
+  });
+
+  it("an opening order filled over two sessions, and kept only with its last fill's time, isn't read as no trade", async () => {
+    runExplains("2024-02-06");
+    // The stored order: placed and first filled on 6 Feb, dated by its last fill on 7 Feb.
+    openRowOf("2024-02-07", [
+      { symbol: { value: "NVDA" }, status: 3, time: "2024-02-06T14:31:00Z", lastFillTime: "2024-02-07T14:31:00Z", quantity: 40, price: 50 },
+    ]);
+    expect(
+      await screen.findByText("This run's orders hold no first buy for this row, so this window can't tell which trade it belongs to."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(NO_TRADE)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "NVDA, session by session" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("doesn't guess when the ticker's orders were cut short, and still shows the list", async () => {
+    runExplains("2024-02-06");
+    openRowOf("2024-02-13", ORDERS, { truncated: true });
+    expect(
+      await screen.findByText("This window can't read all of this run's orders for NVDA, so it can't tell which trade this row belongs to."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("trade-explanation")).not.toBeInTheDocument();
+    expect(await screen.findByText(/^The run's record holds no decisions for NVDA from /)).toBeInTheDocument();
+  });
+
+  it("doesn't guess for a lot added later when the run has no record of splits", async () => {
+    runExplains("2024-02-06");
+    runHolds([OPEN_LOT], null as never);
+    openRowOf("2024-02-13");
+    expect(
+      await screen.findByText("This run has no record of splits, so this window can't tell which trade this row belongs to."),
+    ).toBeInTheDocument();
+  });
+
+  it("asks again for orders that couldn't be loaded, then explains the trade", async () => {
+    runExplains("2024-02-06");
+    mockFetchRunOrders.mockRejectedValueOnce(new Error("network down"));
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TradeCandlestickModal trade={OPEN_LOT} runId="run-abc" runLastSession="2024-02-28" v3 onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    const said = await screen.findByText("This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.");
+    fireEvent.click(within(said.parentElement!).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("6 Feb 2024, still open")).toBeInTheDocument();
   });
 });

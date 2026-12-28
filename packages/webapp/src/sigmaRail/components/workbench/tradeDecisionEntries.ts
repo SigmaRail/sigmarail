@@ -1,8 +1,8 @@
 /**
  * A version 3 trade's decisions, read from the run's record through runFacts (ADR 0061, #1212).
  *
- * The trade window lists what each slot decided for one ticker, from the session the Alpha signal
- * behind the entry fired to the last exit, in the slot tabs' words. Everything here is picked
+ * The trade window lists what each slot decided for one ticker, from the session of the signal
+ * behind the entry to the last exit, in the slot tabs' words. Everything here is picked
  * from what the run recorded; sessions where nothing changed for the ticker are left out.
  */
 
@@ -73,65 +73,10 @@ const day = (iso: string | null | undefined) => formatDate(iso ? iso.slice(0, 10
 
 // -- Where the list starts ------------------------------------------------------------------
 
-export type TradeEntry = {
-  /** The session whose Execution decision placed the opening order. */
-  session: string;
-  /** The setup the opening order carries (ADR 0040). */
-  setup: string | null;
-};
-
-/**
- * The decision that opened the position: the latest Execution row on or before the first fill
- * whose intents hold an opening order for the ticker. Null when the record holds none.
- */
-export function findEntry(executionRows: SlotRow[], ticker: string, firstFill: string): TradeEntry | null {
-  const rows = [...executionRows].sort(bySession).filter((r) => r.session <= firstFill);
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const row = rows[i]!;
-    const intent = intentsOf(row).find(
-      (it) => it.symbol === ticker && orderPurpose({ tag: it.tag, quantity: it.quantity }, it)?.kind === "open",
-    );
-    if (!intent) continue;
-    let setup = intent.reason?.setup ?? null;
-    if (setup == null) {
-      // The order record carries the setup too; it sits on the row of the session it was placed for.
-      const order = rows
-        .slice(i)
-        .flatMap(ordersOf)
-        .find((o) => o.symbol === ticker && (o.tag ?? "") === (intent.tag ?? ""));
-      setup = order?.setup ?? null;
-    }
-    return { session: row.session, setup };
-  }
-  return null;
-}
-
 /** The latest session before `session` among the rows, or null. */
 export function sessionBefore(rows: SlotRow[], session: string): string | null {
   const before = rows.map((r) => r.session).filter((s) => s < session).sort();
   return before.length ? before[before.length - 1]! : null;
-}
-
-/**
- * Where the list starts (Architect, #1212): the latest session on or before the entry session whose
- * Alpha trace for the ticker has a matched rule with an insight, when that insight's setup is the
- * opening order's setup. The runtime gives an entry the setup of the ticker's live insight, and a
- * new insight replaces the live one, so that is the signal it acted on. Otherwise, the session
- * before the entry. Rules only listed as also true were not matched and don't count.
- */
-export function startSession(alphaRows: SlotRow[], ticker: string, entry: TradeEntry): string {
-  const rows = [...alphaRows].sort(bySession).filter((r) => r.session <= entry.session);
-  const fallback = sessionBefore(rows, entry.session) ?? entry.session;
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const trace = traceFor(rows[i]!, ticker);
-    const insight = (trace?.rules ?? [])
-      .filter((r) => r.status === "matched")
-      .flatMap((r) => r.effects ?? [])
-      .find((e) => e.kind === "insight");
-    if (!insight) continue;
-    return entry.setup != null && insight.setup === entry.setup ? rows[i]!.session : fallback;
-  }
-  return fallback;
 }
 
 // -- The entries ----------------------------------------------------------------------------

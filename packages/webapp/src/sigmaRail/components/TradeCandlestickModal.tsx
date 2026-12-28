@@ -15,6 +15,7 @@ import {
   sameSharesOnBars,
   splitPriceFactor,
   tickerKey,
+  tradeEntryFor,
 } from "../lib/campaignFills";
 import type { ClosedTradeItem, StrategyDecisionEvent } from "../types";
 import { CopyIdBadge } from "./CopyIdBadge";
@@ -37,7 +38,7 @@ import {
 } from "@sb/webapp-core/components/ui/dialog";
 import { runClosedTradesQuery, runTickerOrdersQuery } from "../lib/runDetailQueries";
 import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
-import { TradeDecisions, addDays } from "./workbench/TradeDecisions";
+import { TradeDecisions, addDays, type TradeEntryRead } from "./workbench/TradeDecisions";
 import { TryAgainButton } from "./TryAgainButton";
 import { axisSpanDays, formatAxisDate, formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration } from "../lib/format";
 import {
@@ -205,6 +206,20 @@ export function TradeCandlestickModal({
           : SHARES_NOT_MATCHED_BOX;
   // A request that failed is not one still running: it says so, and can be asked again.
   const lotsNotLoaded = openLotsQuery.isError && openLotsQuery.data == null;
+  // The trade the opened row belongs to, by its first buy; one cause when that can't be told (#1559).
+  const ordersNotLoaded = ordersQuery.isError && ordersQuery.data == null;
+  const tradeEntry: TradeEntryRead =
+    ordersNotLoaded || lotsNotLoaded
+      ? { gap: "not_loaded" }
+      : ordersQuery.data == null || openLotsQuery.data == null
+        ? null
+        : ordersCutShort
+          ? { gap: "orders_cut_short" }
+          : tradeEntryFor(symbolCampaign, entryDate);
+  const retryTradeEntry = () => {
+    if (ordersNotLoaded) void ordersQuery.refetch();
+    if (lotsNotLoaded) void openLotsQuery.refetch();
+  };
   // Fills that can't be put on one share basis have no share totals, average buy price or gains (#1499).
   const basisUnknown = !symbolCampaign.basisKnown;
   const shareTotals = useMemo(() => campaignShareTotals(fills, partShares), [fills, partShares]);
@@ -555,7 +570,7 @@ export function TradeCandlestickModal({
               )}
               {showCampaign ? (
                 <span className="rounded border border-line bg-surface-sunk px-2 py-0.5 text-[11px] text-ink-muted">
-                  Part of a {trade.symbol} campaign
+                  Part of the {trade.symbol} campaign
                 </span>
               ) : null}
             </div>
@@ -1442,6 +1457,10 @@ export function TradeCandlestickModal({
               <TradeDecisions
                 runId={runId}
                 ticker={trade.symbol}
+                openedOn={entryDate}
+                entry={tradeEntry}
+                onRetryOrders={retryTradeEntry}
+                retryingOrders={ordersQuery.isFetching || openLotsQuery.isFetching}
                 firstFill={ordersQuery.isPending ? null : campaignStart}
                 end={isOpen ? null : campaignEnd}
                 strategyHash={strategyHash}

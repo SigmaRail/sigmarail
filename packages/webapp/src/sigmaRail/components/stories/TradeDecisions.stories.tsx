@@ -1,21 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import authoringJson from "../../../../../sigmarail-spec/tests/fixtures/editing/authoring.json";
 import "../../index.css";
 import { ApiError } from "../../api/httpErrors";
 import { RunRuleNames } from "../runSlots/ruleNames";
 import type { SlotRow } from "../runSlots/runSlotModel";
-import { TradeDecisionsPanel, type TradeDecisionsView } from "../workbench/TradeDecisions";
+import { TradeDecisionsPanel, servedRuleLabels, type ExplanationView, type TradeDecisionsView } from "../workbench/TradeDecisions";
 import type { DecisionRows } from "../workbench/tradeDecisionEntries";
+import { alphaRow, closeRow, foxaTrade, noStopsRow, openRow, portfolioRow, tradeFacts, type ExplainedFacts } from "../workbench/tradeFacts.fixture";
 
-/* A version 3 trade's decisions in the trade window (#1212), at the trade window's side-panel width. */
+/* Why a version 3 trade was made (#1559) and its session list (#1212), at the trade window's side-panel
+   width, or the screen's on a phone. */
 export default { title: "SigmaRail/Trade window decisions (#1212)" };
 
 function Frame({ children, ruleIds = false }: { children: ReactNode; ruleIds?: boolean }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["strategy-v3-authoring"], authoringJson);
-  const panel = <div className="w-[350px] bg-background text-ink">{children}</div>;
+  const panel = <div className="w-[350px] max-w-full bg-background text-ink">{children}</div>;
   return (
     <QueryClientProvider client={client}>
       {ruleIds ? (
@@ -96,6 +98,7 @@ const read = (rows: DecisionRows, extra: Partial<Extract<TradeDecisionsView, { k
   kind: "read",
   start: "2026-08-19",
   entry: "2026-08-28",
+  fromFirstFill: false,
   rows,
   partial: null,
   lastSession: "2026-12-04",
@@ -106,30 +109,137 @@ const read = (rows: DecisionRows, extra: Partial<Extract<TradeDecisionsView, { k
 
 const noop = () => undefined;
 
+const explained = (facts: ExplainedFacts): ExplanationView => ({ kind: "explained", facts });
+const mrnaTrade = tradeFacts({ trade: { ...foxaTrade, ticker: "MRNA", entry_session: "2026-08-28", exit_session: "2026-09-15" }, rows: [noStopsRow] });
+
+/** The panel as the trade window holds it; the list opens and closes. */
+function Panel({
+  ticker = "MRNA",
+  openedOn = "2026-08-28",
+  end = "2026-09-15",
+  explanation = explained(mrnaTrade),
+  view = read(mrnaRows),
+  strategyHash = "9f1c2ab47d",
+  open = true,
+}: {
+  ticker?: string;
+  openedOn?: string;
+  end?: string | null;
+  explanation?: ExplanationView;
+  view?: TradeDecisionsView | null;
+  strategyHash?: string | null;
+  open?: boolean;
+}) {
+  const [listOpen, setListOpen] = useState(open);
+  return (
+    <TradeDecisionsPanel
+      ticker={ticker}
+      openedOn={openedOn}
+      end={end}
+      explanation={explanation}
+      onRetryExplanation={noop}
+      view={view}
+      labels={servedRuleLabels(explanation.kind === "explained" ? explanation.facts : null)}
+      strategyHash={strategyHash}
+      onRetry={noop}
+      listOpen={listOpen}
+      onListOpen={setListOpen}
+    />
+  );
+}
+
+/** A FOXA trade's explanation with its list closed, as the window first shows it. */
+const Foxa = ({ facts, openedOn = "2024-07-01" }: { facts: ExplainedFacts; openedOn?: string }) => (
+  <Frame>
+    <Panel ticker="FOXA" openedOn={openedOn} end={facts.trade.exit_session} explanation={explained(facts)} view={{ kind: "reading" }} open={false} />
+  </Frame>
+);
+
+const full = tradeFacts();
+
+export const Explained = () => <Foxa facts={full} />;
+Explained.storyName = "Why: closed trade";
+
+const secondTrade = tradeFacts({
+  trade: { ...foxaTrade, entry_session: "2025-04-14", exit_session: "2025-05-20", trades_opened_in_session: 2 },
+  rows: [
+    { ...alphaRow, session: "2025-04-11" },
+    { ...portfolioRow, session: "2025-04-11" },
+    noStopsRow,
+    { ...closeRow, session: "2025-05-20", decided_on: "2025-05-19" },
+  ],
+});
+export const SecondTrade = () => <Foxa facts={secondTrade} openedOn="2025-04-14" />;
+SecondTrade.storyName = "Why: second trade in the ticker";
+
+export const LotAddedLater = () => <Foxa facts={full} openedOn="2024-08-05" />;
+LotAddedLater.storyName = "Why: lot added later";
+
+const stillOpen = tradeFacts({ trade: { ...foxaTrade, exit_session: null, open: true }, rows: [...full.rows.slice(0, -1), openRow] });
+export const StillOpen = () => <Foxa facts={stillOpen} />;
+StillOpen.storyName = "Why: trade still open";
+
+export const NoStopSet = () => <Foxa facts={tradeFacts({ rows: full.rows.map((row) => (row.step === "stops" ? noStopsRow : row)) })} />;
+NoStopSet.storyName = "Why: no stop set";
+
+const NOT_RECORDED = { on: true, score: 1, gap: null, signals: [], signals_gap: "Not recorded" };
+export const SignalsNotRecorded = () => (
+  <Foxa facts={tradeFacts({ rows: full.rows.map((row) => (row.step === "alpha" || row.step === "close" ? { ...row, risk_switch: NOT_RECORDED } : row)) })} />
+);
+SignalsNotRecorded.storyName = "Why: market signals not recorded";
+
+export const NoSessionRecord = () => (
+  <Frame>
+    <Panel view={null} explanation={{ kind: "refused", words: "This run has no session record, so its trades can't be explained. Its report is still available." }} />
+  </Frame>
+);
+NoSessionRecord.storyName = "Why: no session record";
+
+export const ReadingWhy = () => (
+  <Frame>
+    <Panel explanation={{ kind: "reading" }} view={{ kind: "reading" }} open={false} />
+  </Frame>
+);
+ReadingWhy.storyName = "Why: reading";
+
+export const WhyFailed = () => (
+  <Frame>
+    <Panel explanation={{ kind: "failed", error: new ApiError("unavailable", 503, null) }} view={read({ ...mrnaRows, alpha: [] }, { start: "2026-08-28", fromFirstFill: true })} />
+  </Frame>
+);
+WhyFailed.storyName = "Why: couldn't read, list read";
+
+export const CantTellTrade = () => (
+  <Frame>
+    <Panel explanation={{ kind: "gap", gap: "not_loaded" }} />
+  </Frame>
+);
+CantTellTrade.storyName = "Why: orders couldn't be loaded";
+
 export const Mrna = () => (
   <Frame>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={read(mrnaRows)} strategyHash="9f1c2ab47d" onRetry={noop} />
+    <Panel />
   </Frame>
 );
 Mrna.storyName = "MRNA trade";
 
 export const Reading = () => (
   <Frame>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={{ kind: "reading" }} strategyHash="9f1c2ab47d" onRetry={noop} />
+    <Panel view={{ kind: "reading" }} />
   </Frame>
 );
 Reading.storyName = "Reading";
 
 export const CouldntRead = () => (
   <Frame>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={{ kind: "failed", error: new ApiError("fetch failed", 0, null) }} strategyHash="9f1c2ab47d" onRetry={noop} />
+    <Panel view={{ kind: "failed", error: new ApiError("fetch failed", 0, null) }} />
   </Frame>
 );
-CouldntRead.storyName = "Couldn't read";
+CouldntRead.storyName = "Couldn't read the list";
 
 export const NoRecord = () => (
   <Frame>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={{ kind: "no_record" }} strategyHash="9f1c2ab47d" onRetry={noop} />
+    <Panel view={{ kind: "no_record" }} />
   </Frame>
 );
 NoRecord.storyName = "No record";
@@ -138,19 +248,19 @@ const noRows: DecisionRows = { universe: [], alpha: [], portfolio: [], risk: [],
 
 export const NoneForTheseDates = () => (
   <Frame>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={read(noRows, { start: "2026-08-28" })} strategyHash="9f1c2ab47d" onRetry={noop} />
+    <Panel view={read(noRows, { start: "2026-08-28" })} />
   </Frame>
 );
 NoneForTheseDates.storyName = "None for these dates";
 
 export const StoppedEarly = () => (
   <Frame>
-    <TradeDecisionsPanel
-      ticker="MRNA"
+    <Panel
+     
       end={null}
       view={read({ ...mrnaRows, execution: [entry] }, { lastSession: "2026-09-09", failure: { session: "2026-09-10", error: "runtime error" } })}
-      strategyHash="9f1c2ab47d"
-      onRetry={noop}
+     
+     
     />
   </Frame>
 );
@@ -158,12 +268,12 @@ StoppedEarly.storyName = "Run stopped early";
 
 export const LaterPageFailed = () => (
   <Frame>
-    <TradeDecisionsPanel
-      ticker="MRNA"
-      end="2026-09-15"
+    <Panel
+     
+     
       view={read(mrnaRows, { partial: { error: new ApiError("unavailable", 503, null), lastRead: "2026-09-01" } })}
-      strategyHash="9f1c2ab47d"
-      onRetry={noop}
+     
+     
     />
   </Frame>
 );
@@ -171,12 +281,12 @@ LaterPageFailed.storyName = "Later page failed";
 
 export const SkippedSession = () => (
   <Frame>
-    <TradeDecisionsPanel
-      ticker="MRNA"
-      end="2026-09-15"
+    <Panel
+     
+     
       view={read({ ...mrnaRows, alpha: [signal("2026-08-19"), { ...empty("2026-08-20"), skipped: "" } as SlotRow] })}
-      strategyHash="9f1c2ab47d"
-      onRetry={noop}
+     
+     
     />
   </Frame>
 );
@@ -184,9 +294,9 @@ SkippedSession.storyName = "Skipped session";
 
 export const RuleUndecided = () => (
   <Frame>
-    <TradeDecisionsPanel
-      ticker="MRNA"
-      end="2026-09-15"
+    <Panel
+     
+     
       view={read({
         ...mrnaRows,
         alpha: [
@@ -194,8 +304,8 @@ export const RuleUndecided = () => (
           { ...empty("2026-08-20"), traces: [{ symbol: "MRNA", rules: [{ id: "a1", status: "unknown", unknown: ["row.rs_rating"], effects: [] }] }] } as SlotRow,
         ],
       })}
-      strategyHash="9f1c2ab47d"
-      onRetry={noop}
+     
+     
     />
   </Frame>
 );
@@ -203,7 +313,7 @@ RuleUndecided.storyName = "Rule could not be decided";
 
 export const RuleNamesUnavailable = () => (
   <Frame ruleIds>
-    <TradeDecisionsPanel ticker="MRNA" end="2026-09-15" view={read(mrnaRows)} strategyHash={null} onRetry={noop} />
+    <Panel view={read(mrnaRows)} strategyHash={null} />
   </Frame>
 );
 RuleNamesUnavailable.storyName = "Rule names unavailable";
