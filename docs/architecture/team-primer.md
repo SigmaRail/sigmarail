@@ -51,7 +51,7 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 ## 3. The map
 
-**Records.** [`docs/adr/README.md`](../adr/README.md) is the index: each row says what to read it for and whether it is built. [contracts.md](contracts.md) lists each contract surface, its source of truth, its records and the known gaps. [principles.md](principles.md) is the owner's; only the owner changes it. Read only the records the index lists for your area. Accepted records bind; a build that conflicts with one stops and reports.
+**Records.** [`docs/adr/README.md`](../adr/README.md) is the index: each row says what to read it for. Open issues say what is not built yet. [contracts.md](contracts.md) lists each contract surface, its source of truth, its records and the known gaps. [principles.md](principles.md) is the owner's; only the owner changes it. Read only the records the index lists for your area. Accepted records bind; a build that conflicts with one stops and reports.
 
 **Change rules** ([0066](../adr/0066-contract-changes-and-principles.md)): adding to a surface needs an accepted record with an M3-path Need; removing, renaming or redefining needs the owner's yes, quoted; a build never reopens an accepted record.
 
@@ -72,7 +72,7 @@ Paths in the Spec's `SOURCES` list stay with their area, but a change to one ref
 
 1. **Owner direction** reaches the Lead (on an issue or in the Lead's session). The Lead routes it to the owning role within minutes.
 2. **Queue.** The Lead puts each candidate through the scope-critic ([0063](../adr/0063-scope-gate.md)), the spec-checker when it touches a contract, and the product designer in spec mode when a person will see it ("Done when").
-3. **Design record,** if a contract changes: the Architect writes one record, checks it with one spec-checker and one scope-critic, and the Lead accepts it (0065 rule 8) or sends it to the owner (0066).
+3. **Design,** if a contract changes or a choice is costly to reverse: the Architect writes the proposal on the issue, checked by one spec-checker and one scope-critic. The Lead agrees it (0065 rule 8) or sends it to the owner (0066). The record is written in the pull request that builds it, and accepted before the merge.
 4. **Goal.** The Lead claims the goal's first issue (`scripts/agent-board.py claim`), switches the work folder `~/FinanceProjects/sigmarail` to the goal branch, and briefs each area developer on its part.
 5. **Build.** Each developer works in its own area's files, runs focused tests only, and commits only its own paths. Never push, merge, stash or switch the folder's branch.
 6. **Live review on 4300** (turnip:8445 on the tailnet): the work folder's Studio against the staging backend. The developer reports it to the Lead, which launches the product designer and, for Spec or teaching text, the Architect, and passes their findings back; the developer fixes live.
