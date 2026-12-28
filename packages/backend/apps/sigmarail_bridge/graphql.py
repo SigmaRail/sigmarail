@@ -445,10 +445,10 @@ class Query(graphene.ObjectType):
         content_hash=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
-            "A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest "
+            "A strategy's Risk sign-offs, Validator review decisions and owner overrides (ADR 0036, 0037), newest "
             "first. versions lists, per content hash, the sign-off that stands (none withdrawn), the Validator "
-            "decision that stands (a rejection no owner override names, else the latest decision) and whether an "
-            "owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
+            "review decision that stands (a rejection no owner override names, else the latest decision) and whether "
+            "an owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
             "recorded_by (the member's name, else their email) beside its declared label. "
             "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
             "version when it was admitted; backtest job, run and report reads give each run's evidence. "
@@ -2378,7 +2378,7 @@ class Mutation(graphene.ObjectType):
             "entry per approval area in the order validator, costs, each {area, title, passed, code, message, next, "
             "actor, recorded} (code, next and actor null when it passes; title, message and next are words to show, "
             "never to match). actor is who takes the next step: validator_review or you. recorded is {at, by} for "
-            "the Validator decision or owner override that stands on the version, or null. code is the "
+            "the Validator review decision or owner override that stands on the version, or null. code is the "
             "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
@@ -2418,10 +2418,11 @@ class Mutation(graphene.ObjectType):
         label=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs "
-            "of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. "
-            "Paper needs the Validator's accept on the version; a rejection blocks paper until the owner "
-            "overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades."
+            "Record a Validator review's decision on one strategy version (ADR 0037): accept or reject, the runs "
+            "of that version the reviewer reproduced or examined (runIds), and, for a rejection, one or more "
+            "reasons. A paper start needs a Validator review that accepted the version or, if any review rejected "
+            "it, the workspace owner's override of each rejection; a later accept doesn't clear a rejection. "
+            "Records only; it never promotes or trades."
         ),
     )
     sigmarail_override_validator_rejection = GenericScalar(
@@ -2429,8 +2430,8 @@ class Mutation(graphene.ObjectType):
         reason=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio "
-            "action only: no MCP tool calls it."
+            "The workspace's owner overrides one rejection from a Validator review, with a reason (ADR 0037 rule 4). "
+            "A Studio action only: no MCP tool calls it."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(

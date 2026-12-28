@@ -16,7 +16,7 @@ import { ReviewCheck } from "./ReviewCheck";
 import { TryAgainButton } from "./TryAgainButton";
 
 const OVERRIDE_ASK =
-  "Override the Validator's rejection of this version? The rejection then no longer stops a finished run of it, with its trading costs stated, from starting on paper. The override is recorded with your reason and stays on the record.";
+  "Override this rejection from the Validator review? It then no longer stops a finished run of this version, with its trading costs stated, from starting on paper. Any other rejection of this version needs its own override. The override is recorded with your reason and stays on the record.";
 
 type Entry =
   | { kind: "sign_off"; at: string; record: EvidenceSignOff }
@@ -48,7 +48,7 @@ function SignOffItem({ record }: { record: EvidenceSignOff }) {
   return (
     <li data-testid="record-sign-off" className="space-y-0.5 border-b border-line py-2 last:border-b-0">
       <p className="text-ink">
-        <span className="font-medium">Risk signed off</span>{" "}
+        <span className="font-medium">Risk review: signed off</span>{" "}
         <span className="text-ink-muted">· {when(record.recorded_at)} · by {by(record)}</span>
         {record.withdrawn ? <span className="ml-1 font-medium text-warn">· withdrawn</span> : null}
       </p>
@@ -86,7 +86,7 @@ function DecisionItem({
   return (
     <li data-testid="record-decision" className="space-y-0.5 border-b border-line py-2 last:border-b-0">
       <p className="text-ink">
-        <span className="font-medium">{rejected ? "Validator rejected" : "Validator accepted"}</span>{" "}
+        <span className="font-medium">{rejected ? "Validator review: rejected" : "Validator review: accepted"}</span>{" "}
         <span className="text-ink-muted">
           · {when(record.recorded_at)} · by {by(record)}
           {runs ? ` · ${runs} run${runs === 1 ? "" : "s"} examined` : ""}
@@ -103,7 +103,7 @@ function DecisionItem({
       {record.rationale ? <p className="text-ink-muted">{record.rationale}</p> : null}
       {(record.overrides ?? []).map((override) => (
         <p key={override.override_id} data-testid="record-override" className="text-ink">
-          <span className="font-medium">Owner overrode it</span>{" "}
+          <span className="font-medium">Overridden by the workspace's owner</span>{" "}
           <span className="text-ink-muted">
             · {when(override.recorded_at)}
             {override.recorded_by ? ` · by ${override.recorded_by}` : ""}:
@@ -247,7 +247,7 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
       ) : null}
       {recorded ? (
         <p role="status" data-testid="override-recorded" className="mt-1 text-accent">
-          Override recorded. The Validator's rejection no longer stops this version from starting on paper.
+          Override recorded. That rejection no longer stops this version from starting on paper.
         </p>
       ) : null}
       {expanded && entries.length ? (

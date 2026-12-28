@@ -30,8 +30,8 @@ const WHAT_CHANGED: Record<VersionCheckCode, string> = {
 
 /** The stage bar's Paper chip, in a few words. */
 export const VERSION_CHECK_CHIP: Record<string, string> = {
-  validator_rejected: "Validator rejected",
-  validator_accept_missing: "no Validator accept",
+  validator_rejected: "rejected in Validator review",
+  validator_accept_missing: "no Validator review",
 };
 
 export type VersionCheck = { code: VersionCheckCode; message: string };
@@ -55,8 +55,8 @@ export function versionCheckWords(check: VersionCheck): string {
  * doesn't need one (ADR 0149).
  */
 const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
-  validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
-  validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
+  validator_rejected: "Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.",
+  validator_accept_missing: "Stop it on Deploy, or have this version accepted in a Validator review. It keeps running until you stop it.",
 };
 
 /** The Next line for a failing check; a code Studio has no words for says the row's sentence. */

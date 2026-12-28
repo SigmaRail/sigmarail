@@ -174,7 +174,7 @@ export const StageBarFailingCheck = () => (
     </div>
   </Frame>
 );
-StageBarFailingCheck.storyName = "Stage bar: running, the Validator rejected its version";
+StageBarFailingCheck.storyName = "Stage bar: running, its version rejected in Validator review";
 
 export const DeployRetryWaiting = () => (
   <Frame deployments={[SALE_RETRY_WAITING]}>
@@ -189,7 +189,7 @@ export const DeployNoAccept = () => (
     <PromotePanel />
   </Frame>
 );
-DeployNoAccept.storyName = "Deploy: no Validator accept yet";
+DeployNoAccept.storyName = "Deploy: no Validator review yet";
 
 export const DeployRejectedNoCosts = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK]} gate={REJECTED_NO_COSTS}>

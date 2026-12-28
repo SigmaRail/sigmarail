@@ -41,8 +41,8 @@ describe("a strategy's stages (#929)", () => {
 
   it("says a running deployment's version was rejected, and that it keeps running (#942)", () => {
     const s = byId(stagesFor({ saved: true, runs: [run], readiness: { kind: "open" }, paperRunning: 1, paperEver: 1, deployments: "read", paperLapse: { code: "validator_rejected", message: "Not approved for paper: the Validator review rejected this version." } }));
-    expect(s.paper).toMatchObject({ state: "Running, Validator rejected", status: "reached" });
-    expect(s.paper!.gate).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
+    expect(s.paper).toMatchObject({ state: "Running, rejected in Validator review", status: "reached" });
+    expect(s.paper!.gate).toBe("Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.");
   });
 
   it("opens Paper once a run is approved, and marks it reached while a deployment runs", () => {

@@ -55,12 +55,12 @@ describe("a version's sign-offs and decisions (#934)", () => {
     );
     const items = within(list).getAllByRole("listitem").filter((li) => li.dataset.testid?.startsWith("record-"));
     expect(items.map((li) => li.dataset.testid)).toEqual(["record-decision", "record-sign-off", "record-decision"]);
-    expect(items[0]).toHaveTextContent(/Validator rejected.*by Validator.*1 run examined.*stands/);
+    expect(items[0]).toHaveTextContent(/Validator review: rejected.*by Validator.*1 run examined.*stands/);
     expect(items[0]).toHaveTextContent("Costs not stated");
-    expect(items[1]).toHaveTextContent(/Risk signed off.*by Pat Lee \(Risk desk\).*withdrawn/);
+    expect(items[1]).toHaveTextContent(/Risk review: signed off.*by Pat Lee \(Risk desk\).*withdrawn/);
     expect(items[1]).toHaveTextContent("Limits: max_drawdown_pct 20");
     expect(within(items[1]!).getByTestId("record-withdrawal")).toHaveTextContent(/Withdrawn.*by Risk desk.*Drawdown limit too loose\./);
-    expect(within(items[2]!).getByTestId("record-override")).toHaveTextContent(/Owner overrode it.*Checked by hand\./);
+    expect(within(items[2]!).getByTestId("record-override")).toHaveTextContent(/Overridden by the workspace's owner.*Checked by hand\./);
     expect(screen.getByTestId("override-owner-only")).toHaveTextContent("Only the workspace's owner can override it.");
     expect(screen.queryByRole("button", { name: "Override this rejection" })).toBeNull();
   });
@@ -75,7 +75,7 @@ describe("a version's sign-offs and decisions (#934)", () => {
     fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Costs are stated in the run's settings." } });
     fireEvent.click(override);
     expect(screen.getByTestId("override-confirm")).toHaveTextContent(
-      /^Override the Validator's rejection of this version\? The rejection then no longer stops a finished run of it, with its trading costs stated, from starting on paper\. The override is recorded with your reason and stays on the record\./,
+      /^Override this rejection from the Validator review\? It then no longer stops a finished run of this version, with its trading costs stated, from starting on paper\. Any other rejection of this version needs its own override\. The override is recorded with your reason and stays on the record\./,
     );
     expect(evidenceApi.overrideValidatorRejection).not.toHaveBeenCalled();
     // Once the refetch shows the override, the list stays open on the owner's entry (#934 review).
@@ -89,7 +89,7 @@ describe("a version's sign-offs and decisions (#934)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
     await waitFor(() => expect(evidenceApi.overrideValidatorRejection).toHaveBeenCalledWith("d2", "Costs are stated in the run's settings."));
     expect((await screen.findByTestId("override-recorded")).textContent).toBe(
-      "Override recorded. The Validator's rejection no longer stops this version from starting on paper.",
+      "Override recorded. That rejection no longer stops this version from starting on paper.",
     );
     await waitFor(() => expect(screen.getAllByTestId("record-override")).toHaveLength(2));
     expect(screen.getByTestId("version-record-list")).toBeTruthy();
@@ -114,13 +114,13 @@ describe("a version's sign-offs and decisions (#934)", () => {
   });
 
   it("says a refused override and keeps the reason", async () => {
-    jest.mocked(evidenceApi.overrideValidatorRejection).mockRejectedValue(new Error("Only the workspace's owner may override a Validator rejection."));
+    jest.mocked(evidenceApi.overrideValidatorRejection).mockRejectedValue(new Error("Only the workspace's owner can override a Validator review's rejection."));
     renderRecords(true);
     fireEvent.click(await screen.findByRole("button", { name: "Override this rejection" }));
     fireEvent.change(screen.getByLabelText(/Why you're overriding it/), { target: { value: "Reason" } });
     fireEvent.click(screen.getByRole("button", { name: "Override" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, override it" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The override wasn't recorded: Only the workspace's owner may override");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The override wasn't recorded: Only the workspace's owner can override a Validator review's rejection.");
     expect(screen.getByLabelText(/Why you're overriding it/)).toHaveValue("Reason");
   });
 });

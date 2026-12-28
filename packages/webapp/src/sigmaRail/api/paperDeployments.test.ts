@@ -243,13 +243,13 @@ describe("a version check that fails after a start (#942 point 2)", () => {
 
     // The stage bar's Next line per code (Architect, #942).
     const { versionCheckNext } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
-    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.");
-    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or the Validator accepts this version. It keeps running until then.");
+    expect(versionCheckNext({ code: "validator_rejected", message: "x" })).toBe("Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.");
+    expect(versionCheckNext({ code: "validator_accept_missing", message: "x" })).toBe("Stop it on Deploy, or have this version accepted in a Validator review. It keeps running until you stop it.");
     expect(versionCheckNext({ code: "new_code" as never, message: "Served." })).toBe(`Served.${tail}`);
   });
 
   it("has a chip for the Validator's two codes only: paper doesn't need Risk's sign-off (ADR 0149)", () => {
     const { VERSION_CHECK_CHIP } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
-    expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "Validator rejected", validator_accept_missing: "no Validator accept" });
+    expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "rejected in Validator review", validator_accept_missing: "no Validator review" });
   });
 });

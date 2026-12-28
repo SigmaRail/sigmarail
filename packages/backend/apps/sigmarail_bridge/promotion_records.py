@@ -112,10 +112,10 @@ def _failures(record: PromotionRecord | None, mode: str) -> dict[str, tuple[str,
         risk = ("risk_sign_off_withdrawn", f"Risk sign-off {record.sign_off_id} was withdrawn (ADR 0036 rule 2)")
     if record.rejection_stands:
         validator = ("validator_rejected",
-                     "a Validator rejection stands on this strategy content hash (ADR 0037 rule 2)")
+                     "a Validator review's rejection stands on this strategy content hash (ADR 0037 rule 2)")
     elif not record.validator_accepted:
         validator = ("validator_accept_missing",
-                     "the Validator hasn't accepted this strategy content hash (owner decision, 2026-12-11)")
+                     "no Validator review has accepted this strategy content hash (owner decision, 2026-12-11)")
     if not record.costs_stated:
         costs = ("costs_not_stated", "the approval run's stated costs are not on record (ADR 0065 rule 8)")
     failed = {"risk": risk, "validator": validator, "costs": costs}
