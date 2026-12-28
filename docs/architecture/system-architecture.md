@@ -56,7 +56,7 @@ The rule that keeps people and agents in step ([0026](../adr/0026-shared-strateg
 **Paper.** Same algorithm and package format; the data source, clock and broker differ ([strategy-expression-architecture.md §4.11](strategy-expression-architecture.md)).
 
 1. A person requests a start in Studio (Deploy). The promotion gate checks the approval run, and the request is recorded on the deployment in Postgres ([0100](../adr/0100-paper-deployment-hosting.md) rules 1 and 6).
-2. `paper-runner` acts on the request and starts the deployment's LEAN live container against the Alpaca paper account, with the keys only in the engine's config (0100 rules 2 and 5).
+2. `paper-runner` acts on the request and starts the deployment's LEAN live container with LEAN's own paper broker and the cash the person stated ([0150](../adr/0150-always-on-paper-container.md) rule 2). It needs no broker account. The container's one key is the data updater's Alpaca key, for prices, in its own mode-600 file. The host clock is checked against a time server (`SIGMARAIL_PAPER_TIME_SERVER`).
 3. After each daily load, the runner writes the date's capture file for each deployment, and the algorithm decides from it alone ([0099](../adr/0099-live-session-inputs.md)).
 4. The algorithm writes its session record after every decision and fill. The Monitor reads the runner's status and `runFacts` reads the sessions ([0061](../adr/0061-run-facts-and-tab-readers.md)).
 
