@@ -393,6 +393,89 @@ def test_the_mutations_record_and_the_read_shows_what_stands(setup):
     assert [s["sign_off_id"] for s in read["sign_offs"]] == [signed["sign_off"]["sign_off_id"]]
 
 
+def _reviews(setup, content_hash=None):
+    return evidence.version_records(setup.tenant, setup.user, ir_id="leaders", content_hash=content_hash)["reviews"]
+
+
+RISK_NEXT = ("Paper trading doesn't need one. A sign-off is recorded outside Studio, through an AI assistant connected "
+             "to SigmaRail MCP.")
+
+
+def test_a_version_with_no_records_serves_both_reviews_as_missing(setup):
+    """ADR 0103 rule 7, with #999's agreed words. No run is chosen, so none has to exist."""
+    assert _reviews(setup) == [
+        {"area": "risk", "title": "Risk review", "passed": False, "code": "risk_sign_off_missing",
+         "message": "None recorded.", "next": RISK_NEXT, "actor": "risk_review", "recorded": None},
+        {"area": "validator", "title": "Validator review", "passed": False, "code": "validator_accept_missing",
+         "message": "This version has no Validator review yet.",
+         "next": "Run a backtest of this version if it has none. Have someone try to prove this version's backtest "
+                 "wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside "
+                 "Studio, through an AI assistant connected to SigmaRail MCP.",
+         "actor": "validator_review", "recorded": None},
+    ]
+
+
+def test_the_risk_review_follows_the_sign_off_that_stands(setup):
+    first = _sign_off(setup, label="desk risk")["sign_off"]
+    assert _reviews(setup)[0] == {
+        "area": "risk", "title": "Risk review", "passed": True, "code": None, "message": "Signed off.", "next": None,
+        "actor": None, "recorded": {"at": first["recorded_at"], "by": "desk risk"}}
+
+    evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=first["sign_off_id"], reason="r", label="risk")
+    assert _reviews(setup)[0] == {
+        "area": "risk", "title": "Risk review", "passed": False, "code": "risk_sign_off_withdrawn",
+        "message": "The sign-off was withdrawn.", "next": RISK_NEXT, "actor": "risk_review", "recorded": None}
+
+    second = _sign_off(setup)["sign_off"]  # one withdrawn, a newer one stands
+    assert _reviews(setup)[0]["recorded"] == {"at": second["recorded_at"], "by": "risk"}
+
+
+def test_the_validator_review_follows_the_decision_or_override_that_stands(setup):
+    run = _admit(setup, "approval")
+
+    def served():
+        """The review's entry; the gate serves the same record for a run of the version."""
+        review = _reviews(setup)[1]
+        gate = promotion_records.checks(promotion_records.load(run), "paper")[0]
+        assert gate == review
+        return review["code"], review["message"], review["actor"], review["recorded"]
+
+    accepted = _decide(setup, "accept", ["approval"])["decision"]
+    assert served() == (None, "The Validator review accepted this version.", None,
+                        {"at": accepted["recorded_at"], "by": "validator"})
+
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]
+    _decide(setup, "accept", ["approval"])  # a later accept doesn't clear the rejection (#936)
+    assert served() == ("validator_rejected", "The Validator review rejected this version.", "you",
+                        {"at": rejected["recorded_at"], "by": "validator"})
+
+
+def test_an_override_is_on_record_as_the_workspace_owners(setup):
+    run = _admit(setup, "approval")
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
+    override = evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="r")["override"]
+    review = _reviews(setup)[1]
+    assert review == {
+        "area": "validator", "title": "Validator review", "passed": True, "code": None,
+        "message": "The workspace's owner overrode the Validator review's rejection of this version.", "next": None,
+        "actor": None, "recorded": {"at": override["recorded_at"], "by": "workspace owner"}}
+    assert promotion_records.checks(promotion_records.load(run), "paper")[0] == review
+
+
+def test_reviews_are_of_the_named_version_and_empty_for_one_never_saved(setup):
+    _sign_off(setup)
+    changed = {**setup.document, "name": "Another version"}
+    saved = setup.api.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": changed,
+                                                    "expected_hash": setup.hash}, format="json")
+    assert saved.status_code in (200, 201), saved.json()
+    assert saved.json()["ir_content_hash"] != setup.hash
+
+    assert _reviews(setup)[0]["code"] == "risk_sign_off_missing"  # the current version, not signed off
+    assert _reviews(setup, setup.hash)[0]["code"] is None  # the earlier one, by its hash
+    assert _reviews(setup, f" {setup.hash} ")[0]["code"] is None  # stray spaces are not another version
+    assert _reviews(setup, "f" * 64) == []
+
+
 def test_the_mcp_records_sign_offs_and_decisions_but_cant_override_or_promote():
     if not MCP.is_dir():
         pytest.skip("the MCP server package is not in this checkout")

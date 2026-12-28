@@ -64,11 +64,14 @@ def test_each_promotion_refusal_says_what_to_do_next():
     assert {code: REFUSAL_WORDS[code] for code in (
         "validator_accept_missing", "validator_rejected", "costs_not_stated", "job_not_done", "ir_mismatch",
         "risk_sign_off_missing", "risk_sign_off_withdrawn")} == {
-        "validator_accept_missing": "Not approved for paper yet: the Validator hasn't accepted this version of the "
-                                    "strategy. Ask the Validator to review this version.",
-        "validator_rejected": "Not approved for paper: the Validator rejected this version of the strategy. Change "
-                              "the strategy, run a new backtest and ask the Validator to review the new version, or "
-                              "ask the owner to override the rejection.",
+        "validator_accept_missing": "Not approved for paper yet: this version has no Validator review. Have someone "
+                                    "try to prove this version's backtest wrong, then record an accept or a reject. "
+                                    "If you work alone, that can be you. It is recorded outside Studio, through an "
+                                    "AI assistant connected to SigmaRail MCP.",
+        "validator_rejected": "Not approved for paper: the Validator review rejected this version. Change the "
+                              "strategy, run a new backtest and have the new version reviewed. Or, while this is "
+                              "still the strategy's saved version, the workspace's owner can override the rejection "
+                              "in the editor, under Sign-offs and decisions.",
         "costs_not_stated": "Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
                             "backtest of this version; every new run states its trading costs.",
         "job_not_done": "Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of "

@@ -453,7 +453,13 @@ class Query(graphene.ObjectType):
             "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
             "version when it was admitted; backtest job, run and report reads give each run's evidence. "
             "versions[].saved_at and current_saved_at are when that version was first saved, in UTC (ISO 8601), "
-            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
+            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). "
+            "reviews is the Risk review and the Validator review of the version contentHash names, or of the current "
+            "saved version without it: {area, title, passed, code, message, next, actor, recorded}, area being risk "
+            "or validator. code, next and actor are null when it passes. actor is who takes the next step: "
+            "risk_review, validator_review or you. recorded is {at, by} for the sign-off, decision or owner override "
+            "that stands on the version, or null. title, message and next are words to show, never to match. reviews "
+            "is empty when contentHash is not a saved version of the strategy (ADR 0103)."
         ),
     )
     sigmarail_strategy_try_edit = GenericScalar(
@@ -2369,8 +2375,10 @@ class Mutation(graphene.ObjectType):
             "whether it did. Paper only: no real money. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
             "A start's promotion_gate answer carries checks: once the run's own checks pass, for a paper start, one "
-            "entry per approval area in the order validator, costs, each {area, passed, code, message, next} (code "
-            "and next null when it passes; message and next are sentences to show, never to match). code is the "
+            "entry per approval area in the order validator, costs, each {area, title, passed, code, message, next, "
+            "actor, recorded} (code, next and actor null when it passes; title, message and next are words to show, "
+            "never to match). actor is who takes the next step: validator_review or you. recorded is {at, by} for "
+            "the Validator decision or owner override that stands on the version, or null. code is the "
             "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
