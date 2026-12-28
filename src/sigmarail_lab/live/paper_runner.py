@@ -17,7 +17,9 @@ canonical record (``WorkspaceDeploymentReference``) and:
   deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
   ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
   A sale that fails :data:`MAX_SALE_TRIES` times, spaced by :data:`SALE_RETRY_WAITS`, the account's
-  keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954).
+  keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954), or
+  ``liquidation_unknown`` when the broker may have taken one of the tries. With no broker keys
+  file set, the first failure ends it (#1578).
 * **capture** (ADR 0099 rule 1, rule 3 of 0100): for each started deployment, writes each loaded
   session's capture file in date order, from the session before its first decision.
 
@@ -30,11 +32,14 @@ writes it only to a mode-600 file, at every start. Agents never handle keys.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import math
 import os
 import re
 import time
+import urllib.error
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -52,6 +57,7 @@ from sigmarail_lab.live.statuses import (
     FAILED,
     LIQUIDATED,
     LIQUIDATION_FAILED,
+    LIQUIDATION_UNKNOWN,
     PARTIALLY_LIQUIDATED,
     RUNNING,
     SALE_DONE,
@@ -105,7 +111,7 @@ RUNNER_STATUS_FILE = "runner-status.json"
 #: What a person reads in the runner's alerts, agreed in #1578. The cause of an unread clock, a
 #: set-up that failed and a sale given up on is in the runner's log only.
 CLOCK_SKEWED = (
-    "This server's clock is {skew:.2f} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
+    "This server's clock is {skew} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
     "until the clock passes this check. One already running keeps running, but if it stops, it can't start again until "
     "then. The runner checks again each minute. Ask whoever runs the server to correct its clock.")
 CLOCK_UNREAD = (
@@ -124,6 +130,26 @@ SALE_FAILED = (
     "The strategy is stopped, but its stop and sell failed and nothing was sold. SigmaRail can't sell from this "
     "account. The account may still hold its positions and open orders. Sign in to the paper account at the broker, "
     "cancel any open orders and sell the positions there.")
+#: The same, when the broker may have taken the sale. Sentences of SALE_FAILED that hold either way,
+#: until this case has its own agreed words.
+SALE_UNKNOWN = (
+    "The account may still hold its positions and open orders. Sign in to the paper account at the broker, cancel any "
+    "open orders and sell the positions there.")
+
+
+def round_up(seconds: float, digits: int) -> float:
+    """The size of ``seconds``, rounded up, so a clock just past the limit never reads as at it."""
+    micros, step = round(abs(seconds) * 1e6), 10 ** (6 - digits)
+    return math.ceil(micros / step) * step / 1e6
+
+
+def may_have_sold(exc: Exception) -> bool:
+    """Whether the broker may have acted on a sale it was asked for that failed with ``exc``. Not
+    when it refused the request (4xx) or no connection was made (``URLError``). Any other failure
+    came after the request went out: no answer, an unreadable one, or a server's error."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500
+    return not isinstance(exc, urllib.error.URLError)
 
 
 @dataclass
@@ -207,9 +233,9 @@ class PaperRunner:
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
-    #: Why each deployment's last clock check failed, ``unread`` or ``skewed``: an alert is raised
-    #: when that changes, not at every pass, and a check that passes clears it.
-    clock_alerted: dict[str, str] = field(default_factory=dict)
+    #: The causes, ``unread`` and ``skewed``, each deployment has had a clock alert for: each is
+    #: said once, until a check passes.
+    clock_alerted: dict[str, set[str]] = field(default_factory=dict)
     #: The time server's last answer (None when it couldn't be read), shared by a pass's
     #: deployments, and when it came, by a clock that a change to the host's time doesn't move.
     clock_answer: datetime | None = None
@@ -225,6 +251,8 @@ class PaperRunner:
     #: memory, as ``restarts``: a runner restart clears them, so a failing sale gets its tries
     #: again, which is acceptable; every failure is still an alert.
     sale_failures: dict[str, tuple[int, datetime]] = field(default_factory=dict)
+    #: The pending sales with a try the broker may have taken (:func:`may_have_sold`).
+    sale_unknown: set[str] = field(default_factory=set)
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -248,6 +276,7 @@ class PaperRunner:
             # A person's start, a new one or of an ended deployment (#896): not a restart.
             self.restarts.pop(deployment.deployment_id, None)
             self.sale_failures.pop(deployment.deployment_id, None)
+            self.sale_unknown.discard(deployment.deployment_id)
             self.clock_alerted.pop(deployment.deployment_id, None)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
@@ -406,12 +435,20 @@ class PaperRunner:
                 # heartbeat stays fresh through the wait (#958 point 1).
                 self._report(deployment, STOPPED, name)
                 return
+            asked = False
             try:
-                sold = self.broker_for(deployment.account_profile_id).liquidate()
-            except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+                if self.settings.keys_file is None:
+                    raise BrokerKeysError(f"{KEYS_FILE_ENV} isn't set")
+                broker = self.broker_for(deployment.account_profile_id)
+                asked = True
+                sold = broker.liquidate()
+            except (BrokerKeysError, OSError, ValueError, KeyError, http.client.HTTPException) as exc:
+                if asked and may_have_sold(exc):
+                    self.sale_unknown.add(deployment.deployment_id)
                 self._sale_failed(deployment, name, failed + 1, exc)
                 return
             self.sale_failures.pop(deployment.deployment_id, None)
+            self.sale_unknown.discard(deployment.deployment_id)
             if sold.held:
                 still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
                 self._alert(deployment, "partially_liquidated", (
@@ -426,12 +463,13 @@ class PaperRunner:
         self._report(deployment, STOPPED, name)
 
     def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
-        """A stop and sell nothing was sold by, its ``count``-th failure: tried again after the
-        next of :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed``
-        with one alert saying to sell at the broker, which the runner doesn't act on until a
-        person's new stop and sell (#942 point 1, #954). The account stays held: nothing shows
-        what it still holds."""
-        if count < MAX_SALE_TRIES:
+        """A stop and sell's ``count``-th failure: tried again after the next of
+        :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed`` with
+        one alert saying to sell at the broker, which the runner doesn't act on until a person's
+        new stop and sell (#942 point 1, #954). The account stays held: nothing shows
+        what it still holds. With no keys file set no try can work, so the first failure is the
+        last. If the broker may have taken any of the tries, it ends ``liquidation_unknown``."""
+        if count < MAX_SALE_TRIES and self.settings.keys_file is not None:
             wait = SALE_RETRY_WAITS[count - 1]
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
             # The cause may be the broker, the network or the account's keys, so it isn't named a refusal.
@@ -440,8 +478,14 @@ class PaperRunner:
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
-        logger.warning("paper deployment %s: the sale failed %d times and isn't tried again: %s",
+        unknown = deployment.deployment_id in self.sale_unknown
+        self.sale_unknown.discard(deployment.deployment_id)
+        logger.warning("paper deployment %s: the sale failed (tries: %d) and isn't tried again: %s",
                        deployment.deployment_id, count, engine.redact(str(exc), self._secrets(deployment)))
+        if unknown:
+            self._alert(deployment, "liquidation_unknown", SALE_UNKNOWN)
+            self._report(deployment, LIQUIDATION_UNKNOWN, name)
+            return
         self._alert(deployment, "liquidation_failed", SALE_FAILED)
         self._report(deployment, LIQUIDATION_FAILED, name)
 
@@ -452,12 +496,12 @@ class PaperRunner:
         if daily and self.clock_checked.get(deployment.deployment_id) == today:
             return True
         signed = self._ask_clock()
-        self._write_status(deployment, None if signed is None else round(signed, 3))
+        self._write_status(deployment, None if signed is None else math.copysign(round_up(signed, 3), signed))
         if signed is None:
             self._clock_failed(deployment, "unread", CLOCK_UNREAD)
             return False
         if abs(signed) > MAX_CLOCK_SKEW_SECONDS:
-            self._clock_failed(deployment, "skewed", CLOCK_SKEWED.format(skew=abs(signed)))
+            self._clock_failed(deployment, "skewed", CLOCK_SKEWED.format(skew=f"{round_up(signed, 2):.2f}"))
             return False
         self.clock_alerted.pop(deployment.deployment_id, None)
         self.clock_checked[deployment.deployment_id] = today
@@ -484,8 +528,9 @@ class PaperRunner:
         return (self.now() - self.clock_answer - since).total_seconds()
 
     def _clock_failed(self, deployment: Deployment, cause: str, message: str) -> None:
-        if self.clock_alerted.get(deployment.deployment_id) != cause:
-            self.clock_alerted[deployment.deployment_id] = cause
+        alerted = self.clock_alerted.setdefault(deployment.deployment_id, set())
+        if cause not in alerted:
+            alerted.add(cause)
             self._alert(deployment, "clock", message)
 
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------

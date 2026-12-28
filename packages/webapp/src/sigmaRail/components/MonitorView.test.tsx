@@ -125,6 +125,18 @@ describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
     expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
   });
+
+  it("shows the runner's alert, and claims nothing about the sale, when its outcome isn't known", async () => {
+    const unknown = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown", requested_at: new Date(Date.now() - 300_000).toISOString() };
+    const message = runnerAlerts.liquidation_unknown;
+    jest.mocked(paper.fetchPaperDeployment).mockResolvedValue({
+      ...unknown,
+      alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_unknown", message, ticker: null, session: null }],
+    } as never);
+    renderMonitor([unknown]);
+    expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
+    expect(screen.getByTestId("monitor-paper-deployments")).not.toHaveTextContent(/nothing was sold|sale failed/);
+  });
 });
 
 describe("Monitor's deployments in the shared states (#1000 step 7)", () => {

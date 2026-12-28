@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import stat
+import urllib.error
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -1078,7 +1080,7 @@ def test_an_answer_under_a_minute_old_still_catches_a_clock_that_has_since_gone_
     assert json.loads(path.read_text())["clock_skew_seconds"] == skew
 
 
-def test_a_failing_clock_check_is_one_alert_until_its_cause_changes_or_it_passes(setup):
+def test_each_cause_of_a_failing_clock_check_is_one_alert_until_it_passes(setup):
     time = FakeTime(None)
     docker = FakeDocker({NAME: "running"})
     runner, _, _ = _runner(setup, _deployment(status="running"), docker, None, time=time)
@@ -1088,9 +1090,19 @@ def test_a_failing_clock_check_is_one_alert_until_its_cause_changes_or_it_passes
         runner.clock_checked.clear()  # the next day's check, after one that passed
         runner.tick()
         seen.append(len(_runner_alerts(setup)))
-    assert seen == [1, 1, 2, 2, 3, 3, 4]
+    assert seen == [1, 1, 2, 2, 2, 2, 3]
     assert [a["message"] for a in _runner_alerts(setup)] == [
-        ALERTS["clock_unread"], ALERTS["clock_skewed"], ALERTS["clock_unread"], ALERTS["clock_skewed"]]
+        ALERTS["clock_unread"], ALERTS["clock_skewed"], ALERTS["clock_skewed"]]
+
+
+@pytest.mark.parametrize(("off", "shown", "status"), [(2.004, "2.01", 2.004), (2.0004, "2.01", 2.001), (3.0, "3.00", 3.0)])
+def test_a_refused_clock_never_reads_as_within_the_limit(setup, off, shown, status):
+    runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(-off))
+    runner.tick()
+
+    assert launched == [] and _runner_status(setup)["clock_skew_seconds"] == status
+    (line,) = _runner_alerts(setup)
+    assert line["message"] == ALERTS["clock_skewed"].replace("3.00", shown)
 
 
 def test_a_persons_new_start_raises_the_clock_alert_again(setup):
@@ -1252,7 +1264,7 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
 
     def refused():
         tried.append(clock[0])
-        raise OSError(f"HTTP 503 for key {SECRET}")
+        raise urllib.error.HTTPError("https://broker.test", 403, f"for key {SECRET}", {}, None)
 
     broker.liquidate = refused
     runner, clock = _sale_runner(setup, lambda profile: broker)
@@ -1260,7 +1272,7 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
     assert runner.store.reports[-1] == ("liquidation_failed", NAME)
     assert _runner_alerts(setup)[-1]["message"] == ALERTS["liquidation_failed"]
-    assert "HTTP 503 for key [redacted]" in caplog.text and SECRET not in caplog.text
+    assert "HTTP Error 403: for key [redacted]" in caplog.text and SECRET not in caplog.text
 
     (row,) = runner.store.rows
     row.runner_status = ""  # the backend's _record of a person's new stop and sell
@@ -1270,6 +1282,55 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
     del broker.liquidate  # the broker answers again
     _walk(runner, clock, 15, tried)
     assert broker.liquidated is True and runner.store.reports[-1] == ("liquidated", NAME)
+
+
+def test_a_sale_with_no_keys_file_set_ends_at_its_first_failure(setup, caplog):
+    runner, clock = _sale_runner(replace(setup, keys_file=None), lambda profile: pytest.fail("no broker to ask"))
+    _walk(runner, clock, 40, [])
+
+    assert runner.store.reports == [("liquidation_failed", NAME)]
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("liquidation_failed", ALERTS["liquidation_failed"])]
+    assert "SIGMARAIL_PAPER_BROKER_KEYS isn't set" in caplog.text
+
+
+REFUSED = urllib.error.HTTPError("https://broker.test", 403, "Forbidden", {}, None)
+UNREACHED = urllib.error.URLError("connection refused")
+
+
+@pytest.mark.parametrize(("tries", "status"), [
+    ([UNREACHED, REFUSED, UNREACHED], "liquidation_failed"),  # none reached an order
+    ([TimeoutError("timed out")] * 3, "liquidation_unknown"),  # sent, and no answer came
+    ([TimeoutError("timed out"), REFUSED, REFUSED], "liquidation_unknown"),  # the first may have sold
+    ([UNREACHED, UNREACHED, ValueError("not a list")], "liquidation_unknown"),
+    ([UNREACHED, UNREACHED, http.client.IncompleteRead(b"[")], "liquidation_unknown"),
+    ([UNREACHED, UNREACHED, urllib.error.HTTPError("https://broker.test", 504, "Timeout", {}, None)],
+     "liquidation_unknown"),
+])
+def test_a_sale_the_broker_may_have_taken_never_says_nothing_was_sold(setup, tries, status):
+    left, broker = list(tries), FakeBroker()
+
+    def fail():
+        raise left.pop(0)
+
+    broker.liquidate = fail
+    runner, clock = _sale_runner(setup, lambda profile: broker)
+    _walk(runner, clock, 40, [])
+
+    assert left == [] and runner.store.reports[-1] == (status, NAME)
+    last = _runner_alerts(setup)[-1]
+    assert (last["kind"], last["message"]) == (status, ALERTS[status])
+    assert not listed("stop_and_liquidate", status)
+
+
+def test_a_keys_file_that_cant_be_read_sold_nothing(setup):
+    def unreadable(profile):
+        raise PermissionError("permission denied")
+
+    runner, clock = _sale_runner(setup, unreadable)
+    _walk(runner, clock, 40, [])
+
+    assert runner.store.reports[-1] == ("liquidation_failed", NAME)
 
 
 def test_a_plain_stop_never_touches_a_liquidated_deployment(setup):

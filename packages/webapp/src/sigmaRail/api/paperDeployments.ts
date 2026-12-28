@@ -384,7 +384,8 @@ export function ageWords(value: string | null | undefined, now: Date = new Date(
 export function clockSkew(deployment: PaperDeployment): string | null {
   const skew = deployment.clock_skew_seconds;
   if (skew == null) return null;
-  const off = formatNumber(Math.abs(skew), { digits: 2 });
+  // Rounded up, as the runner's alert is, so a refused clock never reads as within the limit.
+  const off = formatNumber(Math.ceil(Math.round(Math.abs(skew) * 1000) / 10) / 100, { digits: 2 });
   return `${off} ${off === "1.00" ? "second" : "seconds"}`;
 }
 
@@ -424,6 +425,8 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
       text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
     };
   }
+  // The broker may have taken the sale, so this claims neither (#1578); its own words are to be agreed.
+  if (status === "liquidation_unknown" && answered) return { tone: "warn", text: "Stopped" };
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
@@ -578,6 +581,12 @@ export function alertWords(alert: PaperAlert): AlertWords {
       return {
         what: "The stop and sell failed, so nothing was sold",
         did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+        act: true,
+      };
+    case "liquidation_unknown":
+      return {
+        what: "The account may still hold its positions and open orders",
+        did: "Sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
         act: true,
       };
     case "liquidate_failed":

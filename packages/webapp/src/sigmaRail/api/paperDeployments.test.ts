@@ -98,6 +98,9 @@ describe("paper deployments client (#883)", () => {
       .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
       .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker." });
+    // The broker may have taken the sale, so nothing here says whether it sold (#1578).
+    expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown" }, now))
+      .toEqual({ tone: "warn", text: "Stopped" });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -178,11 +181,19 @@ describe("paper deployments client (#883)", () => {
       did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
       act: true,
     });
+    expect(alertWords({ at: "", source: "runner", kind: "liquidation_unknown", ticker: null, session: null, message: runnerAlerts.liquidation_unknown })).toEqual({
+      what: "The account may still hold its positions and open orders",
+      did: "Sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+      act: true,
+    });
   });
 
   it("reads how far off the clock is from the runner's numeric check", () => {
     const skewed = { ...base, requested_at: null, heartbeat_at: new Date().toISOString(), runner_status: "clock_skew", clock_skew_seconds: -3.42 };
     expect(clockSkew(skewed)).toBe("3.42 seconds");
+    // Rounded up: a refused clock never reads as at the 2-second limit (#1578).
+    expect([2.001, -2.004, 2.01, 3].map((off) => clockSkew({ ...skewed, clock_skew_seconds: off })))
+      .toEqual(["2.01 seconds", "2.01 seconds", "2.01 seconds", "3.00 seconds"]);
     expect(runnerWords(skewed).text).toBe("Waiting to start: this server's clock is 3.42 seconds off the correct time. The runner tries again each minute.");
     expect(runnerWords({ ...skewed, clock_skew_seconds: null }).text)
       .toBe("Waiting to start: this server's clock couldn't be checked, or is more than 2 seconds off. The runner tries again each minute.");
