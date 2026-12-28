@@ -650,7 +650,7 @@
     {
       "id": "save_strategy",
       "term": "Saving a strategy",
-      "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.",
+      "definition": "Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. A Validator review and Risk's sign-off each belong to one saved version, so neither carries over when you save a change.",
       "records": [
         "0036",
         "0037"
@@ -658,7 +658,8 @@
       "fields": [],
       "see_also": [
         "run_backtest",
-        "backtest"
+        "backtest",
+        "validator_review"
       ]
     },
     {
@@ -1171,7 +1172,7 @@
     {
       "id": "promotion",
       "term": "Promotion to paper",
-      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:\n- the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.\n\nAn edit makes a new version, which needs its own finished backtest and the Validator's accept. Paper trading doesn't need Risk's sign-off.",
+      "definition": "A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:\n- a **Validator review** accepted this exact version or, if anyone rejected it, the workspace's owner overrode each rejection;\n- its trading **costs** are stated.\n\nCreating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.\n\nAn edit makes a new version, which needs its own finished backtest and its own Validator review. Paper trading doesn't need Risk's sign-off.",
       "records": [
         "0037",
         "0036",
@@ -1182,8 +1183,27 @@
       "fields": [],
       "see_also": [
         "paper_trading",
-        "deployment_slots"
+        "deployment_slots",
+        "validator_review"
       ]
+    },
+    {
+      "id": "validator_review",
+      "term": "Validator review",
+      "definition": "A Validator review is an attempt to prove one saved version's backtest wrong. A reviewer looks, for example, for a profit that rests on two or three trades, costs set too low, or rules tuned to the dates tested. It ends in one of two decisions:\n- **Accept:** the reviewer found no reason to distrust the result. It doesn't mean the strategy will make money.\n- **Reject:** the reviewer gives at least one reason to distrust it. The version can't start on paper unless the workspace's owner overrides the rejection. An accept doesn't clear a rejection, whether it was recorded before or after.\n\nA paper start needs a finished backtest of the version with its trading costs stated. It also needs an accept or, if anyone rejected the version, the owner's override of each rejection. It doesn't need Risk's sign-off. A rejection recorded after the start doesn't stop the deployment. Once that deployment has stopped, it can't be started again unless the owner overrides the rejection.\n\nSigmaRail stores the review. It doesn't do the review, or check that the reviewer is independent of the strategy's author. Anyone in the workspace who may use the strategy can record one; if you work alone, that can be you. It is recorded through an AI assistant connected to SigmaRail MCP, not in Studio. It must name at least one backtest of that version, which needn't be the one you deploy.\n\nA change you save makes a new version, which needs its own review. The review isn't one of the strategy's five slots.",
+      "records": [
+        "0037",
+        "0103",
+        "0149"
+      ],
+      "fields": [],
+      "see_also": [
+        "promotion",
+        "save_strategy",
+        "backtest",
+        "slot"
+      ],
+      "example": "A backtest made $30,000 over 60 trades. The reviewer finds that two of them made $24,000 of it, and records a reject with that reason. An accept recorded the next day changes nothing: the version still can't start on paper without the owner's override. The author changes the strategy, saves it, runs a new backtest and has the new version reviewed."
     },
     {
       "id": "deployment_slots",

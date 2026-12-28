@@ -6,7 +6,7 @@
 The words SigmaRail uses for strategies, backtests and paper trading. Studio's Learn panel
 and SigmaRail MCP serve the same definitions.
 
-[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
+[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Validator review](#validator_review) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
 
 <a id="drawdown"></a>
 
@@ -411,14 +411,14 @@ A number on each rule. Within a slot, rules run from the highest number down (40
 ## Promotion to paper
 
 A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:
-- the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;
+- a **Validator review** accepted this exact version or, if anyone rejected it, the workspace's owner overrode each rejection;
 - its trading **costs** are stated.
 
 Creating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.
 
-An edit makes a new version, which needs its own finished backtest and the Validator's accept. Paper trading doesn't need Risk's sign-off.
+An edit makes a new version, which needs its own finished backtest and its own Validator review. Paper trading doesn't need Risk's sign-off.
 
-**See also:** [Paper trading](#paper_trading), [Deployment slots](#deployment_slots)
+**See also:** [Paper trading](#paper_trading), [Deployment slots](#deployment_slots), [Validator review](#validator_review)
 
 <a id="r"></a>
 
@@ -520,9 +520,9 @@ Every cost is required: enter 0 to leave one out. Press Queue backtest. The run 
 
 ## Saving a strategy
 
-Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.
+Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. A Validator review and Risk's sign-off each belong to one saved version, so neither carries over when you save a change.
 
-**See also:** [Running a backtest](#run_backtest), [What a backtest is](#backtest)
+**See also:** [Running a backtest](#run_backtest), [What a backtest is](#backtest), [Validator review](#validator_review)
 
 <a id="setup"></a>
 
@@ -721,6 +721,24 @@ To be sure of keeping a strategy, save it. It doesn't have to be finished.
 A weight target the runtime couldn't turn into shares because the stock had no price on the data date, so no order was placed. Exits and share targets are still placed; the report counts unsized orders as data gaps.
 
 **See also:** [Target](#target), [Raw price](#raw_price)
+
+<a id="validator_review"></a>
+
+## Validator review
+
+A Validator review is an attempt to prove one saved version's backtest wrong. A reviewer looks, for example, for a profit that rests on two or three trades, costs set too low, or rules tuned to the dates tested. It ends in one of two decisions:
+- **Accept:** the reviewer found no reason to distrust the result. It doesn't mean the strategy will make money.
+- **Reject:** the reviewer gives at least one reason to distrust it. The version can't start on paper unless the workspace's owner overrides the rejection. An accept doesn't clear a rejection, whether it was recorded before or after.
+
+A paper start needs a finished backtest of the version with its trading costs stated. It also needs an accept or, if anyone rejected the version, the owner's override of each rejection. It doesn't need Risk's sign-off. A rejection recorded after the start doesn't stop the deployment. Once that deployment has stopped, it can't be started again unless the owner overrides the rejection.
+
+SigmaRail stores the review. It doesn't do the review, or check that the reviewer is independent of the strategy's author. Anyone in the workspace who may use the strategy can record one; if you work alone, that can be you. It is recorded through an AI assistant connected to SigmaRail MCP, not in Studio. It must name at least one backtest of that version, which needn't be the one you deploy.
+
+A change you save makes a new version, which needs its own review. The review isn't one of the strategy's five slots.
+
+**Example:** A backtest made $30,000 over 60 trades. The reviewer finds that two of them made $24,000 of it, and records a reject with that reason. An accept recorded the next day changes nothing: the version still can't start on paper without the owner's override. The author changes the strategy, saves it, runs a new backtest and has the new version reviewed.
+
+**See also:** [Promotion to paper](#promotion), [Saving a strategy](#save_strategy), [What a backtest is](#backtest), [Slot](#slot)
 
 <a id="beginning"></a>
 
