@@ -211,10 +211,17 @@ def test_only_the_paged_views_are_described_as_limited_to_260_sessions():
         assert text.count("260 sessions") == 1
         assert "Every view except series and trade returns at most 260 sessions per read" in text
         assert (
-            "The series view returns the whole run in one read, without pages: for each session, the strategy's "
-            "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
-            "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
-            "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines.") in text
+            "The series view covers the whole run in one read, without pages. For each session returned "
+            "it gives the strategy's equity in dollars; the total return of the strategy and of the "
+            "benchmark, each as a line starting at 100; the drawdown of each; the share of equity "
+            "invested; and whether the strategy's risk switch (its market regime) was on, as the run "
+            "recorded it for that session. Drawdowns and the share invested are fractions (0.12 = 12%). A "
+            "run of up to 1,000 sessions returns every session. A longer run is shortened to at most "
+            "1,000 sessions, which always include the first and last sessions and every line's highs, "
+            "lows and deepest drawdown. The answer says how many sessions the run has, how many are "
+            "drawn, and whether it was shortened. In a shortened run, don't count sessions or risk switch "
+            "changes from the rows, because some sessions are left out. A risk switch the run didn't "
+            "record is unknown, not off, and the answer says so.") in text
         assert (
             "The trade view explains one trade of a backtest: pass one ticker, and the session of the trade's first "
             "fill as entrySession. It returns what the run recorded, in order: the screen, the Alpha rule, the "
