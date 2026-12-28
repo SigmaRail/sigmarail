@@ -902,7 +902,8 @@ export function PromotePanel({
                   </Select>
                   <p id="deploy-account-type-hint" className="mt-1.5 text-xs text-muted-foreground">
                     Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash
-                    account, the next trading day; in a margin account, at once.
+                    account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a
+                    cash account may refuse a purchase that the backtest made.
                   </p>
                 </div>
               </div>
