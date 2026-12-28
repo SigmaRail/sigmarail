@@ -29,7 +29,7 @@ export type Stage = {
   status: "reached" | "open" | "closed";
 };
 
-const BACKTESTS_GATE = "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.";
+const BACKTESTS_GATE = "Paper needs a finished run with its trading costs stated, and a Validator review that accepted that version. The workspace's owner can override a rejection.";
 
 /** What comes next once a run passes the paper check, by where it is said. The words are agreed in #1602. */
 const APPROVED_NEXT = {
@@ -177,7 +177,7 @@ export function StageBar({
   saved?: boolean;
   current: StageId;
   /** The run page's own run: its verdict says Paper and the next step, and its action sits beside it. */
-  paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string };
+  paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string | null };
   /** The run list filtered to this strategy; the Backtests chip leads there (#949 point 3). */
   runsHref?: string;
 }) {
@@ -226,7 +226,8 @@ export function StageBar({
   const holding = lastReached(stages);
   // On the run page the run's own verdict is the next step: said once, here (#929 review 2). The
   // gate's failing checks' steps are said whatever stage the strategy reached (#963 review).
-  const next = paper?.next
+  // A null next is said elsewhere on the page, so no Next line repeats it (#999).
+  const next = paper?.next !== undefined
     ? paper.next
     : paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy"
       ? paper.verdict.text

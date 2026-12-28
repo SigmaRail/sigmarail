@@ -151,15 +151,16 @@ describe("the run page's way to paper (#923)", () => {
     );
   }
 
-  const VALIDATOR_NEXT = "Ask the Validator to review this version.";
+  const VALIDATOR_NEXT =
+    "Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.";
   const COSTS_NEXT = "Run a new backtest of this version; every new run states its trading costs.";
   const refusal = {
     ok: false,
     code: "validator_accept_missing",
-    message: "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. Ask the Validator to review this version.",
+    message: `Not approved for paper yet: this version has no Validator review. ${VALIDATOR_NEXT}`,
     checks: [
-      { area: "validator", passed: false, code: "validator_accept_missing", message: "Validator", next: VALIDATOR_NEXT },
-      { area: "costs", passed: false, code: "costs_not_stated", message: "Costs", next: COSTS_NEXT },
+      { area: "validator", title: "Validator review", passed: false, code: "validator_accept_missing", message: "This version has no Validator review yet.", next: VALIDATOR_NEXT, actor: "validator_review", recorded: null },
+      { area: "costs", title: "Trading costs", passed: false, code: "costs_not_stated", message: "This run's trading costs haven't been stated.", next: COSTS_NEXT, actor: "you", recorded: null },
     ],
   };
 

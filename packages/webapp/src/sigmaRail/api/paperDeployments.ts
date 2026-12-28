@@ -24,8 +24,8 @@ export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 export type VersionCheckCode = "validator_rejected" | "validator_accept_missing";
 
 const WHAT_CHANGED: Record<VersionCheckCode, string> = {
-  validator_rejected: "Since this deployment started, the Validator rejected this version.",
-  validator_accept_missing: "This version doesn't have the Validator's accept, which paper now needs.",
+  validator_rejected: "Since this deployment started, the Validator review rejected this version.",
+  validator_accept_missing: "This version has no accepted Validator review, which paper now needs.",
 };
 
 /** The stage bar's Paper chip, in a few words. */
