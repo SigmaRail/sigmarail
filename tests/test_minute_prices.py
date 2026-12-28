@@ -78,8 +78,8 @@ def test_several_tickers_bars_come_from_one_call():
     prices = _ask(source, "AAPL", "BRK.B", "AAPL")
 
     assert prices == MinutePrices(bars={
-        "AAPL": MinuteBar("AAPL", _at(15, 0), 100.0, 102.0, 99.5, 101.5, 1200.0),
-        "BRK.B": MinuteBar("BRK.B", _at(14, 58), 100.0, 102.0, 99.5, 100.25, 1200.0),
+        "AAPL": (MinuteBar("AAPL", _at(15, 0), 100.0, 102.0, 99.5, 101.5, 1200.0),),
+        "BRK.B": (MinuteBar("BRK.B", _at(14, 58), 100.0, 102.0, 99.5, 100.25, 1200.0),),
     })
     [request] = alpaca.requests
     url = urllib.parse.urlsplit(request.full_url)
@@ -102,8 +102,8 @@ def test_a_bar_already_seen_gives_no_new_price_even_when_alpaca_revises_it():
     starts = []
     for minute in (1, 2, 3, 4):
         clock.now = _at(15, minute, 5)
-        starts.append({ticker: bar.start for ticker, bar in _ask(source, "AAPL").bars.items()})
-    assert starts == [{"AAPL": _at(15, 0)}, {}, {}, {"AAPL": _at(15, 3)}]
+        starts.append({ticker: [bar.start for bar in bars] for ticker, bars in _ask(source, "AAPL").bars.items()})
+    assert starts == [{"AAPL": [_at(15, 0)]}, {}, {}, {"AAPL": [_at(15, 3)]}]
 
 
 @pytest.mark.parametrize(("start", "new"), [
@@ -124,7 +124,7 @@ def test_a_minute_still_running_is_no_price_until_it_ends():
     source = _source(Alpaca({"bars": {"AAPL": _raw(_at(15, 0))}}, {"bars": {"AAPL": _raw(_at(15, 0))}}), clock)
     assert _ask(source, "AAPL").bars == {}
     clock.now = _at(15, 1, 0)
-    assert _ask(source, "AAPL").bars["AAPL"].start == _at(15, 0)
+    assert _ask(source, "AAPL").bars["AAPL"][0].start == _at(15, 0)
 
 
 def test_a_bar_that_ended_before_the_source_started_is_no_new_price():
@@ -184,7 +184,7 @@ def test_a_failed_ask_gives_no_price_and_one_error_and_the_next_minute_is_tried(
 
     clock.now = _at(15, 3, 5)
     after = _ask(source, "AAPL")
-    assert (after.bars["AAPL"].start, after.error) == (_at(15, 2), None)
+    assert (after.bars["AAPL"][0].start, after.error) == (_at(15, 2), None)
 
 
 class RefusingAlpaca:
@@ -452,7 +452,7 @@ def test_a_minute_that_ends_while_the_answer_is_on_its_way_is_not_finished():
     source = _source(slow, clock)
     assert _ask(source, "AAPL").bars == {}
     clock.now = _at(15, 1, 5)
-    assert _ask(source, "AAPL").bars["AAPL"].close == 101.5
+    assert _ask(source, "AAPL").bars["AAPL"][0].close == 101.5
 
 
 def test_an_unknown_source_is_refused_at_the_start():
