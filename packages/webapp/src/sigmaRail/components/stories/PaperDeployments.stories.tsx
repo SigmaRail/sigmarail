@@ -42,13 +42,14 @@ const base: PaperDeployment = {
   created_at: ago(60 * 24),
   stopped_at: null,
   strategy_content_hash: "24258416aa00bb11cc22dd33ee44ff55",
-  configuration: { account_profile_id: "acct-paper-1" },
+  starting_cash: 100000,
+  account_type: "cash",
   holds_slot: true,
   ended: false,
-  holds_account: true,
+  holds_account: false,
   sale_pending: false,
   can_start: true,
-  can_sell: true,
+  can_sell: false,
 };
 
 const RUNNING_FAILS_CHECK: PaperDeployment = {
@@ -140,9 +141,6 @@ function client(deployments: PaperDeployment[], gate: PromotionGateResult): Quer
   c.setQueryData(["backtest-runs", "deploy"], [RUN]);
   c.setQueryData(["backtest-runs", "stages", IR], [RUN]);
   c.setQueryData(["promotion-gate", RUN.run_id, IR], gate);
-  c.setQueryData(["live-account-profiles"], [
-    { id: "acct-paper-1", provider: "alpaca", data_provider: "alpaca", environment: "paper", display_name: "Alpaca paper", account_identifier: "", active: true },
-  ]);
   c.setQueryData(["paper-deployment", SALE_RETRY_WAITING.deployment_id], SALE_RETRY_WAITING);
   c.setQueryData(["paper-deployment", SALE_GAVE_UP.deployment_id], {
     ...SALE_GAVE_UP,

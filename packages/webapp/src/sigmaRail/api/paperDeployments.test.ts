@@ -5,8 +5,9 @@ import {
   fetchPaperDeployments,
   requestDeployment,
   alertWords,
+  accountTypeWords,
   canRestart,
-  releasesAccount,
+  startingCashWords,
   saleRetryWaiting,
   clockSkew,
   orderWords,
@@ -28,8 +29,8 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: true, ended: false, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
-  configuration: { account_profile_id: "acct-1" },
+  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  starting_cash: 100000, account_type: "cash",
 };
 
 describe("paper deployments client (#883)", () => {
@@ -40,13 +41,31 @@ describe("paper deployments client (#883)", () => {
 
   it("asks for a start through sigmarailRequestDeployment with the workspace", async () => {
     fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: true, deployment: base } }));
-    const result = await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1", accountProfileId: "a1" });
+    const result = await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1", startingCash: "100000", accountType: "cash" });
     expect(result).toEqual({ ok: true, deployment: base });
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(body.query).toContain("sigmarailRequestDeployment(");
     expect(body.variables).toEqual({
-      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", accountProfileId: "a1",
+      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1",
+      startingCash: "100000", accountType: "cash",
     });
+  });
+
+  it("sends no cash or account type nobody stated: null, never a stand-in (#1576)", async () => {
+    fetchMock.mockResolvedValue(reply({ sigmarailRequestDeployment: { ok: false, code: "cash_missing", message: "m" } }));
+    await requestDeployment({ action: "start", irId: "s1", approvalRunId: "r1" });
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(body.variables).toEqual({
+      tenantId: "tenant-1", action: "start", deploymentId: null, irId: "s1", approvalRunId: "r1", startingCash: null, accountType: null,
+    });
+  });
+
+  it("writes the stated cash in dollars and the account type in words, and what isn't on record as such (#1576)", () => {
+    expect([100000, 25000.5, "2500", null, undefined, ""].map(startingCashWords))
+      .toEqual(["$100,000", "$25,000.50", "$2,500", "Not recorded", "Not recorded", "Not recorded"]);
+    expect(startingCashWords("ten")).toBe("ten");
+    expect(["cash", "margin", null, "other"].map(accountTypeWords))
+      .toEqual(["Cash, no real money", "Margin, no real money", "Not recorded", "Not recorded"]);
   });
 
   it("a start over a pending sale sends cancelPendingSale and reads cancelled_sale (#909)", async () => {
@@ -130,19 +149,11 @@ describe("paper deployments client (#883)", () => {
     expect(saleRetryWaiting({ ...pending, sale_pending: false, alerts: [refused] })).toBe(false);
   });
 
-  it("reads releasing the account and starting again from the served states (ADR 0103 rule 2)", () => {
+  it("reads starting again from the served states (ADR 0103 rule 2)", () => {
     const ended = {
       ...base, requested_action: "stop" as const, runner_status: "stopped", holds_slot: false, ended: true,
       requested_at: "2026-12-10T14:50:00Z", heartbeat_at: "2026-12-10T14:51:00Z",
     };
-    expect(releasesAccount({ ...ended, open_positions: 0 })).toBe(true);
-    expect(releasesAccount({ ...ended, open_positions: 2 })).toBe(false);
-    expect(releasesAccount({ ...ended, open_positions: null })).toBe(false);
-    // A full sale frees the account: nothing is left to release.
-    expect(releasesAccount({ ...ended, open_positions: 0, holds_account: false })).toBe(false);
-    expect(releasesAccount({ ...base, open_positions: 0 })).toBe(false);
-    // After a sale that ended partly sold or given up, the broker may still hold what it didn't sell.
-    expect(releasesAccount({ ...ended, requested_action: "stop_and_liquidate", runner_status: "partially_liquidated", open_positions: 0 })).toBe(false);
     expect(canRestart(ended)).toBe(true);
     expect(canRestart({ ...ended, can_start: false })).toBe(false);
     expect(canRestart(base)).toBe(false);

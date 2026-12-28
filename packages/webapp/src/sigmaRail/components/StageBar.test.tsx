@@ -18,7 +18,8 @@ const STRATEGY_APPROVED = "A finished run of this strategy is approved for paper
 const STOPPED: paper.PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r0", status: "registered", requested_action: "stop", requested_at: null,
   runner_status: "stopped", container_name: null, heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: false, ended: true, holds_account: true, sale_pending: false, can_start: true, can_sell: true,
+  holds_slot: false, ended: true, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  starting_cash: 100000, account_type: "cash",
 };
 const byId = (stages: ReturnType<typeof stagesFor>) => Object.fromEntries(stages.map((s) => [s.id, s]));
 
