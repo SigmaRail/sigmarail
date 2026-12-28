@@ -202,12 +202,36 @@ describe("paper deployments client (#883)", () => {
       .toBe("Buy 120 AAPL, at the open, filled 120 at $101.25");
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 }))
       .toBe("Sell 40 MSFT, protective stop, submitted");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "pending", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, placed");
+    expect(orderWords({ symbol: "AAPL", quantity: 5, order_type: "moo", status: "rejected", fill_quantity: 0 }))
+      .toBe("Buy 5 AAPL, at the open, rejected");
     expect(unreadableWords([
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { session: "2026-12-10", reason: "it doesn't match its sha256 in the index" },
       { line: 4, reason: "not JSON" },
     ])).toEqual(["The record of 10 Dec 2026 can't be read: it doesn't match its sha256 in the index", "A line of the session index can't be read"]);
     expect(sessionMembers([{ session: "2026-12-11", traces: [{ symbol: "A", included: true }, { symbol: "B", included: false }] }])).toEqual(["A"]);
+  });
+
+  it("says when an order at the open never got a price, and when live prices stopped, without the engine's message (#1579)", () => {
+    const words = (kind: string, ticker: string | null, session: string | null) =>
+      alertWords({ at: null, source: "engine", kind, ticker, session, message: "the engine's own words" });
+    expect(words("never_filled", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order.",
+      act: false,
+    });
+    expect(words("never_filled_failing", "AAA", "2025-06-04")).toEqual({
+      what: "AAA: an order at the open on 4 Jun 2025 was never filled",
+      did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
+      act: true,
+    });
+    expect(words("price_source", null, null)).toEqual({
+      what: "Live prices stopped arriving for some or all of this strategy's stocks",
+      did: "Until they come back, orders and protective stops for those stocks can't fill, and a stop price reached in the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that the price provider has no outage, and that the key for market prices still works. If you don't run the server, tell whoever does.",
+      act: true,
+    });
   });
 
   it("says each alert kind in plain words, with what was done and whether to act", () => {

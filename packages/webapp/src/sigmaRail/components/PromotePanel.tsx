@@ -281,7 +281,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
               {members.length ? members.join(", ") : "none"}
             </p>
             <div>
-              <span className="text-ink-muted">Orders ({orders.length}){orders.length ? ":" : ": none"}</span>
+              <span className="text-ink-muted">Orders placed at the decision ({orders.length})</span>
               {orders.length ? (
                 <ul className="ml-3 list-disc">
                   {orders.map((order, index) => (

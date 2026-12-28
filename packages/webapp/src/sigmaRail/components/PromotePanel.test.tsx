@@ -642,7 +642,7 @@ describe("The engine's report and each session's record (#883)", () => {
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed at the decision (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 

@@ -273,9 +273,11 @@ export function orderWords(order: PaperOrder): string {
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
     ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
-    : order.status
-      ? plainCode(String(order.status))
-      : null;
+    : order.status === "pending"
+      ? "placed" // the record is written at the decision, before anything can fill
+      : order.status
+        ? plainCode(String(order.status))
+        : null;
   return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
@@ -532,6 +534,24 @@ export function alertWords(alert: PaperAlert): AlertWords {
       return {
         what: `${ticker}the engine found something it couldn't reconcile with the broker`,
         did: "It stopped rather than guess. Resting orders and stops at the broker stay.",
+        act: true,
+      };
+    case "price_source":
+      return {
+        what: "Live prices stopped arriving for some or all of this strategy's stocks",
+        did: "Until they come back, orders and protective stops for those stocks can't fill, and a stop price reached in the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that the price provider has no outage, and that the key for market prices still works. If you don't run the server, tell whoever does.",
+        act: true,
+      };
+    case "never_filled":
+      return {
+        what: `${ticker}an order at the open${on ? ` on ${on}` : ""} was never filled`,
+        did: "No live price came for it that session, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order.",
+        act: false,
+      };
+    case "never_filled_failing":
+      return {
+        what: `${ticker}an order at the open${on ? ` on ${on}` : ""} was never filled`,
+        did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
         act: true,
       };
     case "order":
