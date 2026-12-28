@@ -21,7 +21,7 @@ import {
 } from "../../api/runFacts";
 import { SERVER_UNREADABLE } from "../../api/httpErrors";
 import { formatDate, plural } from "../../lib/format";
-import type { TradeEntryGap } from "../../lib/campaignFills";
+import type { TradeEntry, TradeEntryUnknown } from "../../lib/campaignFills";
 import { fieldName } from "../../lib/servedTitle";
 import { tradeEntryGapWords } from "../../lib/splitWords";
 import { useAuthoring } from "../../lib/useAuthoring";
@@ -244,8 +244,11 @@ export type ExplanationView =
   | { kind: "failed"; error: unknown }
   /** The server's own sentence: no such trade, no session record, or a paper run. */
   | { kind: "refused"; words: string }
-  | { kind: "gap"; gap: TradeEntryGap }
+  | ({ kind: "gap" } & TradeEntryUnknown)
   | { kind: "explained"; facts: TradeFacts & { trade: TradeSummary } };
+
+/** Reads again the ticker's first trade, which says where the list starts. */
+type StartRetry = { onRetry: () => void; retrying: boolean };
 
 /** The rows of the list, with the notes its read needs. */
 function DecisionList({
@@ -255,6 +258,7 @@ function DecisionList({
   labels,
   onRetry,
   retrying,
+  startRetry,
 }: {
   ticker: string;
   end: string | null;
@@ -262,6 +266,7 @@ function DecisionList({
   labels: Map<string, string>;
   onRetry: () => void;
   retrying: boolean;
+  startRetry: StartRetry | null;
 }) {
   const names = useRuleNames();
   const authoring = useAuthoring();
@@ -290,9 +295,12 @@ function DecisionList({
   return (
     <>
       {view.fromFirstFill ? (
-        <p className={note}>
-          This list starts on {formatDate(view.start)}. Earlier decisions for {ticker}, such as the signal behind the entry, aren't shown.
-        </p>
+        <div className={note}>
+          <p>This list starts on {formatDate(view.start)}. Earlier decisions for {ticker}, such as the signal behind the entry, aren't shown.</p>
+          {startRetry ? (
+            <TryAgainButton className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={startRetry.onRetry} retrying={startRetry.retrying} />
+          ) : null}
+        </div>
       ) : null}
       {view.partial ? (
         <div className={note} role="alert">
@@ -361,6 +369,7 @@ export function TradeDecisionsPanel({
   strategyHash,
   onRetry,
   retrying = false,
+  startRetry = null,
   listOpen,
   onListOpen,
 }: {
@@ -379,6 +388,8 @@ export function TradeDecisionsPanel({
   strategyHash?: string | null;
   onRetry: () => void;
   retrying?: boolean;
+  /** Set when the first trade couldn't be read, so the list starts later than it should. */
+  startRetry?: StartRetry | null;
   listOpen: boolean;
   onListOpen: (open: boolean) => void;
 }) {
@@ -411,7 +422,7 @@ export function TradeDecisionsPanel({
         <p className={box}>{explanation.words}</p>
       ) : explanation.kind === "gap" ? (
         <div className={box}>
-          <p>{tradeEntryGapWords(explanation.gap, ticker)}</p>
+          <p>{tradeEntryGapWords(explanation, ticker)}</p>
           {explanation.gap === "not_loaded" ? (
             <TryAgainButton className={`mt-2 h-7 px-2 text-[10px] ${TAP}`} onClick={onRetryExplanation} retrying={retryingExplanation} />
           ) : null}
@@ -455,7 +466,7 @@ export function TradeDecisionsPanel({
                     This list covers {ticker} from {formatDate(read.start)} to {formatDate(lastDay)}, including any other trades in it between those dates. Sessions where nothing changed are left out.
                   </p>
                 ) : null}
-                <DecisionList ticker={ticker} end={end} view={view} labels={labels} onRetry={onRetry} retrying={retrying} />
+                <DecisionList ticker={ticker} end={end} view={view} labels={labels} onRetry={onRetry} retrying={retrying} startRetry={startRetry} />
               </>
             ) : null}
           </div>
@@ -466,7 +477,7 @@ export function TradeDecisionsPanel({
 }
 
 /** The opened row's trade, as the modal finds it from the run's orders; null while they are read. */
-export type TradeEntryRead = { session: string; dayCertain: boolean } | { gap: TradeEntryGap } | null;
+export type TradeEntryRead = TradeEntry | null;
 
 function useTradeFacts(runId: string, ticker: string, entrySession: string | null, enabled: boolean) {
   return useQuery({
@@ -484,7 +495,7 @@ const withoutRecord = (facts: TradeFacts | undefined) =>
 
 function explanationOf(entry: TradeEntryRead, facts: TradeFacts | undefined, error: unknown): ExplanationView {
   if (!entry) return { kind: "reading" };
-  if ("gap" in entry) return { kind: "gap", gap: entry.gap };
+  if ("gap" in entry) return { kind: "gap", ...entry };
   if (facts?.trade) return { kind: "explained", facts: { ...facts, trade: facts.trade } };
   if (facts) return { kind: "refused", words: facts.reason ?? "Not recorded" };
   if (!error) return { kind: "reading" };
@@ -520,7 +531,7 @@ export function TradeDecisions({
   end: string | null;
   strategyHash?: string | null;
 }) {
-  const entrySession = entry && "session" in entry ? entry.session : null;
+  const entrySession = entry && !("gap" in entry) ? entry.session : null;
   const opened = useTradeFacts(runId, ticker, entrySession, true);
   const explanation = explanationOf(entry, opened.data, opened.error);
 
@@ -550,6 +561,8 @@ export function TradeDecisions({
         ? { kind: "no_record" }
         : { kind: "failed", error: list.error }
       : { kind: "reading" };
+  // No such trade is an answer. When it is the trade explained above, that part has the Try again.
+  const startUnread = !first.data && refusalCode(first.error) !== "not_found" && firstFill !== entrySession;
   const labels = useMemo(() => servedRuleLabels(first.data, opened.data), [first.data, opened.data]);
 
   return (
@@ -565,6 +578,7 @@ export function TradeDecisions({
       strategyHash={strategyHash}
       onRetry={() => void list.refetch()}
       retrying={list.isFetching}
+      startRetry={startUnread ? { onRetry: () => void first.refetch(), retrying: first.isFetching } : null}
       listOpen={listOpen}
       onListOpen={setListOpen}
     />

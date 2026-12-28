@@ -215,7 +215,7 @@ export function TradeCandlestickModal({
         ? null
         : ordersCutShort
           ? { gap: "orders_cut_short" }
-          : tradeEntryFor(symbolCampaign, entryDate);
+          : tradeEntryFor(symbolCampaign, trade);
   const retryTradeEntry = () => {
     if (ordersNotLoaded) void ordersQuery.refetch();
     if (lotsNotLoaded) void openLotsQuery.refetch();

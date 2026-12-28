@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { fetchRunFacts, RunFactsRefusal, type RunFactsRequest, type TradeFacts, type TradeFactsRequest } from "../../api/runFacts";
 import { ApiError } from "../../api/httpErrors";
@@ -434,6 +434,22 @@ describe("why this trade, above the session list (#1559)", () => {
     expect(await screen.findByText("28 Aug 2026 → 15 Sep 2026")).toBeTruthy();
     // The list is read again from the signal, now that its session is known.
     await waitFor(() => expect(entries()).toHaveLength(2));
+  });
+
+  it("reads the ticker's first trade again when it couldn't be, and then lists its signal", async () => {
+    let failing = true;
+    mrna(undefined, (request) => {
+      if (request.entrySession === "2026-08-28" && failing) throw new Error("network down");
+      return mrnaTrade;
+    });
+    renderList({ entry: { session: "2026-09-10", dayCertain: true }, openedOn: "2026-09-10" });
+    const said = await screen.findByText("This list starts on 28 Aug 2026. Earlier decisions for MRNA, such as the signal behind the entry, aren't shown.");
+    expect(entries()).toHaveLength(1);
+    failing = false;
+    fireEvent.click(within(said.parentElement!).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(entries()).toHaveLength(2));
+    expect(entries()[0]).toContain("19 Aug 2026");
+    expect(screen.queryByText(/^This list starts on /)).toBeNull();
   });
 
   it("keeps the explanation when the list can't be read", async () => {

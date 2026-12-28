@@ -1,7 +1,7 @@
 /** The sentences about splits on the Trades tab and the trade chart. The words are agreed in #1499. */
 
 import type { ClosedTradeItem } from "../types";
-import type { PartShare, TradeEntryGap } from "./campaignFills";
+import type { PartShare, TradeEntryUnknown } from "./campaignFills";
 import { formatDate, formatMoney, formatNumber } from "./format";
 
 const price = (v: number | null | undefined) => formatMoney(v, { digits: 2 });
@@ -79,7 +79,7 @@ export function fillsSplitNote(paidOut: number): string {
 }
 
 /** Why the trade window can't tell which trade its row belongs to. The words are agreed in #1559. */
-export function tradeEntryGapWords(gap: TradeEntryGap, symbol: string): string {
+export function tradeEntryGapWords({ gap, session }: TradeEntryUnknown, symbol: string): string {
   switch (gap) {
     case "orders_cut_short":
       return `This window can't read all of this run's orders for ${symbol}, so it can't tell which trade this row belongs to.`;
@@ -91,5 +91,11 @@ export function tradeEntryGapWords(gap: TradeEntryGap, symbol: string): string {
       return "This run's orders hold no first buy for this row, so this window can't tell which trade it belongs to.";
     case "not_loaded":
       return "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.";
+    case "several_trades":
+      return `This run bought ${symbol} in more than one trade on ${formatDate(session)}, so this window can't tell which trade this row belongs to.`;
+    case "no_fill_times":
+      return `This run's orders don't give the times of the ${symbol} fills on ${formatDate(session)}, so this window can't tell which trade this row belongs to.`;
+    case "split_left_none":
+      return `The split on ${formatDate(session)} left no shares of ${symbol}, and this run bought ${symbol} again later, so this window can't tell which trade this row belongs to.`;
   }
 }

@@ -1198,6 +1198,34 @@ describe("which trade the window explains (#1559)", () => {
     expect(asked()).toEqual([["run-abc", "NVDA", "2024-02-21"]]);
   });
 
+  it("tells a lot sold from one bought again in the same session by when each was bought", async () => {
+    runExplains("2024-02-06", "2024-02-13");
+    const hour = 3600;
+    // 40 bought on 6 Feb; on 13 Feb 10 added at 15:00, all 50 sold at 16:00, and 20 bought at 17:00.
+    const base = Date.parse("2024-02-13T15:00:00Z") / 1000;
+    const orders = [
+      fill("2024-02-06", 40),
+      fill("2024-02-13", 10, { time: base }),
+      fill("2024-02-13", -50, { time: base + hour }),
+      fill("2024-02-13", 20, { time: base + 2 * hour }),
+    ];
+    openRowOf("2024-02-13", orders);
+    expect(await screen.findByText(/in a trade that opened on 6 Feb 2024/)).toBeInTheDocument();
+    expect(asked()).toEqual([["run-abc", "NVDA", "2024-02-06"]]);
+  });
+
+  it("says it can't tell when the row's time is none of that day's buys, in two trades", async () => {
+    runExplains("2024-02-06", "2024-02-13");
+    openRowOf("2024-02-13", [
+      fill("2024-02-06", 40),
+      ...[10, -50, 20].map((shares, i) => fill("2024-02-13", shares, { time: Date.parse(`2024-02-13T${16 + i}:00:00Z`) / 1000 })),
+    ]);
+    expect(
+      await screen.findByText("This run bought NVDA in more than one trade on 13 Feb 2024, so this window can't tell which trade this row belongs to."),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("trade-explanation")).not.toBeInTheDocument();
+  });
+
   it("explains an opening order filled over two sessions by its first fill, from either day's row", async () => {
     runExplains("2024-02-06");
     openRowOf("2024-02-07", [fill("2024-02-06", 25, { orderId: 1, status: "partiallyFilled" }), fill("2024-02-07", 15, { orderId: 1 })]);

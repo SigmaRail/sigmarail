@@ -703,8 +703,8 @@ describe("the trade a row belongs to (#1559)", () => {
     quantity_after,
     part_share_price: null,
   });
-  const entry = (orders: unknown[], rowDate: string, splits: Parameters<typeof campaignForSymbol>[2] = []) =>
-    tradeEntryFor(campaignForSymbol(orders, "FOXA", splits), rowDate);
+  const entry = (orders: unknown[], entry_time: string, splits: Parameters<typeof campaignForSymbol>[2] = [], id = "t1") =>
+    tradeEntryFor(campaignForSymbol(orders, "FOXA", splits), { id, entry_time });
   const certain = (session: string) => ({ session, dayCertain: true });
 
   const twoTrades = [
@@ -777,21 +777,136 @@ describe("the trade a row belongs to (#1559)", () => {
     expect(entry(twoTrades, "2024-10-01", null)).toEqual({ gap: "no_split_record" });
   });
 
+  /** A fill at a time of day, as an order event. */
+  const at = (time: string, shares: number, orderId?: number) => ({
+    symbolValue: "FOXA", status: "filled", time: Date.parse(`${time}Z`) / 1000, fillQuantity: shares, fillPrice: 30, orderId,
+  });
+  /** An order kept as one row, placed and last filled at these times. */
+  const stored = (placed: string | null, lastFill: string, quantity: number, id: number) => ({
+    id, symbol: { value: "FOXA" }, status: 3, time: placed, lastFillTime: lastFill, quantity, price: 30,
+  });
+
+  describe("two buys on the row's date", () => {
+    // 100 bought 1 July; on 1 August 50 are added, all 150 stopped out, and 80 bought again.
+    const soldAndRebought = [
+      at("2024-07-01T14:30:00", 100, 1),
+      at("2024-08-01T14:30:00", 50, 2),
+      at("2024-08-01T15:00:00", -150, 3),
+      at("2024-08-01T16:00:00", 80, 4),
+      at("2024-08-05T14:30:00", 20, 5),
+    ];
+    const several = { gap: "several_trades", session: "2024-08-01" };
+
+    it("tells them apart by the moment the row's shares were bought", () => {
+      expect(entry(soldAndRebought, "2024-08-01T14:30:00Z")).toEqual(certain("2024-07-01"));
+      expect(entry(soldAndRebought, "2024-08-01T16:00:00+00:00")).toEqual(certain("2024-08-01"));
+    });
+
+    it("can't tell when the row has no time, or one that is no buy's", () => {
+      expect(entry(soldAndRebought, "2024-08-01")).toEqual(several);
+      expect(entry(soldAndRebought, "2024-08-01T15:30:00Z")).toEqual(several);
+    });
+
+    it("can't tell when both buys filled at the same moment", () => {
+      const sameMoment = [at("2024-07-01T14:30:00", 100, 1), ...[50, -150, 80].map((n, i) => at("2024-08-01T20:00:00", n, i + 2))];
+      expect(entry(sameMoment, "2024-08-01T20:00:00Z")).toEqual(several);
+      // A held lot's id names the order that bought it.
+      expect(entry(sameMoment, "2024-08-01T20:00:00Z", [], "open_4")).toEqual(certain("2024-08-01"));
+      expect(entry(sameMoment, "2024-08-01T20:00:00Z", [], "open_9")).toEqual(several);
+    });
+
+    it("still explains the days around it", () => {
+      expect(entry(soldAndRebought, "2024-07-01")).toEqual(certain("2024-07-01"));
+      expect(entry(soldAndRebought, "2024-08-05")).toEqual(certain("2024-08-01"));
+    });
+
+    it("needs no time when both buys are of one trade", () => {
+      const added = [at("2024-08-01T14:30:00", 50, 1), at("2024-08-01T16:00:00", 80, 2)];
+      expect(entry(added, "2024-08-01")).toEqual(certain("2024-08-01"));
+    });
+  });
+
+  describe("a day's fills in the order they filled", () => {
+    const untimed = { gap: "no_fill_times", session: "2024-08-01" };
+
+    it("starts a new trade with a buy stored first that filled after the sale", () => {
+      const orders = [at("2024-07-01T14:30:00", 100, 1), at("2024-08-01T16:00:00", 80, 2), at("2024-08-01T15:00:00", -100, 3)];
+      expect(entry(orders, "2024-08-01T16:00:00Z")).toEqual(certain("2024-08-01"));
+    });
+
+    it("orders fills of one moment by their order's number, as the run's trades do", () => {
+      const orders = [at("2024-07-01T14:30:00", 100, 1), at("2024-08-01T20:00:00", 80, 3), at("2024-08-01T20:00:00", -100, 2)];
+      expect(entry(orders, "2024-08-01T20:00:00Z")).toEqual(certain("2024-08-01"));
+    });
+
+    it("can't tell without the times when the order decides the trade, until a sale leaves none", () => {
+      const day = (date: string, shares: number, id: number) => ({ symbolValue: "FOXA", status: "filled", time: date, fillQuantity: shares, fillPrice: 30, orderId: id });
+      const orders = [day("2024-07-01", 100, 1), day("2024-08-01", -100, 2), day("2024-08-01", 80, 3), day("2024-08-05", 20, 4), day("2024-09-03", -100, 5), day("2024-10-01", 10, 6)];
+      expect(entry(orders, "2024-07-01")).toEqual(certain("2024-07-01"));
+      expect(entry(orders, "2024-08-01")).toEqual(untimed);
+      expect(entry(orders, "2024-08-05")).toEqual(untimed);
+      expect(entry(orders, "2024-10-01")).toEqual(certain("2024-10-01"));
+    });
+
+    it("needs no times when no order of the fills could end the trade", () => {
+      const day = (date: string, shares: number) => ({ symbolValue: "FOXA", status: "filled", time: date, fillQuantity: shares, fillPrice: 30 });
+      expect(entry([day("2024-07-01", 100), day("2024-08-01", 80), day("2024-08-01", -50)], "2024-08-01")).toEqual(certain("2024-07-01"));
+    });
+
+    it("can't order a sale and a stored buy that was still filling around it", () => {
+      const first = stored("2024-07-01T14:30:00Z", "2024-07-01T14:30:00Z", 100, 1);
+      const sale = stored("2024-08-01T15:00:00Z", "2024-08-01T15:00:00Z", -100, 2);
+      const around = stored("2024-08-01T14:30:00Z", "2024-08-01T16:00:00Z", 80, 3);
+      const after = stored("2024-08-01T15:30:00Z", "2024-08-01T16:00:00Z", 80, 3);
+      expect(entry([first, sale, around], "2024-08-01T16:00:00Z")).toEqual(untimed);
+      expect(entry([first, after, sale], "2024-08-01T16:00:00Z")).toEqual(certain("2024-08-01"));
+    });
+  });
+
+  describe("a split that leaves no shares", () => {
+    // 1 share at a 1-for-10 leaves none; the run's record joins the buy of 3 September to that trade.
+    const toNone = [split("2024-08-01", 10, 0)];
+    const orders = [fill("2024-07-01", 1), fill("2024-09-03", 80), fill("2024-10-01", -80), fill("2024-11-04", 10)];
+    const leftNone = { gap: "split_left_none", session: "2024-08-01" };
+
+    it("can't tell the trade on either side of it, once the ticker is bought again", () => {
+      expect(entry(orders, "2024-07-01", toNone)).toEqual(leftNone);
+      expect(entry(orders, "2024-09-03", toNone)).toEqual(leftNone);
+    });
+
+    it("explains the trade after the next sale that leaves none", () => {
+      expect(entry(orders, "2024-11-04", toNone)).toEqual(certain("2024-11-04"));
+    });
+
+    it("explains the trade when the ticker isn't bought again", () => {
+      expect(entry([fill("2024-07-01", 1)], "2024-07-01", toNone)).toEqual(certain("2024-07-01"));
+    });
+  });
+
   it("gives one sentence for each cause", () => {
-    expect(tradeEntryGapWords("orders_cut_short", "FOXA")).toBe(
+    expect(tradeEntryGapWords({ gap: "orders_cut_short" }, "FOXA")).toBe(
       "This window can't read all of this run's orders for FOXA, so it can't tell which trade this row belongs to.",
     );
-    expect(tradeEntryGapWords("no_split_record", "FOXA")).toBe(
+    expect(tradeEntryGapWords({ gap: "no_split_record" }, "FOXA")).toBe(
       "This run has no record of splits, so this window can't tell which trade this row belongs to.",
     );
-    expect(tradeEntryGapWords("shares_not_matched", "FOXA")).toBe(
+    expect(tradeEntryGapWords({ gap: "shares_not_matched" }, "FOXA")).toBe(
       "The shares in this run's orders can't be matched to the shares it recorded holding, so this window can't tell which trade this row belongs to.",
     );
-    expect(tradeEntryGapWords("no_first_buy", "FOXA")).toBe(
+    expect(tradeEntryGapWords({ gap: "no_first_buy" }, "FOXA")).toBe(
       "This run's orders hold no first buy for this row, so this window can't tell which trade it belongs to.",
     );
-    expect(tradeEntryGapWords("not_loaded", "FOXA")).toBe(
+    expect(tradeEntryGapWords({ gap: "not_loaded" }, "FOXA")).toBe(
       "This run's orders and splits couldn't be loaded, so this window can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords({ gap: "several_trades", session: "2024-08-05" }, "FOXA")).toBe(
+      "This run bought FOXA in more than one trade on 5 Aug 2024, so this window can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords({ gap: "no_fill_times", session: "2024-08-05" }, "FOXA")).toBe(
+      "This run's orders don't give the times of the FOXA fills on 5 Aug 2024, so this window can't tell which trade this row belongs to.",
+    );
+    expect(tradeEntryGapWords({ gap: "split_left_none", session: "2024-08-01" }, "FOXA")).toBe(
+      "The split on 1 Aug 2024 left no shares of FOXA, and this run bought FOXA again later, so this window can't tell which trade this row belongs to.",
     );
   });
 });
