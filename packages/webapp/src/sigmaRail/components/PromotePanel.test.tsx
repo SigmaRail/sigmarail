@@ -366,7 +366,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     renderPanel({ deployments: [running] });
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Stop this deployment? Nothing is sold, but its simulated account isn't saved: its positions and open orders are lost.",
+      "Stop this deployment? Nothing is sold, and its cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either.",
     );
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop it" }));
@@ -410,7 +410,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Sale requested");
     fireEvent.click(within(controls).getByRole("button", { name: "Start again" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Start this deployment again, with the same strategy and run? Its simulated account wasn't saved, so it can't go on from its earlier positions. It takes one of the 2 slots for deployments running at once.",
+      "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
     await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));

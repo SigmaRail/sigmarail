@@ -290,11 +290,32 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("tells an engine that wasn't running from a deployment that started after the decision (#1580)", () => {
+    // The engine's whole alerts: tests/test_v3_lean_paper_account.py reads the same file.
+    const skipped = (message: string) => alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message });
+    const what = "Skipped 4 Jun 2025: the decision didn't start before 09:25 ET, the limit for trading at the open";
+    expect(skipped(runnerAlerts.missed)).toEqual({
+      what,
+      did: "No new orders that session. The cash and positions are kept, and protective stops work again now, but none could sell while the engine wasn't running. Check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+    expect(skipped(runnerAlerts.missed_first_start)).toEqual({
+      what, did: "No orders were placed. The strategy makes its first decision before the next session.", act: false });
+  });
+
+  it("names the stock and session of an order a restart ended, and says a late stop is not the strategy's cost (#1580)", () => {
+    const words = (kind: string) => alertWords({ at: null, source: "engine", kind, ticker: "AAA", session: "2025-06-04", message: "the engine's own words" });
+    expect(words("expired_while_down").what).toBe("AAA: an open order for 4 Jun 2025 expired, because its time passed while the engine wasn't running");
+    expect(words("not_placed_again").what).toBe("AAA: an open order for 4 Jun 2025 couldn't be placed again after a restart");
+    expect(words("late_stop").what).toBe("AAA: a protective stop sold late, after a restart");
+    expect([words("expired_while_down").act, words("not_placed_again").act, words("late_stop").act]).toEqual([false, true, false]);
+  });
+
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
     expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
-    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "restarted", "account_unusable", "expired_while_down", "not_placed_again", "late_stop", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }

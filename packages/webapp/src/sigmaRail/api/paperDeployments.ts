@@ -509,13 +509,19 @@ export function alertWords(alert: PaperAlert): AlertWords {
   switch (alert.kind) {
     case "session_skipped": {
       const late = startedTooLate(message);
+      const down = /engine wasn't running at 09:00 ET/.test(message);
+      const startedAfter = /deployment started after 09:00 ET/.test(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: late
+        did: startedAfter
+          ? "No orders were placed. The strategy makes its first decision before the next session."
+          : down
+          ? "No new orders that session. The cash and positions are kept, and protective stops work again now, but none could sell while the engine wasn't running. Check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
+          : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
-        act: late,
+        act: late && !startedAfter,
       };
     }
     case "correction":
@@ -573,6 +579,36 @@ export function alertWords(alert: PaperAlert): AlertWords {
         what: `${ticker}an order at the open${on ? ` on ${on}` : ""} was never filled`,
         did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
         act: true,
+      };
+    case "restarted":
+      return {
+        what: "The engine stopped by itself, and the runner started it again from the saved account",
+        did: "The cash, positions, orders and stops are the same. Nothing filled while it was stopped, and an open order whose time passed expires. If this keeps happening, tell whoever runs the server.",
+        act: false,
+      };
+    case "account_unusable":
+      return {
+        what: "It wasn't started, because its saved account can't be used",
+        did: "SigmaRail doesn't start it as an empty account. Nothing was sold, and the file was left as it is. Until the file is put right this deployment can't start, so nothing fills and its stops don't sell. Tell whoever runs the server, or start a new deployment, with its own starting cash and no positions.",
+        act: true,
+      };
+    case "expired_while_down":
+      return {
+        what: `${ticker}an open order${on ? ` for ${on}` : ""} expired, because its time passed while the engine wasn't running`,
+        did: "It won't be filled later. The strategy's next decision decides whether to place a new one.",
+        act: false,
+      };
+    case "not_placed_again":
+      return {
+        what: `${ticker}an open order${on ? ` for ${on}` : ""} couldn't be placed again after a restart`,
+        did: "It won't be filled. The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this shouldn't happen.",
+        act: true,
+      };
+    case "late_stop":
+      return {
+        what: `${ticker}a protective stop sold late, after a restart`,
+        did: "The price was already at or below the stop when the engine started again, so the shares sold at the first price after the restart, not at the stop. Count the difference as a cost of the engine being down, not of the strategy.",
+        act: false,
       };
     case "order":
       return {
