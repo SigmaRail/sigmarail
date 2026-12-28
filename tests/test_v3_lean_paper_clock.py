@@ -26,12 +26,14 @@ from tests.test_v3_lean_minute_fills import METHOD, _lit, _stubs
 from tests.test_v3_pyramiding import SPY_DOC
 from tests.v3_fake_broker import FakeBroker
 
-NEW_YORK = timedelta(hours=-4)
+SUMMER, WINTER = timedelta(hours=-4), timedelta(hours=-5)
 WED = date(2025, 6, 4)
 
 
 class World:
     """A paper run, 09:00 on ``WED``. ``trades``: (ticker, New York minute) -> (open, high, low, close)."""
+
+    new_york = SUMMER
 
     def __init__(self, harness, held):  # noqa: F811
         self.harness, self.trades, self.down, self.asks = harness, {}, set(), []
@@ -61,7 +63,7 @@ class World:
 
     def _set_price(self, name, bar):
         stored = self.algorithm._session_minutes().of(self.algorithm._ticker_of(name))
-        assert (stored[-1].end + NEW_YORK).replace(tzinfo=None) == bar.EndTime, "LEAN's price came before our minute"
+        assert (stored[-1].end + self.new_york).replace(tzinfo=None) == bar.EndTime, "LEAN's price came before our minute"
         self.lean_price[name] = bar
 
     @staticmethod
@@ -73,7 +75,7 @@ class World:
 
     def at(self, day, clock, second=0):
         self.algorithm.Time = self._on(day, clock) + timedelta(seconds=second)
-        self.algorithm.UtcTime = self.algorithm.Time - NEW_YORK
+        self.algorithm.UtcTime = self.algorithm.Time - self.new_york
 
     def _alpaca(self, request, timeout=15.0):
         """The latest bar of each ticker that has one, ``late`` after its minute ended."""
@@ -88,7 +90,7 @@ class World:
                     if name == ticker and at + timedelta(minutes=1) + self.late <= self.algorithm.Time]
             if done:
                 at, (o, h, low, c) = max(done)
-                bars[ticker] = {"t": (at - NEW_YORK).isoformat() + "Z", "o": o, "h": h, "l": low, "c": c, "v": 100}
+                bars[ticker] = {"t": (at - self.new_york).isoformat() + "Z", "o": o, "h": h, "l": low, "c": c, "v": 100}
         return {"bars": bars}
 
     def trade(self, ticker, clock, *prices, day=WED):
@@ -160,7 +162,7 @@ def _alerts(world):
 
 
 def _expired(world):
-    return [(line["order_id"], line["session"], line["symbol"], line["quantity"], line["status"])
+    return [(line["order_id"], line["session"], line["symbol"], line["quantity"], line["status"], line["order_type"])
             for line in _lines(world.results / "sessions" / "index.json") if line["kind"] == "expired"]
 
 
@@ -220,6 +222,27 @@ def test_leans_price_is_the_newest_bar_at_its_own_time_in_new_york(world):
     assert (bar.Time, bar.EndTime, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume) == (
         datetime(2025, 6, 4, 9, 30), datetime(2025, 6, 4, 9, 31), 50.0, 51.0, 49.0, 50.5, 100.0)
     assert paper.valued == 1  # the account is worth something else now
+
+
+def test_a_winter_session_is_five_hours_behind_utc(world):
+    paper = world()
+    paper.new_york, day = WINTER, date(2025, 12, 10)
+    paper.at(day, "09:00")
+    order_id = paper.place("moo", 5)
+    paper.place("moo", 5, "BBB")
+    paper.trade("AAA", "09:30", 50.0, 51.0, 49.0, 50.5, day=day)
+    paper.run(day, "09:29", "09:32")
+    assert paper.algorithm._todays_session()[1:] == (
+        datetime(2025, 12, 10, 14, 30, tzinfo=timezone.utc), datetime(2025, 12, 10, 21, 0, tzinfo=timezone.utc))
+    assert paper.asks == [("09:31:10", ["AAA", "BBB"])]
+    bar = paper.lean_price[paper.broker.symbols["AAA"]]
+    assert (bar.Time, bar.EndTime) == (datetime(2025, 12, 10, 9, 30), datetime(2025, 12, 10, 9, 31))
+    assert paper.fills == [("Wed 09:31", "moo", 5, 50.0)]
+    assert paper.algorithm._orders[order_id]["status"] == "filled"
+    paper.run(day, "16:01", "16:02")
+    assert _expired(paper) == []
+    paper.run(day, "16:02", "16:03")
+    assert [(line[1], line[2]) for line in _expired(paper)] == [("2025-12-10", "BBB")]
 
 
 def _answers(**prices):
@@ -292,7 +315,7 @@ def test_an_order_no_trade_came_for_expires_once_with_one_alert(world, close, be
     paper.run(WED, before, after)
     paper.run(WED, after, "17:00")
     assert paper.broker.cancels == [order_id]
-    assert _expired(paper) == [(order_id, "2025-06-04", "AAA", 5, "canceled")]
+    assert _expired(paper) == [(order_id, "2025-06-04", "AAA", 5, "canceled", "moo")]
     assert _alerts(paper) == [("never_filled", "AAA", "2025-06-04")]
     assert _lines(paper.monitor / "alerts.jsonl")[0]["message"] == (
         "AAA: the order to buy 5 shares at the open on 2025-06-04 was never filled, and it expired at the close. "
@@ -325,7 +348,7 @@ def test_after_an_expired_sale_the_stop_is_back_for_all_the_shares(world):
     _with_stop(paper, 45.0)
     assert paper.stops() == []  # the sale covers every share
     paper.run(WED, "09:30", "16:03")
-    assert _expired(paper) == [(order_id, "2025-06-04", "AAA", -10, "canceled")]
+    assert _expired(paper) == [(order_id, "2025-06-04", "AAA", -10, "canceled", "moo")]
     assert _alerts(paper) == [("never_filled", "AAA", "2025-06-04")]
     assert paper.stops() == [(10, 45.0)]
 
@@ -411,13 +434,25 @@ def test_a_cut_stop_sells_once_a_day_and_a_new_one_guards_the_rest_from_the_next
     assert paper.broker.cancels == []  # not before the last minute is judged
     paper.run(MON, "16:02", "16:03")
     assert paper.stops() == [(6, 50.0)]
-    assert [line[1:] for line in _expired(paper)] == [("2025-06-09", "AAA", -10, "canceled")]
+    assert [line[1:] for line in _expired(paper)] == [("2025-06-09", "AAA", -10, "canceled", "protective_stop")]
     assert _alerts(paper) == []
 
     paper.run(TUE, "09:30", "16:02")
     assert paper.fills[1:] == [("Tue 09:31", "protective_stop", -4, 49.0)]
     paper.run(TUE, "16:02", "16:03")
     assert paper.stops() == [(2, 50.0)]
+
+
+def test_a_cut_stop_whose_last_answer_was_to_a_change_is_replaced_too(world):
+    """LEAN's answer to a change says "submitted", so the record of a stop filled in part reads pending again."""
+    paper = world(AAA=10)
+    _cut_on_monday(paper)
+    paper.run(MON, "10:15", "16:02")
+    ((stop_id, _, _),) = paper.broker.stops()
+    paper.broker._event(stop_id, paper.harness.OrderStatus.UpdateSubmitted)
+    assert paper.algorithm._orders[stop_id]["status"] == "pending"
+    paper.run(MON, "16:02", "16:03")
+    assert paper.broker.cancels == [stop_id] and paper.stops() == [(6, 50.0)]
 
 
 def test_a_cut_stop_is_replaced_before_the_next_decision_when_nothing_ran_at_the_close(world):
