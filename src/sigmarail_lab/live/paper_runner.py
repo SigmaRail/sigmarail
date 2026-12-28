@@ -3,9 +3,9 @@
 Each pass (:meth:`PaperRunner.tick`) reads the deployments with something to do from the
 canonical record (``WorkspaceDeploymentReference``) and:
 
-* **start**: checks the host clock against the broker's (rule 4), stages the project and
-  builds the package at the first start (ADR 0099 rule 5, cash from the broker), and starts
-  the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
+* **start**: checks the host clock against a time server's (rule 4), stages the project and
+  builds the package at the first start, with the cash and account type stated there (ADR 0150
+  rule 2), and starts the LEAN engine container ``sigmarail-live-<8>`` itself, through the Docker SDK, with no LEAN
   CLI and no QuantConnect account (rule 2, amended in #898; :mod:`sigmarail_lab.live.engine`).
   A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
   and log kept in the output folder, is removed, and is started again, up to
@@ -13,7 +13,7 @@ canonical record (``WorkspaceDeploymentReference``) and:
   is started again, and its state restores as ADR 0012 says.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
-  deployment's engine config (keys included), and reports ``stopped``; a stop and sell reports
+  deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
   ``liquidated``, or ``partially_liquidated`` when the broker refused some positions' closes.
   A sale that fails :data:`MAX_SALE_TRIES` times, spaced by :data:`SALE_RETRY_WAITS`, the account's
   keys missing or the broker refusing, ends ``liquidation_failed`` (#942, #954).
@@ -22,8 +22,9 @@ canonical record (``WorkspaceDeploymentReference``) and:
 
 At most :data:`MAX_LIVE` containers run at once on this host. Containers outlive the runner: a
 rebuilt or restarted runner finds them by name, and at its start removes only the engine configs
-whose deployment has no running container. Agents never handle keys: the runner reads them from
-the mounted secret and writes them only into the engine's mode-600 config, at every start.
+whose deployment has no running container. A start needs no broker account. The one key a
+container gets is the data updater's, for prices: the runner reads it from the mounted secret and
+writes it only to a mode-600 file, at every start. Agents never handle keys.
 """
 
 from __future__ import annotations
@@ -40,7 +41,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from sigmarail_lab.live import engine, project
-from sigmarail_lab.live.alpaca import AlpacaPaper, BrokerKeysError, load_keys
+from sigmarail_lab.live.alpaca import KEYS_FILE_ENV, AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.minute_prices import SOURCES
+from sigmarail_lab.live.network_time import network_time
 from sigmarail_lab.live.statuses import (
     CLOCK_ALERT,
     CLOCK_SKEW,
@@ -62,7 +65,7 @@ logger = logging.getLogger("sigmarail.paper_runner")
 
 #: ADR 0100 rule 2: at most this many deployments run at once on this Mac.
 MAX_LIVE = 2
-#: ADR 0100 rule 4: the host clock may differ from the broker's by at most this.
+#: ADR 0100 rule 4: the host clock may differ from the time server's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
 #: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
@@ -92,7 +95,7 @@ def listed(requested_action: str, runner_status: str) -> bool:
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 #: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
-#: broker, or null when the broker's clock couldn't be read. Replaced whole.
+#: time server, or null when the time server couldn't be read. Replaced whole.
 RUNNER_STATUS_FILE = "runner-status.json"
 
 
@@ -107,6 +110,9 @@ class Deployment:
     document: Mapping[str, Any]
     params: Mapping[str, Any]
     approval_spec: Mapping[str, Any]
+    #: What the person stated at the start (ADR 0150 rule 2); None when the record has none.
+    starting_cash: float | None = None
+    account_type: str | None = None
 
 
 class Store(Protocol):
@@ -139,6 +145,9 @@ class Settings:
     image: str  # the one pinned LEAN fork image, as backtests
     data_folder: Path  # the host's LEAN data folder, mounted at /Lean/Data as backtests
     clickhouse: engine.ClickHouse
+    data_keys: Keys  # the data updater's Alpaca key, for prices only (ADR 0150)
+    price_source: str  # one of minute_prices.SOURCES (ADR 0150 rule 3)
+    #: The paper accounts' trading keys, only for a stop and sell at the broker; a start reads none.
     keys_file: Path | None = None
     network: str | None = None  # the stack's network, so the engine reaches ClickHouse as backtests do
     oom_score_adj: int | None = None  # as backtests (#447)
@@ -163,7 +172,9 @@ class PaperRunner:
     docker: Docker
     settings: Settings
     broker_for: Callable[[str], AlpacaPaper]
-    produce: Callable[[project.DeploymentFolder, Mapping[str, Any], set[str]], Produced]
+    produce: Callable[[project.DeploymentFolder, Mapping[str, Any]], Produced]
+    #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
+    time_source: Callable[[], datetime]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
@@ -225,17 +236,15 @@ class PaperRunner:
     def _start(self, deployment: Deployment, name: str) -> None:
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         try:
-            keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
             package = folder.package()
             if package is None:
-                cash, account_type = self.broker_for(deployment.account_profile_id).cash_and_type()
+                cash, account_type = _stated_account(deployment)
                 package = project.build_package(deployment.document, deployment.params, deployment.approval_spec,
                                                 cash=cash, account_type=account_type, today=self.now().date())
                 project.stage(folder, repo_root=self.settings.repo_root, package=package,
                               deployment_id=deployment.deployment_id)
-        except (BrokerKeysError, project.DeploymentSetupError) as exc:
-            # Only what can't change on a retry; a bad broker reply is tried again next pass.
-            # It can't start as recorded; it ends, and its slot frees (ENDED).
+        except project.DeploymentSetupError as exc:
+            # A retry can't change it: it can't start as recorded, so it ends, and its slot frees (ENDED).
             self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
             self._report(deployment, FAILED, name)
             return
@@ -245,7 +254,7 @@ class PaperRunner:
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
         try:
-            self.docker.run(self._launch(deployment, folder, keys))
+            self.docker.run(self._launch(deployment, folder, package))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
             self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
         if self.docker.state(name) != "running":
@@ -258,14 +267,17 @@ class PaperRunner:
             return
         self._report(deployment, RUNNING, name)
 
-    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder, keys: Any) -> engine.EngineLaunch:
-        """The engine's config, written afresh from the secret at every start, and the container."""
+    def _launch(self, deployment: Deployment, folder: project.DeploymentFolder,
+                package: Mapping[str, Any]) -> engine.EngineLaunch:
+        """The engine's config and the data key, written afresh at every start, and the container."""
         staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
         template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
         tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
         config = engine.write_config(tmp, engine.engine_config(
-            template, keys=keys, clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id,
-            parameters=staged["parameters"], algorithm_type=staged["algorithm-type-name"]))
+            template, cash=package["run_spec"]["cash"], clickhouse=self.settings.clickhouse,
+            deployment_id=deployment.deployment_id, parameters=staged["parameters"],
+            algorithm_type=staged["algorithm-type-name"]))
+        data_key = engine.write_data_key(tmp, self.settings.data_keys)
         folder.storage.mkdir(parents=True, exist_ok=True)
         monitor = self._monitor(deployment)
         if monitor is not None:
@@ -273,7 +285,8 @@ class PaperRunner:
         return engine.EngineLaunch(
             deployment_id=deployment.deployment_id, image=self.settings.image, config=config,
             project=folder.project, output=folder.output, storage=folder.storage,
-            data_folder=self.settings.data_folder, network=self.settings.network,
+            data_folder=self.settings.data_folder, data_key=data_key,
+            price_source=self.settings.price_source, network=self.settings.network,
             oom_score_adj=self.settings.oom_score_adj, monitor=monitor)
 
     def _monitor(self, deployment: Deployment) -> Path | None:
@@ -299,7 +312,8 @@ class PaperRunner:
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
 
     def _secrets(self, deployment: Deployment) -> list[str]:
-        secrets = [self.settings.clickhouse.password]
+        data = self.settings.data_keys
+        secrets = [self.settings.clickhouse.password, data.key_id, data.secret_key]
         try:
             keys = load_keys(deployment.account_profile_id, self.settings.keys_file)
             secrets += [keys.key_id, keys.secret_key]
@@ -396,16 +410,20 @@ class PaperRunner:
         if daily and self.clock_checked.get(deployment.deployment_id) == today:
             return True
         try:
-            broker = self.broker_for(deployment.account_profile_id).clock()
-        except (BrokerKeysError, OSError, ValueError, KeyError) as exc:
+            source = self.time_source()
+        except (OSError, ValueError) as exc:
             self._write_status(deployment, None)
-            self._alert(deployment, "clock", f"the broker's clock can't be read: {exc}")
+            self._alert(deployment, "clock", (
+                f"This computer's clock couldn't be checked, because the time server couldn't be read: {exc}. "
+                "A strategy can't start until the check passes. The runner keeps trying."))
             return False
-        signed = (self.now() - broker).total_seconds()
+        signed = (self.now() - source).total_seconds()
         self._write_status(deployment, round(signed, 3))
         skew = abs(signed)
         if skew > MAX_CLOCK_SKEW_SECONDS:
-            self._alert(deployment, "clock", f"the host clock is {skew:.1f} s from the broker's")
+            self._alert(deployment, "clock", (
+                f"This computer's clock is {skew:.1f} seconds from the time server's. A strategy can't start until "
+                f"they are within {MAX_CLOCK_SKEW_SECONDS:g} seconds. Set the computer's clock to update by itself."))
             return False
         self.clock_checked[deployment.deployment_id] = today
         return True
@@ -421,12 +439,11 @@ class PaperRunner:
         last = self.captured_at.get(deployment.deployment_id)
         if not force and last is not None and now - last < CAPTURE_EVERY:
             return
-        # A failure here (the warehouse or the broker briefly away) is logged and tried again
+        # A failure here (the warehouse briefly away) is logged and tried again
         # at the next pass, not 10 minutes later (#896 round 3, finding 6); it never stops a
         # start or a heartbeat.
         try:
-            held = self.broker_for(deployment.account_profile_id).held_tickers()
-            produced = self.produce(folder, package, held)
+            produced = self.produce(folder, package)
         except Exception as exc:  # tried again at the next pass
             logger.debug("paper deployment %s: the capture job's error", deployment.deployment_id, exc_info=True)
             self._alert(deployment, "capture_failed", f"the capture job failed; tried again: {exc}")
@@ -498,6 +515,16 @@ class PaperRunner:
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
 
+def _stated_account(deployment: Deployment) -> tuple[float, str]:
+    """The cash and account type the person stated; there is no default for either."""
+    missing = [name for name, value in (("starting cash", deployment.starting_cash),
+                                        ("account type", deployment.account_type)) if value is None]
+    if missing:
+        raise project.DeploymentSetupError(
+            f"its record has no {' and no '.join(missing)}. Start the strategy again and state them")
+    return deployment.starting_cash, deployment.account_type
+
+
 def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
     """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
     reader sees the old document or the new one, never half of one."""
@@ -532,7 +559,7 @@ def _append_line(path: Path, line: Mapping[str, Any]) -> None:
 # ----- the production collaborators --------------------------------------------------------------
 
 
-def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str], *,
+def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str] | None, *,
                 client_factory: Callable[[], Any], sessions: Callable[[Any, str, str], Iterable[str]] | None = None,
                 producer: Callable[..., Any] | None = None) -> Produced:
     """Write every loaded session's file the deployment doesn't have yet, in date order, from
@@ -543,7 +570,11 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
     of any length is caught up (#932). Files go in date order, so a session missing before the
     last indexed date can't be written: it is a ``capture_gap`` alert. A torn last line of the
     index (a crash mid-append, which the producer cuts at its next append and only logs) is a
-    ``capture_repaired`` alert."""
+    ``capture_repaired`` alert.
+
+    ``held`` is what the account holds, or None when nothing can say. A session before the first
+    decision needs no answer: the account is new and holds nothing. A later one isn't written
+    without it, since the file is never rewritten: it is a ``held_unknown`` alert."""
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
 
     from sigmarail.v3_session_capture import (
@@ -577,9 +608,15 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
                 f"no capture file for {', '.join(missing)}: the capture index skips past it, and files are written "
                 "in date order, so it can't be written now. Those sessions' members are missing from the record.")))
         for day in [s for s in expected if s > last]:
+            if held is None and day >= start:
+                produced.alerts.append(("held_unknown", (
+                    f"The session file for {day} wasn't written, because which tickers the account holds isn't "
+                    "known. A file without them could never be corrected. The strategy makes no decision from "
+                    "that session.")))
+                break
             try:
-                produce(folder.project, package["strategy"], package["params"], data_date=day, held=held,
-                        client=client, cost_fields=cost_fields)
+                produce(folder.project, package["strategy"], package["params"], data_date=day, held=held or set(),
+                        client=client, cost_fields=cost_fields, benchmark=package["run_spec"]["benchmark"])
             except NotLoaded as exc:
                 logger.info("paper capture %s waits: %s", day, exc)
                 break
@@ -676,22 +713,65 @@ class DockerSdk:
 _DEPLOYMENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
+class SettingError(RuntimeError):
+    """One of the runner's settings is missing or can't be used. The message names it."""
+
+
+def _required(environ: Mapping[str, str], name: str) -> str:
+    value = (environ.get(name) or "").strip()
+    if not value:
+        raise SettingError(f"The paper runner can't start, because {name} isn't set. Set it in the runner's "
+                           "Compose settings, then start the runner again.")
+    return value
+
+
+def settings_from_env(environ: Mapping[str, str]) -> Settings:
+    """The runner's settings, all checked before any deployment is read or container started."""
+    price_source = _required(environ, engine.PRICE_SOURCE_ENV)
+    if price_source not in SOURCES:
+        raise SettingError(f"The paper runner can't start, because {engine.PRICE_SOURCE_ENV} names {price_source!r}, "
+                           f"which isn't a price source. Set it to one of: {', '.join(sorted(SOURCES))}.")
+    oom = (environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
+    keys_file, monitor = environ.get(KEYS_FILE_ENV), environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
+    return Settings(
+        root=Path(_required(environ, "SIGMARAIL_PAPER_ROOT")),
+        tmp_root=Path(_required(environ, "SIGMARAIL_PAPER_CONFIG_ROOT")),
+        repo_root=Path(environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
+        lean_config=Path(_required(environ, "SIGMARAIL_PAPER_LEAN_CONFIG")),
+        image=_required(environ, "LEAN_IMAGE"),
+        data_folder=Path(_required(environ, "SIGMARAIL_PAPER_DATA_FOLDER")),
+        clickhouse=engine.ClickHouse.from_env(environ),
+        data_keys=_data_keys(Path(_required(environ, engine.DATA_KEY_ENV))),
+        price_source=price_source,
+        keys_file=Path(keys_file) if keys_file else None,
+        network=environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
+        oom_score_adj=int(oom) if oom else None,
+        monitor_root=Path(monitor) if monitor else None)
+
+
+def _data_keys(path: Path) -> Keys:
+    """The data updater's Alpaca key, from its secret file. An error never quotes the file."""
+    try:
+        entry = json.loads(path.read_text(encoding="utf-8"))
+        keys = Keys(entry["api_key"].strip(), entry["api_secret"].strip())
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        keys = None
+    if keys is None or not keys.key_id or not keys.secret_key:
+        raise SettingError(f"The paper runner can't start, because the file {engine.DATA_KEY_ENV} names holds no "
+                           "Alpaca data key. Save the data updater's Alpaca key, then start the runner again.")
+    return keys
+
+
 def main() -> int:  # pragma: no cover - the service's entry point
     from sigmarail_lab.live.store import DjangoStore
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    oom = (os.environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
-    settings = Settings(
-        root=Path(os.environ["SIGMARAIL_PAPER_ROOT"]), tmp_root=Path(os.environ["SIGMARAIL_PAPER_CONFIG_ROOT"]),
-        repo_root=Path(os.environ.get("SIGMARAIL_REPO_ROOT", "/workspace")),
-        lean_config=Path(os.environ["SIGMARAIL_PAPER_LEAN_CONFIG"]), image=os.environ["LEAN_IMAGE"],
-        data_folder=Path(os.environ["SIGMARAIL_PAPER_DATA_FOLDER"]),
-        clickhouse=engine.ClickHouse.from_env(os.environ),
-        keys_file=Path(os.environ["SIGMARAIL_PAPER_BROKER_KEYS"]),
-        network=os.environ.get("SIGMARAIL_PAPER_DOCKER_NETWORK") or None,
-        oom_score_adj=int(oom) if oom else None,
-        monitor_root=Path(os.environ["SIGMARAIL_PAPER_MONITOR_ROOT"]) if os.environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
-        else None)
+    try:
+        settings = settings_from_env(os.environ)
+        time_server = _required(os.environ, "SIGMARAIL_PAPER_TIME_SERVER")
+    except SettingError as exc:
+        logger.error("%s", exc)
+        return 2
 
     def client_factory() -> Any:
         from sigmarail.database import get_client
@@ -701,7 +781,9 @@ def main() -> int:  # pragma: no cover - the service's entry point
     runner = PaperRunner(
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
-        produce=lambda folder, package, held: produce_due(folder, package, held, client_factory=client_factory),
+        # Nothing here knows what the account holds until LEAN's saved account is read (ADR 0150 rule 4).
+        produce=lambda folder, package: produce_due(folder, package, None, client_factory=client_factory),
+        time_source=lambda: network_time(time_server),
         corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:

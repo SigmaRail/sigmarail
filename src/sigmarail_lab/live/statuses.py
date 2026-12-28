@@ -12,14 +12,14 @@ deployment (#896); the runner never writes it.
 
 from __future__ import annotations
 
-#: The engine container runs, and the host clock passed today's check against the broker's.
+#: The engine container runs, and the host clock passed today's check against the time server's.
 RUNNING = "running"
 #: The project is staged and the engine container is being started.
 STARTING = "starting"
 #: The start waits: this host already runs as many deployments as it may (ADR 0100 rule 2).
 WAITING_SLOT = "waiting_slot"
-#: The start was refused because the host clock is off from the broker's, or the broker's clock
-#: couldn't be read (ADR 0100 rule 4); it is tried again at the next pass.
+#: The start was refused because the host clock is off from the time server's, or the time
+#: server couldn't be read (ADR 0100 rule 4); it is tried again at the next pass.
 CLOCK_SKEW = "clock_skew"
 #: The engine container runs, but today's clock check failed (ADR 0100 rule 4).
 CLOCK_ALERT = "clock_alert"
