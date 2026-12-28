@@ -21,7 +21,10 @@ def _tree(root: Path) -> set[str]:
 #: A version 3 project holds this source and nothing of schema 2 (#1007); a backtest adds its
 #: metadata files, and a paper deployment its package and capture folder.
 V3_SOURCE = {"main.py", "config.json.template", "scripts", "sigmarail_spec", "sigmarail_lab",
-             "sigmarail_lab/__init__.py", "sigmarail_lab/v3", "sigmarail_lab/models"}
+             "sigmarail_lab/__init__.py", "sigmarail_lab/v3", "sigmarail_lab/models", "sigmarail_lab/live"}
+
+#: Of the live package, only the paper price source and what it imports (ADR 0156), not the runner.
+LIVE_SOURCE = {"__init__.py", "alpaca.py", "minute_prices.py"}
 
 
 def test_stages_isolated_project_with_lab_code_and_selected_strategy(tmp_path: Path) -> None:
@@ -73,6 +76,7 @@ def test_a_paper_project_stages_the_same_source(tmp_path: Path) -> None:
     project.stage(folder, repo_root=REPO_ROOT, package={"hashes": {"package": "p" * 64}}, deployment_id="dep-1")
 
     assert _tree(folder.project) == V3_SOURCE | {"config.json", project.RUN_PACKAGE_FILE, "capture"}
+    assert {p.name for p in (folder.project / "sigmarail_lab" / "live").iterdir()} == LIVE_SOURCE
     assert not any(p.name in {"ir", "runtime", "lean"} for p in folder.project.rglob("*") if p.is_dir())
 
 

@@ -930,14 +930,20 @@ export type LocalRuntimeActionResponse = { deployment: LocalRuntimeDeployment };
 
 /**
  * One approval area's check, as the gate serves it (ADR 0103 rule 3): code and next are null when
- * it passes; message and next are sentences to show, never to match.
+ * it passes; title, message and next are words to show, never to match. A version's reviews have the
+ * same shape (rule 7).
  */
 export type PromotionCheck = {
   area: "risk" | "validator" | "costs";
+  title: string;
   passed: boolean;
   code: string | null;
   message: string;
   next: string | null;
+  /** Who takes the next step; null when it passes. */
+  actor: "risk_review" | "validator_review" | "you" | null;
+  /** The sign-off, decision or override that stands on the version, or null. */
+  recorded: { at: string; by: string } | null;
 };
 
 export type PromotionGateResult = {

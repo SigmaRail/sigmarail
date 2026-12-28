@@ -21,8 +21,9 @@ import os
 import re
 from collections import deque
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sigmarail_lab.v3.decision import (
     Bar,
@@ -34,6 +35,7 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
+from sigmarail_lab.v3 import minute_fills, paper_clock
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
@@ -117,6 +119,10 @@ def _security_initializer_for(run_costs, algorithm=None):
         security.SetSlippageModel(ConstantSlippageModel(slippage))
         if fill_model is not None:
             security.SetFillModel(fill_model)
+        if getattr(algorithm, "_paper", False):
+            # #1579: when a sale's money can be spent, by the account type. LEAN's own initializer
+            # does this; this one replaces it, so a backtest spends the money at once.
+            security.SetSettlementModel(algorithm.BrokerageModel.GetSettlementModel(security))
 
     return _initialize
 
@@ -140,6 +146,8 @@ def _daily_fill_model(algorithm, market=False):
     stops, go to the algorithm, which applies ``sigmarail_lab.v3.fills``. The class is built
     here, under LEAN, so modules that import this file without LEAN don't need it.
     """
+    if getattr(algorithm, "_paper", False):
+        return _minute_fill_model(algorithm)
 
     class SigmaRailDailyFillModel(EquityFillModel):
         def LimitFill(self, asset, order):
@@ -172,6 +180,39 @@ def _daily_fill_model(algorithm, market=False):
             return event
 
     return SigmaRailDailyFillModel()
+
+
+def _minute_fill_model(algorithm):
+    """A paper deployment's fill model (ADR 0150 rule 3): every order type goes to
+    ``_minute_fill``, so none is filled by LEAN's own rules, its last data or a daily bar."""
+
+    class SigmaRailMinuteFillModel(EquityFillModel):
+        def MarketFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def MarketOnOpenFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def MarketOnCloseFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def LimitFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def StopMarketFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def StopLimitFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        # Never sent by this algorithm: with no order type of ours in the record, these fill nothing.
+        def LimitIfTouchedFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+        def TrailingStopFill(self, asset, order):
+            return algorithm._minute_fill(asset, order)
+
+    return SigmaRailMinuteFillModel()
 
 
 def _rejected_on(record):
@@ -261,6 +302,18 @@ def _append_line(path, line):
         os.fsync(handle.fileno())
     if not size:
         _fsync_dir(path.parent)  # a new file's name is on disk too
+
+
+def _paper_price_source():
+    """The run's minute price source, from the container's settings. A missing or unknown one
+    stops the run at its start."""
+    from sigmarail_lab.live.alpaca import Keys
+    from sigmarail_lab.live.minute_prices import MinutePriceSource
+
+    name, path = os.environ.get(paper_clock.PRICE_SOURCE_ENV), os.environ.get(paper_clock.DATA_KEY_ENV)
+    if not name or not path:
+        raise RuntimeError(f"a paper run needs {paper_clock.PRICE_SOURCE_ENV} and {paper_clock.DATA_KEY_ENV}")
+    return MinutePriceSource(name, Keys(*paper_clock.read_keys(path, json.loads(Path(path).read_text("utf-8")))))
 
 
 def _has_filled(record):
@@ -492,7 +545,7 @@ class _LeanDesk:
         algorithm = self.algorithm
         hours = algorithm.Securities[algorithm._anchor].Exchange.Hours
         close = hours.GetNextMarketClose(_as_datetime(date.fromisoformat(entries[-1]["submitted_for"])), False)
-        return _as_datetime(algorithm.Time) >= _as_datetime(close)
+        return algorithm._now() >= _as_datetime(close)
 
     def unexplained(self, ticker, held):
         runtime = getattr(self.algorithm, "_runtime", None)
@@ -531,11 +584,11 @@ class _LeanDesk:
         algorithm._uncount_record_bytes(early or None)
         algorithm._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": -int(quantity), "order_type": PROTECTIVE_STOP,
-            "tag": tag, "setup": None, "submitted_for": _as_date(algorithm.Time).isoformat(),
+            "tag": tag, "setup": None, "submitted_for": algorithm._now().date().isoformat(),
             "status": early.get("status", "pending"), "fill_price": early.get("fill_price"),
             "fill_quantity": early.get("fill_quantity", 0), "fees": early.get("fees", 0.0),
             "events": early.get("events", []), "stop": float(price), "entry_order_id": None,
-            "entry_session": None, "entry_bar_fill": None, "restored": "placed",
+            "entry_session": None, "entry_bar_fill": None, "restored": "placed", **algorithm._placed_now(),
         }
         algorithm._count_record_bytes(algorithm._orders[order_id])
         return order_id
@@ -627,6 +680,8 @@ class _LeanDesk:
                          else (-int(quantity), float(price)))
             # A split since the replace was asked rescaled what it asked for (see
             # ``_rescale_open_orders``): the size and price confirmed are in today's shares.
+            if asked[1] != record.get("stop"):
+                record.update(self.algorithm._placed_now())  # minutes before the new price don't count for it
             record["quantity"], record["stop"] = asked
 
     def send_sale(self, waiting, quantity):
@@ -645,7 +700,7 @@ class _LeanDesk:
     def market_sale(self, ticker, quantity, client_id):
         algorithm = self.algorithm
         intent = OrderIntent(ticker, -int(quantity), "market", f"v3:stop_restored_triggered#{client_id}")
-        session = _as_date(algorithm.Time)
+        session = algorithm._now().date()
         algorithm._placing = (intent, session)
         try:
             ticket = algorithm.MarketOrder(self._symbol(ticker), -int(quantity), True, intent.tag)
@@ -683,7 +738,7 @@ class _LeanDesk:
             quit_(message)
 
     def now(self):
-        return self.algorithm.Time
+        return self.algorithm._now()
 
     def load(self):
         key = getattr(self.algorithm, "_held_key", None)
@@ -821,6 +876,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # the held shares, a held sale sent or expired at its deadline (ADR 0028 rule 6, #899).
             self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(timedelta(minutes=1)),
                              self._protection_pass)
+        if self._paper:
+            self._price_source = _paper_price_source()
+            self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(paper_clock.PRICE_PASS_EVERY),
+                             self._price_pass)
 
     def _subscribe(self, ticker):
         equity = self.AddEquity(ticker, Resolution.Daily)
@@ -1005,10 +1064,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return None  # the only schedule a live deployment runs (ADR 0096 rule 7)
         try:
             hours = self.Securities[self._anchor].Exchange.Hours
-            opening = _as_datetime(hours.GetNextMarketOpen(self.Time, False))
+            now = self._now()
+            opening = _as_datetime(hours.GetNextMarketOpen(now, False))
             for _ in range(3):
                 decided_at = opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
-                if decided_at > self.Time and _as_date(opening) not in self._decided_sessions:
+                if decided_at > now and _as_date(opening) not in self._decided_sessions:
                     return _as_date(opening).isoformat()
                 opening = _as_datetime(hours.GetNextMarketOpen(opening + timedelta(minutes=1), False))
         except Exception:  # noqa: BLE001 - unknown, never guessed
@@ -1016,7 +1076,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         return None
 
     def _utc_stamp(self):
-        at = getattr(self, "UtcTime", None) or self.Time
+        at = self._utc_now() or self.Time
         return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def _monitor_dir(self):
@@ -1089,7 +1149,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._decide_session()
         except Exception as exc:
             self._write_sessions_artifact(failure={
-                "session": _as_date(self.Time).isoformat(),
+                "session": self._now().date().isoformat(),
                 "error": f"{type(exc).__name__}: {exc}",
             })
             raise
@@ -1133,13 +1193,33 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         return out
 
     def _decide_session(self):
+        now = self._now()  # read once: everything this decision dates is this day's
+        if getattr(self, "_paper", False) and not self._decision_due(now):
+            return None
         if getattr(self, "LiveMode", False):
+            if getattr(self, "_paper", False):
+                # Nothing ran at the last close: its orders expire before this decision reads them.
+                self._live_protection().run(lambda: self._settle_orders(now.date()))
             # One pass at a time over the orders and the stops: the broker's events wait (#896).
-            return self._live_protection().run(self._decide_session_now)
-        return self._decide_session_now()
+            return self._live_protection().run(lambda: self._decide_session_now(now))
+        return self._decide_session_now(now)
 
-    def _decide_session_now(self):
-        session = _as_date(self.Time)
+    def _decision_due(self, now):
+        """Whether a paper decision event that runs at ``now`` is that day's. LEAN runs the events
+        missed in a pause when the engine wakes, whatever the day and hour: while the exchange is
+        closed, or before the day's decision time, nothing happens and the day's own event still
+        decides (#1579)."""
+        opening = self._opening_on(now.date())
+        if opening is None:
+            self.Log(f"SigmaRail v3: the exchange is closed on {now.date().isoformat()}, so there is no decision")
+            return False
+        if self._decide_mode == "before_open" and now < opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN):
+            self.Log(f"SigmaRail v3: a missed decision ran at {now:%Y-%m-%d %H:%M} ET, before the day's own; ignored")
+            return False
+        return True
+
+    def _decide_session_now(self, now):
+        session = now.date()
         if session in self._decided_sessions:
             # LEAN fires a scheduled event again at the next time step when its callback raised.
             # The first error stands; deciding the session twice would only mask it.
@@ -1150,7 +1230,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         mode = self._decide_mode
         if mode == "before_open":
             # ADR 0015: before D's open, on data through D-1's close.
-            previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
+            previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(now))
         elif mode == "at_close":
             # ADR 0096 rule 1: at D's close, on data through that close; the data date is D.
             # LEAN fires the event after D's bar reaches the securities but before OnData, so
@@ -1175,6 +1255,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if (directory / f"{session.isoformat()}{DECIDED_SUFFIX}").exists():
                 # #896 finding 4: stopped while placing; what was sent stands and isn't sent again.
                 return self._write_interrupted_session(session.isoformat())
+            if mode == "before_open":
+                hour, minute, second = BEFORE_OPEN_DEADLINE
+                if now >= datetime(session.year, session.month, session.day, hour, minute, second):
+                    # ADR 0150 rule 7: too late for the open, so there is no decision.
+                    self._runtime.note_skipped_data_date(previous)
+                    return self._skip_session(record, paper_clock.late_decision_reason(now),
+                                              message=paper_clock.late_decision_words(session, now))
             # ADR 0099 rule 3: no file, no decision. Resting orders and stops keep working.
             sha256, reason = self._read_capture_file(previous)
             if reason is not None:
@@ -1287,13 +1374,31 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_paper", False):
             self._write_paper_session(record)
 
-    def _skip_session(self, record, reason):
-        """Skip the session with an alert (ADR 0015, 0099 rule 3)."""
+    @staticmethod
+    def _wall_clock():
+        return datetime.now(timezone.utc)
+
+    def _now(self):
+        """The time in New York: the real one on paper, since LEAN's own stands still while the
+        engine is paused and lags just after (#1579); LEAN's otherwise. ``self.Time`` stays only for
+        what LEAN itself hands over or compares: its prices, slices, fills and split history."""
+        if getattr(self, "_paper", False):
+            return self._wall_clock().astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        return _as_datetime(self.Time)
+
+    def _utc_now(self):
+        """``_now`` in UTC, without a zone as LEAN's is; None when LEAN has none."""
+        if getattr(self, "_paper", False):
+            return self._wall_clock().astimezone(timezone.utc).replace(tzinfo=None)
+        return getattr(self, "UtcTime", None)
+
+    def _skip_session(self, record, reason, *, message=None):
+        """Skip the session with an alert (ADR 0015, 0099 rule 3); ``message`` is its whole text."""
         record.update({"skipped": True, "reason": reason})
         self._decisions.append(record)
         # #896 finding 8: a paper session's file says it was skipped, so it isn't tried again today.
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
-        self._alert("session_skipped", f"session {record['session']} skipped, {reason}{retry}",
+        self._alert("session_skipped", message or f"session {record['session']} skipped, {reason}{retry}",
                     session=record["session"])
         self._count_record_bytes(record)
         self._check_record_size()
@@ -1358,6 +1463,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "fill_quantity": 0,
             "fees": 0.0,
             "events": [],
+            **self._placed_now(),
         }
         data_through = getattr(self, "_last_data_through", None)
         if data_through is not None:
@@ -1481,7 +1587,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _note_protection(self, ticker, outcome, facts):
         """A protection outcome outside a decision (``stop_restored_triggered``): an alert and,
         for a paper deployment, an index line."""
-        line = {"kind": "protection", "session": _as_date(self.Time).isoformat(), "symbol": ticker,
+        line = {"kind": "protection", "session": self._now().date().isoformat(), "symbol": ticker,
                 "outcome": outcome, **facts}
         self._alert("protection", f"{ticker}: {outcome} {json.dumps(facts, default=str)}", ticker=ticker)
         if getattr(self, "_paper", False):
@@ -1510,7 +1616,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": quantity,
             "order_type": PROTECTIVE_STOP, "tag": str(getattr(open_order, "Tag", "") or ""), "setup": None,
-            "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
+            "submitted_for": self._now().date().isoformat(), "status": "pending", "fill_price": None,
             "fill_quantity": 0, "fees": 0.0, "events": [], "stop": None if price is None else float(price),
             "entry_order_id": None, "entry_session": None, "entry_bar_fill": None, "restored": "adopted",
         }
@@ -1518,20 +1624,152 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _expire_day_orders(self, session):
         """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
-        an unfilled one, or the unfilled rest of a partly filled one, expires."""
+        an unfilled one, or the unfilled rest of a partly filled one, expires. On paper every
+        order but a protective stop does (#1579). Returns how many were cancelled."""
+        paper, count = getattr(self, "_paper", False), 0
         for order_id, record in list(self._orders.items()):
             # ADR 0046 rule 4: the rest of a market order a fill limit capped expires too. A
             # market-on-close order works at its decision session's close only (ADR 0096).
             day_order = record["order_type"] in DAY_ORDER_TYPES or record["order_type"] == "moc" or (
                 record["order_type"] == "moo" and record["status"] == "partially_filled" and self._expression_costs())
+            if paper:
+                day_order = record["order_type"] not in (None, PROTECTIVE_STOP)
             if (day_order and order_id > 0
                     and record["status"] in ("pending", "partially_filled")
-                    and record["submitted_for"] < session.isoformat()):
+                    and record["submitted_for"] < session.isoformat()
+                    and not (paper and record.get("expired"))):
+                if paper:
+                    self._note_expiring(record)
+                count += 1
                 self.Transactions.CancelOrder(
                     order_id, f"expired: day order not filled by the close of {record['submitted_for']}")
                 record["status"] = "canceled"
                 record["cancel_requested"] = True
                 record["expired"] = True
+        return count
+
+    # -- the paper session's clock (#1579) ----------------------------------------
+
+    def _price_pass(self):
+        """Every few seconds, on paper: ask for the prices of the minute that just finished and,
+        after the close, expire what is unfilled."""
+        times = self._todays_session()
+        if times is None:
+            return
+        now, session_open, session_close = times
+        today, protection = _as_date(self.Time), self._live_protection()
+        clock = getattr(self, "_price_clock", None)
+        if clock is None or clock.open != session_open:
+            # Nothing settled the last session: none of its orders may fill on this one's minutes.
+            if protection.run(lambda: self._settle_orders(today))[0]:
+                return  # the answers to the cancels still read the last session's minutes
+            self._session_minutes().add((), session_open=session_open, session_close=session_close)
+            self._outage().start(today)
+            clock = self._price_clock = paper_clock.SessionClock(session_open, session_close)
+        due = clock.due(now)
+        if due == "ask":
+            self._ask_prices(clock)  # outside the protection's lock: it can take seconds
+        elif due == "end":
+            self._session_minutes().end()
+        elif due == "settle":
+            clock.settled = protection.run(lambda: self._settle_orders(today + timedelta(days=1)))[1]
+
+    def _opening_on(self, day):
+        """``day``'s regular open in New York, from LEAN's exchange calendar; None when the exchange is closed."""
+        hours = self.Securities[self._anchor].Exchange.Hours
+        opening = _as_datetime(hours.GetNextMarketOpen(datetime(day.year, day.month, day.day), False))
+        return opening if opening.date() == day else None
+
+    def _todays_session(self):
+        """Now, and today's regular open and close, in UTC; None when the exchange is closed today."""
+        hours, opening = self.Securities[self._anchor].Exchange.Hours, self._opening_on(_as_date(self.Time))
+        if opening is None:
+            return None
+        new_york = ZoneInfo("America/New_York")
+        return (self.UtcTime.replace(tzinfo=timezone.utc),
+                *(_as_datetime(at).replace(tzinfo=new_york).astimezone(timezone.utc)
+                  for at in (opening, hours.GetNextMarketClose(opening, False))))
+
+    def _outage(self):
+        if getattr(self, "_price_outage", None) is None:
+            self._price_outage = paper_clock.PriceOutage()
+        return self._price_outage
+
+    def _ask_prices(self, clock):
+        """One ask for every ticker held or with a waiting order. The new bars reach our store
+        first and LEAN's price after (ADR 0156 rule 2): LEAN offers an order for the open only
+        once the price is newer than it, and by then the minute it fills on is here."""
+        symbols = {ticker: symbol for ticker, symbol in list(self._symbols.items())
+                   if int(self.Portfolio[symbol].Quantity) != 0}
+        for order in self.Transactions.GetOpenOrders():
+            symbols.setdefault(self._ticker_of(order.Symbol), order.Symbol)
+        try:
+            prices = self._price_source.ask(sorted(symbols), session_open=clock.open, session_close=clock.close)
+            no_answer, error = {*prices.unanswered, *prices.refused, *prices.unreadable}, prices.error
+            self._session_minutes().add([bar for bars in prices.bars.values() for bar in bars],
+                                        session_open=clock.open, session_close=clock.close)
+            for ticker, bars in prices.bars.items():
+                self._set_lean_minute(symbols[ticker], bars[-1])
+            if prices.bars:
+                self.Portfolio.InvalidateTotalPortfolioValue()
+        except Exception as exc:  # noqa: BLE001 - an error here is no answer; the next minute asks again
+            no_answer, error = set(symbols), f"asking for minute prices failed ({type(exc).__name__})"
+        if error is not None and error != getattr(self, "_price_error", None):
+            self.Debug(f"SigmaRail v3: {error}")  # once, however many minutes it lasts
+        self._price_error = error
+        out = self._outage().note(clock.asked, symbols, no_answer)
+        if out:
+            self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))
+
+    def _set_lean_minute(self, symbol, bar):
+        start = bar.start.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        self.Securities[symbol].SetMarketPrice(TradeBar(
+            start, symbol, bar.open, bar.high, bar.low, bar.close, bar.volume, minute_fills.MINUTE))
+
+    def _settle_orders(self, before):
+        """What ends with a session: every order from before the date ``before`` expires, and a
+        protective stop the fill limit cut is cancelled, so the reconcile places a new one for all
+        the shares held. Returns whether it cancelled anything, and whether nothing is left to."""
+        cancelled, done, protection = self._expire_day_orders(before) > 0, True, self._live_protection()
+        for order_id, record in list(self._orders.items()):
+            if (record["order_type"] == PROTECTIVE_STOP and record["status"] in ("pending", "partially_filled")
+                    and _has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
+                    and not record.get("cancel_requested")):
+                if protection.cancel_stop(order_id, "filled in part: a new stop covers the shares still held"):
+                    cancelled = True
+                    self._expiring_orders()[order_id] = None
+                else:
+                    done = False
+        return cancelled, done
+
+    def _expiring_orders(self):
+        """Order id -> the never-filled alert its cancel answers with, or None for no alert."""
+        if getattr(self, "_expiring", None) is None:
+            self._expiring = {}
+        return self._expiring
+
+    def _note_expiring(self, record):
+        """An order at the open that no price came for all session gets an alert. It and the index
+        line wait for LEAN's answer to the cancel, since a fill can still come first. The minutes here
+        are still the order's session's: a new session's replace them only after its orders settle."""
+        session, priced = date.fromisoformat(record["submitted_for"]), self._session_minutes().of(record["symbol"])
+        self._expiring_orders()[record["order_id"]] = (
+            None if priced or record["order_type"] != "moo"
+            else {"failing": self._outage().failing(record["symbol"], session)})
+
+    def _record_expiry(self, record):
+        """LEAN confirmed an expired order's cancel: its index line, and its alert if it has one."""
+        order_id, session, ticker = record["order_id"], record["submitted_for"], record["symbol"]
+        never_filled = self._expiring_orders().pop(order_id)
+        self._append_paper_index({
+            "kind": "expired", "session": session, "order_id": order_id, "symbol": ticker,
+            "order_type": record["order_type"], "quantity": record["quantity"], **record["events"][-1],
+            **({"unfilled": record["unfilled"]} if "unfilled" in record else {})})
+        if never_filled is not None and not _has_filled(record):
+            failing = never_filled["failing"]
+            self._alert(paper_clock.NEVER_FILLED_FAILING if failing else paper_clock.NEVER_FILLED,
+                        paper_clock.never_filled_words(ticker, record["quantity"], session, failing=failing),
+                        ticker=ticker, session=session)
 
     def _protect(self, ticker, record):
         """Place or resize the protective sell stop of a filled entry that carries ``attach_stop``,
@@ -1820,6 +2058,85 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._note_stated_slippage(order, event, close)
         return event
 
+    # -- paper fills on one-minute bars (ADR 0150 rule 3, #1579) ----------------
+
+    def _placed_now(self):
+        """On paper, the record's ``placed_at``: when the order was placed, in UTC. Only the
+        minutes that start from then on can fill it."""
+        if not getattr(self, "_paper", False):
+            return {}
+        at = self._utc_now()
+        return {"placed_at": at.replace(tzinfo=timezone.utc).isoformat() if isinstance(at, datetime) else None}
+
+    def _session_minutes(self):
+        """The session's one-minute bars, the only prices a paper order fills at."""
+        if getattr(self, "_minutes", None) is None:
+            self._minutes = minute_fills.SessionMinutes()
+        return self._minutes
+
+    def _waiting(self, record):
+        """An order's record as the minute rules read it. Its stop is the one the broker last
+        confirmed; LEAN's copy of the order changes as soon as a change is asked for."""
+        tried, filled = getattr(self, "_minutes_tried", {}).get(record["order_id"], (None, None))
+        placed = record.get("placed_at")
+        return minute_fills.Waiting(
+            kind=record.get("order_type"), side="buy" if record["quantity"] > 0 else "sell",
+            placed_at=datetime.fromisoformat(placed) if placed else None,
+            stop=record.get("stop"), limit=record.get("limit"), tried=tried, filled=filled,
+            open=record["status"] == "pending" and not record.get("cancel_requested") and not _has_filled(record))
+
+    def _minute_fill(self, asset, order):
+        """The fill event of any paper order, from the session's minutes alone. LEAN offers each
+        waiting order about once a second, on its own thread, so this takes no lock of ours; the
+        order's record can lag the fills already given, so what each order was offered is kept
+        here (``_minutes_tried``: order id -> the last minute it was offered and the last it
+        filled in)."""
+        event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
+        order_id = int(order.Id)
+        record = self._orders.get(order_id)
+        if record is None or order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending):
+            return event
+        waiting, minutes, others = self._waiting(record), self._session_minutes(), []
+        if waiting.side == "sell" and waiting.kind in (PROTECTIVE_STOP, "limit_day"):
+            other_kind = "limit_day" if waiting.kind == PROTECTIVE_STOP else PROTECTIVE_STOP
+            others = [self._waiting(other) for other in list(self._orders.values())
+                      if other["symbol"] == record["symbol"] and other.get("order_type") == other_kind
+                      and other["quantity"] < 0]
+        judged = minute_fills.judge(waiting, minutes.of(record["symbol"]), others=others,
+                                    session_close=minutes.close, over=minutes.over)
+        if judged is None:
+            return event
+        fill, minute = judged
+        self._minutes_tried = getattr(self, "_minutes_tried", {})
+        self._minutes_tried[order_id] = (minute.start, waiting.filled)
+        quantity = int(order.Quantity)
+        if quantity < 0:
+            # LEAN's holdings, which already show every fill given: no paper sale sells more.
+            quantity = -min(-quantity, max(int(self.Portfolio[asset.Symbol].Quantity), 0))
+        if quantity == 0:
+            return event
+        # Version 1 slippage is a fraction of the price; LEAN's model would take its last data's.
+        costs = getattr(getattr(getattr(self, "_package", None), "run_spec", None), "costs", None)
+        slip = float(getattr(costs, "slippage_fraction", 0.0) or 0.0) * fill.price
+        event.Status = OrderStatus.Filled if quantity == int(order.Quantity) else OrderStatus.PartiallyFilled
+        event.FillQuantity = quantity
+        event.FillPrice = _capped_at_limit(record, order, fill.price + slip if quantity > 0 else fill.price - slip)
+        if fill.reason:
+            event.Message = (ASSUMED_FILL if fill.assumed else "SigmaRail fill: ") + fill.reason
+        self._note_stated_slippage(order, event, fill.price)
+        event = self._with_costs(asset, order, event)
+        if event.FillQuantity:
+            self._minutes_tried[order_id] = (minute.start, minute.start)
+        return event
+
+    def _minute_filled_at(self, order_id):
+        """The end of the minute a paper order's last fill came from, in exchange time, or None."""
+        _, filled = getattr(self, "_minutes_tried", {}).get(order_id, (None, None))
+        if filled is None:
+            return None
+        # From the minute itself: LEAN's UtcTime may have a zone where its Time has none.
+        return (filled + minute_fills.MINUTE).astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+
     def _save_state(self):
         """Persist the runtime's live state with the fills no decision has counted yet."""
         fills = tuple(getattr(self, "_fills_since_decision", ()))
@@ -1910,7 +2227,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                                limit=_limit_of(record, order))
         except Exception as exc:  # CostEvaluationError: the run fails, naming the term and symbol
             self._cost_failure = f"{type(exc).__name__}: {exc}"
-            self._write_sessions_artifact(failure={"session": _as_date(self.Time).isoformat(), "error": self._cost_failure})
+            self._write_sessions_artifact(failure={"session": self._now().date().isoformat(), "error": self._cost_failure})
             raise
         self._fill_costs = getattr(self, "_fill_costs", {})
         self._fill_costs[int(order.Id)] = {"slippage_bps": fill.slippage_bps,
@@ -1950,8 +2267,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record["status"] = "rejected"
         record["events"].append(
             {
-                "time": _as_datetime(self.Time).isoformat(),
-                "processed_at": _as_datetime(self.Time).isoformat(),
+                "time": self._now().isoformat(),
+                "processed_at": self._now().isoformat(),
                 "status": "rejected",
                 "fill_price": 0.0,
                 "fill_quantity": 0,
@@ -2002,7 +2319,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "quantity": self._as_today(order, order_id)[0] if order is not None else 0,
                 "order_type": None,
                 "tag": str(order.Tag) if order is not None else "",
-                "submitted_for": _as_date(self.Time).isoformat(),
+                "submitted_for": self._now().date().isoformat(),
                 "status": "pending",
                 "fill_price": None,
                 "fill_quantity": 0,
@@ -2027,9 +2344,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity:
             record["fill_quantity"] += fill_quantity
             record["fill_price"] = float(order_event.FillPrice)
-        processed_at = _as_datetime(self.Time)
+        processed_at = self._now()
         executed_at = processed_at
-        if fill_quantity and record["order_type"] == "moo":
+        if fill_quantity and getattr(self, "_paper", False):
+            # #1579: a paper fill's time is the end of the minute its price came from.
+            executed_at = self._minute_filled_at(order_id) or processed_at
+        elif fill_quantity and record["order_type"] == "moo":
             # LEAN fills a market-on-open order at the daily bar's open but processes the fill
             # when that bar closes (16:00). The execution time is the session's open (ADR 0015).
             hours = self.Securities[order_event.Symbol].Exchange.Hours
@@ -2075,6 +2395,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
+        if (status == "canceled" and getattr(self, "_paper", False) and record["order_type"] == "stop_limit_day"
+                and not _has_filled(record)):
+            miss = minute_fills.stop_limit_miss(self._waiting(record), self._session_minutes().of(record["symbol"]))
+            if miss is not None:
+                record["unfilled"] = {"session": record["submitted_for"], **miss}
+        if status == "canceled" and order_id in (getattr(self, "_expiring", None) or {}):
+            self._record_expiry(record)
         self._count_record_bytes(record["events"][-1])
         if fill_quantity > 0 and record.get("attach_stop") is not None and not live:
             self._protect(record["symbol"], record)  # live: reconcile places the stop

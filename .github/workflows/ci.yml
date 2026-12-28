@@ -357,6 +357,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  lean-paper-minutes:
+    # Our paper algorithm on one-minute prices in the pinned image (#1579): two runs in real time,
+    # about 20 minutes. It runs beside `unit`, apart from lean-smoke and its time limit. It reaches no
+    # ClickHouse: the prices are made up and LEAN's container has no network.
+    needs: [changes]
+    if: needs.changes.outputs.lean == 'true'
+    runs-on: ubuntu-24.04
+    # At most 28 minutes of runs, and up to 16 of waiting for midnight in New York to pass.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail and pytest
+        run: python -m pip install -e 'packages/sigmarail-spec[test]' -e .
+      - name: Pull public, digest-pinned LEAN image
+        run: docker pull "$LEAN_IMAGE"
+      - name: Run the paper algorithm on one-minute prices, with a cash and a margin account
+        env:
+          SIGMARAIL_LEAN_SMOKE: "1"
+          SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
+        # A skipped test proves nothing, so here it fails the job.
+        run: |
+          python -m pytest -s -q -rs tests/test_v3_lean_paper_minutes.py --basetemp="$RUNNER_TEMP/lean-paper-minutes" --junitxml="$RUNNER_TEMP/lean-paper-minutes.xml"
+          grep -q ' skipped="0"' "$RUNNER_TEMP/lean-paper-minutes.xml" || { echo "A test was skipped: the proof did not run in full."; exit 1; }
+      - name: Upload LEAN's logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-paper-minutes-logs
+          # Only LEAN's own output: the folders beside it hold the engine's config and the data key.
+          path: ${{ runner.temp }}/lean-paper-minutes/*/lean-backtest.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   e2e:
     # Playwright against the Docker stack built from this commit, with the
     # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
@@ -474,7 +517,7 @@ jobs:
   # author check; under its own name it can't stand in for the pull request's result (#1590).
   ci-ok:
     name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (manual run)' || 'ci-ok' }}
-    needs: [changes, authorship, unit, webapp, backend, integration, lean-smoke, e2e, e2e-lean]
+    needs: [changes, authorship, unit, webapp, backend, integration, lean-smoke, lean-paper-minutes, e2e, e2e-lean]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

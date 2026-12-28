@@ -75,9 +75,9 @@ and how much of it SigmaRail uses.
 | LEAN reading prices, splits, and dividends directly from ClickHouse | Working |
 | SigmaRail's five parts running inside LEAN, with a record of the rule behind each order | Working |
 | A connection to Alpaca, using [SigmaRail's copy](https://github.com/SigmaRail/Lean.Brokerages.Alpaca) of QuantConnect's Alpaca brokerage. SigmaRail's tests run it against a stand-in for Alpaca. | Integration not tested |
-| Paper trading at the open: SigmaRail starts, watches, and stops LEAN, which decides each trading day and sends orders to an Alpaca paper account | Integration not tested |
+| Paper trading at the open: SigmaRail starts, watches, and stops LEAN, which decides each trading day and places orders in a simulated account that it keeps itself, with no broker. It can't be started yet, because some of the work isn't finished. | Integration not tested |
 | Paper trading at the close | Planned |
-| Trading with real money. [LEAN can trade a live Alpaca account](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages/alpaca); SigmaRail sets every deployment to a paper account. | Not connected |
+| Trading with real money. [LEAN can trade a live Alpaca account](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages/alpaca); SigmaRail runs every deployment in a simulated account. | Not connected |
 | Other brokers. [LEAN connects to many](https://www.lean.io/docs/v2/lean-cli/live-trading/brokerages); SigmaRail is set up for Alpaca only. | Not connected |
 
 ### Application service
@@ -86,7 +86,7 @@ and how much of it SigmaRail uses.
 | --- | --- |
 | Workspaces with their own members and permissions, which keep strategies with every revision, screens, and results | Working |
 | A queue that checks each backtest request, runs it, and stores its results | Working |
-| Approvals before paper trading: a finished backtest of the strategy's exact version with its trading costs stated, and the Validator's accept or the owner's override of a rejection. Paper trading needs no risk sign-off | Integration not tested |
+| Approvals before paper trading: a finished backtest of the strategy's exact version with its trading costs stated, and a Validator review that accepted that version or, if anyone rejected it, the workspace owner's override of each rejection. Paper trading needs no Risk sign-off | Integration not tested |
 | A daily list of trades for a person to place by hand | Planned |
 
 ### User and agent interfaces
@@ -94,7 +94,7 @@ and how much of it SigmaRail uses.
 | Feature | Progress |
 | --- | --- |
 | SigmaRail Studio: screens, charts, watchlists, market conditions, strategy editing, and backtest review | Working |
-| SigmaRail Studio's pages for starting and watching paper trading | Integration not tested |
+| SigmaRail Studio's pages for starting and watching paper trading. They record a start, but nothing runs yet | Integration not tested |
 | SigmaRail MCP: agents research stocks, run screens, write strategies, and backtest them | Working |
 
 ### Running it
@@ -133,12 +133,13 @@ prices and volume from ClickHouse. Before a backtest starts, SigmaRail records t
 stocks the screen selected on each date, and the strategy chooses new stocks only from
 that record.
 
-Paper trading, which uses pretend cash, is built, but its
-[integration is not yet tested](#what-sigmarail-is-built-on-and-how-far-along-it-is) from
-start to finish. Once a strategy's backtest has been reviewed and approved, a person can deploy
-the strategy from Studio to a paper account at Alpaca. LEAN is then meant to run it each
-trading day and send its orders to that account, while Studio shows the deployment's
-status, its number of open positions, each day's orders, and any alerts.
+Paper trading, which uses pretend cash, isn't available yet. Some of the work isn't
+finished, and its [integration is not yet tested](#what-sigmarail-is-built-on-and-how-far-along-it-is)
+in a real trading session. Once a strategy's backtest has been reviewed and approved, a person
+can ask for a start in Studio. Studio records the request, but nothing runs. When paper trading
+is ready, LEAN is meant to run the strategy each trading day in a simulated account that it keeps
+itself. No order goes to a broker; Alpaca is to supply only prices. Studio is meant to show the
+deployment's status, its number of open positions, each day's orders, and any alerts.
 
 ## Work with AI agents
 

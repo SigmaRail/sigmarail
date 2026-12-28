@@ -12,7 +12,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { skipReasonWords } from "../lib/skipReasonWords";
+import { skipReasonWords, startedTooLate } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -24,14 +24,14 @@ export type DeploymentAction = "start" | "stop" | "stop_and_liquidate";
 export type VersionCheckCode = "validator_rejected" | "validator_accept_missing";
 
 const WHAT_CHANGED: Record<VersionCheckCode, string> = {
-  validator_rejected: "Since this deployment started, the Validator rejected this version.",
-  validator_accept_missing: "This version doesn't have the Validator's accept, which paper now needs.",
+  validator_rejected: "Since this deployment started, the Validator review rejected this version.",
+  validator_accept_missing: "This version has no accepted Validator review, which paper now needs.",
 };
 
 /** The stage bar's Paper chip, in a few words. */
 export const VERSION_CHECK_CHIP: Record<string, string> = {
-  validator_rejected: "Validator rejected",
-  validator_accept_missing: "no Validator accept",
+  validator_rejected: "rejected in Validator review",
+  validator_accept_missing: "no Validator review",
 };
 
 export type VersionCheck = { code: VersionCheckCode; message: string };
@@ -55,8 +55,8 @@ export function versionCheckWords(check: VersionCheck): string {
  * doesn't need one (ADR 0149).
  */
 const NEXT_FOR_CHECK: Record<VersionCheckCode, string> = {
-  validator_rejected: "Stop it on Deploy, or the owner overrides the rejection. It keeps running until then.",
-  validator_accept_missing: "Stop it on Deploy, or the Validator accepts this version. It keeps running until then.",
+  validator_rejected: "Stop it on Deploy, or have the workspace's owner override the rejection. It keeps running until you stop it.",
+  validator_accept_missing: "Stop it on Deploy, or have this version accepted in a Validator review. It keeps running until you stop it.",
 };
 
 /** The Next line for a failing check; a code Studio has no words for says the row's sentence. */
@@ -123,7 +123,7 @@ export type PaperDeployment = {
   open_positions?: number | null;
   next_session?: string | null;
   engine_status_at?: string | null;
-  /** The runner's clock check: host minus broker, in seconds, signed. */
+  /** The runner's clock check: host minus time server, in seconds, signed; null when it couldn't be read. */
   clock_skew_seconds?: number | null;
   clock_checked_at?: string | null;
   /**
@@ -273,9 +273,11 @@ export function orderWords(order: PaperOrder): string {
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
     ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
-    : order.status
-      ? plainCode(String(order.status))
-      : null;
+    : order.status === "pending"
+      ? "placed" // the record is written at the decision, before anything can fill
+      : order.status
+        ? plainCode(String(order.status))
+        : null;
   return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
@@ -384,8 +386,9 @@ export function ageWords(value: string | null | undefined, now: Date = new Date(
 export function clockSkew(deployment: PaperDeployment): string | null {
   const skew = deployment.clock_skew_seconds;
   if (skew == null) return null;
-  const off = formatNumber(Math.abs(skew), { digits: 1 });
-  return `${off} ${off === "1.0" ? "second" : "seconds"}`;
+  // Rounded up, as the runner's alert is, so a refused clock never reads as within the limit.
+  const off = formatNumber(Math.ceil(Math.round(Math.abs(skew) * 1000) / 10) / 100, { digits: 2 });
+  return `${off} ${off === "1.00" ? "second" : "seconds"}`;
 }
 
 /**
@@ -421,14 +424,18 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "liquidation_failed" && answered) {
     return {
       tone: "warn",
-      text: "Stopped; the sale couldn't run and nothing was sold. The account still holds its positions: fix what its alert says (often the account's keys), then stop and sell again.",
+      text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
     };
+  }
+  // The broker may have taken the sale, so this claims neither (#1578).
+  if (status === "liquidation_unknown" && answered) {
+    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
       return saleRetryWaiting(deployment)
-        ? { tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" }
+        ? { tone: "warn", text: "Stopped; the sale isn't confirmed, and the runner will try it again" }
         : { tone: "wait", text: "Stopped; selling everything" };
     }
     if (status === "stopped" && answered) {
@@ -456,13 +463,13 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
       return { tone: "wait", text: `Waiting for a free slot: ${MAX_RUNNING} deployments already run on this server` };
     case "clock_alert": {
       const skew = clockSkew(deployment);
-      return { tone: "warn", text: `Running, but this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's` };
+      return { tone: "warn", text: `Running, but this server's clock ${skew ? `is ${skew} off the correct time` : "couldn't be checked, or is more than 2 seconds off"}` };
     }
     case "clock_skew": {
       const skew = clockSkew(deployment);
       return {
         tone: "warn",
-        text: `Refused for now: this server's clock is ${skew ? `${skew}` : "more than 2 seconds"} off the broker's. The runner tries again each minute.`,
+        text: `Waiting to start: this server's clock ${skew ? `is ${skew} off the correct time` : "couldn't be checked, or is more than 2 seconds off"}. The runner tries again each minute.`,
       };
     }
     case "start_failed":
@@ -501,11 +508,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
   const message = alert.message ?? "";
   switch (alert.kind) {
     case "session_skipped": {
+      const late = startedTooLate(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: "No new orders that session; resting orders and stops kept.",
-        act: false,
+        did: late
+          ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
+          : "No new orders that session; protective stops kept.",
+        act: late,
       };
     }
     case "correction":
@@ -515,11 +525,23 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: true,
       };
     case "clock":
+      // An alert has no code to tell the two apart, so its sentence does: runnerAlerts.fixture.json
+      // holds both, and the runner's own tests read it too.
+      return /couldn't be checked/.test(message)
+        ? {
+            what: "This server's clock couldn't be checked",
+            did: "No deployment starts until the check passes; one already running keeps running. The runner checks again each minute.",
+            act: true,
+          }
+        : {
+            what: "This server's clock was more than 2 seconds off the correct time",
+            did: "No deployment starts until the clock is corrected; one already running keeps running. Tell whoever runs the server.",
+            act: true,
+          };
+    case "held_unknown":
       return {
-        what: /can't be read/.test(message)
-          ? "The broker's clock couldn't be read"
-          : "This server's clock was more than 2 seconds off the broker's",
-        did: "The runner won't start it until the clocks agree; a running deployment keeps running.",
+        what: "The strategy can't make new decisions: the runner can't tell which stocks its account holds",
+        did: "It skips each session, but any protective stops it has keep working. Leaving it running doesn't fix this; stopping it sells nothing.",
         act: true,
       };
     case "protection":
@@ -534,6 +556,24 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "It stopped rather than guess. Resting orders and stops at the broker stay.",
         act: true,
       };
+    case "price_source":
+      return {
+        what: "Live prices stopped arriving for some or all of this strategy's stocks",
+        did: "Until they come back, orders and protective stops for those stocks can't fill, and a stop price reached in the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that the price provider has no outage, and that the key for market prices still works. If you don't run the server, tell whoever does.",
+        act: true,
+      };
+    case "never_filled":
+      return {
+        what: `${ticker}an order at the open${on ? ` on ${on}` : ""} was never filled`,
+        did: "No live price came for it that session, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order.",
+        act: false,
+      };
+    case "never_filled_failing":
+      return {
+        what: `${ticker}an order at the open${on ? ` on ${on}` : ""} was never filled`,
+        did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
+        act: true,
+      };
     case "order":
       return {
         what: `${ticker}an open order at the broker isn't one of this deployment's`,
@@ -542,8 +582,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "setup_failed":
       return {
-        what: "The runner couldn't set it up: its paper account's key file or its saved strategy couldn't be used",
-        did: "It wasn't started and its slot is free.",
+        what: "The runner couldn't set it up from what was saved when it was deployed",
+        did: "It wasn't started and its slot is free. Deploy the strategy again from a finished backtest, with its starting cash and account type.",
         act: true,
       };
     case "start_failed":
@@ -564,8 +604,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
     }
     case "liquidation_failed":
       return {
-        what: "The stop and sell couldn't run, so nothing was sold",
-        did: `The runner stopped trying. The paper account still holds its positions and open orders, and stays with this deployment until it sells everything.${message ? ` The runner said: ${message}` : ""}`,
+        what: "The stop and sell failed, so nothing was sold",
+        did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+        act: true,
+      };
+    case "liquidation_unknown":
+      return {
+        what: "The stop and sell isn't confirmed: the positions may or may not be sold",
+        did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
         act: true,
       };
     case "liquidate_failed":

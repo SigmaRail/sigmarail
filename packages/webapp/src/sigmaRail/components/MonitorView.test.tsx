@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
+import runnerAlerts from "../api/runnerAlerts.fixture.json";
 import { ApiError } from "../api/httpErrors";
 import { MonitorView } from "./MonitorView";
 
@@ -105,24 +106,36 @@ describe("Monitor agrees with Deploy's paper deployments (#896)", () => {
 
 describe("Monitor: a version check that fails after a start (#942 point 2)", () => {
   it("says what changed after the start, that it keeps running and a new start will be refused, from version_check's code", async () => {
-    renderMonitor([{ ...running, version_check: { code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version." } }]);
+    renderMonitor([{ ...running, version_check: { code: "validator_rejected", message: "Not approved for paper: the Validator review rejected this version." } }]);
     expect(await screen.findByTestId("approval-lapsed")).toHaveTextContent(
-      "Since this deployment started, the Validator rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
+      "Since this deployment started, the Validator review rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
     );
   });
 });
 
 describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
-  it("says nothing was sold, the account still holds its positions, and shows the runner's alert", async () => {
+  it("says nothing was sold and to sell at the broker, and shows the runner's alert", async () => {
     const failed = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed", requested_at: new Date(Date.now() - 300_000).toISOString() };
-    const message = "stop and sell: nothing was sold and the runner stopped trying: the keys file has no entry for this account.";
+    const message = runnerAlerts.liquidation_failed;
     jest.mocked(paper.fetchPaperDeployment).mockResolvedValue({
       ...failed,
       alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_failed", message, ticker: null, session: null }],
     } as never);
     renderMonitor([failed]);
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent(/nothing was sold\. The account still holds its positions/);
+    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
+  });
+
+  it("shows the runner's alert, and claims nothing about the sale, when its outcome isn't known", async () => {
+    const unknown = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown", requested_at: new Date(Date.now() - 300_000).toISOString() };
+    const message = runnerAlerts.liquidation_unknown;
+    jest.mocked(paper.fetchPaperDeployment).mockResolvedValue({
+      ...unknown,
+      alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_unknown", message, ticker: null, session: null }],
+    } as never);
+    renderMonitor([unknown]);
+    expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
+    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent("Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything.");
   });
 });
 

@@ -137,19 +137,38 @@ def _standing(decisions) -> ValidatorDecision | None:
     return standing or (decisions[0] if decisions else None)
 
 
-def validator_verdict(tenant, ir_id: str, content_hash: str) -> tuple[bool, bool, bool]:
-    """``(rejection_stands, accepted, overridden)`` on the version, for the promotion gate. Paper
+def validator_verdict(standing: ValidatorDecision | None) -> tuple[bool, bool, bool]:
+    """``(rejection_stands, accepted, overridden)`` of a version's :func:`standing_decision`. Paper
     needs the Validator's accept on the run's exact irId and hash, or an owner override of its
     rejection (owner, 2026-12-11; 0037 rule 4); a rejection no override names stands over any
     accept. ``overridden`` says the version is accepted through the owner's override, so the
     gate's checklist can say which happened (#963 review)."""
-    standing = standing_decision(tenant, ir_id, content_hash)
     if standing is None:
         return False, False, False
     if standing.decision == "reject":
         overridden = bool(standing.overrides.all())
         return not overridden, overridden, overridden
     return False, True, False
+
+
+def sign_off_recorded(standing: RiskSignOff | None) -> dict[str, str] | None:
+    """``{at, by}`` of a version's standing sign-off, ``by`` its declared label, or ``None``
+    (ADR 0103 rule 7)."""
+    return None if standing is None else {"at": standing.created_at.isoformat(), "by": standing.label}
+
+
+def validator_recorded(standing: ValidatorDecision | None) -> dict[str, str] | None:
+    """``{at, by}`` of a version's standing Validator decision, ``by`` its declared label, or of the
+    owner's latest override of it, which has no label; ``None`` when nothing is on record (ADR 0103
+    rule 7)."""
+    from .deployments import OVERRIDE_BY
+
+    if standing is None:
+        return None
+    override = max(standing.overrides.all(), key=lambda o: o.created_at, default=None)
+    if override is not None:
+        return {"at": override.created_at.isoformat(), "by": OVERRIDE_BY}
+    return {"at": standing.created_at.isoformat(), "by": standing.label}
 
 
 def admission_evidence(tenant, ir_id: str, content_hash: str) -> dict[str, Any]:
@@ -243,7 +262,11 @@ def record_validator_decision(tenant, user, *, ir_id, content_hash, decision, ru
     content_hash = str(content_hash).strip()
     run_ids = list(dict.fromkeys(str(r).strip() for r in (run_ids or []) if str(r).strip()))
     if not run_ids:
-        return _refused("invalid_input", "runIds names the runs the Validator reproduced or examined.")
+        return _refused(
+            "invalid_input",
+            "A Validator review must name at least one run of this version that the reviewer reproduced or examined. "
+            "List the run IDs in runIds.",
+        )
     found = set(WorkspaceBacktestReference.objects.filter(
         tenant=tenant, ir_id=strategy.ir_id, strategy_content_hash=content_hash, run_id__in=run_ids,
     ).values_list("run_id", flat=True))
@@ -262,13 +285,13 @@ def override_rejection(tenant, user, *, rejection_id, reason) -> dict[str, Any]:
     action: its mutation is no Apollo operation, so the MCP can't call it."""
     if not TenantMembership.objects.filter(tenant=tenant, user=user, role=TenantUserRole.OWNER,
                                            is_accepted=True).exists():
-        return _refused("owner_only", "Only the workspace's owner may override a Validator rejection.")
+        return _refused("owner_only", "Only the workspace's owner can override a Validator review's rejection.")
     reason, refused = _text(reason, "reason")
     if refused:
         return refused
     rejection = ValidatorDecision.objects.filter(tenant=tenant, id=_uuid(rejection_id)).first()
     if rejection is None:
-        return _refused("not_found", "No Validator decision with that rejectionId in this workspace.")
+        return _refused("not_found", "That rejection wasn't found in this workspace. Reload the page and try again.")
     if rejection.decision != "reject":
         return _refused("not_a_rejection", "Only a rejection can be overridden.")
     row = ValidatorOverride.objects.create(tenant=tenant, user=user, rejection=rejection, reason=reason)
@@ -277,9 +300,14 @@ def override_rejection(tenant, user, *, rejection_id, reason) -> dict[str, Any]:
 
 def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]:
     """A strategy's sign-offs, Validator decisions and overrides, newest first, with what stands
-    on each version (ADR 0036 rule 5, 0037 rule 5). ``content_hash`` narrows it to one version."""
+    on each version (ADR 0036 rule 5, 0037 rule 5). ``content_hash`` narrows it to one version.
+
+    ``reviews`` is the Risk and Validator entries of ``content_hash``, or of the current saved version
+    without one (ADR 0103 rule 7). It is empty for a hash that isn't a saved version of the strategy."""
+    from . import promotion_records
     from .deployments import _accessible_strategy
 
+    content_hash = str(content_hash or "").strip()
     strategy = _accessible_strategy(tenant, user, str(ir_id or "").strip())
     if strategy is None:
         return _refused("not_found", "No version 3 strategy with that irId that you may use in this workspace.")
@@ -295,6 +323,9 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
     versions = {h: _standing(rows) for h, rows in by_hash.items()}
     hashes = sorted({*sign_offs.values_list("content_hash", flat=True), *versions})
     saved = strategy_store.first_saved((strategy, h) for h in [*hashes, strategy.content_hash])  # ADR 0026 rule 7
+    reviewed = content_hash or strategy.content_hash
+    is_saved = reviewed == strategy.content_hash or reviewed in hashes or StrategyRevision.objects.filter(
+        strategy=strategy, content_hash=reviewed).exists()
     return {
         "ok": True,
         "ir_id": strategy.ir_id,
@@ -313,6 +344,7 @@ def version_records(tenant, user, *, ir_id, content_hash=None) -> dict[str, Any]
             }
             for h in hashes
         ],
+        "reviews": promotion_records.reviews(tenant, strategy.ir_id, reviewed) if is_saved else [],
         "sign_offs": [_sign_off_fields(row) for row in sign_offs.select_related(
             "user__profile", "withdrawal__user__profile")],
         "decisions": [_decision_fields(row) for row in decisions],
@@ -329,5 +361,5 @@ def _uuid(value) -> str | None:
 
 
 __all__ = ["admission_evidence", "override_rejection", "record_sign_off", "record_validator_decision",
-           "run_evidence", "standing_decision", "standing_sign_off", "validator_verdict", "version_records",
-           "withdraw_sign_off"]
+           "run_evidence", "sign_off_recorded", "standing_decision", "standing_sign_off", "validator_recorded",
+           "validator_verdict", "version_records", "withdraw_sign_off"]

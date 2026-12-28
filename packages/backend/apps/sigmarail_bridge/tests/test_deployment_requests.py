@@ -405,7 +405,7 @@ def test_a_start_cancels_a_pending_sale_only_when_asked_to(setup):
     assert (row.requested_action, row.runner_status) == ("start", "")
 
 
-@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed"])
+@pytest.mark.parametrize("ended_sale", ["partially_liquidated", "liquidation_failed", "liquidation_unknown"])
 def test_a_start_after_a_partial_or_given_up_sale_cancels_nothing_pending(setup, ended_sale):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _record(deployment_id, requested_action="stop_and_liquidate", runner_status=ended_sale)

@@ -35,7 +35,8 @@ import { IdBadge } from "./IdBadge";
 import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
-import { approvalChecks, nextFromChecks } from "../lib/runApproval";
+import { ReviewCheck } from "./ReviewCheck";
+import { approvalChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
 import { runHeadline, runMeasures, runVersion, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { MeasureRow } from "./MeasureRow";
@@ -127,15 +128,15 @@ export function DeploymentRow({
 }) {
   const heard = ageWords(deployment.heartbeat_at);
   const lapse = failingVersionCheck(deployment);
-  // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
-  const saleFailed = deployment.runner_status === "liquidation_failed";
+  // A sale that gave up: its alert says what to do, so the row shows it (#942 point 1).
+  const saleFailed = ["liquidation_failed", "liquidation_unknown"].includes(deployment.runner_status ?? "");
   const detailQuery = useQuery({
     queryKey: ["paper-deployment", deployment.deployment_id],
     queryFn: () => fetchPaperDeployment(deployment.deployment_id),
     enabled: saleFailed,
   });
   const failure = saleFailed
-    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === "liquidation_failed")?.message
+    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message
     : null;
   return (
     <Button
@@ -280,7 +281,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
               {members.length ? members.join(", ") : "none"}
             </p>
             <div>
-              <span className="text-ink-muted">Orders ({orders.length}){orders.length ? ":" : ": none"}</span>
+              <span className="text-ink-muted">Orders placed at the decision ({orders.length})</span>
               {orders.length ? (
                 <ul className="ml-3 list-disc">
                   {orders.map((order, index) => (
@@ -519,7 +520,7 @@ function DeploymentMonitor({
               <>
                 <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
                   <p className="mt-1 text-[11px] text-ink-muted">
-                    A skipped session places no new orders; its resting orders and stops keep working.
+                    A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.
                   </p>
                 </Learnable>
                 <ul className="mt-1 space-y-1">
@@ -797,11 +798,12 @@ export function PromotePanel({
               )}
               {selectedRun.ir_id ? (
                 <div className="mt-2">
-                  {/* The same chip and Next line as the run's own page (#949 point 1). */}
+                  {/* The same chip as the run's own page (#949 point 1). A failing check's next step is
+                      in the checklist below, so there is no Next line then (#999). */}
                   <StageBar
                     irId={selectedRun.ir_id}
                     current="paper"
-                    paper={verdict ? { verdict, next: nextFromChecks(approval) ?? undefined } : undefined}
+                    paper={verdict ? { verdict, next: approval?.some((check) => !check.passed) ? null : undefined } : undefined}
                   />
                 </div>
               ) : null}
@@ -837,10 +839,8 @@ export function PromotePanel({
                       <span aria-hidden="true" className={check.passed ? "text-accent" : "font-semibold text-danger"}>
                         {check.passed ? "✓" : "✕"}
                       </span>
-                      <span className={check.passed ? "text-ink-muted" : "text-ink"}>
-                        <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
-                        {check.message}
-                      </span>
+                      <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
+                      <ReviewCheck check={check} />
                     </li>
                   ))}
                 </ul>
@@ -902,7 +902,8 @@ export function PromotePanel({
                   </Select>
                   <p id="deploy-account-type-hint" className="mt-1.5 text-xs text-muted-foreground">
                     Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash
-                    account, the next trading day; in a margin account, at once.
+                    account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a
+                    cash account may refuse a purchase that the backtest made.
                   </p>
                 </div>
               </div>

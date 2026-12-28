@@ -170,7 +170,7 @@ describe("Deploy to paper (#883)", () => {
     expect(cashField()).toHaveAccessibleDescription("The cash the simulated account holds when the deployment first starts.");
     expect(typeField()).toHaveTextContent(/^Choose an account type$/);
     expect(typeField()).toHaveAccessibleDescription(
-      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once.",
+      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a cash account may refuse a purchase that the backtest made.",
     );
     fireEvent.keyDown(typeField(), { key: "Enter" });
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Cash", "Margin"]);
@@ -299,7 +299,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   it("shows the runner's status, how long since it reported, and the account it started with (#1576)", async () => {
     renderPanel({ deployments: [deployment({ runner_status: "clock_alert", starting_cash: 25000.5, account_type: "margin" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
-    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's"));
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("Running, but this server's clock couldn't be checked, or is more than 2 seconds off"));
     expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent("just now");
     expect(within(monitor).getByTestId("starting-cash").textContent).toBe("$25,000.50");
     expect(within(monitor).getByTestId("account-type").textContent).toBe("Margin, no real money");
@@ -343,11 +343,12 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
     expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
-    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
     const skipped = within(monitor).getByTestId("deployment-skipped");
     expect(skipped).toHaveTextContent("Skipped sessions (1)");
+    expect(skipped).toHaveTextContent("A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.");
     expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
@@ -526,21 +527,26 @@ describe("while the gate is checked or can't be (#923 review)", () => {
 
 describe("what a run still needs for paper: the gate's served checks (#904, ADR 0103 rule 3)", () => {
   const CHECKS = [
-    { area: "validator", passed: false, code: "validator_rejected", message: "The Validator rejected this version of the strategy.",
-      next: "Change the strategy, run a new backtest and ask the Validator to review the new version, or ask the owner to override the rejection." },
-    { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
+    { area: "validator", title: "Validator review", passed: false, code: "validator_rejected", message: "The Validator review rejected this version.",
+      next: "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+      actor: "you", recorded: { at: "2026-12-10T15:00:00Z", by: "Pat's review" } },
+    { area: "costs", title: "Trading costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null, actor: null, recorded: null },
   ];
 
   it("lists each area under the gate's sentence, in its order and words, and says every next step once", async () => {
-    renderPanel({ gate: { ok: false, code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy.", checks: CHECKS } });
+    renderPanel({ gate: { ok: false, code: "validator_rejected", message: `Not approved for paper: the Validator review rejected this version. ${CHECKS[0].next}`, checks: CHECKS } });
     // The first failing check says the gate's sentence, so the verdict leads the list instead.
     expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet. What's done and what's missing:");
     const list = await screen.findByTestId("approval-checklist");
     expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-validator", "approval-costs"]);
     expect(within(list).getByTestId("approval-validator")).toHaveAttribute("data-met", "false");
-    expect(within(list).getByTestId("approval-validator")).toHaveTextContent(`Missing: ${CHECKS[0].message}`);
-    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(`Done: ${CHECKS[1].message}`);
-    expect(screen.getByTestId("deploy-selected-run")).toHaveTextContent(CHECKS[0].next!);
+    expect(within(list).getByTestId("approval-validator")).toHaveTextContent(
+      `Missing: Validator review The Validator review rejected this version. ${CHECKS[0].next}Recorded 10 Dec 2026 by Pat's review`,
+    );
+    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(/Done: Trading costs This run's trading costs are stated\.$/);
+    // The next step is said once, in the checklist, so the stage bar has no Next line (#999).
+    expect(screen.queryByTestId("stage-next")).toBeNull();
+    expect(screen.getByTestId("deploy-selected-run").textContent!.split(CHECKS[0].next!)).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/Risk|validator_rejected/);
   });
 
@@ -548,6 +554,8 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
     renderPanel({ gate: { ok: false, code: "job_not_done", message: "Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest.", checks: [] } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest."));
     expect(screen.queryByTestId("approval-checklist")).toBeNull();
+    // With no checklist, the stage bar keeps its Next line (#999).
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Only a finished backtest can go to paper/);
   });
 
   it("shows no checklist when the approval records couldn't be read (not_promoted), and says so once", async () => {
@@ -563,7 +571,7 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
 
 describe("Deploy's notes and Learn topics (#896 review)", () => {
   it("says an unpromoted run isn't approved, in the gate's sentence, and offers no deploy", async () => {
-    const message = "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. Ask the Validator to review this version.";
+    const message = "Not approved for paper yet: this version has no Validator review. Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.";
     renderPanel({ gate: { ok: false, code: "validator_accept_missing", message } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(message));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
@@ -635,7 +643,7 @@ describe("The engine's report and each session's record (#883)", () => {
     const record = await within(decided).findByTestId("session-record");
     expect(record).toHaveTextContent("Members (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed at the decision (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 

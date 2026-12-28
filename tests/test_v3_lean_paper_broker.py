@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -51,6 +52,7 @@ lean = pytest.mark.skipif(
 
 ALGORITHM = Path(__file__).resolve().parent / "support" / "lean_paper_broker.py"
 TICKER = "SYNPB"
+MARKET_HOURS = Path("data", "market-hours", "market-hours-database.json")
 EQUITY_HOURS = "Equity-usa-[*]"
 DAYS = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
 MINUTE = timedelta(minutes=1)
@@ -84,10 +86,10 @@ def next_open(now: datetime) -> datetime:
     return floor if floor == earliest else floor + MINUTE
 
 
-def write_market_hours(path: Path, zone: str, opens: datetime) -> None:
-    """Open every US equity at ``opens`` (exchange time) until 20:00, on all seven days, no holidays."""
+def write_market_hours(path: Path, zone: str, opens: datetime, end: str = "20:00:00") -> None:
+    """Open every US equity at ``opens`` (exchange time) until ``end``, on all seven days, no holidays."""
     hours = json.loads(path.read_text())
-    session = {"start": opens.strftime("%H:%M:%S"), "end": "20:00:00", "state": "market"}
+    session = {"start": opens.strftime("%H:%M:%S"), "end": end, "state": "market"}
     hours["entries"][EQUITY_HOURS] = {
         "dataTimeZone": zone, "exchangeTimeZone": zone, **{day: [session] for day in DAYS},
         "holidays": [], "earlyCloses": {},
@@ -114,24 +116,37 @@ class Start:
 
 
 def start_lean(work: Path, stage: str, cash: float, holdings: list[dict[str, Any]], limit: int) -> Start:
-    """Run the image once. ``limit`` (seconds) ends LEAN inside the container, whatever happens here."""
-    image = os.environ["SIGMARAIL_LEAN_IMAGE"]
-    for name in ("project", "results", "storage"):
-        (work / name).mkdir(parents=True)
+    (work / "project").mkdir(parents=True)
     shutil.copy(ALGORITHM, work / "project" / "main.py")
-    shutil.copytree(LEAN_DATA, work / "data", ignore=shutil.ignore_patterns("README.md"))
+    copy_data(work)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     zone, offset = noon_zone(now)
     opens = next_open(now + offset)
-    write_market_hours(work / "data" / "market-hours" / "market-hours-database.json", zone, opens)
+    write_market_hours(work / MARKET_HOURS, zone, opens)
+    records, log = launch(work, suite="paper-broker", stage=stage, type_name="PaperBrokerProof",
+                          parameters={"stage": stage, "ticker": TICKER, "time_zone": zone},
+                          cash=cash, holdings=holdings, limit=limit)
+    return Start(records, log, opens, opens - offset)
+
+
+def copy_data(work: Path) -> None:
+    shutil.copytree(LEAN_DATA, work / "data", ignore=shutil.ignore_patterns("README.md"))
+
+
+def launch(work: Path, *, suite: str, stage: str, type_name: str, parameters: dict[str, str], cash: float,
+           holdings: list[dict[str, Any]], limit: int) -> tuple[list[dict[str, Any]], str]:
+    """Run the image once on ``work``'s project and data; the algorithm's records and LEAN's log."""
+    image = os.environ["SIGMARAIL_LEAN_IMAGE"]
+    for name in ("results", "storage"):
+        (work / name).mkdir()
     config = {
         "environment": "paper",
         "environments": {"paper": LIVE},
-        "algorithm-id": f"paper-broker-{stage}",
-        "algorithm-type-name": "PaperBrokerProof",
+        "algorithm-id": f"{suite}-{stage}",
+        "algorithm-type-name": type_name,
         "algorithm-language": "Python",
         "algorithm-location": "/LeanCLI/main.py",
-        "parameters": {"stage": stage, "ticker": TICKER, "time_zone": zone},
+        "parameters": parameters,
         "live-cash-balance": json.dumps([{"Amount": cash, "Currency": "USD"}]),
         "live-holdings": json.dumps(holdings),
         "data-folder": "/Lean/Data",
@@ -156,18 +171,37 @@ def start_lean(work: Path, stage: str, cash: float, holdings: list[dict[str, Any
     }
     (work / "config.json").write_text(json.dumps(config, indent=1))
 
-    name = f"sigmarail-test-paper-broker-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    command = [
-        "docker", "run", "--rm", "--name", name, "--network", "none",
-        "--label", "org.sigmarail.purpose=test", "--label", "org.sigmarail.suite=paper-broker",
+    name = container_name(suite)
+    command = docker_command(name, suite=suite, image=image, limit=limit, options=[
         "-e", "PYTHONPATH=/LeanCLI", "-e", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{work / 'project'}:/LeanCLI:ro", "-v", f"{work / 'results'}:/Results",
         "-v", f"{work / 'data'}:/Lean/Data", "-v", f"{work / 'storage'}:/Storage",
         "-v", f"{work / 'config.json'}:/Lean/Launcher/config.json:ro",
+    ], arguments=["--config", "/Lean/Launcher/config.json"])
+    return run_lean(command, name, stage=stage, limit=limit, work=work, results=work / "results")
+
+
+def container_name(suite: str) -> str:
+    return f"sigmarail-test-{suite}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+def docker_command(name: str, *, suite: str, image: str, limit: int, options: Sequence[str],
+                   arguments: Sequence[str]) -> list[str]:
+    """A test container with no network. ``limit`` (seconds) ends LEAN inside it, whatever happens
+    here; ``arguments`` are the launcher's."""
+    return [
+        "docker", "run", "--rm", "--name", name, "--network", "none",
+        "--label", "org.sigmarail.purpose=test", "--label", f"org.sigmarail.suite={suite}",
+        *options,
         # The image's own entrypoint is `dotnet QuantConnect.Lean.Launcher.dll`.
         "--entrypoint", "timeout", image, "--kill-after=10", str(limit),
-        "dotnet", "QuantConnect.Lean.Launcher.dll", "--config", "/Lean/Launcher/config.json",
+        "dotnet", "QuantConnect.Lean.Launcher.dll", *arguments,
     ]
+
+
+def run_lean(command: list[str], name: str, *, stage: str, limit: int, work: Path,
+             results: Path) -> tuple[list[dict[str, Any]], str]:
+    """Run the container to its end; the algorithm's records from ``results``, and LEAN's log."""
     log_file = work / "lean-backtest.log"  # the name CI uploads after a failure
     try:
         with log_file.open("w") as out:
@@ -175,7 +209,7 @@ def start_lean(work: Path, stage: str, cash: float, holdings: list[dict[str, Any
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
     log = log_file.read_text(errors="replace")
-    records_file = work / "results" / "records.jsonl"
+    records_file = results / "records.jsonl"
     records = [json.loads(line) for line in records_file.read_text().splitlines()] if records_file.exists() else []
     print(f"\n{stage} start: exit {code}")
     for record in records:
@@ -184,7 +218,7 @@ def start_lean(work: Path, stage: str, cash: float, holdings: list[dict[str, Any
     # `timeout` exits 124 when it had to stop LEAN; the account is the algorithm's last record.
     finished = code != 124 and any(r["kind"] == "account" for r in records)
     assert finished, f"LEAN exited {code} before the end; last records: {records[-5:]}\n{log[-12000:]}"
-    return Start(records, log, opens, opens - offset)
+    return records, log
 
 
 @pytest.fixture(scope="module")

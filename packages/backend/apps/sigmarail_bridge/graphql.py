@@ -445,15 +445,21 @@ class Query(graphene.ObjectType):
         content_hash=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
-            "A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest "
+            "A strategy's Risk sign-offs, Validator review decisions and owner overrides (ADR 0036, 0037), newest "
             "first. versions lists, per content hash, the sign-off that stands (none withdrawn), the Validator "
-            "decision that stands (a rejection no owner override names, else the latest decision) and whether an "
-            "owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
+            "review decision that stands (a rejection no owner override names, else the latest decision) and whether "
+            "an owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
             "recorded_by (the member's name, else their email) beside its declared label. "
             "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
             "version when it was admitted; backtest job, run and report reads give each run's evidence. "
             "versions[].saved_at and current_saved_at are when that version was first saved, in UTC (ISO 8601), "
-            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
+            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). "
+            "reviews is the Risk review and the Validator review of the version contentHash names, or of the current "
+            "saved version without it: {area, title, passed, code, message, next, actor, recorded}, area being risk "
+            "or validator. code, next and actor are null when it passes. actor is who takes the next step: "
+            "risk_review, validator_review or you. recorded is {at, by} for the sign-off, decision or owner override "
+            "that stands on the version, or null. title, message and next are words to show, never to match. reviews "
+            "is empty when contentHash is not a saved version of the strategy (ADR 0103)."
         ),
     )
     sigmarail_strategy_try_edit = GenericScalar(
@@ -616,10 +622,16 @@ class Query(graphene.ObjectType):
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
             "portfolio, risk, execution, series or trade. Every view except series and trade returns at most 260 "
             "sessions per read from the session from or the cursor through to, optionally only for tickers. "
-            "The series view returns the whole run in one read, without pages: for each session, the strategy's "
-            "equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at "
-            "100; the drawdown of each; and the share of equity invested. Drawdowns and the share invested are "
-            "fractions (0.12 = 12%). A run of more than 1,000 sessions returns the reason and no lines. "
+            "The series view covers the whole run in one read, without pages. For each session returned it "
+            "gives the strategy's equity in dollars; the total return of the strategy and of the benchmark, "
+            "each as a line starting at 100; the drawdown of each; the share of equity invested; and whether "
+            "the strategy's risk switch (its market regime) was on, as the run recorded it for that session. "
+            "Drawdowns and the share invested are fractions (0.12 = 12%). A run of up to 1,000 sessions "
+            "returns every session. A longer run is shortened to at most 1,000 sessions, which always include "
+            "the first and last sessions and every line's highs, lows and deepest drawdown. The answer says "
+            "how many sessions the run has, how many are drawn, and whether it was shortened. In a shortened "
+            "run, don't count sessions or risk switch changes from the rows, because some sessions are left "
+            "out. A risk switch the run didn't record is unknown, not off, and the answer says so. "
             "The trade view explains one trade of a backtest: pass one ticker, and the session of the "
             "trade's first fill as entrySession. It returns what the run recorded, in order: the screen, "
             "the Alpha rule, the Portfolio target and any limit that cut it, the orders and fills, each "
@@ -642,7 +654,17 @@ class Query(graphene.ObjectType):
         run_id_a=graphene.String(required=True),
         run_id_b=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Compare two tenant-owned backtest reports and their principal performance metrics.",
+        description=(
+            "Compare two finished backtests of one workspace. Read differences first: it says in sentences "
+            "which sessions the runs share, and how their strategy, version, period, costs, benchmark and "
+            "starting cash differ. shared_sessions covers only the sessions both runs have: how many, the "
+            "first and last, and for each run its total return, its max drawdown and its line, which starts "
+            "at 100 from the run's equity just before the first shared session. Returns and drawdowns there "
+            "are fractions (0.12 = 12%), and max drawdown is measured from each session's close. run_a, run_b "
+            "and diff cover each whole run: diff gives run A's value, run B's value and B minus A, so when "
+            "the periods differ its figures aren't like for like. When the runs can't be compared, or one "
+            "isn't finished, reason says why and shared_sessions has no figures; go by reason, not by error."
+        ),
     )
     sigmarail_live_deployments = GenericScalar(
         limit=graphene.Int(),
@@ -683,7 +705,9 @@ class Query(graphene.ObjectType):
             "whether that folder was available, not_started or unavailable. It also returns sessions "
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
-            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
+            "next_session, null when not yet reported, and clock_skew_seconds: how many seconds this server's "
+            "clock is ahead of a public time server's (negative when behind), at the runner's last check. It is null "
+            "when there was no check yet or the time server gave no usable answer. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
@@ -1812,25 +1836,40 @@ class Query(graphene.ObjectType):
         from django.db.models import Q
         from .models import WorkspaceBacktestReference
         from sigmarail.features.backtest_report import get_backtest_report
+        from sigmarail.features.run_compare import NOT_FOUND, compare_runs, unfinished
 
         run_ids = [str(run_id_a).strip(), str(run_id_b).strip()]
-        if not all(run_ids) or any(
-            not WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
-                Q(run_id=run_id) | Q(job_id=run_id)
-            ).exists()
+        rows = [
+            WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(Q(run_id=run_id) | Q(job_id=run_id)).first()
+            if run_id else None
             for run_id in run_ids
-        ):
-            return {"error": "One or more backtest runs were not found.", "code": "not_found"}
+        ]
+        if None in rows:  # Neither run's state is told, not even one the workspace owns.
+            return {"error": "One or more backtest runs were not found.", "code": "not_found", "reason": NOT_FOUND}
         client = _clickhouse_client()
         try:
             reports = [get_backtest_report(client, run_id) for run_id in run_ids]
+            if any("error" in report or report.get("status") == "failed" for report in reports):
+                shared = unfinished(
+                    [{"status": row.status, "error_message": row.error_message} for row in rows], reports)
+            else:
+                shared = compare_runs(client, [
+                    {"run_id": run_id, "strategy_id": row.ir_id, "strategy_hash": row.strategy_content_hash,
+                     "strategy": row.strategy_snapshot, "configuration": row.configuration}
+                    for run_id, row in zip(run_ids, rows, strict=True)
+                ])
         finally:
             client.close()
+        shared["run_states"] = {
+            key: "failed" if report.get("status") == "failed" else row.status
+            for key, row, report in zip(("run_a", "run_b"), rows, reports, strict=True)
+        }
         for index, report in enumerate(reports):
             if "error" in report:
-                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code")}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code"), **shared}
             if report.get("status") == "failed":
-                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed"}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed",
+                        **shared}
         metrics_a = reports[0].get("metrics", {})
         metrics_b = reports[1].get("metrics", {})
         comparable = (
@@ -1851,6 +1890,7 @@ class Query(graphene.ObjectType):
             "run_a": {"run_id": reports[0].get("run_id"), "ir_id": reports[0].get("ir_id"), "period": reports[0].get("period")},
             "run_b": {"run_id": reports[1].get("run_id"), "ir_id": reports[1].get("ir_id"), "period": reports[1].get("period")},
             "diff": diff,
+            **shared,
         }
 
     @staticmethod
@@ -2343,8 +2383,10 @@ class Mutation(graphene.ObjectType):
             "whether it did. Paper only: no real money. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
             "A start's promotion_gate answer carries checks: once the run's own checks pass, for a paper start, one "
-            "entry per approval area in the order validator, costs, each {area, passed, code, message, next} (code "
-            "and next null when it passes; message and next are sentences to show, never to match). code is the "
+            "entry per approval area in the order validator, costs, each {area, title, passed, code, message, next, "
+            "actor, recorded} (code, next and actor null when it passes; title, message and next are words to show, "
+            "never to match). actor is who takes the next step: validator_review or you. recorded is {at, by} for "
+            "the Validator review decision or owner override that stands on the version, or null. code is the "
             "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
@@ -2384,10 +2426,11 @@ class Mutation(graphene.ObjectType):
         label=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs "
-            "of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. "
-            "Paper needs the Validator's accept on the version; a rejection blocks paper until the owner "
-            "overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades."
+            "Record a Validator review's decision on one strategy version (ADR 0037): accept or reject, the runs "
+            "of that version the reviewer reproduced or examined (runIds), and, for a rejection, one or more "
+            "reasons. A paper start needs a Validator review that accepted the version or, if any review rejected "
+            "it, the workspace owner's override of each rejection; a later accept doesn't clear a rejection. "
+            "Records only; it never promotes or trades."
         ),
     )
     sigmarail_override_validator_rejection = GenericScalar(
@@ -2395,8 +2438,8 @@ class Mutation(graphene.ObjectType):
         reason=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio "
-            "action only: no MCP tool calls it."
+            "The workspace's owner overrides one rejection from a Validator review, with a reason (ADR 0037 rule 4). "
+            "A Studio action only: no MCP tool calls it."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(

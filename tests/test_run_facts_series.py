@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import pytest
 
 from sigmarail.artifact_codec import encode
+from sigmarail.features import run_facts
 from sigmarail.features.run_facts import get_paper_run_facts, get_run_facts
 
 RUN_ID = "00000000-0000-0000-0000-000000001554"
@@ -27,6 +28,9 @@ TICKERS_REFUSED = ("Tickers can't be used with the overview or series view, beca
 PAPER = "A paper deployment's record doesn't hold the account after each close, so it has no lines."
 NO_EQUITY = {"equity": NO_ACCOUNT, "strategy_line": NO_ACCOUNT, "strategy_drawdown": NO_ACCOUNT,
              "exposure": NO_EXPOSURE}
+NO_RISK_SWITCH = ("This run recorded no risk switch, so whether one was on is unknown for every session. The strategy "
+                  "may not have one.")
+NO_RISK_SWITCH_HERE = "The run recorded no risk switch for this session, so whether it was on is unknown."
 NO_RECORD = "This run has no session record, so its lines can't be drawn. Its report is still available."
 
 
@@ -83,7 +87,7 @@ def test_each_session_has_equity_both_lines_both_drawdowns_and_exposure():
     facts = _series(RECORD)
 
     assert set(facts["rows"][0]) == {"session", "equity", "strategy_line", "benchmark_line", "strategy_drawdown",
-                                     "benchmark_drawdown", "exposure", "unknown"}
+                                     "benchmark_drawdown", "exposure", "regime_on", "unknown"}
     assert _column(facts, "session") == _days(4)
     assert _column(facts, "equity") == [990.0, 1100.0, 880.0, 1210.0]
     assert _column(facts, "strategy_line") == pytest.approx([99.0, 110.0, 88.0, 121.0])
@@ -109,6 +113,7 @@ def test_a_long_run_returns_every_session_in_one_read(sessions):
     assert facts["rows"][-1]["equity"] == 999.0 + sessions
     assert (facts["sessions_total"], facts["from"], facts["to"]) == (sessions, "2024-01-01", _days(sessions)[-1])
     assert (facts["next_cursor"], facts["page_limit"]) == (None, None)
+    assert (facts["sessions_drawn"], facts["shortened"]) == (sessions, None)
 
 
 def test_the_whole_run_comes_back_whatever_range_is_asked_for():
@@ -139,12 +144,130 @@ def test_the_record_is_read_once():
     assert client.queries == 1
 
 
-def test_a_run_of_more_than_1000_sessions_returns_the_reason_and_no_lines():
-    facts = _series(_record([1000.0] * 2769, [0.0] * 2769, [400.0] * 2769))
+LINES = ("equity", "strategy_line", "benchmark_line", "strategy_drawdown", "benchmark_drawdown", "exposure")
 
-    assert facts["rows"] == [] and facts["sessions_total"] == 2769
-    assert facts["reason"] == ("This run has 2,769 sessions. Lines for runs of more than 1,000 sessions can't be "
-                               "drawn yet. Its report is still available.")
+
+def _long_record() -> dict:
+    """2,769 sessions that rise and fall a little every few days, with single sessions that stand out.
+
+    Equity repeats 1000 to 1006, the benchmark 400 to 402, and the share invested 0.50 to 0.54.
+    """
+    count = 2769
+    equity = [1000.0 + i % 7 for i in range(count)]
+    closes = [400.0 + i % 3 for i in range(count)]
+    invested = [0.5 + i % 5 / 100 for i in range(count)]
+    equity[900], equity[2000], equity[2500] = 600.0, 990.0, 1500.0
+    closes[1100], closes[1900], closes[2600] = 200.0, 350.0, 500.0
+    invested[300], invested[1300], invested[1700] = 1.0, -0.5, 0.7
+    return _record(equity, [e * (1 - share) for e, share in zip(equity, invested)], closes)
+
+
+def test_a_run_of_2769_sessions_is_shortened_over_its_whole_span_and_says_so():
+    facts = _series(_long_record())
+
+    drawn = len(facts["rows"])
+    assert 900 < drawn <= 1000
+    assert (facts["sessions_total"], facts["sessions_drawn"], facts["reason"]) == (2769, drawn, None)
+    assert facts["shortened"] == (
+        f"This run has 2,769 sessions, and {drawn} of them are drawn. They include the first and last sessions, and "
+        "every line's highs, lows and deepest drawdown.")
+    assert (facts["from"], facts["to"]) == (_days(2769)[0], _days(2769)[-1])
+    sessions = _column(facts, "session")
+    assert (sessions[0], sessions[-1]) == (_days(2769)[0], _days(2769)[-1])
+    assert sessions == sorted(set(sessions))
+    # No long stretch is left out: at most 60 days from one drawn session to the next.
+    assert max((date.fromisoformat(b) - date.fromisoformat(a)).days for a, b in zip(sessions, sessions[1:])) <= 60
+
+
+@pytest.mark.parametrize("line, session, value", [
+    ("equity", 900, 600.0), ("equity", 2000, 990.0), ("equity", 2500, 1500.0),
+    ("strategy_line", 900, 60.0), ("strategy_line", 2000, 99.0), ("strategy_line", 2500, 150.0),
+    ("strategy_drawdown", 900, 1 - 600 / 1006), ("strategy_drawdown", 2000, 1 - 990 / 1006),
+    ("benchmark_line", 1100, 50.0), ("benchmark_line", 1900, 87.5), ("benchmark_line", 2600, 125.0),
+    ("benchmark_drawdown", 1100, 1 - 200 / 402), ("benchmark_drawdown", 1900, 1 - 350 / 402),
+    ("exposure", 300, 1.0), ("exposure", 1300, -0.5), ("exposure", 1700, 0.7),
+])
+def test_a_single_session_that_stands_out_in_a_long_run_is_drawn(line, session, value):
+    rows = {row["session"]: row for row in _series(_long_record())["rows"]}
+
+    assert rows[_days(2769)[session]][line] == pytest.approx(value)
+
+
+def test_a_shortened_run_has_the_full_series_values_highs_lows_and_deepest_drawdowns(monkeypatch):
+    drawn = _series(_long_record())["rows"]
+    monkeypatch.setattr(run_facts, "SERIES_MAX_SESSIONS", 2769)
+    full = _series(_long_record())["rows"]
+
+    assert len(full) == 2769
+    by_session = {row["session"]: row for row in full}
+    assert drawn == [by_session[row["session"]] for row in drawn]
+    assert drawn[-1] == full[-1]
+    for line in LINES:
+        values, kept = [row[line] for row in full], [row[line] for row in drawn]
+        assert (max(kept), min(kept)) == (max(values), min(values)), line
+    # Each deepest drawdown keeps the high it fell from: $1,006, last on session 895, and a close of 402.
+    assert _days(2769)[895] in {row["session"] for row in drawn}
+    assert max(row["benchmark_line"] for row in drawn if row["session"] < _days(2769)[1100]) == pytest.approx(100.5)
+
+
+def test_a_long_run_always_gives_the_same_sessions():
+    first = _series(_long_record())
+
+    assert first["rows"] and _series(_long_record()) == first
+
+
+def test_a_run_of_1001_sessions_is_shortened():
+    facts = _series(_record([1000.0 + i % 7 for i in range(1001)], [0.0] * 1001, [400.0 + i % 3 for i in range(1001)]))
+
+    assert facts["sessions_total"] == 1001 and facts["sessions_drawn"] == len(facts["rows"]) <= 1000
+    assert facts["shortened"].startswith("This run has 1,001 sessions, and ")
+
+
+def test_a_long_run_with_unknown_values_and_no_benchmark_keeps_its_strategys_highs_and_lows():
+    record = _long_record()
+    del record["benchmark"]
+    for session in record["sessions"][100:200]:
+        session["equity"] = None
+    record["sessions"][-1]["equity"] = None
+
+    facts = _series(record)
+
+    assert len(facts["rows"]) <= 1000
+    known = [value for value in _column(facts, "equity") if value is not None]
+    assert (min(known), max(known)) == (600.0, 1500.0)
+    assert (facts["rows"][-1]["session"], facts["rows"][-1]["equity"]) == (_days(2769)[-1], None)
+    assert set(_column(facts, "benchmark_line")) == {None}
+
+
+def _with_switch(record, recorded):
+    """The record with a decision on each of these days: the switch's state, or None for none recorded."""
+    return {**record, "slot_records": [
+        {"session": day} if on is None else {"session": day, "regime": {"score": 0.5, "on": on, "market_row": True}}
+        for day, on in recorded.items()]}
+
+
+@pytest.mark.parametrize("kept_copy", [False, True])
+def test_each_session_has_the_risk_switch_the_run_recorded(tmp_path, monkeypatch, kept_copy):
+    if kept_copy:
+        monkeypatch.setenv("SIGMARAIL_REPORT_CACHE_DIR", str(tmp_path / "reports"))
+    else:
+        monkeypatch.delenv("SIGMARAIL_REPORT_CACHE_DIR", raising=False)
+    days = _days(4)
+    # The third day's decision recorded no switch, and the fourth day has no decision record.
+    facts = _series(_with_switch(RECORD, {days[0]: True, days[1]: False, days[2]: None}))
+
+    assert _column(facts, "regime_on") == [True, False, None, None]
+    assert _column(facts, "unknown") == [{}, {}, {"regime_on": NO_RISK_SWITCH_HERE},
+                                         {"regime_on": NO_RISK_SWITCH_HERE}]
+    assert facts["regime"] == {"reason": None}
+
+
+def test_a_run_that_recorded_no_risk_switch_says_so_once_and_never_says_off():
+    facts = _series(_with_switch(RECORD, dict.fromkeys(_days(4))))
+
+    assert _column(facts, "regime_on") == [None] * 4
+    assert facts["regime"] == {"reason": NO_RISK_SWITCH}
+    assert _column(facts, "unknown") == [{}] * 4
 
 
 def test_a_run_without_a_session_record_says_so_and_returns_no_lines():

@@ -91,6 +91,19 @@ def alpha_insight_rules(v3_sessions: Mapping[str, Any]) -> dict[str, list[tuple[
     return found
 
 
+def recorded_regimes(v3_sessions: Mapping[str, Any]) -> dict[str, bool]:
+    """Whether the risk switch was on, for each session whose decision recorded it (ADR 0147 rule 8).
+
+    As recorded, never worked out again. A session that recorded none isn't in it: that is unknown, not off.
+    """
+    found: dict[str, bool] = {}
+    for record in v3_sessions.get("slot_records") or []:
+        regime = record.get("regime") if isinstance(record, dict) else None
+        if isinstance(regime, dict) and isinstance(regime.get("on"), bool) and record.get("session"):
+            found[str(record["session"])] = regime["on"]
+    return found
+
+
 def record_sessions(v3_sessions: Mapping[str, Any], names: Iterable[str] = _NAMES_SESSIONS) -> list[str]:
     """Every session the record names, in order (decisions and recorded sessions), or these lists of it do."""
     days = {str(item.get("session")) for key in names
@@ -144,6 +157,10 @@ class SessionRecord:
         """The symbol's rows of :func:`alpha_insight_rules`."""
         return alpha_insight_rules(self._value).get(symbol, [])
 
+    def regimes(self) -> dict[str, bool]:
+        """The whole run's :func:`recorded_regimes`."""
+        return recorded_regimes(self._value)
+
 
 class _Damaged(Exception):
     """A copy that can't be read back, so the record is decoded again."""
@@ -192,14 +209,18 @@ class _Copy(SessionRecord):
     def insights(self, symbol: str) -> list[Any]:
         return self._load("insights", symbol) if symbol in self._parts["insights"] else []
 
+    def regimes(self) -> dict[str, bool]:
+        return self._load("regimes", _NO_SESSION)
+
 
 def _write(file: BinaryIO, fingerprint: str, record: dict[str, Any]) -> None:
     """Write the copy a part at a time, so writing it adds little to the memory decoding took."""
     split = {name: key for name, key in _LISTS.items() if isinstance(record.get(name), list)}
-    parts: dict[str, dict[str, list[int]]] = {name: {} for name in (*split, "insights")}
+    parts: dict[str, dict[str, list[int]]] = {name: {} for name in (*split, "insights", "regimes")}
     groups: Iterator[tuple[str, str, Any]] = chain(
         ((name, day, items) for name, key in split.items() for day, items in _by_session(record[name], key).items()),
-        (("insights", symbol, rows) for symbol, rows in alpha_insight_rules(record).items()))
+        (("insights", symbol, rows) for symbol, rows in alpha_insight_rules(record).items()),
+        [("regimes", _NO_SESSION, recorded_regimes(record))])
     offset = 0
     for name, group, items in groups:
         # The items came from JSON, so they read back equal.

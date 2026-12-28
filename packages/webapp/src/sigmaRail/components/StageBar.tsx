@@ -29,7 +29,7 @@ export type Stage = {
   status: "reached" | "open" | "closed";
 };
 
-const BACKTESTS_GATE = "Paper needs a finished run with its trading costs stated, and the Validator's accept on that version or the owner's override of its rejection.";
+const BACKTESTS_GATE = "Paper needs a finished run with its trading costs stated, and a Validator review that accepted that version. The workspace's owner can override a rejection.";
 
 /** What comes next once a run passes the paper check, by where it is said. The words are agreed in #1602. */
 const APPROVED_NEXT = {
@@ -41,6 +41,9 @@ const APPROVED_NEXT = {
 /** How many of the newest deployments are read, of every strategy. */
 const DEPLOYMENTS_READ = 50;
 
+/** What is known of a strategy's deployments; partial: the list came back full, so an older one may be missing. */
+type DeploymentsKnown = "loading" | "failed" | "partial" | "read";
+
 /**
  * The four stages of one strategy (#929): Strategy → Backtests → Paper → Live, each with its state,
  * how it is reached and what gets past it. A person promotes a strategy to paper; an agent can only stop it.
@@ -51,7 +54,8 @@ export function stagesFor({
   readiness,
   paperRunning,
   paperEver,
-  neverDeployed = false,
+  deployments,
+  runsFailed = false,
   paperLapse = null,
   shownRun,
 }: {
@@ -60,8 +64,9 @@ export function stagesFor({
   readiness: PaperReadiness;
   paperRunning: number;
   paperEver: number;
-  /** The deployments were read and none is this strategy's; false while that isn't known. */
-  neverDeployed?: boolean;
+  deployments: DeploymentsKnown;
+  /** The runs couldn't be read; without them, `runs` undefined means they are loading. */
+  runsFailed?: boolean;
   /** What changed on a running deployment's version since it started (#942), or null. */
   paperLapse?: VersionCheck | null;
   /** The page's own run: its check alone says whether it is approved, not another run's (#1602). */
@@ -74,8 +79,16 @@ export function stagesFor({
   const onlyAtClose = finished > 0 && atOpen === 0;
   const approved = readiness.kind === "open" && atOpen > 0;
   const approvedPlace = shownRun ? (shownRun.approved ? shownRun.page : null) : approved ? "strategy" : null;
+  const neverDeployed = deployments === "read" && paperEver === 0;
   // A strategy that has or had a deployment, or may have, isn't told to start one.
   const approvedNext = approvedPlace && neverDeployed ? APPROVED_NEXT[approvedPlace] : null;
+  // What isn't known reads as unknown, never as "Not deployed" (#1606).
+  const unread =
+    deployments === "failed" || (runs === undefined && runsFailed)
+      ? "Couldn't check"
+      : deployments === "loading" || runs === undefined
+        ? "Checking…"
+        : null;
   return [
     {
       id: "strategy",
@@ -101,17 +114,21 @@ export function stagesFor({
           ? `Running${paperRunning > 1 ? ` (${paperRunning})` : ""}${paperLapse ? `, ${versionCheckChip(paperLapse)}` : ""}`
           : paperEver > 0
             ? "Stopped"
-            : finished === 0
-              ? "Not deployed"
-              : onlyAtClose
-                ? "Not at the close"
-                : readiness.kind === "checking"
-                  ? "Checking…"
-                  : readiness.kind === "unknown"
-                    ? "Couldn't check"
-                    : approved
-                      ? "Approved"
-                      : "Not approved",
+            : unread
+              ? unread
+              : finished === 0
+                ? neverDeployed
+                  ? "Not deployed"
+                  : "Couldn't check"
+                : onlyAtClose
+                  ? "Not at the close"
+                  : readiness.kind === "checking"
+                    ? "Checking…"
+                    : readiness.kind === "unknown"
+                      ? "Couldn't check"
+                      : approved
+                        ? "Approved"
+                        : "Not approved",
       reachedBy: "A person starts a deployment of an approved run. Anyone, agents too, can stop it.",
       gate: paperRunning > 0 && paperLapse ? versionCheckNext(paperLapse) : "Live trading isn't built yet.",
       status: paperEver > 0 ? "reached" : approved ? "open" : "closed",
@@ -160,7 +177,7 @@ export function StageBar({
   saved?: boolean;
   current: StageId;
   /** The run page's own run: its verdict says Paper and the next step, and its action sits beside it. */
-  paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string };
+  paper?: { verdict: DeployVerdict; action?: ReactNode; next?: string | null };
   /** The run list filtered to this strategy; the Backtests chip leads there (#949 point 3). */
   runsHref?: string;
 }) {
@@ -180,14 +197,24 @@ export function StageBar({
   const readiness = usePaperReadiness(id ? runsQuery.data : []);
   const mine = (deploymentsQuery.data ?? []).filter((d) => d.ir_id?.trim() === id);
   const lapses = mine.filter((d) => d.holds_slot).map(failingVersionCheck).filter((check): check is VersionCheck => check !== null);
+  // Nothing is asked without an id: an unsaved strategy has no deployment.
+  const deployments: DeploymentsKnown = !id
+    ? "read"
+    : deploymentsQuery.isError
+      ? "failed"
+      : deploymentsQuery.data === undefined
+        ? "loading"
+        : deploymentsQuery.data.length < DEPLOYMENTS_READ
+          ? "read"
+          : "partial";
   const stages = stagesFor({
     saved: saved && Boolean(id),
     runs: id ? runsQuery.data : [],
     readiness,
     paperRunning: mine.filter((d) => d.holds_slot).length,
     paperEver: mine.length,
-    // A full list may have left out an older deployment of this strategy.
-    neverDeployed: deploymentsQuery.isSuccess && mine.length === 0 && deploymentsQuery.data.length < DEPLOYMENTS_READ,
+    deployments,
+    runsFailed: runsQuery.isError,
     paperLapse: lapses[0] ?? null,
     shownRun: paper && { approved: paper.verdict.kind === "can_deploy", page: current === "paper" ? "deploy" : "runPage" },
   });
@@ -199,7 +226,8 @@ export function StageBar({
   const holding = lastReached(stages);
   // On the run page the run's own verdict is the next step: said once, here (#929 review 2). The
   // gate's failing checks' steps are said whatever stage the strategy reached (#963 review).
-  const next = paper?.next
+  // A null next is said elsewhere on the page, so no Next line repeats it (#999).
+  const next = paper?.next !== undefined
     ? paper.next
     : paper && holding.id === "backtests" && paper.verdict.kind !== "can_deploy"
       ? paper.verdict.text
