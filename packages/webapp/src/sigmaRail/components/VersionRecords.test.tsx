@@ -22,6 +22,14 @@ const records: evidenceApi.StrategyEvidence = {
     { decision_id: "d2", content_hash: "hash0001xyz", decision: "reject", reasons: ["Costs not stated", "One run only"], label: "Validator",
       run_ids: ["r1"], recorded_at: "2026-12-10T15:00:00Z", overrides: [] },
   ],
+  reviews: [
+    { area: "risk", title: "Risk review", passed: false, code: "risk_sign_off_withdrawn", message: "The sign-off was withdrawn.",
+      next: "Paper trading doesn't need one. A sign-off is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.",
+      actor: "risk_review", recorded: null },
+    { area: "validator", title: "Validator review", passed: false, code: "validator_rejected", message: "The Validator review rejected this version.",
+      next: "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+      actor: "you", recorded: { at: "2026-12-10T15:00:00Z", by: "Validator" } },
+  ],
 };
 
 function renderRecords(isOwner: boolean, evidence = records) {
@@ -39,7 +47,12 @@ describe("a version's sign-offs and decisions (#934)", () => {
     renderRecords(false);
     // A standing rejection opens the list.
     const list = await screen.findByTestId("version-record-list");
-    expect(screen.getByTestId("version-standing")).toHaveTextContent("Risk's sign-off was withdrawn; the Validator rejected it.");
+    // Where the version stands, in the served words, with no failure mark on a review paper doesn't need.
+    const [risk, validator] = records.reviews;
+    expect(screen.getByTestId("review-risk").textContent).toBe(`Risk review ${risk!.message} ${risk!.next}`);
+    expect(screen.getByTestId("review-validator").textContent).toBe(
+      `Validator review ${validator!.message} ${validator!.next}Recorded 10 Dec 2026 by Validator`,
+    );
     const items = within(list).getAllByRole("listitem").filter((li) => li.dataset.testid?.startsWith("record-"));
     expect(items.map((li) => li.dataset.testid)).toEqual(["record-decision", "record-sign-off", "record-decision"]);
     expect(items[0]).toHaveTextContent(/Validator rejected.*by Validator.*1 run examined.*stands/);
@@ -83,17 +96,21 @@ describe("a version's sign-offs and decisions (#934)", () => {
     expect(screen.getByTestId("override-recorded")).toBeTruthy();
   });
 
-  it("with no standing Risk sign-off, the opened records say paper doesn't need one (ADR 0149)", async () => {
-    renderRecords(false);
-    expect((await screen.findByTestId("paper-without-sign-off")).textContent).toBe("Paper trading doesn't need Risk's sign-off.");
-    fireEvent.click(screen.getByRole("button", { name: "Hide records" }));
-    expect(screen.queryByTestId("paper-without-sign-off")).toBeNull();
-  });
-
-  it("with a standing Risk sign-off, the opened records don't add that line", async () => {
-    renderRecords(false, { ...records, versions: [{ ...records.versions[0]!, standing_sign_off_id: "s1" }] });
-    await screen.findByTestId("version-record-list");
-    expect(screen.queryByTestId("paper-without-sign-off")).toBeNull();
+  it("a version with no records shows both reviews, and says nothing is recorded only for the missing Validator review (#999)", async () => {
+    const next = "Run a backtest of this version if it has none. Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.";
+    renderRecords(false, {
+      versions: [], sign_offs: [], decisions: [],
+      reviews: [
+        { ...records.reviews[0]!, code: "risk_sign_off_missing", message: "None recorded." },
+        { area: "validator", title: "Validator review", passed: false, code: "validator_accept_missing", message: "This version has no Validator review yet.",
+          next, actor: "validator_review", recorded: null },
+      ],
+    });
+    expect((await screen.findByTestId("review-validator")).textContent).toBe(
+      `Validator review This version has no Validator review yet. ${next}Nothing is recorded yet.`,
+    );
+    expect(screen.getByTestId("review-risk").textContent).toBe(`Risk review None recorded. ${records.reviews[0]!.next}`);
+    expect(screen.queryByRole("button", { name: /records/ })).toBeNull();
   });
 
   it("says a refused override and keeps the reason", async () => {
@@ -115,6 +132,7 @@ describe("the version is named by when it was saved (#1035)", () => {
       versions: [],
       sign_offs: [],
       decisions: [],
+      reviews: [],
       current_content_hash: "hash0001xyz",
       current_saved_at: new Date(2026, 11, 10, 23, 26).toISOString(),
     });

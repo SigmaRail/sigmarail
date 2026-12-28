@@ -526,21 +526,26 @@ describe("while the gate is checked or can't be (#923 review)", () => {
 
 describe("what a run still needs for paper: the gate's served checks (#904, ADR 0103 rule 3)", () => {
   const CHECKS = [
-    { area: "validator", passed: false, code: "validator_rejected", message: "The Validator rejected this version of the strategy.",
-      next: "Change the strategy, run a new backtest and ask the Validator to review the new version, or ask the owner to override the rejection." },
-    { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
+    { area: "validator", title: "Validator review", passed: false, code: "validator_rejected", message: "The Validator review rejected this version.",
+      next: "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+      actor: "you", recorded: { at: "2026-12-10T15:00:00Z", by: "Pat's review" } },
+    { area: "costs", title: "Trading costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null, actor: null, recorded: null },
   ];
 
   it("lists each area under the gate's sentence, in its order and words, and says every next step once", async () => {
-    renderPanel({ gate: { ok: false, code: "validator_rejected", message: "Not approved for paper: the Validator rejected this version of the strategy.", checks: CHECKS } });
+    renderPanel({ gate: { ok: false, code: "validator_rejected", message: `Not approved for paper: the Validator review rejected this version. ${CHECKS[0].next}`, checks: CHECKS } });
     // The first failing check says the gate's sentence, so the verdict leads the list instead.
     expect(await screen.findByTestId("deploy-verdict")).toHaveTextContent("Not approved for paper yet. What's done and what's missing:");
     const list = await screen.findByTestId("approval-checklist");
     expect(within(list).getAllByRole("listitem").map((item) => item.getAttribute("data-testid"))).toEqual(["approval-validator", "approval-costs"]);
     expect(within(list).getByTestId("approval-validator")).toHaveAttribute("data-met", "false");
-    expect(within(list).getByTestId("approval-validator")).toHaveTextContent(`Missing: ${CHECKS[0].message}`);
-    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(`Done: ${CHECKS[1].message}`);
-    expect(screen.getByTestId("deploy-selected-run")).toHaveTextContent(CHECKS[0].next!);
+    expect(within(list).getByTestId("approval-validator")).toHaveTextContent(
+      `Missing: Validator review The Validator review rejected this version. ${CHECKS[0].next}Recorded 10 Dec 2026 by Pat's review`,
+    );
+    expect(within(list).getByTestId("approval-costs")).toHaveTextContent(/Done: Trading costs This run's trading costs are stated\.$/);
+    // The next step is said once, in the checklist, so the stage bar has no Next line (#999).
+    expect(screen.queryByTestId("stage-next")).toBeNull();
+    expect(screen.getByTestId("deploy-selected-run").textContent!.split(CHECKS[0].next!)).toHaveLength(2);
     expect(document.body.textContent).not.toMatch(/Risk|validator_rejected/);
   });
 
@@ -548,6 +553,8 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
     renderPanel({ gate: { ok: false, code: "job_not_done", message: "Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest.", checks: [] } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent("Only a finished backtest can go to paper, and this run isn't one. Choose a finished run of this strategy, or run a new backtest."));
     expect(screen.queryByTestId("approval-checklist")).toBeNull();
+    // With no checklist, the stage bar keeps its Next line (#999).
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(/^Next: Only a finished backtest can go to paper/);
   });
 
   it("shows no checklist when the approval records couldn't be read (not_promoted), and says so once", async () => {
@@ -563,7 +570,7 @@ describe("what a run still needs for paper: the gate's served checks (#904, ADR 
 
 describe("Deploy's notes and Learn topics (#896 review)", () => {
   it("says an unpromoted run isn't approved, in the gate's sentence, and offers no deploy", async () => {
-    const message = "Not approved for paper yet: the Validator hasn't accepted this version of the strategy. Ask the Validator to review this version.";
+    const message = "Not approved for paper yet: this version has no Validator review. Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.";
     renderPanel({ gate: { ok: false, code: "validator_accept_missing", message } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(message));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();

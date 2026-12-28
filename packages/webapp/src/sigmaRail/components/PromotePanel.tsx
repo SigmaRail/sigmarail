@@ -35,7 +35,8 @@ import { IdBadge } from "./IdBadge";
 import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
-import { approvalChecks, nextFromChecks } from "../lib/runApproval";
+import { ReviewCheck } from "./ReviewCheck";
+import { approvalChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
 import { runHeadline, runMeasures, runVersion, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { MeasureRow } from "./MeasureRow";
@@ -797,11 +798,12 @@ export function PromotePanel({
               )}
               {selectedRun.ir_id ? (
                 <div className="mt-2">
-                  {/* The same chip and Next line as the run's own page (#949 point 1). */}
+                  {/* The same chip as the run's own page (#949 point 1). A failing check's next step is
+                      in the checklist below, so there is no Next line then (#999). */}
                   <StageBar
                     irId={selectedRun.ir_id}
                     current="paper"
-                    paper={verdict ? { verdict, next: nextFromChecks(approval) ?? undefined } : undefined}
+                    paper={verdict ? { verdict, next: approval?.some((check) => !check.passed) ? null : undefined } : undefined}
                   />
                 </div>
               ) : null}
@@ -837,10 +839,8 @@ export function PromotePanel({
                       <span aria-hidden="true" className={check.passed ? "text-accent" : "font-semibold text-danger"}>
                         {check.passed ? "✓" : "✕"}
                       </span>
-                      <span className={check.passed ? "text-ink-muted" : "text-ink"}>
-                        <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
-                        {check.message}
-                      </span>
+                      <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
+                      <ReviewCheck check={check} />
                     </li>
                   ))}
                 </ul>

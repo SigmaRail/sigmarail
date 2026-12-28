@@ -233,10 +233,10 @@ describe("a version check that fails after a start (#942 point 2)", () => {
       .toBe("Not approved for paper: something new.");
     expect(failingVersionCheck({ ...d, version_check: { code: "new_code" as never, message: "" } })).toBeNull();
     const tail = " It keeps running until you stop it. A new start will be refused until this is resolved.";
-    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator rejected this version.${tail}`);
+    expect(versionCheckWords({ code: "validator_rejected", message: "x" })).toBe(`Since this deployment started, the Validator review rejected this version.${tail}`);
     // It may predate the accept rule, so no "since it started".
     const accept = versionCheckWords({ code: "validator_accept_missing", message: "x" });
-    expect(accept).toBe(`This version doesn't have the Validator's accept, which paper now needs.${tail}`);
+    expect(accept).toBe(`This version has no accepted Validator review, which paper now needs.${tail}`);
     expect(accept).not.toMatch(/since/i);
     // A code Studio has no words for: the gate's served sentence, with the same ending.
     expect(versionCheckWords({ code: "new_code" as never, message: "Not approved for paper: something new." })).toBe(`Not approved for paper: something new.${tail}`);
