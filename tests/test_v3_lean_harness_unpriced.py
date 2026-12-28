@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -52,7 +52,9 @@ def _algorithm(harness, bars, *, benchmark_closes=(), decide=None, tickets=None)
     algorithm._decide_mode = "before_open"  # Initialize sets it from the document's schedule
     algorithm.Time = SESSION
     # The real clock, told to agree with LEAN's; a test of a late decision sets it apart.
-    algorithm._wall_clock = lambda: algorithm.Time.replace(tzinfo=ZoneInfo("America/New_York"))
+    algorithm._wall_clock = lambda: (
+        algorithm.UtcTime.replace(tzinfo=timezone.utc) if getattr(algorithm, "UtcTime", None)
+        else algorithm.Time.replace(tzinfo=ZoneInfo("America/New_York")))
     hours = types.SimpleNamespace(GetPreviousTradingDay=lambda t: datetime(2025, 6, 3, 0, 0),
                                   GetNextMarketOpen=lambda t, extended: datetime(t.year, t.month, t.day, 9, 30))
     algorithm._anchor = "SPY"

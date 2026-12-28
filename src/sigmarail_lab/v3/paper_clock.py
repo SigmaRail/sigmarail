@@ -133,20 +133,14 @@ def never_filled_words(ticker: str, quantity: int, session: str, *, failing: boo
                else "You don't need to do anything."))
 
 
-def _started(session: date, started: datetime) -> str:
-    """The New York time a decision started, with its date when that isn't the session's."""
-    return started.strftime("%H:%M" if started.date() == session else "%Y-%m-%d %H:%M")
-
-
-def late_decision_reason(session: date, started: datetime) -> str:
+def late_decision_reason(started: datetime) -> str:
     """The recorded reason. Studio knows it, and the alert below, by "must start before 09:25 ET"."""
-    return (f"the decision started at {_started(session, started)} ET, and it must start before 09:25 ET to trade at "
-            "the open")
+    return f"the decision started at {started:%H:%M} ET, and it must start before 09:25 ET to trade at the open"
 
 
 def late_decision_words(session: date, started: datetime) -> str:
     return (f"The strategy made no decision for {session.isoformat()}. The decision started at "
-            f"{_started(session, started)} ET, and it must start before 09:25 ET to trade at the open. No new orders "
+            f"{started:%H:%M} ET, and it must start before 09:25 ET to trade at the open. No new orders "
             "were placed, and protective stops already in place were left as they were. If the engine wasn't running "
             "after the open, a stop price reached in that time may have been missed. The strategy decides again "
             "before the next session. Check whether the server was asleep, paused or overloaded that morning. If you "

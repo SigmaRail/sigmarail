@@ -461,7 +461,7 @@ def test_a_cut_stop_is_replaced_before_the_next_decision_when_nothing_ran_at_the
     paper.run(MON, "10:15", "10:20")
     paper.at(TUE, "09:00")
     decided = []
-    paper.algorithm._decide_session_now = lambda: decided.append(list(paper.broker.cancels))
+    paper.algorithm._decide_session_now = lambda now: decided.append(list(paper.broker.cancels))
     paper.algorithm._decide_session()
     (cut,) = paper.broker.cancels
     assert decided == [[cut]]

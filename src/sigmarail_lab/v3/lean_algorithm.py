@@ -584,7 +584,7 @@ class _LeanDesk:
         algorithm._uncount_record_bytes(early or None)
         algorithm._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": -int(quantity), "order_type": PROTECTIVE_STOP,
-            "tag": tag, "setup": None, "submitted_for": _as_date(algorithm.Time).isoformat(),
+            "tag": tag, "setup": None, "submitted_for": algorithm._now().date().isoformat(),
             "status": early.get("status", "pending"), "fill_price": early.get("fill_price"),
             "fill_quantity": early.get("fill_quantity", 0), "fees": early.get("fees", 0.0),
             "events": early.get("events", []), "stop": float(price), "entry_order_id": None,
@@ -700,7 +700,7 @@ class _LeanDesk:
     def market_sale(self, ticker, quantity, client_id):
         algorithm = self.algorithm
         intent = OrderIntent(ticker, -int(quantity), "market", f"v3:stop_restored_triggered#{client_id}")
-        session = _as_date(algorithm.Time)
+        session = algorithm._now().date()
         algorithm._placing = (intent, session)
         try:
             ticket = algorithm.MarketOrder(self._symbol(ticker), -int(quantity), True, intent.tag)
@@ -1064,10 +1064,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return None  # the only schedule a live deployment runs (ADR 0096 rule 7)
         try:
             hours = self.Securities[self._anchor].Exchange.Hours
-            opening = _as_datetime(hours.GetNextMarketOpen(self.Time, False))
+            now = self._now()
+            opening = _as_datetime(hours.GetNextMarketOpen(now, False))
             for _ in range(3):
                 decided_at = opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
-                if decided_at > self.Time and _as_date(opening) not in self._decided_sessions:
+                if decided_at > now and _as_date(opening) not in self._decided_sessions:
                     return _as_date(opening).isoformat()
                 opening = _as_datetime(hours.GetNextMarketOpen(opening + timedelta(minutes=1), False))
         except Exception:  # noqa: BLE001 - unknown, never guessed
@@ -1075,7 +1076,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         return None
 
     def _utc_stamp(self):
-        at = getattr(self, "UtcTime", None) or self.Time
+        at = self._utc_now() or self.Time
         return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def _monitor_dir(self):
@@ -1148,7 +1149,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._decide_session()
         except Exception as exc:
             self._write_sessions_artifact(failure={
-                "session": _as_date(self.Time).isoformat(),
+                "session": self._now().date().isoformat(),
                 "error": f"{type(exc).__name__}: {exc}",
             })
             raise
@@ -1192,20 +1193,33 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         return out
 
     def _decide_session(self):
+        now = self._now()  # read once: everything this decision dates is this day's
+        if getattr(self, "_paper", False) and not self._decision_due(now):
+            return None
         if getattr(self, "LiveMode", False):
             if getattr(self, "_paper", False):
                 # Nothing ran at the last close: its orders expire before this decision reads them.
-                self._live_protection().run(lambda: self._settle_orders(_as_date(self.Time)))
+                self._live_protection().run(lambda: self._settle_orders(now.date()))
             # One pass at a time over the orders and the stops: the broker's events wait (#896).
-            return self._live_protection().run(self._decide_session_now)
-        return self._decide_session_now()
+            return self._live_protection().run(lambda: self._decide_session_now(now))
+        return self._decide_session_now(now)
 
-    def _decide_session_now(self):
-        session = _as_date(self.Time)
-        if getattr(self, "_paper", False) and self._opening_today() is None:
-            # LEAN runs a decision missed in a pause when the engine wakes, whatever day that is (#1579).
-            self.Log(f"SigmaRail v3: the exchange is closed on {session.isoformat()}, so there is no decision")
-            return
+    def _decision_due(self, now):
+        """Whether a paper decision event that runs at ``now`` is that day's. LEAN runs the events
+        missed in a pause when the engine wakes, whatever the day and hour: while the exchange is
+        closed, or before the day's decision time, nothing happens and the day's own event still
+        decides (#1579)."""
+        opening = self._opening_on(now.date())
+        if opening is None:
+            self.Log(f"SigmaRail v3: the exchange is closed on {now.date().isoformat()}, so there is no decision")
+            return False
+        if self._decide_mode == "before_open" and now < opening - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN):
+            self.Log(f"SigmaRail v3: a missed decision ran at {now:%Y-%m-%d %H:%M} ET, before the day's own; ignored")
+            return False
+        return True
+
+    def _decide_session_now(self, now):
+        session = now.date()
         if session in self._decided_sessions:
             # LEAN fires a scheduled event again at the next time step when its callback raised.
             # The first error stands; deciding the session twice would only mask it.
@@ -1216,7 +1230,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         mode = self._decide_mode
         if mode == "before_open":
             # ADR 0015: before D's open, on data through D-1's close.
-            previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(self.Time))
+            previous = _as_date(self.Securities[anchor].Exchange.Hours.GetPreviousTradingDay(now))
         elif mode == "at_close":
             # ADR 0096 rule 1: at D's close, on data through that close; the data date is D.
             # LEAN fires the event after D's bar reaches the securities but before OnData, so
@@ -1242,13 +1256,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # #896 finding 4: stopped while placing; what was sent stands and isn't sent again.
                 return self._write_interrupted_session(session.isoformat())
             if mode == "before_open":
-                started = self._new_york_now()
                 hour, minute, second = BEFORE_OPEN_DEADLINE
-                if started >= datetime(session.year, session.month, session.day, hour, minute, second):
+                if now >= datetime(session.year, session.month, session.day, hour, minute, second):
                     # ADR 0150 rule 7: too late for the open, so there is no decision.
                     self._runtime.note_skipped_data_date(previous)
-                    return self._skip_session(record, paper_clock.late_decision_reason(session, started),
-                                              message=paper_clock.late_decision_words(session, started))
+                    return self._skip_session(record, paper_clock.late_decision_reason(now),
+                                              message=paper_clock.late_decision_words(session, now))
             # ADR 0099 rule 3: no file, no decision. Resting orders and stops keep working.
             sha256, reason = self._read_capture_file(previous)
             if reason is not None:
@@ -1365,10 +1378,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _wall_clock():
         return datetime.now(timezone.utc)
 
-    def _new_york_now(self):
-        """The real time in New York. LEAN's own can lag just after the engine was paused."""
-        real = self._wall_clock().astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
-        return max(real, _as_datetime(self.Time))
+    def _now(self):
+        """The time in New York: the real one on paper, since LEAN's own stands still while the
+        engine is paused and lags just after (#1579); LEAN's otherwise."""
+        if getattr(self, "_paper", False):
+            return self._wall_clock().astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        return _as_datetime(self.Time)
+
+    def _utc_now(self):
+        """``_now`` in UTC, without a zone as LEAN's is; None when LEAN has none."""
+        if getattr(self, "_paper", False):
+            return self._wall_clock().astimezone(timezone.utc).replace(tzinfo=None)
+        return getattr(self, "UtcTime", None)
 
     def _skip_session(self, record, reason, *, message=None):
         """Skip the session with an alert (ADR 0015, 0099 rule 3); ``message`` is its whole text."""
@@ -1565,7 +1586,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _note_protection(self, ticker, outcome, facts):
         """A protection outcome outside a decision (``stop_restored_triggered``): an alert and,
         for a paper deployment, an index line."""
-        line = {"kind": "protection", "session": _as_date(self.Time).isoformat(), "symbol": ticker,
+        line = {"kind": "protection", "session": self._now().date().isoformat(), "symbol": ticker,
                 "outcome": outcome, **facts}
         self._alert("protection", f"{ticker}: {outcome} {json.dumps(facts, default=str)}", ticker=ticker)
         if getattr(self, "_paper", False):
@@ -1594,7 +1615,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._orders[order_id] = {
             "order_id": order_id, "symbol": ticker, "quantity": quantity,
             "order_type": PROTECTIVE_STOP, "tag": str(getattr(open_order, "Tag", "") or ""), "setup": None,
-            "submitted_for": _as_date(self.Time).isoformat(), "status": "pending", "fill_price": None,
+            "submitted_for": self._now().date().isoformat(), "status": "pending", "fill_price": None,
             "fill_quantity": 0, "fees": 0.0, "events": [], "stop": None if price is None else float(price),
             "entry_order_id": None, "entry_session": None, "entry_bar_fill": None, "restored": "adopted",
         }
@@ -1652,16 +1673,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         elif due == "settle":
             clock.settled = protection.run(lambda: self._settle_orders(today + timedelta(days=1)))[1]
 
-    def _opening_today(self):
-        """Today's regular open in New York, from LEAN's exchange calendar; None when the exchange is closed today."""
-        today = _as_date(self.Time)
+    def _opening_on(self, day):
+        """``day``'s regular open in New York, from LEAN's exchange calendar; None when the exchange is closed."""
         hours = self.Securities[self._anchor].Exchange.Hours
-        opening = _as_datetime(hours.GetNextMarketOpen(_as_datetime(today), False))
-        return opening if opening.date() == today else None
+        opening = _as_datetime(hours.GetNextMarketOpen(datetime(day.year, day.month, day.day), False))
+        return opening if opening.date() == day else None
 
     def _todays_session(self):
         """Now, and today's regular open and close, in UTC; None when the exchange is closed today."""
-        hours, opening = self.Securities[self._anchor].Exchange.Hours, self._opening_today()
+        hours, opening = self.Securities[self._anchor].Exchange.Hours, self._opening_on(_as_date(self.Time))
         if opening is None:
             return None
         new_york = ZoneInfo("America/New_York")
@@ -2044,7 +2064,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         minutes that start from then on can fill it."""
         if not getattr(self, "_paper", False):
             return {}
-        at = getattr(self, "UtcTime", None)
+        at = self._utc_now()
         return {"placed_at": at.replace(tzinfo=timezone.utc).isoformat() if isinstance(at, datetime) else None}
 
     def _session_minutes(self):
@@ -2246,8 +2266,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record["status"] = "rejected"
         record["events"].append(
             {
-                "time": _as_datetime(self.Time).isoformat(),
-                "processed_at": _as_datetime(self.Time).isoformat(),
+                "time": self._now().isoformat(),
+                "processed_at": self._now().isoformat(),
                 "status": "rejected",
                 "fill_price": 0.0,
                 "fill_quantity": 0,
@@ -2298,7 +2318,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "quantity": self._as_today(order, order_id)[0] if order is not None else 0,
                 "order_type": None,
                 "tag": str(order.Tag) if order is not None else "",
-                "submitted_for": _as_date(self.Time).isoformat(),
+                "submitted_for": self._now().date().isoformat(),
                 "status": "pending",
                 "fill_price": None,
                 "fill_quantity": 0,
@@ -2323,7 +2343,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if fill_quantity:
             record["fill_quantity"] += fill_quantity
             record["fill_price"] = float(order_event.FillPrice)
-        processed_at = _as_datetime(self.Time)
+        processed_at = self._now()
         executed_at = processed_at
         if fill_quantity and getattr(self, "_paper", False):
             # #1579: a paper fill's time is the end of the minute its price came from.
