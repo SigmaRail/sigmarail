@@ -1593,7 +1593,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 day_order = record["order_type"] not in (None, PROTECTIVE_STOP)
             if (day_order and order_id > 0
                     and record["status"] in ("pending", "partially_filled")
-                    and record["submitted_for"] < session.isoformat() and not record.get("expired")):
+                    and record["submitted_for"] < session.isoformat()
+                    and not (paper and record.get("expired"))):
                 if paper:
                     self._note_expiring(record)
                 count += 1
