@@ -28,7 +28,7 @@ SEEDS = {"SYNB": 20.00, "SYNN": 30.00, "SYNW": 20.00, "SYNR": 20.00}
 NEW_YORK = "America/New_York"
 
 
-class PaperMinutesProof(_SigmaRailV3Algorithm):
+class SigmaRailV3Algorithm(_SigmaRailV3Algorithm):  # the name the runner gives LEAN
     def Initialize(self):
         super().Initialize()  # reads the real price source's settings; the made-up one replaces it
         for ticker in SEEDS:
@@ -88,6 +88,7 @@ class PaperMinutesProof(_SigmaRailV3Algorithm):
         security = self.Securities[self._symbols["SYNB"]]
         model = security.SettlementModel
         self.note("money", at="after the close", model=type(model).__name__, **self.money())
+        # LEAN's own loop makes this call every hour, but this run ends today: see the test's limits.
         tomorrow = self.Time.date() + timedelta(days=1)
         for hour, minute in ((5, 59), (6, 0)):
             local = datetime(tomorrow.year, tomorrow.month, tomorrow.day, hour, minute, tzinfo=ZoneInfo(NEW_YORK))

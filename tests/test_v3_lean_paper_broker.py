@@ -134,10 +134,8 @@ def copy_data(work: Path) -> None:
 
 
 def launch(work: Path, *, suite: str, stage: str, type_name: str, parameters: dict[str, str], cash: float,
-           holdings: list[dict[str, Any]], limit: int, docker: Sequence[str] = ()) -> tuple[list[dict[str, Any]], str]:
-    """Run the image once on ``work``'s project and data; the algorithm's records and LEAN's log.
-    ``limit`` (seconds) ends LEAN inside the container, whatever happens here. ``docker`` adds
-    options to ``docker run``."""
+           holdings: list[dict[str, Any]], limit: int) -> tuple[list[dict[str, Any]], str]:
+    """Run the image once on ``work``'s project and data; the algorithm's records and LEAN's log."""
     image = os.environ["SIGMARAIL_LEAN_IMAGE"]
     for name in ("results", "storage"):
         (work / name).mkdir()
@@ -173,19 +171,37 @@ def launch(work: Path, *, suite: str, stage: str, type_name: str, parameters: di
     }
     (work / "config.json").write_text(json.dumps(config, indent=1))
 
-    name = f"sigmarail-test-{suite}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-    command = [
-        "docker", "run", "--rm", "--name", name, "--network", "none",
-        "--label", "org.sigmarail.purpose=test", "--label", f"org.sigmarail.suite={suite}",
+    name = container_name(suite)
+    command = docker_command(name, suite=suite, image=image, limit=limit, options=[
         "-e", "PYTHONPATH=/LeanCLI", "-e", "PYTHONDONTWRITEBYTECODE=1",
         "-v", f"{work / 'project'}:/LeanCLI:ro", "-v", f"{work / 'results'}:/Results",
         "-v", f"{work / 'data'}:/Lean/Data", "-v", f"{work / 'storage'}:/Storage",
         "-v", f"{work / 'config.json'}:/Lean/Launcher/config.json:ro",
-        *docker,
+    ], arguments=["--config", "/Lean/Launcher/config.json"])
+    return run_lean(command, name, stage=stage, limit=limit, work=work, results=work / "results")
+
+
+def container_name(suite: str) -> str:
+    return f"sigmarail-test-{suite}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+def docker_command(name: str, *, suite: str, image: str, limit: int, options: Sequence[str],
+                   arguments: Sequence[str]) -> list[str]:
+    """A test container with no network. ``limit`` (seconds) ends LEAN inside it, whatever happens
+    here; ``arguments`` are the launcher's."""
+    return [
+        "docker", "run", "--rm", "--name", name, "--network", "none",
+        "--label", "org.sigmarail.purpose=test", "--label", f"org.sigmarail.suite={suite}",
+        *options,
         # The image's own entrypoint is `dotnet QuantConnect.Lean.Launcher.dll`.
         "--entrypoint", "timeout", image, "--kill-after=10", str(limit),
-        "dotnet", "QuantConnect.Lean.Launcher.dll", "--config", "/Lean/Launcher/config.json",
+        "dotnet", "QuantConnect.Lean.Launcher.dll", *arguments,
     ]
+
+
+def run_lean(command: list[str], name: str, *, stage: str, limit: int, work: Path,
+             results: Path) -> tuple[list[dict[str, Any]], str]:
+    """Run the container to its end; the algorithm's records from ``results``, and LEAN's log."""
     log_file = work / "lean-backtest.log"  # the name CI uploads after a failure
     try:
         with log_file.open("w") as out:
@@ -193,7 +209,7 @@ def launch(work: Path, *, suite: str, stage: str, type_name: str, parameters: di
     finally:
         subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
     log = log_file.read_text(errors="replace")
-    records_file = work / "results" / "records.jsonl"
+    records_file = results / "records.jsonl"
     records = [json.loads(line) for line in records_file.read_text().splitlines()] if records_file.exists() else []
     print(f"\n{stage} start: exit {code}")
     for record in records:

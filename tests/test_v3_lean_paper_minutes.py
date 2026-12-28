@@ -2,7 +2,9 @@
 
 ``test_v3_lean_paper_broker.py`` shows what LEAN's paper broker does with LEAN's own fills. This
 runs ours: the real ``Initialize``, schedule, fill model, protective stop, close step and records
-(``tests/support/lean_paper_minutes.py``), with made-up prices and no network. A session of four
+(``tests/support/lean_paper_minutes.py``), with made-up prices and no network. The project, LEAN's
+settings, the environment and the mounts are the ones the paper runner makes for a person's start,
+so a mistake there fails here; ``make_it_the_proof`` lists what is changed. A session of four
 minutes, M1 to M4, opens a minute or two after the start, in New York time. Cash is 10,000, each
 fill costs 1, and there is no slippage. It runs once with a cash account and once with margin.
 
@@ -23,6 +25,12 @@ What is expected:
 * **Time.** ``UtcTime`` has a time zone, ``Time`` has none, the image has New York's time zone data,
   and LEAN's clock runs with no price feed.
 
+**Limits.** LEAN's live clock is the real one and can't be set, so the run ends before the money
+settles by itself. The test calls the account's settlement model for 05:59 and 06:00 of the next day:
+it shows the model's rule, not that LEAN calls it. From LEAN's source, its main loop does that at
+the start of every hour (``AlgorithmManager``). ClickHouse isn't reached, so its data providers
+aren't tested, and neither is a decision or its capture file.
+
 Run with ``SIGMARAIL_LEAN_SMOKE=1 SIGMARAIL_LEAN_IMAGE=<image> pytest tests/test_v3_lean_paper_minutes.py``.
 It takes about 20 minutes, and can't start in the last quarter of an hour before midnight in New York.
 """
@@ -30,6 +38,7 @@ It takes about 20 minutes, and can't start in the last quarter of an hour before
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -39,13 +48,17 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from sigmarail_lab.v3.project_source import stage_v3_source
-from sigmarail_lab.v3.run_package import (
-    LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, build_run_package, load_run_package, write_run_package)
+from sigmarail_lab.live.alpaca import Keys
+from sigmarail_lab.live.engine import ClickHouse, EngineLaunch
+from sigmarail_lab.live.paper_runner import Deployment, PaperRunner, Produced, Settings
+from sigmarail_lab.live.project import DeploymentFolder, deployment_folder
+from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, load_run_package
 from tests.support.lean_v3 import trade_at_the_open
 from tests.support.paper_minutes_feed import SESSION, latest_bars
+from tests.test_paper_runner import FakeDocker, FakeStore, FakeTime
 from tests.test_v3_lean_paper_broker import (
-    MARKET_HOURS, Start, copy_data, launch, lean, next_open, when, write_market_hours)
+    MARKET_HOURS, Start, container_name, copy_data, docker_command, lean, next_open, run_lean, when,
+    write_market_hours)
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPPORT = ROOT / "tests" / "support"
@@ -53,6 +66,8 @@ NEW_YORK = ZoneInfo("America/New_York")
 MINUTE = timedelta(minutes=1)
 #: From the start to the last step, with room: the open, the session, and the wait after the close.
 RUN = timedelta(minutes=15)
+#: Seconds until LEAN is ended inside the container.
+LIMIT = 780
 
 
 def session_times(now: datetime) -> tuple[datetime, datetime]:
@@ -64,27 +79,52 @@ def session_times(now: datetime) -> tuple[datetime, datetime]:
     return opens, opens + SESSION
 
 
-def stage(work: Path, account_type: str) -> dict[str, str]:
-    """Write the project the container mounts; LEAN's parameters for it."""
-    project = work / "project"
-    stage_v3_source(ROOT, project)
-    for name in ("__init__.py", "alpaca.py", "minute_prices.py"):
-        target = project / "sigmarail_lab" / "live" / name
-        target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(ROOT / "src" / "sigmarail_lab" / "live" / name, target)
-    shutil.copyfile(SUPPORT / "lean_paper_minutes.py", project / "main.py")
-    shutil.copyfile(SUPPORT / "paper_minutes_feed.py", project / "paper_minutes_feed.py")
-    (project / "keys.json").write_text(json.dumps({"api_key": "synthetic", "api_secret": "synthetic"}))
+def start(work: Path, account_type: str) -> tuple[DeploymentFolder, EngineLaunch]:
+    """What the paper runner stages and asks Docker for when a person starts this deployment."""
     document = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
-    package = build_run_package(
-        trade_at_the_open(document), {},
-        {"mode": "paper", "start": "2026-12-14", "cash": 10_000.0, "benchmark": "SPY",
-         "costs": {"commission_per_share": 0, "commission_minimum": 1, "slippage_bps": 0},
-         "brokerage": {"model": "default", "account_type": account_type}},
-        {"kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {}})
-    write_run_package(project / "run-package.json", package)
-    return {LEAN_PARAMETER_PATH: "run-package.json", LEAN_PARAMETER_SHA256: package["hashes"]["package"],
-            "deployment-id": f"paper-minutes-{account_type}"}
+    deployment = Deployment(
+        deployment_id=f"paper-minutes-{account_type}", requested_action="start", runner_status="",
+        account_profile_id="none", document=trade_at_the_open(document), params={},
+        approval_spec={"benchmark": "SPY",
+                       "costs": {"commission_per_share": 0, "commission_minimum": 1, "slippage_bps": 0}},
+        starting_cash=10_000.0, account_type=account_type)
+    settings = Settings(
+        root=work / "deployments", tmp_root=work / "engine", repo_root=ROOT,
+        lean_config=ROOT / "trading_lab" / "lean_config_template.json",
+        image=os.environ.get("SIGMARAIL_LEAN_IMAGE", "no-image"), data_folder=work / "data",
+        clickhouse=ClickHouse("none", 8123, "none", "none", ""), data_keys=Keys("synthetic", "synthetic"),
+        price_source="alpaca_iex", monitor_root=work / "monitor")
+    now = datetime.now(timezone.utc)
+    docker = FakeDocker()  # records the container it is asked for, and starts none
+    PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings, broker_for=None,
+                produce=lambda folder, package: Produced(), time_source=FakeTime(at=lambda: now),
+                now=lambda: now).tick()
+    (launch,) = docker.launches
+    return deployment_folder(settings.root, deployment.deployment_id), launch
+
+
+def make_it_the_proof(folder: DeploymentFolder, config: Path) -> None:
+    """All that differs from a person's deployment, besides the container's name, labels and network:
+    the entry point, which runs our algorithm on made-up prices, and LEAN's own files for the daily
+    data and the map files, as there is no ClickHouse here."""
+    shutil.copyfile(SUPPORT / "lean_paper_minutes.py", folder.project / "main.py")
+    shutil.copyfile(SUPPORT / "paper_minutes_feed.py", folder.project / "paper_minutes_feed.py")
+    settings = json.loads(config.read_text())
+    settings["map-file-provider"] = "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider"
+    for block in (settings, settings["environments"][settings["environment"]]):
+        block["data-provider"] = "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
+        del block["composite-data-providers"]
+    config.write_text(json.dumps(settings))
+
+
+def command_of(launch: EngineLaunch, name: str) -> list[str]:
+    """The runner's container as a test container: its mounts, environment and command, no network."""
+    asked = launch.run_kwargs()
+    options = [part for key, value in asked["environment"].items() for part in ("-e", f"{key}={value}")]
+    for host, mount in asked["volumes"].items():
+        options += ["-v", f"{host}:{mount['bind']}:{mount['mode']}"]
+    return docker_command(name, suite="paper-minutes", image=launch.image, limit=LIMIT, options=options,
+                          arguments=asked["command"])
 
 
 @dataclass(frozen=True)
@@ -104,18 +144,16 @@ def lines(path: Path) -> list[dict[str, Any]]:
 @pytest.fixture(scope="module", params=["cash", "margin"])
 def session(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Session:
     work = tmp_path_factory.mktemp(f"paper-minutes-{request.param}")
-    parameters = stage(work, request.param)
     copy_data(work)
-    (work / "monitor").mkdir()
+    folder, launch = start(work, request.param)
+    make_it_the_proof(folder, launch.config)
     opens, closes = session_times(datetime.now(timezone.utc))
     write_market_hours(work / MARKET_HOURS, "America/New_York", opens, closes.strftime("%H:%M:%S"))
-    records, log = launch(
-        work, suite="paper-minutes", stage=request.param, type_name="PaperMinutesProof", parameters=parameters,
-        cash=10_000.0, holdings=[], limit=780,
-        docker=["-v", f"{work / 'monitor'}:/Monitor", "-e", "SIGMARAIL_PAPER_PRICE_SOURCE=alpaca_iex",
-                "-e", "SIGMARAIL_ALPACA_CREDENTIALS_FILE=/LeanCLI/keys.json"])
+    name = container_name("paper-minutes")
+    records, log = run_lean(command_of(launch, name), name, stage=request.param, limit=LIMIT, work=work,
+                            results=folder.output)
     return Session(records, log, opens, opens.replace(tzinfo=NEW_YORK).astimezone(timezone.utc),
-                   lines(work / "results" / "sessions" / "index.json"), lines(work / "monitor" / "alerts.jsonl"),
+                   lines(folder.output / "sessions" / "index.json"), lines(launch.monitor / "alerts.jsonl"),
                    request.param)
 
 
@@ -134,12 +172,12 @@ def test_the_clock_has_its_zones_and_runs_without_a_price_feed(session: Session)
 @lean
 def test_fills_are_recorded_at_the_end_of_their_minute_and_one_after_the_close(session: Session) -> None:
     buy, stop = session.order("SYNB", "moo"), session.order("SYNB", "protective_stop")
-    closes = session.opens + timedelta(minutes=4)
+    closes, day = session.opens + timedelta(minutes=4), session.opens.date().isoformat()
     fills = [line for line in session.index if line["kind"] == "fill"]
     assert [(f["order_id"], f["time"], f["fill_price"], f["fill_quantity"], f["fee"], f["status"], f["session"])
             for f in fills] == [
-        (buy["order_id"], (session.opens + MINUTE).isoformat(), 20.10, 100, 1.0, "filled", session.opens.date().isoformat()),
-        (stop["order_id"], closes.isoformat(), 19.00, -100, 1.0, "filled", session.opens.date().isoformat()),
+        (buy["order_id"], (session.opens + MINUTE).isoformat(), 20.10, 100, 1.0, "filled", day),
+        (stop["order_id"], closes.isoformat(), 19.00, -100, 1.0, "filled", day),
     ]
     assert session.opens + MINUTE < when(fills[0], "processed_at") < session.opens + 2 * MINUTE
     assert closes < when(fills[1], "processed_at") < closes + MINUTE
@@ -205,11 +243,41 @@ def test_the_made_up_source_answers_with_the_latest_finished_minute() -> None:
 
 
 @pytest.mark.parametrize("account_type", ["cash", "margin"])
-def test_the_staged_project_holds_a_paper_package_and_the_price_source(tmp_path: Path, account_type: str) -> None:
-    parameters = stage(tmp_path, account_type)
-    project = tmp_path / "project"
-    package = load_run_package(project / parameters[LEAN_PARAMETER_PATH],
-                               expected_package_hash=parameters[LEAN_PARAMETER_SHA256])
+def test_the_proof_runs_the_runners_own_project(tmp_path: Path, account_type: str) -> None:
+    folder, launch = start(tmp_path, account_type)
+    before = json.loads(launch.config.read_text())
+    make_it_the_proof(folder, launch.config)
+    config = json.loads(launch.config.read_text())
+    package = load_run_package(folder.project / config["parameters"][LEAN_PARAMETER_PATH],
+                               expected_package_hash=config["parameters"][LEAN_PARAMETER_SHA256])
     assert (package.run_spec.is_paper, package.run_spec.brokerage.account_type) == (True, account_type)
-    assert (project / "sigmarail_lab" / "live" / "minute_prices.py").is_file()
-    assert "class PaperMinutesProof(" in (project / "main.py").read_text()
+    assert json.loads(config["live-cash-balance"]) == [{"Amount": 10_000.0, "Currency": "USD"}]
+    assert (folder.project / "sigmarail_lab" / "live" / "minute_prices.py").is_file()
+    assert f"class {config['algorithm-type-name']}(" in (folder.project / "main.py").read_text()
+    # Every setting but the ones read from ClickHouse is the runner's.
+    data = {"map-file-provider", "data-provider", "composite-data-providers", "environments"}
+    assert {k for k in before if before[k] != config.get(k)} == data and set(config) <= set(before)
+    (was,), (live,) = before["environments"].values(), config["environments"].values()
+    assert {k for k in was if was[k] != live.get(k)} == {"data-provider", "composite-data-providers"}
+    assert "ClickHouse" not in json.dumps({k: v for k, v in config.items() if not k.startswith("clickhouse-")})
+
+
+def test_the_proofs_container_is_the_runners_without_a_network_or_the_live_label(tmp_path: Path) -> None:
+    folder, launch = start(tmp_path, "cash")
+    command = command_of(launch, "sigmarail-test-paper-minutes-1")
+    engine_tmp = tmp_path / "engine" / "paper-minutes-cash"
+    assert command[:command.index("-e")] == [
+        "docker", "run", "--rm", "--name", "sigmarail-test-paper-minutes-1", "--network", "none",
+        "--label", "org.sigmarail.purpose=test", "--label", "org.sigmarail.suite=paper-minutes"]
+    assert {command[i + 1] for i, part in enumerate(command) if part == "-e"} == {
+        "PYTHONPATH=/LeanCLI", "DOTNET_NOLOGO=true", "DOTNET_CLI_TELEMETRY_OPTOUT=true",
+        "SIGMARAIL_PAPER_PRICE_SOURCE=alpaca_iex",
+        "SIGMARAIL_ALPACA_CREDENTIALS_FILE=/Lean/Launcher/alpaca-data-key.json"}
+    assert {command[i + 1] for i, part in enumerate(command) if part == "-v"} == {
+        f"{folder.project}:/LeanCLI:rw", f"{folder.output}:/Results:rw", f"{folder.storage}:/Storage:rw",
+        f"{tmp_path / 'data'}:/Lean/Data:rw", f"{tmp_path / 'monitor' / 'paper-minutes-cash'}:/Monitor:rw",
+        f"{engine_tmp / 'engine-config.json'}:/Lean/Launcher/config.json:ro",
+        f"{engine_tmp / 'alpaca-data-key.json'}:/Lean/Launcher/alpaca-data-key.json:ro"}
+    assert command[command.index("--entrypoint"):] == [
+        "--entrypoint", "timeout", launch.image, "--kill-after=10", "780",
+        "dotnet", "QuantConnect.Lean.Launcher.dll", "--config", "/Lean/Launcher/config.json"]
