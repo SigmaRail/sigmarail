@@ -352,11 +352,13 @@ Studio doesn't run the strategy itself. When you press Deploy or Stop, Studio re
 
 ## Paper trading
 
-A paper deployment runs one strategy version every trading day against today's market. It uses a paper account at the broker, so the account holds pretend cash and no real money moves.
+A paper deployment runs one strategy version every trading day against today's market, in a simulated account. The account holds pretend cash, and no real money moves. You state its starting cash and its type, Cash or Margin, when you deploy.
 
-Each morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. It then sends real orders to the broker's paper account. The broker fills them at real market prices and reports the fills back, the same way it would for real money.
+Each morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. The trading engine keeps the simulated account itself and places the strategy's orders in it. No order goes to a broker.
 
-**Example:** On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. At Tuesday's open the broker fills the order at that morning's real opening price.
+**Paper trading isn't available yet.** Studio records a start you ask for, but nothing runs until paper trading is turned on.
+
+**Example:** On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. The engine places that order in the simulated account. No broker receives it.
 
 **See also:** [What paper trading can't tell you](#paper_trading_limits), [Promotion to paper](#promotion), [Paper runner](#paper_runner), [Decision session](#decision_session)
 
@@ -491,13 +493,14 @@ What the paper runner last said about a deployment, and whether you need to act:
 - **Starting:** the runner is setting up the engine. Nothing to do.
 - **Running:** the engine is running and decides each morning. Nothing to do.
 - **Waiting for a free slot:** two trading engines already run on this server, so the runner starts this one once one of them ends. Act only if it stays this way; stopping another deployment frees a slot.
-- **Running, but this server's clock is N seconds off the broker's:** the clock is more than 2 seconds from the broker's; the engine keeps running. Tell whoever runs the server.
-- **Refused for now: this server's clock is N seconds off the broker's:** the runner won't start the engine yet and tries again each minute. Tell whoever runs the server.
+- **Running, but this server's clock is N.NN seconds off the correct time:** the clock is more than 2 seconds off. The engine keeps running, but if it stops, it can't start again until the clock is corrected. Tell whoever runs the server.
+- **Waiting to start: this server's clock is N.NN seconds off the correct time. The runner tries again each minute:** the engine starts once the clock is corrected. Tell whoever runs the server.
+- **This server's clock couldn't be checked, or is more than 2 seconds off:** either line above says this when the runner has no measurement to show. The same limits apply. If it goes on, tell whoever runs the server.
 - **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. Act only if it repeats.
 - **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.
 - **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.
-- **Stopping / Stopping and selling everything:** your stop, or your stop and sale, is under way. Nothing to do.
-- **Stopped at HH:MM / Stopped and sold everything at HH:MM:** done; the slot is free.
+- **Stopping:** your stop is under way. Nothing to do.
+- **Stopped at HH:MM:** done; the slot is free.
 
 **Example:** "Restarting" at 9:02 and "Running" at 9:03 means the engine failed once and the runner brought it back. "Refused" after three restarts in one day means it has given up.
 
@@ -588,7 +591,7 @@ A price stored on a position, below which you mean to sell, in raw prices. Witho
 
 **Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.
 
-Everything already at the broker stays as it is. Your shares stay in the account, and the orders resting there, including the stops, stay at their last price. Nothing adjusts those stops any more. Stop is useful when you want to look at the positions yourself or hand them to another deployment.
+Stop sells nothing. The simulated account isn't saved, so its positions and open orders are lost. If you start the deployment again, the account begins with its starting cash and no positions.
 
 **See also:** [Stop and sell everything](#stop_and_sell), [Deployment slots](#deployment_slots)
 
@@ -596,11 +599,9 @@ Everything already at the broker stays as it is. Your shares stay in the account
 
 ## Stop and sell everything
 
-**Stop and sell everything** shuts down the engine as Stop does. It then cancels every open order in this paper account and sells every position there at the market price. That includes the orders and shares of any other deployment trading the same account. It can't be undone: you have to buy the positions back yourself.
+**Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.
 
-The sales are market orders, so you get whatever price the market gives. The paper account fills them during market hours.
-
-**Example:** The deployment holds 288 shares of one stock and 134 of another, each with a stop. Stop and sell everything cancels both stops and sends two market sales, one for 288 shares and one for 134. The account ends up holding only cash.
+It isn't available yet. You can only stop a deployment, which sells nothing.
 
 **See also:** [Stop a deployment](#deployment_stop)
 
@@ -767,9 +768,9 @@ A backtest replays the past one trading day at a time. Each day the strategy mak
 
 ## What paper trading can't tell you
 
-Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.
+Paper trading can show whether the strategy behaves the same way day by day as it did in the backtest: the same rules, on the same kind of data. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.
 
-Paper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated.
+Paper fills can also be kinder than real ones. Your orders never reach a broker, so they don't move the price, and they can't show how a broker would have filled them. The account is charged the costs the backtest stated, which may differ from what a broker would charge.
 
 **See also:** [Paper trading](#paper_trading)
 

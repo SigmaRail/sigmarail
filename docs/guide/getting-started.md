@@ -1,8 +1,8 @@
 # Getting started
 
 SigmaRail is for researching U.S. stocks and trading them by rules you write. You find stocks
-with a screen, turn an idea into a strategy, test it on past data, and then run it on a paper
-account, where the money is pretend and the market prices are real.
+with a screen, turn an idea into a strategy and test it on past data. The step after that, running
+it on paper with pretend money, isn't available yet.
 
 This page walks that path once and names the Studio page for each step. Installing SigmaRail
 and loading its data are covered in the [README](../../README.md#get-started).
@@ -98,8 +98,9 @@ other questions to ask.
 
 ### 4. Run it on paper
 
-**Deploy** starts a strategy on a paper account from a finished backtest, once that run is approved
-for paper. Approval needs two things:
+Paper trading runs a strategy day by day in a simulated account, with pretend cash and no broker. **It
+isn't available yet.** A finished backtest can already be approved for it, and **Deploy** shows what
+each run still needs, but a start you ask for there only waits. Approval needs two things:
 
 - **A [Validator review](glossary.md#validator_review) accepted this version.** Someone examined runs
   of this version, tried to prove the result wrong, and recorded an accept. If anyone rejected the
@@ -120,14 +121,13 @@ strategy in the editor and, under **Sign-offs and decisions**, press **Override 
 give a reason and confirm. That part of the page also shows a Risk review, which may say "None
 recorded." Paper trading doesn't need one.
 
-So your first backtest can go to paper once a Validator review accepts its version, if the strategy
+So your first backtest is approved once a Validator review accepts its version, if the strategy
 trades at the open, as this example does. You don't need to run it again. Any edit you save makes a
 new version, which needs its own finished backtest and its own Validator review. Choose a run on
 **Deploy** to see what it still needs.
 
-Once a deployment is running, **Monitor** shows what the paper runner last reported for each
-one; its alerts and the button that stops it are on Deploy. [Paper trading](paper-trading.md)
-covers deploying and stopping.
+[Paper trading](paper-trading.md) says what happens today if you ask for a start, and how to withdraw
+it.
 
 ## Working with an AI assistant
 
