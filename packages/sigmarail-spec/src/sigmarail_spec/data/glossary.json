@@ -1279,12 +1279,13 @@
       "term": "Skipped session"
     },
     {
-      "definition": "A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting at the broker, and the stops protecting your shares, stay in place and can still fill that day.",
+      "definition": "A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting in the simulated account, and the stops protecting your shares, stay in place. They can still fill that day while the trading engine is running.",
       "fields": [],
       "id": "skipped_session_orders",
       "records": [
         "0099",
-        "0028"
+        "0028",
+        "0150"
       ],
       "see_also": [
         "skipped_session",

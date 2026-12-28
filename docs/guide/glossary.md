@@ -336,7 +336,7 @@ Buy or sell, from the target compared with what is held: up is a buy, down or to
 
 ## Orders in a skipped session
 
-A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting at the broker, and the stops protecting your shares, stay in place and can still fill that day.
+A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting in the simulated account, and the stops protecting your shares, stay in place. They can still fill that day while the trading engine is running.
 
 **See also:** [Skipped session](#skipped_session), [Stop](#stop)
 
