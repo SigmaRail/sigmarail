@@ -1446,7 +1446,7 @@ def _remove(folder):
 
 
 @pytest.mark.parametrize("damage, why", [
-    (_tear, "the file is incomplete or damaged"), (_remove, "it has run before, but its saved account is missing")])
+    (_tear, "the file is incomplete or damaged"), (_remove, "the file is missing, although the deployment has run before")])
 def test_an_account_that_cannot_be_used_ends_the_deployment_and_starts_nothing(setup, damage, why):
     runner, docker, launched = _started_once(setup)
     damage(_save_account(setup))

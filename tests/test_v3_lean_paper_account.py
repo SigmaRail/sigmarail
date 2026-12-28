@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import types
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -411,7 +411,7 @@ def _changed(**fields):
     (_torn, "the file is incomplete or damaged"),
     (lambda path: path.write_bytes(b""), "the file is incomplete or damaged"),
     (_changed(cash=9999.0), "the file is incomplete or damaged"),
-    (_changed(version=2), "the file is version 2, and this SigmaRail reads 1"),
+    (_changed(version=2), "the file was saved by another version of SigmaRail"),
     (_changed(kind="other"), "the file isn't a saved account"),
 ], ids=["torn", "empty", "edited", "version", "kind"])
 def test_a_file_that_cannot_be_used_is_never_an_empty_account(paper, damage, why):
@@ -424,7 +424,7 @@ def test_a_file_that_cannot_be_used_is_never_an_empty_account(paper, damage, why
 
 @pytest.mark.parametrize("deployment, run_package, why", [
     ("d2", PACKAGE, "the file belongs to another deployment"),
-    ("d1", "sha256:other", "the file was saved by a different version of the strategy"),
+    ("d1", "sha256:other", "the file was saved for a different version of the strategy"),
 ])
 def test_another_deployments_or_strategys_account_is_refused(paper, deployment, run_package, why):
     first = _first_day(paper)
@@ -438,7 +438,7 @@ def test_a_missing_file_is_a_new_account_only_when_no_session_is_on_record(tmp_p
     assert account_file.read_account(tmp_path, **ask) is None
     (tmp_path / "sessions").mkdir()
     (tmp_path / "sessions" / "2025-06-04.json").write_text("{}")
-    with pytest.raises(account_file.AccountFileError, match="^it has run before, but its saved account is missing$"):
+    with pytest.raises(account_file.AccountFileError, match="^the file is missing, although the deployment has run before$"):
         account_file.read_account(tmp_path, **ask)
 
 
@@ -490,18 +490,43 @@ def test_an_engine_paused_over_whole_sessions_records_each(paper):
     assert [session for session, _ in _sessions(first)] == ["2025-06-05", "2025-06-06"]
 
 
-def test_the_alerts_words_are_the_proposed_ones():
-    assert paper_clock.expired_while_down_words("BBB", -5, -2, "2025-06-04") == (
-        "BBB: the order to sell 5 shares for 2025-06-04 expired, because its time passed while SigmaRail's engine "
-        "wasn't running. It had filled 2 shares before that; the other 3 weren't filled, so those shares are still "
-        "held. It won't be filled later: the strategy's next decision decides whether to place a new one. You don't "
-        "need to do anything about the order.")
-    assert paper_clock.late_stop_words("AAA", -10, 45.0, 41.0) == (
-        "AAA: a protective stop sold 10 shares late, at 41.00. The stop price is 45.00. The price was already at or "
-        "below it when SigmaRail's engine started again, so the shares sold at the first price after the restart, not "
-        "at the stop. Count the difference as a cost of the engine being down, not of the strategy.")
-    # Studio's page tells these two apart by their sentences, so its tests read the same file.
+def test_a_start_that_crosses_nine_leaves_the_decision_to_leans_own_event(paper):
+    """LEAN skips the events from before the time it set as ``Initialize`` began, not before now:
+    the 09:00 event of a start that takes from 08:59 to 09:00 still runs."""
+    first = paper(WED, "08:59")
+    clock = first.algorithm._wall_clock
+    first.algorithm._wall_clock = lambda: datetime(2025, 6, 4, 13, 0, 30, tzinfo=timezone.utc)
+    first.algorithm._open_account("d1")
+    first.algorithm._wall_clock = clock
+    first.at(WED, "09:01")
+    first.algorithm._protection_pass()
+    assert _sessions(first) == [] and _alerts(first) == []
+
+
+def test_the_alerts_words_are_the_agreed_ones():
+    # Studio reads side, shares and prices from these sentences, so its tests read the same file.
     fixture = json.loads((Path(__file__).resolve().parents[1] /
                           "packages/webapp/src/sigmaRail/api/runnerAlerts.fixture.json").read_text(encoding="utf-8"))
     assert paper_clock.missed_decision_words(WED) == fixture["missed"]
     assert paper_clock.missed_decision_words(WED, first_start=True) == fixture["missed_first_start"]
+    assert paper_clock.expired_while_down_words("BBB", -5, -2, "2025-06-04") == fixture["expired_while_down"]
+    assert paper_clock.not_placed_again_words("AAA", -5, "2025-06-04") == fixture["not_placed_again"]
+    assert paper_clock.late_stop_words("AAA", -10, 45.0, 41.0) == fixture["late_stop"]
+    assert paper_clock.MISSED_DECISION_REASON == (
+        "the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't made later")
+
+
+def test_the_alerts_words_for_a_buy_and_for_one_share():
+    end = (" It won't be filled later: the strategy's next decision decides whether to place a new one. You don't need "
+           "to do anything.")
+    down = "for 2025-06-04 expired, because its time passed while SigmaRail's engine wasn't running."
+    assert paper_clock.expired_while_down_words("BBB", 1, 0, "2025-06-04") == (
+        f"BBB: the order to buy 1 share {down} None of it was filled.{end}")
+    assert paper_clock.expired_while_down_words("BBB", 2, 1, "2025-06-04") == (
+        f"BBB: the order to buy 2 shares {down} It had filled 1 share before that; the other 1 wasn't filled.{end}")
+    assert paper_clock.not_placed_again_words("BBB", 1, "2025-06-04") == (
+        "BBB: after a restart, SigmaRail couldn't place the order to buy 1 share for 2025-06-04 again, so it won't be "
+        "filled. The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this "
+        "shouldn't happen.")
+    assert paper_clock.late_stop_words("AAA", -1, 45.0, 41.5).startswith(
+        "AAA: a protective stop sold 1 share late, at $41.50. Its stop price is $45.00. ")

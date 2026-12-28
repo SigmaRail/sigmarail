@@ -10,7 +10,19 @@ export function startedTooLate(text: string): boolean {
   return /must start before 09:25 ET/.test(text);
 }
 
+/** Whether no paper decision ran because the engine wasn't running at the decision's time (#1580). */
+export function engineWasDown(text: string): boolean {
+  return /engine wasn't running at 09:00 ET/.test(text);
+}
+
+/** Whether a deployment's first start came after that day's decision time (#1580). */
+export function firstStartedAfter(text: string): boolean {
+  return /deployment started after 09:00 ET/.test(text);
+}
+
 function paperWords(text: string): string {
+  if (engineWasDown(text)) return "the engine wasn't running at 09:00 ET, when the decision is made";
+  if (firstStartedAfter(text)) return "the deployment started after 09:00 ET, when the decision is made";
   if (startedTooLate(text)) return "the decision didn't start before 09:25 ET, the limit for trading at the open";
   // A paper session reads its day's members file; the runtime writes file names and paths.
   if (/data not loaded/.test(text)) return "that day's market data hadn't loaded";
@@ -35,7 +47,7 @@ function backtestWords(text: string): string {
 
 /**
  * A skipped session's recorded reason in plain words (#566, #871, #883, #1003). A backtest keeps any
- * other reason as recorded; a paper session's other reasons are about its members file, or a decision that started too late.
+ * other reason as recorded; a paper session's other reasons are about its members file, or a decision that was missed or started too late.
  */
 export function skipReasonWords(reason: string | null | undefined, run: "paper" | "backtest"): string {
   const text = (reason ?? "").trim();

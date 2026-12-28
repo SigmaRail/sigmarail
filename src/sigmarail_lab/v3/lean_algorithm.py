@@ -974,7 +974,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         comes back here; the rest waits until LEAN has its cash and holdings."""
         self._account = PaperAccount(self, output=self._paper_sessions_dir().parent, deployment=deployment,
                                      run_package=self._package.package_hash)
-        self._engine_started = self._now()
+        # LEAN's time, not the clock's: LEAN set it just before ``Initialize`` and runs each event
+        # from then on, so a start that takes past 09:00 still has that day's decision.
+        self._engine_started = _as_datetime(self.Time)
         if self._account.state is not None:
             self._runtime.restore(self._account.state)
             self.Log("SigmaRail v3: continues from the saved account")

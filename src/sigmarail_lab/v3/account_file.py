@@ -77,10 +77,10 @@ def read_account(output: Path, *, deployment: str, run_package: str,
     except FileNotFoundError:
         folder = output / sessions
         if folder.is_dir() and any(folder.iterdir()):
-            raise AccountFileError("it has run before, but its saved account is missing") from None
+            raise AccountFileError("the file is missing, although the deployment has run before") from None
         return None
     except OSError as error:
-        raise AccountFileError(f"the file can't be opened ({type(error).__name__})") from error
+        raise AccountFileError("the file can't be opened") from error
     try:
         document = json.loads(raw)
         if not isinstance(document, dict):
@@ -91,13 +91,13 @@ def read_account(output: Path, *, deployment: str, run_package: str,
     if document.get("kind") != KIND:
         raise AccountFileError("the file isn't a saved account")
     if document.get("version") != VERSION:
-        raise AccountFileError(f"the file is version {document.get('version')}, and this SigmaRail reads {VERSION}")
+        raise AccountFileError("the file was saved by another version of SigmaRail")
     if checksum != _checksum(document) or set(document) != set(FIELDS):
         raise AccountFileError("the file is incomplete or damaged")
     if document["deployment"] != deployment:
         raise AccountFileError("the file belongs to another deployment")
     if document["run_package"] != run_package:
-        raise AccountFileError("the file was saved by a different version of the strategy")
+        raise AccountFileError("the file was saved for a different version of the strategy")
     return document
 
 

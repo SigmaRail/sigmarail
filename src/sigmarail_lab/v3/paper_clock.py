@@ -7,7 +7,7 @@ have time zones, and a minute is named by its end.
   end the session's minutes, or settle its orders.
 * :class:`PriceOutage` says when the price source has been silent for a ticker long enough to
   alert, once until that ticker is answered for again.
-* The rest are the alerts' words, agreed in #1579. Those about a restart are proposed in #1580.
+* The rest are the alerts' words, agreed in #1579, and those about a restart in #1580.
 """
 
 from __future__ import annotations
@@ -150,48 +150,57 @@ def late_decision_words(session: date, started: datetime) -> str:
             "don't run the server, tell whoever does.")
 
 
-#: The recorded reason of a session no decision ran for. Studio knows it by "must start before 09:25 ET".
-MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, and the decision must start before 09:25 ET to trade "
-                          "at the open")
+#: The recorded reason of a session no decision ran for. Studio knows it, and the alerts below, by
+#: "wasn't running at 09:00 ET" and "started after 09:00 ET".
+MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't "
+                          "made later")
 
 
 def missed_decision_words(session: date, *, first_start: bool = False) -> str:
     """``first_start``: a person started the deployment after the decision's time that day."""
     if first_start:
         return (f"The strategy made no decision for {session.isoformat()}. The deployment started after 09:00 ET, when "
-                "the decision starts, and it must start before 09:25 ET to trade at the open. No orders were placed. "
-                "The strategy makes its first decision before the next session. You don't need to do anything.")
+                "the decision is made, and a decision missed then isn't made later. No orders were placed. The "
+                "strategy makes its first decision before the next session. You don't need to do anything.")
     return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine wasn't running at 09:00 ET, "
-            "when the decision starts, and it must start before 09:25 ET to trade at the open. No new orders were "
-            "placed for that session. The cash and positions are kept, and protective stops work again now, but "
-            "none could sell while the engine wasn't running. The strategy decides again before the next session. "
-            "Check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
+            "when the decision is made, and a decision missed then isn't made later. No new orders were placed for "
+            "that session. The cash and positions are kept. Protective stops work again now, but none could sell "
+            "while the engine wasn't running. The strategy decides again before the next session. If you didn't stop "
+            "it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
             "whoever does.")
+
+
+def _shares(quantity: int) -> str:
+    return f"{abs(quantity)} share{'' if abs(quantity) == 1 else 's'}"
 
 
 def expired_while_down_words(ticker: str, quantity: int, filled: int, session: str) -> str:
     """``quantity`` and ``filled`` are below zero for a sale."""
     side, rest = ("sell" if quantity < 0 else "buy"), abs(quantity) - abs(filled)
-    return (f"{ticker}: the order to {side} {abs(quantity)} shares for {session} expired, because its time passed while "
+    return (f"{ticker}: the order to {side} {_shares(quantity)} for {session} expired, because its time passed while "
             f"SigmaRail's engine wasn't running. "
-            + (f"It had filled {abs(filled)} shares before that; the other {rest} weren't filled" if filled
-               else "None of it was filled")
+            + (f"It had filled {_shares(filled)} before that; the other {rest} {'wasn' if rest == 1 else 'weren'}'t filled"
+               if filled else "None of it was filled")
             + (", so those shares are still held" if quantity < 0 else "")
             + ". It won't be filled later: the strategy's next decision decides whether to place a new one. You don't "
-            "need to do anything about the order.")
+            "need to do anything.")
 
 
 def not_placed_again_words(ticker: str, quantity: int, session: str) -> str:
-    return (f"{ticker}: after a restart, SigmaRail couldn't place the order to {'sell' if quantity < 0 else 'buy'} "
-            f"{abs(quantity)} shares for {session} again, so it won't be filled. The strategy's next decision decides "
-            "whether to place a new one. Tell whoever runs the server: this shouldn't happen.")
+    """``quantity`` is below zero for a sale."""
+    sale = quantity < 0
+    return (f"{ticker}: after a restart, SigmaRail couldn't place the order to {'sell' if sale else 'buy'} "
+            f"{_shares(quantity)} for {session} again, so it won't be filled."
+            f"{' Those shares are still held.' if sale else ''} The strategy's next decision decides whether to place "
+            "a new one. Tell whoever runs the server: this shouldn't happen.")
 
 
 def late_stop_words(ticker: str, quantity: int, stop: float, price: float) -> str:
-    return (f"{ticker}: a protective stop sold {abs(quantity)} shares late, at {price:.2f}. The stop price is "
-            f"{stop:.2f}. The price was already at or below it when SigmaRail's engine started again, so the shares "
-            "sold at the first price after the restart, not at the stop. Count the difference as a cost of the engine "
-            "being down, not of the strategy.")
+    return (f"{ticker}: a protective stop sold {_shares(quantity)} late, at ${price:.2f}. Its stop price is "
+            f"${stop:.2f}. The market was open while SigmaRail's engine wasn't running, and the first price after it "
+            "started again was already at or below the stop, so the shares sold at that price. The stop might "
+            "otherwise have sold sooner and at a better price. Count this against the engine being down, not the "
+            "strategy. You don't need to do anything.")
 
 
 __all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "EXPIRED_WHILE_DOWN", "LAST_FILLS_WAIT", "LATE_STOP",

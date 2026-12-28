@@ -125,15 +125,15 @@ SETUP_FAILED = (
     "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
     "Run a new backtest and deploy that run.")
 RESTARTED = (
-    "SigmaRail's engine for this deployment stopped by itself, and the runner is starting it again from its saved "
-    "account: the same cash, positions, orders and stops. Nothing fills while it is stopped, so its stops can't sell "
-    "either. An open order whose time passed expires, with its own alert. If this keeps happening, tell whoever runs "
-    "the server.")
+    "SigmaRail's engine for this deployment stopped unexpectedly. The runner will start it again from its saved "
+    "account, with its cash, positions, orders and stops. Nothing fills until it is running again, so its stops don't "
+    "sell either. An open order whose time passes in the meantime expires, with its own alert. If this keeps "
+    "happening, tell whoever runs the server.")
 ACCOUNT_UNUSABLE = (
-    "The deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
-    "empty account. Nothing was sold, and the file was left as it is. Tell whoever runs the server. Until the file is "
-    "put right this deployment can't start, so nothing fills and its stops don't sell. A new deployment can start "
-    "instead, with its own starting cash and no positions.")
+    "This deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
+    "empty account, and nothing was sold or changed. Until this is fixed, nothing fills and its stops don't sell. Ask "
+    "whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new "
+    "deployment, which begins with its own starting cash and no positions.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
     "file for {day} wasn't written, so the strategy skips the session after it and every later one. Any protective "
