@@ -336,7 +336,9 @@ Buy or sell, from the target compared with what is held: up is a buy, down or to
 
 ## Orders in a skipped session
 
-A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting in the simulated account, and the stops protecting your shares, stay in place. They can still fill that day while the trading engine is running.
+A skipped session means no *new* decision. While the trading engine keeps running, orders already resting in the simulated account, and the stops protecting your shares, stay in place and can still fill that day.
+
+If the engine stops or restarts, they are lost. The simulated account isn't saved, so it starts again with its starting cash and no shares, orders or stops.
 
 **See also:** [Skipped session](#skipped_session), [Stop](#stop)
 
@@ -496,13 +498,13 @@ What the paper runner last said about a deployment, and whether you need to act:
 - **Running, but this server's clock is N.NN seconds off the correct time:** the clock is more than 2 seconds off. The engine keeps running, but if it stops, it can't start again until the clock is corrected. Tell whoever runs the server.
 - **Waiting to start: this server's clock is N.NN seconds off the correct time. The runner tries again each minute:** the engine starts once the clock is corrected. Tell whoever runs the server.
 - **This server's clock couldn't be checked, or is more than 2 seconds off:** either line above says this when the runner has no measurement to show. The same limits apply. If it goes on, tell whoever runs the server.
-- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. Act only if it repeats.
+- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. If the engine had been running, its simulated account is lost: the account starts again with its starting cash and no shares, orders or stops. Act only if it repeats.
 - **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.
 - **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.
 - **Stopping:** your stop is under way. Nothing to do.
 - **Stopped at HH:MM:** done; the slot is free.
 
-**Example:** "Restarting" at 9:02 and "Running" at 9:03 means the engine failed once and the runner brought it back. "Refused" after three restarts in one day means it has given up.
+**Example:** "Restarting" at 9:02 and "Running" at 9:03 means the engine failed once and the runner started it again, with a new simulated account. "Refused" after three restarts in one day means it has given up.
 
 **See also:** [Paper runner](#paper_runner), [Deployment alert](#deployment_alert), [Deployment slots](#deployment_slots)
 
