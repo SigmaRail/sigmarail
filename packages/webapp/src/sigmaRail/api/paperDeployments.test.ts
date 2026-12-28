@@ -100,7 +100,7 @@ describe("paper deployments client (#883)", () => {
       .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker." });
     // The broker may have taken the sale, so nothing here says whether it sold (#1578).
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown" }, now))
-      .toEqual({ tone: "warn", text: "Stopped" });
+      .toEqual({ tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -122,6 +122,7 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...d, runner_status: "liquidated", holds_slot: false, ended: true })).toBe(true);
     const retry = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: account restricted. The runner tries again in 15 minutes." });
     expect(retry.what).toBe("The sale failed: account restricted. The runner tries again in 15 minutes.");
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: runnerAlerts.liquidate_unanswered }).what).toBe(runnerAlerts.liquidate_unanswered);
     expect(retry.did).toBe("If it keeps failing, the runner stops trying and says so here.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).did).toBe("The runner tries it again after a wait, and stops trying if it keeps failing.");
     expect(alertWords({ at: "", source: "runner", kind: "liquidated", message: "" }).what).toBe("The stop and sell is done");
@@ -145,7 +146,7 @@ describe("paper deployments client (#883)", () => {
     const refused = { at: "2026-12-10T14:55:00Z", source: "runner" as const, kind: "liquidate_failed", message: "anything", ticker: null, session: null };
     expect(runnerWords(pending, now)).toEqual({ tone: "wait", text: "Stopped; selling everything" });
     expect(runnerWords({ ...pending, alerts: [refused] }, now))
-      .toEqual({ tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" });
+      .toEqual({ tone: "warn", text: "Stopped; the sale isn't confirmed, and the runner will try it again" });
     // An alert from before this request is about an earlier sale; an engine alert isn't the runner's.
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, at: "2026-12-10T14:40:00Z" }] })).toBe(false);
     expect(saleRetryWaiting({ ...pending, alerts: [{ ...refused, source: "engine" }] })).toBe(false);
@@ -182,8 +183,8 @@ describe("paper deployments client (#883)", () => {
       act: true,
     });
     expect(alertWords({ at: "", source: "runner", kind: "liquidation_unknown", ticker: null, session: null, message: runnerAlerts.liquidation_unknown })).toEqual({
-      what: "The account may still hold its positions and open orders",
-      did: "Sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+      what: "The stop and sell isn't confirmed: the positions may or may not be sold",
+      did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
       act: true,
     });
   });

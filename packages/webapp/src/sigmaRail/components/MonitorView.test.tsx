@@ -135,7 +135,7 @@ describe("Monitor: a sale that couldn't run (#942 point 1)", () => {
     } as never);
     renderMonitor([unknown]);
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("monitor-paper-deployments")).not.toHaveTextContent(/nothing was sold|sale failed/);
+    expect(screen.getByTestId("monitor-paper-deployments")).toHaveTextContent("Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything.");
   });
 });
 

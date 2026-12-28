@@ -130,11 +130,16 @@ SALE_FAILED = (
     "The strategy is stopped, but its stop and sell failed and nothing was sold. SigmaRail can't sell from this "
     "account. The account may still hold its positions and open orders. Sign in to the paper account at the broker, "
     "cancel any open orders and sell the positions there.")
-#: The same, when the broker may have taken the sale. Sentences of SALE_FAILED that hold either way,
-#: until this case has its own agreed words.
+#: The same, when the broker may have taken one of the tries.
 SALE_UNKNOWN = (
-    "The account may still hold its positions and open orders. Sign in to the paper account at the broker, cancel any "
-    "open orders and sell the positions there.")
+    "The strategy is stopped, but SigmaRail can't tell whether its positions were sold. The broker may have sold "
+    "them, or may still be selling them. The runner has stopped trying. Sign in to the paper account at the "
+    "broker and look at its positions and open orders first. Leave any position that is already being sold; a "
+    "stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.")
+#: After a try that isn't the last, which the broker may have taken.
+SALE_UNANSWERED = (
+    "The runner asked the broker to sell everything but got no clear answer, so the sale may have gone through. "
+    "The runner asks again in {minutes} minutes.")
 
 
 def round_up(seconds: float, digits: int) -> float:
@@ -443,9 +448,10 @@ class PaperRunner:
                 asked = True
                 sold = broker.liquidate()
             except (BrokerKeysError, OSError, ValueError, KeyError, http.client.HTTPException) as exc:
-                if asked and may_have_sold(exc):
+                unanswered = asked and may_have_sold(exc)
+                if unanswered:
                     self.sale_unknown.add(deployment.deployment_id)
-                self._sale_failed(deployment, name, failed + 1, exc)
+                self._sale_failed(deployment, name, failed + 1, exc, unanswered=unanswered)
                 return
             self.sale_failures.pop(deployment.deployment_id, None)
             self.sale_unknown.discard(deployment.deployment_id)
@@ -462,7 +468,8 @@ class PaperRunner:
             return
         self._report(deployment, STOPPED, name)
 
-    def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
+    def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception, *,
+                     unanswered: bool) -> None:
         """A stop and sell's ``count``-th failure: tried again after the next of
         :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed`` with
         one alert saying to sell at the broker, which the runner doesn't act on until a person's
@@ -472,9 +479,13 @@ class PaperRunner:
         if count < MAX_SALE_TRIES and self.settings.keys_file is not None:
             wait = SALE_RETRY_WAITS[count - 1]
             self.sale_failures[deployment.deployment_id] = (count, self.now() + wait)
+            minutes = f"{wait.total_seconds() / 60:g}"
+            if unanswered:
+                logger.warning("paper deployment %s: no clear answer to the sale: %s",
+                               deployment.deployment_id, engine.redact(str(exc), self._secrets(deployment)))
             # The cause may be the broker, the network or the account's keys, so it isn't named a refusal.
-            self._alert(deployment, "liquidate_failed",
-                        f"The sale failed: {exc}. The runner tries again in {wait.total_seconds() / 60:g} minutes.")
+            self._alert(deployment, "liquidate_failed", SALE_UNANSWERED.format(minutes=minutes) if unanswered else
+                        f"The sale failed: {exc}. The runner tries again in {minutes} minutes.")
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)

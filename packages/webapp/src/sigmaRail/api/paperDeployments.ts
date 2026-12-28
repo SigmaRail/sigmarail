@@ -425,13 +425,15 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
       text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
     };
   }
-  // The broker may have taken the sale, so this claims neither (#1578); its own words are to be agreed.
-  if (status === "liquidation_unknown" && answered) return { tone: "warn", text: "Stopped" };
+  // The broker may have taken the sale, so this claims neither (#1578).
+  if (status === "liquidation_unknown" && answered) {
+    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." };
+  }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
     if (status === "stopped" && answered && asked === "stop_and_liquidate") {
       return saleRetryWaiting(deployment)
-        ? { tone: "warn", text: "Stopped; the sale failed, and the runner will try it again" }
+        ? { tone: "warn", text: "Stopped; the sale isn't confirmed, and the runner will try it again" }
         : { tone: "wait", text: "Stopped; selling everything" };
     }
     if (status === "stopped" && answered) {
@@ -585,8 +587,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "liquidation_unknown":
       return {
-        what: "The account may still hold its positions and open orders",
-        did: "Sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
+        what: "The stop and sell isn't confirmed: the positions may or may not be sold",
+        did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
         act: true,
       };
     case "liquidate_failed":

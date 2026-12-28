@@ -1204,7 +1204,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
     def refused():
         tried.append(clock[0])
         if clock[0] < NOW + timedelta(minutes=3):  # a 3-minute outage
-            raise OSError(f"HTTP 500 for key {SECRET}")
+            raise urllib.error.HTTPError("https://broker.test", 403, f"for key {SECRET}", {}, None)
         return Liquidation(closed=["AAA"], held={})
 
     broker.liquidate = refused
@@ -1214,7 +1214,7 @@ def test_a_sale_the_broker_refuses_is_tried_again_after_a_wait(setup):
     assert runner.store.reports == [("stopped", NAME)] * 5 + [("liquidated", NAME)]  # a report per pass of the wait
     alerts = _runner_alerts(setup)
     assert [a["kind"] for a in alerts] == ["liquidate_failed", "liquidated"]
-    assert alerts[0]["message"] == "The sale failed: HTTP 500 for key [redacted]. The runner tries again in 5 minutes."
+    assert alerts[0]["message"] == "The sale failed: HTTP Error 403: for key [redacted]. The runner tries again in 5 minutes."
 
 
 def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
@@ -1321,6 +1321,22 @@ def test_a_sale_the_broker_may_have_taken_never_says_nothing_was_sold(setup, tri
     last = _runner_alerts(setup)[-1]
     assert (last["kind"], last["message"]) == (status, ALERTS[status])
     assert not listed("stop_and_liquidate", status)
+
+
+def test_a_try_with_no_clear_answer_says_the_sale_may_have_gone_through_and_a_refused_one_that_it_failed(setup, caplog):
+    left, broker = [TimeoutError(f"timed out for key {SECRET}"), REFUSED], FakeBroker()
+
+    def fail():
+        raise left.pop(0)
+
+    broker.liquidate = fail
+    runner, clock = _sale_runner(setup, lambda profile: broker)
+    _walk(runner, clock, 6, [])
+
+    assert [(a["kind"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("liquidate_failed", ALERTS["liquidate_unanswered"]),
+        ("liquidate_failed", "The sale failed: HTTP Error 403: Forbidden. The runner tries again in 15 minutes.")]
+    assert "timed out for key [redacted]" in caplog.text and SECRET not in caplog.text
 
 
 def test_a_keys_file_that_cant_be_read_sold_nothing(setup):
