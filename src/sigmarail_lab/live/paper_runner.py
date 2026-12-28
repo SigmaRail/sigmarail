@@ -67,6 +67,8 @@ logger = logging.getLogger("sigmarail.paper_runner")
 MAX_LIVE = 2
 #: ADR 0100 rule 4: the host clock may differ from the time server's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
+#: The time server is a shared public one: never asked more often than this, whatever the answer.
+CLOCK_ASK_SECONDS = 4.0
 #: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
@@ -97,6 +99,25 @@ RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 #: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
 #: time server, or null when the time server couldn't be read. Replaced whole.
 RUNNER_STATUS_FILE = "runner-status.json"
+
+
+#: What a person reads in the runner's alerts, agreed in #1578. The cause of an unread clock and of
+#: a set-up that failed is in the runner's log only.
+CLOCK_SKEWED = (
+    "This server's clock is {skew:.1f} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
+    "until the clock passes this check, but one already running keeps running. The runner checks again each minute. "
+    "Ask whoever runs the server to correct its clock.")
+CLOCK_UNREAD = (
+    "This server's clock couldn't be checked, because the public time server it is compared with gave no usable "
+    "answer. No deployment starts until the clock passes this check, but one already running keeps running. The runner "
+    "checks again each minute. If this goes on, tell whoever runs the server.")
+SETUP_FAILED = (
+    "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
+    "Run a new backtest and deploy that run.")
+HELD_UNKNOWN = (
+    "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
+    "file for {day} wasn't written, so the strategy skips the session after it and every later one, and places no new "
+    "orders. Leaving it running doesn't fix this. You can stop it, which sells nothing.")
 
 
 @dataclass
@@ -180,6 +201,15 @@ class PaperRunner:
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
+    #: Why each deployment's last clock check failed, ``unread`` or ``skewed``: an alert is raised
+    #: when that changes, not at every pass, and a check that passes clears it.
+    clock_alerted: dict[str, str] = field(default_factory=dict)
+    #: The time server's last answer, shared by a pass's deployments: how far the host's clock is
+    #: ahead of it in seconds (None when it couldn't be read), and when it was asked.
+    clock_skew: float | None = None
+    clock_asked: float | None = None
+    clock_in_pass: bool = False
+    monotonic: Callable[[], float] = time.monotonic
     captured_at: dict[str, datetime] = field(default_factory=dict)
     corrections_checked: dict[str, date] = field(default_factory=dict)
     #: The capture job's alerts already raised for each deployment: a gap stays until someone
@@ -197,6 +227,7 @@ class PaperRunner:
         if not self.swept:
             self._sweep()
             self.swept = True
+        self.clock_in_pass = False
         for deployment in self.store.deployments():
             try:
                 if deployment.requested_action == "start":
@@ -211,6 +242,7 @@ class PaperRunner:
             # A person's start, a new one or of an ended deployment (#896): not a restart.
             self.restarts.pop(deployment.deployment_id, None)
             self.sale_failures.pop(deployment.deployment_id, None)
+            self.clock_alerted.pop(deployment.deployment_id, None)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
@@ -245,7 +277,13 @@ class PaperRunner:
                               deployment_id=deployment.deployment_id)
         except project.DeploymentSetupError as exc:
             # A retry can't change it: it can't start as recorded, so it ends, and its slot frees (ENDED).
-            self._alert(deployment, "setup_failed", f"can't be set up: {exc}")
+            if isinstance(exc, AccountNotStated):
+                message = str(exc)
+            else:
+                message = SETUP_FAILED
+                logger.error("paper deployment %s can't be set up: %s", deployment.deployment_id,
+                             engine.redact(str(exc), self._secrets(deployment)))
+            self._alert(deployment, "setup_failed", message)
             self._report(deployment, FAILED, name)
             return
         self._report(deployment, STARTING, name)
@@ -409,24 +447,41 @@ class PaperRunner:
         today = self.now().date()
         if daily and self.clock_checked.get(deployment.deployment_id) == today:
             return True
-        try:
-            source = self.time_source()
-        except (OSError, ValueError) as exc:
-            self._write_status(deployment, None)
-            self._alert(deployment, "clock", (
-                f"This computer's clock couldn't be checked, because the time server couldn't be read: {exc}. "
-                "A strategy can't start until the check passes. The runner keeps trying."))
+        signed = self._ask_clock()
+        self._write_status(deployment, None if signed is None else round(signed, 3))
+        if signed is None:
+            self._clock_failed(deployment, "unread", CLOCK_UNREAD)
             return False
-        signed = (self.now() - source).total_seconds()
-        self._write_status(deployment, round(signed, 3))
-        skew = abs(signed)
-        if skew > MAX_CLOCK_SKEW_SECONDS:
-            self._alert(deployment, "clock", (
-                f"This computer's clock is {skew:.1f} seconds from the time server's. A strategy can't start until "
-                f"they are within {MAX_CLOCK_SKEW_SECONDS:g} seconds. Set the computer's clock to update by itself."))
+        if abs(signed) > MAX_CLOCK_SKEW_SECONDS:
+            self._clock_failed(deployment, "skewed", CLOCK_SKEWED.format(skew=abs(signed)))
             return False
+        self.clock_alerted.pop(deployment.deployment_id, None)
         self.clock_checked[deployment.deployment_id] = today
         return True
+
+    def _ask_clock(self) -> float | None:
+        """How many seconds the host's clock is ahead of the time server's, or None when that
+        can't be read. Asked once a pass at most, and no sooner than :data:`CLOCK_ASK_SECONDS`
+        after the last answer or failure; until then that answer stands."""
+        if self.clock_in_pass:
+            return self.clock_skew
+        self.clock_in_pass = True
+        if self.clock_asked is not None and self.monotonic() - self.clock_asked < CLOCK_ASK_SECONDS:
+            return self.clock_skew
+        self.clock_skew = None  # an old answer never stands in for one that fails
+        try:
+            source = self.time_source()
+            self.clock_skew = (self.now() - source).total_seconds()
+        except (OSError, ValueError) as exc:
+            logger.warning("the time server couldn't be read: %s", exc)
+        finally:
+            self.clock_asked = self.monotonic()  # when it answered: a slow lookup comes before the request
+        return self.clock_skew
+
+    def _clock_failed(self, deployment: Deployment, cause: str, message: str) -> None:
+        if self.clock_alerted.get(deployment.deployment_id) != cause:
+            self.clock_alerted[deployment.deployment_id] = cause
+            self._alert(deployment, "clock", message)
 
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
@@ -515,14 +570,24 @@ class PaperRunner:
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
 
+class AccountNotStated(project.DeploymentSetupError):
+    """The record has no starting cash or no account type. The message is what the person reads."""
+
+
 def _stated_account(deployment: Deployment) -> tuple[float, str]:
     """The cash and account type the person stated; there is no default for either."""
-    missing = [name for name, value in (("starting cash", deployment.starting_cash),
-                                        ("account type", deployment.account_type)) if value is None]
-    if missing:
-        raise project.DeploymentSetupError(
-            f"its record has no {' and no '.join(missing)}. Start the strategy again and state them")
-    return deployment.starting_cash, deployment.account_type
+    cash, account_type = deployment.starting_cash, deployment.account_type
+    if cash is None and account_type is None:
+        raise AccountNotStated(
+            "The deployment wasn't started because it has no starting cash and no account type on record. Deploy the "
+            "strategy again, enter an amount in US dollars, and choose Cash or Margin.")
+    if cash is None:
+        raise AccountNotStated("The deployment wasn't started because it has no starting cash on record. Deploy the "
+                               "strategy again and enter an amount in US dollars.")
+    if account_type is None:
+        raise AccountNotStated("The deployment wasn't started because it has no account type on record. Deploy the "
+                               "strategy again and choose Cash or Margin.")
+    return cash, account_type
 
 
 def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
@@ -609,10 +674,7 @@ def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], he
                 "in date order, so it can't be written now. Those sessions' members are missing from the record.")))
         for day in [s for s in expected if s > last]:
             if held is None and day >= start:
-                produced.alerts.append(("held_unknown", (
-                    f"The session file for {day} wasn't written, because which tickers the account holds isn't "
-                    "known. A file without them could never be corrected. The strategy makes no decision from "
-                    "that session.")))
+                produced.alerts.append(("held_unknown", HELD_UNKNOWN.format(day=day)))
                 break
             try:
                 produce(folder.project, package["strategy"], package["params"], data_date=day, held=held or set(),
@@ -721,7 +783,7 @@ def _required(environ: Mapping[str, str], name: str) -> str:
     value = (environ.get(name) or "").strip()
     if not value:
         raise SettingError(f"The paper runner can't start, because {name} isn't set. Set it in the runner's "
-                           "Compose settings, then start the runner again.")
+                           "Compose settings, then recreate the runner's container.")
     return value
 
 
@@ -729,8 +791,11 @@ def settings_from_env(environ: Mapping[str, str]) -> Settings:
     """The runner's settings, all checked before any deployment is read or container started."""
     price_source = _required(environ, engine.PRICE_SOURCE_ENV)
     if price_source not in SOURCES:
-        raise SettingError(f"The paper runner can't start, because {engine.PRICE_SOURCE_ENV} names {price_source!r}, "
-                           f"which isn't a price source. Set it to one of: {', '.join(sorted(SOURCES))}.")
+        raise SettingError(f"The paper runner can't start, because {engine.PRICE_SOURCE_ENV} is {price_source}, "
+                           "which isn't a price source. Set it to one of these, then recreate the runner's "
+                           f"container: {', '.join(sorted(SOURCES))}.")
+    for name in ("CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"):
+        _required(environ, name)
     oom = (environ.get("SIGMARAIL_LEAN_OOM_SCORE_ADJ") or "").strip()
     keys_file, monitor = environ.get(KEYS_FILE_ENV), environ.get("SIGMARAIL_PAPER_MONITOR_ROOT")
     return Settings(
@@ -757,8 +822,9 @@ def _data_keys(path: Path) -> Keys:
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         keys = None
     if keys is None or not keys.key_id or not keys.secret_key:
-        raise SettingError(f"The paper runner can't start, because the file {engine.DATA_KEY_ENV} names holds no "
-                           "Alpaca data key. Save the data updater's Alpaca key, then start the runner again.")
+        raise SettingError(f"The paper runner can't start, because the file that {engine.DATA_KEY_ENV} names can't be "
+                           "read or holds no usable key. Save the data updater's key for market prices there, then "
+                           "recreate the runner's container.")
     return keys
 
 

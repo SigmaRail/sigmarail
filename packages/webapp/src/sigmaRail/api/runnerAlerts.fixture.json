@@ -1,0 +1,4 @@
+{
+  "clock_skewed": "This server's clock is 3.0 seconds off the correct time, and the limit is 2 seconds. No deployment starts until the clock passes this check, but one already running keeps running. The runner checks again each minute. Ask whoever runs the server to correct its clock.",
+  "clock_unread": "This server's clock couldn't be checked, because the public time server it is compared with gave no usable answer. No deployment starts until the clock passes this check, but one already running keeps running. The runner checks again each minute. If this goes on, tell whoever runs the server."
+}

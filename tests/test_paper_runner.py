@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import stat
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,7 @@ from sigmarail_lab.live.alpaca import (
     Liquidation,
     load_keys,
 )
+from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.paper_runner import (
     MAX_SALE_TRIES,
     Deployment,
@@ -39,6 +42,9 @@ NAME = "sigmarail-live-3f2a9c41"
 SECRET = "PKSECRETVALUE-not-for-logs"  # a trading key: a start never reads it
 DATA_KEYS = Keys("DATAKEYID-not-for-logs", "DATASECRET-not-for-logs")
 CH_PASSWORD = "CHPASSWORD-not-for-logs"
+#: The runner's own clock sentences, which Studio's tests read too: its page tells the two apart by them.
+ALERTS = json.loads((Path(__file__).resolve().parents[1] /
+                     "packages/webapp/src/sigmaRail/api/runnerAlerts.fixture.json").read_text(encoding="utf-8"))
 APPROVAL = {"start": "2025-01-02", "end": "2025-12-31", "cash": 100000.0, "benchmark": "SPY",
             "costs": {"commission_per_share": 0, "commission_minimum": 0, "slippage_bps": 5},
             "brokerage": {"model": "default", "account_type": "cash"}}
@@ -104,12 +110,15 @@ class FakeBroker:
 
 
 class FakeTime:
-    """The time server, ``skew`` seconds ahead of the host's clock."""
+    """The time server, ``skew`` seconds ahead of the host's clock, or None when it can't be read."""
 
     def __init__(self, skew=0.0):
-        self.skew = skew
+        self.skew, self.asked = skew, 0
 
     def __call__(self):
+        self.asked += 1
+        if self.skew is None:
+            raise OSError("time.test: timed out")
         return NOW + timedelta(seconds=self.skew)
 
 
@@ -160,7 +169,7 @@ def _runner(settings, deployment, docker, broker, *, on_launch="running", correc
                          broker_for=lambda profile: broker,
                          produce=lambda folder, package: captured.append(package["run_spec"]["start"]) or Produced(),
                          time_source=time or FakeTime(),
-                         now=lambda: NOW,
+                         now=lambda: NOW, monotonic=itertools.count(0, 60).__next__,  # a pass a minute
                          corrections=corrections)
     return runner, docker.launches, captured
 
@@ -331,12 +340,16 @@ def test_a_stop_stops_the_container_and_wipes_its_temporary_folder(setup, action
     assert project.deployment_folder(setup.root, DEPLOYMENT).package() is not None  # its record stays
 
 
-@pytest.mark.parametrize("missing, named", [
-    (["starting_cash"], "no starting cash."),
-    (["account_type"], "no account type."),
-    (["starting_cash", "account_type"], "no starting cash and no account type."),
+@pytest.mark.parametrize("missing, message", [
+    (["starting_cash"], "The deployment wasn't started because it has no starting cash on record. Deploy the strategy "
+                        "again and enter an amount in US dollars."),
+    (["account_type"], "The deployment wasn't started because it has no account type on record. Deploy the strategy "
+                       "again and choose Cash or Margin."),
+    (["starting_cash", "account_type"], "The deployment wasn't started because it has no starting cash and no account "
+                                        "type on record. Deploy the strategy again, enter an amount in US dollars, and "
+                                        "choose Cash or Margin."),
 ])
-def test_a_start_that_states_no_cash_or_account_type_fails_naming_it(setup, missing, named):
+def test_a_start_that_states_no_cash_or_account_type_fails_naming_it(setup, missing, message):
     deployment = _deployment()
     for name in missing:
         setattr(deployment, name, None)
@@ -346,7 +359,23 @@ def test_a_start_that_states_no_cash_or_account_type_fails_naming_it(setup, miss
     assert launched == [] and runner.store.reports == [("failed", NAME)]
     assert not project.deployment_folder(setup.root, DEPLOYMENT).package_path.exists()
     (line,) = _runner_alerts(setup)
-    assert line["kind"] == "setup_failed" and named in line["message"]
+    assert (line["kind"], line["message"]) == ("setup_failed", message)
+
+
+def test_any_other_set_up_failure_says_what_to_do_and_leaves_its_cause_to_the_log(setup, monkeypatch, caplog):
+    def refuse(*args, **kwargs):
+        raise project.DeploymentSetupError("approval_spec has no field 'costs'")
+
+    monkeypatch.setattr(project, "build_package", refuse)
+    runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), None)
+    runner.tick()
+
+    assert launched == [] and runner.store.reports == [("failed", NAME)]
+    (line,) = _runner_alerts(setup)
+    assert line["message"] == (
+        "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper "
+        "trading. Run a new backtest and deploy that run.")
+    assert "approval_spec has no field 'costs'" in caplog.text
 
 
 def test_every_start_of_a_deployment_writes_to_the_same_output_folder(setup):
@@ -419,6 +448,7 @@ def environ(tmp_path):
     return {"SIGMARAIL_PAPER_ROOT": "/paper/deployments", "SIGMARAIL_PAPER_CONFIG_ROOT": "/paper/tmp",
             "SIGMARAIL_PAPER_LEAN_CONFIG": "/lean.json", "LEAN_IMAGE": "lean-live:test",
             "SIGMARAIL_PAPER_DATA_FOLDER": "/data", "CLICKHOUSE_DOCKER_HOST": "10.0.0.2",
+            "CLICKHOUSE_USER": "lean", "CLICKHOUSE_PASSWORD": CH_PASSWORD,
             "SIGMARAIL_ALPACA_CREDENTIALS_FILE": str(key), "SIGMARAIL_PAPER_PRICE_SOURCE": "alpaca_iex"}
 
 
@@ -431,19 +461,24 @@ def test_the_runners_settings_need_no_paper_account_key_file(environ):
 @pytest.mark.parametrize("value", [None, "", "  "])
 @pytest.mark.parametrize("name", ["SIGMARAIL_PAPER_ROOT", "SIGMARAIL_PAPER_CONFIG_ROOT", "SIGMARAIL_PAPER_LEAN_CONFIG",
                                   "LEAN_IMAGE", "SIGMARAIL_PAPER_DATA_FOLDER", "SIGMARAIL_ALPACA_CREDENTIALS_FILE",
-                                  "SIGMARAIL_PAPER_PRICE_SOURCE"])
+                                  "SIGMARAIL_PAPER_PRICE_SOURCE", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD"])
 def test_one_missing_setting_is_refused_by_its_name(environ, name, value):
     environ.pop(name)
     if value is not None:
         environ[name] = value
-    with pytest.raises(SettingError, match=f"because {name} isn't set"):
+    with pytest.raises(SettingError) as error:
         settings_from_env(environ)
+    assert str(error.value) == (f"The paper runner can't start, because {name} isn't set. Set it in the runner's "
+                                "Compose settings, then recreate the runner's container.")
 
 
 def test_a_price_source_nobody_built_is_refused(environ):
     environ["SIGMARAIL_PAPER_PRICE_SOURCE"] = "alpaca_sip"
-    with pytest.raises(SettingError, match="SIGMARAIL_PAPER_PRICE_SOURCE names 'alpaca_sip'.*alpaca_iex"):
+    with pytest.raises(SettingError) as error:
         settings_from_env(environ)
+    assert str(error.value) == (
+        "The paper runner can't start, because SIGMARAIL_PAPER_PRICE_SOURCE is alpaca_sip, which isn't a price source. "
+        f"Set it to one of these, then recreate the runner's container: {', '.join(sorted(SOURCES))}.")
 
 
 @pytest.mark.parametrize("content", [None, "", "{}", '{"api_key": "DATAKEYID-not-for-logs"}',
@@ -451,9 +486,12 @@ def test_a_price_source_nobody_built_is_refused(environ):
 def test_a_data_key_file_with_no_key_is_refused_by_its_settings_name_and_never_quoted(environ, tmp_path, content):
     path = tmp_path / "alpaca_credentials"
     path.unlink() if content is None else path.write_text(content)
-    with pytest.raises(SettingError, match="SIGMARAIL_ALPACA_CREDENTIALS_FILE names holds no Alpaca data key") as error:
+    with pytest.raises(SettingError) as error:
         settings_from_env(environ)
-    assert DATA_KEYS.key_id not in str(error.value)
+    assert str(error.value) == (
+        "The paper runner can't start, because the file that SIGMARAIL_ALPACA_CREDENTIALS_FILE names can't be read or "
+        "holds no usable key. Save the data updater's key for market prices there, then recreate the runner's "
+        "container.")
 
 
 # ----- the engine container (ADR 0100, amended in #898) ----------------------------------------
@@ -690,7 +728,10 @@ def test_with_no_answer_for_what_is_held_only_the_session_before_the_first_decis
 
     assert calls == [("2026-12-09", set())] and produced.written == ["2026-12-09"]
     ((kind, message),) = produced.alerts
-    assert kind == "held_unknown" and "2026-12-10" in message
+    assert (kind, message) == ("held_unknown", (
+        "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The "
+        "data file for 2026-12-10 wasn't written, so the strategy skips the session after it and every later one, and "
+        "places no new orders. Leaving it running doesn't fix this. You can stop it, which sells nothing."))
 
 
 def test_a_torn_last_line_of_the_capture_index_is_an_alert(setup, monkeypatch):
@@ -860,7 +901,7 @@ def test_a_refused_start_on_the_clock_is_an_alert_line(setup):
 
     (line,) = _runner_alerts(setup)
     assert (line["at"], line["source"], line["kind"]) == ("2026-12-11T23:00:00Z", "runner", "clock")
-    assert "3.0 seconds from the time server's" in line["message"]
+    assert line["message"] == ALERTS["clock_skewed"]
 
 
 def test_a_correction_is_an_alert_line(setup):
@@ -960,17 +1001,72 @@ def test_each_clock_check_writes_the_signed_skew(setup, skew):
     assert not list((setup.monitor_root / DEPLOYMENT).glob("*.tmp"))
 
 
-def test_a_time_server_that_cant_be_read_blocks_the_start_with_a_null_skew(setup):
-    def unread():
-        raise OSError("timed out")
-
-    runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), None, time=unread)
+def test_a_time_server_that_cant_be_read_blocks_the_start_with_a_null_skew(setup, caplog):
+    runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(None))
     runner.tick()
 
     assert launched == [] and runner.store.reports == [("clock_skew", None)]
     (line,) = _runner_alerts(setup)
-    assert line["kind"] == "clock" and "the time server couldn't be read: timed out" in line["message"]
+    assert (line["kind"], line["message"]) == ("clock", ALERTS["clock_unread"])
+    assert "time.test: timed out" in caplog.text  # the cause is in the runner's log only
     assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": None}
+
+
+def _waiting(settings, time, count=5):
+    """A runner with ``count`` starts, all waiting for the clock."""
+    runner, launched, _ = _runner(settings, _deployment(), FakeDocker(), None, time=time)
+    runner.store.rows = [replace(_deployment(), deployment_id=f"{n}{DEPLOYMENT[1:]}") for n in range(count)]
+    return runner, launched
+
+
+@pytest.mark.parametrize("skew", [3.0, None])
+def test_a_pass_asks_the_time_server_once_for_every_deployment(setup, skew):
+    time = FakeTime(skew)
+    runner, launched = _waiting(setup, time)
+    runner.tick()
+
+    assert time.asked == 1 and launched == []
+    assert runner.store.reports == [("clock_skew", None)] * 5
+    skews = [json.loads(p.read_text())["clock_skew_seconds"] for p in setup.monitor_root.glob("*/runner-status.json")]
+    assert skews == [None if skew is None else -3.0] * 5
+
+
+@pytest.mark.parametrize("skew", [3.0, None])
+def test_the_time_server_is_never_asked_again_within_4_seconds(setup, skew):
+    time, seconds = FakeTime(skew), [100.0]
+    runner, _ = _waiting(setup, time, count=2)
+    runner.monotonic = lambda: seconds[0]
+    asked = []
+    for at in (100.0, 101.0, 103.9, 104.0, 107.9, 108.0):
+        seconds[0] = at
+        runner.tick()
+        asked.append(time.asked)
+    assert asked == [1, 1, 1, 2, 2, 3]
+
+
+def test_a_failing_clock_check_is_one_alert_until_its_cause_changes_or_it_passes(setup):
+    time = FakeTime(None)
+    docker = FakeDocker({NAME: "running"})
+    runner, _, _ = _runner(setup, _deployment(status="running"), docker, None, time=time)
+    seen = []
+    for skew in (None, None, 3.0, 5.0, None, 0.0, 3.0):  # 5.0 is the same failure as 3.0, only further off
+        time.skew = skew
+        runner.clock_checked.clear()  # the next day's check, after one that passed
+        runner.tick()
+        seen.append(len(_runner_alerts(setup)))
+    assert seen == [1, 1, 2, 2, 3, 3, 4]
+    assert [a["message"] for a in _runner_alerts(setup)] == [
+        ALERTS["clock_unread"], ALERTS["clock_skewed"], ALERTS["clock_unread"], ALERTS["clock_skewed"]]
+
+
+def test_a_persons_new_start_raises_the_clock_alert_again(setup):
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(3.0))
+    runner.tick()
+    runner.tick()
+    assert len(_runner_alerts(setup)) == 1
+    runner.store.rows[0].runner_status = ""  # as a new request records it
+    runner.tick()
+    assert [a["message"] for a in _runner_alerts(setup)] == [ALERTS["clock_skewed"]] * 2
 
 
 
@@ -1042,8 +1138,8 @@ def _sale_runner(settings, broker_for):
     minute, as the service does, and returns the minutes the sale was tried at."""
     clock = [NOW]
     runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=FakeDocker(),
-                         settings=settings, broker_for=broker_for, produce=lambda *a: Produced(), time_source=FakeTime(),
-                         now=lambda: clock[0])
+                         settings=settings, broker_for=broker_for, produce=lambda *a: Produced(),
+                         time_source=FakeTime(), now=lambda: clock[0])
     return runner, clock
 
 
