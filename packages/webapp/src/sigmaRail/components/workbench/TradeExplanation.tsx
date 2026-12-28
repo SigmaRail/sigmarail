@@ -287,7 +287,7 @@ function Close({ row, failedOn, words }: { row: TradeCloseRow; failedOn: string 
       {row.how === "stop" && row.stop != null ? <Line>Its stop, set at {money(row.stop)}, sold it.</Line> : null}
       {namedRule ? (
         <Line>
-          Sold by the rule "{ruleLabel(namedRule, words)}", decided on {formatDate(row.decided_on)}.
+          Sold by the rule “{ruleLabel(namedRule, words)}”, decided on {formatDate(row.decided_on)}.
         </Line>
       ) : null}
       {several ? <Line>More than one rule could have closed this trade, and the run doesn't record which.</Line> : null}

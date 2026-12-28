@@ -69,7 +69,7 @@ describe("why this trade, drawn from the trade view (#1559)", () => {
       [
         "What closed the trade",
         "10 Mar 2025",
-        'Sold by the rule "Risk off", decided on 7 Mar 2025.',
+        'Sold by the rule “Risk off”, decided on 7 Mar 2025.',
         "Risk switch: off (score 0.0)",
         "Market signals: Breadth: 0.4",
       ],
@@ -210,14 +210,14 @@ describe("why this trade, drawn from the trade view (#1559)", () => {
     expect(step({ ...closeRow, rule, rules: [rule], risk_switch: null })).toEqual([
       "What closed the trade",
       "10 Mar 2025",
-      'Sold by the rule "p1", decided on 7 Mar 2025.',
+      'Sold by the rule “p1”, decided on 7 Mar 2025.',
     ]);
   });
 
   it("names the closing rule once, then the values it read", () => {
     const rule = { ...closeRow.rule!, values: [{ field: "row.close", title: "Close", value: 34.2, gap: null }] };
     expect(step({ ...closeRow, rule, rules: [rule], risk_switch: null }).slice(2)).toEqual([
-      'Sold by the rule "Risk off", decided on 7 Mar 2025.',
+      'Sold by the rule “Risk off”, decided on 7 Mar 2025.',
       "Close: 34.2",
     ]);
   });
