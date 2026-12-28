@@ -38,6 +38,7 @@ from .models import (
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import evidence, promotion_gate, stored_screens, strategy_store
 from .backtest_runs import run_phase, run_schedule, run_sessions
+from .deployments import START_KEYS, refusal_message, starting_account
 
 logger = logging.getLogger(__name__)
 
@@ -1016,6 +1017,17 @@ class DomainAPIRouteView(APIView):
                     return Response({"detail": "The approval run has no stored copy of its strategy.",
                                      "code": "approval_run_without_snapshot"}, status=status.HTTP_409_CONFLICT)
                 approval_run_reference = run_reference
+                if is_v3_strategy(strategy_reference):
+                    # The same rules as the start mutation (ADR 0150 rule 2): both are stated, and
+                    # only the start itself writes the rest of the deployment's record.
+                    account, refused = starting_account(request_payload.get("starting_cash"),
+                                                        request_payload.get("account_type"))
+                    if refused is not None:
+                        code, detail = refused
+                        return Response({"detail": f"{code}: {detail}", "code": code,
+                                         "message": refusal_message(code)}, status=status.HTTP_400_BAD_REQUEST)
+                    request_payload = {key: value for key, value in request_payload.items()
+                                       if key not in {"account_profile_id", *START_KEYS}} | account
 
             if path == "backtests/optimize" and isinstance(request_payload, dict):
                 # ADR 0027 rule 3: optimization admission refuses a document with any diagnostic,

@@ -219,14 +219,47 @@ def test_a_schema_2_strategy_still_uses_studios_gate(client, user, tenant):
 
 # --- POST live/deployments -------------------------------------------------------------------
 
-def _deploy(client, fake):
+ACCOUNT = {"starting_cash": "100000", "account_type": "cash"}
+
+
+def _deploy(client, fake, account=ACCOUNT):
     ch, report, upstream = _patched(fake)
     with ch, report, upstream as studio:
         response = client.post("/api/live/deployments",
-                               {"ir_id": "leaders", "approval_backtest_run_id": "approval"}, format="json")
+                               {"ir_id": "leaders", "approval_backtest_run_id": "approval", **account},
+                               format="json")
     studio.assert_not_called()
-    assert fake.closed
     return response
+
+
+@pytest.mark.parametrize(("account", "code"), [
+    ({"account_type": "cash"}, "cash_missing"),
+    ({"starting_cash": 0, "account_type": "cash"}, "cash_not_positive"),
+    ({"starting_cash": True, "account_type": "cash"}, "cash_not_positive"),
+    ({"starting_cash": 100000}, "account_type_missing"),
+    ({"starting_cash": 100000, "account_type": "ira"}, "account_type_not_supported"),
+    ({"account_profile_id": "paper-1"}, "cash_missing"),
+])
+def test_registering_without_a_usable_account_is_refused(client, saved, promoted, account, code):
+    """The same rules as the start mutation (ADR 0150 rule 2)."""
+    from apps.sigmarail_bridge.deployments import REFUSAL_WORDS
+
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _deploy(client, fake, account)
+    assert response.status_code == 400
+    assert (response.json()["code"], response.json()["message"]) == (code, REFUSAL_WORDS[code])
+    assert not WorkspaceDeploymentReference.objects.exists()
+
+
+def test_registering_records_the_stated_account_and_nothing_else_of_the_start(client, saved, promoted):
+    """Only the start itself writes its session, code and image; a caller can't."""
+    fake = FakeClickHouse({"approval": _run_row("approval", saved.first_hash)})
+    response = _deploy(client, fake, {"starting_cash": 2500, "account_type": "Margin", "start_session": "2020-01-02",
+                                      "lean_image": "mine", "account_profile_id": "paper-1"})
+    assert response.status_code == 201, response.json()
+    config = WorkspaceDeploymentReference.objects.get().configuration
+    assert (config["starting_cash"], config["account_type"]) == (2500.0, "margin")
+    assert not {"start_session", "lean_image", "account_profile_id"} & set(config)
 
 
 def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved, promoted):
@@ -236,6 +269,7 @@ def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved, p
     response = _deploy(client, fake)
 
     assert response.status_code == 201, response.json()
+    assert fake.closed
     body = response.json()
     assert body["ir_id"] == "leaders" and body["approval_backtest_run_id"] == "approval"
     assert body["promotion_gate"]["ok"] is True
@@ -255,7 +289,7 @@ def test_a_run_on_an_older_revision_deploys_its_own_stored_copy(client, saved, p
 def test_a_refused_gate_registers_no_deployment(client, saved):
     fake = FakeClickHouse({"approval": _run_row("approval", "f" * 64)})
     response = _deploy(client, fake)
-    assert response.status_code == 400
+    assert response.status_code == 400 and fake.closed
     assert response.json()["code"] == "run_snapshot_mismatch"
     assert fake.inserts == []
     assert not WorkspaceDeploymentReference.objects.exists()
@@ -269,7 +303,7 @@ def test_a_warehouse_failure_registers_no_deployment(client, saved):
 
     fake.query = outage
     response = _deploy(client, fake)
-    assert response.status_code == 502
+    assert response.status_code == 502 and fake.closed
     assert fake.inserts == []
     assert not WorkspaceDeploymentReference.objects.exists()
 

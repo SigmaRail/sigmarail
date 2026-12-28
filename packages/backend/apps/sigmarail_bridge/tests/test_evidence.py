@@ -28,7 +28,6 @@ from apps.sigmarail_bridge.models import (
     ValidatorDecision,
     ValidatorOverride,
     WorkspaceBacktestReference,
-    WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
     WorkspaceStrategyReference,
 )
@@ -45,7 +44,7 @@ MCP = Path(__file__).resolve().parents[4] / "mcp-server"
 
 @pytest.fixture
 def setup(user, tenant, tenant_membership_factory):
-    """A saved version 3 strategy (its owner is the workspace owner) and a paper account."""
+    """A saved version 3 strategy (its owner is the workspace owner)."""
     tenant_membership_factory(user=user, tenant=tenant, role=TenantUserRole.OWNER)
     api = APIClient()
     api.force_authenticate(user=user)
@@ -54,8 +53,6 @@ def setup(user, tenant, tenant_membership_factory):
     created = api.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": document},
                        format="json")
     assert created.status_code == 201, created.json()
-    WorkspaceBrokerAccountReference.objects.create(
-        tenant=tenant, created_by=user, profile_id="paper-1", provider="alpaca", environment="paper")
     return SimpleNamespace(user=user, tenant=tenant, api=api, document=document,
                            hash=created.json()["ir_content_hash"])
 
@@ -85,7 +82,7 @@ def _start(setup, run_id):
     fake = FakeClickHouse({run_id: _run_row(run_id, setup.hash)})
     with patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={"metrics": {}}):
         return request_deployment_action(setup.tenant, setup.user, action="start", ir_id="leaders",
-                                         approval_run_id=run_id, account_profile_id="paper-1",
+                                         approval_run_id=run_id, starting_cash="100000", account_type="cash",
                                          client_factory=lambda: fake)
 
 

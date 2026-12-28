@@ -12,7 +12,6 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import type { LiveAccountProfile } from "../types";
 import { skipReasonWords } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
@@ -95,8 +94,8 @@ export type PaperDeployment = {
   /**
    * The deployment's states, served from the checks its requests run (ADR 0103 rule 2), for the
    * signed-in person: Studio keeps no copy of the runner's statuses or of the rules on them.
-   * holds_account stays true until the runner reports a full sale; can_start and can_sell are the
-   * request's own checks (access, account, slots, already sold), apart from the promotion gate.
+   * holds_account is about a paper account at a broker, which a simulated account isn't; can_start
+   * and can_sell are the request's own checks, apart from the promotion gate.
    */
   holds_slot: boolean;
   /** The runner reported an ended status: it runs no engine for this deployment (ADR 0103 amendment). */
@@ -109,8 +108,13 @@ export type PaperDeployment = {
   strategy_content_hash?: string | null;
   /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
   strategy_content_saved_at?: string | null;
+  /**
+   * What the person who started it stated for its simulated account (ADR 0150 rule 2), never what it
+   * holds today; null when not on record.
+   */
+  starting_cash: number | null;
+  account_type: string | null;
   /** The single deployment only (sigmarailLiveDeployment). */
-  configuration?: { account_profile_id?: string | null } | null;
   alerts?: PaperAlert[];
   skipped_sessions?: SkippedSession[];
   /** Whether the backend could read the deployment's monitor folder. */
@@ -177,11 +181,12 @@ export const LIVE_DEPLOYMENT_QUERY = `query SigmaRailLiveDeployment($tenantId: I
 
 export const REQUEST_DEPLOYMENT_MUTATION = `mutation SigmaRailRequestDeployment(
   $tenantId: ID!, $action: String!, $deploymentId: String, $irId: String,
-  $approvalRunId: String, $accountProfileId: String, $cancelPendingSale: Boolean
+  $approvalRunId: String, $startingCash: String, $accountType: String, $cancelPendingSale: Boolean
 ) {
   sigmarailRequestDeployment(
     tenantId: $tenantId, action: $action, deploymentId: $deploymentId, irId: $irId,
-    approvalRunId: $approvalRunId, accountProfileId: $accountProfileId, cancelPendingSale: $cancelPendingSale
+    approvalRunId: $approvalRunId, startingCash: $startingCash, accountType: $accountType,
+    cancelPendingSale: $cancelPendingSale
   )
 }`;
 
@@ -279,7 +284,9 @@ export async function requestDeployment(request: {
   deploymentId?: string;
   irId?: string;
   approvalRunId?: string;
-  accountProfileId?: string;
+  /** A first start states both; the backend judges them, and nothing fills either in (ADR 0150 rule 2). */
+  startingCash?: string;
+  accountType?: string;
   /** A start that replaces a pending stop and sell, said in the confirm (#909 finding 3). */
   cancelPendingSale?: boolean;
 }): Promise<DeploymentRequestResult> {
@@ -290,7 +297,8 @@ export async function requestDeployment(request: {
       deploymentId: request.deploymentId ?? null,
       irId: request.irId ?? null,
       approvalRunId: request.approvalRunId ?? null,
-      accountProfileId: request.accountProfileId ?? null,
+      startingCash: request.startingCash ?? null,
+      accountType: request.accountType ?? null,
       ...(request.cancelPendingSale ? { cancelPendingSale: true } : {}),
     },
     "sigmarailRequestDeployment",
@@ -304,22 +312,6 @@ export async function requestDeployment(request: {
 /** A refusal in words: the server's own sentence (the MCP shows the same, #883 item 12). */
 export function refusalSentence(result: { message: string }): string {
   return result.message.trim() || REFUSAL_FALLBACK;
-}
-
-/**
- * A stopped deployment that still holds its paper account and last reported no positions: its
- * "sale" only cancels any orders left and sells anything still held, which frees the account for
- * another deployment (54264317). Read from the served states (ADR 0103 rule 2).
- */
-export function releasesAccount(deployment: PaperDeployment): boolean {
-  // Not after a sale that ended partly sold or given up: the broker may still hold what it didn't
-  // sell, whatever the engine last counted (Architect, #963 review).
-  return (
-    deployment.holds_account &&
-    !deployment.holds_slot &&
-    deployment.requested_action !== "stop_and_liquidate" &&
-    deployment.open_positions === 0
-  );
 }
 
 /** Whether the runner has reported since the latest request: an older report is about an earlier one. */
@@ -337,19 +329,27 @@ export function canRestart(deployment: PaperDeployment): boolean {
   return deployment.ended && deployment.can_start;
 }
 
-/**
- * Whether the deployment names a paper account, and whether that account is active here: said in
- * the controls' note, which explains why a sale isn't offered (#909 finding 1, #917 review).
- */
-export function hasActivePaperAccount(deployment: PaperDeployment, accounts: LiveAccountProfile[]): boolean {
-  const id = deployment.configuration?.account_profile_id;
-  return Boolean(id && accounts.some((a) => a.id === id && a.environment === "paper" && a.active));
+/** The account types a person can choose, in the backend's values and the agreed words (#1576). */
+export const ACCOUNT_TYPES = [
+  { value: "cash", label: "Cash" },
+  { value: "margin", label: "Margin" },
+] as const;
+
+const NOT_RECORDED = "Not recorded";
+
+/** The stated starting cash in US dollars: whole dollars unless it has cents. */
+export function startingCashWords(cash: number | string | null | undefined): string {
+  if (cash == null || cash === "") return NOT_RECORDED;
+  const amount = Number(cash);
+  // What isn't a number is shown as entered: the backend says what is wrong with it.
+  if (!Number.isFinite(amount)) return String(cash);
+  return formatMoney(amount, { digits: Number.isInteger(amount) ? 0 : 2 });
 }
 
-export function hasPaperAccount(deployment: PaperDeployment): boolean {
-  return Boolean(deployment.configuration?.account_profile_id);
+export function accountTypeWords(type: string | null | undefined): string {
+  const known = ACCOUNT_TYPES.find((item) => item.value === type);
+  return known ? `${known.label}, no real money` : NOT_RECORDED;
 }
-
 
 export type RunnerState = { tone: "ok" | "wait" | "warn" | "off"; text: string };
 

@@ -12,13 +12,12 @@ from graphql_relay import to_global_id
 
 from apps.sigmarail_bridge.deployments import deployment_fields
 from apps.sigmarail_bridge.models import (
-    WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
     WorkspaceStrategyReference,
 )
 from sigmarail_lab.live import statuses
 
-from .test_deployment_requests import _account, _ask, _start_new, _start_on, promoted, setup  # noqa: F401
+from .test_deployment_requests import _ask, _start_another, _start_new, promoted, setup  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -50,29 +49,25 @@ def _runner(deployment_id, **fields):
     WorkspaceDeploymentReference.objects.filter(deployment_id=deployment_id).update(**fields)
 
 
-def test_a_started_deployment_holds_a_slot_and_its_account(setup):
+def test_a_started_deployment_holds_a_slot_and_no_account_at_a_broker(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, runner_status=statuses.RUNNING)
-    assert _agrees(setup, deployment_id) == {"ended": False, "holds_slot": True, "holds_account": True,
-                                             "sale_pending": False, "can_start": True, "can_sell": True}
+    assert _agrees(setup, deployment_id) == {"ended": False, "holds_slot": True, "holds_account": False,
+                                             "sale_pending": False, "can_start": True, "can_sell": False}
 
 
-def _sale(ended, holds_account, pending, can_sell):
-    return {"ended": ended, "holds_slot": False, "holds_account": holds_account, "sale_pending": pending,
-            "can_start": True, "can_sell": can_sell}
-
-
-@pytest.mark.parametrize(("runner_status", "expected"), [
-    ("", _sale(ended=False, holds_account=True, pending=True, can_sell=True)),
-    (statuses.STOPPED, _sale(ended=True, holds_account=True, pending=True, can_sell=True)),
-    (statuses.PARTIALLY_LIQUIDATED, _sale(ended=True, holds_account=True, pending=False, can_sell=True)),
-    (statuses.LIQUIDATION_FAILED, _sale(ended=True, holds_account=True, pending=False, can_sell=True)),
-    (statuses.LIQUIDATED, _sale(ended=True, holds_account=False, pending=False, can_sell=False)),
+@pytest.mark.parametrize(("runner_status", "ended", "pending"), [
+    ("", False, True),
+    (statuses.STOPPED, True, True),
+    (statuses.PARTIALLY_LIQUIDATED, True, False),
+    (statuses.LIQUIDATION_FAILED, True, False),
+    (statuses.LIQUIDATED, True, False),
 ])
-def test_a_sale_holds_the_account_until_the_runner_reports_it_done(setup, runner_status, expected):
+def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, ended, pending):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, requested_action="stop_and_liquidate", runner_status=runner_status)
-    assert _agrees(setup, deployment_id) == expected
+    assert _agrees(setup, deployment_id) == {"ended": ended, "holds_slot": False, "holds_account": False,
+                                             "sale_pending": pending, "can_start": True, "can_sell": False}
 
 
 @pytest.mark.parametrize("runner_status", sorted(statuses.STATUSES | {""}))
@@ -84,41 +79,34 @@ def test_ended_is_the_runners_ended_set(setup, runner_status):
     assert _states(deployment_id, setup.user)["ended"] is (runner_status in statuses.ENDED)
 
 
-def test_a_plain_stop_frees_the_slot_but_not_the_account(setup):
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    _runner(deployment_id, requested_action="stop", runner_status=statuses.STOPPED)
-    states = _agrees(setup, deployment_id)
-    assert (states["holds_slot"], states["holds_account"]) == (False, True)
-
-
 def test_a_full_host_refuses_a_start_of_an_ended_deployment(setup):
     first = _start_new(setup)["deployment"]["deployment_id"]
     _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
-    for profile in ("paper-2", "paper-3"):
-        assert _start_on(setup, _account(setup, profile))["ok"]
-    states = _agrees(setup, first)
-    assert states["can_start"] is False and states["can_sell"] is True
+    assert _agrees(setup, first)["can_start"] is True
+    for ir_id in ("two", "three"):
+        assert _start_another(setup, ir_id)["ok"]
+    assert _agrees(setup, first)["can_start"] is False
 
 
-def test_an_account_another_deployment_holds_refuses_both(setup):
+def test_an_ended_deployment_cant_start_while_another_of_its_strategy_holds_a_slot(setup):
+    """#1576: one container per strategy, whichever deployment is started; one never blocks itself."""
     first = _start_new(setup)["deployment"]["deployment_id"]
     _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
-    second = WorkspaceDeploymentReference.objects.create(
-        tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="second",
-        approval_run_id="approval", configuration={"account_profile_id": "paper-1"}, requested_action="start",
-        runner_status=statuses.RUNNING)
-    assert _agrees(setup, first)["can_start"] is False and _agrees(setup, first)["can_sell"] is False
-    assert _agrees(setup, second.deployment_id)["can_sell"] is False
+    second = _start_new(setup)["deployment"]["deployment_id"]
+    assert (_agrees(setup, first)["can_start"], _agrees(setup, second)["can_start"]) == (False, True)
+
+    refused = _ask(setup, action="start", deployment_id=first)
+
+    assert (refused["ok"], refused["code"], refused["message"]) == (
+        False, "strategy_already_deployed",
+        "This strategy already has a paper deployment running or starting. Stop that one before you start another.")
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
+    assert (row.requested_action, row.runner_status) == ("stop", statuses.STOPPED)
+    _runner(second, requested_action="stop")
+    assert _agrees(setup, first)["can_start"] is True
 
 
-def test_an_account_no_longer_active_on_this_server_refuses_both(setup):
-    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
-    WorkspaceBrokerAccountReference.objects.filter(profile_id="paper-1").update(active=False)
-    states = _agrees(setup, deployment_id)
-    assert (states["can_start"], states["can_sell"]) == (False, False)
-
-
-def test_a_deployment_with_no_account_holds_none_and_has_nothing_to_sell(setup):
+def test_a_deployment_with_no_cash_and_type_on_record_cant_start_as_it_is(setup):
     WorkspaceDeploymentReference.objects.create(
         tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="bare",
         approval_run_id="approval")
@@ -132,9 +120,9 @@ def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membe
     other = user_factory()
     tenant_membership_factory(user=other, tenant=setup.tenant)
     states = _agrees(setup, deployment_id, other)
-    assert (states["can_start"], states["can_sell"]) == (False, False)
+    assert states["can_start"] is False
     WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
-    assert _agrees(setup, deployment_id, other)["can_sell"] is True
+    assert _agrees(setup, deployment_id, other)["can_start"] is True
 
 
 LIST = """query($tenantId: ID!, $id: String!) {
@@ -171,13 +159,13 @@ def test_the_lists_queries_dont_grow_with_its_rows(setup):
     for n in range(2, 4):
         WorkspaceDeploymentReference.objects.create(
             tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id=f"ended-{n}",
-            approval_run_id="approval", configuration={"account_profile_id": _account(setup, f"paper-{n}")},
+            approval_run_id="approval", configuration={"starting_cash": 100000.0, "account_type": "cash"},
             requested_action="stop", runner_status=statuses.STOPPED)
     few, rows = count()
     for n in range(4, 12):
         WorkspaceDeploymentReference.objects.create(
             tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id=f"ended-{n}",
-            approval_run_id="approval", configuration={"account_profile_id": _account(setup, f"paper-{n}")},
+            approval_run_id="approval", configuration={"starting_cash": 100000.0, "account_type": "cash"},
             requested_action="stop", runner_status=statuses.STOPPED)
     many, more_rows = count()
     assert (rows, more_rows) == (3, 11)

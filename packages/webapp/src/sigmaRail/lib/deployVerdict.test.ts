@@ -16,7 +16,7 @@ describe("whether a run can be deployed, said first (#869)", () => {
   });
 
   it("lets a Trade at the open run deploy on paper", () => {
-    expect(v({})).toEqual({ kind: "can_deploy", text: "This strategy trades at the open. You can run it on a paper account." });
+    expect(v({})).toEqual({ kind: "can_deploy", text: "This strategy trades at the open. You can run it on a simulated account." });
   });
 
   it("says Trade at the close can't trade on paper yet, from the run's schedule or the gate", () => {

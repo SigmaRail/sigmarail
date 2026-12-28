@@ -23,13 +23,17 @@ def _codes(module, function_name):
         if (isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and node.value.elts
                 and isinstance(node.value.elts[0], ast.Constant) and isinstance(node.value.elts[0].value, str)):
             codes.add(node.value.elts[0].value)
+        # A check that also returns what it read: ``return {}, (code, detail)``.
+        if (isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) and len(node.value.elts) == 2
+                and isinstance(node.value.elts[1], ast.Tuple) and isinstance(node.value.elts[1].elts[0], ast.Constant)):
+            codes.add(node.value.elts[1].elts[0].value)
     return codes
 
 
 def test_every_refusal_code_has_words():
     codes = (_codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
              | promotion_gate.PROMOTION_CODES)
-    assert {"account_in_use", "already_sold", "deployment_limit", "not_allowed"} <= codes  # the scan sees them
+    assert {"cash_missing", "sale_not_available", "deployment_limit", "not_allowed"} <= codes  # the scan sees them
     assert codes <= set(REFUSAL_WORDS), sorted(codes - set(REFUSAL_WORDS))
 
 

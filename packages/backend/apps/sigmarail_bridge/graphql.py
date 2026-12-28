@@ -11,6 +11,7 @@ from importlib.resources import files
 import graphene
 from graphene.types.generic import GenericScalar
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.utils import timezone
 from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
@@ -41,7 +42,8 @@ def _runner_fields(row, user, reads=None) -> dict:
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
             ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
-             "heartbeat_at", "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
+             "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
+             "can_start", "can_sell")}
 
 
 def _first_saved_by_run(tenant, rows) -> dict:
@@ -651,12 +653,13 @@ class Query(graphene.ObjectType):
             "approval run, environment, lifecycle state, and timestamps. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
-            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
-            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
-            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
-            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
-            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
+            "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
+            "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
+            "warehouse (the promotion gate's verdict is apart). can_sell is false for now: selling everything isn't available yet. Read "
             "them; never rebuild them from runner_status. "
+            "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
+            "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
@@ -670,6 +673,9 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Read one tenant-owned deployment and its latest analytical account snapshot. "
+            "configuration holds what the deployment started with, written once: starting_cash, account_type, "
+            "start_session (the first weekday it can trade on; LEAN passes over a market holiday), benchmark and "
+            "costs (the approval run's), code_revision and lean_image; one nobody recorded is left out. "
             "The snapshot may lag the broker/runtime mark; its timestamp is returned separately. "
             "A paper deployment also returns its newest 50 alerts ({at, source, kind, message, "
             "ticker, session}, from the engine and the paper runner) and skipped sessions "
@@ -680,12 +686,13 @@ class Query(graphene.ObjectType):
             "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
-            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
-            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
-            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
-            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
-            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
+            "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
+            "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
+            "warehouse (the promotion gate's verdict is apart). can_sell is false for now: selling everything isn't available yet. Read "
             "them; never rebuild them from runner_status. "
+            "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
+            "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
             "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
@@ -1880,7 +1887,7 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployment(root, info, deployment_id, tenant_id):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
-        from .deployments import version_check
+        from .deployments import START_KEYS, version_check
 
         deployment_id = str(deployment_id or "").strip()
         if not deployment_id:
@@ -1899,7 +1906,7 @@ class Query(graphene.ObjectType):
             "status": row.status,
             "configuration": {
                 key: config.get(key)
-                for key in ("lean_environment", "environment", "brokerage", "data_provider", "account_profile_id")
+                for key in ("lean_environment", "environment", "brokerage", "data_provider", *START_KEYS)
                 if config.get(key) is not None
             },
             "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -2309,33 +2316,31 @@ class Mutation(graphene.ObjectType):
         deployment_id=graphene.String(),
         ir_id=graphene.String(),
         approval_run_id=graphene.String(),
-        account_profile_id=graphene.String(),
+        starting_cash=graphene.String(),
+        account_type=graphene.String(),
         cancel_pending_sale=graphene.Boolean(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
             "start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner "
             "starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a "
-            "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
-            "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
-            "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
-            "the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any "
+            "new deployment pass irId, approvalRunId (a finished backtest of that strategy), startingCash (US "
+            "dollars, a number above zero in digits, without commas) and accountType (cash or margin): the simulated "
+            "account it trades (ADR 0150). Neither has a default; a start without one is refused (cash_missing, "
+            "account_type_missing), and so is one that can't be used (cash_not_positive, "
+            "account_type_not_supported). It needs no account at a broker. The deployment runs the approval run's "
+            "stored document. "
+            "To start or stop an existing one pass deploymentId; its starting cash and account type can't be "
+            "changed, so stating others is refused (account_mismatch). A start passes the promotion gate on "
+            "the approval run first; you must be allowed to run the strategy; any "
             "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
-            "until a stop request, or until the runner reports it stopped, failed or (partially) liquidated; stopping "
-            "one frees "
-            "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
-            "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
-            "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
-            "undo it; it is refused for a deployment with no active paper account, or one whose sale the runner "
-            "already reported fully done (after a partial sale, or one the runner gave up on, liquidation_failed, "
-            "another may be asked for). One paper account is "
-            "held by one deployment at a time, from its start until the runner reports a full sale (a plain stop "
-            "doesn't free it, as positions and orders stay at the broker): a start on an account another deployment "
-            "holds is refused (account_in_use), and so is a stop_and_liquidate. A start of a deployment with a "
-            "pending "
-            "stop_and_liquidate cancels that sale, "
+            "until a stop request, or until the runner reports it ended; stopping one frees its slot, and starting "
+            "an ended one takes a slot again. A deployment registered without its starting cash or account type "
+            "takes both on its first start. stop sells nothing, and the simulated account isn't saved: its positions "
+            "and open orders are lost. stop_and_liquidate isn't available yet and is refused (sale_not_available). "
+            "A start of a deployment with a pending stop_and_liquidate cancels that sale, "
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
-            "whether it did. Paper accounts only. A refusal returns ok false, a code, "
+            "whether it did. Paper only: no real money. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
             "A start's promotion_gate answer carries checks: once the run's own checks pass, for a paper start, one "
             "entry per approval area in the order validator, costs, each {area, passed, code, message, next} (code "
@@ -2615,18 +2620,20 @@ class Mutation(graphene.ObjectType):
 
     @staticmethod
     def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
-                                             approval_run_id=None, account_profile_id=None,
-                                             cancel_pending_sale=False):
+                                             approval_run_id=None, starting_cash=None,
+                                             account_type=None, cancel_pending_sale=False):
         tenant = _authorize_tenant(info, tenant_id)
         from . import promotion_gate
         from .deployments import request_deployment_action
 
-        return request_deployment_action(
+        result = request_deployment_action(
             tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
-            approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            approval_run_id=approval_run_id, starting_cash=starting_cash, account_type=account_type,
             cancel_pending_sale=bool(cancel_pending_sale),
             client_factory=promotion_gate._clickhouse_client,
         )
+        # The gate's run summary holds dates, which GraphQL can't write as they are.
+        return json.loads(json.dumps(result, cls=DjangoJSONEncoder))
 
     @staticmethod
     def resolve_sigmarail_record_risk_sign_off(root, info, tenant_id, ir_id, content_hash, limits, rationale, label):
