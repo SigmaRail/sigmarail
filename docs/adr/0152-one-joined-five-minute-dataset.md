@@ -29,7 +29,7 @@
    - `bars` counts the 5-minute bars inside, so a thin or broken bar can be told from a full one.
    - No smaller bars are built. `price_5m` stays the source if more detail is needed later.
 8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. It is neither matched nor checked yet: the name held that day is used. A session stays provisional while the daily load for its date is late. Once that load has finished, a security that still has no daily row for it isn't built, and is listed.
-9. **Rebuild** only the securities whose inputs changed, through the populate's lineage ([0068](0068-lineage-fingerprints.md), [0141](0141-input-fingerprints-by-running-sums.md)). A dividend rebuilds nothing.
+9. **Rebuild** only the securities whose inputs changed, through the populate's lineage ([0068](0068-lineage-fingerprints.md), [0141](0141-input-fingerprints-by-running-sums.md)). A dividend rebuilds nothing. The load log's record that a session is complete is a declared input too, so a session built while provisional is built again when it completes, even if no bar changed.
 
 ## Why
 
