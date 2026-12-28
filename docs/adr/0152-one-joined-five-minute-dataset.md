@@ -11,22 +11,21 @@
 1. **Landing table unchanged.** `ext_price_5m` keeps each vendor's bars as delivered. `price_5m` is built from it: one row per security and bar start, 04:00 to 20:00 New York time. The build reads the landing table deduplicated: on 2026-12-27 some sessions still held unmerged repeats (2026-11-30 had each bar twice).
 2. **One vendor per session** (owner, 2026-12-13). MarketParquet before 2016-01-04; Alpaca's consolidated feed (`sip`, `raw`) from that date. One vendor never fills the other's gap. A missing session stays missing and is listed. `source` stays on each row.
 3. **Matched to a company, never to a ticker** (owner, 2026-12-28). The key is `permaticker` and `timestamp_utc`, read by current ticker through a view, as in [0142](0142-vendor-tables-keyed-by-permaticker.md). Only securities in `admitted_tickers` are built ([0135](0135-warrants-and-rights-held-out.md)).
-   - `ticker_identity` lists the names a security has held. MarketParquet files history under later names, so all of them are tried. For Alpaca, the name held that day is used, and around a name change both the old and the new.
-   - The bars kept are those whose last regular close matches Sharadar's `closeunadj` for that security and day, after rule 4 has undone the splits and rule 6 a recorded spin-off. No vendor's change date is preferred.
-   - If no name matches, or two match with different bars, the session is left out and listed.
-   - The Alpaca loader asks for every name in `ticker_identity` on the dates it was held, not only the names in Alpaca's own rename list.
+   - For both vendors, every name `ticker_identity` lists for the security is tried on each session, and rule 6 decides. No vendor's change date is preferred.
+   - If no name passes, or two pass with different bars, the session is left out and listed.
+   - The Alpaca loader asks for every name in `ticker_identity`, not only those in Alpaca's own rename list, from a margin before `held_from` to a margin after `held_to`. The build sets the margin from the measured date differences.
 4. **Prices** (owner, 2026-12-13: write the split adjustment in, as the daily tables do).
-   - MarketParquet is first returned to as-traded prices, using the ACTIONS splits after the session and up to its `adjusted_as_of`.
+   - MarketParquet's prices and volume are first returned to as-traded, using the ACTIONS splits after the session and up to its `adjusted_as_of`.
    - Every bar is then multiplied by its session's `close ÷ closeunadj` from `daily_prices`, stored as `split_ratio`. Volume is divided by it. `closeunadj` keeps the bar's as-traded close ([0021](0021-source-field-names.md)).
    - `closeadj` is computed on read, as `close` × the daily `closeadj ÷ close`. Storing it would rewrite history at every dividend.
 5. **Volume** (owner, 2026-12-21: the estimate stays in `volume`, the vendor's figure goes in its own field). MarketParquet's volume is incomplete, so `volume` scales the session's bars evenly to Sharadar's daily volume. `volume_uncorrected` holds the vendor's volume on the same split basis. `volume_basis` says `vendor` or `estimated`. Even scaling is the starting point; the owner's own idea of 2026-12-13, shaping the estimate by time of day, is the open question below. With no daily volume to scale to, `volume` is unknown. Alpaca's needs no scaling.
-6. **Check before serving** (owner, 2026-12-28). Each session's open, close and range are compared with the daily row, once rule 4 has undone the splits.
-   - **A gap a recorded event explains is corrected.** When ACTIONS has a split or spin-off after the session, and its recorded value accounts for the gap, the whole session's prices are scaled to `closeunadj`. A spin-off doesn't change the share count, so it never changes volume.
+6. **Check before serving** (owner, 2026-12-28). In this order: return the bars to as-traded (rule 4), correct a gap a recorded event explains, compare, then apply `split_ratio`. A session passes when its open, last regular close and range match the daily row, the close against `closeunadj`.
+   - **A gap a recorded event explains is corrected.** When ACTIONS has a later spin-off, or a split the vendor applied differently, and its recorded value accounts for the gap, the whole session's prices are scaled to `closeunadj`. A split also corrects the volume; a spin-off never does, because the share count is unchanged. Alpaca's bars are raw, so this is expected only for MarketParquet.
    - **Any other gap is left out and listed**, never guessed and never swapped for the other vendor's bars.
-   - A daily row with no volume repeats an earlier close, so it can't confirm a session. That session is listed too.
+   - A daily row with no volume repeats an earlier close, so it can't confirm a session. That session is left out and listed too.
    - The tolerance is a percentage with a floor in cents, because one cent is 5% of a $0.20 stock.
 7. **65-minute bars.** `price_65m` is a view that rolls up `price_5m`, stored only if measured too slow: six bars from 09:30, regular session only. `minutes` marks the short last bar of an early close.
-8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. An older session with no daily row isn't built, and is listed.
+8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. It is neither matched nor checked yet: the name held that day is used. An older session with no daily row isn't built, and is listed.
 9. **Rebuild** only the securities whose inputs changed, through the populate's lineage ([0068](0068-lineage-fingerprints.md), [0141](0141-input-fingerprints-by-running-sums.md)). A dividend rebuilds nothing.
 
 ## Why
