@@ -4,7 +4,7 @@
 - **Date:** 2026-12-27
 - **Context doc:** [data-sources.md, Five-minute bars](../architecture/data-sources.md#five-minute-bars). Replaces the unmerged drafts 0116 ([#1189](https://github.com/SigmaRail/sigmarail/pull/1189)) and 0117 ([#1194](https://github.com/SigmaRail/sigmarail/pull/1194)). 0116 was parked on 2026-12-21, not rejected: it waited for a size measurement and was not on the path of the database work then under way.
 - **Need:** owner, 2026-12-27: "One joined, correctly adjusted 5-minute dataset." The owner's requirements of 2026-12-13 are on [#1188](https://github.com/SigmaRail/sigmarail/issues/1188). [product-spec.md](../architecture/product-spec.md) row 2 times entries and exits on five-minute bars.
-- **Cost:** one table, `price_5m`, and one view, `price_65m`. **Not measured:** size, build time and rebuild time. For scale, `ext_price_5m` holds 3.66 billion rows in 51 GiB, and `price_5m` keeps one vendor per session, so it has fewer rows.
+- **Cost:** two tables, `price_5m` and `price_65m`. **Not measured:** size, build time and rebuild time. For scale, `ext_price_5m` holds 3.66 billion rows in 51 GiB, and `price_5m` keeps one vendor per session, so it has fewer rows.
 
 ## Decision
 
@@ -24,7 +24,10 @@
    - **Any other gap is left out and listed**, never guessed and never swapped for the other vendor's bars.
    - A daily row with no volume repeats an earlier close, so it can't confirm a session. That session is left out and listed too.
    - The tolerance is a percentage with a floor in cents, because one cent is 5% of a $0.20 stock.
-7. **65-minute bars.** `price_65m` is a view that rolls up `price_5m`, stored only if measured too slow: six bars from 09:30, regular session only. `minutes` marks the short last bar of an early close.
+7. **65-minute bars, stored** (owner, 2026-12-28: they are the base for the day-shape facts in [0153](0153-reading-five-minute-bars.md)). `price_65m` is a table built from `price_5m` in the same step: six bars a regular session from 09:30, each with open, high, low, close, `volume`, `volume_uncorrected` and `minutes`. An early close has three full bars and one of 15 minutes.
+   - Stored, not a view, because every new shape fact is computed over the whole market and history. That reads at most 327 million rows (54.5 million daily rows × 6) instead of billions of 5-minute rows. At the 5-minute table's bytes per row it is about 5 GB.
+   - `bars` counts the 5-minute bars inside, so a thin or broken bar can be told from a full one.
+   - No smaller bars are built. `price_5m` stays the source if more detail is needed later.
 8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. It is neither matched nor checked yet: the name held that day is used. An older session with no daily row isn't built, and is listed.
 9. **Rebuild** only the securities whose inputs changed, through the populate's lineage ([0068](0068-lineage-fingerprints.md), [0141](0141-input-fingerprints-by-running-sums.md)). A dividend rebuilds nothing.
 
