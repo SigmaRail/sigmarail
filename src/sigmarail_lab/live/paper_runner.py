@@ -10,8 +10,9 @@ canonical record (``WorkspaceDeploymentReference``) and:
   A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
   and log kept in the output folder, is removed, and is started again, up to
   :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
-  is started again. The strategy's state is restored (ADR 0012); the account isn't until #1580:
-  each start gives the engine the stated cash and no holdings.
+  is started again. Every restart nobody asked for is an alert. The first start gives the engine
+  the stated cash; each later one gives it the account the engine saved (ADR 0150 rule 4,
+  :mod:`sigmarail_lab.v3.account_file`). A saved account that can't be used stops the start.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
   deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
@@ -67,6 +68,7 @@ from sigmarail_lab.live.statuses import (
     STOPPED,
     WAITING_SLOT,
 )
+from sigmarail_lab.v3 import account_file
 
 logger = logging.getLogger("sigmarail.paper_runner")
 
@@ -122,6 +124,16 @@ CLOCK_UNREAD = (
 SETUP_FAILED = (
     "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
     "Run a new backtest and deploy that run.")
+RESTARTED = (
+    "SigmaRail's engine for this deployment stopped by itself, and the runner is starting it again from its saved "
+    "account: the same cash, positions, orders and stops. Nothing fills while it is stopped, so its stops can't sell "
+    "either. An open order whose time passed expires, with its own alert. If this keeps happening, tell whoever runs "
+    "the server.")
+ACCOUNT_UNUSABLE = (
+    "The deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
+    "empty account. Nothing was sold, and the file was left as it is. Tell whoever runs the server. Until the file is "
+    "put right this deployment can't start, so nothing fills and its stops don't sell. A new deployment can start "
+    "instead, with its own starting cash and no positions.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
     "file for {day} wasn't written, so the strategy skips the session after it and every later one. Any protective "
@@ -297,6 +309,10 @@ class PaperRunner:
             self._retire(deployment, name)
             if self._gave_up(deployment, name, "stopped"):
                 return
+        started = deployment.runner_status in (STARTING, RUNNING, CLOCK_ALERT)
+        if started or (state is not None and deployment.runner_status):
+            # It had started, and nobody asked for a stop: always an alert (#1578).
+            self._alert(deployment, "restarted", RESTARTED)
         if len(self.docker.running_live() - {name}) >= MAX_LIVE:
             self._report(deployment, WAITING_SLOT)
             return
@@ -326,13 +342,20 @@ class PaperRunner:
             self._alert(deployment, "setup_failed", message)
             self._report(deployment, FAILED, name)
             return
+        try:
+            account = saved_account(folder, package, deployment.deployment_id)
+        except account_file.AccountFileError as exc:
+            # Never an empty account instead. A retry can't change it either: it ends, as above.
+            self._alert(deployment, "account_unusable", ACCOUNT_UNUSABLE.format(why=exc))
+            self._report(deployment, FAILED, name)
+            return
         self._report(deployment, STARTING, name)
         # The session before the first decision, if it's loaded. A failed capture doesn't hold
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
         try:
-            self.docker.run(self._launch(deployment, folder, package))
+            self.docker.run(self._launch(deployment, folder, package, account))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
             self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
         if self.docker.state(name) != "running":
@@ -346,14 +369,17 @@ class PaperRunner:
         self._report(deployment, RUNNING, name)
 
     def _launch(self, deployment: Deployment, folder: project.DeploymentFolder,
-                package: Mapping[str, Any]) -> engine.EngineLaunch:
+                package: Mapping[str, Any], account: Mapping[str, Any] | None) -> engine.EngineLaunch:
         """The engine's config and the data key, written afresh at every start, and the container."""
         staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
         template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
         tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
         config = engine.write_config(tmp, engine.engine_config(
-            template, cash=package["run_spec"]["cash"], clickhouse=self.settings.clickhouse,
-            deployment_id=deployment.deployment_id, parameters=staged["parameters"],
+            template,
+            cash=(account_file.lean_cash(account) if account is not None
+                  else [{"Amount": package["run_spec"]["cash"], "Currency": "USD"}]),
+            holdings=account_file.lean_holdings(account) if account is not None else [],
+            clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id, parameters=staged["parameters"],
             algorithm_type=staged["algorithm-type-name"]))
         data_key = engine.write_data_key(tmp, self.settings.data_keys)
         folder.storage.mkdir(parents=True, exist_ok=True)
@@ -685,6 +711,23 @@ def _append_line(path: Path, line: Mapping[str, Any]) -> None:
 # ----- the production collaborators --------------------------------------------------------------
 
 
+def saved_account(folder: project.DeploymentFolder, package: Mapping[str, Any],
+                  deployment_id: str) -> dict[str, Any] | None:
+    """What the engine saved of the account, or None for a deployment that never ran. Raises
+    :class:`~sigmarail_lab.v3.account_file.AccountFileError` when there is one that can't be used."""
+    return account_file.read_account(folder.output, deployment=deployment_id,
+                                     run_package=package["hashes"]["package"])
+
+
+def held_now(folder: project.DeploymentFolder, package: Mapping[str, Any]) -> set[str] | None:
+    """The tickers the saved account needs in a session's file, or None when it can't be read."""
+    try:
+        return account_file.held_tickers(saved_account(folder, package, folder.root.name))
+    except account_file.AccountFileError as exc:
+        logger.error("paper deployment %s: the saved account can't be used: %s", folder.root.name, exc)
+        return None
+
+
 def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str] | None, *,
                 client_factory: Callable[[], Any], sessions: Callable[[Any, str, str], Iterable[str]] | None = None,
                 producer: Callable[..., Any] | None = None) -> Produced:
@@ -908,8 +951,8 @@ def main() -> int:  # pragma: no cover - the service's entry point
     runner = PaperRunner(
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
-        # Nothing here knows what the account holds until LEAN's saved account is read (ADR 0150 rule 4).
-        produce=lambda folder, package: produce_due(folder, package, None, client_factory=client_factory),
+        produce=lambda folder, package: produce_due(folder, package, held_now(folder, package),
+                                                    client_factory=client_factory),
         time_source=lambda: network_time(time_server),
         corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))

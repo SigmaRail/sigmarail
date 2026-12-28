@@ -7,7 +7,7 @@ have time zones, and a minute is named by its end.
   end the session's minutes, or settle its orders.
 * :class:`PriceOutage` says when the price source has been silent for a ticker long enough to
   alert, once until that ticker is answered for again.
-* The rest are the alerts' words, agreed in #1579.
+* The rest are the alerts' words, agreed in #1579. Those about a restart are proposed in #1580.
 """
 
 from __future__ import annotations
@@ -42,6 +42,9 @@ DATA_KEY_ENV = "SIGMARAIL_ALPACA_CREDENTIALS_FILE"
 PRICE_SOURCE = "price_source"
 NEVER_FILLED = "never_filled"
 NEVER_FILLED_FAILING = "never_filled_failing"
+EXPIRED_WHILE_DOWN = "expired_while_down"
+NOT_PLACED_AGAIN = "not_placed_again"
+LATE_STOP = "late_stop"
 
 
 class SessionClock:
@@ -147,6 +150,52 @@ def late_decision_words(session: date, started: datetime) -> str:
             "don't run the server, tell whoever does.")
 
 
-__all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "LAST_FILLS_WAIT", "NEVER_FILLED", "NEVER_FILLED_FAILING", "OUTAGE",
+#: The recorded reason of a session no decision ran for. Studio knows it by "must start before 09:25 ET".
+MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, and the decision must start before 09:25 ET to trade "
+                          "at the open")
+
+
+def missed_decision_words(session: date, *, first_start: bool = False) -> str:
+    """``first_start``: a person started the deployment after the decision's time that day."""
+    if first_start:
+        return (f"The strategy made no decision for {session.isoformat()}. The deployment started after 09:00 ET, when "
+                "the decision starts, and it must start before 09:25 ET to trade at the open. No orders were placed. "
+                "The strategy makes its first decision before the next session. You don't need to do anything.")
+    return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine wasn't running at 09:00 ET, "
+            "when the decision starts, and it must start before 09:25 ET to trade at the open. No new orders were "
+            "placed for that session. The cash and positions are kept, and protective stops work again now, but "
+            "none could sell while the engine wasn't running. The strategy decides again before the next session. "
+            "Check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
+            "whoever does.")
+
+
+def expired_while_down_words(ticker: str, quantity: int, filled: int, session: str) -> str:
+    """``quantity`` and ``filled`` are below zero for a sale."""
+    side, rest = ("sell" if quantity < 0 else "buy"), abs(quantity) - abs(filled)
+    return (f"{ticker}: the order to {side} {abs(quantity)} shares for {session} expired, because its time passed while "
+            f"SigmaRail's engine wasn't running. "
+            + (f"It had filled {abs(filled)} shares before that; the other {rest} weren't filled" if filled
+               else "None of it was filled")
+            + (", so those shares are still held" if quantity < 0 else "")
+            + ". It won't be filled later: the strategy's next decision decides whether to place a new one. You don't "
+            "need to do anything about the order.")
+
+
+def not_placed_again_words(ticker: str, quantity: int, session: str) -> str:
+    return (f"{ticker}: after a restart, SigmaRail couldn't place the order to {'sell' if quantity < 0 else 'buy'} "
+            f"{abs(quantity)} shares for {session} again, so it won't be filled. The strategy's next decision decides "
+            "whether to place a new one. Tell whoever runs the server: this shouldn't happen.")
+
+
+def late_stop_words(ticker: str, quantity: int, stop: float, price: float) -> str:
+    return (f"{ticker}: a protective stop sold {abs(quantity)} shares late, at {price:.2f}. The stop price is "
+            f"{stop:.2f}. The price was already at or below it when SigmaRail's engine started again, so the shares "
+            "sold at the first price after the restart, not at the stop. Count the difference as a cost of the engine "
+            "being down, not of the strategy.")
+
+
+__all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "EXPIRED_WHILE_DOWN", "LAST_FILLS_WAIT", "LATE_STOP",
+           "MISSED_DECISION_REASON", "NEVER_FILLED", "NEVER_FILLED_FAILING", "NOT_PLACED_AGAIN", "OUTAGE",
            "PRICE_ASK_DELAY", "PRICE_PASS_EVERY", "PRICE_SOURCE", "PRICE_SOURCE_ENV", "PriceOutage", "SessionClock",
-           "late_decision_reason", "late_decision_words", "never_filled_words", "price_source_words", "read_keys"]
+           "expired_while_down_words", "late_decision_reason", "late_decision_words", "late_stop_words",
+           "missed_decision_words", "never_filled_words", "not_placed_again_words", "price_source_words", "read_keys"]
