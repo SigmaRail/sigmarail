@@ -34,7 +34,7 @@
 | Shared helpers in `alpaca_bars.py` | move to a small Alpaca client module | the loader in use needs them | — |
 | `sigmarail-load-alpaca`, `sigmarail-alpaca-schema`, their tests, `docs/ALPACA_INTRADAY.md` | remove | second path to the same data | helpers and calendar schema moved |
 | Tables `alpaca_price` (2.65 million rows), `alpaca_market_calendar` (5 rows), view `alpaca_price_65m` | remove | no code outside the old loader and its tests reads them | confirm that `ext_price_5m` has the same bars. Names confirmed on staging, 2026-12-27; the code now creates `ext_alpaca_…` |
-| MarketParquet bars from 2016-01-04 on | owner decides | `price_5m` never reads them | a kept copy, and a check of Alpaca reloads: the loader uses their symbols to choose what to ask for |
+| MarketParquet bars from 2016-01-04 on | owner decides | `price_5m` never reads them | a kept copy, and a check of Alpaca reloads: the loader uses their symbols to choose what to ask for, until it asks by `ticker_identity` (0152, rule 3), and 0152's comparison needs both vendors |
 
 ## Why
 

@@ -33,5 +33,6 @@ Daily facts give a strategy the information without a second clock: LEAN has no 
 ## Consequences
 
 - **Order:** Spec (a field attribute for facts built from bars, the `lag` check, examples, tests), then manifests, backend, MCP, and Studio's catalog.
+- No strategy reads a fact until 0152's comparison of the two vendors is done.
 - The first fact needs its own record, chosen by a strategy that needs it. None is added here.
 - **Out:** intraday decisions, timing an entry inside the day ([0056](0056-v1-scope-intraday-timing-and-snaptrade.md), proposed), a five-minute feed into LEAN, and facts for D itself, such as D's opening range. Each needs its own record.
