@@ -17,7 +17,7 @@ from apps.sigmarail_bridge.models import (
 )
 from sigmarail_lab.live import statuses
 
-from .test_deployment_requests import _ask, _start_new, promoted, setup  # noqa: F401
+from .test_deployment_requests import _ask, _start_another, _start_new, promoted, setup  # noqa: F401
 
 pytestmark = pytest.mark.django_db
 
@@ -83,8 +83,8 @@ def test_a_full_host_refuses_a_start_of_an_ended_deployment(setup):
     first = _start_new(setup)["deployment"]["deployment_id"]
     _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
     assert _agrees(setup, first)["can_start"] is True
-    for _ in range(2):
-        assert _start_new(setup)["ok"]
+    for ir_id in ("two", "three"):
+        assert _start_another(setup, ir_id)["ok"]
     assert _agrees(setup, first)["can_start"] is False
 
 

@@ -69,6 +69,8 @@ AMOUNT = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", re.ASCII)
 REFUSAL_WORDS = {
     "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
     "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
+    "strategy_already_deployed": ("This strategy already has a paper deployment running or starting. Stop that one "
+                                  "before you start another."),
     "cash_missing": ("The deployment wasn't started because it has no starting cash. Enter an amount in US dollars, "
                      "then start it again."),
     "cash_not_positive": ("The deployment wasn't started because its starting cash isn't a number above zero. Enter "
@@ -312,6 +314,11 @@ def holds_account(row: WorkspaceDeploymentReference) -> bool:
     return bool(_config(row).get("account_profile_id")) and row.runner_status not in SALE_DONE
 
 
+def _slot_holders():
+    """Every deployment on this host that holds a slot: ``holds_slot`` as a query."""
+    return WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(runner_status__in=ENDED)
+
+
 class Reads:
     """One answer's reads for the request checks, each made once and kept (#958 point 3).
 
@@ -360,9 +367,13 @@ class Reads:
 
     def slots_held(self, exclude_pk=None) -> int:
         if self._slots is None:
-            self._slots = list(WorkspaceDeploymentReference.objects.filter(requested_action="start")
-                               .exclude(runner_status__in=ENDED).values_list("pk", flat=True))
+            self._slots = list(_slot_holders().values_list("pk", flat=True))
         return sum(1 for pk in self._slots if pk != exclude_pk)
+
+    def strategy_holds_slot(self, ir_id: str) -> bool:
+        """Whether a deployment of this workspace's strategy ``ir_id`` holds a slot. Only a new
+        start asks, once, so it isn't kept."""
+        return _slot_holders().filter(tenant=self.tenant, ir_id=ir_id).exists()
 
 
 Refusal = tuple[str, str]
@@ -427,8 +438,12 @@ def _start_access_refusal(reads: Reads, ir_id: str, approval_run_id: str) -> Ref
     return None
 
 
-def _start_slot_refusal(reads: Reads, row: WorkspaceDeploymentReference | None) -> Refusal | None:
-    """A start's check of the host's slots (ADR 0100 rule 2)."""
+def _start_slot_refusal(reads: Reads, row: WorkspaceDeploymentReference | None, ir_id: str) -> Refusal | None:
+    """A start's check of the host's slots (ADR 0100 rule 2). A new start (no ``row``) is refused
+    while its strategy already holds one: a strategy has one container (ADR 0150 rule 9), and a
+    retried start whose answer was lost would otherwise fill both slots."""
+    if row is None and reads.strategy_holds_slot(ir_id):
+        return ("strategy_already_deployed", "Another deployment of this irId holds a slot in this workspace.")
     pk = row.pk if row is not None else None
     if not (row is not None and holds_slot(row)) and reads.slots_held(pk) >= MAX_RUNNING:
         return ("deployment_limit", f"{MAX_RUNNING} deployments already hold this host's slots.")
@@ -441,7 +456,7 @@ def start_refusal(row: WorkspaceDeploymentReference, reads: Reads) -> Refusal | 
     sale isn't a refusal here: a start cancels it when the person confirms (``sale_pending``)."""
     return (_account_for(row)[1]
             or _start_access_refusal(reads, row.ir_id, row.approval_run_id)
-            or _start_slot_refusal(reads, row))
+            or _start_slot_refusal(reads, row, row.ir_id))
 
 
 def sell_refusal(row: WorkspaceDeploymentReference, reads: Reads) -> Refusal | None:
@@ -481,7 +496,8 @@ def request_deployment_action(
     A start of a new deployment names the strategy (``ir_id``) and the approval run, and states the
     simulated account's ``starting_cash`` in US dollars and its ``account_type``; neither has a
     default. It registers the deployment with the approval run's stored document and records what
-    it started with. A start of an existing deployment re-checks the gate on that deployment's
+    it started with; it is refused while another deployment of that strategy in ``tenant`` holds a
+    slot. A start of an existing deployment re-checks the gate on that deployment's
     approval run, every time, and keeps the recorded account: stating another is refused. The user
     must be allowed to run the strategy (its owner, or it is shared or a template); so must a
     stop-and-sell, which isn't available yet (``sell_refusal``). A plain stop needs only membership
@@ -552,7 +568,7 @@ def request_deployment_action(
                             "A stop-and-sell is pending; pass cancelPendingSale to start and cancel it.")
         # A fresh read under the lock: what it guards may have changed since the checks above.
         account, refused = _account_for(row, starting_cash, account_type)
-        refused = refused or _start_slot_refusal(Reads(tenant, user), row)
+        refused = refused or _start_slot_refusal(Reads(tenant, user), row, ir_id)
         if refused is not None:
             return _refused(*refused)
         if row is None:

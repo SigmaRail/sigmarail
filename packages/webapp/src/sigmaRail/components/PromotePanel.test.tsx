@@ -567,7 +567,7 @@ describe("Deploy's notes and Learn topics (#896 review)", () => {
     renderPanel({ gate: { ok: false, code: "validator_accept_missing", message } });
     await waitFor(() => expect(screen.getByTestId("deploy-verdict")).toHaveTextContent(message));
     expect(screen.queryByTestId("deploy-paper")).toBeNull();
-    expect(document.body.textContent).not.toContain("You can run it on a paper account");
+    expect(document.body.textContent).not.toContain("You can run it on a simulated account");
   });
 
   it("hides the empty right pane when there is no deployment to select", async () => {

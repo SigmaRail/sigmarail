@@ -146,7 +146,7 @@ describe("a strategy's stages (#929)", () => {
 describe("what comes next for an approved run (#1602)", () => {
   type Gate = Awaited<ReturnType<typeof live.fetchPromotionGate>>;
   const AT_CLOSE_TEXT = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
-  const CAN_DEPLOY = { kind: "can_deploy" as const, text: "This strategy trades at the open. You can run it on a paper account." };
+  const CAN_DEPLOY = { kind: "can_deploy" as const, text: "This strategy trades at the open. You can run it on a simulated account." };
 
   function renderBar(
     bar: Partial<Parameters<typeof StageBar>[0]>,

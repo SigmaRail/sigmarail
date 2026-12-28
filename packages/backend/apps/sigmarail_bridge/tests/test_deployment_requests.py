@@ -69,9 +69,26 @@ def _ask(setup, user=None, **kwargs):
                                          **kwargs)
 
 
-def _start_new(setup, starting_cash="100000", account_type="margin", **kwargs):
-    return _ask(setup, action="start", ir_id="leaders", approval_run_id="approval", starting_cash=starting_cash,
+def _start_new(setup, starting_cash="100000", account_type="margin", ir_id="leaders", approval_run_id="approval",
+               **kwargs):
+    return _ask(setup, action="start", ir_id=ir_id, approval_run_id=approval_run_id, starting_cash=starting_cash,
                 account_type=account_type, **kwargs)
+
+
+def _start_another(setup, ir_id):
+    """Start a new deployment of a strategy of its own, saved with its approval run when first named."""
+    run_id = f"{ir_id}-approval"
+    if not WorkspaceStrategyReference.objects.filter(ir_id=ir_id).exists():
+        created = setup.api.post("/api/backtests/specs", {"ir_id": ir_id, "title": ir_id, "spec": setup.document},
+                                 format="json")
+        assert created.status_code == 201, created.json()
+        content_hash = created.json()["ir_content_hash"]
+        WorkspaceBacktestReference.objects.create(
+            tenant=setup.tenant, created_by=setup.user, ir_id=ir_id, job_id=run_id, run_id=run_id,
+            strategy_content_hash=content_hash, strategy_snapshot=setup.document, status="done",
+            configuration={"v3_run_spec": RUN_SPEC})
+        setup.fake.runs[run_id] = _run_row(run_id, content_hash, ir_id)
+    return _start_new(setup, ir_id=ir_id, approval_run_id=run_id)
 
 
 def _row(deployment_id):
@@ -222,17 +239,57 @@ def test_stop_and_restart_record_the_request_and_restart_rechecks_the_gate(setup
 def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees_one(setup):
     """Slots are the only limit: with no broker account to share, two run at once (ADR 0150)."""
     assert not WorkspaceBrokerAccountReference.objects.exists()
-    first, second = (_start_new(setup)["deployment"]["deployment_id"] for _ in range(MAX_RUNNING))
-    assert _start_new(setup)["code"] == "deployment_limit"
+    assert MAX_RUNNING == 2
+    first, second = (_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("one", "two"))
+    assert _start_another(setup, "three")["code"] == "deployment_limit"
     assert WorkspaceDeploymentReference.objects.count() == MAX_RUNNING
     # A repeated start of a deployment that holds a slot needs no second slot.
     assert _ask(setup, action="start", deployment_id=first)["ok"]
     # A runner that reports the deployment failed frees its slot.
     _record(first, runner_status="failed")
-    assert _start_new(setup)["ok"]
-    assert _start_new(setup)["code"] == "deployment_limit"
+    assert _start_another(setup, "three")["ok"]
+    assert _start_another(setup, "four")["code"] == "deployment_limit"
     # So does a stop request, which always succeeds.
     assert _ask(setup, action="stop", deployment_id=second)["deployment"]["requested_action"] == "stop"
+    assert _start_another(setup, "four")["ok"]
+
+
+def test_a_retried_start_of_a_strategy_that_holds_a_slot_is_refused(setup):
+    """#1576: a start whose answer was lost can be retried and would fill both slots."""
+    first = _start_new(setup)["deployment"]["deployment_id"]
+
+    retried = _start_new(setup)
+
+    assert (retried["ok"], retried["code"], retried["message"]) == (
+        False, "strategy_already_deployed",
+        "This strategy already has a paper deployment running or starting. Stop that one before you start another.")
+    assert list(WorkspaceDeploymentReference.objects.values_list("deployment_id", flat=True)) == [first]
+    # A different strategy still starts, and the full host doesn't hide the reason of a retry.
+    assert _start_another(setup, "other")["ok"]
+    assert _start_new(setup)["code"] == "strategy_already_deployed"
+    # The deployment itself starts again by its own id, and takes no second row.
+    assert _ask(setup, action="start", deployment_id=first)["ok"]
+    assert WorkspaceDeploymentReference.objects.count() == 2
+
+
+@pytest.mark.parametrize("freed", [{"requested_action": "stop"}, {"runner_status": "stopped"},
+                                   {"runner_status": "failed"}])
+def test_a_strategy_starts_again_once_its_deployment_holds_no_slot(setup, freed):
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    _record(first, runner_status="running")
+    assert _start_new(setup)["code"] == "strategy_already_deployed"
+    _record(first, **freed)
+
+    again = _start_new(setup)
+
+    assert again["ok"], again
+    assert again["deployment"]["deployment_id"] != first
+    assert WorkspaceDeploymentReference.objects.count() == 2
+
+
+def test_another_workspaces_deployment_doesnt_refuse_a_start(setup, tenant_factory, user):
+    WorkspaceDeploymentReference.objects.create(
+        tenant=tenant_factory(), created_by=user, deployment_id="theirs", ir_id="leaders", requested_action="start")
     assert _start_new(setup)["ok"]
 
 
@@ -296,7 +353,7 @@ def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
     first = _start_new(setup)["deployment"]["deployment_id"]
     WorkspaceDeploymentReference.objects.filter(deployment_id=first).update(
         requested_action="stop", runner_status="stopped", heartbeat_at=timezone.now())
-    second, _third = (_start_new(setup)["deployment"]["deployment_id"] for _ in range(MAX_RUNNING))
+    second, _third = (_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("two", "three"))
     assert _ask(setup, action="start", deployment_id=first)["code"] == "deployment_limit"  # it counts
     WorkspaceDeploymentReference.objects.filter(deployment_id=second).update(runner_status="failed")
 
@@ -305,7 +362,7 @@ def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
     assert reopened["ok"], reopened
     row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
     assert (row.requested_action, row.runner_status, row.heartbeat_at) == ("start", "", None)
-    assert holds_slot(row) and _start_new(setup)["code"] == "deployment_limit"
+    assert holds_slot(row) and _start_another(setup, "four")["code"] == "deployment_limit"
 
 
 @pytest.mark.parametrize("runner_status", ["", "running", "stopped", "failed", "partially_liquidated"])
