@@ -28,7 +28,7 @@
    - Stored, not a view, because each fact added or changed is recomputed over the whole market and history, and charts and MCP read the same bars. Scaled up from one sample (1.36 million 5-minute bars in 0.31 s), a view would take roughly 10 minutes each time, against about a minute from stored bars. The table is at most 327 million rows (54.5 million daily rows × 6), roughly 5 GB. These are estimates. The build measures the view first, and keeps it if it is fast enough.
    - `bars` counts the 5-minute bars inside, so a thin or broken bar can be told from a full one.
    - No smaller bars are built. `price_5m` stays the source if more detail is needed later.
-8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. It is neither matched nor checked yet: the name held that day is used. An older session with no daily row isn't built, and is listed.
+8. **Newest session.** Until its bars are logged complete and its daily row has arrived, a session has `split_ratio` 1 and `provisional` true. It is neither matched nor checked yet: the name held that day is used. A session stays provisional while the daily load for its date is late. Once that load has finished, a security that still has no daily row for it isn't built, and is listed.
 9. **Rebuild** only the securities whose inputs changed, through the populate's lineage ([0068](0068-lineage-fingerprints.md), [0141](0141-input-fingerprints-by-running-sums.md)). A dividend rebuilds nothing.
 
 ## Why
