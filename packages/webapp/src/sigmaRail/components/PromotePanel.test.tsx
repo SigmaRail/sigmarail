@@ -170,7 +170,7 @@ describe("Deploy to paper (#883)", () => {
     expect(cashField()).toHaveAccessibleDescription("The cash the simulated account holds when the deployment first starts.");
     expect(typeField()).toHaveTextContent(/^Choose an account type$/);
     expect(typeField()).toHaveAccessibleDescription(
-      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once.",
+      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a cash account may refuse a purchase that the backtest made.",
     );
     fireEvent.keyDown(typeField(), { key: "Enter" });
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Cash", "Margin"]);
