@@ -178,6 +178,23 @@ def _costs(value: Any) -> tuple[str, dict[str, Any], dict[str, str]] | None:
     return "numbers", terms, {"slippage_bps": f"{_decimal(costs.slippage_bps)} bps", "commission": _commission(costs)}
 
 
+def _submitted_settings(configuration: Any) -> Mapping[str, Any]:
+    """The settings a run was submitted with, as its run spec names them; empty when none were kept.
+
+    Runs of the older strategy format kept no run spec, only the submitted values as text.
+    """
+    configuration = configuration if isinstance(configuration, Mapping) else {}
+    if isinstance(spec := configuration.get("v3_run_spec"), Mapping):
+        return spec
+    submitted = configuration.get("evaluation")
+    submitted = submitted if isinstance(submitted, Mapping) else {}
+    try:
+        cash = float(submitted["initial-cash"])
+    except (KeyError, TypeError, ValueError):
+        cash = None
+    return {"cash": cash, "benchmark": submitted.get("benchmark"), "costs": submitted.get("run-costs")}
+
+
 def _unknown_setting(values: list[Any], setting: str) -> str | None:
     """The sentence for a setting one run or neither recorded; None when both did."""
     missing = [run for run, value in zip(RUNS, values, strict=True) if value is None]
@@ -304,14 +321,13 @@ def _read_comparison(client: Any, runs: list[Mapping[str, Any]]) -> dict[str, An
     daily = [v3_run_daily(client, run["run_id"]) for run in runs]
     records = [read["record"] for read in daily]
     no_record = [record is None for record in records]
-    if any(no_record):
-        # Settings are read from the session record, so without one there is nothing to say about them.
-        return {"differences": [strategy], "shared_sessions": None,
-                "reason": _missing(no_record, NO_RECORD, NO_RECORDS)}
-
-    specs = [record["run_spec"] for record in records]
+    specs = [_submitted_settings(run.get("configuration")) if record is None else record["run_spec"]
+             for run, record in zip(runs, records, strict=True)]
     costs, benchmark, cash = _cost_differences(specs), _benchmark_difference(specs), _cash_difference(specs)
     settings = [*costs, *benchmark, *cash]
+    if any(no_record):
+        return {"differences": [strategy, *settings], "shared_sessions": None,
+                "reason": _missing(no_record, NO_RECORD, NO_RECORDS)}
     equity = [{account["session"]: account["equity"] for account in read["accounts"]
                if _finite(account["equity"]) is not None} for read in daily]
     shared = sorted(equity[0].keys() & equity[1].keys())
@@ -331,7 +347,8 @@ def _read_comparison(client: Any, runs: list[Mapping[str, Any]]) -> dict[str, An
 def compare_runs(client: Any, runs: list[Mapping[str, Any]]) -> dict[str, Any]:
     """``differences``, ``shared_sessions`` and ``reason`` for two runs that both have a report.
 
-    Each run is its ``run_id``, ``strategy_id``, ``strategy_hash`` and stored ``strategy`` copy. A
+    Each run is its ``run_id``, ``strategy_id``, ``strategy_hash``, stored ``strategy`` copy and stored
+    ``configuration``, which gives the settings of a run that has no session record. A
     comparison that can't be read gives the read's error as the reason, so the reports still answer.
     """
     result = _read_comparison(client, runs)

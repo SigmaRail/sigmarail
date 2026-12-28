@@ -69,8 +69,9 @@ def _strategy(name):
     return {"kind": "sigmarail.strategy", "version": 3, "name": name}
 
 
-def _run(run_id, strategy_id="alpha-one", strategy_hash="aa", name="Alpha One"):
-    return {"run_id": run_id, "strategy_id": strategy_id, "strategy_hash": strategy_hash, "strategy": _strategy(name)}
+def _run(run_id, strategy_id="alpha-one", strategy_hash="aa", name="Alpha One", configuration=None):
+    return {"run_id": run_id, "strategy_id": strategy_id, "strategy_hash": strategy_hash, "strategy": _strategy(name),
+            "configuration": configuration or {}}
 
 
 def _compare(a, b, run_a=None, run_b=None):
@@ -202,6 +203,22 @@ def test_one_shared_session_is_singular():
     assert result["shared_sessions"]["sessions"] == 1
 
 
+def test_two_runs_of_the_same_single_session():
+    result = _compare(_record([1100.0]), _record([950.0]))
+    shared = result["shared_sessions"]
+
+    assert result["differences"] == [
+        SAME_VERSION,
+        "These runs share 1 session, 2024-01-01. The comparison covers only that one. "
+        "Run A has 1 session, 2024-01-01; run B has 1, 2024-01-01.",
+        NOTHING_DIFFERS]
+    assert (shared["sessions"], shared["from"], shared["to"]) == (1, "2024-01-01", "2024-01-01")
+    assert [(shared[run]["total_return"], shared[run]["max_drawdown"]) for run in ("run_a", "run_b")] == [
+        (0.1, 0.0), (-0.05, 0.05)]
+    assert (_line(result, "run_a"), _line(result, "run_b")) == ([110.0], [95.0])
+    assert shared["notes"] == {"lines": LINES_FROM_CASH, "max_drawdown": DRAWDOWN_BASIS, "sharpe_ratio": None}
+
+
 def test_a_session_both_name_with_a_value_in_only_one_is_left_out_and_counted():
     result = _compare(_record(FOUR), _record([1000.0, None, 950.0, 1045.0]))
 
@@ -321,17 +338,49 @@ def test_no_session_in_common():
 
 
 @pytest.mark.parametrize("a, b, reason", [
-    (None, _record(FOUR), "Run A has no session record, so the runs can't be compared session by session. Its report "
-                          "is still available."),
-    (None, None, "Neither run has a session record, so they can't be compared session by session. Their reports are "
-                 "still available."),
     (_record(FOUR), _record([None, None]), "Run B's record holds no account values, so the runs can't be compared "
                                            "session by session. Its report is still available."),
     (_record([None]), _record([None]), "Neither run's record holds account values, so they can't be compared session "
                                        "by session. Their reports are still available."),
 ])
-def test_a_missing_record_or_account_values_is_the_reason(a, b, reason):
+def test_missing_account_values_are_the_reason(a, b, reason):
     assert _compare(a, b) == {"differences": [SAME_VERSION], "shared_sessions": None, "reason": reason}
+
+
+NO_RECORD_IN_B = ("Run B has no session record, so the runs can't be compared session by session. Its report is still "
+                  "available.")
+
+
+def test_settings_kept_nowhere_are_unknown_not_the_same():
+    # Run A's record states 5 bps; run B has no record and kept no settings.
+    assert _compare(_record(FOUR), None) == {
+        "differences": [
+            SAME_VERSION,
+            "Run B didn't record its costs, so whether they differ is unknown.",
+            "Run B didn't record its benchmark, so whether they differ is unknown.",
+            "Run B didn't record its starting cash, so whether they differ is unknown."],
+        "shared_sessions": None, "reason": NO_RECORD_IN_B}
+    assert _compare(None, None) == {
+        "differences": [
+            SAME_VERSION,
+            "Neither run recorded its costs, so whether they differ is unknown.",
+            "Neither run recorded its benchmark, so whether they differ is unknown.",
+            "Neither run recorded its starting cash, so whether they differ is unknown."],
+        "shared_sessions": None,
+        "reason": "Neither run has a session record, so they can't be compared session by session. Their reports are "
+                  "still available."}
+
+
+@pytest.mark.parametrize("configuration", [
+    {"v3_run_spec": {"cash": 500.0, "benchmark": "SPY", "costs": COSTS | {"slippage_bps": 10}}},
+    {"evaluation": {"initial-cash": "500", "benchmark": "SPY",
+                    "run-costs": json.dumps(COSTS | {"slippage_bps": 10})}},
+])
+def test_without_a_record_the_settings_the_run_was_submitted_with_are_compared(configuration):
+    assert _compare(_record(FOUR), None, run_b={"configuration": configuration}) == {
+        "differences": [SAME_VERSION, "Slippage differs: 5 bps in run A, 10 bps in run B.",
+                        "Starting cash differs: $1,000 in run A, $500 in run B."],
+        "shared_sessions": None, "reason": NO_RECORD_IN_B}
 
 
 def test_a_comparison_that_cannot_be_read_says_so():

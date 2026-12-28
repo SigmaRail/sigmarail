@@ -140,10 +140,15 @@ def test_a_saved_report_answers_whatever_the_stored_status(user, tenant):
 
 def test_a_run_without_a_session_record_keeps_todays_figures(user, tenant):
     _run(user, tenant, "run-a")
-    _run(user, tenant, "run-b")
+    # Run B's settings come from its stored configuration: 10 bps where run A's record states 5.
+    spec = RECORDS["run-b"]["run_spec"]
+    _run(user, tenant, "run-b",
+         configuration={"v3_run_spec": spec | {"costs": spec["costs"] | {"slippage_bps": 10}}})
     result, _ = _compare(user, tenant, records={"run-a": RECORDS["run-a"]})
 
     assert result["diff"]["total_return"] == {"a": 0.1, "b": 0.2, "delta": 0.1}
+    assert result["differences"] == ["Both runs used the same version of the same strategy.",
+                                     "Slippage differs: 5 bps in run A, 10 bps in run B."]
     assert result["shared_sessions"] is None
     assert result["reason"] == ("Run B has no session record, so the runs can't be compared session by session. "
                                 "Its report is still available.")

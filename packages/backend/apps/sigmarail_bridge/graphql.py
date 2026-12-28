@@ -1841,7 +1841,7 @@ class Query(graphene.ObjectType):
             else:
                 shared = compare_runs(client, [
                     {"run_id": run_id, "strategy_id": row.ir_id, "strategy_hash": row.strategy_content_hash,
-                     "strategy": row.strategy_snapshot}
+                     "strategy": row.strategy_snapshot, "configuration": row.configuration}
                     for run_id, row in zip(run_ids, rows, strict=True)
                 ])
         finally:
