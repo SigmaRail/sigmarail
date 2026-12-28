@@ -1,6 +1,6 @@
 # 0156. The once-a-minute price source is Python in this repository, not code in the LEAN fork
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-28, [#1621](https://github.com/SigmaRail/sigmarail/pull/1621))
 - **Date:** 2026-12-28
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Timing, price basis, stops and order types". Supersedes [0150](0150-always-on-paper-container.md) only where it says the price source is in the LEAN fork: its **Cost** line, and "Left to build" in the table under "How live prices reach the containers". Its note that LEAN's hidden one-minute feed brings the bars (under "How each order gets its price") is corrected below.
 - **Need:** [#1577](https://github.com/SigmaRail/sigmarail/issues/1577) builds the price source of 0150 rule 3, which the owner accepted on 2026-12-27 ([#1543](https://github.com/SigmaRail/sigmarail/pull/1543)), for [#33](https://github.com/SigmaRail/sigmarail/issues/33) M3, paper trading. The accepted record names the wrong place for it.
