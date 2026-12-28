@@ -1,11 +1,12 @@
 """The live price source of a paper run: the latest one-minute bars, in one call (ADR 0150 rule 3, ADR 0156).
 
 The caller asks once a minute, for every ticker held or with a waiting order. Each ask is one
-request, with no retry inside it: after a failure the next minute's ask is the retry. The module
-opens no stream, sends no order, and writes no log or file.
+request, and after a failure the next minute's ask is the retry. The one exception is a ticker
+Alpaca refuses, which must not cost the others their price (:meth:`MinutePriceSource.ask`). The
+module opens no stream, sends no order, and writes no log or file.
 
 A price is only ever a bar's own. A ticker with no new bar is left out of the answer, never
-filled in from an earlier one, and a failed ask returns no bars and one ``error``.
+filled in from an earlier one, and a failed request gives its tickers no bar and an ``error``.
 
 It runs inside the strategy's LEAN container, which holds neither ``sigmarail`` nor its
 dependencies, so it uses only the standard library and :mod:`sigmarail_lab.live.alpaca`.
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +31,13 @@ from sigmarail_lab.live.alpaca import Fetch, Keys, _urlopen
 SOURCES = {"alpaca_iex": "iex"}
 LATEST_BARS_URL = "https://data.alpaca.markets/v2/stocks/bars/latest"
 MINUTE = timedelta(minutes=1)
+#: The form of ticker Alpaca takes, as in ``sigmarail.intraday_bars``, which the container lacks.
+_TICKER = re.compile(r"[A-Z][A-Z0-9]*(\.[A-Z0-9]+)?")
+#: The HTTP statuses that can mean one of the tickers was refused. Keys (401, 403) and the
+#: request limit (429) are not among them, so those never set off more requests.
+TICKER_REFUSALS = (400, 422)
+#: The most requests one ask makes, of the 200 a minute Alpaca allows.
+MAX_REQUESTS = 40
 
 
 @dataclass(frozen=True)
@@ -50,13 +59,21 @@ class MinuteBar:
 
 @dataclass(frozen=True)
 class MinutePrices:
-    """One ask's answer: the new bars by ticker; or no bars and why, in ``error``.
+    """One ask's answer: the new bars by ticker, and in ``error`` what failed, if anything did.
 
-    ``unreadable`` names tickers whose bar came but couldn't be read; they have no new price."""
+    The tickers named in the other fields have no new price: ``unreadable``, whose bar came but
+    couldn't be read; ``refused``, which can't be asked for; and ``unanswered``, whose request
+    failed. The rest of the tickers were answered for, with or without a new bar."""
 
     bars: Mapping[str, MinuteBar] = field(default_factory=dict)
     unreadable: tuple[str, ...] = ()
+    refused: tuple[str, ...] = ()
+    unanswered: tuple[str, ...] = ()
     error: str | None = None
+
+
+class _NoBarList(Exception):
+    """The answer came, but not in the form of a latest-bars answer."""
 
 
 def _utc_now() -> datetime:
@@ -85,6 +102,8 @@ def _failure(exc: Exception) -> str:
         return f"Alpaca answered the request for minute prices with HTTP {exc.code}"
     if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
         return "Alpaca didn't answer the request for minute prices in time"
+    if isinstance(exc, _NoBarList):
+        return "Alpaca's answer to the request for minute prices has no list of bars"
     if isinstance(exc, json.JSONDecodeError):
         return "Alpaca's answer to the request for minute prices couldn't be read"
     return f"The request to Alpaca for minute prices failed ({type(exc).__name__})"
@@ -106,44 +125,87 @@ class MinutePriceSource:
         self._now = now
         self._started = now()
         self._seen: dict[str, datetime] = {}
+        self._refused: set[str] = set()
 
     def ask(self, tickers: Iterable[str], *, session_open: datetime, session_close: datetime) -> MinutePrices:
-        """Each ticker's latest bar, in one call, where it is new.
+        """Each ticker's latest bar, where it is new.
 
-        New means finished, inside the regular session given (its open and close, with time
-        zones), and later than the last bar this source returned for that ticker."""
+        New means finished when the request was made, inside the regular session given (its open
+        and close, with time zones), and later than the last bar this source returned for that
+        ticker.
+
+        It is one request, unless Alpaca refuses a ticker: one refused ticker fails the whole
+        request, so its tickers are asked again in halves until the refused one stands alone,
+        in at most ``MAX_REQUESTS`` requests. Later asks keep that ticker out of the others'
+        request and ask for it by itself, so it comes back if Alpaca accepts it again."""
         wanted = list(dict.fromkeys(tickers))
-        if not wanted:
-            return MinutePrices()
-        query = urllib.parse.urlencode({"symbols": ",".join(wanted), "feed": SOURCES[self.name]})
-        try:
-            answer = self._fetch(urllib.request.Request(f"{LATEST_BARS_URL}?{query}", headers={
-                "APCA-API-KEY-ID": self._keys.key_id, "APCA-API-SECRET-KEY": self._keys.secret_key}))
-        except Exception as exc:  # noqa: BLE001 - any failure is "no price this minute", never a stopped run
-            return MinutePrices(error=_failure(exc))
-        # ``"bars": null`` is an answer with no bars; an answer without the key isn't one.
-        latest = (answer["bars"] or {}) if isinstance(answer, dict) and "bars" in answer else None
-        if not isinstance(latest, dict):
-            return MinutePrices(error="Alpaca's answer to the request for minute prices has no list of bars")
-
-        now = self._now()
+        malformed = [ticker for ticker in wanted if not _TICKER.fullmatch(ticker)]
+        refused, unanswered = set(malformed), set()
+        errors = [f"These aren't tickers Alpaca can be asked for: {', '.join(map(repr, malformed))}"] if malformed else []
         bars: dict[str, MinuteBar] = {}
-        unreadable: list[str] = []
-        for ticker in wanted:
-            if ticker not in latest:
-                continue
+        unreadable: set[str] = set()
+
+        well_formed = [ticker for ticker in wanted if ticker not in refused]
+        groups = [[ticker for ticker in well_formed if ticker not in self._refused],
+                  *([ticker] for ticker in well_formed if ticker in self._refused)]
+        groups = [group for group in groups if group]
+        requests = 0
+        while groups:
+            if requests == MAX_REQUESTS:
+                unanswered.update(*groups)
+                errors.append(f"Alpaca kept refusing the request for minute prices, and asking stopped after {requests} requests")
+                break
+            group = groups.pop(0)
+            requests += 1
+            asked = self._now()
             try:
-                bar = _bar(ticker, latest[ticker])
-            except (KeyError, TypeError, ValueError):
-                unreadable.append(ticker)
+                latest = self._latest(group)
+            except Exception as exc:  # noqa: BLE001 - any failure is "no price this minute", never a stopped run
+                if not (isinstance(exc, urllib.error.HTTPError) and exc.code in TICKER_REFUSALS):
+                    unanswered.update(group, *groups)
+                    errors.append(_failure(exc))
+                    break
+                if len(group) > 1:
+                    half = len(group) // 2
+                    groups += [group[:half], group[half:]]
+                else:
+                    self._refused.update(group)
+                    refused.update(group)
+                    errors.append(f"Alpaca refused the request for {group[0]} (HTTP {exc.code})")
                 continue
-            in_session = session_open <= bar.start and bar.end <= session_close
-            finished_since_start = self._started < bar.end <= now
-            seen = self._seen.get(ticker)
-            if in_session and finished_since_start and (seen is None or bar.start > seen):
-                self._seen[ticker] = bar.start
-                bars[ticker] = bar
-        return MinutePrices(bars=bars, unreadable=tuple(unreadable))
+            self._refused.difference_update(group)
+            for ticker in group:
+                if ticker not in latest:
+                    continue
+                try:
+                    bar = _bar(ticker, latest[ticker])
+                except (KeyError, TypeError, ValueError):
+                    unreadable.add(ticker)
+                    continue
+                in_session = session_open <= bar.start and bar.end <= session_close
+                finished_since_start = self._started < bar.end <= asked
+                seen = self._seen.get(ticker)
+                if in_session and finished_since_start and (seen is None or bar.start > seen):
+                    self._seen[ticker] = bar.start
+                    bars[ticker] = bar
+
+        def named(some: set[str]) -> tuple[str, ...]:
+            return tuple(ticker for ticker in wanted if ticker in some)
+
+        return MinutePrices(bars=bars, unreadable=named(unreadable), refused=named(refused),
+                            unanswered=named(unanswered), error="; ".join(errors) or None)
+
+    def _latest(self, tickers: list[str]) -> dict[str, Any]:
+        """One request: the raw bar of each ticker that has one."""
+        query = urllib.parse.urlencode({"symbols": ",".join(tickers), "feed": SOURCES[self.name]})
+        answer = self._fetch(urllib.request.Request(f"{LATEST_BARS_URL}?{query}", headers={
+            "APCA-API-KEY-ID": self._keys.key_id, "APCA-API-SECRET-KEY": self._keys.secret_key}))
+        bars = answer.get("bars", False) if isinstance(answer, dict) else False
+        if bars is None:  # an answer with no bars; any other value that isn't an object is no answer
+            return {}
+        if not isinstance(bars, dict):
+            raise _NoBarList
+        return bars
 
 
 __all__ = ["SOURCES", "MinuteBar", "MinutePriceSource", "MinutePrices"]

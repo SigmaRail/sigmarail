@@ -10,19 +10,23 @@ writes no file. It asks about 60 times a minute of the 200 the free plan allows.
 
 Start it before the open, or during the session for the rest of it. Ctrl-C prints what it has.
 The key is the data updater's: the Studio Alpaca profile named by SIGMARAIL_ALPACA_PROFILE_ID or
-by the updater's profile file, read from the Keychain. This Mac's clock times the bars, so its
-time must be set automatically.
+by the updater's profile file, read from the Keychain. This Mac's clock times the bars. The
+report gives how far that clock was from Alpaca's, and doesn't correct the seconds for it.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
+import urllib.request
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -34,12 +38,13 @@ from sigmarail.alpaca_bars import (
 )
 from sigmarail.credentials import CredentialStoreError, get_studio_alpaca_credentials
 from sigmarail_lab.live.alpaca import Keys
-from sigmarail_lab.live.minute_prices import MinutePriceSource
+from sigmarail_lab.live.minute_prices import MinutePrices, MinutePriceSource
 
 PROFILE_FILE = Path.home() / "Library/Application Support/sigmarail/alpaca-profile-id"
 TICKERS = ("SPY", "QQQ", "AAPL", "MSFT", "NVDA", "AMZN", "TSLA", "AMD", "JPM", "XOM")
 #: Seconds between asks, and how long after the close to wait for the last minute's bar.
-INTERVAL = 1.0
+#: Just over a second, so the asks fall at every part of the server's second (``ClockOffset``).
+INTERVAL = 1.01
 AFTER_CLOSE = timedelta(minutes=2)
 #: A bar is timed only if the answer before it came within this many seconds. After a longer
 #: gap (failed asks, a sleeping Mac) the bar may have been there for some time.
@@ -56,27 +61,83 @@ def percentile(values: Sequence[float], percent: int) -> float:
     return sorted(values)[-(-len(values) * percent // 100) - 1]
 
 
+class ClockOffset:
+    """How far this Mac's clock is ahead of Alpaca's, from the ``Date`` of each answer.
+
+    ``Date`` is in whole seconds, so one answer places the offset only within a second or so.
+    A block of answers, spread over the server's second, narrows it to about one request's time.
+    The range reported covers every full block, so it also shows a clock that moved."""
+
+    BLOCK = 120
+
+    def __init__(self) -> None:
+        self._blocks: list[tuple[float, float]] = []
+        self._block: list[tuple[float, float]] = []
+
+    def add(self, sent: datetime, received: datetime, date: str | None) -> None:
+        """One answer: this Mac's time before the request and once the headers came."""
+        try:
+            server = parsedate_to_datetime(date or "")
+            # The server's time was in [Date, Date + 1 s) at some moment between the two.
+            bounds = (sent - server).total_seconds() - 1, (received - server).total_seconds()
+        except (TypeError, ValueError):
+            return
+        self._block.append(bounds)
+        if len(self._block) == self.BLOCK:
+            self._blocks.append(self._narrow(self._block))
+            self._block = []
+
+    @staticmethod
+    def _narrow(bounds: list[tuple[float, float]]) -> tuple[float, float]:
+        """What all the bounds allow; when the clock moved between them, the span it moved over."""
+        low, high = sorted((max(low for low, _ in bounds), min(high for _, high in bounds)))
+        return low, high
+
+    def report(self) -> str:
+        blocks = self._blocks or ([self._narrow(self._block)] if self._block else [])
+        if not blocks:
+            return "this Mac's clock against Alpaca's: unknown, so the seconds may be wrong by any difference"
+        low, high = min(low for low, _ in blocks), max(high for _, high in blocks)
+        middle, precision = (low + high) / 2, (high - low) / 2
+        return (f"this Mac's clock against Alpaca's: {middle:+.2f} seconds, give or take {precision:.2f} "
+                "(+ is ahead, which makes the seconds too long by that much; they are not corrected)")
+
+
+def dated_fetch(offset: ClockOffset, now: Callable[[], datetime] = _utc_now) -> Callable[[urllib.request.Request], Any]:
+    """The price source's fetch, which also gives each answer's ``Date`` to ``offset``."""
+    def fetch(request: urllib.request.Request) -> Any:
+        sent = now()
+        with urllib.request.urlopen(request, timeout=15) as response:
+            received = now()
+            body = response.read()
+        offset.add(sent, received, response.headers.get("Date"))
+        return json.loads(body) if body else None
+    return fetch
+
+
 class Measurement:
     """The seconds each bar took, and what couldn't be timed."""
 
     def __init__(self) -> None:
+        self.offset = ClockOffset()
         self.seconds: list[float] = []
         self.untimed = 0
         self.unreadable = 0
         self.errors: dict[str, int] = {}
-        self._last_answer: datetime | None = None
+        self._last_answer: dict[str, datetime] = {}
 
-    def add(self, prices, at: datetime) -> None:
-        """One ask's answer, received ``at``."""
+    def add(self, tickers: Sequence[str], prices: MinutePrices, at: datetime) -> None:
+        """One ask's answer for ``tickers``, received ``at``."""
         if prices.error:
             self.errors[prices.error] = self.errors.get(prices.error, 0) + 1
-            return
         self.unreadable += len(prices.unreadable)
-        timed = self._last_answer is not None and (at - self._last_answer).total_seconds() <= LONGEST_GAP
-        self._last_answer = at
-        for bar in prices.bars.values():
-            if timed:
-                self.seconds.append((at - bar.end).total_seconds())
+        for ticker in set(tickers) - {*prices.refused, *prices.unanswered}:
+            last = self._last_answer.get(ticker)
+            self._last_answer[ticker] = at
+            if ticker not in prices.bars:
+                continue
+            if last is not None and (at - last).total_seconds() <= LONGEST_GAP:
+                self.seconds.append((at - prices.bars[ticker].end).total_seconds())
             else:
                 self.untimed += 1
 
@@ -88,23 +149,26 @@ class Measurement:
         else:
             timing = "no bar was timed"
         counts = (f"bars timed: {len(self.seconds)}; not timed, after a gap in the answers: {self.untimed}; "
-                  f"unreadable: {self.unreadable}; failed asks: {sum(self.errors.values())}")
-        return "\n".join([timing, counts, *(f"  {count} x {error}" for error, count in sorted(self.errors.items()))])
+                  f"unreadable: {self.unreadable}; asks with an error: {sum(self.errors.values())}")
+        return "\n".join([timing, self.offset.report(), counts, *(f"  {count} x {error}" for error, count in sorted(self.errors.items()))])
 
 
 def measure(source: MinutePriceSource, tickers: Sequence[str], session_open: datetime, session_close: datetime, *,
             measurement: Measurement, now: Callable[[], datetime] = _utc_now,
             sleep: Callable[[float], None] = time.sleep, say: Callable[[str], None] = print) -> None:
-    """Ask every second from the open until two minutes after the close, adding to ``measurement``."""
+    """Ask every second from the open until two minutes after the close, adding to ``measurement``.
+
+    A refused ticker is reported once and then left out, so it adds no request to each second."""
     while (wait := (session_open - now()).total_seconds()) > 0:
         sleep(min(wait, 60.0))
     next_report = now() + REPORT_EVERY
-    while (asked := now()) < session_close + AFTER_CLOSE:
+    while tickers and (asked := now()) < session_close + AFTER_CLOSE:
         prices = source.ask(tickers, session_open=session_open, session_close=session_close)
         answered = now()
         if prices.error and prices.error not in measurement.errors:
             say(f"{answered.astimezone(NY):%H:%M} ET: {prices.error}")
-        measurement.add(prices, answered)
+        measurement.add(tickers, prices, answered)
+        tickers = [ticker for ticker in tickers if ticker not in prices.refused]
         if answered >= next_report:
             say(f"{answered.astimezone(NY):%H:%M} ET so far: {measurement.report()}")
             next_report = answered + REPORT_EVERY
@@ -132,7 +196,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         credentials = get_studio_alpaca_credentials(_profile_id())
         if not credentials:
             raise CredentialStoreError("no Alpaca credentials are saved for this profile")
-        source = MinutePriceSource(args.source, Keys(credentials["api_key"], credentials["api_secret"]))
+        measurement = Measurement()
+        source = MinutePriceSource(args.source, Keys(credentials["api_key"], credentials["api_secret"]),
+                                   fetch=dated_fetch(measurement.offset))
         sessions = fetch_market_calendar(start_date=today, end_date=today, credentials=credentials,
                                          environment=args.environment)
     except (AlpacaImportError, CredentialStoreError, ValueError) as exc:
@@ -145,7 +211,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(f"{args.source}, {today}, {session_open.astimezone(NY):%H:%M} to {session_close.astimezone(NY):%H:%M} ET, "
           f"{len(args.tickers)} tickers: {' '.join(args.tickers)}", flush=True)
-    measurement = Measurement()
     try:
         measure(source, args.tickers, session_open, session_close, measurement=measurement,
                 say=lambda text: print(text, flush=True))
