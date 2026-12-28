@@ -12,7 +12,7 @@
 2. **One vendor per session** (owner, 2026-12-13). MarketParquet before 2016-01-04; Alpaca's consolidated feed (`sip`, `raw`) from that date. One vendor never fills the other's gap. A missing session stays missing and is listed. `source` stays on each row.
 3. **Matched to a company, never to a ticker** (owner, 2026-12-28). The key is `permaticker` and `timestamp_utc`, read by current ticker through a view, as in [0142](0142-vendor-tables-keyed-by-permaticker.md). Only securities in `admitted_tickers` are built ([0135](0135-warrants-and-rights-held-out.md)).
    - `ticker_identity` lists the names a security has held. MarketParquet files history under later names, so all of them are tried. For Alpaca, the name held that day is used, and around a name change both the old and the new.
-   - The bars kept are those whose last regular close matches Sharadar's `closeunadj` for that security and day. No vendor's change date is preferred.
+   - The bars kept are those whose last regular close matches Sharadar's `closeunadj` for that security and day, after rule 4 has undone the splits and rule 6 a recorded spin-off. No vendor's change date is preferred.
    - If no name matches, or two match with different bars, the session is left out and listed.
    - The Alpaca loader asks for every name in `ticker_identity` on the dates it was held, not only the names in Alpaca's own rename list.
 4. **Prices** (owner, 2026-12-13: write the split adjustment in, as the daily tables do).
