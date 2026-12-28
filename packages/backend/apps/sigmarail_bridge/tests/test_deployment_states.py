@@ -88,6 +88,24 @@ def test_a_full_host_refuses_a_start_of_an_ended_deployment(setup):
     assert _agrees(setup, first)["can_start"] is False
 
 
+def test_an_ended_deployment_cant_start_while_another_of_its_strategy_holds_a_slot(setup):
+    """#1576: one container per strategy, whichever deployment is started; one never blocks itself."""
+    first = _start_new(setup)["deployment"]["deployment_id"]
+    _runner(first, requested_action="stop", runner_status=statuses.STOPPED)
+    second = _start_new(setup)["deployment"]["deployment_id"]
+    assert (_agrees(setup, first)["can_start"], _agrees(setup, second)["can_start"]) == (False, True)
+
+    refused = _ask(setup, action="start", deployment_id=first)
+
+    assert (refused["ok"], refused["code"], refused["message"]) == (
+        False, "strategy_already_deployed",
+        "This strategy already has a paper deployment running or starting. Stop that one before you start another.")
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=first)
+    assert (row.requested_action, row.runner_status) == ("stop", statuses.STOPPED)
+    _runner(second, requested_action="stop")
+    assert _agrees(setup, first)["can_start"] is True
+
+
 def test_a_deployment_with_no_cash_and_type_on_record_cant_start_as_it_is(setup):
     WorkspaceDeploymentReference.objects.create(
         tenant=setup.tenant, created_by=setup.user, ir_id="leaders", deployment_id="bare",

@@ -333,6 +333,7 @@ class Reads:
         self._strategies: dict[str, WorkspaceStrategyReference | None] = {}
         self._runs: dict[tuple[str, str], WorkspaceBacktestReference | None] = {}
         self._slots: list[Any] | None = None
+        self._strategy_slots: list[tuple[Any, str]] | None = None
         self._saved: dict[tuple[Any, str], str] = {}
         self._saved_read: set[tuple[str, str]] = set()
 
@@ -370,10 +371,12 @@ class Reads:
             self._slots = list(_slot_holders().values_list("pk", flat=True))
         return sum(1 for pk in self._slots if pk != exclude_pk)
 
-    def strategy_holds_slot(self, ir_id: str) -> bool:
-        """Whether a deployment of this workspace's strategy ``ir_id`` holds a slot. Only a new
-        start asks, once, so it isn't kept."""
-        return _slot_holders().filter(tenant=self.tenant, ir_id=ir_id).exists()
+    def strategy_holds_slot(self, ir_id: str, exclude_pk=None) -> bool:
+        """Whether a deployment of this workspace's strategy ``ir_id``, other than ``exclude_pk``,
+        holds a slot."""
+        if self._strategy_slots is None:
+            self._strategy_slots = list(_slot_holders().filter(tenant=self.tenant).values_list("pk", "ir_id"))
+        return any(held == ir_id and pk != exclude_pk for pk, held in self._strategy_slots)
 
 
 Refusal = tuple[str, str]
@@ -439,12 +442,13 @@ def _start_access_refusal(reads: Reads, ir_id: str, approval_run_id: str) -> Ref
 
 
 def _start_slot_refusal(reads: Reads, row: WorkspaceDeploymentReference | None, ir_id: str) -> Refusal | None:
-    """A start's check of the host's slots (ADR 0100 rule 2). A new start (no ``row``) is refused
-    while its strategy already holds one: a strategy has one container (ADR 0150 rule 9), and a
-    retried start whose answer was lost would otherwise fill both slots."""
-    if row is None and reads.strategy_holds_slot(ir_id):
-        return ("strategy_already_deployed", "Another deployment of this irId holds a slot in this workspace.")
+    """A start's check of the host's slots (ADR 0100 rule 2). A start, new (no ``row``) or of an
+    existing deployment, is refused while another deployment of its strategy holds one: a strategy
+    has one container (ADR 0150 rule 9), and a retried start whose answer was lost would otherwise
+    fill both slots."""
     pk = row.pk if row is not None else None
+    if reads.strategy_holds_slot(ir_id, pk):
+        return ("strategy_already_deployed", "Another deployment of this irId holds a slot in this workspace.")
     if not (row is not None and holds_slot(row)) and reads.slots_held(pk) >= MAX_RUNNING:
         return ("deployment_limit", f"{MAX_RUNNING} deployments already hold this host's slots.")
     return None
@@ -496,8 +500,8 @@ def request_deployment_action(
     A start of a new deployment names the strategy (``ir_id``) and the approval run, and states the
     simulated account's ``starting_cash`` in US dollars and its ``account_type``; neither has a
     default. It registers the deployment with the approval run's stored document and records what
-    it started with; it is refused while another deployment of that strategy in ``tenant`` holds a
-    slot. A start of an existing deployment re-checks the gate on that deployment's
+    it started with. Any start is refused while another deployment of that strategy in ``tenant``
+    holds a slot. A start of an existing deployment re-checks the gate on that deployment's
     approval run, every time, and keeps the recorded account: stating another is refused. The user
     must be allowed to run the strategy (its owner, or it is shared or a template); so must a
     stop-and-sell, which isn't available yet (``sell_refusal``). A plain stop needs only membership
