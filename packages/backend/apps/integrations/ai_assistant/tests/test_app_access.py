@@ -113,7 +113,8 @@ SAVE = """mutation($t: ID!) {
 }"""
 
 
-DEPLOYMENT = {"deployment_id": "d1", "requested_action": "stop", "ir_id": "s1", "account_profile_id": "a1"}
+DEPLOYMENT = {"deployment_id": "d1", "requested_action": "stop", "ir_id": "s1",
+              "starting_cash": 100000.0, "account_type": "cash"}
 STOP = 'mutation($t: ID!) { sigmarailRequestDeployment(tenantId: $t, action: "stop", deploymentId: "d1") }'
 
 
