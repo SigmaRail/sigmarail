@@ -50,15 +50,19 @@ SLOT_VIEWS = ("universe", "alpha", "portfolio", "risk", "execution")
 #: The views read a page of sessions at a time.
 PAGED_VIEWS = ("overview", *SLOT_VIEWS)
 VIEWS = (*PAGED_VIEWS, "series", "trade")
-#: Most sessions the series view returns lines for, until a long run's lines are shortened (#1556).
+#: Most sessions the series view sends. A longer run's lines are shortened to it (ADR 0147 rule 3).
 SERIES_MAX_SESSIONS = 1000
 #: Why the series view has no lines, no benchmark line, or no value for a session (#1554).
 NO_SESSION_RECORD = "This run has no session record, so its lines can't be drawn. Its report is still available."
 NO_ACCOUNT_VALUES = (
     "This run's record holds no account values, so its lines can't be drawn. Its report is still available.")
-TOO_MANY_SESSIONS = (
-    "This run has {sessions:,} sessions. Lines for runs of more than {most:,} sessions can't be drawn yet. "
-    "Its report is still available.")
+SHORTENED = (
+    "This run has {sessions:,} sessions, and {drawn:,} of them are drawn. They include the first and last sessions, "
+    "and every line's highs, lows and deepest drawdown.")
+RISK_SWITCH_NOT_RECORDED = (
+    "This run recorded no risk switch, so whether one was on is unknown for every session. The strategy may not "
+    "have one.")
+RISK_SWITCH_UNKNOWN = "The run recorded no risk switch for this session, so whether it was on is unknown."
 PAPER_HAS_NO_LINES = "A paper deployment's record doesn't hold the account after each close, so it has no lines."
 BENCHMARK_NOT_SAVED = "The benchmark's prices weren't saved with this run, so it has no benchmark line."
 BENCHMARK_NOT_USABLE = (
@@ -372,8 +376,8 @@ def _series_envelope(run_id: str | None, source: str, days: list[str] | None, ro
     """The series view's answer. It isn't paged, and ``days`` is None when no record names them."""
     page = days if days and rows else []
     return _envelope(run_id, "series", source, days or [], page, [], None, rows) | {
-        "sessions_total": None if days is None else len(days), "page_limit": None, "reason": reason,
-        "starting_equity": None, "benchmark": None}
+        "sessions_total": None if days is None else len(days), "sessions_drawn": len(rows), "page_limit": None,
+        "reason": reason, "shortened": None, "starting_equity": None, "benchmark": None, "regime": None}
 
 
 def _finite(value: Any) -> float | None:
@@ -397,9 +401,58 @@ def _drawdowns(line: list[float | None]) -> list[float | None]:
     return out
 
 
+#: The series view's lines, and each line of returns with its drawdown.
+_LINES = ("equity", "benchmark_line", "strategy_drawdown", "benchmark_drawdown", "exposure")
+_DRAWDOWNS = (("strategy_line", "strategy_drawdown"), ("benchmark_line", "benchmark_drawdown"))
+
+
+def _shorten(rows: list[dict[str, Any]], most: int) -> list[dict[str, Any]]:
+    """At most ``most`` of the rows, each as it was (ADR 0147 rule 3).
+
+    Always kept: the first and last sessions, and the peak and trough of each line's deepest
+    drawdown. The sessions between are cut into equal stretches, and each stretch keeps the highest
+    and lowest session of every line, the earliest when several tie, skipping unknown values. The
+    number of stretches is searched for by halving, so a run always gives the same sessions.
+    """
+    if len(rows) <= most:
+        return rows
+    always = {0, len(rows) - 1}
+    for line, drawdown in _DRAWDOWNS:
+        known = [i for i, row in enumerate(rows) if row[drawdown] is not None]
+        if known:
+            trough = max(known, key=lambda i: rows[i][drawdown])
+            always |= {trough, max((i for i in known if i <= trough), key=lambda i: (rows[i][line], i))}
+    # A line with no value anywhere has a reason of its own and no shape to keep.
+    lines = [[row[name] for row in rows] for name in _LINES]
+    lines = [values for values in lines if any(value is not None for value in values)]
+
+    def pick(stretches: int) -> set[int]:
+        kept, between = set(always), len(rows) - 2
+        for n in range(stretches):
+            stretch = range(1 + n * between // stretches, 1 + (n + 1) * between // stretches)
+            for values in lines:
+                known = [i for i in stretch if values[i] is not None]
+                if known:
+                    kept |= {max(known, key=values.__getitem__), min(known, key=values.__getitem__)}
+        return kept
+
+    # A stretch keeps at most two sessions a line, so this many always fit; then try for more.
+    fits = (most - len(always)) // (2 * len(lines))
+    kept, too_many = pick(fits), most
+    while too_many - fits > 1:
+        middle = (fits + too_many) // 2
+        tried = pick(middle)
+        if len(tried) <= most:
+            fits, kept = middle, tried
+        else:
+            too_many = middle
+    return [rows[i] for i in sorted(kept)]
+
+
 @safe_artifact_output
 def _read_series(client: Any, run_id: str) -> dict[str, Any]:
-    """Every session's equity, total return lines, drawdowns and exposure.
+    """Every session's equity, total return lines, drawdowns, exposure and recorded regime, or the
+    sessions :func:`_shorten` keeps of a long run. Every value is worked out over the whole run first.
 
     The strategy's line is 100 at the starting equity, so it ends at the reported total return;
     the benchmark's is 100 at the first session's close, as the report measures it.
@@ -414,9 +467,6 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     equity = [_finite(accounts.get(day, {}).get("equity")) for day in days]
     if all(value is None for value in equity):
         return _series_envelope(run_id, "v3_sessions", days, [], NO_ACCOUNT_VALUES) | failure
-    if len(days) > SERIES_MAX_SESSIONS:
-        reason = TOO_MANY_SESSIONS.format(sessions=len(days), most=SERIES_MAX_SESSIONS)
-        return _series_envelope(run_id, "v3_sessions", days, [], reason) | failure
 
     start = _finite(record["starting_equity"])
     start = start if start and start > 0 else None
@@ -426,6 +476,7 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     index = {point["date"]: point["value"] * 100 for point in captured["index"]} if captured else {}
     benchmark = [index.get(day) for day in days]
 
+    regimes = record["regimes"]
     rows = []
     for day, value, held, line, fall, other, other_fall in zip(
             days, equity, cash, strategy, _drawdowns(strategy), benchmark, _drawdowns(benchmark)):
@@ -436,14 +487,20 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
             unknown |= dict.fromkeys(("benchmark_line", "benchmark_drawdown"), BENCHMARK_UNKNOWN)
         if exposure is None:
             unknown["exposure"] = EXPOSURE_UNKNOWN
+        if regimes and day not in regimes:
+            unknown["regime_on"] = RISK_SWITCH_UNKNOWN
         rows.append({"session": day, "equity": value, "strategy_line": line, "benchmark_line": other,
                      "strategy_drawdown": fall, "benchmark_drawdown": other_fall, "exposure": exposure,
-                     "unknown": unknown})
-    result = _series_envelope(run_id, "v3_sessions", days, rows, None)
+                     "regime_on": regimes.get(day), "unknown": unknown})
+    drawn = _shorten(rows, SERIES_MAX_SESSIONS)
+    result = _series_envelope(run_id, "v3_sessions", days, drawn, None)
+    if len(drawn) < len(rows):
+        result["shortened"] = SHORTENED.format(sessions=len(rows), drawn=len(drawn))
     result["starting_equity"] = start
     result["benchmark"] = {
         "ticker": captured["ticker"] if captured else None,
         "reason": BENCHMARK_NOT_SAVED if captured is None else None if index else BENCHMARK_NOT_USABLE}
+    result["regime"] = {"reason": None if regimes else RISK_SWITCH_NOT_RECORDED}
     return result | failure
 
 

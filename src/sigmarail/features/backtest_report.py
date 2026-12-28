@@ -237,7 +237,8 @@ def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
     """What one read of a run's ``v3_sessions`` gives the readers that chart it by session.
 
     ``record`` is what it says of the whole run: every session it names, the starting equity (the
-    run spec's cash), the failure it ended with and the run spec. None without a session record.
+    run spec's cash), the failure it ended with, the run spec and the risk switch by session, for
+    the sessions that recorded it. None without a session record.
     """
     def read(kept: SessionRecord | None) -> dict[str, Any]:
         v3_sessions = kept.part(("sessions",)) if kept is not None else None
@@ -245,7 +246,7 @@ def _v3_run_daily(client: Any, run_id: str) -> dict[str, Any]:
         if isinstance(v3_sessions, dict):
             run_spec = v3_sessions.get("run_spec") if isinstance(v3_sessions.get("run_spec"), dict) else {}
             record = {"sessions": kept.days(), "starting_equity": run_spec.get("cash"),
-                      "failure": v3_sessions.get("failure"), "run_spec": run_spec}
+                      "failure": v3_sessions.get("failure"), "run_spec": run_spec, "regimes": kept.regimes()}
         return {"benchmark": _v3_captured_benchmark(client, v3_sessions), "equity": session_equity(v3_sessions),
                 "accounts": _session_accounts(v3_sessions), "record": record}
 
