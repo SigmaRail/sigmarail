@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 import logging
 import stat
@@ -23,7 +22,6 @@ from sigmarail_lab.live.alpaca import (
 )
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.paper_runner import (
-    MAX_SALE_TRIES,
     Deployment,
     PaperRunner,
     Produced,
@@ -52,9 +50,10 @@ APPROVAL = {"start": "2025-01-02", "end": "2025-12-31", "cash": 100000.0, "bench
 
 class FakeStore:
     def __init__(self, deployments):
-        self.rows, self.reports = deployments, []
+        self.rows, self.reports, self.passes = deployments, [], 0
 
     def deployments(self):
+        self.passes += 1
         # As DjangoStore: a fresh read, so a request recorded during a pass doesn't change what it acts on.
         return [replace(d) for d in self.rows if listed(d.requested_action, d.runner_status)]
 
@@ -110,16 +109,16 @@ class FakeBroker:
 
 
 class FakeTime:
-    """The time server, ``skew`` seconds ahead of the host's clock, or None when it can't be read."""
+    """The time server, ``skew`` seconds ahead of ``at()``, or None when it can't be read."""
 
-    def __init__(self, skew=0.0):
-        self.skew, self.asked = skew, 0
+    def __init__(self, skew=0.0, at=lambda: NOW):
+        self.skew, self.asked, self.at = skew, 0, at
 
     def __call__(self):
         self.asked += 1
         if self.skew is None:
             raise OSError("time.test: timed out")
-        return NOW + timedelta(seconds=self.skew)
+        return self.at() + timedelta(seconds=self.skew)
 
 
 @pytest.fixture
@@ -151,7 +150,8 @@ def setup(tmp_path):
     settings = Settings(root=tmp_path / "deployments", tmp_root=tmp_root, repo_root=repo, lean_config=lean_json,
                         image="lean-live:test", data_folder=tmp_path / "lean-data",
                         clickhouse=engine.ClickHouse("10.0.0.2", 8123, "sigmarail", "lean", CH_PASSWORD),
-                        data_keys=DATA_KEYS, price_source="alpaca_iex", keys_file=keys, network="sigmarail_default", oom_score_adj=-500,
+                        data_keys=DATA_KEYS, price_source="alpaca_iex", keys_file=keys,
+                        network="sigmarail_default", oom_score_adj=-500,
                         monitor_root=tmp_path / "monitor")
     return settings
 
@@ -165,11 +165,12 @@ def _deployment(action="start", status=""):
 def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, time=None):
     docker.on_run = on_launch
     captured = []
-    runner = PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings,
+    store = FakeStore([deployment])
+    runner = PaperRunner(store=store, docker=docker, settings=settings,
                          broker_for=lambda profile: broker,
                          produce=lambda folder, package: captured.append(package["run_spec"]["start"]) or Produced(),
                          time_source=time or FakeTime(),
-                         now=lambda: NOW, monotonic=itertools.count(0, 60).__next__,  # a pass a minute
+                         now=lambda: NOW, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
                          corrections=corrections)
     return runner, docker.launches, captured
 
@@ -250,8 +251,9 @@ def test_a_running_container_is_reported_with_a_heartbeat_and_captured(setup):
     runner, launched, captured = _runner(setup, _deployment(status="running"), docker, broker)
     runner.tick()  # no package yet: nothing to capture
     project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
-                  deployment_id=DEPLOYMENT, package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
-                                                today=NOW.date()))
+                  deployment_id=DEPLOYMENT, package=project.build_package(
+                      _deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                      today=NOW.date()))
     runner.tick()
 
     assert launched == [] and runner.store.reports == [("running", NAME), ("running", NAME)]
@@ -395,8 +397,9 @@ def test_a_running_deployment_captures_every_10_minutes_and_checks_corrections_d
     runner, _, captured = _runner(setup, _deployment(status="running"), docker, broker,
                                   corrections=lambda folder: checked.append(folder) or ["2026-12-10: reloaded"])
     project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
-                  deployment_id=DEPLOYMENT, package=project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
-                                                today=NOW.date()))
+                  deployment_id=DEPLOYMENT, package=project.build_package(
+                      _deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                      today=NOW.date()))
     clock = [NOW]
     runner.now = lambda: clock[0]
     runner.tick()
@@ -730,8 +733,9 @@ def test_with_no_answer_for_what_is_held_only_the_session_before_the_first_decis
     ((kind, message),) = produced.alerts
     assert (kind, message) == ("held_unknown", (
         "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The "
-        "data file for 2026-12-10 wasn't written, so the strategy skips the session after it and every later one, and "
-        "places no new orders. Leaving it running doesn't fix this. You can stop it, which sells nothing."))
+        "data file for 2026-12-10 wasn't written, so the strategy skips the session after it and every later one. Any "
+        "protective stops it has keep working. Leaving it running doesn't fix this. You can stop it, which sells "
+        "nothing."))
 
 
 def test_a_torn_last_line_of_the_capture_index_is_an_alert(setup, monkeypatch):
@@ -1012,6 +1016,11 @@ def test_a_time_server_that_cant_be_read_blocks_the_start_with_a_null_skew(setup
     assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": None}
 
 
+def _status_skews(settings):
+    paths = settings.monitor_root.glob("*/runner-status.json")
+    return [json.loads(path.read_text())["clock_skew_seconds"] for path in paths]
+
+
 def _waiting(settings, time, count=5):
     """A runner with ``count`` starts, all waiting for the clock."""
     runner, launched, _ = _runner(settings, _deployment(), FakeDocker(), None, time=time)
@@ -1027,21 +1036,46 @@ def test_a_pass_asks_the_time_server_once_for_every_deployment(setup, skew):
 
     assert time.asked == 1 and launched == []
     assert runner.store.reports == [("clock_skew", None)] * 5
-    skews = [json.loads(p.read_text())["clock_skew_seconds"] for p in setup.monitor_root.glob("*/runner-status.json")]
-    assert skews == [None if skew is None else -3.0] * 5
+    assert _status_skews(setup) == [None if skew is None else -3.0] * 5
+
+
+def _clocked(settings, skew, count=1):
+    """Waiting starts, the seconds that have passed, and by how many the host's clock was changed."""
+    passed, changed = [0.0], [0.0]
+    true = lambda: NOW + timedelta(seconds=passed[0])  # noqa: E731
+    time = FakeTime(skew, at=true)
+    runner, launched = _waiting(settings, time, count)
+    runner.monotonic = lambda: 100.0 + passed[0]
+    runner.now = lambda: true() + timedelta(seconds=changed[0])
+    return runner, launched, time, passed, changed
 
 
 @pytest.mark.parametrize("skew", [3.0, None])
-def test_the_time_server_is_never_asked_again_within_4_seconds(setup, skew):
-    time, seconds = FakeTime(skew), [100.0]
-    runner, _ = _waiting(setup, time, count=2)
-    runner.monotonic = lambda: seconds[0]
+def test_the_time_server_is_asked_at_most_once_a_minute(setup, skew):
+    runner, launched, time, passed, _ = _clocked(setup, skew, count=2)
     asked = []
-    for at in (100.0, 101.0, 103.9, 104.0, 107.9, 108.0):
-        seconds[0] = at
+    for passed[0] in (0.0, 1.0, 59.9, 60.0, 119.9, 120.0):
         runner.tick()
         asked.append(time.asked)
-    assert asked == [1, 1, 1, 2, 2, 3]
+    assert asked == [1, 1, 1, 2, 2, 3] and launched == []
+    assert _status_skews(setup) == [None if skew is None else -3.0] * 2
+
+
+@pytest.mark.parametrize(("change", "status", "skew"), [(0.0, "running", 0.0), (3.0, "clock_skew", 3.0)])
+def test_an_answer_under_a_minute_old_still_catches_a_clock_that_has_since_gone_wrong(setup, change, status, skew):
+    runner, launched, time, passed, changed = _clocked(setup, 0.0)
+    first, second = runner.store.rows[0], replace(_deployment(), deployment_id=f"1{DEPLOYMENT[1:]}")
+    runner.tick()
+    assert (first.runner_status, len(launched)) == ("running", 1)
+
+    runner.store.rows = [second]
+    passed[0], changed[0] = 30.0, change
+    runner.tick()
+
+    assert time.asked == 1
+    assert (second.runner_status, len(launched)) == (status, 2 if status == "running" else 1)
+    path = setup.monitor_root / second.deployment_id / "runner-status.json"
+    assert json.loads(path.read_text())["clock_skew_seconds"] == skew
 
 
 def test_a_failing_clock_check_is_one_alert_until_its_cause_changes_or_it_passes(setup):
@@ -1187,10 +1221,10 @@ def test_a_sale_waiting_to_be_tried_again_reports_at_every_pass(setup):
     assert runner.store.reports == [("stopped", NAME)] * 20  # one per pass, the waits included
 
 
-def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the_fix(setup):
+def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_says_to_sell_at_the_broker(setup, caplog):
     # #942 point 1: the account is active in the database but missing from the keys file. The
     # sale is tried MAX_SALE_TRIES times, spaced out, then ends liquidation_failed with one alert
-    # naming the cause and the fix; the runner no longer lists it.
+    # saying to sell at the broker; the cause is in the log, and the runner no longer lists it.
     tried = []
 
     def no_keys(profile):
@@ -1205,15 +1239,14 @@ def test_a_sale_whose_account_has_no_keys_gives_up_after_its_tries_and_names_the
     assert [a["message"] for a in alerts[:-1]] == [
         "The sale failed: the keys file has no keys for paper account 'alpaca-paper-1'. The runner tries again in 5 minutes.",
         "The sale failed: the keys file has no keys for paper account 'alpaca-paper-1'. The runner tries again in 15 minutes."]
-    assert alerts[-1] == {"at": "2026-12-11T23:20:00Z", "source": "runner", "kind": "liquidation_failed", "message": (
-        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} failed tries: the "
-        "keys file has no keys for paper account 'alpaca-paper-1'. The account still holds its positions and "
-        "open orders. Add the account's keys to the runner's keys file, then ask for another stop and sell.")}
+    assert alerts[-1] == {"at": "2026-12-11T23:20:00Z", "source": "runner", "kind": "liquidation_failed",
+                          "message": ALERTS["liquidation_failed"]}
+    assert "tried again: the keys file has no keys for paper account 'alpaca-paper-1'" in caplog.text
     assert not listed("stop_and_liquidate", "liquidation_failed")
 
 
-def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new_sale_starts_afresh(setup):
-    # #942 point 1: a broker error ends the sale after the same tries, with its own fix; a person's
+def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new_sale_starts_afresh(setup, caplog):
+    # #942 point 1: a broker error ends the sale after the same tries, with the same words; a person's
     # new stop and sell (the backend clears the status) is tried at once, from a count of none.
     tried, broker = [], FakeBroker()
 
@@ -1226,10 +1259,8 @@ def test_a_sale_the_broker_keeps_refusing_gives_up_after_as_many_tries_and_a_new
 
     assert _walk(runner, clock, 40, tried) == [0, 5, 20]
     assert runner.store.reports[-1] == ("liquidation_failed", NAME)
-    assert _runner_alerts(setup)[-1]["message"] == (
-        f"stop and sell: nothing was sold and the runner stopped trying after {MAX_SALE_TRIES} failed tries: "
-        "HTTP 503 for key [redacted]. The account still holds its positions and open orders. Ask for another "
-        "stop and sell to try again.")
+    assert _runner_alerts(setup)[-1]["message"] == ALERTS["liquidation_failed"]
+    assert "HTTP 503 for key [redacted]" in caplog.text and SECRET not in caplog.text
 
     (row,) = runner.store.rows
     row.runner_status = ""  # the backend's _record of a person's new stop and sell

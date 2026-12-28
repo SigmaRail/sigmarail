@@ -10,7 +10,8 @@ canonical record (``WorkspaceDeploymentReference``) and:
   A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
   and log kept in the output folder, is removed, and is started again, up to
   :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
-  is started again, and its state restores as ADR 0012 says.
+  is started again. The strategy's state is restored (ADR 0012); the account isn't until #1580:
+  each start gives the engine the stated cash and no holdings.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
   deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
@@ -67,8 +68,8 @@ logger = logging.getLogger("sigmarail.paper_runner")
 MAX_LIVE = 2
 #: ADR 0100 rule 4: the host clock may differ from the time server's by at most this.
 MAX_CLOCK_SKEW_SECONDS = 2.0
-#: The time server is a shared public one: never asked more often than this, whatever the answer.
-CLOCK_ASK_SECONDS = 4.0
+#: The time server is a shared public one: asked at most this often, whatever the answer.
+CLOCK_ASK_SECONDS = 60.0
 #: Unexpected exits started again in one day before the runner gives up (``failed``).
 MAX_RESTARTS = 3
 #: How often a running deployment's capture job looks for a newly loaded session.
@@ -101,23 +102,28 @@ RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
 RUNNER_STATUS_FILE = "runner-status.json"
 
 
-#: What a person reads in the runner's alerts, agreed in #1578. The cause of an unread clock and of
-#: a set-up that failed is in the runner's log only.
+#: What a person reads in the runner's alerts, agreed in #1578. The cause of an unread clock, a
+#: set-up that failed and a sale given up on is in the runner's log only.
 CLOCK_SKEWED = (
-    "This server's clock is {skew:.1f} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
-    "until the clock passes this check, but one already running keeps running. The runner checks again each minute. "
-    "Ask whoever runs the server to correct its clock.")
+    "This server's clock is {skew:.2f} seconds off the correct time, and the limit is 2 seconds. No deployment starts "
+    "until the clock passes this check. One already running keeps running, but if it stops, it can't start again until "
+    "then. The runner checks again each minute. Ask whoever runs the server to correct its clock.")
 CLOCK_UNREAD = (
     "This server's clock couldn't be checked, because the public time server it is compared with gave no usable "
-    "answer. No deployment starts until the clock passes this check, but one already running keeps running. The runner "
-    "checks again each minute. If this goes on, tell whoever runs the server.")
+    "answer. No deployment starts until the clock passes this check. One already running keeps running, but if it "
+    "stops, it can't start again until then. The runner checks again each minute. If this goes on, tell whoever runs "
+    "the server.")
 SETUP_FAILED = (
     "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
     "Run a new backtest and deploy that run.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
-    "file for {day} wasn't written, so the strategy skips the session after it and every later one, and places no new "
-    "orders. Leaving it running doesn't fix this. You can stop it, which sells nothing.")
+    "file for {day} wasn't written, so the strategy skips the session after it and every later one. Any protective "
+    "stops it has keep working. Leaving it running doesn't fix this. You can stop it, which sells nothing.")
+SALE_FAILED = (
+    "The strategy is stopped, but its stop and sell failed and nothing was sold. SigmaRail can't sell from this "
+    "account. The account may still hold its positions and open orders. Sign in to the paper account at the broker, "
+    "cancel any open orders and sell the positions there.")
 
 
 @dataclass
@@ -204,9 +210,9 @@ class PaperRunner:
     #: Why each deployment's last clock check failed, ``unread`` or ``skewed``: an alert is raised
     #: when that changes, not at every pass, and a check that passes clears it.
     clock_alerted: dict[str, str] = field(default_factory=dict)
-    #: The time server's last answer, shared by a pass's deployments: how far the host's clock is
-    #: ahead of it in seconds (None when it couldn't be read), and when it was asked.
-    clock_skew: float | None = None
+    #: The time server's last answer (None when it couldn't be read), shared by a pass's
+    #: deployments, and when it came, by a clock that a change to the host's time doesn't move.
+    clock_answer: datetime | None = None
     clock_asked: float | None = None
     clock_in_pass: bool = False
     monotonic: Callable[[], float] = time.monotonic
@@ -422,7 +428,7 @@ class PaperRunner:
     def _sale_failed(self, deployment: Deployment, name: str, count: int, exc: Exception) -> None:
         """A stop and sell nothing was sold by, its ``count``-th failure: tried again after the
         next of :data:`SALE_RETRY_WAITS`; after :data:`MAX_SALE_TRIES` failures, ``liquidation_failed``
-        with one alert naming the cause and the fix, which the runner doesn't act on until a
+        with one alert saying to sell at the broker, which the runner doesn't act on until a
         person's new stop and sell (#942 point 1, #954). The account stays held: nothing shows
         what it still holds."""
         if count < MAX_SALE_TRIES:
@@ -434,11 +440,9 @@ class PaperRunner:
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
-        fix = ("Add the account's keys to the runner's keys file, then ask for another stop and sell."
-               if isinstance(exc, BrokerKeysError) else "Ask for another stop and sell to try again.")
-        self._alert(deployment, "liquidation_failed", (
-            f"stop and sell: nothing was sold and the runner stopped trying after {count} failed tries: "
-            f"{exc}. The account still holds its positions and open orders. {fix}"))
+        logger.warning("paper deployment %s: the sale failed %d times and isn't tried again: %s",
+                       deployment.deployment_id, count, engine.redact(str(exc), self._secrets(deployment)))
+        self._alert(deployment, "liquidation_failed", SALE_FAILED)
         self._report(deployment, LIQUIDATION_FAILED, name)
 
     # ----- the clock (rule 4) --------------------------------------------------------------
@@ -462,21 +466,22 @@ class PaperRunner:
     def _ask_clock(self) -> float | None:
         """How many seconds the host's clock is ahead of the time server's, or None when that
         can't be read. Asked once a pass at most, and no sooner than :data:`CLOCK_ASK_SECONDS`
-        after the last answer or failure; until then that answer stands."""
-        if self.clock_in_pass:
-            return self.clock_skew
+        after the last answer or failure. Until then that answer, moved on by the time since, is
+        compared with the host's clock as it is now, so a clock that goes wrong meanwhile fails."""
+        due = self.clock_asked is None or self.monotonic() - self.clock_asked >= CLOCK_ASK_SECONDS
+        if due and not self.clock_in_pass:
+            self.clock_answer = None  # an old answer never stands in for one that fails
+            try:
+                self.clock_answer = self.time_source()
+            except (OSError, ValueError) as exc:
+                logger.warning("the time server couldn't be read: %s", exc)
+            finally:
+                self.clock_asked = self.monotonic()  # when it answered: a slow lookup comes before the request
         self.clock_in_pass = True
-        if self.clock_asked is not None and self.monotonic() - self.clock_asked < CLOCK_ASK_SECONDS:
-            return self.clock_skew
-        self.clock_skew = None  # an old answer never stands in for one that fails
-        try:
-            source = self.time_source()
-            self.clock_skew = (self.now() - source).total_seconds()
-        except (OSError, ValueError) as exc:
-            logger.warning("the time server couldn't be read: %s", exc)
-        finally:
-            self.clock_asked = self.monotonic()  # when it answered: a slow lookup comes before the request
-        return self.clock_skew
+        if self.clock_answer is None:
+            return None
+        since = timedelta(seconds=self.monotonic() - self.clock_asked)
+        return (self.now() - self.clock_answer - since).total_seconds()
 
     def _clock_failed(self, deployment: Deployment, cause: str, message: str) -> None:
         if self.clock_alerted.get(deployment.deployment_id) != cause:
