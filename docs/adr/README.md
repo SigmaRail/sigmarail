@@ -34,6 +34,7 @@ Built: `yes`, `partly` or `no`, with the pull requests that built it and the iss
 | [0151](0151-agents-author-as-the-app.md) | Agents' commits and GitHub work are authored by the `sigmarail` App; cloud sessions hand theirs to an Actions job | Accepted (2026-12-27, #1591); refines 0085 rule 7 | partly: rules 1, 7 and 8 (#1591); the cloud job is #1600 | who authors commits, pull requests, issues and comments, the session hook, the App's keys and Actions environment, cloud sessions, the author check in `ci-ok` |
 | [0108](0108-user-guide-in-repo-markdown.md) | The user guide is Markdown in `docs/guide/`, and its glossary is generated from the Spec | Accepted | yes (#1117) | the user guide, `docs/guide/`, where user documentation is published, `tools/generate_guide_glossary.py`, `glossary.json` |
 | [0149](0149-paper-without-sign-off.md) | Paper needs no Risk sign-off; the Validator's accept stays | Accepted (owner, 2026-12-27, #1543); refines 0035, 0036, 0037, 0065, 0100 and 0103 | yes (#1574) | paper starts, the promotion gate, sign-offs before live |
+| [0157](0157-ci-test-jobs-start-together.md) | CI's test jobs start together; none waits for the unit tests | Proposed (#1634) | process | `.github/workflows/ci.yml`, job order in CI |
 
 ### Strategy document, slots and rules
 
