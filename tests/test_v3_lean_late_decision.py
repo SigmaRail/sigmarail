@@ -245,8 +245,9 @@ def test_a_winter_day_runs_on_new_yorks_winter_time(paper, utc, sessions, skippe
     assert [d["skipped"] for d in algorithm._decisions] == skipped
 
 
-def test_an_early_event_expires_nothing_and_the_days_own_expires_what_is_from_before_it(harness):  # noqa: F811
+def test_an_early_event_expires_nothing_and_the_days_own_expires_what_is_from_before_it(paper):  # noqa: F811
     """LEAN's time stands on June 3 at 20:00 throughout."""
+    harness, _ = paper  # noqa: F811
     algorithm = _resting(harness, 6, 0)
     algorithm.Log = lambda message: None
     algorithm.Time = algorithm.UtcTime = datetime(2025, 6, 3, 20)
@@ -260,8 +261,9 @@ def test_an_early_event_expires_nothing_and_the_days_own_expires_what_is_from_be
     assert settled == ["2025-06-04"]
 
 
-def test_orders_and_stops_placed_on_waking_are_dated_the_real_day(harness):  # noqa: F811
+def test_orders_and_stops_placed_on_waking_are_dated_the_real_day(paper):  # noqa: F811
     """LEAN's time stands on June 3 at 20:00; the decision runs on June 4 at 09:05."""
+    harness, _ = paper  # noqa: F811
     algorithm = _resting(harness, 9, 5)
     algorithm.Time = algorithm.UtcTime = datetime(2025, 6, 3, 20)
     placed = algorithm._live_protection().desk.place_stop("AAA", 10, 44.0, "x-1")
