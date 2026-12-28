@@ -35,7 +35,7 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
-from sigmarail_lab.v3 import minute_fills
+from sigmarail_lab.v3 import minute_fills, paper_clock
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
@@ -302,6 +302,18 @@ def _append_line(path, line):
         os.fsync(handle.fileno())
     if not size:
         _fsync_dir(path.parent)  # a new file's name is on disk too
+
+
+def _paper_price_source():
+    """The run's minute price source, from the container's settings. A missing or unknown one
+    stops the run at its start."""
+    from sigmarail_lab.live.alpaca import Keys
+    from sigmarail_lab.live.minute_prices import MinutePriceSource
+
+    name, path = os.environ.get(paper_clock.PRICE_SOURCE_ENV), os.environ.get(paper_clock.DATA_KEY_ENV)
+    if not name or not path:
+        raise RuntimeError(f"a paper run needs {paper_clock.PRICE_SOURCE_ENV} and {paper_clock.DATA_KEY_ENV}")
+    return MinutePriceSource(name, Keys(*paper_clock.read_keys(path, json.loads(Path(path).read_text("utf-8")))))
 
 
 def _has_filled(record):
@@ -864,6 +876,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # the held shares, a held sale sent or expired at its deadline (ADR 0028 rule 6, #899).
             self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(timedelta(minutes=1)),
                              self._protection_pass)
+        if self._paper:
+            self._price_source = _paper_price_source()
+            self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(paper_clock.PRICE_PASS_EVERY),
+                             self._price_pass)
 
     def _subscribe(self, ticker):
         equity = self.AddEquity(ticker, Resolution.Daily)
@@ -1177,6 +1193,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _decide_session(self):
         if getattr(self, "LiveMode", False):
+            if getattr(self, "_paper", False):
+                # Nothing ran at the last close: its orders expire before this decision reads them.
+                self._live_protection().run(lambda: self._settle_orders(_as_date(self.Time)))
             # One pass at a time over the orders and the stops: the broker's events wait (#896).
             return self._live_protection().run(self._decide_session_now)
         return self._decide_session_now()
@@ -1562,20 +1581,146 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _expire_day_orders(self, session):
         """A day order rests for its session only (ADR 0028 rule 1): before the next decision,
-        an unfilled one, or the unfilled rest of a partly filled one, expires."""
+        an unfilled one, or the unfilled rest of a partly filled one, expires. On paper every
+        order but a protective stop does (#1579). Returns how many were cancelled."""
+        paper, count = getattr(self, "_paper", False), 0
         for order_id, record in list(self._orders.items()):
             # ADR 0046 rule 4: the rest of a market order a fill limit capped expires too. A
             # market-on-close order works at its decision session's close only (ADR 0096).
             day_order = record["order_type"] in DAY_ORDER_TYPES or record["order_type"] == "moc" or (
                 record["order_type"] == "moo" and record["status"] == "partially_filled" and self._expression_costs())
+            if paper:
+                day_order = record["order_type"] not in (None, PROTECTIVE_STOP)
             if (day_order and order_id > 0
                     and record["status"] in ("pending", "partially_filled")
-                    and record["submitted_for"] < session.isoformat()):
+                    and record["submitted_for"] < session.isoformat() and not record.get("expired")):
+                if paper:
+                    self._note_expiring(record)
+                count += 1
                 self.Transactions.CancelOrder(
                     order_id, f"expired: day order not filled by the close of {record['submitted_for']}")
                 record["status"] = "canceled"
                 record["cancel_requested"] = True
                 record["expired"] = True
+        return count
+
+    # -- the paper session's clock (#1579) ----------------------------------------
+
+    def _price_pass(self):
+        """Every few seconds, on paper: ask for the prices of the minute that just finished and,
+        after the close, expire what is unfilled."""
+        times = self._todays_session()
+        if times is None:
+            return
+        now, session_open, session_close = times
+        today, protection = _as_date(self.Time), self._live_protection()
+        clock = getattr(self, "_price_clock", None)
+        if clock is None or clock.open != session_open:
+            # Nothing settled the last session: none of its orders may fill on this one's minutes.
+            if protection.run(lambda: self._settle_orders(today))[0]:
+                return  # the answers to the cancels still read the last session's minutes
+            self._session_minutes().add((), session_open=session_open, session_close=session_close)
+            self._outage().start(today)
+            clock = self._price_clock = paper_clock.SessionClock(session_open, session_close)
+        due = clock.due(now)
+        if due == "ask":
+            self._ask_prices(clock)  # outside the protection's lock: it can take seconds
+        elif due == "end":
+            self._session_minutes().end()
+        elif due == "settle":
+            clock.settled = protection.run(lambda: self._settle_orders(today + timedelta(days=1)))[1]
+
+    def _todays_session(self):
+        """Now, and today's regular open and close, in UTC; None when the exchange is closed today."""
+        hours, today = self.Securities[self._anchor].Exchange.Hours, _as_date(self.Time)
+        opening = _as_datetime(hours.GetNextMarketOpen(_as_datetime(today), False))
+        if opening.date() != today:
+            return None
+        new_york = ZoneInfo("America/New_York")
+        return (self.UtcTime.replace(tzinfo=timezone.utc),
+                *(_as_datetime(at).replace(tzinfo=new_york).astimezone(timezone.utc)
+                  for at in (opening, hours.GetNextMarketClose(opening, False))))
+
+    def _outage(self):
+        if getattr(self, "_price_outage", None) is None:
+            self._price_outage = paper_clock.PriceOutage()
+        return self._price_outage
+
+    def _ask_prices(self, clock):
+        """One ask for every ticker held or with a waiting order. The new bars reach our store
+        first and LEAN's price after (ADR 0156 rule 2): LEAN offers an order for the open only
+        once the price is newer than it, and by then the minute it fills on is here."""
+        symbols = {ticker: symbol for ticker, symbol in list(self._symbols.items())
+                   if int(self.Portfolio[symbol].Quantity) != 0}
+        for order in self.Transactions.GetOpenOrders():
+            symbols.setdefault(self._ticker_of(order.Symbol), order.Symbol)
+        try:
+            prices = self._price_source.ask(sorted(symbols), session_open=clock.open, session_close=clock.close)
+            no_answer, error = {*prices.unanswered, *prices.refused, *prices.unreadable}, prices.error
+            self._session_minutes().add([bar for bars in prices.bars.values() for bar in bars],
+                                        session_open=clock.open, session_close=clock.close)
+            for ticker, bars in prices.bars.items():
+                self._set_lean_minute(symbols[ticker], bars[-1])
+            if prices.bars:
+                self.Portfolio.InvalidateTotalPortfolioValue()
+        except Exception as exc:  # noqa: BLE001 - an error here is no answer; the next minute asks again
+            no_answer, error = set(symbols), f"asking for minute prices failed ({type(exc).__name__})"
+        if error is not None and error != getattr(self, "_price_error", None):
+            self.Debug(f"SigmaRail v3: {error}")  # once, however many minutes it lasts
+        self._price_error = error
+        out = self._outage().note(clock.asked, symbols, no_answer)
+        if out:
+            self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))
+
+    def _set_lean_minute(self, symbol, bar):
+        start = bar.start.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        self.Securities[symbol].SetMarketPrice(TradeBar(
+            start, symbol, bar.open, bar.high, bar.low, bar.close, bar.volume, minute_fills.MINUTE))
+
+    def _settle_orders(self, before):
+        """What ends with a session: every order from before the date ``before`` expires, and a
+        protective stop the fill limit cut is cancelled, so the reconcile places a new one for all
+        the shares held. Returns whether it cancelled anything, and whether nothing is left to."""
+        cancelled, done, protection = self._expire_day_orders(before) > 0, True, self._live_protection()
+        for order_id, record in list(self._orders.items()):
+            if (record["order_type"] == PROTECTIVE_STOP and record["status"] in ("pending", "partially_filled")
+                    and _has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
+                    and not record.get("cancel_requested")):
+                if protection.cancel_stop(order_id, "filled in part: a new stop covers the shares still held"):
+                    cancelled = True
+                    self._expiring_orders()[order_id] = None
+                else:
+                    done = False
+        return cancelled, done
+
+    def _expiring_orders(self):
+        """Order id -> the never-filled alert its cancel answers with, or None for no alert."""
+        if getattr(self, "_expiring", None) is None:
+            self._expiring = {}
+        return self._expiring
+
+    def _note_expiring(self, record):
+        """An order at the open that no price came for all session gets an alert. It and the index
+        line wait for LEAN's answer to the cancel, since a fill can still come first. The minutes here
+        are still the order's session's: a new session's replace them only after its orders settle."""
+        session, priced = date.fromisoformat(record["submitted_for"]), self._session_minutes().of(record["symbol"])
+        self._expiring_orders()[record["order_id"]] = (
+            None if priced or record["order_type"] != "moo"
+            else {"failing": self._outage().failing(record["symbol"], session)})
+
+    def _record_expiry(self, record):
+        """LEAN confirmed an expired order's cancel: its index line, and its alert if it has one."""
+        order_id, session, ticker = record["order_id"], record["submitted_for"], record["symbol"]
+        never_filled = self._expiring_orders().pop(order_id)
+        self._append_paper_index({
+            "kind": "expired", "session": session, "order_id": order_id, "symbol": ticker,
+            "order_type": record["order_type"], "quantity": record["quantity"], **record["events"][-1],
+            **({"unfilled": record["unfilled"]} if "unfilled" in record else {})})
+        if never_filled is not None and not _has_filled(record):
+            failing = never_filled["failing"]
+            self._alert(paper_clock.NEVER_FILLED_FAILING if failing else paper_clock.NEVER_FILLED,
+                        paper_clock.never_filled_words(ticker, record["quantity"], session, failing=failing),
+                        ticker=ticker, session=session)
 
     def _protect(self, ticker, record):
         """Place or resize the protective sell stop of a filled entry that carries ``attach_stop``,
@@ -2206,6 +2351,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             miss = minute_fills.stop_limit_miss(self._waiting(record), self._session_minutes().of(record["symbol"]))
             if miss is not None:
                 record["unfilled"] = {"session": record["submitted_for"], **miss}
+        if status == "canceled" and order_id in (getattr(self, "_expiring", None) or {}):
+            self._record_expiry(record)
         self._count_record_bytes(record["events"][-1])
         if fill_quantity > 0 and record.get("attach_stop") is not None and not live:
             self._protect(record["symbol"], record)  # live: reconcile places the stop
