@@ -1,0 +1,37 @@
+# 0153. SigmaRail MCP reads five-minute bars as datasets; strategies read them as daily facts
+
+- **Status:** Proposed
+- **Date:** 2026-12-27
+- **Context doc:** [contracts.md](../architecture/contracts.md), "Screener and catalog fields" and "GraphQL operations and SigmaRail MCP tools". Needs [0152](0152-one-joined-five-minute-dataset.md).
+- **Need:** owner, 2026-12-27: "Strategies and SigmaRail MCP being able to read it." Also [#1188](https://github.com/SigmaRail/sigmarail/issues/1188), requirements 4 to 6.
+- **Cost:** no table for MCP. Each strategy field adds one stored daily column. Query time is not measured.
+
+## Decision
+
+**Nothing reads the bars today.** A strategy query may name only `screener` (`QUERY_SOURCES`, `packages/sigmarail-spec/src/sigmarail_spec/lang/query.py`). SigmaRail MCP answers `unknown_dataset`, because the bars are in no manifest.
+
+1. **SigmaRail MCP.** `price_5m` and `price_65m` join the core query's datasets through the generated manifests, read-only. No new tool. `ext_price_5m` stays unlisted: its two vendors' prices are on different bases.
+2. **Limits.** A query names its tickers and a date range, and is refused past these caps, with a message giving the cap and what was asked. The caps are starting values, to be confirmed by 0152's measurement.
+
+   | Dataset | Tickers | Sessions |
+   |---|---|---|
+   | `price_5m` | 20 | 60 |
+   | `price_65m` | 100 | 504 |
+
+   The existing limit of 1,000 rows a query stays, so a long range is read as totals and averages, or in parts. A result that reaches the limit says so. Bulk copies belong to [0143](0143-bulk-downloads-by-signed-link.md).
+3. **Coverage.** Readiness reports, for each dataset, the first and last session, bars per year, sessions missing, and the latest bar's time. `provisional` is returned with every row that has it set, so an unfinished session can't pass for a finished one.
+4. **Strategies stay daily** ([0011](0011-version-1-scope.md)). A rule doesn't read bars. It reads a **daily fact** computed from them, such as the volume of a session's first 30 minutes: one value per security and session, defined once in SQL and read through `screener` like any other field. Each fact is added to the Spec first, by a record giving its definition, price basis and meaning.
+5. **What a decision may see: bars finished before it.**
+   - `before_open` on D reads facts through D−1, as [0015](0015-timing-price-basis-stops.md) already requires.
+   - `at_close` on D also reads them only through D−1. The fact must sit inside a `lag`, in a backtest and live alike, and validation refuses it otherwise. A whole-session fact for D includes bars after the 15:45 data cut ([0098](0098-live-decisions-at-the-close.md)), so its `live_source` is `none`.
+   - A fact is unknown for a provisional or missing session. It is never filled from an earlier one.
+
+## Why
+
+Daily facts give a strategy the information without a second clock: LEAN has no five-minute resolution, and SigmaRail's provider serves daily bars. They use the validation, capture and explanations that fields already have. Raw bars in rules would need a new query source and an intraday decision time, which 0011 defers. Rule 5 limits these new facts only. Existing fields keep [0096](0096-decide-and-trade-at-the-close.md)'s reading of D's close, and [0150](0150-always-on-paper-container.md) rule 5's recompute at 15:45. It is stricter than 0098, which checks `none` fields only for live, because a backtest that read D's whole session would know the last 15 minutes before deciding.
+
+## Consequences
+
+- **Order:** Spec (a field attribute for facts built from bars, the `lag` check, examples, tests), then manifests, backend, MCP, and Studio's catalog.
+- The first fact needs its own record, chosen by a strategy that needs it. None is added here.
+- **Out:** intraday decisions, timing an entry inside the day ([0056](0056-v1-scope-intraday-timing-and-snaptrade.md), proposed), a five-minute feed into LEAN, and facts for D itself, such as D's opening range. Each needs its own record.
