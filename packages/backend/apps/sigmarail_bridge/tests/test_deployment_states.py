@@ -61,6 +61,7 @@ def test_a_started_deployment_holds_a_slot_and_no_account_at_a_broker(setup):
     (statuses.STOPPED, True, True),
     (statuses.PARTIALLY_LIQUIDATED, True, False),
     (statuses.LIQUIDATION_FAILED, True, False),
+    (statuses.LIQUIDATION_UNKNOWN, True, False),
     (statuses.LIQUIDATED, True, False),
 ])
 def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, ended, pending):

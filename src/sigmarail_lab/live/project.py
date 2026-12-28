@@ -8,8 +8,8 @@ Each deployment has one folder under the runner's root, ``<root>/<deployment id>
 * ``output/``: LEAN's results folder, where the harness writes ``sessions/`` (rule 6).
 
 The project is staged and its package built once, at the first start. A restart reuses both,
-so the package hash, which names the deployment's state, never changes; the broker's cash is
-read only then (rule 5).
+so the package hash, which names the deployment's state, never changes. The cash and account type
+are the ones the person stated at the start (ADR 0150 rule 2).
 """
 
 from __future__ import annotations
@@ -87,7 +87,9 @@ def first_session(today: date) -> date:
 
 
 def paper_run_spec(approval_spec: Mapping[str, Any], *, cash: float, account_type: str, start: date) -> dict[str, Any]:
-    """Rule 5: benchmark and costs from the approval run; cash and account type from the broker."""
+    """Benchmark and costs from the approval run; cash and account type as stated at the start.
+    The brokerage model is ``default``: with a broker's own model the algorithm ignores the
+    account type."""
     missing = [k for k in ("benchmark", "costs") if k not in approval_spec]
     if missing:
         raise DeploymentSetupError(f"the approval run's spec lacks {', '.join(missing)}")
@@ -97,7 +99,7 @@ def paper_run_spec(approval_spec: Mapping[str, Any], *, cash: float, account_typ
         "cash": float(cash),
         "benchmark": approval_spec["benchmark"],
         "costs": approval_spec["costs"],
-        "brokerage": {"model": "alpaca", "account_type": account_type},
+        "brokerage": {"model": "default", "account_type": account_type},
     }
 
 

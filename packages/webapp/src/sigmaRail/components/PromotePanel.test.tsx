@@ -299,7 +299,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
   it("shows the runner's status, how long since it reported, and the account it started with (#1576)", async () => {
     renderPanel({ deployments: [deployment({ runner_status: "clock_alert", starting_cash: 25000.5, account_type: "margin" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
-    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's"));
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("Running, but this server's clock couldn't be checked, or is more than 2 seconds off"));
     expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent("just now");
     expect(within(monitor).getByTestId("starting-cash").textContent).toBe("$25,000.50");
     expect(within(monitor).getByTestId("account-type").textContent).toBe("Margin, no real money");
