@@ -17,6 +17,7 @@ import {
   runnerWords,
   type PaperDeployment,
 } from "./paperDeployments";
+import { setPrivate } from "../lib/privacy";
 import runnerAlerts from "./runnerAlerts.fixture.json";
 
 jest.mock("./authenticatedFetch", () => ({ authenticatedFetch: jest.fn() }));
@@ -265,6 +266,11 @@ describe("paper deployments client (#883)", () => {
     expect(ended("liquidation_failed", runnerAlerts.sell_engine_failed)).toEqual({ what: runnerAlerts.sell_engine_failed, did: "", act: true });
     expect(ended("liquidation_failed", runnerAlerts.liquidation_failed)).toEqual({ what: runnerAlerts.liquidation_failed, did: "", act: true });
     expect(ended("liquidation_unknown", runnerAlerts.sell_unknown)).toEqual({ what: runnerAlerts.sell_unknown, did: "", act: true });
+    // Private: the share counts in the alert's sentences are the person's own (#1654).
+    setPrivate(true);
+    expect(ended("partially_liquidated", "Still held: AAA (6 shares, no protective stop), ZZZ (1 share, protective stop still in place).").what)
+      .toBe("Still held: AAA (a hidden number of shares, no protective stop), ZZZ (a hidden number of shares, protective stop still in place).");
+    setPrivate(false);
     // An alert kept without its text claims nothing about the sale.
     expect(ended("liquidation_unknown", " ")).toEqual({
       what: "the paper runner raised an alert", did: "Its full text is kept in the deployment's record.", act: true });
@@ -520,5 +526,40 @@ describe("a version check that fails after a start (#942 point 2)", () => {
   it("has a chip for the Validator's two codes only: paper doesn't need Risk's sign-off (ADR 0149)", () => {
     const { VERSION_CHECK_CHIP } = jest.requireActual("./paperDeployments") as typeof import("./paperDeployments");
     expect(VERSION_CHECK_CHIP).toEqual({ validator_rejected: "rejected in Validator review", validator_accept_missing: "no Validator review" });
+  });
+});
+
+describe("Private in an alert's sentence (#1654)", () => {
+  const said = (kind: string, message: string) => {
+    const words = alertWords({ at: "", source: "engine", kind, ticker: "AAA", session: "2025-06-04", message });
+    return `${words.what} | ${words.did}`;
+  };
+  beforeEach(() => setPrivate(true));
+  afterEach(() => setPrivate(false));
+
+  it("leaves out every share count, also one written without the word shares", () => {
+    expect(said("not_placed_again", runnerAlerts.stop_not_placed_again)).toBe(
+      "AAA: a protective stop couldn't be placed again after a restart | It had sold a hidden number of shares. SigmaRail places a new stop for the rest, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.",
+    );
+    expect(said("split_applied", runnerAlerts.split_applied)).toBe(
+      "AAA: a 2-for-1 split was applied on 4 Jun 2025 | The strategy now holds a different number of shares. Its protective stop is now $22.50 instead of $45.00. Nothing was bought or sold.",
+    );
+    expect(said("expired_while_down", runnerAlerts.expired_while_down).split(" | ")[0]).toBe(
+      "AAA: the order to sell a hidden number of shares for 4 Jun 2025 expired",
+    );
+  });
+
+  it("keeps a stock's price and hides the person's cash", () => {
+    expect(said("late_stop", runnerAlerts.late_stop).split(" | ")[0]).toBe(
+      "AAA: a protective stop sold a hidden number of shares late, at $41.00 (stop $45.00)",
+    );
+    expect(said("split_applied", runnerAlerts.split_applied_no_shares).split(" | ")[1]).toBe(
+      "The strategy's shares came to less than one new share. An amount was added to its cash instead. No order was placed.",
+    );
+  });
+
+  it("keeps the starting cash a person typed readable, and hides a deployment's", () => {
+    expect(startingCashWords("25000", true)).toBe("$25,000");
+    expect(startingCashWords(25000)).toBe("Hidden");
   });
 });

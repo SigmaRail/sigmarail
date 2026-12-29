@@ -23,7 +23,7 @@ describe("ViewLoading", () => {
       "Loading Backtests…",
       "Loading Optimize…",
       "Loading Deploy…",
-      "Loading Monitor…",
+      "Loading Dashboard…",
       "Loading Screens…",
       "Loading Charts…",
       "Loading Watchlists…",

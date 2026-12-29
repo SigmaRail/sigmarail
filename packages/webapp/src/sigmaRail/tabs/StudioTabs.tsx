@@ -20,6 +20,7 @@ import {
   Rocket,
   Search,
   Sliders,
+  Wallet,
   X,
   Zap,
   type LucideIcon,
@@ -90,6 +91,7 @@ const SECTION_ICONS: Record<WorkbenchTab, LucideIcon> = {
   optimize: Zap,
   deploy: Rocket,
   monitor: ActivityIcon,
+  accounts: Wallet,
 };
 
 const scrollRoot = () => document.querySelector<HTMLElement>("[data-workbench-scroll-root]");
