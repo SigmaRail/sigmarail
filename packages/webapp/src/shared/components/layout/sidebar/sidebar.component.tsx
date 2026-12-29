@@ -172,6 +172,21 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
 
   const menuSections: MenuSection[] = [
     {
+      // First, above the Screener: the accounts and every deployment (issue 1654).
+      id: 'overview',
+      label: 'Overview',
+      items: [
+        {
+          path: 'dashboard',
+          label: 'Dashboard',
+          icon: Activity,
+          roles: [],
+          tenantRoles: [],
+          generatePath: () => generateLocalePath('dashboard'),
+        },
+      ],
+    },
+    {
       id: 'research',
       label: 'Research',
       items: [
@@ -250,14 +265,6 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
           roles: [],
           tenantRoles: [],
           generatePath: () => generateLocalePath('deploy'),
-        },
-        {
-          path: 'dashboard',
-          label: 'Dashboard',
-          icon: Activity,
-          roles: [],
-          tenantRoles: [],
-          generatePath: () => generateLocalePath('dashboard'),
         },
       ],
     },
