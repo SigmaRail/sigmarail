@@ -183,6 +183,16 @@ describe("paper deployments client (#883)", () => {
       did: "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything.",
       act: false,
     });
+    expect(words("split_unreadable", runnerAlerts.split_unreadable_no_date_held, "2025-06-05")).toEqual({
+      what: "AAA: doesn't trade on 5 Jun 2025, because a split or stock dividend is listed for it with a date that can't be read",
+      did: "Its share count doesn't include it. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.",
+      act: true,
+    });
+    expect(words("split_unreadable", runnerAlerts.split_unreadable_no_date_not_held, "2025-06-05")).toEqual({
+      what: "AAA: doesn't trade on 5 Jun 2025, because a split or stock dividend is listed for it with a date that can't be read",
+      did: "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything.",
+      act: false,
+    });
     expect(words("action_not_applied", runnerAlerts.action_not_applied_held)).toEqual({
       what: "AAA: trading stopped for the rest of this run, because of a stock dividend listed for 4 Jun 2025",
       did: "A paper run doesn't apply one, so the share count may be wrong. No order in it fills, and any protective stop no longer sells, even if its price is reached. The shares stay in the account. To trade it again, start a new paper run.",

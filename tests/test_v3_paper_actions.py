@@ -113,6 +113,9 @@ def test_studios_copy_of_each_alert_is_the_engines_own():
     assert paper_actions.no_shares_left_words("AAA", WED, 1.0, 20.0, 10, None) == fixture["split_applied_no_shares_no_price"]
     assert paper_actions.split_unreadable_words("AAA", THU, UnreadSplit(WED, WED, "figures"), 10, 45.0, []) == fixture["split_unreadable_held"]
     assert paper_actions.split_unreadable_words("AAA", THU, UnreadSplit(WED, WED, "two_splits"), 0, None, [5]) == fixture["split_unreadable_not_held"]
+    undated = UnreadSplit(WED, None, "figures")
+    assert paper_actions.split_unreadable_words("AAA", THU, undated, 10, 45.0, [-3]) == fixture["split_unreadable_no_date_held"]
+    assert paper_actions.split_unreadable_words("AAA", THU, undated, 0, None, [5]) == fixture["split_unreadable_no_date_not_held"]
     assert paper_actions.action_not_applied_words("AAA", "stock dividend", WED, 10, 45.0) == fixture["action_not_applied_held"]
     assert paper_actions.action_not_applied_words("AAA", "unit split", WED, 0, None) == fixture["action_not_applied_not_held"]
     assert paper_actions.dividend_no_amount_words("AAA", WED) == fixture["dividend_no_amount"]

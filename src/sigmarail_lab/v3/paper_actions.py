@@ -16,7 +16,7 @@ restart finds shares, cash and this record in step. Pure Python: nothing here im
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -69,13 +69,15 @@ class CorporateActions:
     session covers every day after it."""
 
     through: date
-    #: The sessions whose data file hasn't been compared yet, oldest first.
+    #: The sessions whose data file hasn't been compared yet, oldest first. One that is in ``settled``
+    #: too keeps only the tickers whose split couldn't be read.
     sessions: dict[date, SessionActions] = field(default_factory=dict)
     #: The tickers held before the open of each session already compared.
     settled: dict[date, list[str]] = field(default_factory=dict)
     #: The tickers that don't trade again: their data file listed a split that wasn't applied, or
     #: they had a stock dividend or unit split while held or ordered.
     stopped: set[str] = field(default_factory=set)
+    #: The tickers that don't trade until a later list has their split readable or no longer has it.
     unreadable: dict[str, UnreadSplit] = field(default_factory=dict)
     #: The last list's tickers with a stock dividend or unit split that day, held by nobody then: they
     #: don't trade that day, and one ordered is stopped.
@@ -132,15 +134,18 @@ class CorporateActions:
         self.unpriced = missing
         return new
 
-    def settle(self, session: date) -> None:
-        """The session's data file has been compared, so it never is again."""
+    def settle(self, session: date, waiting: Collection[str] = ()) -> None:
+        """The session's data file has been compared, so it never is again, but for the tickers in
+        ``waiting``."""
         held = self.sessions.pop(session).held
         if held:
-            self.settled[session] = sorted(held)
+            self.settled.setdefault(session, sorted(held))
+        if waiting:
+            self.sessions[session] = SessionActions({t: held[t] for t in sorted(waiting)})
 
     def held_on(self) -> dict[str, list[str]]:
         """``{session: the tickers held before its open}``."""
-        held = {**self.settled, **{d: sorted(s.held) for d, s in self.sessions.items()}}
+        held = {**{d: sorted(s.held) for d, s in self.sessions.items()}, **self.settled}
         return {d.isoformat(): tickers for d, tickers in sorted(held.items()) if tickers}
 
     def to_json(self) -> dict[str, Any]:
@@ -247,13 +252,16 @@ def no_shares_left_words(ticker: str, session: date, new_rate: float, old_rate: 
 def split_unreadable_words(ticker: str, session: date, unread: UnreadSplit, held: int, stop: float | None,
                            orders: Iterable[int]) -> str:
     """``orders``: the shares of each order waiting in the ticker, below zero for a sale."""
-    on = "" if unread.ex_date is None else f" on {unread.ex_date.isoformat()}"
-    reason = (f"The split listed for it{on} has figures that can't be read" if unread.reason == BAD_FIGURES else
-              f"Two different splits are listed for it{on}")
+    if unread.ex_date is None:  # which of a split or a stock dividend it is isn't known either
+        reason, counted = "A split or stock dividend is listed for it with a date that can't be read", "it"
+    else:
+        on, counted = f"on {unread.ex_date.isoformat()}", "the split"
+        reason = (f"The split listed for it {on} has figures that can't be read" if unread.reason == BAD_FIGURES else
+                  f"Two different splits are listed for it {on}")
     words = (f"{ticker} doesn't trade on {session.isoformat()}. {reason}, so SigmaRail can't apply it. Other stocks "
              "aren't affected. ")
     if held:
-        words += f"The strategy still holds {_shares(held)}, and that count doesn't include the split. "
+        words += f"The strategy still holds {_shares(held)}, and that count doesn't include {counted}. "
         if stop is not None:
             words += (f"Its protective stop at ${stop:.2f} doesn't act that day: it won't sell, even if its price is "
                       "reached. ")

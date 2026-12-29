@@ -775,14 +775,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "The strategy's share count for it may be wrong. For the rest of this run, no order in it fills, and any protective stop no longer sells, even if its price is reached. Tell whoever runs the server.",
         act: true,
       };
-    case "split_unreadable":
+    case "split_unreadable": {
+      const noDate = message.includes(" with a date that can't be read");
       return {
-        what: `${ticker}doesn't trade on ${day}, because its split couldn't be read`,
+        what: `${ticker}doesn't trade on ${day}, because ${noDate ? "a split or stock dividend is listed for it with a date that can't be read" : "its split couldn't be read"}`,
         did: notHeld
           ? "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything."
-          : "Its share count doesn't include the split. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.",
+          : `Its share count doesn't include ${noDate ? "it" : "the split"}. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.`,
         act: !notHeld,
       };
+    }
     case "action_not_applied": {
       const action = /: a (stock dividend|unit split) is listed/.exec(message)?.[1] ?? "stock dividend or unit split";
       return {

@@ -340,6 +340,66 @@ def test_a_split_still_unreadable_the_next_morning_keeps_the_ticker_stopped(pape
     assert first.amounts()[2] == {"AAA": 20, "BBB": 8} and first.fills == []
 
 
+def _between_two_unreadable_mornings(paper, ex_date=THU):  # noqa: F811
+    """AAA can't be read on Thursday or on Friday. Thursday's file, read at Friday's decision, has its
+    2-for-1 split and a dividend of 0.10 a new share, and one of 0.25 for BBB."""
+    first = _unread_thursday(paper)
+    first.run(THU, "09:24", "09:33")
+    _file(first, WED, closes={"AAA": 50.0, "BBB": 20.0})
+    _file(first, THU, closes={"AAA": 24.0, "BBB": 10.0}, benchmark=[("dividend", 1.5)],
+          actions={"AAA": [("split", 2.0), ("dividend", 0.1)], "BBB": [("split", 2.0), ("dividend", 0.25)]})
+    _list(first, FRI, unreadable=[("AAA", ex_date, "figures")], since=THU)
+    first.trade("AAA", "09:30", 24.0, 24.0, 24.0, 24.0, day=FRI)
+    first.at(FRI, "09:01")
+    first.algorithm._protection_pass()
+    _settle(first, THU)
+    first.run(FRI, "09:24", "09:33")
+    _file(first, FRI, closes={"AAA": 24.0, "BBB": 10.0})
+    return first
+
+
+@pytest.mark.parametrize("ex_date", [THU, None], ids=["figures", "no-day"])
+@pytest.mark.parametrize("restarted", [False, True], ids=["running", "restarted"])
+def test_a_split_the_file_has_first_is_applied_once_by_the_list_that_can_be_read(paper, restarted, ex_date):  # noqa: F811
+    first = _between_two_unreadable_mornings(paper, ex_date)
+    # BBB's 8 new shares are paid. AAA's count isn't known, so neither its split nor its dividend is taken.
+    assert first.fills == [] and first.amounts() == (1002.0, 0.0, {"AAA": 10, "BBB": 8})
+    assert _messages(first, "split_not_applied") == [] and first.stops()[0] == (10, 45.0)
+    _list(first, MON, (THU, "AAA", 2, 1), (THU, "BBB", 2, 1), since=THU)
+    again = paper(MON, "09:01", first.trades) if restarted else first
+    again.at(MON, "09:01")
+    again.algorithm._protection_pass()
+    _moved(again)
+    assert again.amounts()[2] == {"AAA": 20, "BBB": 8} and (20, 22.5) in again.stops()
+    benchmark = []
+    again.algorithm._take_benchmark = lambda as_of, _: benchmark.append(as_of)
+    for _ in range(2):
+        _settle(again, FRI)
+    assert again.amounts()[0] == 1004.0 and benchmark == []  # and 20 x 0.10, once
+    assert _messages(again, "split_not_applied") == [] and _messages(again, "split_applied") == [
+        paper_actions.split_applied_words("BBB", THU, 2, 1, 4, 8, None, None),
+        paper_actions.split_applied_words("AAA", THU, 2, 1, 10, 20, 45.0, 22.5)]
+    assert [(line["symbol"], line["quantity_after"]) for line in _index(again, "dividend")] == [("BBB", 8), ("AAA", 20)]
+    assert again.saved()["corporate_actions"]["sessions"].keys() == {"2025-06-09"}
+    assert again.algorithm._actions.record.held_on()["2025-06-05"] == ["AAA", "BBB"]
+    again.trade("AAA", "09:30", 22.0, 22.0, 22.0, 22.0, day=MON)
+    again.run(MON, "09:29", "09:32")
+    assert [(kind, shares) for _, kind, shares, _ in again.fills] == [("protective_stop", -20)]
+
+
+def test_a_split_the_file_has_and_the_next_list_no_longer_names_stops_the_ticker(paper):  # noqa: F811
+    first = _between_two_unreadable_mornings(paper)
+    assert first.amounts()[0] == 1002.0 and _messages(first, "split_not_applied") == []  # not judged yet
+    assert first.algorithm._actions.record.held_on()["2025-06-05"] == ["AAA", "BBB"]
+    _list(first, MON, (THU, "BBB", 2, 1), since=THU)
+    first.at(MON, "09:01")
+    first.algorithm._protection_pass()
+    for _ in range(2):
+        _settle(first, FRI)
+    assert first.amounts() == (1003.0, 0.0, {"AAA": 10, "BBB": 8})  # 10 x 0.10
+    assert _messages(first, "split_not_applied") == [paper_actions.split_not_applied_words("AAA", THU)]
+
+
 def test_an_unreadable_split_of_a_ticker_neither_held_nor_ordered_raises_no_alert(paper):  # noqa: F811
     first = _held(paper)
     _list(first, THU, unreadable=[("BBB", None, "figures"), ("ZZZ", THU, "two_splits")])
@@ -392,6 +452,34 @@ def test_a_unit_split_stops_a_ticker_that_isnt_held_only_when_it_was_ordered_tha
     first.place("moo", 2, "BBB")
     first.run(FRI, "09:24", "09:33")
     assert [shares for *_, shares, _ in first.fills] == ([] if ordered else [2])
+
+
+@pytest.mark.parametrize("ex_date", [THU, None], ids=["figures", "no-day"])
+@pytest.mark.parametrize("action", ["stock dividend", "unit split"])
+def test_an_action_first_readable_a_day_late_stops_the_held_ticker_with_its_alert(paper, action, ex_date):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, unreadable=[("AAA", ex_date, "figures")])
+    first.run(THU, "09:01", "09:33")
+    _list(first, FRI, unapplied=[(THU, "AAA", action)], since=THU)
+    first.trade("AAA", "09:30", 44.0, 44.0, 44.0, 44.0, day=FRI)
+    first.run(FRI, "09:01", "09:33")
+    assert first.fills == [] and first.amounts() == (1000.0, 0.0, {"AAA": 10})
+    assert _messages(first, "action_not_applied") == [paper_actions.action_not_applied_words("AAA", action, THU, 10, 45.0)]
+    assert first.algorithm._actions.record.stopped == {"AAA"}
+
+
+def test_an_action_first_readable_a_day_late_leaves_a_ticker_not_held_trading(paper):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, unreadable=[("BBB", None, "figures")])
+    first.run(THU, "09:01", "09:33")
+    _list(first, FRI, unapplied=[(THU, "BBB", "stock dividend")], since=THU)
+    first.at(FRI, "09:01")
+    first.algorithm._protection_pass()
+    first.place("moo", 2, "BBB")
+    first.trade("BBB", "09:30", 20.0, 20.0, 20.0, 20.0, day=FRI)
+    first.run(FRI, "09:24", "09:33")
+    assert [(kind, shares) for _, kind, shares, _ in first.fills] == [("moo", 2)]
+    assert _messages(first, "action_not_applied") == []
 
 
 # ----- an open far from the last close ---------------------------------------------------------------

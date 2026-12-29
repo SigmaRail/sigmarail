@@ -92,12 +92,12 @@ class AccountActions:
         algorithm, record, alerts = self.algorithm, self.record, []
         algorithm._settle_orders(today)  # an earlier session's order ends in the shares it was placed in
         through, unread = record.through, _unread_splits(record, listed)
-        # A split already applied is listed again while another ticker's still can't be read.
+        # What was taken already is listed again while another ticker's split still can't be read.
         waiting = [s for s in listed.splits
                    if s.ticker not in unread and s.ex_date >= record.first_unapplied(s.ticker)]
-        actions = [a for a in listed.unapplied if a.ex_date > through]
+        actions = [a for a in listed.unapplied if a.ex_date >= record.first_unapplied(a.ticker)]
         record.unapplied, record.caught_up = {}, set()
-        day = min([through, *(s.ex_date - timedelta(days=1) for s in waiting)])
+        day = min([through, *(item.ex_date - timedelta(days=1) for item in (*waiting, *actions))])
         while (day := algorithm._trading_day_after(day)) <= today:
             due: dict[str, tuple[float, float]] = {}
             for split in (s for s in waiting if s.ex_date <= day):
@@ -111,9 +111,6 @@ class AccountActions:
             ratios = {t: new / old for t, (new, old) in due.items()}
             if day < today:
                 record.caught_up |= set(due)
-            if day <= through:
-                self._note_late_splits(day, ratios)
-                continue
             held = self._held()
             for action in (a for a in actions if a.ex_date <= day):
                 if action.ticker in held and action.ticker not in record.stopped:
@@ -121,7 +118,10 @@ class AccountActions:
                 elif day == today:
                     record.unapplied[action.ticker] = action.action
             actions = [a for a in actions if a.ex_date > day]
-            record.sessions[day] = SessionActions(held, ratios)
+            if day <= through:
+                self._note_late_splits(day, ratios)
+            else:
+                record.sessions[day] = SessionActions(held, ratios)
         record.unreadable, record.through = unread, today
         return alerts
 
@@ -244,7 +244,7 @@ class AccountActions:
 
     def settle_files(self, previous: date) -> None:
         """Take each finished session's data file once, oldest first. A session whose file can't be
-        read stays to be settled."""
+        read stays to be settled, and so does a ticker whose split can't be."""
         with self._whole("a session's data file"):
             alerts = self._settle(previous)
         self.account.save()
@@ -260,8 +260,11 @@ class AccountActions:
                 continue
             as_of, session = day.isoformat(), record.sessions[day]
             listed = document["actions"].get(as_of) or {}
+            # Its share count isn't known, so its split can't be compared nor its dividend paid yet.
+            waiting = {t for t in session.held.keys() & listed.keys() if day >= record.first_unapplied(t)}
+            taken_before = day in record.settled
             for ticker, held in sorted(session.held.items()):
-                rows = listed.get(ticker) or ()
+                rows = () if ticker in waiting else listed.get(ticker) or ()
                 splits = [row["value"] for row in rows if row["action"] == "split"]
                 if splits and ticker not in record.stopped and not _was_applied(splits, session.splits.get(ticker)):
                     record.stopped.add(ticker)
@@ -272,7 +275,9 @@ class AccountActions:
                 for value in dividends:
                     if value is not None:
                         self._pay(day, ticker, held, value)
-            if day < previous:  # the decision takes its own data date's benchmark
+            if taken_before:
+                pass  # only the tickers that waited were left
+            elif day < previous:  # the decision takes its own data date's benchmark
                 algorithm._take_benchmark(as_of, document["benchmark"].get(as_of))
             else:
                 bars = document["bars"].get(as_of) or {}
@@ -281,7 +286,7 @@ class AccountActions:
                 for ticker in record.note_prices(held_now, priced):
                     alerts.append((words.NO_PRICE, ticker, day, words.no_price_words(
                         ticker, day, held_now[ticker], algorithm._price_without_bar(ticker))))
-            record.settle(day)
+            record.settle(day, waiting)
         return alerts
 
     def _pay(self, day: date, ticker: str, held: int, value: float) -> None:
