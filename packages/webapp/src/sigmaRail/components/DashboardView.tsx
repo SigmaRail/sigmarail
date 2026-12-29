@@ -5,7 +5,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
-import { accountFigures, holdingFacts, olderValuesIn, realAccounts, totalOf, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
+import { accountFigures, holdingFacts, notCountedIn, olderValuesIn, realAccounts, totalOf, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf, type Opened } from "../dashboard/accountsView";
@@ -320,9 +320,15 @@ export const olderValuesWords = (older: OlderValues): string =>
     ? `1 of ${older.of} accounts is counted at an older value, from ${formatDate(older.oldest)}.`
     : `${older.accounts} of ${older.of} accounts are counted at an older value, the oldest from ${formatDate(older.oldest)}.`;
 
+export const notCountedWords = (missing: number, of: number): string =>
+  missing === 1 ? `1 of ${of} accounts has no stored value and is not in this total.` : `${missing} of ${of} accounts have no stored value and are not in this total.`;
+
 function Total({ accounts }: { accounts: Account[] }) {
   const points = totalOf(accounts);
   const older = olderValuesIn(accounts);
+  // An account with no stored value adds nothing, so the total is named as the part it is.
+  const missing = notCountedIn(accounts);
+  const totalLabel = missing > 0 ? `Total value, ${accounts.length - missing} of ${accounts.length} accounts` : "Total value";
   const performance = performanceOf(points);
   const last = points[points.length - 1];
   const before = points[points.length - 2];
@@ -343,7 +349,7 @@ function Total({ accounts }: { accounts: Account[] }) {
       testId="total"
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
-        <Figure label="Total value" value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
+        <Figure label={totalLabel} value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
         <Figure label={sessionLabel} value={percentCell(performance.today)} />
         <Figure label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"} value={percentCell(performance.since_start)} />
         <Figure label="SPY, same dates" value={percentCell(performance.spy_since_start)} />
@@ -353,11 +359,16 @@ function Total({ accounts }: { accounts: Account[] }) {
           {olderValuesWords(older)}
         </p>
       ) : null}
+      {missing > 0 ? (
+        <p data-testid="total-missing" className="px-3 pb-1.5 text-[11px] text-ink-muted">
+          {notCountedWords(missing, accounts.length)}
+        </p>
+      ) : null}
     </Part>
   );
 }
 
-function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDeployment: (deploymentId: string) => void): GridColumn<HoldingFacts>[] {
+function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: string) => void, onOpenDeployment: (deploymentId: string) => void): GridColumn<HoldingFacts>[] {
   const columns: GridColumn<HoldingFacts>[] = [
     {
       id: "symbol",
@@ -381,7 +392,8 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
     },
     { id: "value", label: "Value", accessor: (row) => row.value, align: "right", cell: (row) => (row.value === null ? UNKNOWN_CELL : ownMoney(row.value, { digits: 0 })) },
     { id: "share", label: "Share of the account", accessor: (row) => row.share, align: "right", cell: (row) => (row.share === null ? UNKNOWN_CELL : formatPercent(row.share, { digits: 1 })) },
-    { id: "today", label: LAST_SESSION, accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
+    // The holdings' change is of the session they are priced at, which the label names.
+    { id: "today", label: pricedOn ? `${LAST_SESSION}, ${formatDate(pricedOn)}` : LAST_SESSION, accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
     { id: "gain", label: "Gain since bought", accessor: (row) => row.gain, align: "right", cell: (row) => percentCell(row.gain) },
     { id: "spy", label: "SPY since the same date", accessor: (row) => row.spy, align: "right", cell: (row) => percentCell(row.spy) },
   ];
@@ -390,12 +402,12 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
 }
 
 /** Every holding of one account, with or without a deployment on it; or only those held by hand. */
-function AccountHoldings({ account, synced, byHand, asOf, heading, onOpenDeployment }: { account: Account; synced: string; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
+function AccountHoldings({ account, synced, pricedOn, byHand, asOf, heading, onOpenDeployment }: { account: Account; synced: string; pricedOn: string | null; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
   const [look, setLook] = useState<string | null>(null);
   const rows = holdingFacts(account, byHand);
   const open = useRef(onOpenDeployment);
   open.current = onOpenDeployment;
-  const columns = useMemo(() => holdingColumns(asOf, setLook, (id) => open.current(id)), [asOf]);
+  const columns = useMemo(() => holdingColumns(asOf, pricedOn, setLook, (id) => open.current(id)), [asOf, pricedOn]);
   const value = lastOf(account.sessions);
   const cashShare = shareOf(account.cash, value);
   const cash =
@@ -415,7 +427,7 @@ function AccountHoldings({ account, synced, byHand, asOf, heading, onOpenDeploym
         {byHand ? null : (
           <dl data-testid="account-figures" className="grid grid-cols-3 gap-x-4 gap-y-1 border-b px-3 py-1.5 sm:hidden">
             {ACCOUNT_FIGURES.filter((column) => !column.phone).map((column) => (
-              <Figure key={column.label} label={column.label} value={column.cell(accountFigures(account), null)} />
+              <Figure key={column.label} label={column.label} value={column.cell(accountFigures(account), null, null)} />
             ))}
           </dl>
         )}
@@ -616,7 +628,7 @@ export function DashboardView({
         ) : example ? (
           <ExampleDetail deploymentId={example} heading={heading} />
         ) : account && opened?.kind === "account" ? (
-          <AccountHoldings account={account} synced={syncWords(accountsRead.synced_at, accountsRead.priced_on)} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
+          <AccountHoldings account={account} synced={syncWords(accountsRead.synced_at, accountsRead.priced_on)} pricedOn={accountsRead.priced_on} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
         ) : page === "accounts" ? (
           <AccountsPanel page="accounts" onOpen={setOpened} />
         ) : (

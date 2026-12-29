@@ -4,6 +4,7 @@ import { setPrivate } from "../lib/privacy";
 import type { Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { AccountsPanel } from "./AccountsPanel";
+import { olderSession } from "./AccountsTable";
 import { accountsView, reloadAccountsView, setAccountsView } from "./accountsView";
 import * as read from "./useAccounts";
 
@@ -49,13 +50,15 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   it("shows each account's hand-worked figures, and Unknown for one it doesn't have", () => {
     show("accounts");
     const [beta, , alpha, trend, byHand, gamma, delta] = [...document.querySelectorAll("tbody tr")];
-    expect(cells(beta)).toEqual(["BetaSouth", "$2,100", "1", "50.0%", "+5.0%", "1.0%", "+5.0%", "+10.0%", "0"]);
+    // Beta was last valued on 2 Dec, a day before the newest session in the table, so its figure carries that date.
+    expect(cells(beta)).toEqual(["BetaSouth", "$2,100", "1", "50.0%", "+5.0% · 2 Dec", "1.0%", "+5.0%", "+10.0%", "0"]);
     // 1,000 against 900 is +11.1%; one holding's dividends are not known, so the yield is not either.
     expect(cells(alpha)).toEqual(["AlphaNorth", "$1,000", "2", "60.0%", "+11.1%", "Unknown", "+25.0%", "+10.0%", "1"]);
     // The deployment holds 300 of its 300 and is paid 6 a year; held by hand is 300 of 700.
     expect(cells(trend)).toEqual(["TrendRunning, 2 need you", "$300", "1", "100.0%", "+11.1%", "2.0%", "+25.0%", "+10.0%", ""]);
     expect(cells(byHand)).toEqual(["Held by hand", "$700", "2", "42.9%", "+11.1%", "Unknown", "+25.0%", "+10.0%", ""]);
-    expect(cells(gamma)).toEqual(["GammaPaper", "$450", "0", "0.0%", "−10.0%", "0.0%", "−10.0%", "+10.0%", "0"]);
+    // The paper account's last session is 2 Dec too.
+    expect(cells(gamma)).toEqual(["GammaPaper", "$450", "0", "0.0%", "−10.0% · 2 Dec", "0.0%", "−10.0%", "+10.0%", "0"]);
     expect(cells(delta)).toEqual(["DeltaNorth", "Unknown", "0", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown", "0"]);
   });
 
@@ -242,6 +245,16 @@ describe("the accounts table with Private on", () => {
     const part = (deployment_id: string, strategy: string, alerts_needing_person: number | null) => ({ ...ALPHA.parts[0], deployment_id, strategy, alerts_needing_person });
     show("accounts", [{ ...ALPHA, parts: [part("d1", "Trend", null), part("d2", "Calm", 0)] }]);
     expect(screen.getAllByTestId("account-part-row").map((row) => cells(row)[0])).toEqual(["TrendRunning, alerts unknown", "CalmRunning"]);
+  });
+  it("a row shows its own session's date only when that is older than the table's newest, with the year when it differs", () => {
+    expect(olderSession("2026-12-02", "2026-12-03")).toBe(" · 2 Dec");
+    expect(olderSession("2025-12-31", "2026-01-02")).toBe(" · 31 Dec 2025");
+    expect(olderSession("2026-12-03", "2026-12-03")).toBe("");
+    expect(olderSession(null, "2026-12-03")).toBe("");
+    expect(olderSession("2026-12-03", null)).toBe("");
+    // Alone in the table, Beta's 2 Dec is the newest session, so no date is added; a search doesn't change which day is newest.
+    show("accounts", [BETA]);
+    expect(cells(screen.getByTestId("account-row"))[4]).toBe("+5.0%");
   });
   it("a share of a total that isn't known reads Unknown", () => {
     setPrivate(true);

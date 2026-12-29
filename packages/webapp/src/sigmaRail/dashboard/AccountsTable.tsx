@@ -8,7 +8,7 @@ import { Pin } from "lucide-react";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@sb/webapp-core/components/ui/table";
 import { AboutButton } from "../components/About";
-import { formatNumber, formatPercent } from "../lib/format";
+import { formatAxisDate, formatDate, formatNumber, formatPercent } from "../lib/format";
 import { ownMoney, usePrivate } from "../lib/privacy";
 import { accountFigures, brokerOf, deploymentsIn, realAccounts, sortAccounts, type Account, type AccountFigures, type AccountPart, type AccountSortField } from "./accountBook";
 import { keyOf, nextSort, setAccountsView, useAccountsView, type Opened } from "./accountsView";
@@ -25,9 +25,15 @@ type Column = {
   about: string | null;
   /** Shown at phone width; the others are in the opened account. */
   phone?: boolean;
-  /** What a row shows; `whole` is what its Total is a share of while Private is on. */
-  cell: (figures: AccountFigures, whole: number | null) => string;
+  /** What a row shows; `whole` is what its Total is a share of while Private is on, `newest` the table's newest session. */
+  cell: (figures: AccountFigures, whole: number | null, newest: string | null) => string;
 };
+
+/** A row's own session date, short, when it is older than the table's newest: its figure is of another day. */
+export function olderSession(own: string | null, newest: string | null): string {
+  if (own === null || newest === null || own >= newest) return "";
+  return ` · ${own.slice(0, 4) === newest.slice(0, 4) ? formatAxisDate(own, 0) : formatDate(own)}`;
+}
 
 /** The newest stored session is often not today, so no figure is called today's. */
 export const LAST_SESSION = "Last session";
@@ -59,7 +65,7 @@ const FIGURES: Column[] = [
     label: LAST_SESSION,
     about: "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
     phone: true,
-    cell: (figures) => or(figures.today, (value) => formatPercent(value, SIGNED)),
+    cell: (figures, _whole, newest) => `${or(figures.today, (value) => formatPercent(value, SIGNED))}${olderSession(figures.last_session, newest)}`,
   },
   { field: "yield", label: "Yield", about: "A year of dividends at each holding's current rate, as a share of Total.", cell: (figures) => or(figures.yield, (value) => formatPercent(value, { digits: 1 })) },
   { field: "since_start", label: "Return", about: "Return since the account's first session here, not counting deposits and withdrawals.", cell: (figures) => or(figures.since_start, (value) => formatPercent(value, SIGNED)) },
@@ -93,6 +99,11 @@ export function AccountsTable({
   const [about, setAbout] = useState<string | null>(null);
   const aboutId = useId();
   const columns = [hidden ? SHARE : TOTAL, ...FIGURES];
+  // The newest session any account has: a row last valued before it shows its own date.
+  const newest = all.reduce<string | null>((latest, account) => {
+    const own = accountFigures(account).last_session;
+    return own !== null && (latest === null || own > latest) ? own : latest;
+  }, null);
   // One real account with no value makes the total unknown, so every share of it reads Unknown:
   // a share of the accounts that happen to have a value would be read as a share of them all.
   const realTotal = realAccounts(all).reduce<number | null>((sum, account) => {
@@ -157,7 +168,7 @@ export function AccountsTable({
         </TableCell>
         {columns.map((column) => (
           <TableCell key={column.label} className={`${CELL} ${quiet(column.phone === true)}`}>
-            {column.cell(figures, accountFigures(account).total)}
+            {column.cell(figures, accountFigures(account).total, newest)}
           </TableCell>
         ))}
         {withDeployments ? <TableCell className={`${CELL} ${quiet(false)}`} /> : null}
@@ -211,7 +222,7 @@ export function AccountsTable({
                 </TableCell>
                 {columns.map((column) => (
                   <TableCell key={column.label} className={`${CELL} ${quiet(column.phone === true)}`}>
-                    {account.paper && column === SHARE ? "Paper" : column.cell(accountFigures(account), realTotal)}
+                    {account.paper && column === SHARE ? "Paper" : column.cell(accountFigures(account), realTotal, newest)}
                   </TableCell>
                 ))}
                 {withDeployments ? <TableCell className={`${CELL} ${quiet(false)}`}>{formatNumber(deploymentsIn(account))}</TableCell> : null}

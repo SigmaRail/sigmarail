@@ -106,7 +106,7 @@ export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts
  * session it has no value for, it counts at its latest stored value, with no change and no
  * deposit of its own; `olderValuesIn` says how old such values are, and the page shows it.
  * Deposits that are not known for one account are not known for the total. An account with no
- * session is in no total.
+ * session is in no total; `notCountedIn` counts those, and the page says how many.
  */
 export function totalOf(accounts: Account[]): ValuePoint[] {
   const byDate = accounts.map((account) => new Map(account.sessions.map((point) => [point.date, point])));
@@ -128,8 +128,11 @@ export function totalOf(accounts: Account[]): ValuePoint[] {
   });
 }
 
-/** The accounts counted in a total at a value older than the total's latest session. */
+/** The accounts counted in a total at a value older than the total's latest session, out of all of them. */
 export type OlderValues = { accounts: number; of: number; oldest: string };
+
+/** How many of the accounts have no session, so no value a total could count. */
+export const notCountedIn = (accounts: Account[]): number => accounts.filter((account) => account.sessions.length === 0).length;
 
 /** Null when every account with a session has one on the latest session of them all. */
 export function olderValuesIn(accounts: Account[]): OlderValues | null {
@@ -137,7 +140,7 @@ export function olderValuesIn(accounts: Account[]): OlderValues | null {
   if (newest.length === 0) return null;
   const last = newest.reduce((a, b) => (a > b ? a : b));
   const older = newest.filter((date) => date < last);
-  return older.length === 0 ? null : { accounts: older.length, of: newest.length, oldest: older.reduce((a, b) => (a < b ? a : b)) };
+  return older.length === 0 ? null : { accounts: older.length, of: accounts.length, oldest: older.reduce((a, b) => (a < b ? a : b)) };
 }
 
 /** The accounts whose money is real: the only ones a total may add. */
@@ -156,6 +159,8 @@ export type AccountFigures = {
   yield: number | null;
   since_start: number | null;
   spy: number | null;
+  /** The date of the latest session the figures are from; null with no session. */
+  last_session: string | null;
 };
 
 /** The figures of an account, or of one part of it when `part` is given. */
@@ -177,6 +182,7 @@ export function accountFigures(account: Account, part?: AccountPart): AccountFig
     yield: whole === null || dividends === null ? null : dividends / whole,
     since_start: performance.since_start,
     spy: performance.spy_since_start,
+    last_session: sessions.length > 0 ? sessions[sessions.length - 1].date : null,
   };
 }
 

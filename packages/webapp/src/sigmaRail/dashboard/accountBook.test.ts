@@ -1,4 +1,4 @@
-import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, olderValuesIn, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
+import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, notCountedIn, olderValuesIn, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { performanceOf } from "./performance";
 
@@ -66,12 +66,16 @@ describe("the total of the accounts", () => {
     expect(performance.line).toHaveLength(4);
     expect(performance.since_start).toBeCloseTo(1.1 * (1662 / 1612) - 1, 10);
     expect(performance.today).toBeCloseTo(50 / 1612, 10);
-    expect(olderValuesIn(accounts)).toEqual({ accounts: 3, of: 4, oldest: "2026-12-02" });
+    // Out of every account, the one with no session included; that one is counted as not in the total.
+    expect(olderValuesIn(accounts)).toEqual({ accounts: 3, of: 5, oldest: "2026-12-02" });
+    expect(notCountedIn(accounts)).toBe(1);
   });
   it("has no older value to tell of when every account's newest session is the same, and no session with no account", () => {
     expect(olderValuesIn([account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, 0]]), account("b", [["2026-12-02", 200, 0]]), account("c", [])])).toBeNull();
     expect(olderValuesIn([account("c", [])])).toBeNull();
     expect(totalOf([account("c", [])])).toEqual([]);
+    expect(notCountedIn([account("c", []), account("d", [])])).toBe(2);
+    expect(notCountedIn([account("a", [["2026-12-01", 100, 0]])])).toBe(0);
   });
   it("gives no return across a total of 0 or below, and still the value as stored", () => {
     // One account borrows more than the other holds: 100 − 150, then 100 − 140, then 100 + 20.
@@ -191,7 +195,9 @@ describe("an account's row in the accounts table (issue 1654)", () => {
     expect(accountFigures(ALPHA, ALPHA.parts[1])).toMatchObject({ total: 700, holdings: 2, yield: null });
   });
   it("an account with no session has unknown figures, not zeros", () => {
-    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null });
+    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null, last_session: null });
+    // Alpha's three sessions end on 3 Dec, Beta's two on 2 Dec.
+    expect([accountFigures(ALPHA).last_session, accountFigures(BETA).last_session]).toEqual(["2026-12-03", "2026-12-02"]);
   });
   it("a short position counts toward what is invested", () => {
     const short = { ...BETA, holdings: [...BETA.holdings, { ...BETA.holdings[0], symbol: "DDD", value: -1470 }] };

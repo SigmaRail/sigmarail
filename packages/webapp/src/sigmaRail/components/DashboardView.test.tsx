@@ -12,7 +12,7 @@ import { ApiError } from "../api/httpErrors";
 import { setAccountsView } from "../dashboard/accountsView";
 import { setPrivate } from "../lib/privacy";
 import { EXAMPLE_BOOK } from "../dashboard/exampleDeployment";
-import { DashboardView, PAPER_EXAMPLE_LEAD } from "./DashboardView";
+import { DashboardView, notCountedWords, PAPER_EXAMPLE_LEAD } from "./DashboardView";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
@@ -257,11 +257,26 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 1 Dec 2026", "+10.7%"]]);
     expect(within(total).getByTestId("total-older").textContent).toBe("1 of 2 accounts is counted at an older value, from 2 Dec 2026.");
+    // Every real account has a value, so nothing is said to be left out.
+    expect(within(total).queryByTestId("total-missing")).toBeNull();
     fireEvent.click(within(total).getByRole("button", { name: "About All accounts" }));
     expect(screen.getByTestId("about-text").textContent).toBe(
       "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",
     );
     for (const part of [total, screen.getByTestId("accounts")]) expect(part.textContent).not.toMatch(/Today/);
+  });
+
+  it("says how many real accounts have no stored value and names the total as the part it is", async () => {
+    const empty: Account = { ...EPSILON, account_id: "z", name: "Zeta", sessions: [], holdings: [] };
+    serveAccounts({ ...STORED, accounts: [...STORED.accounts, empty] });
+    renderMonitor([running]);
+    const total = await screen.findByTestId("total");
+    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
+    // Alpha's 1,000 and Beta's 2,100; Zeta has no value to add. The paper account is not one of the three.
+    expect(figures[0]).toEqual(["Total value, 2 of 3 accounts", "$3,100"]);
+    expect(within(total).getByTestId("total-missing").textContent).toBe("1 of 3 accounts has no stored value and is not in this total.");
+    expect(within(total).getByTestId("total-older").textContent).toBe("1 of 3 accounts is counted at an older value, from 2 Dec 2026.");
+    expect(notCountedWords(2, 5)).toBe("2 of 5 accounts have no stored value and are not in this total.");
   });
 
   it("an account whose deposits are not known on a session makes its returns, and the total's since the start, Unknown, never 0", async () => {
@@ -270,7 +285,7 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const accounts = await screen.findByTestId("accounts");
     // 1,100 after 1,000 with the deposits of the last session not known. Three holdings, two of them with no value.
     const row = within(accounts).getByRole("button", { name: "Epsilon" }).closest("tr")!;
-    expect([...row.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual(["EpsilonSouth", "$1,100", "3", "Unknown", "Unknown", "Unknown", "Unknown", "+10.0%"]);
+    expect([...row.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual(["EpsilonSouth", "$1,100", "3", "Unknown", "Unknown · 2 Dec", "Unknown", "Unknown", "+10.0%"]);
     // 2,800 + 1,000 = 3,800, then 3,000 + 1,100 = 4,100 with deposits not known, then 4,200 with only Alpha moving: +2.4% on the day.
     const figures = [...screen.getByTestId("total").querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$4,200"], ["Last session, 3 Dec 2026", "+2.4%"], ["Return since 1 Dec 2026", "Unknown"]]);
@@ -384,7 +399,7 @@ describe("Dashboard: every holding in an account (issue 1654)", () => {
     fireEvent.click(within(await screen.findByTestId("accounts")).getByRole("button", { name: "Beta" }));
     const holdings = await screen.findByTestId("account-holdings");
     expect(within(holdings).queryByTestId("example-label")).toBeNull();
-    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Held by", "Value", "Share of the account", "Last session", "Gain since bought", "SPY since the same date"]);
+    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Held by", "Value", "Share of the account", "Last session, 28 Dec 2026", "Gain since bought", "SPY since the same date"]);
     const link = within(holdings).getByRole("link", { name: "CCC" });
     expect(link.getAttribute("href")).toMatch(/CCC/);
     // 1,050 of 2,100; bought for 1,000, so +5.0%; no purchase date is stored, so no SPY comparison.
