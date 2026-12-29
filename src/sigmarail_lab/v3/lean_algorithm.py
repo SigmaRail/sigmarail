@@ -36,6 +36,7 @@ from sigmarail_lab.v3.decision import (
 )
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_clock
+from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
@@ -319,12 +320,6 @@ def _paper_price_source():
     if not name or not path:
         raise RuntimeError(f"a paper run needs {paper_clock.PRICE_SOURCE_ENV} and {paper_clock.DATA_KEY_ENV}")
     return MinutePriceSource(name, Keys(*paper_clock.read_keys(path, json.loads(Path(path).read_text("utf-8")))))
-
-
-def _has_filled(record):
-    """Whether the order filled, wholly or in part: a reverse split can round its filled
-    shares to none in today's shares, as the broker counts them (#896)."""
-    return bool(record.get("fill_quantity") or record.get("filled_before_split"))
 
 
 def _trading_sessions(hours, start: date, end: date) -> int:
@@ -1818,7 +1813,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if paper:
                 day_order = record["order_type"] not in (None, PROTECTIVE_STOP)
             if (day_order and order_id > 0
-                    and record["status"] in ("pending", "partially_filled")
+                    and is_open(record)
                     and record["submitted_for"] < session.isoformat()
                     and not (paper and record.get("expired"))):
                 if paper:
@@ -1925,9 +1920,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         one for all the shares held. Returns whether it cancelled anything, and whether nothing is left to."""
         cancelled, done, protection = self._expire_day_orders(before) > 0, True, self._live_protection()
         for order_id, record in list(self._orders.items()):
-            if (record["order_type"] == PROTECTIVE_STOP and record["status"] in ("pending", "partially_filled")
-                    and _has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
-                    and _last_filled_on(record) < before.isoformat()
+            if (record["order_type"] == PROTECTIVE_STOP and is_open(record)
+                    and has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
+                    and last_filled_on(record) < before.isoformat()
                     and not record.get("cancel_requested")):
                 if protection.cancel_stop(order_id, "filled in part: a new stop covers the shares still held"):
                     cancelled = True
@@ -1955,11 +1950,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """LEAN confirmed an expired order's cancel: its index line, and its alert if it has one."""
         order_id, session, ticker = record["order_id"], record["submitted_for"], record["symbol"]
         never_filled = self._expiring_orders().pop(order_id)
-        self._append_paper_index({
-            "kind": "expired", "session": session, "order_id": order_id, "symbol": ticker,
-            "order_type": record["order_type"], "quantity": record["quantity"], **record["events"][-1],
-            **({"unfilled": record["unfilled"]} if "unfilled" in record else {})})
-        if never_filled is not None and not _has_filled(record):
+        self._append_paper_index(expired_line(record))
+        if never_filled is not None and not has_filled(record):
             failing = never_filled["failing"]
             self._alert(paper_clock.NEVER_FILLED_FAILING if failing else paper_clock.NEVER_FILLED,
                         paper_clock.never_filled_words(ticker, record["quantity"], session, failing=failing),
@@ -1977,7 +1969,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         stop = float(record["attach_stop"])
         self._protective = getattr(self, "_protective", {})
         existing = self._protective.get(ticker)
-        if existing is not None and self._orders[existing]["status"] not in ("pending", "partially_filled"):
+        if existing is not None and not is_open(self._orders[existing]):
             existing = None
         if existing is not None and self._orders[existing].get("entry_order_id") == record["order_id"]:
             self._update_stop(existing, -held, stop)  # a later fill of the same entry
@@ -2100,7 +2092,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._replace_stops_of_unclosed_positions(book, market_selling)
         for ticker, order_id in list(self._protective.items()):
             record = self._orders[order_id]
-            if record["status"] not in ("pending", "partially_filled"):
+            if not is_open(record):
                 del self._protective[ticker]
                 continue
             held = int(self.Portfolio[self._symbols[ticker]].Quantity)
@@ -2129,7 +2121,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         pending = 0
         for order_id in list(open_sales):
             record = self._orders[order_id]
-            if (record.get("status") not in ("pending", "partially_filled") or record.get("cancel_requested")
+            if (not is_open(record) or record.get("cancel_requested")
                     or record.get("order_type") == PROTECTIVE_STOP):
                 open_sales.discard(order_id)  # ended, or a stop: it sells nothing more as a sale
                 continue
@@ -2143,7 +2135,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         shrunk by, at once rather than at the next decision."""
         order_id = getattr(self, "_protective", {}).get(ticker)
         record = self._orders.get(order_id) if order_id is not None else None
-        if record is None or record["status"] not in ("pending", "partially_filled"):
+        if record is None or not is_open(record):
             return  # none, or cancelled for a closing sale: the next decision re-places it
         keep = int(self.Portfolio[self._symbols[ticker]].Quantity) - self._pending_sales(ticker, exclude=sale_id)
         if keep > 0 and keep != -record["quantity"]:
@@ -2239,7 +2231,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
         record = self._orders.get(int(order.Id), {})
         if (order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending) or record.get("cancel_requested")
-                or _has_filled(record) or record.get("decision_close") is None):
+                or has_filled(record) or record.get("decision_close") is None):
             return event
         close = float(record["decision_close"])
         # Version 1 slippage is a fraction of the price; LEAN's model would take today's.
@@ -2279,7 +2271,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             kind=record.get("order_type"), side="buy" if record["quantity"] > 0 else "sell",
             placed_at=max(placed, default=None),
             stop=record.get("stop"), limit=record.get("limit"), tried=tried, filled=filled,
-            open=record["status"] == "pending" and not record.get("cancel_requested") and not _has_filled(record))
+            open=record["status"] == "pending" and not record.get("cancel_requested") and not has_filled(record))
 
     def _minute_fill(self, asset, order):
         """The fill event of any paper order, from the session's minutes alone. LEAN offers each
@@ -2422,7 +2414,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if costs is None or hasattr(costs, "commission") or not event.FillQuantity:
             return event
         record = self._orders.get(int(order.Id), {})
-        if _has_filled(record):
+        if has_filled(record):
             # ADR 0046 rule 4: a capped order's rest expires. LEAN may offer the order again
             # before the next decision cancels it; it takes no second fill.
             return OrderEvent(order, self.UtcTime, OrderFee.Zero)
@@ -2468,7 +2460,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _sibling_limit(self, ticker, *, sell):
         for record in self._orders.values():
             if (record["symbol"] == ticker and record["order_type"] == "limit_day"
-                    and record["status"] in ("pending", "partially_filled") and (record["quantity"] < 0) == sell):
+                    and is_open(record) and (record["quantity"] < 0) == sell):
                 return float(record["limit"])
         return None
 
@@ -2617,7 +2609,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
         if (status == "canceled" and getattr(self, "_paper", False) and record["order_type"] == "stop_limit_day"
-                and not _has_filled(record)):
+                and not has_filled(record)):
             miss = minute_fills.stop_limit_miss(self._waiting(record), self._session_minutes().of(record["symbol"]))
             if miss is not None:
                 record["unfilled"] = {"session": record["submitted_for"], **miss}
@@ -2708,7 +2700,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record by a share; the record is what this algorithm reads."""
         rescaled = {}  # order id -> its filled shares before the split
         for record in self._orders.values():
-            if record.get("symbol") != ticker or record.get("status") not in ("pending", "partially_filled"):
+            if record.get("symbol") != ticker or not is_open(record):
                 continue
             for name in ("limit", "stop", "attach_stop"):
                 if record.get(name) is not None:
@@ -2975,11 +2967,6 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
             json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
         self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
-
-
-def _last_filled_on(record):
-    """The New York date of an order's last fill, as text; empty when it has none."""
-    return max((str(e["time"]) for e in record["events"] if e["fill_quantity"]), default="")[:10]
 
 
 def _limit_of(record, order):

@@ -370,6 +370,27 @@ def test_a_buy_that_filled_in_part_keeps_its_fill_and_never_fills_again(paper):
     assert [(line[2], line[3], line[4]) for line in _expired(again)] == [("BBB", 10, "canceled")]
 
 
+def test_a_stop_whose_sold_shares_a_reverse_split_rounds_to_none_is_saved_and_never_sells_again(paper):
+    first = _decided(paper, stops={"AAA": 45.0}, AAA=30)
+    _limit_of_4(first)
+    first.trade("AAA", "09:30", 44.0, 44.5, 43.5, 44.0)
+    first.run(WED, "09:29", "09:33")
+    assert first.amounts() == (0.0, 176.0, {"AAA": 26})
+
+    first.algorithm._rescale_open_orders("AAA", 10.0)  # 1-for-10: 26 shares become 2, and the 4 sold become none
+    first.broker.positions["AAA"] = 2
+    first.algorithm._runtime.book.positions["AAA"].stop = 450.0
+    first.algorithm._save_state()
+    saved = first.saved()
+    assert [(h["ticker"], h["quantity"]) for h in saved["holdings"]] == [("AAA", 2)]
+    assert [(o["quantity"], o["fill_quantity"], o["stop"]) for o in saved["orders"]] == [(-2, 0, 450.0)]
+
+    again = paper(WED, "11:00")
+    again.trade("AAA", "11:01", 430.0, 435.0, 425.0, 430.0)
+    again.run(WED, "11:00", "11:05")
+    assert again.fills == [] and again.amounts() == (0.0, 176.0, {"AAA": 2})
+
+
 # ----- crashes ---------------------------------------------------------------------------------------
 
 

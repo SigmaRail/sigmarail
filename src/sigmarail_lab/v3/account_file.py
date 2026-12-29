@@ -21,6 +21,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sigmarail_lab.v3.order_records import is_open
+
 ACCOUNT_FILE = "paper-account.json"
 KIND = "sigmarail.paper_account"
 VERSION = 1
@@ -28,9 +30,6 @@ VERSION = 1
 #: Every field of the file, besides the checksum. One missing means the file isn't whole.
 FIELDS = ("kind", "version", "deployment", "run_package", "saved_at", "last_session", "cash", "unsettled", "holdings",
           "prices", "orders", "fills", "state", "protection")
-
-#: An order that still works at the broker.
-OPEN = ("pending", "partially_filled")
 
 
 class AccountFileError(RuntimeError):
@@ -107,7 +106,7 @@ def held_tickers(account: Mapping[str, Any] | None) -> set[str]:
     if account is None:
         return set()
     return ({h["ticker"] for h in account["holdings"]}
-            | {o["symbol"] for o in account["orders"] if o["status"] in OPEN})
+            | {o["symbol"] for o in account["orders"] if is_open(o)})
 
 
 def lean_cash(account: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -124,5 +123,5 @@ def lean_holdings(account: Mapping[str, Any]) -> list[dict[str, Any]]:
              "p": h["price"]} for h in account["holdings"]]
 
 
-__all__ = ["ACCOUNT_FILE", "FIELDS", "KIND", "OPEN", "VERSION", "AccountFileError", "held_tickers", "lean_cash",
+__all__ = ["ACCOUNT_FILE", "FIELDS", "KIND", "VERSION", "AccountFileError", "held_tickers", "lean_cash",
            "lean_holdings", "read_account", "write_account"]
