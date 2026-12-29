@@ -66,6 +66,7 @@ from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
 from sigmarail.lang.query_sql import sibling_reads
 from sigmarail.v3_capture import BAR_TABLE, action_rows, capture_date
+from sigmarail_lab.v3.durable_files import append_line, sync_folder
 
 logger = logging.getLogger(__name__)
 
@@ -229,14 +230,6 @@ def _read_checked(project: Path, data_date: str, expected: str) -> dict[str, Any
     return json.loads(data)
 
 
-def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def _write_once(path: Path, data: bytes) -> None:
     """Write ``path`` whole, or not at all; never over an existing file."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -250,34 +243,21 @@ def _write_once(path: Path, data: bytes) -> None:
         os.link(tmp, path)  # FileExistsError if the name exists: the file is never replaced
     finally:
         tmp.unlink()
-    _fsync_dir(path.parent)
+    sync_folder(path.parent)
 
 
 def _index_line(data_date: str, sha256: str) -> bytes:
-    return canonical_bytes({"date": data_date, "sha256": sha256}) + b"\n"
+    return canonical_bytes({"date": data_date, "sha256": sha256})
 
 
 def _append_index(project: Path, data_date: str, sha256: str) -> None:
-    """Append the date's line and fsync it. A torn last line (a crash mid-append, #932) is cut
-    off first, so the new line starts a line of its own; complete lines are never touched. One
-    writer per deployment."""
+    """Append the date's line, on disk before this returns. A torn last line (a crash mid-append,
+    #932) is cut off first; complete lines are never touched. One writer per deployment."""
     path = _index_path(project)
-    with path.open("a+b") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        if size:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                handle.seek(0)
-                content = handle.read()
-                kept = content.rfind(b"\n") + 1
-                logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
-                               content[kept:].decode("utf-8", errors="replace"))
-                handle.truncate(kept)
-        handle.write(_index_line(data_date, sha256))  # O_APPEND: at the end, after any cut
-        handle.flush()
-        os.fsync(handle.fileno())
-    if not size:
-        _fsync_dir(path.parent)  # a new index's name is on disk too
+    torn = append_line(path, _index_line(data_date, sha256))
+    if torn:
+        logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
+                       torn.decode("utf-8", errors="replace"))
 
 
 # --- a backtest's files (ADR 0159) --------------------------------------------------------------
@@ -309,7 +289,7 @@ def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:
                 for name, value in capture.items()})
             with capture_path(project, data_date).open("xb") as handle:
                 handle.write(data)
-            line = _index_line(data_date, file_hash(data))
+            line = _index_line(data_date, file_hash(data)) + b"\n"
             index.write(line)
             written.update(line)
     return "sha256:" + written.hexdigest()

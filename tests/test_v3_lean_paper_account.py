@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_lab.v3 import account_file, morning_splits, paper_account, paper_clock
+from sigmarail_lab.v3 import account_file, durable_files, morning_splits, paper_account, paper_clock
 from sigmarail_lab.v3.decision import OrderIntent
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_minute_fills import _stubs
@@ -442,7 +442,7 @@ def test_a_crash_while_the_file_is_written_leaves_the_last_complete_one(paper, m
 
     def crash(handle):
         raise OSError("the power went out")
-    monkeypatch.setattr(account_file.os, "fsync", crash)
+    monkeypatch.setattr(durable_files.os, "fsync", crash)
     first.at(WED, "09:07")
     with pytest.raises(OSError, match="the power went out"):
         first.algorithm._save_state()
@@ -623,13 +623,13 @@ def test_a_decision_whose_note_cannot_be_written_does_not_begin(paper, monkeypat
     first = paper(WED, "08:59", cash=1000.0)
     first.algorithm._protection_pass()
     _decides(first)
-    write = harness._write_durable
+    write = harness.replace_file
 
     def full(path, data):
         if path.suffix == ".deciding":
             raise OSError("no space left")
         write(path, data)
-    monkeypatch.setattr(harness, "_write_durable", full)
+    monkeypatch.setattr(harness, "replace_file", full)
     with pytest.raises(OSError, match="no space left"):
         first.algorithm._decide_session()
     assert first.algorithm._runtime.fired == [] and first.waiting() == [] and _session_files(first) == []

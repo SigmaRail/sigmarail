@@ -71,6 +71,7 @@ from sigmarail_lab.live.statuses import (
     WAITING_SLOT,
 )
 from sigmarail_lab.v3 import account_file, morning_splits, paper_actions
+from sigmarail_lab.v3.durable_files import append_line, replace_file
 
 if TYPE_CHECKING:
     from sigmarail.v3_session_capture import LateAction
@@ -689,7 +690,7 @@ class PaperRunner:
             return
         at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            _replace_json(monitor / RUNNER_STATUS_FILE, {"at": at, "clock_skew_seconds": skew})
+            replace_file(monitor / RUNNER_STATUS_FILE, _json_bytes({"at": at, "clock_skew_seconds": skew}))
         except OSError:
             logger.exception("paper deployment %s: the runner's status can't be written", deployment.deployment_id)
 
@@ -719,8 +720,8 @@ class PaperRunner:
             if monitor is None:
                 return
             at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            _append_line(monitor / RUNNER_ALERTS_FILE,
-                         {"at": at, "source": "runner", "kind": kind, "message": message, **about})
+            append_line(monitor / RUNNER_ALERTS_FILE,
+                        _json_bytes({"at": at, "source": "runner", "kind": kind, "message": message, **about}))
         except (OSError, project.DeploymentSetupError):
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
@@ -745,35 +746,8 @@ def _stated_account(deployment: Deployment) -> tuple[float, str]:
     return cash, account_type
 
 
-def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
-    """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
-    reader sees the old document or the new one, never half of one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".tmp")
-    with partial.open("wb") as handle:
-        handle.write(json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(partial, path)
-
-
-def _append_line(path: Path, line: Mapping[str, Any]) -> None:
-    """Append one JSON line and fsync it. A last line a crash cut short is cut off first, so
-    the new line starts a line of its own."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
-    with path.open("a+b") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        if size:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                handle.seek(0)
-                kept = handle.read().rfind(b"\n") + 1
-                handle.truncate(kept)
-                handle.seek(kept)
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+def _json_bytes(document: Mapping[str, Any]) -> bytes:
+    return json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 # ----- the production collaborators --------------------------------------------------------------
