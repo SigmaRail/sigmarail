@@ -201,6 +201,8 @@ export function crossingWords(measure: Measure, reading: Pick<MeasureReading, "s
   if (reading.crossing === "above") return `Moved above ${line} since the session before.`;
   if (reading.crossing === "below") return `Moved below ${line} since the session before.`;
   const where = reading.side === "on" ? `On ${line}` : `${reading.side === "above" ? "Above" : "Below"} ${line}`;
+  // On the line, the session before may have been on either side of it, so only the place is said.
+  if (reading.side === "on") return `${where}.`;
   if (reading.crossing === "none") return `${where}, as in the session before.`;
   return `${where}. Whether it crossed is unknown: a figure is not stored for the session before.`;
 }

@@ -61,6 +61,7 @@ const FIGURES: Column[] = [
   { field: "since_start", label: "Return", about: "Return since the account's first session here, not counting deposits and withdrawals.", cell: (figures) => or(figures.since_start, (value) => formatPercent(value, SIGNED)) },
   { field: "spy", label: "SPY", about: "SPY's return over the same dates.", cell: (figures) => or(figures.spy, (value) => formatPercent(value, SIGNED)) },
 ];
+export const ALERTS_UNKNOWN = "alerts unknown";
 const DEPLOYMENTS_ABOUT = "How many deployments are running in the account.";
 
 /** The figures an opened account shows at phone width, where the table keeps only Total and Today. */
@@ -90,6 +91,8 @@ export function AccountsTable({
   const [about, setAbout] = useState<string | null>(null);
   const aboutId = useId();
   const columns = [hidden ? SHARE : TOTAL, ...FIGURES];
+  // One real account with no value makes the total unknown, so every share of it reads Unknown:
+  // a share of the accounts that happen to have a value would be read as a share of them all.
   const realTotal = realAccounts(all).reduce<number | null>((sum, account) => {
     const total = accountFigures(account).total;
     return sum === null || total === null ? null : sum + total;
@@ -139,7 +142,9 @@ export function AccountsTable({
   const partRow = (account: Account, part: AccountPart) => {
     const target: Opened = part.kind === "by_hand" ? { kind: "account", id: account.account_id, byHand: true } : { kind: "deployment", id: part.deployment_id! };
     const figures = accountFigures(account, part);
-    const said = [part.state, part.kind === "by_hand" || !part.alerts_needing_person ? null : alertWords(part.alerts_needing_person)].filter(Boolean).join(", ");
+    // A deployment whose alert count isn't known says so; with none there is nothing to say.
+    const alerts = part.kind === "by_hand" || part.alerts_needing_person === 0 ? null : part.alerts_needing_person === null ? ALERTS_UNKNOWN : alertWords(part.alerts_needing_person);
+    const said = [part.state, alerts].filter(Boolean).join(", ");
     return (
       <TableRow key={keyOf(target)} data-testid="account-part-row" onClick={() => onOpen(target)} className="cursor-pointer border-b border-line/40 hover:bg-surface-sunk/80">
         <TableCell className="sticky left-0 z-[1] bg-background px-1.5 py-0.5 sm:px-2.5">

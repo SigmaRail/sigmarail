@@ -95,6 +95,8 @@ describe("a measure's one-line status", () => {
     expect(crossingShort({ side: "above", crossing: "none" })).toBe("Above");
     expect(crossingShort({ side: "below", crossing: "unknown" })).toBe("Below");
     expect(crossingShort({ side: "on", crossing: "none" })).toBe("On");
+    // On the line after a session above it: nothing is said about the session before.
+    expect(crossingWords(measure("sp500-20d"), { side: "on", crossing: "none" })).toBe("On 50%.");
     expect(crossingShort({ side: "unknown", crossing: "unknown" })).toBe("Unknown");
   });
 });

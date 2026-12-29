@@ -51,7 +51,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
-import { ownText } from "../lib/privacy";
+import { ownText, usePrivate } from "../lib/privacy";
 import { PanelState, panelStatus } from "./PanelState";
 
 /**
@@ -575,6 +575,8 @@ export function PromotePanel({
     () => new URLSearchParams(window.location.search).get("deployment"),
   );
   // Neither has a default: the person who starts it states both (ADR 0150 rule 2).
+  // Private draws the page again and leaves the form alone: what a person typed stays, and stays readable.
+  usePrivate();
   const [startingCash, setStartingCash] = useState("");
   const [accountType, setAccountType] = useState("");
   const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -936,7 +938,7 @@ export function PromotePanel({
                     <dt className="text-ink-muted">Backtest</dt>
                     <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the run of ${runTimeLabel(selectedRun.run_timestamp)}` : "this run"}</dd>
                     <dt className="text-ink-muted">Starting cash</dt>
-                    <dd>{startingCashWords(startingCash.trim())}</dd>
+                    <dd>{startingCashWords(startingCash.trim(), true)}</dd>
                     <dt className="text-ink-muted">Account type</dt>
                     <dd>{accountTypeWords(accountType)}</dd>
                     <dt className="text-ink-muted">Trades</dt>

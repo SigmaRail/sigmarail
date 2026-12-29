@@ -94,21 +94,34 @@ export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts
     }));
 }
 
-/** The accounts' value and deposits added per session; a session any account lacks is left out. */
+/**
+ * The accounts' value and deposits added per session; a session any account lacks is left out.
+ * A deposit or withdrawal on a session left out is counted at the next session kept, so it is
+ * never read as a gain or a loss.
+ */
 export function totalOf(accounts: Account[]): ValuePoint[] {
   if (accounts.length === 0) return [];
   const byDate = accounts.map((account) => new Map(account.sessions.map((point) => [point.date, point])));
-  return accounts[0].sessions
-    .filter((point) => byDate.every((dates) => dates.has(point.date)))
-    .map((point) => {
-      const points = byDate.map((dates) => dates.get(point.date)!);
-      return {
-        date: point.date,
-        value: points.reduce((sum, p) => sum + p.value, 0),
-        net_deposits: points.reduce((sum, p) => sum + p.net_deposits, 0),
-        spy_close: points.find((p) => p.spy_close !== null)?.spy_close ?? null,
-      };
+  const dates = [...new Set(accounts.flatMap((account) => account.sessions.map((point) => point.date)))].sort();
+  const total: ValuePoint[] = [];
+  let carried = 0;
+  for (const date of dates) {
+    const points = byDate.map((dates) => dates.get(date));
+    const flows = points.reduce((sum, p) => sum + (p?.net_deposits ?? 0), 0);
+    if (points.some((p) => p === undefined)) {
+      // Before the first session kept, a flow is already inside that session's value.
+      if (total.length > 0) carried += flows;
+      continue;
+    }
+    total.push({
+      date,
+      value: points.reduce((sum, p) => sum + p!.value, 0),
+      net_deposits: flows + (total.length > 0 ? carried : 0),
+      spy_close: points.find((p) => p!.spy_close !== null)?.spy_close ?? null,
     });
+    carried = 0;
+  }
+  return total;
 }
 
 /** The accounts whose money is real: the only ones a total may add. */

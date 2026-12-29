@@ -31,6 +31,18 @@ describe("the total of the accounts", () => {
     const total = totalOf([account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, 0]]), account("b", [["2026-12-02", 200, 0]])]);
     expect(total.map((p) => p.date)).toEqual(["2026-12-02"]);
   });
+  it("counts a deposit on a session left out at the next session kept, so it is not read as a gain", () => {
+    const total = totalOf([
+      account("a", [["2026-12-01", 100, 0], ["2026-12-02", 150, 40], ["2026-12-03", 160, 0]]),
+      account("b", [["2026-12-01", 200, 0], ["2026-12-03", 210, 0]]),
+    ]);
+    expect(total).toEqual([
+      { date: "2026-12-01", value: 300, net_deposits: 0, spy_close: 50 },
+      { date: "2026-12-03", value: 370, net_deposits: 40, spy_close: 50 },
+    ]);
+    // 370 with 40 deposited is 330 against 300: 10%, not the 23.3% the deposit would add.
+    expect(performanceOf(total).since_start).toBeCloseTo(0.1, 10);
+  });
 });
 
 describe("the example accounts", () => {

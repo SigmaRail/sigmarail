@@ -4,6 +4,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { STRENGTH_PERIODS, type StrengthPeriod } from "../../api/marketData";
+import { MeasureState } from "../../market/MeasureState";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import {
   crossingShort,
@@ -229,7 +230,6 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
                   {MEASURES.map((m) => {
                     const { reading, waiting, failed, words } = statusOf(m);
                     const crossed = reading.crossing === "above" || reading.crossing === "below";
-                    const tone = crossed ? "font-medium text-ink" : "text-ink-muted";
                     return (
                       <li key={m.id}>
                         <button
@@ -242,11 +242,7 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
                           <span className="min-w-0 text-[12px] font-medium text-ink">{m.name}</span>
                           <Sparkline values={reading.spark} className="text-ink-muted" />
                           <span className="w-16 text-right text-[12px] tabular-nums text-ink sm:w-auto">{waiting || failed ? "" : measureValueText(m, reading.value)}</span>
-                          {/* The whole sentence on a phone; on a wider screen its first words, and the sentence above the chart. */}
-                          <span data-testid="measure-words" className={`col-span-3 text-[11px] sm:hidden ${tone}`}>{words}</span>
-                          <span aria-hidden title={words} className={`hidden text-[11px] sm:block ${tone}`}>
-                            {waiting || failed ? "" : crossingShort(reading)}
-                          </span>
+                          <MeasureState words={words} short={waiting || failed ? "" : crossingShort(reading)} crossed={crossed} />
                         </button>
                       </li>
                     );

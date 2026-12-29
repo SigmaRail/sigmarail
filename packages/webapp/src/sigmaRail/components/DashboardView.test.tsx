@@ -8,6 +8,7 @@ import runnerAlerts from "../api/runnerAlerts.fixture.json";
 import { ApiError } from "../api/httpErrors";
 import { setAccountsView } from "../dashboard/accountsView";
 import { setPrivate } from "../lib/privacy";
+import { EXAMPLE_BOOK } from "../dashboard/exampleDeployment";
 import { ACCOUNTS_EXAMPLE_LEAD, DashboardView, PAPER_EXAMPLE_LEAD } from "./DashboardView";
 
 jest.mock("../api/live");
@@ -262,7 +263,7 @@ describe("the Accounts page (issue 1654)", () => {
     const accounts = await screen.findByTestId("example-accounts");
     expect(screen.getByTestId("accounts-example-lead")).toHaveTextContent(ACCOUNTS_EXAMPLE_LEAD);
     expect(within(accounts).getByTestId("example-label")).toBeInTheDocument();
-    expect(within(accounts).getByTestId("accounts-count").textContent).toBe("3 of 3 accounts");
+    expect(within(accounts).getByTestId("accounts-count").textContent).toBe("");
     // Two deployments run in the first example account, one in the second, none in the third.
     expect(within(accounts).getAllByTestId("account-row").map((row) => row.querySelector("td:last-child")!.textContent)).toEqual(["2", "1", "0"]);
     for (const part of ["example-total", "example-paper", "example-stopped"]) expect(screen.queryByTestId(part)).toBeNull();
@@ -410,10 +411,31 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
 
 describe("Dashboard: Private (issue 1654)", () => {
   // No dollar amount and no share count of the person's own: a stock's price may stay.
-  const noAmounts = (text: string | null) => {
-    expect(text).not.toMatch(/\$\d{1,3},\d{3}/);
-    expect(text).not.toMatch(/\d shares/);
+  // `prices` are the stock prices the page may show: they are taken out before the check, so any
+  // other dollar figure, of any size and with or without cents, fails it.
+  const noAmounts = (text: string | null, prices: string[] = []) => {
+    const own = prices.reduce((rest, price) => rest.split(price).join(""), text ?? "");
+    expect(own).not.toMatch(/\$\s?\d/);
+    expect(own).not.toMatch(/\d[\d,.]*\s+shares?\b/);
+    // A count the engine writes without the word: "for the other 6", "instead of 10".
+    expect(own).not.toMatch(/\b(the other|instead of|holds) \d/);
   };
+
+  it("the check itself catches a small amount, cents, and a share count written without the word", () => {
+    for (const leak of ["worth $950 now", "$12.34 was added", "a new stop for the other 6, usually", "sold 1 share late", "holds 20 shares instead of 10."]) {
+      expect(() => noAmounts(leak)).toThrow();
+    }
+    expect(() => noAmounts("sold a hidden number of shares late, at $41.00 (stop $45.00)")).toThrow();
+    noAmounts("sold a hidden number of shares late, at $41.00 (stop $45.00)", ["$41.00", "$45.00"]);
+  });
+
+  it("an alert's sentence carries no share count on the list or on the opened deployment", async () => {
+    setPrivate(true);
+    const message = "AAA: after a restart, SigmaRail couldn't place the order to sell 5 shares for 2025-06-04 again, so it won't be filled.";
+    renderMonitor([running], jest.fn(), { ...running, alerts: [{ ...alert("not_placed_again", message), ticker: "AAA", session: "2025-06-04" }] });
+    expect(await screen.findByText(/AAA: the order to sell a hidden number of shares for 4 Jun 2025 couldn't be placed again after a restart/)).toBeInTheDocument();
+    noAmounts(document.body.innerHTML);
+  });
 
   it("the button shows its state and hides every amount on the list, in the page and in its names", async () => {
     renderMonitor([]);
@@ -441,7 +463,10 @@ describe("Dashboard: Private (issue 1654)", () => {
     fireEvent.click(screen.getByRole("button", { name: "All accounts and deployments" }));
     fireEvent.click(within(await screen.findByTestId("example-paper")).getByRole("button", { name: /Example breakout strategy/ }));
     await screen.findByTestId("example-orders");
-    noAmounts(document.body.innerHTML);
+    // The example holdings' entry, last and stop prices are stock prices, and stay.
+    const prices = EXAMPLE_BOOK.holdings.flatMap((h) => [h.entry_price, h.last_price, h.stop_price]).filter((p) => p !== null).map((p) => `>$${p!.toFixed(2)}<`);
+    expect(prices).toHaveLength(11);
+    noAmounts(document.body.innerHTML, prices);
     // 40 shares of the first example holding, and an order for 25: neither count is in the page.
     expect(within(screen.getByTestId("example-holdings")).queryByRole("columnheader", { name: "Shares" })).toBeNull();
     expect(within(screen.getByTestId("example-holdings")).queryByText("Hidden")).toBeNull();

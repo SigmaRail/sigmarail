@@ -5,6 +5,7 @@ import { fetchStrategyExamples, type StrategyExample } from "../../api/strategyE
 import { validateV3Document } from "../../api/strategyV3";
 import { readLastStrategy } from "../../lib/lastStrategy";
 import { formatDateTime } from "../../lib/format";
+import { SECTION_NAMES as TAB_NAMES } from "../../tabs/tabModel";
 import { SpecLibraryModal } from "../workbench/SpecLibraryModal";
 import { ChooseScreenDialog, type ScreenChoices } from "./ChooseScreenDialog";
 import { ExampleReadView, type ExampleSentences } from "./ExampleReadView";
@@ -127,7 +128,8 @@ export function StrategiesLanding({
       ? { state: "failed", onRetry: () => void screensQuery.refetch() }
       : { state: "loading" };
 
-  if (reopening) return null;
+  // The page's one first heading while the last strategy is reopened; the two views below have their own.
+  if (reopening) return <h1 className="sr-only">{TAB_NAMES.compose}</h1>;
   const copy = (example: StrategyExample) => beforeReplacingDraft("copy", () => setCopying(example));
   return (
     <>

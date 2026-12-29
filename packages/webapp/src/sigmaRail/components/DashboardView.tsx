@@ -314,7 +314,7 @@ const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
 );
 
 /** The accounts together. Returns have deposits and withdrawals taken out. */
-function Total({ accounts }: { accounts: Account[] }) {
+function Total({ accounts, example }: { accounts: Account[]; example: boolean }) {
   const points = totalOf(accounts);
   const performance = performanceOf(points);
   const last = points[points.length - 1];
@@ -323,7 +323,7 @@ function Total({ accounts }: { accounts: Account[] }) {
   const todayNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
   return (
     <Part
-      example
+      example={example}
       title="All accounts"
       description={
         <>
@@ -332,7 +332,7 @@ function Total({ accounts }: { accounts: Account[] }) {
           withdrawals.
         </>
       }
-      testId="example-total"
+      testId={example ? "example-total" : "total"}
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
         <Figure label="Total value" value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
@@ -377,7 +377,7 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
 }
 
 /** Every holding of one account, with or without a deployment on it; or only those held by hand. */
-function AccountHoldings({ account, byHand, asOf, heading, onOpenDeployment }: { account: Account; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
+function AccountHoldings({ account, example, byHand, asOf, heading, onOpenDeployment }: { account: Account; example: boolean; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
   const [look, setLook] = useState<string | null>(null);
   const rows = holdingFacts(account, byHand);
   const open = useRef(onOpenDeployment);
@@ -393,13 +393,13 @@ function AccountHoldings({ account, byHand, asOf, heading, onOpenDeployment }: {
         : `Cash is ${ownMoney(account.cash, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
   return (
     <>
-      <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
+      {example ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
       <Part
-        example
+        example={example}
         heading={heading}
         title={byHand ? `${account.name}: held by hand` : account.name}
         description={byHand ? "Holdings that no deployment bought." : "Every holding, whether a deployment bought it or you did."}
-        testId="example-account-holdings"
+        testId={example ? "example-account-holdings" : "account-holdings"}
       >
         {byHand ? null : (
           <dl data-testid="account-figures" className="grid grid-cols-3 gap-x-4 gap-y-1 border-b px-3 py-1.5 sm:hidden">
@@ -552,7 +552,7 @@ export function DashboardView({
   const { query: deploymentsQuery, runsQuery, deployments, nameOf } = useDeployments();
   const readiness = usePaperReadiness(runsQuery.data);
   const hidden = usePrivate();
-  const { accounts } = useAccounts();
+  const { accounts, example: accountsAreExamples } = useAccounts();
   const [params, setParams] = useSearchParams();
   const opened = openedIn(params);
   // A new entry in the browser's history, so Back returns to what was open before.
@@ -605,10 +605,10 @@ export function DashboardView({
         ) : example ? (
           <ExampleDetail deploymentId={example} heading={heading} onOpenAccount={openAccount} />
         ) : account && opened?.kind === "account" ? (
-          <AccountHoldings account={account} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
+          <AccountHoldings account={account} example={accountsAreExamples} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
         ) : page === "accounts" ? (
           <>
-            <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
+            {accountsAreExamples ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
             <AccountsPanel page="accounts" onOpen={setOpened} />
           </>
         ) : (
@@ -616,10 +616,10 @@ export function DashboardView({
             {/* Real alerts only: with no deployment there is nothing it could list. */}
             {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
 
-            {/* Accounts are not served yet: this section is an example whether or not a deployment exists. */}
-            <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
+            {/* The example label and lead follow the accounts read, so a real account is never called an example. */}
+            {accountsAreExamples ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
             {/* Real money only: a paper account is never in a total. */}
-            <Total accounts={realAccounts(accounts)} />
+            <Total accounts={realAccounts(accounts)} example={accountsAreExamples} />
             <AccountsPanel page="dashboard" onOpen={setOpened} />
 
             {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}

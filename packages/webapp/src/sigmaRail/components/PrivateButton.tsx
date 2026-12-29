@@ -10,7 +10,7 @@ export function PrivateButton() {
   const hidden = usePrivate();
   const label = hidden ? "Private: on" : "Private: off";
   const hint = hidden
-    ? "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay."
+    ? "Your cash amounts and share counts are hidden on every page. Percentages and stock prices stay."
     : "Hide your cash amounts and share counts. Percentages and stock prices stay.";
   return (
     <>

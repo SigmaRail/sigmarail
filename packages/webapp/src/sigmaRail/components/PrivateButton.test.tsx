@@ -19,7 +19,7 @@ describe("Private in the top bar (issue 1654)", () => {
     const on = screen.getByRole("button", { name: "Private: on" });
     expect(on).toHaveAttribute("aria-pressed", "true");
     expect(on).toHaveAccessibleDescription(
-      "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay.",
+      "Your cash amounts and share counts are hidden on every page. Percentages and stock prices stay.",
     );
     expect(window.localStorage.getItem("sigmarail.dashboard.private")).toBe("1");
   });

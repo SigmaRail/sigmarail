@@ -8,6 +8,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { TryAgainButton } from "../components/TryAgainButton";
 import { accountMatches, brokersOf } from "./accountBook";
 import { AccountsTable } from "./AccountsTable";
 import { setAccountsView, useAccountsView, type Opened } from "./accountsView";
@@ -41,9 +42,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
     return (
       <Card data-testid="accounts-failed" role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px] shadow-none">
         <span>{ACCOUNTS_FAILED}</span>
-        <Button type="button" variant="outline" size="sm" className="h-10 sm:h-7" onClick={retry}>
-          Retry
-        </Button>
+        <TryAgainButton className="h-10 sm:h-7" onClick={retry} />
       </Card>
     );
   }
@@ -104,7 +103,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
           </Select>
           <span className="flex basis-full items-center gap-2 sm:ml-auto sm:basis-auto">
             <span data-testid="accounts-count" aria-live="polite" className="text-[11px] text-ink-muted">
-              {shown.length} of {accounts.length} accounts
+              {words || broker ? `${shown.length} of ${accounts.length} accounts` : ""}
             </span>
             {example ? <ExampleLabel /> : null}
           </span>
@@ -113,7 +112,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
           <AccountsTable accounts={shown} all={accounts} withDeployments alertWords={alertWords} onOpen={onOpen} />
         ) : (
           <div data-testid="accounts-no-match" className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
-            <span>{broker ? `No ${broker} account matches "${words}".` : `No account matches "${words}".`}</span>
+            <span>{broker ? `No ${broker} account matches “${words}”.` : `No account matches “${words}”.`}</span>
             <Button type="button" variant="outline" size="sm" className="h-10 sm:h-7" onClick={() => setAccountsView({ search: "" })}>
               Clear search
             </Button>

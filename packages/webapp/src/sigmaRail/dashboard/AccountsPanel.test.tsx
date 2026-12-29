@@ -116,16 +116,18 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
     show("accounts");
     const search = screen.getByRole("searchbox", { name: "Search accounts by name or by a symbol held" });
     expect(search).toHaveAttribute("placeholder", "Account or symbol held");
-    expect(screen.getByTestId("accounts-count").textContent).toBe("4 of 4 accounts");
+    // The count is said only while a search or a broker narrows the rows.
+    expect(screen.getByTestId("accounts-count").textContent).toBe("");
     fireEvent.change(search, { target: { value: "ccc" } });
     expect(screen.getAllByTestId("account-row").map((row) => row.querySelector("td")!.textContent)).toEqual(["BetaSouth"]);
     expect(screen.getByTestId("accounts-count").textContent).toBe("1 of 4 accounts");
     fireEvent.change(search, { target: { value: "zzz" } });
-    expect(screen.getByTestId("accounts-no-match")).toHaveTextContent('No account matches "zzz".');
+    expect(screen.getByTestId("accounts-no-match")).toHaveTextContent("No account matches “zzz”.");
     expect(screen.getByTestId("accounts-count").textContent).toBe("0 of 4 accounts");
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getAllByTestId("account-row")).toHaveLength(4);
     expect(search).toHaveValue("");
+    expect(screen.getByTestId("accounts-count").textContent).toBe("");
   });
 
   it("the broker choice lists each broker and Paper, and narrows the rows", () => {
@@ -140,7 +142,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
     expect(screen.getAllByTestId("account-row").map((row) => row.querySelector("td")!.textContent)).toEqual(["AlphaNorth", "DeltaNorth"]);
     expect(screen.getByTestId("accounts-count").textContent).toBe("2 of 4 accounts");
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "beta" } });
-    expect(screen.getByTestId("accounts-no-match")).toHaveTextContent('No North account matches "beta".');
+    expect(screen.getByTestId("accounts-no-match")).toHaveTextContent("No North account matches “beta”.");
   });
 
   it("selecting a row, or its name, opens that account, its deployment or what is held by hand", () => {
@@ -161,7 +163,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
     expect(screen.queryByTestId("example-label")).toBeNull();
   });
 
-  it("with no account, says so once; a failed load says so with Retry", () => {
+  it("with no account, says so once; a failed load says so with the shared button", () => {
     show("accounts", []);
     expect(screen.getByTestId("accounts-none").textContent).toBe(
       "No account is connected yet. Accounts are added at your brokerage connection, outside Studio, and appear here after the next sync.",
@@ -172,7 +174,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
     show("accounts", [ALPHA], true);
     expect(screen.getByTestId("accounts-failed")).toHaveTextContent("Your accounts couldn't be loaded.");
     expect(screen.queryByRole("table")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
 });
@@ -198,6 +200,11 @@ describe("the accounts table with Private on", () => {
     expect(document.body.innerHTML).not.toMatch(/\$|2,?100|1,?000|1,?050|3,?100|\b450\b|\b700\b|\b300\b/);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "2100" } });
     expect(screen.getByTestId("accounts-count").textContent).toBe("0 of 3 accounts");
+  });
+  it("a deployment whose alert count isn't known says so, and one with none says nothing", () => {
+    const part = (deployment_id: string, strategy: string, alerts_needing_person: number | null) => ({ ...ALPHA.parts[0], deployment_id, strategy, alerts_needing_person });
+    show("accounts", [{ ...ALPHA, parts: [part("d1", "Trend", null), part("d2", "Calm", 0)] }]);
+    expect(screen.getAllByTestId("account-part-row").map((row) => cells(row)[0])).toEqual(["TrendRunning, alerts unknown", "CalmRunning"]);
   });
   it("a share of a total that isn't known reads Unknown", () => {
     setPrivate(true);

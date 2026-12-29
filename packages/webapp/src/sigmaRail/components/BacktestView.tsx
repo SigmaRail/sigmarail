@@ -78,7 +78,6 @@ import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterB
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
 import { About } from "./About";
-import { usePrivate } from "../lib/privacy";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -109,6 +108,7 @@ import {
   runTradeAnalyticsQuery,
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
+import { SECTION_NAMES as TAB_NAMES } from "../tabs/tabModel";
 
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
@@ -1683,8 +1683,6 @@ export function BacktestView({
   const navigate = useNavigate();
   const location = useLocation();
   const generateLocalePath = useGenerateLocalePath();
-  // Private is one setting for all of Studio (issue 1654); Deploy is drawn again when it changes.
-  const hidden = usePrivate();
   const [paperRunId, setPaperRunId] = useState<string | null>(null);
   const [optimizerCompareRunIds, setOptimizerCompareRunIds] = useState<string[]>([]);
   const [loadedComposeSpec, setLoadedComposeSpec] = useState<BacktestSpecSummary | null>(null);
@@ -1857,6 +1855,8 @@ export function BacktestView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {draftQuestion}
+      {/* An open strategy has no first heading of its own, and the landing has one (#1654). */}
+      {activeTab === "compose" && !showLanding ? <h1 className="sr-only">{TAB_NAMES.compose}</h1> : null}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}
@@ -1912,7 +1912,7 @@ export function BacktestView({
           />
         </div>
       ) : activeTab === "deploy" ? (
-        <PromotePanel key={hidden ? "private" : "open"} initialRunId={paperRunId} />
+        <PromotePanel initialRunId={paperRunId} />
       ) : null}
     </div>
   );
