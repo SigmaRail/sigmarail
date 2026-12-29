@@ -77,7 +77,7 @@ import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -108,6 +108,7 @@ import {
   runTradeAnalyticsQuery,
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
+import { SECTION_NAMES as TAB_NAMES } from "../tabs/tabModel";
 
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
@@ -1322,13 +1323,9 @@ function RunsTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeadline
-            header="Backtest runs"
-            subheader="Review results, compare runs, and continue a strategy into deployment."
-            className="space-y-1"
-          />
+      <header className={`space-y-2 border-b bg-background px-3 py-1.5 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <About what="Backtests">Review results, compare runs, and continue a strategy into deployment.</About>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" onClick={() => setNewBacktestOpen(true)}>
@@ -1858,6 +1855,8 @@ export function BacktestView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {draftQuestion}
+      {/* An open strategy has no first heading of its own, and the landing has one (#1654). */}
+      {activeTab === "compose" && !showLanding ? <h1 className="sr-only">{TAB_NAMES.compose}</h1> : null}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}

@@ -6,7 +6,7 @@ import "../../index.css";
 import { LearnProvider } from "../../learn/LearnProvider";
 import { LearnSurface } from "../../learn/LearnSurface";
 import type { BacktestRunSummary, PromotionGateResult } from "../../types";
-import { MonitorView } from "../MonitorView";
+import { DashboardView } from "../DashboardView";
 import { PromotePanel } from "../PromotePanel";
 import { StageBar } from "../StageBar";
 
@@ -162,10 +162,10 @@ export default { title: "SigmaRail/Paper deployments (#942)" };
 
 export const MonitorRows = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK, SALE_GAVE_UP]}>
-    <MonitorView onModeChange={() => undefined} />
+    <DashboardView asOf="" onModeChange={() => undefined} />
   </Frame>
 );
-MonitorRows.storyName = "Monitor: a failing version check, and a sale that gave up";
+MonitorRows.storyName = "Dashboard: a failing version check, and a sale that gave up";
 
 export const StageBarFailingCheck = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK]}>

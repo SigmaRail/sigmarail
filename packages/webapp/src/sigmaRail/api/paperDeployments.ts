@@ -14,6 +14,7 @@ import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
 import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
+import { isPrivate, ownMoney, ownShares, ownText } from "../lib/privacy";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -272,13 +273,13 @@ export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
-    ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
+    ? `filled ${ownShares(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status === "pending"
       ? "placed" // the record is written at the decision, before anything can fill
       : order.status
         ? plainCode(String(order.status))
         : null;
-  return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side} ${ownShares(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -339,13 +340,17 @@ export const ACCOUNT_TYPES = [
 
 const NOT_RECORDED = "Not recorded";
 
-/** The stated starting cash in US dollars: whole dollars unless it has cents. */
-export function startingCashWords(cash: number | string | null | undefined): string {
+/**
+ * The stated starting cash in US dollars: whole dollars unless it has cents. `typed` is the amount
+ * in the form a person is filling in: Private leaves it readable, because they are confirming it.
+ */
+export function startingCashWords(cash: number | string | null | undefined, typed = false): string {
   if (cash == null || cash === "") return NOT_RECORDED;
   const amount = Number(cash);
   // What isn't a number is shown as entered: the backend says what is wrong with it.
   if (!Number.isFinite(amount)) return String(cash);
-  return formatMoney(amount, { digits: Number.isInteger(amount) ? 0 : 2 });
+  const options = { digits: Number.isInteger(amount) ? 0 : 2 };
+  return typed ? formatMoney(amount, options) : ownMoney(amount, options);
 }
 
 export function accountTypeWords(type: string | null | undefined): string {
@@ -501,14 +506,22 @@ function shortDate(session: string | null | undefined): string | null {
   return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? formatDate(session) : null;
 }
 
+/** A share count the engine wrote, e.g. "5 shares": with Private on, the number is left out. */
+function sharesSaid(count: string): string {
+  return isPrivate() ? "a hidden number of shares" : count;
+}
+
 /** The side and size an engine's message gives for an order, e.g. " to sell 5 shares" (#1580). */
 function orderIn(message: string): { order: string; sale: boolean } {
   const found = /the order to (buy|sell) (\d+ shares?) for /.exec(message);
-  return { order: found ? ` to ${found[1]} ${found[2]}` : "", sale: found?.[1] === "sell" };
+  return { order: found ? ` to ${found[1]} ${sharesSaid(found[2])}` : "", sale: found?.[1] === "sell" };
 }
 
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
+  // With Private on, each sentence leaves out the person's amounts and share counts where it is
+  // built, because only there is it known which number is whose. A stock's price is public and stays.
+
   const on = shortDate(alert.session);
   const ticker = alert.ticker ? `${alert.ticker}: ` : "";
   const message = alert.message ?? "";
@@ -522,7 +535,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       const unfinished = stoppedWhileDeciding(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
-        what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
+        what: `Skipped ${on ?? "a session"}: ${ownText(skipReasonWords(reason ?? message, "paper"))}`,
         did: startedAfter
           ? "No orders were placed. The strategy makes its first decision before the next session."
           : unfinished
@@ -616,7 +629,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       if (stop) {
         return {
           what: `${ticker}a protective stop couldn't be placed again after a restart`,
-          did: `It had sold ${stop[1]}. SigmaRail places a new stop for the other ${stop[2]}, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+          did: `It had sold ${sharesSaid(stop[1])}. SigmaRail places a new stop for ${isPrivate() ? "the rest" : `the other ${stop[2]}`}, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
           act: false,
         };
       }
@@ -630,7 +643,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "late_stop": {
       const sold = /sold (\d+ shares?) late, at (\$[\d.]+\d)\. Its stop price is (\$[\d.]+\d)\./.exec(message);
       return {
-        what: `${ticker}a protective stop sold ${sold ? `${sold[1]} late, at ${sold[2]} (stop ${sold[3]})` : "late"}`,
+        what: `${ticker}a protective stop sold ${sold ? `${sharesSaid(sold[1])} late, at ${sold[2]} (stop ${sold[3]})` : "late"}`,
         did: "The market was open while the engine wasn't running, and the first price after the restart was already at or below the stop. Count this against the engine being down, not the strategy.",
         act: false,
       };
@@ -658,7 +671,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "partially_liquidated": {
       const held = /still held: (.*?)\. Ask for another/.exec(message)?.[1];
       return {
-        what: `The stop and sell finished only in part${held ? `: still held ${held}` : ""}`,
+        what: `The stop and sell finished only in part${held ? `: still held ${ownText(held)}` : ""}`,
         did: "The broker canceled the open orders and sold the rest. Ask for another stop and sell to try again.",
         act: true,
       };
@@ -761,11 +774,14 @@ export function alertWords(alert: PaperAlert): AlertWords {
       if (gone) {
         return {
           what: `${what}, and no shares are left`,
-          did: `The strategy's ${gone[1]} came to less than one new share. ${gone[2]} No order was placed.`,
+          did: isPrivate()
+            ? `The strategy's shares came to less than one new share. ${/^\$/.test(gone[2]) ? "An amount was added to its cash instead." : gone[2]} No order was placed.`
+            : `The strategy's ${gone[1]} came to less than one new share. ${gone[2]} No order was placed.`,
           act: false,
         };
       }
-      const held = /The strategy now holds \d+ shares? instead of \d+\./.exec(message)?.[0];
+      const counts = /The strategy now holds \d+ shares? instead of \d+\./.exec(message)?.[0];
+      const held = counts && isPrivate() ? "The strategy now holds a different number of shares." : counts;
       const stop = /Its protective stop is now \$[\d.]+ instead of \$[\d.]+\./.exec(message)?.[0];
       return { what, did: [held, stop, "Nothing was bought or sold."].filter(Boolean).join(" "), act: false };
     }

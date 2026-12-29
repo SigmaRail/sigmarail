@@ -9,6 +9,7 @@ import * as paper from "../api/paperDeployments";
 import * as strategyV3 from "../api/strategyV3";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
+import { setPrivate } from "../lib/privacy";
 import { LearnProvider } from "../learn/LearnProvider";
 import { learnContentFromSpec } from "../learn/specContent";
 import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
@@ -86,6 +87,26 @@ function renderPanel({
   );
   return client;
 }
+
+it("Private leaves the form alone: the typed starting cash stays readable, and switching Private keeps what was typed (#1654)", async () => {
+  setPrivate(true);
+  try {
+    renderPanel();
+    await stateAccount("100000", "Cash");
+    expect(cashField()).toHaveValue("100000");
+    // Turning Private off and on again clears nothing.
+    act(() => setPrivate(false));
+    expect(cashField()).toHaveValue("100000");
+    expect(typeField()).toHaveTextContent("Cash");
+    act(() => setPrivate(true));
+    expect(cashField()).toHaveValue("100000");
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to paper" }));
+    // The person is confirming the amount they typed, so the review shows it.
+    expect(within(screen.getByTestId("deploy-review")).getByText("Starting cash").nextElementSibling!.textContent).toBe("$100,000");
+  } finally {
+    setPrivate(false);
+  }
+});
 
 const cashField = () => screen.getByLabelText("Starting cash (US dollars)");
 const typeField = () => screen.getByLabelText("Account type");

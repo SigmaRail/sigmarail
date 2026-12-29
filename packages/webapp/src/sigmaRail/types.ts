@@ -1,6 +1,6 @@
 import type { RunCosts } from "./lib/runCosts";
 export type StudioMode = "screen" | "research" | "deploy" | "monitor";
-export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "market";
+export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "accounts" | "market";
 export type BacktestSubTab = "compose" | "runs" | "optimize" | "paper";
 
 export type ScreenSource = "preset" | "ir";
