@@ -79,7 +79,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/check_pr_authorship.py
 
-  # Stage 1: fast checks on GitHub-hosted runners.
+  # Stage 1: every test job starts together once stage 0 has the areas. None waits for
+  # another (ADR 0157, #1634); `ci-ok` waits for them all.
   unit:
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -230,14 +231,13 @@ jobs:
           deselect=$(grep -v '^#' tests/known_failures.txt | sed '/^$/d; s/^/--deselect=/')
           uv run --frozen pytest -p no:cacheprovider --create-db -o addopts="" -q $deselect
 
-  # Stage 2: heavy checks, only after stage 1 passes.
   # Two legs on separate runners, each under the 45-minute limit (#1327). The `lineage` leg
   # runs the files in INTEGRATION_LINEAGE_FILES; the `rest` leg runs the whole suite with those
   # same paths ignored, so a new test file lands in `rest` and none can fall between the two.
   # One job id keeps ci-ok and publish-spec needing both legs: a failed or cancelled leg
   # makes the job's result failure or cancelled.
   integration:
-    needs: [changes, unit]
+    needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -279,17 +279,12 @@ jobs:
           echo "pytest selection: $selection"
           python -m pytest --sigmarail-clickhouse $selection
 
-  # Jobs below use !cancelled(), not always(), so a run replaced by a newer push stops
-  # them too (#479).
   lean-smoke:
     # GitHub-hosted since the slim LEAN image (#180, #214): it pulls in about a minute, so
     # the LEAN jobs no longer run on the staging workstation. A fresh VM per job, so there is
     # no Docker slot to take and no leftover test container to remove.
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.lean == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -362,7 +357,7 @@ jobs:
     # saved account (#1580): three runs in real time, about 30 minutes. It runs beside `unit`, apart
     # from lean-smoke and its time limit. It reaches no ClickHouse: the prices are made up and LEAN's
     # container has no network.
-    needs: [changes]
+    needs: changes
     if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-24.04
     # At most 50 minutes of runs, and up to 16 of waiting for midnight in New York to pass.
@@ -404,11 +399,8 @@ jobs:
   e2e:
     # Playwright against the Docker stack built from this commit, with the
     # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.e2e == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -457,11 +449,8 @@ jobs:
   e2e-lean:
     # Scenario 6 of section 7.4: a backtest queued from Studio runs in the custom LEAN
     # image. GitHub-hosted like the e2e job since the slim LEAN image (#180, #214).
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.e2e_lean == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.e2e_lean == 'true'
     # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
