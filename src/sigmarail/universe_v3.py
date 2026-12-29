@@ -26,9 +26,9 @@ from sigmarail_spec.lang import (
 
 from sigmarail.lang.query_range_sql import (
     HELD_DATE,
-    adds_over_sessions,
     held_rows_range_to_sql,
     query_range_to_sql,
+    why_range_can_differ,
 )
 from sigmarail.lang.query_sql import HELD_TICKER, held_rows_to_sql, query_to_sql
 from sigmarail.lang.sql import SqlLoweringError
@@ -181,12 +181,13 @@ def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] 
     """Why the query's rows can't be read for many sessions in one statement; ``None`` when they can.
 
     The range statements must return exactly what the per-date ones do (ADR 0158). A query they
-    can't be written for, or whose values could differ in the last digit, is read per date.
+    can't be written for, or whose values could differ, is read per date.
     """
     params = dict(params or {})
     query = _checked_query(query_json, params)
-    if adds_over_sessions(query):
-        return "it averages or adds up values over several sessions, which can differ in the last digit"
+    reason = why_range_can_differ(query)
+    if reason is not None:
+        return reason
     day = date(2000, 1, 3)  # the statements' text doesn't depend on the dates
     try:
         query_range_to_sql(query, start=day, end=day, params=params)

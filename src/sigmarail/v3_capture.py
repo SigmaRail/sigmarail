@@ -17,7 +17,11 @@ a time. One statement per month returns each date's members in order. Once every
 members are known, a second returns the query fields of every member of the run on each date
 of the month. A month ClickHouse has too little memory for is read in smaller pieces, down to
 the per-date statements for one date. A query whose range statements can't be written, or
-could differ in the last digit, uses the per-date statements for the whole run.
+could give another value, uses the per-date statements for the whole run.
+
+The two statements of a month are not one snapshot. If the screener's data changes between them,
+a member can keep its place from before the change with fields from after it; only a member whose
+row is gone ends the run. Per-date reading has the same limit between a date's members and others.
 
 ADR 0041: an ``others`` row ranks against the Universe population, the rows that pass
 ``where`` on that date. A ticker that passed ``where`` but fell outside the limit has its

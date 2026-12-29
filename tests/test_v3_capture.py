@@ -652,8 +652,8 @@ def test_a_query_that_averages_sessions_is_read_per_date_for_the_whole_run(caplo
     assert _per_date_calls(client) == [(False, d) for d in MONTHS_MEMBERS] + [(True, d) for d in MONTHS_MEMBERS]
     assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
     assert [r.getMessage() for r in caplog.records] == [
-        "Reading the Universe query for 5 sessions one session at a time, because of this query: it averages or adds "
-        "up values over several sessions, which can differ in the last digit"]
+        "Reading the Universe query for 5 sessions one session at a time, because of this query: it reads the average "
+        "of adv20_dollar over the last 5 sessions, which can differ in the last digit"]
 
 
 def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):

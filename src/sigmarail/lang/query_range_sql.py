@@ -25,9 +25,12 @@ the per-date statement needs for the node to be known; so each history node the 
 outside another history node is unknown on a row where that window holds fewer sessions. A
 nested node needs no check of its own: the node around it needs its sessions too.
 
-Equal rows give an equal value to the last digit for every node but a ``mean`` or ``sum``
-window: ClickHouse adds floats in an order that depends on the frame and on how the rows fall
-into blocks, so those can differ in the last digit (:func:`adds_over_sessions`).
+That holds only while every node between two history nodes is unknown when an input is. One
+that isn't, such as ``coalesce``, can make the per-date value known in fewer sessions than
+``rows(node)``, where the range statement still says unknown. And equal rows give an equal value
+to the last digit only where nothing accumulates floats: for a ``mean``, ``sum`` or ``std`` window
+the result depends on the order and the blocks ClickHouse reads the rows in.
+:func:`why_range_can_differ` finds both, for a reader that needs the per-date values exactly.
 """
 
 from __future__ import annotations
@@ -35,7 +38,35 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sigmarail_spec.lang import HISTORY_TYPES, Node, Query, Window
+from sigmarail_spec.lang import (
+    HISTORY_TYPES,
+    Abs,
+    Add,
+    AsRaw,
+    Count,
+    Div,
+    Eq,
+    Gt,
+    Gte,
+    In,
+    Lag,
+    Lit,
+    Lt,
+    Lte,
+    Max,
+    Min,
+    Mul,
+    Neq,
+    Node,
+    Not,
+    Pow,
+    Query,
+    Ref,
+    Since,
+    Sub,
+    ValueAt,
+    Window,
+)
 from sqlglot import exp
 
 from .query_sql import (
@@ -72,20 +103,45 @@ POSITION_COLUMN = "position"
 GUARD_COLUMN = "_guarded_{}"
 HELD_DATE = "_sigmarail_date"
 
+#: Nodes that are unknown whenever an input is, so the history around one needs every session the
+#: history inside it does. ``all``, ``any``, ``if``, ``coalesce`` and ``is_known`` are not.
+STRICT_TYPES: tuple[type[Node], ...] = (
+    Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, Not, Add, Sub, Mul, Div, Min, Max, Abs, Pow, AsRaw)
+#: History nodes that pick or count sessions, so their value doesn't depend on the order of the rows.
+EXACT_HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Count, Since, ValueAt)
+EXACT_WINDOWS = ("max", "min")
+
 
 def has_history(query: Query) -> bool:
     """Whether ``query`` reads history nodes (ADR 0039)."""
     return any(isinstance(node, HISTORY_TYPES) for root in _roots(query) for node in _walk(root))
 
 
-def adds_over_sessions(query: Query) -> bool:
-    """Whether ``query`` reads a ``mean`` or ``sum`` over sessions, anywhere in its expressions.
+def why_range_can_differ(query: Query) -> str | None:
+    """Why a range statement's values could differ from the per-date ones; ``None`` when they can't.
 
-    Their range and per-date values can differ in the last digit, so a reader that needs the
-    per-date statement's exact values can't take them from a range statement.
+    Only what is known to be identical passes (the lists above), so a node added to the language
+    is read per date until it is put on one of them.
     """
-    return any(isinstance(node, Window) and node.fn in ("mean", "sum")
-               for root in _roots(query) for node in _walk(root))
+    for node in (n for root in _roots(query) for n in _walk(root) if isinstance(n, HISTORY_TYPES)):
+        if not (isinstance(node, EXACT_HISTORY_TYPES) or isinstance(node, Window) and node.fn in EXACT_WINDOWS):
+            return f"it reads {node.describe()}, which can differ in the last digit"
+        between = _hides_unknown(node)
+        if between is not None:
+            return (f"it looks back over sessions at “{between.title}”, which can be known "
+                    "before the stock has every session looked back at inside it")
+    return None
+
+
+def _hides_unknown(node: Node) -> Node | None:
+    """The first node below ``node`` that has history inside it and isn't one of ``STRICT_TYPES``."""
+    for _, child in node.children():
+        if isinstance(child, HISTORY_TYPES) or not any(isinstance(n, HISTORY_TYPES) for n in _walk(child)):
+            continue  # a history node is checked as the outer one of its own inputs
+        found = child if not isinstance(child, STRICT_TYPES) else _hides_unknown(child)
+        if found is not None:
+            return found
+    return None
 
 
 def _outer_history(roots: list[Node]) -> dict[str, Node]:
@@ -334,9 +390,9 @@ def held_rows_range_to_sql(
 __all__ = [
     "HELD_DATE",
     "POSITION_COLUMN",
-    "adds_over_sessions",
     "has_history",
     "held_rows_range_to_sql",
     "query_range_columns_sql",
     "query_range_to_sql",
+    "why_range_can_differ",
 ]
