@@ -1,8 +1,7 @@
 /** Four small accounts with figures worked by hand, for the accounts table's tests. */
-import type { Account, AccountHolding } from "./accountBook";
-import type { ValuePoint } from "./performance";
+import type { Account, AccountHolding, AccountSession } from "./accountBook";
 
-const sessions = (values: number[], spy: number[]): ValuePoint[] => values.map((value, i) => ({ date: `2026-12-0${i + 1}`, value, net_deposits: 0, spy_close: spy[i] }));
+const sessions = (values: number[], spy: number[]): AccountSession[] => values.map((value, i) => ({ date: `2026-12-0${i + 1}`, value, net_deposits: 0, spy_close: spy[i], supported: true }));
 const held = (symbol: string, value: number, deployment_id: string | null, yearly_dividends: number | null): AccountHolding => ({
   symbol,
   value,

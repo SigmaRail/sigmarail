@@ -27,7 +27,7 @@ const ACCOUNTS_QUERY = `
         broker
         paper
         cash
-        sessions { date value netDeposits spyClose }
+        sessions { date value netDeposits spyClose supported }
         holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends deploymentId }
       }
     }
@@ -44,7 +44,7 @@ type Served = {
     broker: string | null;
     paper: boolean;
     cash: number | null;
-    sessions: Array<{ date: string; value: number; netDeposits: number | null; spyClose: number | null }>;
+    sessions: Array<{ date: string; value: number; netDeposits: number | null; spyClose: number | null; supported: boolean }>;
     holdings: Array<{
       symbol: string | null;
       value: number | null;
@@ -71,7 +71,7 @@ export async function fetchAccounts(): Promise<StoredAccounts> {
       broker: account.broker ?? null,
       paper: account.paper,
       cash: account.cash ?? null,
-      sessions: account.sessions.map((point) => ({ date: point.date, value: point.value, net_deposits: point.netDeposits ?? null, spy_close: point.spyClose ?? null })),
+      sessions: account.sessions.map((point) => ({ date: point.date, value: point.value, net_deposits: point.netDeposits ?? null, spy_close: point.spyClose ?? null, supported: point.supported })),
       // No stored account is linked to a deployment, so none has a part of its own.
       parts: [],
       holdings: account.holdings.map((holding) => ({

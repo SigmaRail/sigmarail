@@ -5,7 +5,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
-import { accountFigures, holdingFacts, notCountedIn, olderValuesIn, realAccounts, totalOf, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
+import { accountFigures, holdingFacts, leavesOutValues, notCountedIn, olderValuesIn, realAccounts, totalOf, totalReturnFrom, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf, type Opened } from "../dashboard/accountsView";
@@ -324,15 +324,23 @@ export function notCountedWords(missing: number, of: number): string {
   return missing === 1 ? "1 account has no value yet and is left out." : `${missing} accounts have no value yet and are left out.`;
 }
 
+/** Said under the total when a counted account has a daily value its return can't include. */
+export const LEFT_OUT_WORDS = "Returns start after the latest daily value that doesn't agree with the account's own records.";
+
 function Total({ accounts }: { accounts: Account[] }) {
-  const points = totalOf(accounts);
+  const all = totalOf(accounts);
+  // The value is the latest of every session; a return keeps to the sessions every account's records support.
+  const from = totalReturnFrom(accounts);
+  const points = from === null ? [] : all.filter((point) => point.date >= from);
+  const leftOut = accounts.some(leavesOutValues);
   const older = olderValuesIn(accounts);
   // An account with no stored value adds nothing, so the total is named as the part it is.
   const missing = notCountedIn(accounts);
   const totalLabel = missing > 0 && missing < accounts.length ? `Total value, ${accounts.length - missing} of ${accounts.length} accounts` : "Total value";
   const performance = performanceOf(points);
-  const last = points[points.length - 1];
-  const before = points[points.length - 2];
+  const value = all.length > 0 ? all[all.length - 1].value : null;
+  const last = all[all.length - 1];
+  const before = points.length > 1 ? points[points.length - 2] : undefined;
   const change = last && before && last.net_deposits !== null ? last.value - before.value - last.net_deposits : null;
   const changeNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
   // The session's date is in the label, so an older day is never read as today.
@@ -350,7 +358,7 @@ function Total({ accounts }: { accounts: Account[] }) {
       testId="total"
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
-        <Figure label={totalLabel} value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
+        <Figure label={totalLabel} value={value === null ? UNKNOWN_CELL : ownMoney(value, { digits: 0 })} />
         <Figure label={sessionLabel} value={percentCell(performance.today)} />
         <Figure label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"} value={percentCell(performance.since_start)} />
         <Figure label="SPY, same dates" value={percentCell(performance.spy_since_start)} />
@@ -358,6 +366,11 @@ function Total({ accounts }: { accounts: Account[] }) {
       {older ? (
         <p data-testid="total-older" className="px-3 pb-1.5 text-[11px] text-ink-muted">
           {olderValuesWords(older)}
+        </p>
+      ) : null}
+      {leftOut ? (
+        <p data-testid="total-left-out" className="px-3 pb-1.5 text-[11px] text-ink-muted">
+          {LEFT_OUT_WORDS}
         </p>
       ) : null}
       {missing > 0 ? (

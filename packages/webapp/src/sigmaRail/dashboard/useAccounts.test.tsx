@@ -30,8 +30,8 @@ const ONE = {
       paper: false,
       cash: 250.5,
       sessions: [
-        { date: "2026-12-24", value: 1000, netDeposits: 0, spyClose: 100 },
-        { date: "2026-12-28", value: 1210, netDeposits: null, spyClose: null },
+        { date: "2026-12-24", value: 1000, netDeposits: 0, spyClose: 100, supported: true },
+        { date: "2026-12-28", value: 1210, netDeposits: null, spyClose: null, supported: false },
       ],
       holdings: [
         { symbol: "AAA", value: 600, today: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null, deploymentId: null },
@@ -61,8 +61,8 @@ describe("reading the stored accounts (issue 1659)", () => {
         paper: false,
         cash: 250.5,
         sessions: [
-          { date: "2026-12-24", value: 1000, net_deposits: 0, spy_close: 100 },
-          { date: "2026-12-28", value: 1210, net_deposits: null, spy_close: null },
+          { date: "2026-12-24", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
+          { date: "2026-12-28", value: 1210, net_deposits: null, spy_close: null, supported: false },
         ],
         // No stored account is linked to a deployment.
         parts: [],

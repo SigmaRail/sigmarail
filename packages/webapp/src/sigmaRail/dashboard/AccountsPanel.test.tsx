@@ -4,7 +4,7 @@ import { setPrivate } from "../lib/privacy";
 import type { Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { AccountsPanel } from "./AccountsPanel";
-import { olderSession } from "./AccountsTable";
+import { olderSession, returnFrom } from "./AccountsTable";
 import { accountsView, reloadAccountsView, setAccountsView } from "./accountsView";
 import * as read from "./useAccounts";
 
@@ -252,6 +252,10 @@ describe("the accounts table with Private on", () => {
     expect(olderSession("2026-12-03", "2026-12-03")).toBe("");
     expect(olderSession(null, "2026-12-03")).toBe("");
     expect(olderSession("2026-12-03", null)).toBe("");
+    // A return that leaves out earlier sessions says where it starts; one that leaves out none says nothing.
+    expect(returnFrom("2026-10-05", "2026-12-24")).toBe(" · since 5 Oct");
+    expect(returnFrom("2025-10-22", "2026-12-24")).toBe(" · since 22 Oct 2025");
+    expect(returnFrom(null, "2026-12-24")).toBe("");
     // Alone in the table, Beta's 2 Dec is the newest session, so no date is added; a search doesn't change which day is newest.
     show("accounts", [BETA]);
     expect(cells(screen.getByTestId("account-row"))[4]).toBe("+5.0%");

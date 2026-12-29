@@ -35,6 +35,12 @@ export function olderSession(own: string | null, newest: string | null): string 
   return ` · ${own.slice(0, 4) === newest.slice(0, 4) ? formatAxisDate(own, 0) : formatDate(own)}`;
 }
 
+/** The session a row's return starts from, short, when earlier sessions are left out of it. */
+export function returnFrom(from: string | null, last: string | null): string {
+  if (from === null) return "";
+  return ` · since ${last !== null && from.slice(0, 4) === last.slice(0, 4) ? formatAxisDate(from, 0) : formatDate(from)}`;
+}
+
 /** The newest stored session is often not today, so no figure is called today's. */
 export const LAST_SESSION = "Last session";
 
@@ -68,7 +74,7 @@ const FIGURES: Column[] = [
     cell: (figures, _whole, newest) => `${or(figures.today, (value) => formatPercent(value, SIGNED))}${olderSession(figures.last_session, newest)}`,
   },
   { field: "yield", label: "Yield", about: "A year of dividends at each holding's current rate, as a share of Total.", cell: (figures) => or(figures.yield, (value) => formatPercent(value, { digits: 1 })) },
-  { field: "since_start", label: "Return", about: "Return since the account's first session here, not counting deposits and withdrawals.", cell: (figures) => or(figures.since_start, (value) => formatPercent(value, SIGNED)) },
+  { field: "since_start", label: "Return", about: "Return since the account's first session here, not counting deposits and withdrawals.", cell: (figures) => `${or(figures.since_start, (value) => formatPercent(value, SIGNED))}${returnFrom(figures.return_from, figures.last_session)}` },
   { field: "spy", label: "SPY", about: "SPY's return over the same dates.", cell: (figures) => or(figures.spy, (value) => formatPercent(value, SIGNED)) },
 ];
 export const ALERTS_UNKNOWN = "alerts unknown";

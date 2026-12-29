@@ -40,6 +40,12 @@ export type AccountHolding = {
   yearly_dividends: number | null;
 };
 
+/** An account's value on one session, with whether the account's own records support it. */
+export type AccountSession = ValuePoint & {
+  /** False when the stored value does not agree with the value rebuilt from the account's holdings and activities: no return is worked out across it. */
+  supported: boolean;
+};
+
 export type Account = {
   account_id: string;
   name: string;
@@ -48,7 +54,7 @@ export type Account = {
   /** A paper account holds no real money and is never in a total. */
   paper: boolean;
   /** The whole account's value per session, with its deposits minus withdrawals. */
-  sessions: ValuePoint[];
+  sessions: AccountSession[];
   /** Its running deployments, and one part for what no deployment bought; empty while no deployment runs in it. They add up to the account. */
   parts: AccountPart[];
   /** Cash not in any holding; null when it is not known. */
@@ -128,6 +134,37 @@ export function totalOf(accounts: Account[]): ValuePoint[] {
   });
 }
 
+/**
+ * The sessions a return may be worked out over: the unbroken supported run that ends at the latest
+ * session. Empty when the latest session is not supported.
+ */
+export function supportedRun(sessions: AccountSession[]): AccountSession[] {
+  let start = sessions.length;
+  while (start > 0 && sessions[start - 1].supported) start -= 1;
+  return sessions.slice(start);
+}
+
+/** Whether the account has a session its return can't include. */
+export const leavesOutValues = (account: Account): boolean => account.sessions.some((point) => !point.supported);
+
+/**
+ * The first session from which every account with a value is supported up to its latest session,
+ * so a return of the total never crosses an unsupported value and no account joins inside it.
+ * Null when an account's latest session is not supported, or none has a session. An account that
+ * has never held anything adds nothing on any session, so it does not move the date.
+ */
+export function totalReturnFrom(accounts: Account[]): string | null {
+  let from: string | null = null;
+  for (const account of accounts) {
+    if (account.sessions.length === 0) continue;
+    const run = supportedRun(account.sessions);
+    if (run.length === 0) return null;
+    if (account.sessions.every((point) => point.value === 0)) continue;
+    if (from === null || run[0].date > from) from = run[0].date;
+  }
+  return from ?? accounts.flatMap((account) => account.sessions.slice(0, 1).map((point) => point.date)).sort()[0] ?? null;
+}
+
 /** The accounts counted in a total at a value older than the total's latest session, out of all of them. */
 export type OlderValues = { accounts: number; of: number; oldest: string };
 
@@ -161,14 +198,18 @@ export type AccountFigures = {
   spy: number | null;
   /** The date of the latest session the figures are from; null with no session. */
   last_session: string | null;
+  /** The session the return starts from, when earlier sessions are left out of it; null when none is, or no return can start. */
+  return_from: string | null;
 };
 
 /** The figures of an account, or of one part of it when `part` is given. */
 export function accountFigures(account: Account, part?: AccountPart): AccountFigures {
   const sessions = part ? part.sessions : account.sessions;
   const held = part ? account.holdings.filter((holding) => holding.deployment_id === part.deployment_id) : account.holdings;
-  const performance = performanceOf(sessions);
-  const total = performance.value;
+  // A part's values are the runner's own. An account's returns keep to the sessions its records support.
+  const run = part ? part.sessions : supportedRun(account.sessions);
+  const performance = performanceOf(run);
+  const total = sessions.length > 0 ? sessions[sessions.length - 1].value : null;
   const whole = total !== null && total > 0 ? total : null;
   const dividends = held.reduce<number | null>((sum, holding) => (sum === null || holding.yearly_dividends === null ? null : sum + holding.yearly_dividends), 0);
   const positions = held.reduce<number | null>((sum, holding) => (sum === null || holding.value === null ? null : sum + Math.abs(holding.value)), 0);
@@ -183,6 +224,7 @@ export function accountFigures(account: Account, part?: AccountPart): AccountFig
     since_start: performance.since_start,
     spy: performance.spy_since_start,
     last_session: sessions.length > 0 ? sessions[sessions.length - 1].date : null,
+    return_from: run.length > 0 && run.length < sessions.length ? run[0].date : null,
   };
 }
 

@@ -43,8 +43,8 @@ const EPSILON: Account = {
   paper: false,
   cash: null,
   sessions: [
-    { date: "2026-12-01", value: 1000, net_deposits: 0, spy_close: 100 },
-    { date: "2026-12-02", value: 1100, net_deposits: null, spy_close: 110 },
+    { date: "2026-12-01", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
+    { date: "2026-12-02", value: 1100, net_deposits: null, spy_close: 110, supported: true },
   ],
   parts: [],
   holdings: [
@@ -249,6 +249,29 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     expect(accounts.textContent).not.toMatch(/Example/);
   });
 
+  it("the total's return starts after a daily value the account's records don't support, and says so", async () => {
+    // Alpha's 800 on 1 Dec is not supported: the return is 3,100 over the 3,000 of 2 Dec, not over 2,800.
+    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i > 0 })) };
+    serveAccounts({ ...STORED, accounts: [alpha, BETA] });
+    renderMonitor([running]);
+    const total = await screen.findByTestId("total");
+    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
+    expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 2 Dec 2026", "+3.3%"]]);
+    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns start after the latest daily value that doesn't agree with the account's own records.");
+    // Alpha's own row starts on 2 Dec too: 1,000 over 900.
+    expect(within(screen.getByTestId("accounts")).getByText("+11.1% · since 2 Dec")).toBeTruthy();
+  });
+
+  it("the total has no return when an account's latest daily value is not supported, and still has its value", async () => {
+    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i < 2 })) };
+    serveAccounts({ ...STORED, accounts: [alpha, BETA] });
+    renderMonitor([running]);
+    const total = await screen.findByTestId("total");
+    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
+    expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "Unknown"], ["Return", "Unknown"]]);
+    expect(within(total).getByTestId("total-left-out")).toBeTruthy();
+  });
+
   it("the total is the real accounts on every session any of them has, says how old an older value is, and names its latest session by its date, never today", async () => {
     renderMonitor([running]);
     const total = await screen.findByTestId("total");
@@ -259,6 +282,7 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     expect(within(total).getByTestId("total-older").textContent).toBe("1 account is counted at an older value, from 2 Dec 2026.");
     // Every real account has a value, so nothing is said to be left out.
     expect(within(total).queryByTestId("total-missing")).toBeNull();
+    expect(within(total).queryByTestId("total-left-out")).toBeNull();
     fireEvent.click(within(total).getByRole("button", { name: "About All accounts" }));
     expect(screen.getByTestId("about-text").textContent).toBe(
       "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",

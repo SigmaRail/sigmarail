@@ -1,4 +1,4 @@
-import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, notCountedIn, olderValuesIn, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
+import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, notCountedIn, olderValuesIn, realAccounts, sortAccounts, supportedRun, totalOf, totalReturnFrom, type Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { performanceOf } from "./performance";
 
@@ -7,7 +7,7 @@ const account = (account_id: string, sessions: Array<[string, number, number | n
   name: account_id,
   broker: null,
   paper: false,
-  sessions: sessions.map(([date, value, net_deposits]) => ({ date, value, net_deposits, spy_close: 50 })),
+  sessions: sessions.map(([date, value, net_deposits]) => ({ date, value, net_deposits, spy_close: 50, supported: true })),
   parts: [],
   cash: null,
   holdings: [],
@@ -110,10 +110,66 @@ describe("the total when an account's deposits are not known (issue 1659)", () =
   });
 });
 
+describe("returns keep to the sessions the account's records support", () => {
+  /** Sessions on 1 Dec, 2 Dec and so on, with no deposits; SPY closes 100, 101, 102 and so on. */
+  const checked = (account_id: string, sessions: Array<[number, boolean]>, firstDay = 1): Account => ({
+    ...account(account_id, []),
+    sessions: sessions.map(([value, supported], i) => ({ date: `2026-12-0${firstDay + i}`, value, net_deposits: 0, spy_close: 100 + firstDay - 1 + i, supported })),
+  });
+
+  it("a value that is off for a stretch and then right again starts the return after the stretch", () => {
+    // 1,000, then two sessions stored 500 too high, then 1,050 and 1,155. Across them all the stored values give +15.5%.
+    const offset = checked("a", [[1000, true], [1500, false], [1500, false], [1050, true], [1155, true]]);
+    expect(supportedRun(offset.sessions).map((point) => point.date)).toEqual(["2026-12-04", "2026-12-05"]);
+    const figures = accountFigures(offset);
+    // The value is shown as it is stored; the return is 1,155 over 1,050, and SPY 104 over 103.
+    expect(figures.total).toBe(1155);
+    expect(figures.since_start).toBeCloseTo(0.1, 10);
+    expect(figures.today).toBeCloseTo(0.1, 10);
+    expect(figures.spy).toBeCloseTo(104 / 103 - 1, 10);
+    expect(figures.return_from).toBe("2026-12-04");
+  });
+
+  it("an account supported on every session says no earlier value is left out", () => {
+    const figures = accountFigures(checked("a", [[1000, true], [1100, true]]));
+    expect(figures.since_start).toBeCloseTo(0.1, 10);
+    expect(figures.return_from).toBeNull();
+  });
+
+  it("no return is known when the latest session is not supported, and the value is still shown", () => {
+    const figures = accountFigures(checked("a", [[1000, true], [1100, true], [1400, false]]));
+    expect(figures).toMatchObject({ total: 1400, today: null, since_start: null, spy: null, return_from: null, last_session: "2026-12-03" });
+  });
+
+  it("one supported session after an unsupported one has a start and no return yet", () => {
+    const figures = accountFigures(checked("a", [[1000, false], [1100, true]]));
+    expect(figures).toMatchObject({ total: 1100, today: null, since_start: null, spy: null, return_from: "2026-12-02" });
+  });
+
+  it("the total's return starts at the latest of the accounts' supported dates", () => {
+    const whole = checked("a", [[1000, true], [1010, true], [1020, true], [1030, true]]);
+    const later = checked("b", [[500, true], [900, false], [520, true], [530, true]]);
+    expect(totalReturnFrom([whole, later])).toBe("2026-12-03");
+    // An account that has never held anything adds nothing on any session: it does not move the date.
+    const empty = checked("c", [[0, true]], 4);
+    expect(totalReturnFrom([whole, later, empty])).toBe("2026-12-03");
+    // An account with no session is in no total.
+    expect(totalReturnFrom([whole, later, account("d", [])])).toBe("2026-12-03");
+    expect(totalReturnFrom([whole])).toBe("2026-12-01");
+    expect(totalReturnFrom([])).toBeNull();
+  });
+
+  it("the total has no return when an account's latest session is not supported", () => {
+    const whole = checked("a", [[1000, true], [1010, true]]);
+    const broken = checked("b", [[500, true], [900, false]]);
+    expect(totalReturnFrom([whole, broken])).toBeNull();
+  });
+});
+
 describe("an account's holdings", () => {
   const SESSIONS = [
-    { date: "2026-12-01", value: 900, net_deposits: 0, spy_close: 100 },
-    { date: "2026-12-02", value: 1000, net_deposits: 0, spy_close: 110 },
+    { date: "2026-12-01", value: 900, net_deposits: 0, spy_close: 100, supported: true },
+    { date: "2026-12-02", value: 1000, net_deposits: 0, spy_close: 110, supported: true },
   ];
   const book: Account = {
     account_id: "a",
@@ -195,7 +251,7 @@ describe("an account's row in the accounts table (issue 1654)", () => {
     expect(accountFigures(ALPHA, ALPHA.parts[1])).toMatchObject({ total: 700, holdings: 2, yield: null });
   });
   it("an account with no session has unknown figures, not zeros", () => {
-    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null, last_session: null });
+    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null, last_session: null, return_from: null });
     // Alpha's three sessions end on 3 Dec, Beta's two on 2 Dec.
     expect([accountFigures(ALPHA).last_session, accountFigures(BETA).last_session]).toEqual(["2026-12-03", "2026-12-02"]);
   });
