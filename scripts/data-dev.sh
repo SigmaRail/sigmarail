@@ -140,7 +140,10 @@ case "${1:-}" in
     id="$(container)"
     refuse_if_busy data-dev data-updater
     echo "Running the work folder's code as $(revision)." >&2
-    exec docker exec -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
+    # An argument that is just "-" means the module reads standard input.
+    stdin=""
+    for argument in "$@"; do [[ "$argument" != "-" ]] || stdin=1; done
+    exec docker exec ${stdin:+-i} -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
     ;;
   status)
     id="$(service_container data-dev)"

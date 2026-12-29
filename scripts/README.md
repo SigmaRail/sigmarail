@@ -109,6 +109,32 @@ container. Both containers share the `sigmarail_data_updater` volume, and so the
 lock and the logs. The image holds the installed dependencies: after a dependency change on
 `main`, run `data-updater.sh build` and `data-dev.sh up` again.
 
+A module that reads standard input is told so with `-`, and `run` passes the input on. The
+container sees no other host folder.
+
+### Broker accounts
+
+`python -m sigmarail.broker_sync` brings the `broker_*` tables, except `broker_trades`, up to date in
+two steps:
+
+- `fetch --out DIR` reads the linked accounts from SnapTrade and saves them in one owner-only file,
+  `DIR/broker-sync.json`. It needs SnapTrade's key and no ClickHouse, so it runs on the machine that
+  holds the key.
+- `load --from DIR [--write]` adds a saved fetch to the tables. Without `--write` it only prints the
+  counts. The Lead runs it, through `data-dev.sh run`.
+
+`DIR` must be a new folder outside any git checkout. From the work folder:
+
+```bash
+PYTHONPATH=src uv run --no-project --with snaptrade-python-sdk==13.5.12 \
+  python -m sigmarail.broker_sync fetch --out DIR
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh run sigmarail.broker_sync load --from - < DIR/broker-sync.json
+```
+
+Both exit with 1 when any request failed; `load` then leaves out that account's rows for that
+table and adds the rest. Loading one file twice adds nothing the second time. SnapTrade gives at
+most 90 days of orders, so a longer gap between fetches loses orders.
+
 While a staging fix is in development the nightly run is suspended: `data-updater.sh stop`.
 It is started again with `data-updater.sh up` when the owner and the Lead agree the tables
 are stable. `scripts/data-secrets.sh` holds the Keychain reads both scripts use.
