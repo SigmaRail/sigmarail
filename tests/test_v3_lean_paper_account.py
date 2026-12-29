@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail_lab.v3 import account_file, paper_account, paper_clock
+from sigmarail_lab.v3 import account_file, morning_splits, paper_account, paper_clock
 from sigmarail_lab.v3.decision import OrderIntent
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_minute_fills import _stubs
@@ -46,11 +46,12 @@ class _Runtime:
 
     def snapshot(self, fills=(), splits=None):
         return {"stops": {t: p.stop for t, p in self.book.positions.items()}, "fired": list(self.fired),
-                "pending": list(self.pending), "dates": list(self.dates)}
+                "pending": list(self.pending), "dates": list(self.dates), "splits": splits or {}}
 
     def restore(self, state):
         self.fired, self.pending, self.dates = (list(state.get(k, ())) for k in ("fired", "pending", "dates"))
-        self.book = types.SimpleNamespace(orders={}, positions={
+        self._held_splits = state.get("splits") or {}
+        self.book = types.SimpleNamespace(orders={}, last_prices={}, positions={
             t: types.SimpleNamespace(stop=stop, stop_attached=True) for t, stop in state["stops"].items()})
 
     def note_skipped_data_date(self, day):
@@ -75,13 +76,17 @@ class Paper(World):
             hours = security.Exchange.Hours
             hours.GetPreviousTradingDay = lambda t: self._session(t, -1)
             hours.GetNextTradingDay = lambda t: self._session(t, 1)
+        for holding in account_file.lean_holdings(saved) if saved is not None else ():
+            algorithm.Securities[self.broker.symbols[holding["symbol"]["value"]]].Price = holding["p"]
         self.at(*at)
         algorithm._package.package_hash = PACKAGE
         algorithm._package.hashes = {"package": PACKAGE}
         algorithm._runtime = _Runtime(dict(stops or {}))
         algorithm._state_key = "sigmarail/v3-state/d1.json"
-        algorithm.Log = lambda message: None
+        algorithm.Log, algorithm._corporate_actions = lambda message: None, []
         algorithm._open_account("d1")
+        algorithm._restore_splits()
+        algorithm.Portfolio.ApplySplit = self._apply_split
         filled = self.broker.fill
         self.broker.fill = lambda *fill: self._pay(filled, *fill)
 
@@ -98,6 +103,17 @@ class Paper(World):
         book = self.algorithm.Portfolio.CashBook if order.quantity > 0 else self.algorithm.Portfolio.UnsettledCashBook
         book["USD"].AddAmount(-quantity * price if order.quantity > 0 else quantity * price)
         fill(order_id, quantity, price)
+
+    def _apply_split(self, split, security, live, mode):
+        """LEAN's ``SecurityPortfolioManager.ApplySplit`` (fork b1fb2e251): the shares rounded down, the
+        price times the factor, and cash at the new price for the part of a share left over."""
+        assert live and mode == "raw" and security is self.algorithm.Securities[split.Symbol]
+        ticker = split.Symbol.Value
+        whole = self.broker.positions[ticker] / split.SplitFactor
+        self.broker.positions[ticker] = int(whole + 1e-9)
+        security.Price *= split.SplitFactor
+        left = whole - self.broker.positions[ticker]
+        self.algorithm.Portfolio.CashBook["USD"].AddAmount(left * security.Price if left > 1e-6 else 0.0)
 
     def _set_price(self, name, bar):
         self.lean_price[name] = bar
@@ -131,6 +147,13 @@ def paper(harness, tmp_path, monkeypatch):  # noqa: F811
     harness.TradeBar = lambda start, symbol, o, h, low, c, volume, period: types.SimpleNamespace(
         Time=start, EndTime=start + period, Symbol=symbol, Open=o, High=h, Low=low, Close=c, Volume=volume)
     harness.Tick = types.SimpleNamespace
+    harness.Split = lambda symbol, day, price, factor, kind: types.SimpleNamespace(
+        Symbol=symbol, Time=day, ReferencePrice=price, SplitFactor=factor, Type=kind)
+    harness.DataNormalizationMode = types.SimpleNamespace(Raw="raw")
+    monkeypatch.setattr(harness, "_PROJECT_ROOT", tmp_path / "PROJECT")
+    for days in range(14):  # each morning's list has no split, unless a test writes another
+        day = WED + timedelta(days=days)
+        morning_splits.write_list(tmp_path / "PROJECT", day, WED - timedelta(days=30), ())
     for name in ("RESULTS_DIR", "MONITOR_DIR"):
         monkeypatch.setattr(harness, name, tmp_path / name)
         (tmp_path / name).mkdir()
@@ -138,6 +161,7 @@ def paper(harness, tmp_path, monkeypatch):  # noqa: F811
     def start(day, clock, trades=None, **account):
         made = Paper(harness, tmp_path / "RESULTS_DIR", (day, clock), **account)
         made.results, made.monitor = tmp_path / "RESULTS_DIR", tmp_path / "MONITOR_DIR"
+        made.project = tmp_path / "PROJECT"
         made.trades.update(trades or {})
         return made
     return start
