@@ -325,7 +325,7 @@ export function notCountedWords(missing: number, of: number): string {
 }
 
 /** Said under the total when a counted account has a daily value its return can't include. */
-export const LEFT_OUT_WORDS = "Returns start after the latest daily value that doesn't agree with the account's own records.";
+export const LEFT_OUT_WORDS = "Returns leave out earlier days whose daily value doesn't match the account's own records.";
 
 function Total({ accounts }: { accounts: Account[] }) {
   const all = totalOf(accounts);

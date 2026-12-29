@@ -84,7 +84,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
       Invested: "The value of all positions, long plus short, as a share of Total. Above 100% means the account is borrowing.",
       "Last session": "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
       Yield: "A year of dividends at each holding's current rate, as a share of Total.",
-      Return: "Return since the account's first session here, not counting deposits and withdrawals.",
+      Return: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted.",
       SPY: "SPY's return over the same dates.",
       Deployments: "How many deployments are running in the account.",
     };

@@ -257,9 +257,10 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const total = await screen.findByTestId("total");
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 2 Dec 2026", "+3.3%"]]);
-    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns start after the latest daily value that doesn't agree with the account's own records.");
+    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns leave out earlier days whose daily value doesn't match the account's own records.");
     // Alpha's own row starts on 2 Dec too: 1,000 over 900.
-    expect(within(screen.getByTestId("accounts")).getByText("+11.1% · since 2 Dec")).toBeTruthy();
+    // The figure and its date stay on one line.
+    expect(within(screen.getByTestId("accounts")).getByText("+11.1% · since 2 Dec").closest("td")!.className).toContain("whitespace-nowrap");
   });
 
   it("the total has no return when an account's latest daily value is not supported, and still has its value", async () => {
