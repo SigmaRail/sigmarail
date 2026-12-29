@@ -7,17 +7,19 @@ import { startDate, type DeploymentSelection } from "./useDeployments";
 export const NO_DEPLOYMENT = "No deployment is running.";
 export const RETURN_NOT_SERVED = "Its return is not available yet.";
 
-function Half({ label, onOpen, opens, testId, children }: { label: string; onOpen: () => void; opens: string; testId: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={opens}
-      data-testid={testId}
-      className="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-surface-sunk sm:px-4"
-    >
+function Half({ label, onOpen, opens, testId, children }: { label: string; onOpen?: () => void; opens: string; testId: string; children: ReactNode }) {
+  const body = (
+    <>
       <span className="text-[10px] font-medium uppercase tracking-wide text-ink-faint">{label}</span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-ink">{children}</span>
+    </>
+  );
+  const shape = "flex min-w-0 flex-1 flex-col items-start gap-0.5 px-3 py-2 text-left sm:px-4";
+  // The half for the page the person is on opens nothing, so it is not a button.
+  if (!onOpen) return <div data-testid={testId} className={shape}>{body}</div>;
+  return (
+    <button type="button" onClick={onOpen} aria-label={opens} data-testid={testId} className={`${shape} hover:bg-surface-sunk`}>
+      {body}
     </button>
   );
 }
@@ -38,8 +40,9 @@ export function DeploymentStrip({
   /** The stored market figures by session, oldest first; empty while they load. */
   days: MarketDay[];
   asOf: string;
-  onOpenDashboard: () => void;
-  onOpenMarket: () => void;
+  /** Left out on the page the half would open. */
+  onOpenDashboard?: () => void;
+  onOpenMarket?: () => void;
 }) {
   const { selected, deployments, query, nameOf } = selection;
   const started = startDate(selected);

@@ -8,7 +8,9 @@ import {
   stockPath,
   strategyIrIdFromPath,
   strategyPath,
+  movedPath,
   tabForPath,
+  TAB_PATHS,
 } from "./routes";
 
 describe("strategyPath / strategyIrIdFromPath", () => {
@@ -99,5 +101,17 @@ describe("chart address date (issues #473, #514)", () => {
 
   it("drops an edited screen's query, so it doesn't follow the person to Strategies (#1142)", () => {
     expect(chartSearch("?template=high_rs&q=%7B%22type%22%3A%22query%22%7D&view=list&new=blank", today, today)).toBe("new=blank");
+  });
+});
+
+describe("Dashboard took over the Monitor page", () => {
+  it("has one address, and the old one is sent to it", () => {
+    expect(TAB_PATHS.monitor).toBe("/dashboard");
+    expect(tabForPath("/dashboard")).toBe("monitor");
+    expect(tabForPath("/en/dashboard")).toBe("monitor");
+    expect(movedPath("/monitor")).toBe("/dashboard");
+    expect(movedPath("/en/monitor")).toBe("/dashboard");
+    expect(movedPath("/dashboard")).toBeNull();
+    expect(movedPath("/market")).toBeNull();
   });
 });

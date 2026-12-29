@@ -126,7 +126,7 @@ export const SECTION_NAMES: Record<WorkbenchTab, string> = {
   runs: "Backtests",
   optimize: "Optimize",
   deploy: "Deploy",
-  monitor: "Monitor",
+  monitor: "Dashboard",
 };
 
 export type TabDescription = {

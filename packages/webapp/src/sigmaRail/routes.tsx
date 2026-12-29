@@ -12,7 +12,8 @@ export const TAB_PATHS: Record<WorkbenchTab, string> = {
   runs: "/backtests",
   optimize: "/optimize",
   deploy: "/deploy",
-  monitor: "/monitor",
+  // Dashboard took over the Monitor page; the tab keeps its id, and the old address still opens it.
+  monitor: "/dashboard",
   market: "/market",
 };
 
@@ -26,6 +27,7 @@ const SEGMENT_TO_TAB: Record<string, WorkbenchTab> = {
   backtests: "runs",
   optimize: "optimize",
   deploy: "deploy",
+  dashboard: "monitor",
   monitor: "monitor",
   market: "market",
 };
@@ -43,6 +45,11 @@ function routeSegments(pathname: string): string[] {
   const segments = pathname.split("/").filter(Boolean);
   if (segments[0] && !STUDIO_PAGES.has(segments[0])) segments.shift();
   return segments;
+}
+
+/** Where an address that has moved now lives; null for every other address. Monitor became Dashboard. */
+export function movedPath(pathname: string): string | null {
+  return routeSegments(pathname)[0] === "monitor" ? TAB_PATHS.monitor : null;
 }
 
 /** Map a URL pathname back to the active workbench tab (defaults to screens). */

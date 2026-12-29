@@ -24,7 +24,7 @@ const PAGE_NAMES = [
   'Runs',
   'Optimize',
   'Deploy',
-  'Monitor',
+  'Dashboard',
   'Profile',
 ];
 

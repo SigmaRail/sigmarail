@@ -14,7 +14,7 @@ export const WORKBENCH_TABS: { id: WorkbenchTab; label: string; icon: string }[]
   { id: "runs", label: "Backtests", icon: "📊" },
   { id: "optimize", label: "Optimize", icon: "⚡" },
   { id: "deploy", label: "Deploy", icon: "🚀" },
-  { id: "monitor", label: "Monitor", icon: "🛡️" },
+  { id: "monitor", label: "Dashboard", icon: "🛡️" },
 ];
 
 export function TopBar({

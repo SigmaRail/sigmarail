@@ -78,6 +78,7 @@ export const App = () => {
             <Route path="backtests/*" element={<SigmaRailWorkbench />} />
             <Route path="optimize/*" element={<SigmaRailWorkbench />} />
             <Route path="deploy/*" element={<SigmaRailWorkbench />} />
+            <Route path="dashboard/*" element={<SigmaRailWorkbench />} />
             <Route path="monitor/*" element={<SigmaRailWorkbench />} />
           </Route>
 

@@ -322,7 +322,7 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
   );
 }
 
-function DeploymentMonitor({
+export function DeploymentMonitor({
   deploymentId,
   summary,
   name,

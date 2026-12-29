@@ -206,7 +206,7 @@ export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard
         <PageHeadline header="Market" subheader="The measures you follow, and what each crossed since the session before." className="space-y-1" />
         <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </header>
-      <DeploymentStrip selection={selection} days={days} asOf={asOf} onOpenDashboard={onOpenDashboard} onOpenMarket={() => undefined} />
+      <DeploymentStrip selection={selection} days={days} asOf={asOf} onOpenDashboard={onOpenDashboard} />
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
         {status.kind !== "ready" ? (
           <PanelState size="inline" testId="market-state" status={status} />
