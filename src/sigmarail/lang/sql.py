@@ -358,6 +358,10 @@ def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expressio
 # all, the same as one with a 50-session frame; three levels take 2.0 s; five nested
 # 500-session nodes in one query take 7.1 s and 875 MB. The cost follows the rows read and the
 # number of nodes, not the frame length, so the 504-session lookback cap is the bound.
+# Those times are from before ``mean`` and ``sum`` added whole numbers (#1646), which takes a
+# statement about 2.4 times as long: on 3,000 tickers by 504 sessions, a 480-session mean went from
+# 0.085 to 0.207 s, and a max over a 200-session mean from 0.158 to 0.387 s (one run each,
+# synthetic data).
 
 
 def _series(n: Node, lo: _Lowering) -> HistorySeries:
@@ -451,7 +455,8 @@ _WINDOW_SQL = {"max": "max", "min": "min", "std": "stddevPopStable"}
 # * at 1e42 or above, infinite or not a number, it counts as unknown, and so does the result.
 #   Below that, MAX_HISTORY_SESSIONS (504) values total under 6.4e74, and an Int256 holds 5.7e76;
 # * digits below 2^-100 (7.9e-31) are cut, which no value of 2^-48 (3.6e-15) or more has. If every
-#   value in the window is that small the cut could show, so when the largest size is 1e-21 or
+#   value in the window is smaller than that, the cut can show in the result, from about the 10th
+#   digit at 1e-21 (three of 1.1e-21 average 1.0999999998e-21). When the largest size is 1e-21 or
 #   less and isn't 0, the result is unknown;
 # * ClickHouse's own conversion of a large float to Int256 is right to about 1 part in 2^63, some
 #   1,000 times finer than a float. It gives one float the same whole number every time.

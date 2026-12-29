@@ -9,9 +9,11 @@
 ## Decision
 
 1. **The per-date statement defines the result.** A date's `members` are the rows of the Universe query at that `as_of`. Its `others` are the rows of 0041 rules 1 to 3 at that `as_of`: each held ticker's own fields, its ranks placed against that date's population. How many statements compute them is an implementation matter.
-2. **The capture doesn't change.** For the same data, a run's capture is the same to the byte however it was read, so its content hash, its `query_sql_hash` and its version stay as they are. A `mean` or `sum` over sessions adds whole numbers, in the per-date statements and the month ones alike: each value times 2^100, as an `Int256`. A total of whole numbers is the same in any order, where a total of floats is not. A few values can't be held that way, and then the result is unknown, never a wrong number:
+2. **The capture doesn't change.** For the same data, a run's capture is the same to the byte however it was read, so its content hash, its `query_sql_hash` and its version stay as they are. A `mean` or `sum` over sessions adds whole numbers, in the per-date statements and the month ones alike: each value times 2^100, as an `Int256`. A total of whole numbers is the same in any order, where a total of floats is not. The result is unknown when a value can't be held that way:
    - a value of 1e42 or more in size, infinity or not-a-number, anywhere in the window;
-   - a window whose largest value in size is 1e-21 or less and isn't 0. Beside a larger value, digits below 2^-100 (about 8e-31) are cut.
+   - a window whose largest value in size is 1e-21 or less and isn't 0.
+
+   Digits below 2^-100 (about 8e-31) are cut from each value. A value of 3.6e-15 or more in size has none. When every value in the window is between about 1e-21 and 3.6e-15, the cut can show in the result, from about the 10th digit at the small end: three sessions of 1.1e-21 average 1.0999999998e-21. It is the same cut however the rows are read.
 
    The exception to this rule is a `std` over sessions: even two per-date reads of the same data can differ there in the last digit, so rule 3 leaves those queries as they were.
 3. **A query that could differ is read per date.** If a query's range statements can't be written, or a value could differ from the per-date one even in the last digit, the whole run uses the per-date statements. That is decided before anything is read, and the run's log says which way was used and why. A query is read by month only when everything it reads over sessions is on a list of what is known to be identical, so a node added to the language is read per date until it is put on the list. Today two things are read per date:
@@ -36,5 +38,5 @@ Rejected alternatives:
 - A paper session still reads its one date with the per-date statements ([0099](0099-live-session-inputs.md)).
 - A change to the lowering must keep the range and per-date statements equal, value for value. The tests compare them on every date of their fixtures, and compare whole captures.
 - Adding whole numbers moved some averages and totals in about the 16th digit, once. A stock exactly at a limit or a tie can change place. Finished runs keep the data they captured ([0014](0014-run-input-capture.md)).
-- It also changed the statement text, and so the `query_sql_hash`, of every query with a `mean` or `sum` over sessions. A paper deployment with such a query that had already captured a session refuses its next one ([0099](0099-live-session-inputs.md)).
+- It also changed the statement text, and so the `query_sql_hash`, of every query with a `mean` or `sum` over sessions. A paper deployment with such a query that was packaged before the change skips every session after it until it is redeployed, whether or not it had captured one: its package holds the old hash, and each session's file must carry the same one ([0099](0099-live-session-inputs.md)).
 - A strategy whose Universe query is read per date under rule 3 reads no faster than before.
