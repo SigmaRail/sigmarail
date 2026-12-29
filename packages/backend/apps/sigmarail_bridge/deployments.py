@@ -80,7 +80,9 @@ _VALIDATOR_REJECTED_NEXT = (
 #: never a code, field name or record number. ``detail`` keeps the technical reason.
 REFUSAL_WORDS = {
     "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
-    "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
+    "deployment_limit": (f"At most {MAX_RUNNING} paper deployments run at once. A stop and sell that is waiting for another stop "
+                         f"and sell to finish counts as one of the {MAX_RUNNING}. Stop a deployment, or wait for the stop "
+                         "and sell to end, then start this one."),
     "strategy_already_deployed": ("This strategy already has a paper deployment running or starting. Stop that one "
                                   "before you start another."),
     "cash_missing": ("The deployment wasn't started because it has no starting cash. Enter an amount in US dollars, "

@@ -424,12 +424,12 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "liquidation_failed" && answered) {
     return {
       tone: "warn",
-      text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
+      text: "Stopped, but the sale failed and nothing was sold. Its alert says what to do.",
     };
   }
   // The broker may have taken the sale, so this claims neither (#1578).
   if (status === "liquidation_unknown" && answered) {
-    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." };
+    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Its alert says what to check first." };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
@@ -661,27 +661,18 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "liquidated":
       return {
         what: "The stop and sell is done",
-        did: "The broker canceled the account's open orders and closed every position. The deployment has ended.",
+        did: "Its waiting orders and protective stops were cancelled and everything it held was sold. The strategy is stopped.",
         act: false,
       };
-    case "partially_liquidated": {
-      const held = /still held: (.*?)\. Ask for another/.exec(message)?.[1];
-      return {
-        what: `The stop and sell finished only in part${held ? `: still held ${held}` : ""}`,
-        did: "The broker canceled the open orders and sold the rest. Ask for another stop and sell to try again.",
-        act: true,
-      };
-    }
+    case "partially_liquidated":
     case "liquidation_failed":
-      return {
-        what: "The stop and sell failed, so nothing was sold",
-        did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
-        act: true,
-      };
     case "liquidation_unknown":
+      // The alert says what happened, what is still held and what to do: Studio adds no second
+      // wording that could drift from it (#1582). One without its text reads as any other alert.
+      if (message.trim()) return { what: message.trim(), did: "", act: true };
       return {
-        what: "The stop and sell isn't confirmed: the positions may or may not be sold",
-        did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
+        what: `${ticker}the ${alert.source === "runner" ? "paper runner" : "engine"} raised an alert`,
+        did: "Its full text is kept in the deployment's record.",
         act: true,
       };
     case "liquidate_failed":

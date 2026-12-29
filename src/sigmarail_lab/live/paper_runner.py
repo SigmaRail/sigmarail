@@ -179,9 +179,9 @@ SELL_NOTHING = (
     "strategy is stopped.")
 SELL_PARTLY = (
     "Stop and sell sold only part of the account, and the strategy is stopped. Still held: {held}. A holding is left "
-    "when no price came for it before the close, when its sale filled only in part, or when SigmaRail wasn't trading "
-    "it that day. Nothing fills while the strategy is stopped, so a protective stop that is still in place doesn't "
-    "sell either. Press Stop and sell again to try in the next regular session.")
+    "when no price came for it before the close, when its sale was refused or filled only in part, or when its "
+    "protective stop couldn't be cancelled that day. Nothing fills while the strategy is stopped, so a protective "
+    "stop that is still in place doesn't sell either. Press Stop and sell again to try in the next regular session.")
 SELL_UNKNOWN = (
     "The strategy is stopped, but SigmaRail can't tell whether everything was sold: the saved account doesn't "
     "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then press "

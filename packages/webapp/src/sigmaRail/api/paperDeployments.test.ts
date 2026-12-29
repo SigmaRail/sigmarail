@@ -97,10 +97,10 @@ describe("paper deployments client (#883)", () => {
     expect(runnerWords({ ...heard, runner_status: "partially_liquidated" }, now).text)
       .toMatch(/some positions weren't sold\. Sell can be asked for again\.$/);
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed" }, now))
-      .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker." });
+      .toEqual({ tone: "warn", text: "Stopped, but the sale failed and nothing was sold. Its alert says what to do." });
     // The broker may have taken the sale, so nothing here says whether it sold (#1578).
     expect(runnerWords({ ...heard, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown" }, now))
-      .toEqual({ tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." });
+      .toEqual({ tone: "warn", text: "Stopped, but the sale isn't confirmed. Its alert says what to check first." });
     expect(runnerWords({ ...asked, runner_status: "stopped", heartbeat_at: "2026-12-09T20:00:00Z" }, now).text)
       .toBe("Requested, waiting for the runner");
     expect(runnerWords({ ...heard, runner_status: "running" }, now).text).toBe("Running");
@@ -258,22 +258,20 @@ describe("paper deployments client (#883)", () => {
     expect(canRestart({ ...base, runner_status: "failed", holds_slot: false, ended: true })).toBe(true);
   });
 
-  it("says each sale's ending in its own words", () => {
-    // A sale the broker refused in part ends the deployment, and another can be asked for (#917 item 1).
-    const words = alertWords({ at: "", source: "runner", kind: "partially_liquidated",
-      message: "stop and sell: the broker's open orders canceled and AAPL closed; still held: MSFT (asset not tradable). Ask for another stop and sell to try again." });
-    expect(words.what).toBe("The stop and sell finished only in part: still held MSFT (asset not tradable)");
-    expect(words.act).toBe(true);
-    // A sale that couldn't run ends liquidation_failed: nothing sold, and it is sold at the broker (#1578).
-    expect(alertWords({ at: "", source: "runner", kind: "liquidation_failed", ticker: null, session: null, message: runnerAlerts.liquidation_failed })).toEqual({
-      what: "The stop and sell failed, so nothing was sold",
-      did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
-      act: true,
-    });
-    expect(alertWords({ at: "", source: "runner", kind: "liquidation_unknown", ticker: null, session: null, message: runnerAlerts.liquidation_unknown })).toEqual({
-      what: "The stop and sell isn't confirmed: the positions may or may not be sold",
-      did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
-      act: true,
+  it("says each sale's ending in the alert's own sentences, and marks it as needing the person (#1582)", () => {
+    const ended = (kind: string, message: string) => alertWords({ at: "", source: "runner", kind, ticker: null, session: null, message });
+    expect(ended("partially_liquidated", runnerAlerts.sell_partly)).toEqual({ what: runnerAlerts.sell_partly, did: "", act: true });
+    expect(ended("partially_liquidated", runnerAlerts.sell_engine_partly)).toEqual({ what: runnerAlerts.sell_engine_partly, did: "", act: true });
+    expect(ended("liquidation_failed", runnerAlerts.sell_engine_failed)).toEqual({ what: runnerAlerts.sell_engine_failed, did: "", act: true });
+    expect(ended("liquidation_failed", runnerAlerts.liquidation_failed)).toEqual({ what: runnerAlerts.liquidation_failed, did: "", act: true });
+    expect(ended("liquidation_unknown", runnerAlerts.sell_unknown)).toEqual({ what: runnerAlerts.sell_unknown, did: "", act: true });
+    // An alert kept without its text claims nothing about the sale.
+    expect(ended("liquidation_unknown", " ")).toEqual({
+      what: "the paper runner raised an alert", did: "Its full text is kept in the deployment's record.", act: true });
+    expect(ended("liquidated", runnerAlerts.sell_done)).toEqual({
+      what: "The stop and sell is done",
+      did: "Its waiting orders and protective stops were cancelled and everything it held was sold. The strategy is stopped.",
+      act: false,
     });
   });
 
@@ -321,8 +319,8 @@ describe("paper deployments client (#883)", () => {
   });
 
   it("shows the server's refusal sentence, the MCP's too, and one fallback when none came", () => {
-    expect(refusalSentence({ message: "At most 2 paper deployments run at once. Stop one first." }))
-      .toBe("At most 2 paper deployments run at once. Stop one first.");
+    expect(refusalSentence({ message: "At most 2 paper deployments run at once. A stop and sell that is waiting for another stop and sell to finish counts as one of the 2. Stop a deployment, or wait for the stop and sell to end, then start this one." }))
+      .toBe("At most 2 paper deployments run at once. A stop and sell that is waiting for another stop and sell to finish counts as one of the 2. Stop a deployment, or wait for the stop and sell to end, then start this one.");
     expect(refusalSentence({ message: "  " })).toBe(REFUSAL_FALLBACK);
   });
 
