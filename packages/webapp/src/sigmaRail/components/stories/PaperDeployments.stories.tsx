@@ -162,7 +162,7 @@ export default { title: "SigmaRail/Paper deployments (#942)" };
 
 export const MonitorRows = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK, SALE_GAVE_UP]}>
-    <DashboardView asOf="" availableDates={[]} onSelectDate={() => undefined} onModeChange={() => undefined} onOpenMarket={() => undefined} />
+    <DashboardView asOf="" onModeChange={() => undefined} />
   </Frame>
 );
 MonitorRows.storyName = "Dashboard: a failing version check, and a sale that gave up";

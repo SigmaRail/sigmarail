@@ -51,6 +51,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { ownText } from "../lib/privacy";
 import { PanelState, panelStatus } from "./PanelState";
 
 /**
@@ -135,9 +136,9 @@ export function DeploymentRow({
     queryFn: () => fetchPaperDeployment(deployment.deployment_id),
     enabled: saleFailed,
   });
-  const failure = saleFailed
-    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message
-    : null;
+  const said = saleFailed ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message : null;
+  // The runner's own sentence, without any amount in it while Private is on.
+  const failure = said ? ownText(said) : said;
   return (
     <Button
       type="button"
@@ -258,7 +259,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
           <span className="font-medium">{sessionDay(line.session)}</span>
-          {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
+          {line.skipped ? `: skipped, ${ownText(skipReasonWords(line.reason, "paper"))}` : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>

@@ -1,4 +1,4 @@
-import { crossingWords, industryMoves, MEASURES, measureReading, measuresRead, sessionReturn, type MarketDay } from "./measures";
+import { crossingWords, industryMoves, MEASURES, measureReading, measuresRead, type MarketDay } from "./measures";
 
 const day = (date: string, values: Record<string, number | null>): MarketDay => ({ date, values });
 const measure = (id: string) => MEASURES.find((m) => m.id === id)!;
@@ -33,18 +33,6 @@ describe("a measure's reading on a session", () => {
   it("reads the latest stored session on or before the chosen date", () => {
     expect(measureReading(measure("spy-50d"), DAYS, "2026-12-27")).toMatchObject({ date: "2026-12-24", value: 104 });
     expect(measureReading(measure("spy-50d"), DAYS, "2026-12-01")).toMatchObject({ date: null, value: null, crossing: "unknown" });
-  });
-});
-
-describe("a return between two sessions", () => {
-  it("is the change in SPY's close from the first session on or after the start", () => {
-    // 104 / 102 - 1
-    expect(sessionReturn(DAYS, "spy_close", "2026-12-22", "2026-12-24")).toEqual({ from: "2026-12-22", to: "2026-12-24", value: 104 / 102 - 1 });
-  });
-
-  it("is unknown when a close is missing", () => {
-    expect(sessionReturn([day("2026-12-22", { spy_close: null }), DAYS[3]], "spy_close", "2026-12-22", "2026-12-24").value).toBeNull();
-    expect(sessionReturn(DAYS, "spy_close", "2027-01-04", "2027-01-05")).toEqual({ from: null, to: null, value: null });
   });
 });
 

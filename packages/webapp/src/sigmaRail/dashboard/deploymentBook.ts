@@ -58,9 +58,3 @@ export function returnsSinceStart(points: AccountPoint[]): ReturnPoint[] {
     spy: point.spy_close === null || spyStart === null || !(spyStart > 0) ? null : point.spy_close / spyStart - 1,
   }));
 }
-
-export function alertCountWords(count: number | undefined): string {
-  if (count === undefined) return "Alerts unknown";
-  if (count === 0) return "No alerts";
-  return count === 1 ? "1 alert" : `${count} alerts`;
-}

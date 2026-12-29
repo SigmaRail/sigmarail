@@ -1,39 +1,13 @@
 /**
- * The paper deployments and the one selected, shared by the Dashboard and Market pages
- * (issue 1654). The selection is kept for the browser session so it carries between the pages.
+ * The paper deployments the Dashboard lists (issue 1654), and the market measures one deployment's
+ * rules read. Kept apart from the layout so another panel can read the same data.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchBacktestRuns, fetchBacktestSpecDetail } from "../api/backtests";
 import { fetchPaperDeployments, type PaperDeployment } from "../api/paperDeployments";
 import { measuresRead } from "../market/measures";
-
-const SELECTED_KEY = "sigmarail.dashboard.deployment";
-
-function storedSelection(): string | null {
-  try {
-    return window.sessionStorage.getItem(SELECTED_KEY);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The deployment to show: the one the person chose while it is still listed; else the only one;
- * else the first the runner holds a slot for; else none, and the person chooses.
- */
-export function chooseDeployment(deployments: Array<Pick<PaperDeployment, "deployment_id" | "holds_slot">>, chosen: string | null): string | null {
-  if (chosen && deployments.some((d) => d.deployment_id === chosen)) return chosen;
-  if (deployments.length === 1) return deployments[0].deployment_id;
-  return deployments.find((d) => d.holds_slot)?.deployment_id ?? null;
-}
-
-/** The session a deployment was started on, as a date; null when its start is not on record. */
-export function startDate(deployment: Pick<PaperDeployment, "created_at"> | null | undefined): string | null {
-  const at = deployment?.created_at;
-  return at && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null;
-}
 
 export function useDeployments() {
   // The same list, read the same way, as Deploy's monitor: one status for both.
@@ -51,23 +25,10 @@ export function useDeployments() {
     for (const run of runsQuery.data ?? []) if (run.ir_id && run.spec_title) byStrategy[run.ir_id] = run.spec_title;
     return byStrategy;
   }, [runsQuery.data]);
-  const [chosen, setChosen] = useState<string | null>(storedSelection);
   const deployments = useMemo(() => query.data ?? [], [query.data]);
-  const selectedId = chooseDeployment(deployments, chosen);
-  const selected = deployments.find((d) => d.deployment_id === selectedId) ?? null;
-  const select = useCallback((deploymentId: string) => {
-    setChosen(deploymentId);
-    try {
-      window.sessionStorage.setItem(SELECTED_KEY, deploymentId);
-    } catch {
-      // The choice still holds for this page.
-    }
-  }, []);
   const nameOf = useCallback((d: PaperDeployment | null) => (d?.ir_id ? names[d.ir_id] : undefined), [names]);
-  return { query, runsQuery, deployments, selected, selectedId, select, nameOf };
+  return { query, runsQuery, deployments, nameOf };
 }
-
-export type DeploymentSelection = ReturnType<typeof useDeployments>;
 
 export type RulesRead =
   | { kind: "none" }

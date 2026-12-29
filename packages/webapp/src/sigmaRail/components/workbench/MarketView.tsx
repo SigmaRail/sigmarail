@@ -1,12 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useMemo, useState } from "react";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { STRENGTH_PERIODS, type StrengthPeriod } from "../../api/marketData";
-import { DeploymentStrip } from "../../dashboard/DeploymentStrip";
-import { startDate, useDeployments, useRulesRead } from "../../dashboard/useDeployments";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import {
   crossingWords,
@@ -177,22 +174,13 @@ interface MarketViewProps {
   /** The stored sessions, newest first. */
   availableDates: string[];
   onSelectDate: (date: string) => void;
-  onOpenDashboard: () => void;
 }
 
-export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard }: MarketViewProps) {
-  const location = useLocation();
-  const asked = new URLSearchParams(location.search).get("measure");
-  const [measureId, setMeasureId] = useState<string>(() => measureById(asked)?.id ?? MEASURES[0].id);
-  useEffect(() => {
-    const next = measureById(asked);
-    if (next) setMeasureId(next.id);
-  }, [asked]);
+export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewProps) {
+  const [measureId, setMeasureId] = useState<string>(MEASURES[0].id);
   const measure = measureById(measureId) ?? MEASURES[0];
 
-  const selection = useDeployments();
-  const rules = useRulesRead(selection.selected);
-  const { context, sp500, days } = useMarketDays(asOf, startDate(selection.selected));
+  const { context, sp500, days } = useMarketDays(asOf);
   const status = panelStatus(context, {
     what: "the market's stored figures",
     empty: (rows) => (rows.length === 0 ? { text: `No market figures are stored on or before ${formatDate(asOf)}.` } : null),
@@ -206,7 +194,6 @@ export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard
         <PageHeadline header="Market" subheader="The measures you follow, and what each crossed since the session before." className="space-y-1" />
         <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </header>
-      <DeploymentStrip selection={selection} days={days} asOf={asOf} onOpenDashboard={onOpenDashboard} />
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
         {status.kind !== "ready" ? (
           <PanelState size="inline" testId="market-state" status={status} />
@@ -224,18 +211,7 @@ export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard
               <Card className="p-0 shadow-none">
                 <div className="border-b px-3 py-2.5 sm:px-4">
                   <h3 className="text-sm font-semibold">Measures</h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {rules.kind === "known"
-                      ? rules.measures.size > 0
-                        ? "The marked measures are read by the selected deployment's rules."
-                        : "The selected deployment's rules read none of these measures."
-                      : rules.kind === "unknown"
-                        ? rules.reason
-                        : "Choose a measure to chart it."}
-                    {rules.kind === "known" && rules.others > 0
-                      ? ` Its rules also read ${rules.others} other stored market ${rules.others === 1 ? "figure" : "figures"} that this page doesn't chart yet.`
-                      : ""}
-                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Choose a measure to chart it.</p>
                 </div>
                 <ul data-testid="market-measures">
                   {MEASURES.map((m) => {
@@ -254,14 +230,7 @@ export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard
                           className={`grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-b px-3 py-2 text-left hover:bg-surface-sunk sm:px-4 ${m.id === measure.id ? "bg-surface-sunk" : ""}`}
                         >
                           <span className="min-w-0">
-                            <span className="flex flex-wrap items-center gap-x-2 text-[12px] font-medium text-ink">
-                              {m.name}
-                              {rules.kind === "known" && rules.measures.has(m.id) ? (
-                                <span data-testid={`measure-read-${m.id}`} className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-white">
-                                  Read by the deployment's rules
-                                </span>
-                              ) : null}
-                            </span>
+                            <span className="block text-[12px] font-medium text-ink">{m.name}</span>
                             <span className={`mt-0.5 block text-[11px] ${crossed ? "font-medium text-ink" : "text-ink-muted"}`}>
                               {waiting ? "Checking the stored figure…" : failed ? "This measure couldn't be loaded." : crossingWords(m, reading)}
                             </span>

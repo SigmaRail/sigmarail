@@ -141,21 +141,6 @@ export function measureReading(measure: Measure, days: MarketDay[], asOf: string
   return { date: days[at].date, value, line, side, crossing, spark };
 }
 
-export type SessionReturn = { from: string | null; to: string | null; value: number | null };
-
-/**
- * The change in one stored column from the first session on or after `start` to the latest on or
- * before `end`, as a fraction. Unknown when either figure is missing.
- */
-export function sessionReturn(days: MarketDay[], column: string, start: string, end: string): SessionReturn {
-  const first = days.find((day) => day.date >= start);
-  const last = days[sessionIndex(days, end)];
-  if (!first || !last || first.date > last.date) return { from: null, to: null, value: null };
-  const a = first.values[column];
-  const b = last.values[column];
-  return { from: first.date, to: last.date, value: known(a) && known(b) && a !== 0 ? b / a - 1 : null };
-}
-
 /** One industry's stored strength figures on one session. */
 export type GroupStrengthRow = { group_name: string; member_count: number | null; group_rank: number | null };
 

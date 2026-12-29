@@ -14,6 +14,7 @@ import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
 import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
+import { ownMoney, ownShares, ownText } from "../lib/privacy";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -272,13 +273,13 @@ export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
-    ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
+    ? `filled ${ownShares(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status === "pending"
       ? "placed" // the record is written at the decision, before anything can fill
       : order.status
         ? plainCode(String(order.status))
         : null;
-  return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side} ${ownShares(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -345,7 +346,7 @@ export function startingCashWords(cash: number | string | null | undefined): str
   const amount = Number(cash);
   // What isn't a number is shown as entered: the backend says what is wrong with it.
   if (!Number.isFinite(amount)) return String(cash);
-  return formatMoney(amount, { digits: Number.isInteger(amount) ? 0 : 2 });
+  return ownMoney(amount, { digits: Number.isInteger(amount) ? 0 : 2 });
 }
 
 export function accountTypeWords(type: string | null | undefined): string {
@@ -509,6 +510,12 @@ function orderIn(message: string): { order: string; sale: boolean } {
 
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
+  const words = openAlertWords(alert);
+  // With Private on, an amount or a share count the engine wrote into the alert is taken out.
+  return { ...words, what: ownText(words.what), did: ownText(words.did) };
+}
+
+function openAlertWords(alert: PaperAlert): AlertWords {
   const on = shortDate(alert.session);
   const ticker = alert.ticker ? `${alert.ticker}: ` : "";
   const message = alert.message ?? "";

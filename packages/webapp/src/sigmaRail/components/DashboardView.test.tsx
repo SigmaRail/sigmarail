@@ -1,20 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import runnerAlerts from "../api/runnerAlerts.fixture.json";
 import { ApiError } from "../api/httpErrors";
-import * as marketData from "../api/marketData";
-import { DashboardView, EXAMPLE_LEAD } from "./DashboardView";
+import { setPrivate } from "../lib/privacy";
+import { ACCOUNTS_EXAMPLE_LEAD, DashboardView, PAPER_EXAMPLE_LEAD } from "./DashboardView";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
-jest.mock("../api/marketData", () => ({
-  ...jest.requireActual("../api/marketData"),
-  fetchMarketContextDays: jest.fn(),
-  fetchSp500BreadthDays: jest.fn(),
-}));
 jest.mock("../api/paperDeployments", () => ({
   ...jest.requireActual("../api/paperDeployments"),
   fetchPaperDeployments: jest.fn(),
@@ -23,43 +18,37 @@ jest.mock("../api/paperDeployments", () => ({
 
 let lastClient: QueryClient;
 
-const DAYS = [
-  { date: "2026-12-22", values: { spy_close: 700, spy_sma50d: 710, spy_sma200d: 690 } },
-  { date: "2026-12-23", values: { spy_close: 714, spy_sma50d: 710, spy_sma200d: 690 } },
-];
-
 function renderMonitor(
   deployments: unknown[] | (() => Promise<never>),
   onModeChange = jest.fn(),
-  onOpenMarket = jest.fn(),
   detail?: unknown,
 ) {
   if (typeof deployments === "function") jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
   else jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   // The single deployment's record: the one given, else the list's own row.
   jest.mocked(paper.fetchPaperDeployment).mockImplementation((async (id: string) =>
-    detail ?? (Array.isArray(deployments) ? deployments : []).find((d) => (d as { deployment_id: string }).deployment_id === id) ?? running) as never);
+    detail ?? (Array.isArray(deployments) ? deployments : []).find((d) => (d as { deployment_id: string }).deployment_id === id) ?? RUNNING) as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   if (!jest.mocked(backtests.fetchBacktestSpecDetail).getMockImplementation()) jest.mocked(backtests.fetchBacktestSpecDetail).mockResolvedValue({ spec: {}, title: "RS leaders", ir_content_hash: "another" } as never);
-  jest.mocked(marketData.fetchMarketContextDays).mockResolvedValue(DAYS as never);
-  jest.mocked(marketData.fetchSp500BreadthDays).mockResolvedValue([] as never);
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
-  window.sessionStorage.clear();
   lastClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={lastClient}>
-      <DashboardView asOf="2026-12-23" availableDates={["2026-12-23", "2026-12-22"]} onSelectDate={jest.fn()} onModeChange={onModeChange} onOpenMarket={onOpenMarket} />
+      <DashboardView asOf="2026-12-23" onModeChange={onModeChange} />
     </QueryClientProvider>,
   );
   return onModeChange;
 }
 
-const running = {
+const RUNNING = {
   deployment_id: "dep-1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: new Date(Date.now() - 120_000).toISOString(),
   runner_status: "running", container_name: "sigmarail-live-dep1", heartbeat_at: new Date().toISOString(),
-  created_at: null, stopped_at: null, strategy_content_hash: "abcdef0123456789",
+  created_at: null, stopped_at: null, strategy_content_hash: "abcdef0123456789", holds_slot: true,
 };
+
+const running = RUNNING;
+afterEach(() => setPrivate(false));
 
 describe("Dashboard with nothing deployed (#869)", () => {
   it("while the gate is checked, says so and doesn't send the person to Deploy (#923 review)", async () => {
@@ -115,101 +104,218 @@ describe("Dashboard agrees with Deploy's paper deployments (#896)", () => {
 });
 
 const SECOND = { ...running, deployment_id: "dep-2", runner_status: "stopped", holds_slot: false, ended: true };
+const alert = (kind: string, message = "") => ({ at: new Date().toISOString(), source: "runner", kind, message, ticker: null, session: null });
+const openRow = async (name = "RS leaders") => fireEvent.click((await screen.findAllByRole("button", { name: new RegExp(name) }))[0]);
 
-describe("Dashboard: every deployment, and the selected one (issue 1654)", () => {
-  it("opens the only deployment, with its last and next session and its alerts on the row", async () => {
-    renderMonitor([{ ...running, holds_slot: true }], jest.fn(), jest.fn(), {
-      ...running,
-      holds_slot: true,
-      sessions: [{ session: "2026-12-23", skipped: false, reason: null, record: null }, { session: "2026-12-22", skipped: false, reason: null, record: null }],
-      next_session: "2026-12-24",
-      open_positions: 3,
-      alerts: [
-        { at: null, source: "engine", kind: "order", message: "One.", ticker: null, session: "2026-12-23" },
-        { at: null, source: "engine", kind: "order", message: "Two.", ticker: null, session: "2026-12-23" },
-      ],
-    });
-    expect(await screen.findByTestId("dashboard-selected")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId("deployment-facts")).toHaveTextContent(/^Last session 23 Dec 2026 · Next session 24 Dec 2026 · 2 alerts$/));
-    expect(screen.getByTestId("dashboard-holdings")).toHaveTextContent("The engine reports 3 open positions. This deployment's holdings, their gain and their stops are not available yet.");
-    expect(screen.getByTestId("dashboard-orders")).toHaveTextContent("The next session is 24 Dec 2026. The next session's orders are not available yet.");
-    expect(screen.getByTestId("dashboard-account")).toHaveTextContent("This deployment's account value over time is not available yet.");
-  });
-
-  it("never shows example figures once a deployment exists", async () => {
+describe("Dashboard: paper deployments, one row each (issue 1654)", () => {
+  it("opens on the list, and a real row says each performance figure is not available yet", async () => {
     renderMonitor([running]);
-    await screen.findByTestId("dashboard-deployments");
-    expect(screen.queryByTestId("example-label")).toBeNull();
-    expect(screen.queryByText(EXAMPLE_LEAD)).toBeNull();
-  });
-
-  it("with several and none running, asks which, and a row selects it", async () => {
-    renderMonitor([SECOND, { ...SECOND, deployment_id: "dep-3" }]);
-    await screen.findByTestId("dashboard-deployments");
-    expect(screen.getByText("Select a deployment.")).toBeInTheDocument();
+    const list = await screen.findByTestId("dashboard-deployments");
     expect(screen.queryByTestId("dashboard-selected")).toBeNull();
-    fireEvent.click(screen.getAllByRole("button", { name: /RS leaders/ })[1]);
-    expect(await screen.findByTestId("dashboard-selected")).toBeInTheDocument();
-    expect(window.sessionStorage.getItem("sigmarail.dashboard.deployment")).toBe("dep-3");
+    // Value, today, return, SPY and the worst drop: five figures no service returns yet.
+    expect(within(list).getAllByText("Not available yet")).toHaveLength(5);
+    expect(within(list).queryByTestId("example-label")).toBeNull();
+    expect(list.textContent).not.toMatch(/\$|%/);
   });
 
-  it("marks the measures the deployment's version reads, and opens one on Market", async () => {
-    const onOpenMarket = jest.fn();
-    jest.mocked(backtests.fetchBacktestSpecDetail).mockResolvedValue({
-      spec: { risk: { when: { field: "sigmarail.field.market_context_daily.spy_sma50d.spy_sma50d" } } },
-      title: "RS leaders",
-      ir_content_hash: "abcdef0123456789",
-    } as never);
-    renderMonitor([running], jest.fn(), onOpenMarket);
-    const read = await screen.findByTestId("rules-read");
-    expect(read).toHaveTextContent("SPY against its 50-day average");
-    expect(read).toHaveTextContent("Moved above its 50-day average since the session before.");
-    expect(screen.getByTestId("dashboard-rules")).toHaveTextContent("Whether each rule holds is not available yet.");
-    fireEvent.click(within(read).getByRole("button", { name: "Open on Market" }));
-    expect(onOpenMarket).toHaveBeenCalledWith("spy-50d");
-    jest.mocked(backtests.fetchBacktestSpecDetail).mockReset();
+  it("a row opens that deployment's detail, and the way back returns to the list", async () => {
+    renderMonitor([running]);
+    await openRow();
+    expect(await screen.findByTestId("dashboard-selected")).toHaveTextContent("RS leaders");
+    for (const part of ["dashboard-account", "dashboard-holdings", "dashboard-orders", "dashboard-rules"]) expect(screen.getByTestId(part)).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-deployments")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "All accounts and deployments" }));
+    expect(await screen.findByTestId("dashboard-deployments")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-selected")).toBeNull();
+  });
+
+  it("a stopped deployment sits in its own, second list", async () => {
+    renderMonitor([running, SECOND]);
+    expect(within(await screen.findByTestId("dashboard-deployments")).getAllByRole("button", { name: /RS leaders/ })).toHaveLength(1);
+    expect(within(screen.getByTestId("dashboard-stopped")).getAllByRole("button", { name: /RS leaders/ })).toHaveLength(1);
+  });
+
+  it("the row counts only the alerts that need a person, with its last and next session", async () => {
+    // A data correction needs a person; an order that never filled does not.
+    renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction"), alert("never_filled")], sessions: [{ session: "2026-12-22" }], next_session: "2026-12-23" });
+    const facts = await screen.findByTestId("deployment-facts");
+    await waitFor(() => expect(facts).toHaveTextContent("1 needs you"));
+    expect(facts).toHaveTextContent("Last session 22 Dec 2026 · Next session 23 Dec 2026");
+  });
+
+  it("has nothing of Market: no session strip, no market reading and no way to Market", async () => {
+    renderMonitor([running]);
+    await openRow();
+    await screen.findByTestId("dashboard-selected");
+    expect(screen.queryByTestId("deployment-strip")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Market/ })).toBeNull();
+    expect(screen.queryByLabelText(/session/i)).toBeNull();
   });
 
   it("says why when the saved strategy is no longer the deployed version", async () => {
     renderMonitor([running]);
-    expect(await screen.findByTestId("dashboard-rules")).toHaveTextContent(
-      "The strategy has been saved again since this deployment started, so Studio can't tell which measures its rules read.",
-    );
+    await openRow();
+    expect(await screen.findByTestId("dashboard-rules")).toHaveTextContent("The strategy has been saved again since this deployment started, so Studio can't tell which measures its rules read.");
   });
 });
 
-describe("Dashboard with no deployment: example figures (issue 1654)", () => {
-  it("labels every example part, and shows the example's hand-worked figures", async () => {
-    renderMonitor([]);
-    expect(await screen.findByTestId("example-lead")).toHaveTextContent(EXAMPLE_LEAD);
-    for (const part of ["example-account", "example-holdings", "example-orders", "example-rules"]) {
-      expect(within(screen.getByTestId(part)).getByTestId("example-label")).toHaveTextContent(/^Example figures$/);
-    }
-    const holdings = screen.getByTestId("example-holdings");
-    // AAAA: 96.75 against 84.20 is +14.9%; its stop 89.50 is 7.5% under 96.75.
-    expect(holdings).toHaveTextContent("+14.9%");
-    expect(holdings).toHaveTextContent("7.5% above its stop");
-    // CCCC closed at 131.60 under its stop of 132.50: 0.7% below.
-    expect(holdings).toHaveTextContent("0.7% below its stop");
-    expect(holdings).toHaveTextContent("No stop");
-    expect(screen.getByTestId("example-orders")).toHaveTextContent("Sell 75 shares");
-    expect(screen.getByTestId("example-rules")).toHaveTextContent("Does not hold");
-    expect(screen.getByTestId("strip-deployment")).toHaveTextContent("No deployment is running.");
+describe("Dashboard: needs you (issue 1654)", () => {
+  it("lists the alerts that need a person across the deployments, and opens the deployment", async () => {
+    renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction"), alert("never_filled")] });
+    const needs = await screen.findByTestId("dashboard-needs-you");
+    await within(needs).findByText(/A data correction/);
+    expect(within(needs).getAllByRole("listitem")).toHaveLength(1);
+    expect(needs).toHaveTextContent("RS leaders: A data correction: a table was loaded again after a day's members file was written.");
+    fireEvent.click(within(needs).getByRole("button", { name: "Open the deployment" }));
+    expect(await screen.findByTestId("dashboard-selected")).toBeInTheDocument();
   });
 
-  it("an example rule opens its measure on Market", async () => {
-    const onOpenMarket = jest.fn();
-    renderMonitor([], jest.fn(), onOpenMarket);
-    const rules = await screen.findByTestId("example-rules");
-    fireEvent.click(within(rules).getAllByRole("button", { name: "Open on Market" })[1]);
-    expect(onOpenMarket).toHaveBeenCalledWith("sp500-20d");
+  it("says nothing needs you when no alert does", async () => {
+    renderMonitor([running], jest.fn(), { ...running, alerts: [alert("never_filled")] });
+    expect(await within(await screen.findByTestId("dashboard-needs-you")).findByText("Nothing needs you.")).toBeInTheDocument();
+  });
+});
+
+describe("Dashboard: each section decides on its own whether it is an example (issue 1654)", () => {
+  it("with no deployment, the total, the accounts and the paper rows are each labelled examples", async () => {
+    renderMonitor([]);
+    expect(await screen.findByTestId("paper-example-lead")).toHaveTextContent(PAPER_EXAMPLE_LEAD);
+    expect(screen.getByTestId("accounts-example-lead")).toHaveTextContent(ACCOUNTS_EXAMPLE_LEAD);
+    for (const part of ["example-total", "example-accounts", "example-paper", "example-stopped"]) {
+      expect(within(screen.getByTestId(part)).getByTestId("example-label")).toHaveTextContent("Example figures");
+    }
+    // Two running example rows and one stopped.
+    expect(within(screen.getByTestId("example-paper")).getAllByRole("button")).toHaveLength(2);
+    expect(within(screen.getByTestId("example-stopped")).getAllByRole("button")).toHaveLength(1);
+    expect(within(screen.getByTestId("dashboard-deployments-part")).queryByTestId("example-label")).toBeNull();
+  });
+
+  it("once a deployment exists, no example paper row shows; the accounts are still a labelled example", async () => {
+    renderMonitor([running]);
+    await screen.findByTestId("dashboard-deployments");
+    expect(screen.queryByTestId("example-paper")).toBeNull();
+    expect(screen.queryByTestId("example-stopped")).toBeNull();
+    expect(screen.queryByTestId("paper-example-lead")).toBeNull();
+    expect(within(screen.getByTestId("example-accounts")).getByTestId("example-label")).toBeInTheDocument();
+    expect(within(screen.getByTestId("example-total")).getByTestId("example-label")).toBeInTheDocument();
+  });
+
+  it("an account's deployments and what is held by hand are rows under it, with the example's hand-worked figures", async () => {
+    renderMonitor([running]);
+    const accounts = await screen.findByTestId("example-accounts");
+    expect(within(accounts).getAllByText("Held by hand")).toHaveLength(2);
+    expect(within(accounts).getByRole("button", { name: /Brokerage account/ })).toBeInTheDocument();
+    // 100,000 to 110,200, the last session from 109,300; SPY 700 to 728.7; its worst fall from a high.
+    const row = within(accounts).getByRole("button", { name: /Example momentum strategy/ }).closest("tr")!;
+    for (const figure of ["$110,200", "+0.8%", "+10.2%", "+4.1%", "−0.9%", "1 needs you"]) expect(row).toHaveTextContent(figure);
+  });
+
+  it("an example deployment opens its labelled example detail", async () => {
+    renderMonitor([]);
+    fireEvent.click(within(await screen.findByTestId("example-paper")).getByRole("button", { name: /Example breakout strategy/ }));
+    for (const part of ["example-account", "example-holdings", "example-orders", "example-rules"]) {
+      expect(within(screen.getByTestId(part)).getByTestId("example-label")).toBeInTheDocument();
+    }
+    expect(screen.getByTestId("example-lead")).toHaveTextContent("Example breakout strategy is an invented deployment, so every part below shows invented figures.");
+    expect(screen.getByTestId("example-holdings")).toHaveTextContent("7.5% above its stop");
+  });
+});
+
+describe("Dashboard: every holding in an account (issue 1654)", () => {
+  it("an account opens all its holdings; a symbol held both ways is two rows", async () => {
+    renderMonitor([running]);
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    const holdings = await screen.findByTestId("example-account-holdings");
+    expect(within(holdings).getByTestId("example-label")).toBeInTheDocument();
+    const apple = within(holdings).getAllByRole("link", { name: "AAPL" });
+    expect(apple).toHaveLength(2);
+    expect(apple[0].closest("tr")).toHaveTextContent("Example momentum strategy");
+    expect(apple[1].closest("tr")).toHaveTextContent("By hand");
+    expect(apple[0].getAttribute("href")).toMatch(/AAPL/);
+    for (const label of ["Symbol", "Value", "Share of the account", "Today", "Gain since bought", "SPY since the same date", "Held by"]) {
+      expect(within(holdings).getByRole("columnheader", { name: label })).toBeInTheDocument();
+    }
+  });
+
+  it("a missing buy date or cost reads Unknown, and so does the SPY comparison that depends on it", async () => {
+    renderMonitor([running]);
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    const row = within(await screen.findByTestId("example-account-holdings")).getByRole("link", { name: "KO" }).closest("tr")!;
+    expect(within(row).getAllByText("Unknown")).toHaveLength(2);
+    expect(row.textContent).not.toMatch(/buy|sell/i);
+  });
+
+  it("Held by hand opens the same table with only those holdings", async () => {
+    renderMonitor([running]);
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getAllByRole("button", { name: /Held by hand/ })[0]);
+    const holdings = await screen.findByTestId("example-account-holdings");
+    expect(within(holdings).getAllByRole("link", { name: "AAPL" })).toHaveLength(1);
+    expect(within(holdings).queryByRole("link", { name: "NVDA" })).toBeNull();
+    expect(holdings.textContent).not.toMatch(/Example momentum strategy/);
+  });
+});
+
+describe("Dashboard: Private (issue 1654)", () => {
+  const toggle = () => screen.getByRole("button", { name: /^Private/ });
+  // No dollar amount and no share count of the person's own: a stock's price may stay.
+  const noAmounts = (text: string | null) => {
+    expect(text).not.toMatch(/\$\d{1,3},\d{3}/);
+    expect(text).not.toMatch(/\d shares/);
+  };
+
+  it("the button shows its state and hides every amount on the list, in the page and in its names", async () => {
+    renderMonitor([]);
+    await screen.findByTestId("example-paper");
+    expect(document.body.innerHTML).toMatch(/\$400,\d{3}|\$110,200/);
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle());
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    expect(toggle()).toHaveTextContent("Private: on");
+    noAmounts(document.body.innerHTML);
+    expect(document.body.innerHTML).not.toMatch(/110,200|110200/);
+    // The total has no percentage to stand for it; an account shows its share of the total.
+    expect(within(screen.getByTestId("example-total")).getByText("Hidden")).toBeInTheDocument();
+    expect(screen.getByTestId("example-accounts")).toHaveTextContent(/Share/);
+    expect(screen.getByTestId("example-accounts").textContent).toMatch(/\d\d\.\d%/);
+  });
+
+  it("hides the amounts of an account's holdings and of a deployment's detail", async () => {
+    setPrivate(true);
+    renderMonitor([]);
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    const holdings = await screen.findByTestId("example-account-holdings");
+    noAmounts(document.body.innerHTML);
+    expect(within(holdings).queryByRole("columnheader", { name: "Value" })).toBeNull();
+    expect(within(holdings).getByRole("columnheader", { name: "Share of the account" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All accounts and deployments" }));
+    fireEvent.click(within(await screen.findByTestId("example-paper")).getByRole("button", { name: /Example breakout strategy/ }));
+    await screen.findByTestId("example-orders");
+    noAmounts(document.body.innerHTML);
+    // 40 shares of the first example holding, and an order for 25: neither count is in the page.
+    expect(within(screen.getByTestId("example-holdings")).getAllByText("Hidden")).toHaveLength(4);
+    expect(screen.getByTestId("example-holdings").innerHTML).not.toMatch(/>40</);
+    expect(screen.getByTestId("example-orders")).toHaveTextContent("number of shares hidden");
+  });
+
+  it("hides a real deployment's stated starting cash, and the choice is still on when the page is opened again", async () => {
+    setPrivate(true);
+    renderMonitor([{ ...running, starting_cash: 25000 }]);
+    await openRow();
+    await screen.findByTestId("dashboard-selected");
+    expect(document.body.innerHTML).not.toMatch(/25,000|25000/);
+    cleanup();
+    expect(window.localStorage.getItem("sigmarail.dashboard.private")).toBe("1");
+    renderMonitor([]);
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    await screen.findByTestId("example-paper");
+    noAmounts(document.body.innerHTML);
   });
 });
 
 describe("Dashboard: a version check that fails after a start (#942 point 2)", () => {
   it("says what changed after the start, that it keeps running and a new start will be refused, from version_check's code", async () => {
     renderMonitor([{ ...running, version_check: { code: "validator_rejected", message: "Not approved for paper: the Validator review rejected this version." } }]);
-    // On the row and on the selected deployment.
+    // On the row and on the opened deployment.
     expect((await screen.findAllByTestId("approval-lapsed"))[0]).toHaveTextContent(
       "Since this deployment started, the Validator review rejected this version. It keeps running until you stop it. A new start will be refused until this is resolved.",
     );
@@ -218,19 +324,19 @@ describe("Dashboard: a version check that fails after a start (#942 point 2)", (
 
 describe("Dashboard: a sale that couldn't run (#942 point 1)", () => {
   it("says nothing was sold and to sell at the broker, and shows the runner's alert", async () => {
-    const failed = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed", requested_at: new Date(Date.now() - 300_000).toISOString() };
+    const failed = { ...running, holds_slot: false, requested_action: "stop_and_liquidate", runner_status: "liquidation_failed", requested_at: new Date(Date.now() - 300_000).toISOString() };
     const message = runnerAlerts.liquidation_failed;
-    renderMonitor([failed], jest.fn(), jest.fn(), { ...failed, alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_failed", message, ticker: null, session: null }] });
+    renderMonitor([failed], jest.fn(), { ...failed, alerts: [alert("liquidation_failed", message)] });
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("dashboard-deployments")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
+    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
   });
 
   it("shows the runner's alert, and claims nothing about the sale, when its outcome isn't known", async () => {
-    const unknown = { ...running, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown", requested_at: new Date(Date.now() - 300_000).toISOString() };
+    const unknown = { ...running, holds_slot: false, requested_action: "stop_and_liquidate", runner_status: "liquidation_unknown", requested_at: new Date(Date.now() - 300_000).toISOString() };
     const message = runnerAlerts.liquidation_unknown;
-    renderMonitor([unknown], jest.fn(), jest.fn(), { ...unknown, alerts: [{ at: new Date().toISOString(), source: "runner", kind: "liquidation_unknown", message, ticker: null, session: null }] });
+    renderMonitor([unknown], jest.fn(), { ...unknown, alerts: [alert("liquidation_unknown", message)] });
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("dashboard-deployments")).toHaveTextContent("Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything.");
+    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything.");
   });
 });
 

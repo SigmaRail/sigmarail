@@ -14,13 +14,11 @@ export const MARKET_WINDOW_DAYS = 365;
 const FIVE_MINUTES = 5 * 60_000;
 
 /** The stored market figures by session up to `asOf`, oldest first. */
-export function useMarketDays(asOf: string, startDate?: string | null) {
+export function useMarketDays(asOf: string) {
   const windowStart = asOf ? addCalendarDays(asOf, -MARKET_WINDOW_DAYS) : "";
-  // A deployment that started before the window widens it, so SPY's return covers the same dates.
-  const start = startDate && startDate < windowStart ? startDate : windowStart;
   const context = useQuery({
-    queryKey: ["market-days", "context", start, asOf],
-    queryFn: () => fetchMarketContextDays(start, asOf),
+    queryKey: ["market-days", "context", windowStart, asOf],
+    queryFn: () => fetchMarketContextDays(windowStart, asOf),
     enabled: Boolean(asOf),
     staleTime: FIVE_MINUTES,
   });

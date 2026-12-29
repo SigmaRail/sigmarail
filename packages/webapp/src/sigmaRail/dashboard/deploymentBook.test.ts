@@ -1,4 +1,4 @@
-import { alertCountWords, holdingGain, returnsSinceStart, stopDistance, type Holding } from "./deploymentBook";
+import { holdingGain, returnsSinceStart, stopDistance, type Holding } from "./deploymentBook";
 import { EXAMPLE_BOOK } from "./exampleDeployment";
 import { measureById } from "../market/measures";
 
@@ -39,15 +39,6 @@ describe("account value against SPY since the start", () => {
   });
   it("has nothing to say without a first value", () => {
     expect(returnsSinceStart([])).toEqual([]);
-  });
-});
-
-describe("how many alerts", () => {
-  it("counts in words", () => {
-    expect(alertCountWords(0)).toBe("No alerts");
-    expect(alertCountWords(1)).toBe("1 alert");
-    expect(alertCountWords(3)).toBe("3 alerts");
-    expect(alertCountWords(undefined)).toBe("Alerts unknown");
   });
 });
 

@@ -1241,20 +1241,9 @@ function SigmaRailAppContent() {
           asOf={asOf}
           availableDates={datesDesc}
           onSelectDate={(d) => setAsOf(d)}
-          onOpenDashboard={() => handleTabChange("monitor")}
         />
       ) : activeTab === "monitor" ? (
-        <DashboardView
-          asOf={asOf}
-          availableDates={datesDesc}
-          onSelectDate={(d) => setAsOf(d)}
-          onModeChange={(m) => handleTabChange(m as WorkbenchTab)}
-          onOpenMarket={(measureId) =>
-            measureId
-              ? navigate(`${withLocalePath(generateLocalePath, TAB_PATHS.market)}?measure=${encodeURIComponent(measureId)}`)
-              : handleTabChange("market")
-          }
-        />
+        <DashboardView asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />
       ) : (
         <BacktestView
           activeTab={activeTab}
