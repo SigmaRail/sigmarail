@@ -1,9 +1,8 @@
-import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
+import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, olderValuesIn, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
-import { EXAMPLE_ACCOUNTS, EXAMPLE_PAPER } from "./exampleDeployment";
 import { performanceOf } from "./performance";
 
-const account = (account_id: string, sessions: Array<[string, number, number]>): Account => ({
+const account = (account_id: string, sessions: Array<[string, number, number | null]>): Account => ({
   account_id,
   name: account_id,
   broker: null,
@@ -21,43 +20,89 @@ describe("the total of the accounts", () => {
       account("b", [["2026-12-01", 200, 0], ["2026-12-02", 210, 10]]),
     ]);
     expect(total).toEqual([
-      { date: "2026-12-01", value: 300, net_deposits: 0, spy_close: 50 },
+      // The first session's 300 is the accounts joining: money coming in.
+      { date: "2026-12-01", value: 300, net_deposits: 300, spy_close: 50 },
       { date: "2026-12-02", value: 320, net_deposits: 10, spy_close: 50 },
     ]);
     // 320 with 10 deposited is 310 against 300.
     expect(performanceOf(total).today).toBeCloseTo(310 / 300 - 1, 10);
   });
-  it("leaves out a session an account has no value for, so a missing value is never read as 0", () => {
-    const total = totalOf([account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, 0]]), account("b", [["2026-12-02", 200, 0]])]);
-    expect(total.map((p) => p.date)).toEqual(["2026-12-02"]);
+  it("counts an account from its first session, and its value that day as money coming in, never as a gain", () => {
+    const total = totalOf([account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, 0]]), account("b", [["2026-12-02", 200, null]])]);
+    expect(total.map((p) => [p.date, p.value, p.net_deposits])).toEqual([["2026-12-01", 100, 100], ["2026-12-02", 310, 200]]);
+    // 310 with 200 arriving is 110 against 100: +10%, not the +210% the new account would add.
+    expect(performanceOf(total).since_start).toBeCloseTo(0.1, 10);
   });
-  it("counts a deposit on a session left out at the next session kept, so it is not read as a gain", () => {
+  it("counts an account at its latest stored value on a session it has no value for, with no change of its own", () => {
     const total = totalOf([
       account("a", [["2026-12-01", 100, 0], ["2026-12-02", 150, 40], ["2026-12-03", 160, 0]]),
       account("b", [["2026-12-01", 200, 0], ["2026-12-03", 210, 0]]),
     ]);
-    expect(total).toEqual([
-      { date: "2026-12-01", value: 300, net_deposits: 0, spy_close: 50 },
-      { date: "2026-12-03", value: 370, net_deposits: 40, spy_close: 50 },
+    expect(total.map((p) => [p.date, p.value, p.net_deposits])).toEqual([["2026-12-01", 300, 300], ["2026-12-02", 350, 40], ["2026-12-03", 370, 0]]);
+    // 350 with 40 deposited is 310 against 300, then 370 against 350.
+    expect(performanceOf(total).since_start).toBeCloseTo((310 / 300) * (370 / 350) - 1, 10);
+    expect(performanceOf(total).today).toBeCloseTo(370 / 350 - 1, 10);
+  });
+  it("is never emptied by accounts with one session each, a late start or an older newest session", () => {
+    const accounts = [
+      // The newest session of this one is a day older than the latest.
+      account("long", [["2026-12-01", 1000, 0], ["2026-12-02", 1100, 0], ["2026-12-03", 1100, 0]]),
+      account("one-a", [["2026-12-02", 5, 0]]),
+      account("one-b", [["2026-12-03", 7, 0]]),
+      account("late", [["2026-12-03", 500, 0], ["2026-12-04", 550, 0]]),
+      account("nothing", []),
+    ];
+    const total = totalOf(accounts);
+    expect(total.map((p) => [p.date, p.value, p.net_deposits])).toEqual([
+      ["2026-12-01", 1000, 1000],
+      ["2026-12-02", 1105, 5],
+      // 1,100 + 5 + 7 + 500, of which 507 arrived.
+      ["2026-12-03", 1612, 507],
+      // 1,100 + 5 + 7 at their older values, and 550.
+      ["2026-12-04", 1662, 0],
     ]);
-    // 370 with 40 deposited is 330 against 300: 10%, not the 23.3% the deposit would add.
-    expect(performanceOf(total).since_start).toBeCloseTo(0.1, 10);
+    const performance = performanceOf(total);
+    // 1,000 → 1,100 without the 5, then no change without the 507, then 1,612 → 1,662.
+    expect(performance.line).toHaveLength(4);
+    expect(performance.since_start).toBeCloseTo(1.1 * (1662 / 1612) - 1, 10);
+    expect(performance.today).toBeCloseTo(50 / 1612, 10);
+    expect(olderValuesIn(accounts)).toEqual({ accounts: 3, of: 4, oldest: "2026-12-02" });
+  });
+  it("has no older value to tell of when every account's newest session is the same, and no session with no account", () => {
+    expect(olderValuesIn([account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, 0]]), account("b", [["2026-12-02", 200, 0]]), account("c", [])])).toBeNull();
+    expect(olderValuesIn([account("c", [])])).toBeNull();
+    expect(totalOf([account("c", [])])).toEqual([]);
+  });
+  it("gives no return across a total of 0 or below, and still the value as stored", () => {
+    // One account borrows more than the other holds: 100 − 150, then 100 − 140, then 100 + 20.
+    const total = totalOf([
+      account("a", [["2026-12-01", 100, 0], ["2026-12-02", 100, 0], ["2026-12-03", 100, 0], ["2026-12-04", 110, 0]]),
+      account("b", [["2026-12-01", -150, 0], ["2026-12-02", -140, 0], ["2026-12-03", 20, 0], ["2026-12-04", 22, 0]]),
+    ]);
+    expect(total.map((p) => p.value)).toEqual([-50, -40, 120, 132]);
+    expect(performanceOf(total)).toMatchObject({ value: 132, since_start: null, worst_drop: null, line: [] });
+    // 120 → 132 starts above 0, so the latest session is known.
+    expect(performanceOf(total).today).toBeCloseTo(0.1, 10);
   });
 });
 
-describe("the example accounts", () => {
-  it("each account's parts add up to its value: a deployment is a part of its account, never added to it", () => {
-    for (const example of EXAMPLE_ACCOUNTS) {
-      expect(example.parts.filter((part) => part.kind === "by_hand")).toHaveLength(1);
-      example.sessions.forEach((session, index) => {
-        const parts = example.parts.reduce((sum, part) => sum + part.sessions[index].value, 0);
-        expect(parts).toBeCloseTo(session.value, 6);
-      });
-    }
+describe("the total when an account's deposits are not known (issue 1659)", () => {
+  it("is unknown for that session, and known again on the next", () => {
+    const total = totalOf([
+      account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, null], ["2026-12-03", 121, 0]]),
+      account("b", [["2026-12-01", 200, 0], ["2026-12-02", 220, 5], ["2026-12-03", 242, 0]]),
+    ]);
+    expect(total.map((p) => [p.date, p.value, p.net_deposits])).toEqual([["2026-12-01", 300, 300], ["2026-12-02", 330, null], ["2026-12-03", 363, 0]]);
+    // 330 → 363 with no deposit is +10%; since the start is unknown, because 12-02 may hold a deposit.
+    expect(performanceOf(total).today).toBeCloseTo(0.1, 10);
+    expect(performanceOf(total).since_start).toBeNull();
   });
-  it("has three accounts with round starting figures and three paper deployments, one stopped", () => {
-    expect(EXAMPLE_ACCOUNTS.map((a) => a.sessions[0].value)).toEqual([250000, 150000, 40000]);
-    expect(EXAMPLE_PAPER.map((d) => d.running)).toEqual([true, true, false]);
+  it("unknown deposits make that session unknown while another account is counted at its older value", () => {
+    const total = totalOf([
+      account("a", [["2026-12-01", 100, 0], ["2026-12-02", 110, null], ["2026-12-03", 121, 0]]),
+      account("b", [["2026-12-01", 200, 0], ["2026-12-03", 242, 0]]),
+    ]);
+    expect(total.map((p) => [p.date, p.value, p.net_deposits])).toEqual([["2026-12-01", 300, 300], ["2026-12-02", 310, null], ["2026-12-03", 363, 0]]);
   });
 });
 
@@ -100,15 +145,28 @@ describe("an account's holdings", () => {
   it("held by hand alone is the holdings no deployment bought", () => {
     expect(holdingFacts(book, true).map((row) => row.held_by)).toEqual([null]);
   });
-  it("the example's holdings and cash add up to each account's value, with one holding of unknown cost and one symbol held both ways", () => {
-    for (const example of EXAMPLE_ACCOUNTS) {
-      const value = example.sessions[example.sessions.length - 1].value;
-      expect(example.holdings.reduce((sum, holding) => sum + holding.value, 0) + (example.cash ?? 0)).toBeCloseTo(value, 6);
-    }
-    const all = EXAMPLE_ACCOUNTS.flatMap((example) => holdingFacts(example));
-    expect(all.filter((row) => row.gain === null && row.spy === null)).toHaveLength(1);
-    const first = holdingFacts(EXAMPLE_ACCOUNTS[0]).filter((row) => row.symbol === "AAPL");
-    expect(first.map((row) => row.held_by)).toEqual(["Example momentum strategy", null]);
+  it("a holding with no symbol, or one that can't be priced, has unknown figures and its own row (issue 1659)", () => {
+    const held = { today: null, bought_on: null, spy_close_at_buy: null, deployment_id: null, yearly_dividends: null };
+    const odd: Account = { ...book, parts: [], holdings: [{ ...held, symbol: null, value: 100, cost: 80 }, { ...held, symbol: null, value: null, cost: 50 }, { ...held, symbol: "OPT", value: null, cost: null }] };
+    const facts = holdingFacts(odd);
+    expect(facts.map((row) => [row.key, row.symbol, row.value, row.share, row.gain])).toEqual([
+      ["0", null, 100, 0.1, 0.25], // 100 of 1,000; 100 against 80 paid
+      ["1", null, null, null, null],
+      ["2", "OPT", null, null, null],
+    ]);
+    // Three holdings, two of them unnamed; what is invested is not known while a value is not.
+    expect(accountFigures(odd)).toMatchObject({ holdings: 3, invested: null });
+    expect(accountMatches(odd, "opt", "")).toBe(true);
+    expect(accountMatches(odd, "null", "")).toBe(false);
+  });
+  it("a short position that fell in value is a gain, and one that rose is a loss (issue 1659)", () => {
+    const held = { today: null, bought_on: null, spy_close_at_buy: null, deployment_id: null, yearly_dividends: null };
+    // Sold short for 400: worth −300 now is 100 gained on 400, worth −500 is 100 lost.
+    const short: Account = { ...book, parts: [], holdings: [{ ...held, symbol: "SSS", value: -300, cost: -400 }, { ...held, symbol: "TTT", value: -500, cost: -400 }] };
+    const [fell, rose] = holdingFacts(short);
+    expect(fell.gain).toBeCloseTo(0.25, 10);
+    expect(rose.gain).toBeCloseTo(-0.25, 10);
+    expect(fell.share).toBeCloseTo(-0.3, 10);
   });
 });
 

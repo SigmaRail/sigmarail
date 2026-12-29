@@ -1,6 +1,6 @@
 /**
- * What the Dashboard needs for the accounts, which no service returns yet (issue 1654). The names
- * are the shape a later backend change serves; until then only the example module fills it.
+ * What the Dashboard needs for the accounts (issue 1654), as the server's stored accounts fill it
+ * (issue 1659). A figure the account's source does not give is null, never 0.
  *
  * An account's value counts once. A part's value is a share of its account's, never added to it.
  */
@@ -22,9 +22,10 @@ export type AccountPart = {
 
 /** One holding of an account. The same symbol held by a deployment and by hand is two holdings. */
 export type AccountHolding = {
-  symbol: string;
-  /** Its value at the latest close. */
-  value: number;
+  /** Null when the account's source names none. */
+  symbol: string | null;
+  /** Its value at the latest stored close, below 0 for a short position; null when it can't be priced. */
+  value: number | null;
   /** The stock's return on the latest session; null when it is not stored. */
   today: number | null;
   /** The session it was bought; null when the account does not say. */
@@ -48,7 +49,7 @@ export type Account = {
   paper: boolean;
   /** The whole account's value per session, with its deposits minus withdrawals. */
   sessions: ValuePoint[];
-  /** Its running deployments, and one part for what no deployment bought. They add up to the account. */
+  /** Its running deployments, and one part for what no deployment bought; empty while no deployment runs in it. They add up to the account. */
   parts: AccountPart[];
   /** Cash not in any holding; null when it is not known. */
   cash: number | null;
@@ -58,8 +59,10 @@ export type Account = {
 
 /** A holding's figures as a row reads them. A figure that depends on a missing fact is null. */
 export type HoldingFacts = {
-  symbol: string;
-  value: number;
+  /** Its place among the account's holdings: two holdings may have the same symbol, or none. */
+  key: string;
+  symbol: string | null;
+  value: number | null;
   /** Its share of the account's value. */
   share: number | null;
   today: number | null;
@@ -77,14 +80,17 @@ export type HoldingFacts = {
 export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts[] {
   const last = account.sessions[account.sessions.length - 1];
   return account.holdings
-    .filter((holding) => !byHandOnly || holding.deployment_id === null)
-    .map((holding) => ({
+    .map((holding, index) => ({ holding, key: String(index) }))
+    .filter(({ holding }) => !byHandOnly || holding.deployment_id === null)
+    .map(({ holding, key }) => ({
+      key,
       symbol: holding.symbol,
       value: holding.value,
-      share: last && last.value > 0 ? holding.value / last.value : null,
+      share: holding.value !== null && last && last.value > 0 ? holding.value / last.value : null,
       today: holding.today,
       bought_on: holding.bought_on,
-      gain: holding.cost !== null && holding.cost > 0 ? holding.value / holding.cost - 1 : null,
+      // Over what was paid or, for a short position, received: a short that fell in value is a gain.
+      gain: holding.value !== null && holding.cost !== null && holding.cost !== 0 ? (holding.value - holding.cost) / Math.abs(holding.cost) : null,
       spy:
         holding.bought_on !== null && holding.spy_close_at_buy !== null && holding.spy_close_at_buy > 0 && last && last.spy_close !== null
           ? last.spy_close / holding.spy_close_at_buy - 1
@@ -95,33 +101,43 @@ export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts
 }
 
 /**
- * The accounts' value and deposits added per session; a session any account lacks is left out.
- * A deposit or withdrawal on a session left out is counted at the next session kept, so it is
- * never read as a gain or a loss.
+ * The accounts' value and deposits added, on every session any of them has. An account counts
+ * from its first session: its value on that day is money coming in, never a gain. On a later
+ * session it has no value for, it counts at its latest stored value, with no change and no
+ * deposit of its own; `olderValuesIn` says how old such values are, and the page shows it.
+ * Deposits that are not known for one account are not known for the total. An account with no
+ * session is in no total.
  */
 export function totalOf(accounts: Account[]): ValuePoint[] {
-  if (accounts.length === 0) return [];
   const byDate = accounts.map((account) => new Map(account.sessions.map((point) => [point.date, point])));
   const dates = [...new Set(accounts.flatMap((account) => account.sessions.map((point) => point.date)))].sort();
-  const total: ValuePoint[] = [];
-  let carried = 0;
-  for (const date of dates) {
-    const points = byDate.map((dates) => dates.get(date));
-    const flows = points.reduce((sum, p) => sum + (p?.net_deposits ?? 0), 0);
-    if (points.some((p) => p === undefined)) {
-      // Before the first session kept, a flow is already inside that session's value.
-      if (total.length > 0) carried += flows;
-      continue;
-    }
-    total.push({
-      date,
-      value: points.reduce((sum, p) => sum + p!.value, 0),
-      net_deposits: flows + (total.length > 0 ? carried : 0),
-      spy_close: points.find((p) => p!.spy_close !== null)?.spy_close ?? null,
+  const latest: Array<number | null> = accounts.map(() => null);
+  return dates.map((date) => {
+    let flows: number | null = 0;
+    let spy: number | null = null;
+    byDate.forEach((sessions, index) => {
+      const point = sessions.get(date);
+      if (!point) return;
+      // Joining: the whole value arrives; the deposits stored for a first session are not needed.
+      const added = latest[index] === null ? point.value : point.net_deposits;
+      flows = flows === null || added === null ? null : flows + added;
+      latest[index] = point.value;
+      spy = spy ?? point.spy_close;
     });
-    carried = 0;
-  }
-  return total;
+    return { date, value: latest.reduce<number>((sum, value) => sum + (value ?? 0), 0), net_deposits: flows, spy_close: spy };
+  });
+}
+
+/** The accounts counted in a total at a value older than the total's latest session. */
+export type OlderValues = { accounts: number; of: number; oldest: string };
+
+/** Null when every account with a session has one on the latest session of them all. */
+export function olderValuesIn(accounts: Account[]): OlderValues | null {
+  const newest = accounts.flatMap((account) => (account.sessions.length > 0 ? [account.sessions[account.sessions.length - 1].date] : []));
+  if (newest.length === 0) return null;
+  const last = newest.reduce((a, b) => (a > b ? a : b));
+  const older = newest.filter((date) => date < last);
+  return older.length === 0 ? null : { accounts: older.length, of: newest.length, oldest: older.reduce((a, b) => (a < b ? a : b)) };
 }
 
 /** The accounts whose money is real: the only ones a total may add. */
@@ -133,7 +149,7 @@ export type AccountFigures = {
   total: number | null;
   /** How many different stocks and funds are held. */
   holdings: number;
-  /** The value of all positions, long plus short, as a share of the total. */
+  /** The value of all positions, long plus short, as a share of the total; null when any position's value is unknown. */
   invested: number | null;
   today: number | null;
   /** A year of dividends at each holding's current rate, as a share of the total; null when any holding's is unknown. */
@@ -150,10 +166,13 @@ export function accountFigures(account: Account, part?: AccountPart): AccountFig
   const total = performance.value;
   const whole = total !== null && total > 0 ? total : null;
   const dividends = held.reduce<number | null>((sum, holding) => (sum === null || holding.yearly_dividends === null ? null : sum + holding.yearly_dividends), 0);
+  const positions = held.reduce<number | null>((sum, holding) => (sum === null || holding.value === null ? null : sum + Math.abs(holding.value)), 0);
+  const named = held.filter((holding) => holding.symbol !== null);
   return {
     total,
-    holdings: new Set(held.map((holding) => holding.symbol)).size,
-    invested: whole === null ? null : held.reduce((sum, holding) => sum + Math.abs(holding.value), 0) / whole,
+    // A holding with no symbol is counted by itself: nothing says it is the same as another.
+    holdings: new Set(named.map((holding) => holding.symbol)).size + (held.length - named.length),
+    invested: whole === null || positions === null ? null : positions / whole,
     today: performance.today,
     yield: whole === null || dividends === null ? null : dividends / whole,
     since_start: performance.since_start,
@@ -206,5 +225,5 @@ export function accountMatches(account: Account, search: string, broker: string)
   if (broker && brokerOf(account) !== broker) return false;
   const words = search.trim().toLowerCase();
   if (!words) return true;
-  return account.name.toLowerCase().includes(words) || account.holdings.some((holding) => holding.symbol.toLowerCase() === words);
+  return account.name.toLowerCase().includes(words) || account.holdings.some((holding) => holding.symbol?.toLowerCase() === words);
 }

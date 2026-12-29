@@ -12,6 +12,7 @@ import { formatNumber, formatPercent } from "../lib/format";
 import { ownMoney, usePrivate } from "../lib/privacy";
 import { accountFigures, brokerOf, deploymentsIn, realAccounts, sortAccounts, type Account, type AccountFigures, type AccountPart, type AccountSortField } from "./accountBook";
 import { keyOf, nextSort, setAccountsView, useAccountsView, type Opened } from "./accountsView";
+import { alertsNeedingWords } from "./performance";
 
 export const UNKNOWN = "Unknown";
 const SIGNED = { digits: 1, sign: "always" } as const;
@@ -27,6 +28,9 @@ type Column = {
   /** What a row shows; `whole` is what its Total is a share of while Private is on. */
   cell: (figures: AccountFigures, whole: number | null) => string;
 };
+
+/** The newest stored session is often not today, so no figure is called today's. */
+export const LAST_SESSION = "Last session";
 
 const TOTAL: Column = {
   field: "total",
@@ -52,8 +56,8 @@ const FIGURES: Column[] = [
   },
   {
     field: "today",
-    label: "Today",
-    about: "The change in value since the last close, in percent, not counting deposits and withdrawals.",
+    label: LAST_SESSION,
+    about: "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
     phone: true,
     cell: (figures) => or(figures.today, (value) => formatPercent(value, SIGNED)),
   },
@@ -64,7 +68,7 @@ const FIGURES: Column[] = [
 export const ALERTS_UNKNOWN = "alerts unknown";
 const DEPLOYMENTS_ABOUT = "How many deployments are running in the account.";
 
-/** The figures an opened account shows at phone width, where the table keeps only Total and Today. */
+/** The figures an opened account shows at phone width, where the table keeps only Total and Last session. */
 export const ACCOUNT_FIGURES = FIGURES;
 
 const quiet = (extra: boolean) => (extra ? "" : "hidden sm:table-cell");
@@ -74,7 +78,6 @@ export function AccountsTable({
   accounts,
   all,
   withDeployments = false,
-  alertWords,
   onOpen,
 }: {
   /** The rows to show, after any search or filter. */
@@ -83,7 +86,6 @@ export function AccountsTable({
   all: Account[];
   /** The Accounts page counts each account's running deployments. */
   withDeployments?: boolean;
-  alertWords: (alerts: number) => string;
   onOpen: (opened: Opened) => void;
 }) {
   const hidden = usePrivate();
@@ -143,7 +145,7 @@ export function AccountsTable({
     const target: Opened = part.kind === "by_hand" ? { kind: "account", id: account.account_id, byHand: true } : { kind: "deployment", id: part.deployment_id! };
     const figures = accountFigures(account, part);
     // A deployment whose alert count isn't known says so; with none there is nothing to say.
-    const alerts = part.kind === "by_hand" || part.alerts_needing_person === 0 ? null : part.alerts_needing_person === null ? ALERTS_UNKNOWN : alertWords(part.alerts_needing_person);
+    const alerts = part.kind === "by_hand" || part.alerts_needing_person === 0 ? null : part.alerts_needing_person === null ? ALERTS_UNKNOWN : alertsNeedingWords(part.alerts_needing_person);
     const said = [part.state, alerts].filter(Boolean).join(", ");
     return (
       <TableRow key={keyOf(target)} data-testid="account-part-row" onClick={() => onOpen(target)} className="cursor-pointer border-b border-line/40 hover:bg-surface-sunk/80">

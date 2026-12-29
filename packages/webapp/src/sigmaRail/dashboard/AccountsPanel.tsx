@@ -8,42 +8,52 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { PanelState } from "../components/PanelState";
 import { TryAgainButton } from "../components/TryAgainButton";
+import { formatDate, formatDateTime } from "../lib/format";
 import { accountMatches, brokersOf } from "./accountBook";
 import { AccountsTable } from "./AccountsTable";
 import { setAccountsView, useAccountsView, type Opened } from "./accountsView";
-import { exampleAlertWords } from "./exampleDeployment";
-import { alertsNeedingWords } from "./performance";
 import { useAccounts } from "./useAccounts";
 
-export const EXAMPLE_LABEL = "Example figures";
-export const ACCOUNTS_EXAMPLE_LEAD = "Account figures are not available yet, so the accounts, holdings and totals here are examples.";
 export const PAPER_NOT_IN_TOTALS = "Paper accounts are not in the totals.";
 export const ACCOUNTS_ADDED = "Accounts are added at your brokerage connection, outside Studio, and appear here after the next sync.";
 export const NO_ACCOUNT = `No account is connected yet. ${ACCOUNTS_ADDED}`;
 export const ACCOUNTS_FAILED = "Your accounts couldn't be loaded.";
+export const SYNC_UNKNOWN = "The time of the last sync is unknown.";
 const ALL_BROKERS = "all";
 
-const ExampleLabel = () => (
-  <span data-testid="example-label" className="ml-auto shrink-0 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
-    {EXAMPLE_LABEL}
-  </span>
+/** When the accounts were last synced and which close values the holdings: never an amount. */
+export function syncWords(syncedAt: string | null, pricedOn: string | null): string {
+  const synced = syncedAt === null ? SYNC_UNKNOWN : `Last synced ${formatDateTime(syncedAt)}.`;
+  return pricedOn === null ? synced : `${synced} Holdings are valued at the close on ${formatDate(pricedOn)}.`;
+}
+
+const Quiet = ({ children, testId }: { children: string; testId?: string }) => (
+  <p data-testid={testId} className="border-t px-3 py-1 text-[11px] text-ink-muted">
+    {children}
+  </p>
 );
 
-const Quiet = ({ children }: { children: string }) => <p className="border-t px-3 py-1 text-[11px] text-ink-muted">{children}</p>;
-
 export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"; onOpen: (opened: Opened) => void }) {
-  const { accounts, example, failed, retry } = useAccounts();
+  const { state, accounts, refusal, synced_at, priced_on, retry } = useAccounts();
   const { search, broker } = useAccountsView();
-  // The example's alerts are counted in example words, so they are never read as real ones.
-  const alertWords = example ? exampleAlertWords : alertsNeedingWords;
+  const foot = <Quiet testId="accounts-synced">{`${PAPER_NOT_IN_TOTALS} ${syncWords(synced_at, priced_on)}`}</Quiet>;
 
-  if (failed) {
+  if (state === "loading") return <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: retry }} />;
+  if (state === "failed") {
     return (
       <Card data-testid="accounts-failed" role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px] shadow-none">
         <span>{ACCOUNTS_FAILED}</span>
         <TryAgainButton className="h-10 sm:h-7" onClick={retry} />
       </Card>
+    );
+  }
+  if (state === "refused") {
+    return (
+      <p data-testid="accounts-refused" className="px-1 text-[12px] text-ink">
+        {refusal}
+      </p>
     );
   }
   if (accounts.length === 0) {
@@ -56,17 +66,16 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
 
   if (page === "dashboard") {
     return (
-      <Card data-testid={example ? "example-accounts" : "accounts"} className="overflow-hidden p-0 shadow-none">
+      <Card data-testid="accounts" className="overflow-hidden p-0 shadow-none">
         <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
           <h3 className="text-[13px] font-semibold">
             <Link to="../accounts" relative="path" className="inline-flex min-h-10 items-center underline-offset-2 hover:underline sm:min-h-0">
               Accounts ({accounts.length})
             </Link>
           </h3>
-          {example ? <ExampleLabel /> : null}
         </div>
-        <AccountsTable accounts={accounts} all={accounts} alertWords={alertWords} onOpen={onOpen} />
-        <Quiet>{PAPER_NOT_IN_TOTALS}</Quiet>
+        <AccountsTable accounts={accounts} all={accounts} onOpen={onOpen} />
+        {foot}
       </Card>
     );
   }
@@ -78,7 +87,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
       <p data-testid="accounts-added" className="px-1 text-[11px] text-ink-muted">
         {ACCOUNTS_ADDED}
       </p>
-      <Card data-testid={example ? "example-accounts" : "accounts"} className="overflow-hidden p-0 shadow-none">
+      <Card data-testid="accounts" className="overflow-hidden p-0 shadow-none">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1">
           <Input
             type="search"
@@ -101,15 +110,12 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
               ))}
             </SelectContent>
           </Select>
-          <span className="flex basis-full items-center gap-2 sm:ml-auto sm:basis-auto">
-            <span data-testid="accounts-count" aria-live="polite" className="text-[11px] text-ink-muted">
-              {words || broker ? `${shown.length} of ${accounts.length} accounts` : ""}
-            </span>
-            {example ? <ExampleLabel /> : null}
+          <span data-testid="accounts-count" aria-live="polite" className="basis-full text-[11px] text-ink-muted sm:ml-auto sm:basis-auto">
+            {words || broker ? `${shown.length} of ${accounts.length} accounts` : ""}
           </span>
         </div>
         {shown.length > 0 ? (
-          <AccountsTable accounts={shown} all={accounts} withDeployments alertWords={alertWords} onOpen={onOpen} />
+          <AccountsTable accounts={shown} all={accounts} withDeployments onOpen={onOpen} />
         ) : (
           <div data-testid="accounts-no-match" className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
             <span>{broker ? `No ${broker} account matches “${words}”.` : `No account matches “${words}”.`}</span>
@@ -118,7 +124,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
             </Button>
           </div>
         )}
-        <Quiet>{PAPER_NOT_IN_TOTALS}</Quiet>
+        {foot}
       </Card>
     </>
   );

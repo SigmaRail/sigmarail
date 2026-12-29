@@ -5,12 +5,12 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
-import { accountFigures, holdingFacts, realAccounts, totalOf, type Account, type HoldingFacts } from "../dashboard/accountBook";
-import { ACCOUNTS_EXAMPLE_LEAD, AccountsPanel, EXAMPLE_LABEL } from "../dashboard/AccountsPanel";
-import { ACCOUNT_FIGURES } from "../dashboard/AccountsTable";
+import { accountFigures, holdingFacts, olderValuesIn, realAccounts, totalOf, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
+import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
+import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf, type Opened } from "../dashboard/accountsView";
 import { holdingGain, returnsSinceStart, stopDistance, type AccountPoint, type Holding, type MarketRuleResult, type PendingOrder } from "../dashboard/deploymentBook";
-import { EXAMPLE_PAPER, exampleAccountOf, exampleAlertWords, exampleDetail, type ExampleDeployment } from "../dashboard/exampleDeployment";
+import { EXAMPLE_PAPER, exampleAlertWords, exampleDetail, type ExampleDeployment } from "../dashboard/exampleDeployment";
 import { useAccounts } from "../dashboard/useAccounts";
 import { alertsNeedingWords, performanceOf, type Performance, type ValuePoint } from "../dashboard/performance";
 import { useDeployments, useRulesRead, type RulesRead } from "../dashboard/useDeployments";
@@ -27,7 +27,7 @@ import { DeploymentMonitor, DeploymentRow } from "./PromotePanel";
 import { V3TickerQuickLook } from "./strategyV3/V3TickerQuickLook";
 import { TickerLink } from "./TickerLink";
 
-export { ACCOUNTS_EXAMPLE_LEAD, EXAMPLE_LABEL };
+export const EXAMPLE_LABEL = "Example figures";
 export const PAPER_EXAMPLE_LEAD = "No paper deployment exists yet, so the rows below are examples.";
 export const NOT_YET = "Not available yet";
 export const ACCOUNT_NOT_SERVED = "This deployment's account value over time is not available yet.";
@@ -314,32 +314,45 @@ const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
 );
 
 /** The accounts together. Returns have deposits and withdrawals taken out. */
-function Total({ accounts, example }: { accounts: Account[]; example: boolean }) {
+/** How old the values are that a total counts for accounts with no value on its latest session. */
+export const olderValuesWords = (older: OlderValues): string =>
+  older.accounts === 1
+    ? `1 of ${older.of} accounts is counted at an older value, from ${formatDate(older.oldest)}.`
+    : `${older.accounts} of ${older.of} accounts are counted at an older value, the oldest from ${formatDate(older.oldest)}.`;
+
+function Total({ accounts }: { accounts: Account[] }) {
   const points = totalOf(accounts);
+  const older = olderValuesIn(accounts);
   const performance = performanceOf(points);
   const last = points[points.length - 1];
   const before = points[points.length - 2];
-  const change = last && before ? last.value - before.value - last.net_deposits : null;
-  const todayNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
+  const change = last && before && last.net_deposits !== null ? last.value - before.value - last.net_deposits : null;
+  const changeNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
+  // The session's date is in the label, so an older day is never read as today.
+  const sessionLabel = last ? `${LAST_SESSION}, ${formatDate(last.date)}` : LAST_SESSION;
   return (
     <Part
-      example={example}
       title="All accounts"
       description={
         <>
           Paper deployments are not part of this total.
-          {todayNote ? ` Today: ${todayNote}` : ""} SPY returned {percentCell(performance.spy_since_start)} over the same dates. Returns leave out deposits and
+          {changeNote ? ` ${LAST_SESSION}: ${changeNote}` : ""} SPY returned {percentCell(performance.spy_since_start)} over the same dates. Returns leave out deposits and
           withdrawals.
         </>
       }
-      testId={example ? "example-total" : "total"}
+      testId="total"
     >
       <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
         <Figure label="Total value" value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
-        <Figure label="Today" value={percentCell(performance.today)} />
+        <Figure label={sessionLabel} value={percentCell(performance.today)} />
         <Figure label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"} value={percentCell(performance.since_start)} />
         <Figure label="SPY, same dates" value={percentCell(performance.spy_since_start)} />
       </dl>
+      {older ? (
+        <p data-testid="total-older" className="px-3 pb-1.5 text-[11px] text-ink-muted">
+          {olderValuesWords(older)}
+        </p>
+      ) : null}
     </Part>
   );
 }
@@ -351,7 +364,7 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
       label: "Symbol",
       accessor: (row) => row.symbol,
       always: true,
-      cell: (row) => <TickerLink ticker={row.symbol} asOf={asOf} onOpen={onOpen} className="inline-flex min-h-10 items-center sm:min-h-0" />,
+      cell: (row) => (row.symbol === null ? UNKNOWN_CELL : <TickerLink ticker={row.symbol} asOf={asOf} onOpen={onOpen} className="inline-flex min-h-10 items-center sm:min-h-0" />),
     },
     {
       id: "held",
@@ -366,9 +379,9 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
           </NameButton>
         ),
     },
-    { id: "value", label: "Value", accessor: (row) => row.value, align: "right", cell: (row) => ownMoney(row.value, { digits: 0 }) },
+    { id: "value", label: "Value", accessor: (row) => row.value, align: "right", cell: (row) => (row.value === null ? UNKNOWN_CELL : ownMoney(row.value, { digits: 0 })) },
     { id: "share", label: "Share of the account", accessor: (row) => row.share, align: "right", cell: (row) => (row.share === null ? UNKNOWN_CELL : formatPercent(row.share, { digits: 1 })) },
-    { id: "today", label: "Today", accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
+    { id: "today", label: LAST_SESSION, accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
     { id: "gain", label: "Gain since bought", accessor: (row) => row.gain, align: "right", cell: (row) => percentCell(row.gain) },
     { id: "spy", label: "SPY since the same date", accessor: (row) => row.spy, align: "right", cell: (row) => percentCell(row.spy) },
   ];
@@ -377,7 +390,7 @@ function holdingColumns(asOf: string, onOpen: (ticker: string) => void, onOpenDe
 }
 
 /** Every holding of one account, with or without a deployment on it; or only those held by hand. */
-function AccountHoldings({ account, example, byHand, asOf, heading, onOpenDeployment }: { account: Account; example: boolean; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
+function AccountHoldings({ account, synced, byHand, asOf, heading, onOpenDeployment }: { account: Account; synced: string; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
   const [look, setLook] = useState<string | null>(null);
   const rows = holdingFacts(account, byHand);
   const open = useRef(onOpenDeployment);
@@ -393,13 +406,11 @@ function AccountHoldings({ account, example, byHand, asOf, heading, onOpenDeploy
         : `Cash is ${ownMoney(account.cash, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
   return (
     <>
-      {example ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
       <Part
-        example={example}
         heading={heading}
         title={byHand ? `${account.name}: held by hand` : account.name}
         description={byHand ? "Holdings that no deployment bought." : "Every holding, whether a deployment bought it or you did."}
-        testId={example ? "example-account-holdings" : "account-holdings"}
+        testId="account-holdings"
       >
         {byHand ? null : (
           <dl data-testid="account-figures" className="grid grid-cols-3 gap-x-4 gap-y-1 border-b px-3 py-1.5 sm:hidden">
@@ -408,30 +419,25 @@ function AccountHoldings({ account, example, byHand, asOf, heading, onOpenDeploy
             ))}
           </dl>
         )}
-        <DataTable rows={rows} columns={columns} viewId="dashboard-account-holdings" getRowId={(row) => `${row.symbol}-${row.deployment_id ?? "by-hand"}`} {...TABLE} />
+        <DataTable rows={rows} columns={columns} viewId="dashboard-account-holdings" getRowId={(row) => row.key} {...TABLE} />
         {byHand ? null : <p className="border-t px-3 py-1 text-[12px] text-ink-muted">{cash}</p>}
+        <p data-testid="account-synced" className="border-t px-3 py-1 text-[11px] text-ink-muted">{synced}</p>
       </Part>
       {look ? (
-        <V3TickerQuickLook ticker={look} asOf={asOf} tickers={[...new Set(rows.map((row) => row.symbol))]} row={null} fields={[]} onStep={setLook} onClose={() => setLook(null)} />
+        <V3TickerQuickLook ticker={look} asOf={asOf} tickers={[...new Set(rows.flatMap((row) => (row.symbol === null ? [] : [row.symbol])))]} row={null} fields={[]} onStep={setLook} onClose={() => setLook(null)} />
       ) : null}
     </>
   );
 }
 
-/** An opened deployment names itself, and its account as the way to it; a paper deployment has no account. */
-function DeploymentHeading({ strategy, state, account, onOpenAccount, heading }: { strategy: string; state: string; account?: Account | null; onOpenAccount?: (accountId: string) => void; heading: Heading }) {
+/** An opened deployment names itself and its state; every deployment is on paper, so none has an account to link to. */
+function DeploymentHeading({ strategy, state, heading }: { strategy: string; state: string; heading: Heading }) {
   return (
     <div data-testid="deployment-heading">
       <h2 ref={heading} tabIndex={-1} data-testid="opened-heading" className="text-base font-semibold text-ink outline-none">
         {strategy}
       </h2>
-      {account && onOpenAccount ? (
-        <NameButton openKey={`from:${account.account_id}`} onClick={() => onOpenAccount(account.account_id)}>
-          {state} in {account.name}
-        </NameButton>
-      ) : (
-        <p className="text-[12px] text-ink-muted">{state} on paper</p>
-      )}
+      <p className="text-[12px] text-ink-muted">{state} on paper</p>
     </div>
   );
 }
@@ -510,14 +516,14 @@ function RealDetail({ deployment, name, heading }: { deployment: PaperDeployment
   );
 }
 
-function ExampleDetail({ deploymentId, heading, onOpenAccount }: { deploymentId: string; heading: Heading; onOpenAccount: (accountId: string) => void }) {
+function ExampleDetail({ deploymentId, heading }: { deploymentId: string; heading: Heading }) {
   const found = exampleDetail(deploymentId);
   const columns = useMemo(deploymentHoldingColumns, []);
   if (!found) return null;
   const { deployment, book } = found;
   return (
     <>
-      <DeploymentHeading heading={heading} strategy={deployment.strategy} state={deployment.state} account={exampleAccountOf(deploymentId)} onOpenAccount={onOpenAccount} />
+      <DeploymentHeading heading={heading} strategy={deployment.strategy} state={deployment.state} />
       <p data-testid="example-lead" className="px-1 text-[11px] text-ink">
         {deployment.strategy} is an example, so every figure below is an example.
       </p>
@@ -552,7 +558,8 @@ export function DashboardView({
   const { query: deploymentsQuery, runsQuery, deployments, nameOf } = useDeployments();
   const readiness = usePaperReadiness(runsQuery.data);
   const hidden = usePrivate();
-  const { accounts, example: accountsAreExamples } = useAccounts();
+  const accountsRead = useAccounts();
+  const { accounts } = accountsRead;
   const [params, setParams] = useSearchParams();
   const opened = openedIn(params);
   // A new entry in the browser's history, so Back returns to what was open before.
@@ -563,13 +570,15 @@ export function DashboardView({
   const running = deployments.filter((d) => d.holds_slot);
   const stopped = deployments.filter((d) => !d.holds_slot);
   const openDeployment = (id: string) => setOpened({ kind: "deployment", id });
-  const openAccount = (id: string) => setOpened({ kind: "account", id, byHand: false });
   const real = opened?.kind === "deployment" ? deployments.find((d) => d.deployment_id === opened.id) : undefined;
-  // An account's example deployments always open; the example paper rows only while no deployment exists.
-  const example = opened?.kind === "deployment" && !real && exampleDetail(opened.id) && (exampleAccountOf(opened.id) || none) ? opened.id : null;
+  // The example paper rows open only while no deployment exists.
+  const example = opened?.kind === "deployment" && !real && none && exampleDetail(opened.id) ? opened.id : null;
   const account = opened?.kind === "account" ? accounts.find((a) => a.account_id === opened.id) : undefined;
   // A deployment named in the address before the list has loaded.
-  const waiting = opened?.kind === "deployment" && !real && !example && deploymentsStatus.kind !== "ready";
+  const waitingDeployment = opened?.kind === "deployment" && !real && !example && deploymentsStatus.kind !== "ready";
+  // The same for an account named in the address before the accounts have loaded.
+  const waitingAccount = opened?.kind === "account" && accountsRead.state === "loading";
+  const waiting = waitingDeployment || waitingAccount;
   const shown = real || example || account || waiting ? opened : null;
 
   // Focus follows the view: to the opened view's heading, and back to the row that opened it.
@@ -598,28 +607,25 @@ export function DashboardView({
             All accounts and deployments
           </Button>
         ) : null}
-        {waiting ? (
+        {waitingAccount ? (
+          <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: accountsRead.retry }} />
+        ) : waitingDeployment ? (
           <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
         ) : real ? (
           <RealDetail deployment={real} name={nameOf(real)} heading={heading} />
         ) : example ? (
-          <ExampleDetail deploymentId={example} heading={heading} onOpenAccount={openAccount} />
+          <ExampleDetail deploymentId={example} heading={heading} />
         ) : account && opened?.kind === "account" ? (
-          <AccountHoldings account={account} example={accountsAreExamples} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
+          <AccountHoldings account={account} synced={syncWords(accountsRead.synced_at, accountsRead.priced_on)} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
         ) : page === "accounts" ? (
-          <>
-            {accountsAreExamples ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
-            <AccountsPanel page="accounts" onOpen={setOpened} />
-          </>
+          <AccountsPanel page="accounts" onOpen={setOpened} />
         ) : (
           <>
             {/* Real alerts only: with no deployment there is nothing it could list. */}
             {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
 
-            {/* The example label and lead follow the accounts read, so a real account is never called an example. */}
-            {accountsAreExamples ? <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p> : null}
-            {/* Real money only: a paper account is never in a total. */}
-            <Total accounts={realAccounts(accounts)} example={accountsAreExamples} />
+            {/* Real money only: a paper account is never in a total. No total without a real account: the accounts part says why. */}
+            {realAccounts(accounts).length > 0 ? <Total accounts={realAccounts(accounts)} /> : null}
             <AccountsPanel page="dashboard" onOpen={setOpened} />
 
             {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}

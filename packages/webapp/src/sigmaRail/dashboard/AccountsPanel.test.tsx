@@ -11,8 +11,9 @@ jest.mock("./useAccounts");
 
 const retry = jest.fn();
 const onOpen = jest.fn();
-function show(page: "dashboard" | "accounts", accounts: Account[] = [ALPHA, BETA, GAMMA, DELTA], failed = false) {
-  jest.mocked(read.useAccounts).mockReturnValue({ accounts, example: false, failed, retry });
+type Read = Partial<read.AccountsRead>;
+function show(page: "dashboard" | "accounts", accounts: Account[] = [ALPHA, BETA, GAMMA, DELTA], other: Read = {}) {
+  jest.mocked(read.useAccounts).mockReturnValue({ state: "ready", accounts, refusal: null, synced_at: "2026-12-29T19:45:02", priced_on: "2026-12-28", retry, ...other });
   render(
     <MemoryRouter initialEntries={[`/${page}`]}>
       <AccountsPanel page={page} onOpen={onOpen} />
@@ -37,10 +38,10 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   it("has the agreed columns, each sorting by its name, and opens by Total with the largest first", () => {
     show("accounts");
     expect(screen.getAllByRole("columnheader").map((head) => within(head).getAllByRole("button")[0].getAttribute("aria-label"))).toEqual(
-      ["Account", "Total", "Holdings", "Invested", "Today", "Yield", "Return", "SPY", "Deployments"].map((label) => `Sort by ${label}`),
+      ["Account", "Total", "Holdings", "Invested", "Last session", "Yield", "Return", "SPY", "Deployments"].map((label) => `Sort by ${label}`),
     );
     expect(header("Total")).toHaveAttribute("aria-sort", "descending");
-    expect(header("Today")).toHaveAttribute("aria-sort", "none");
+    expect(header("Last session")).toHaveAttribute("aria-sort", "none");
     // Each deployment and what is held by hand stays under its own account.
     expect(rows()).toEqual(["BetaSouth", "Held by hand", "AlphaNorth", "TrendRunning, 2 need you", "Held by hand", "GammaPaper", "DeltaNorth"]);
   });
@@ -61,12 +62,12 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   it("a header sorts, a second press reverses it, and Unknown stays last both ways", () => {
     show("accounts");
     const accounts = () => [...screen.getAllByTestId("account-row")].map((row) => row.querySelector("td")!.textContent);
-    fireEvent.click(screen.getByRole("button", { name: "Sort by Today" }));
-    expect(header("Today")).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Last session" }));
+    expect(header("Last session")).toHaveAttribute("aria-sort", "descending");
     expect(header("Total")).toHaveAttribute("aria-sort", "none");
     expect(accounts()).toEqual(["AlphaNorth", "BetaSouth", "GammaPaper", "DeltaNorth"]);
-    fireEvent.click(screen.getByRole("button", { name: "Sort by Today" }));
-    expect(header("Today")).toHaveAttribute("aria-sort", "ascending");
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Last session" }));
+    expect(header("Last session")).toHaveAttribute("aria-sort", "ascending");
     expect(accounts()).toEqual(["GammaPaper", "BetaSouth", "AlphaNorth", "DeltaNorth"]);
     expect(rows()).toEqual(["GammaPaper", "BetaSouth", "Held by hand", "AlphaNorth", "TrendRunning, 2 need you", "Held by hand", "DeltaNorth"]);
   });
@@ -78,7 +79,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
       Total: "The account's value: its positions plus its cash.",
       Holdings: "How many stocks and funds the account holds.",
       Invested: "The value of all positions, long plus short, as a share of Total. Above 100% means the account is borrowing.",
-      Today: "The change in value since the last close, in percent, not counting deposits and withdrawals.",
+      "Last session": "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
       Yield: "A year of dividends at each holding's current rate, as a share of Total.",
       Return: "Return since the account's first session here, not counting deposits and withdrawals.",
       SPY: "SPY's return over the same dates.",
@@ -158,24 +159,60 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   it("says how accounts are added, with no button to add one, and that paper accounts are not in the totals", () => {
     show("accounts");
     expect(screen.getByTestId("accounts-added").textContent).toBe("Accounts are added at your brokerage connection, outside Studio, and appear here after the next sync.");
-    expect(screen.getByText("Paper accounts are not in the totals.")).toBeInTheDocument();
+    expect(screen.getByTestId("accounts-synced")).toHaveTextContent("Paper accounts are not in the totals.");
     expect(screen.queryByRole("button", { name: /new account/i })).toBeNull();
     expect(screen.queryByTestId("example-label")).toBeNull();
   });
 
-  it("with no account, says so once; a failed load says so with the shared button", () => {
+  it("with no account stored, says so once and shows no table", () => {
     show("accounts", []);
     expect(screen.getByTestId("accounts-none").textContent).toBe(
       "No account is connected yet. Accounts are added at your brokerage connection, outside Studio, and appear here after the next sync.",
     );
     expect(screen.queryByTestId("accounts-added")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
-    cleanup();
-    show("accounts", [ALPHA], true);
+  });
+
+  it("a failed read says so with the shared button, and never that there is no account", () => {
+    show("accounts", [], { state: "failed" });
     expect(screen.getByTestId("accounts-failed")).toHaveTextContent("Your accounts couldn't be loaded.");
+    expect(screen.queryByTestId("accounts-none")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("while the accounts load, says so with no table, no account and no example", () => {
+    show("accounts", [], { state: "loading" });
+    expect(screen.getByTestId("accounts-loading")).toHaveTextContent("Loading your accounts");
+    expect(screen.queryByTestId("accounts-none")).toBeNull();
+    expect(screen.queryByTestId("accounts-failed")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Example/);
+  });
+
+  it("a refusal shows the server's sentence, and no count or table", () => {
+    const refusal = "Only the owner of the workspace that these accounts belong to can see them.";
+    show("dashboard", [], { state: "refused", refusal });
+    expect(screen.getByTestId("accounts-refused").textContent).toBe(refusal);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Accounts/ })).toBeNull();
+  });
+
+  it("says when the accounts were last synced and which close values the holdings, on both pages", () => {
+    // The stored time has no zone, so it reads as it is written.
+    const words = "Paper accounts are not in the totals. Last synced 29 Dec 2026, 19:45. Holdings are valued at the close on 28 Dec 2026.";
+    show("accounts");
+    expect(screen.getByTestId("accounts-synced").textContent).toBe(words);
+    cleanup();
+    show("dashboard");
+    expect(screen.getByTestId("accounts-synced").textContent).toBe(words);
+    expect(document.body.textContent).not.toMatch(/Today/);
+  });
+
+  it("an unknown sync time says so, and a missing close date is left out", () => {
+    show("accounts", [ALPHA], { synced_at: null, priced_on: null });
+    expect(screen.getByTestId("accounts-synced").textContent).toBe("Paper accounts are not in the totals. The time of the last sync is unknown.");
   });
 });
 
@@ -217,11 +254,10 @@ describe("the accounts table on the Dashboard", () => {
   it("is the same table without the search, the filter and the Deployments column, under a heading that opens the Accounts page", () => {
     show("dashboard");
     expect(screen.getByRole("link", { name: "Accounts (4)" })).toHaveAttribute("href", "/accounts");
-    expect(screen.getAllByRole("columnheader").map((head) => within(head).getAllByRole("button")[0].textContent)).toEqual(["Account", "Total▼", "Holdings", "Invested", "Today", "Yield", "Return", "SPY"]);
+    expect(screen.getAllByRole("columnheader").map((head) => within(head).getAllByRole("button")[0].textContent)).toEqual(["Account", "Total▼", "Holdings", "Invested", "Last session", "Yield", "Return", "SPY"]);
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByTestId("accounts-added")).toBeNull();
-    expect(screen.getByText("Paper accounts are not in the totals.")).toBeInTheDocument();
     expect(cells(screen.getAllByTestId("account-row")[1])).toEqual(["AlphaNorth", "$1,000", "2", "60.0%", "+11.1%", "Unknown", "+25.0%", "+10.0%"]);
   });
   it("is arranged as the Accounts page left it", () => {
