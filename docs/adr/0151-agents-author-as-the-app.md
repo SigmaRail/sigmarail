@@ -1,6 +1,6 @@
 # 0151. Agents' commits and GitHub work are authored by the `sigmarail` App
 
-- **Status:** Accepted (2026-12-27, [#1591](https://github.com/SigmaRail/sigmarail/pull/1591)), on the owner's decision ([#1590](https://github.com/SigmaRail/sigmarail/issues/1590)); refines [0085](0085-standing-team-and-live-review.md) rule 7
+- **Status:** Accepted (2026-12-27, [#1591](https://github.com/SigmaRail/sigmarail/pull/1591)), on the owner's decision ([#1590](https://github.com/SigmaRail/sigmarail/issues/1590)); amended by the owner 2026-12-28: until rule 2's job is built, a cloud session works as the person who started it ([#1600](https://github.com/SigmaRail/sigmarail/issues/1600)); refines [0085](0085-standing-team-and-live-review.md) rule 7
 - **Date:** 2026-12-27
 - **Context doc:** `AGENTS.md`, "Hard rules"
 - **Need:** the owner, 2026-12-27, on [#1590](https://github.com/SigmaRail/sigmarail/issues/1590): "every agent commit, branch, pull request, issue and comment is authored by sigmarail[bot], cloud sessions included."
@@ -9,12 +9,12 @@
 ## Decision
 
 1. **On the workstation,** the session hook sets `GIT_AUTHOR_*` and `GIT_COMMITTER_*` to `sigmarail[bot] <374387117+sigmarail[bot]@users.noreply.github.com>` in the session's environment. Git config is not changed, so a person's own terminal still commits as that person.
-2. **A cloud session hands its work to one Actions job.** It can sign in to GitHub only as the owner, so it does two things there: push `cloud/<branch>`, and start the job by `workflow_dispatch` with the branch, title and body. Issues and comments go through the same job. If a cloud session can't start it, `workflow_run` does. Until the job works, cloud sessions change nothing on GitHub.
+2. **A cloud session hands its work to one Actions job.** It can sign in to GitHub only as the owner, so it does two things there: push `cloud/<branch>`, and start the job by `workflow_dispatch` with the branch, title and body. Issues and comments go through the same job. If a cloud session can't start it, `workflow_run` does. Until the job works, a cloud session uses GitHub as the person who started it.
 3. **The job** re-authors the commits that aren't on `main`, without co-author, "Generated with" or session lines. It pushes them to `<branch>`, opens the pull request or updates the one it opened, and deletes `cloud/<branch>`. It never merges, never forces a push and never pushes to `main`.
 4. **The job treats everything it is handed as untrusted.** It runs only `main`'s copy of its own code, and reads the cloud branch as git data: no checkout, build or hook from it. Inputs arrive as environment variables, never inside shell text, and branch names must match a strict pattern.
 5. **Its key is a second App key** in an Actions environment limited to `main`, with administrators unable to bypass that limit. Only the step that makes the token sees the key. The token covers this repository's contents, pull requests and issues, and not its workflows.
 6. **If `workflow_run` is used,** the job goes on only when the run that started it was a `push`, in this repository, to a `cloud/` branch, and succeeded. It would otherwise also start for a fork's pull request, with the key within reach.
-7. **`ci-ok` checks who wrote a pull request.** One opened by the App passes only if the App (by its user id) is the author of every commit and no message has a co-author line. GitHub may be the committer. One opened through the Claude app fails, and the message names the job. A person's own passes. A manual CI run has no pull request to check, so it reports as `ci-ok (manual run)`, which `main` doesn't accept.
+7. **`ci-ok` checks who wrote a pull request.** One opened by the App passes only if the App (by its user id) is the author of every commit and no message has a co-author line. GitHub may be the committer. A person's own passes, a cloud session's included until the job is built. A manual CI run has no pull request to check, so it reports as `ci-ok (manual run)`, which `main` doesn't accept.
 8. **Past commits stay as they are.** The check skips pull requests numbered at or below one fixed number, the newest when it merges. Commits already on them are not rewritten.
 
 ## Why

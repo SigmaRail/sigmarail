@@ -83,7 +83,7 @@ def test_a_persons_pull_request_passes_whoever_wrote_its_commits(repo, monkeypat
     build_merge_ref(repo)
     requests = run(monkeypatch, user_id=755549)
     assert run.exit_code == 0
-    assert capsys.readouterr().out == "Not opened by the sigmarail App or through the Claude app: passes.\n"
+    assert capsys.readouterr().out == "Not opened by the sigmarail App: passes.\n"
     assert requests == [f"GET https://api.github.com/repos/SigmaRail/sigmarail/issues/{NUMBER}"]
 
 
@@ -142,16 +142,12 @@ def test_the_apps_pull_request_fails_on_a_co_author_line(repo, monkeypatch, caps
     assert capsys.readouterr().out.splitlines()[1:-1] == [f"- {sha[:12]} has a co-author line"]
 
 
-def test_a_pull_request_opened_through_the_claude_app_fails(repo, monkeypatch, capsys):
-    commit(repo, "one", BOT)
+def test_a_cloud_sessions_pull_request_passes_as_the_persons_who_started_it(repo, monkeypatch, capsys):
+    commit(repo, "one\n\nCo-authored-by: Sam <sam@example.com>", PERSON)
     build_merge_ref(repo)
     run(monkeypatch, user_id=755549, app={"slug": "claude"})
-    assert run.exit_code == 1
-    assert capsys.readouterr().out == (
-        "This pull request was opened through the Claude app, under a person's login. A cloud session's work "
-        "reaches GitHub only through the cloud hand-off job, which opens the pull request as the sigmarail "
-        "App (ADR 0151, rule 2; https://github.com/SigmaRail/sigmarail/issues/1600). Close this one. "
-        "Until that job works, cloud sessions change nothing on GitHub.\n")
+    assert run.exit_code == 0
+    assert capsys.readouterr().out == "Not opened by the sigmarail App: passes.\n"
 
 
 def test_an_old_pull_request_is_skipped_without_asking_github(repo, monkeypatch, capsys):
@@ -173,10 +169,8 @@ UNREADABLE = "Can't tell who opened this pull request, so the check fails: {}. P
     (urllib.error.HTTPError("u", 403, "Forbidden", {}, None), "GitHub answered HTTP Error 403: Forbidden", 3),
     (urllib.error.URLError("no route"), "GitHub answered <urlopen error no route>", 3),
     ("<html>", "GitHub's answer is not the expected record", 1),
-    # A missing field is unknown, not "no app" or "a person".
-    ('{"user": {"id": 755549}}', "GitHub's answer is not the expected record", 1),
+    # A missing opener is unknown, not "a person".
     ('{"user": null, "performed_via_github_app": null}', "GitHub's answer is not the expected record", 1),
-    ('{"user": {"id": 755549}, "performed_via_github_app": {}}', "GitHub's answer is not the expected record", 1),
 ])
 def test_an_unreadable_answer_fails(repo, monkeypatch, capsys, answer, reason, tries):
     commit(repo, "one", BOT)
