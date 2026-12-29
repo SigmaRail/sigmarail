@@ -118,12 +118,14 @@ def test_run_package_pins_capture_params_and_complete_run_spec():
     assert parsed.hashes["capture"] == content_hash(package["capture"])
 
 
-def test_lean_command_carries_only_the_two_run_package_parameters(tmp_path):
-    from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
+def test_lean_command_carries_only_the_package_and_the_hashes_to_check(tmp_path):
+    from sigmarail_lab.v3.run_package import LEAN_PARAMETER_INDEX_SHA256, LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
 
     cmd = v3_jobs.build_v3_lean_cmd(python="python", wrapper=tmp_path / "w.py", project="proj", output_rel="out",
-                                    image="img", lean_config=tmp_path / "lean.json", package_hash="sha256:abc")
-    assert _params(cmd) == {LEAN_PARAMETER_PATH: "run-package.json", LEAN_PARAMETER_SHA256: "sha256:abc"}
+                                    image="img", lean_config=tmp_path / "lean.json", package_hash="sha256:abc",
+                                    index_hash="sha256:def")
+    assert _params(cmd) == {LEAN_PARAMETER_PATH: "run-package.json", LEAN_PARAMETER_SHA256: "sha256:abc",
+                            LEAN_PARAMETER_INDEX_SHA256: "sha256:def"}
     docker = json.loads(cmd[cmd.index("--extra-docker-config") + 1])
     assert docker == {"environment": {"PYTHONPATH": "/LeanCLI"}}
 
@@ -133,7 +135,7 @@ def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
 
     package, capture = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(),
                                                     source="clickhouse:h:8123/db")
-    staged = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package, capture=capture)
+    staged, index_hash = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package, capture=capture)
 
     config = json.loads((staged.root / "config.json").read_text())
     assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
@@ -143,6 +145,7 @@ def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
     # Issue #1234: written as the canonical text its hashes are over, not indented.
     assert (staged.root / "run-package.json").read_text() == canonical_json(package)
     # ADR 0159: the rows are beside it, one file per data date.
+    assert index_hash == "sha256:" + hashlib.sha256((staged.root / "capture/index.jsonl").read_bytes()).hexdigest()
     index = [json.loads(line) for line in (staged.root / "capture/index.jsonl").read_text().splitlines()]
     assert [entry["date"] for entry in index] == ["2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
     assert json.loads((staged.root / "capture/2024-12-03.json").read_text())["members"] == {
@@ -286,7 +289,8 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     cmd = launched["cmd"]
     package = json.loads((tmp_path / ".sigmarail/runs/job-v3/project/run-package.json").read_text())
     assert _params(cmd) == {"sigmarail-run-package": "run-package.json",
-                            "sigmarail-run-package-sha256": package["hashes"]["package"]}
+                            "sigmarail-run-package-sha256": package["hashes"]["package"],
+                            "sigmarail-capture-index-sha256": "sha256:" + hashlib.sha256(index).hexdigest()}
     assert recorded["v3_sessions_json"].name == "sigmarail-v3-sessions.json"
     assert screener.closed
     # The provider's in-memory range is the run's dates; the overlay is removed after the run.
@@ -479,13 +483,15 @@ def test_run_job_v3_cancelled_during_capture_never_starts_lean(tmp_path, monkeyp
     assert screener.closed
 
 
-@pytest.mark.parametrize("log, outcome", [
-    (b"Engine.Main(): Analysis Complete\n", "done"),
-    (b"Runtime Error: x\n", "failed"),
-    (b"Engine.Main(): Analysis Complete\n", "cancelled"),
+@pytest.mark.parametrize("log, lost_line, outcome", [
+    (b"Engine.Main(): Analysis Complete\n", False, "done"),
+    (b"Runtime Error: x\n", False, "failed"),
+    (b"Engine.Main(): Analysis Complete\n", False, "cancelled"),
+    (b"Engine.Main(): Analysis Complete\n", True, "failed"),
 ])
-def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeypatch, log, outcome):
-    """ADR 0159: a failed or cancelled run did not read every file, so its hash stays unknown."""
+def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeypatch, log, lost_line, outcome):
+    """ADR 0159: a failed or cancelled run did not read every file, so its hash stays
+    unknown; so does that of a run whose index lost a line while it ran."""
     monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", _SpyScreener)
     monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
     _lean_files(tmp_path)
@@ -506,6 +512,9 @@ def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeyp
         def __init__(self, cmd, cwd, stdout, stderr):
             launched["record"] = tmp_path / cmd[cmd.index("--output") + 1] / v3_jobs.SESSIONS_ARTIFACT
             launched["record"].write_text('{"kind":"sigmarail.v3.sessions"}')
+            if lost_line:
+                index = tmp_path / ".sigmarail/runs/job-v3/project/capture/index.jsonl"
+                index.write_text("".join(index.read_text().splitlines(keepends=True)[:-1]))
             stdout.write(log)
 
         def wait(self, timeout=None):

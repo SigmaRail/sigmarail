@@ -1225,8 +1225,8 @@ def run_job(
         finally:
             capture_client.close()
         try:
-            staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package,
-                                              capture=v3_capture)
+            staged, v3_index_hash = v3_jobs.stage_v3_project(
+                lean_root, job_id=job_id, ir_id=ir_id, package=v3_package, capture=v3_capture)
         finally:
             v3_jobs.close_v3_capture(v3_capture)
             del v3_capture  # LEAN reads the rows from disk; the worker keeps none (issue #1234)
@@ -1302,6 +1302,7 @@ def run_job(
             image=image,
             lean_config=lean_config_path,
             package_hash=v3_package["hashes"]["package"],
+            index_hash=v3_index_hash,
         )
     else:
         cmd = _build_lean_cmd(
@@ -1511,7 +1512,7 @@ def run_job(
     if succeeded and not is_cancelled:
         try:
             if v3_package is not None and (output_path / v3_jobs.SESSIONS_ARTIFACT).is_file():
-                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT)
+                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT, v3_index_hash)
             if postgres_control:
                 # PostgreSQL owns tenant-scoped job state and the compact
                 # summary. ClickHouse remains the analytical store for the

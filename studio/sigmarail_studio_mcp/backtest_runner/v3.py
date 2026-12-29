@@ -5,7 +5,7 @@ captures the document's Universe rows for every decision date (ADR 0014), comple
 the run spec with a data snapshot naming the ClickHouse source, and builds the run
 package. The staged LEAN project runs ``sigmarail_lab.v3`` with the package and the
 rows in one file per data date, the format paper reads (ADR 0159); LEAN receives only
-the package path and hash. When the run is done, the worker adds the hash of the files'
+the package path and hash and the hash of the files' index. When the run is done, the worker adds the hash of the files'
 index to its session record.
 """
 
@@ -118,8 +118,9 @@ def close_v3_capture(capture: Mapping[str, Any]) -> None:
 
 
 def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mapping[str, Any],
-                     capture: Mapping[str, Any]) -> StagedProject:
-    """Stage the maintained lab source as a version 3 project with its run package and capture files."""
+                     capture: Mapping[str, Any]) -> tuple[StagedProject, str]:
+    """Stage the maintained lab source as a version 3 project with its run package and capture files.
+    Returns the project and the hash of the files' index, which the run is checked against."""
     from sigmarail.v3_session_capture import write_run_files
     from sigmarail_lab.v3.run_package import write_run_package
 
@@ -132,25 +133,27 @@ def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mappi
     config["parameters"] = {}
     config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     write_run_package(project / RUN_PACKAGE_FILE, package)
-    write_run_files(project, capture)
-    return staged
+    return staged, write_run_files(project, capture)
 
 
-def record_capture_hash(project: Path, sessions_json: Path) -> None:
+def record_capture_hash(project: Path, sessions_json: Path, staged_index_hash: str) -> None:
     """Add ``capture_index_sha256``, the hash of the index of the files the run read, to a finished
-    run's session record (ADR 0159). A run that failed or was cancelled gets none.
+    run's session record (ADR 0159). A run that failed or was cancelled gets none, and an index
+    that isn't the staged one is refused.
 
     The record is one JSON object of up to 200 MB, so the field goes in before its closing brace
     instead of the record being read and written again.
     """
     from sigmarail.v3_session_capture import index_hash
 
+    if index_hash(project) != staged_index_hash:
+        raise V3JobError("The index of the run's capture files changed during the run.")
     with sessions_json.open("r+b") as record:
         end = record.seek(-1, os.SEEK_END)
         if record.read(1) != b"}":
             raise V3JobError(f"{sessions_json.name} does not end as a JSON object.")
         record.seek(end)
-        record.write(b',"capture_index_sha256":' + json.dumps(index_hash(project)).encode("ascii") + b"}")
+        record.write(b',"capture_index_sha256":' + json.dumps(staged_index_hash).encode("ascii") + b"}")
 
 
 def configure_v3_lean_config(path: Path, run_spec: Mapping[str, Any]) -> None:
@@ -163,10 +166,10 @@ def configure_v3_lean_config(path: Path, run_spec: Mapping[str, Any]) -> None:
 
 def build_v3_lean_cmd(
     *, python: str, wrapper: Path, project: str, output_rel: str, image: str, lean_config: Path,
-    package_hash: str,
+    package_hash: str, index_hash: str,
 ) -> list[str]:
-    """argv for lean_backtest_composite.py with only the two run-package parameters."""
-    from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
+    """argv for lean_backtest_composite.py with only the package's path and the two hashes to check."""
+    from sigmarail_lab.v3.run_package import LEAN_PARAMETER_INDEX_SHA256, LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256
 
     if not package_hash:
         raise V3JobError("The run package hash is required.")
@@ -179,6 +182,7 @@ def build_v3_lean_cmd(
         "--lean-config", str(lean_config),
         "--parameter", LEAN_PARAMETER_PATH, RUN_PACKAGE_FILE,
         "--parameter", LEAN_PARAMETER_SHA256, package_hash,
+        "--parameter", LEAN_PARAMETER_INDEX_SHA256, index_hash,
         "--extra-docker-config", json.dumps(docker, sort_keys=True),
     ]
 

@@ -263,13 +263,13 @@ def test_spy_buy_and_hold_case_1_through_the_v3_job_path(sigmarail_clickhouse_se
     package_hash = package["hashes"]["package"]
 
     workspace = lean_workspace(tmp_path, "sigmarail-v3-spy")
-    staged = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3", package=package,
-                                      capture=capture)
+    staged, index_hash = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3",
+                                                  package=package, capture=capture)
     trading_lab_root, lean_python, image = _lean_paths()
     command = v3_jobs.build_v3_lean_cmd(
         python=str(lean_python), wrapper=trading_lab_root / "scripts/lean_backtest_composite.py",
         project=str(staged.root), output_rel="backtests/sigmarail-v3-job", image=image,
-        lean_config=_lean_config(workspace, ch), package_hash=package_hash,
+        lean_config=_lean_config(workspace, ch), package_hash=package_hash, index_hash=index_hash,
     )
     run = run_lean(command, workspace, tmp_path)
     _assert_case_1(run.artifact, run.engine_log, package_hash)

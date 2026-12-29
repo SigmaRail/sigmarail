@@ -281,8 +281,9 @@ def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
     return {name: {} if name in _DATED else value for name, value in capture.items()}
 
 
-def write_run_files(project: Path, capture: Mapping[str, Any]) -> None:
-    """Write a backtest's whole capture as one file per data date and their index.
+def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:
+    """Write a backtest's whole capture as one file per data date and their index; return the
+    index's hash.
 
     The files and the index lines are the ones this module's docstring describes, without what a
     backtest leaves to LEAN (bars, dividends, splits, benchmark) and without ``loaded``. LEAN
@@ -290,6 +291,7 @@ def write_run_files(project: Path, capture: Mapping[str, Any]) -> None:
     nothing is synced to disk one file at a time. One date's rows are in memory at a time.
     """
     (Path(project) / CAPTURE_DIR).mkdir()
+    written = hashlib.sha256()
     with _index_path(project).open("xb") as index:
         for data_date in capture["members"]:
             data = canonical_bytes({
@@ -297,7 +299,10 @@ def write_run_files(project: Path, capture: Mapping[str, Any]) -> None:
                 for name, value in capture.items()})
             with capture_path(project, data_date).open("xb") as handle:
                 handle.write(data)
-            index.write(_index_line(data_date, file_hash(data)))
+            line = _index_line(data_date, file_hash(data))
+            index.write(line)
+            written.update(line)
+    return "sha256:" + written.hexdigest()
 
 
 def index_hash(project: Path) -> str:

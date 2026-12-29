@@ -41,6 +41,7 @@ from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECOR
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
+    LEAN_PARAMETER_INDEX_SHA256,
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
     load_run_package,
@@ -915,13 +916,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     # -- a backtest's inputs, one file per data date (ADR 0159) -------------------
 
     def _read_run_index(self):
-        """``{data date: sha256}`` of the run's capture files. A package without rows needs them."""
-        lines = (_PROJECT_ROOT / CAPTURE_DIR / CAPTURE_INDEX).read_text(encoding="utf-8").splitlines()
-        entries = [json.loads(line) for line in lines]
-        index = {entry["date"]: entry["sha256"] for entry in entries}
-        if len(index) != len(entries):
-            raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} has more than one line for a date")
-        return index
+        """``{data date: sha256}`` of the run's capture files. A package without rows needs them, and
+        an index that isn't the one the worker staged stops the run: a lost line would be a lost date."""
+        raw = (_PROJECT_ROOT / CAPTURE_DIR / CAPTURE_INDEX).read_bytes()
+        staged = self.GetParameter(LEAN_PARAMETER_INDEX_SHA256) or "no hash"
+        found = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if found != staged:
+            raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
+        return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
 
     def _scan_run_files(self):
         """Check every file against the index before the run starts; return the tickers in them and

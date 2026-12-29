@@ -10,10 +10,20 @@
 
 1. **One file per data date.** A backtest's Universe rows are written to `capture/<date>.json`, with one line per file in `capture/index.jsonl` holding its date and hash. This is the format paper reads. A backtest's files leave out what LEAN supplies to it (price bars, dividends, splits, the benchmark) and the load time.
 2. **One reader.** The algorithm reads a backtest's file with the code that reads a paper session's file, and each decision records the file's hash, as in paper. A backtest keeps one date in memory at a time.
-3. **The files are written and checked before the first decision.** A missing file, a file whose hash isn't the one in the index, or a second index line for a date stops the run.
+3. **The files are written and checked before the first decision.** The worker gives the run the hash of the index it wrote, as a LEAN parameter beside the package's hash. An index with another hash, a missing file, or a file whose hash isn't the one in the index stops the run. The worker compares the index again before it records the hash; if it changed, the run fails.
 4. **The package holds no rows.** Its `capture` has the fields and the statement hash, as a paper package's does. The run spec's `data_snapshot` names the ClickHouse source only. So the package hash covers the document, the settings and the query, and no longer the rows.
 5. **The hash of the rows is recorded when the run ends.** A finished run's session record has `capture_index_sha256`, the hash of `capture/index.jsonl`. A run that is unfinished, failed or cancelled has none, and nothing is shown in its place.
 6. **Runs made before this keep what they recorded.** Their hash stays in `data_snapshot`, and a package that holds its rows can still be run.
+
+7. **Three served hashes change meaning for new backtests.** Equal values no longer mean equal rows; an equal `capture_index_sha256` is what shows that.
+
+| Hash in run facts | What it covers for a new backtest | What it covered before |
+|---|---|---|
+| `run_package.capture` | the query's fields and statement hash | those and every captured row |
+| `run_package.package` | the document, parameters, run spec and that `capture` | the same, with the rows |
+| `run_package.run_spec` | the run spec, whose `data_snapshot` names the ClickHouse source only | the run spec with the rows' hash in `data_snapshot` |
+
+**Owner's answer on rule 7:** _not yet given. Put the answer and its link here before this record is accepted._
 
 ## Why
 
@@ -23,8 +33,8 @@ Rejected: a second hash over the rows in their old form. It would need every row
 
 ## Consequences
 
-- Two finished runs with the same `capture_index_sha256` read the same Universe rows. To see on which date two runs differ, compare the decisions' `capture_sha256`.
-- `run_package.capture` in run facts is, for a new backtest, the hash of the fields and the statement hash. Equal values there no longer mean equal rows. It is already so for paper.
+- Two finished runs with the same `capture_index_sha256` read the same Universe rows. To see on which date two runs differ, compare `capture_sha256` in the `decisions` of their session records (`strategy_run_artifacts`, type `v3_sessions`). No API serves it: run facts returns `capture_index_sha256` only.
+- Paper's package has never held its rows, so rule 7 already describes paper.
 - The hash of an older run and of a new one can't be compared.
 - The rows, fills, orders and values of a run don't change.
 - The whole capture is still read before the run starts. Reading it as the run goes is part C.
