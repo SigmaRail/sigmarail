@@ -150,7 +150,7 @@ def test_a_signed_out_request_is_refused(stored, tenant):
     answer = ask(None, tenant)
 
     assert answer["data"] == {"sigmarailAccounts": None}
-    assert messages(answer) == {"sigmarailAccounts": "Authentication is required."}
+    assert messages(answer) == {"sigmarailAccounts": "permission_denied"}
 
 
 def test_with_no_workspace_named_for_the_accounts_the_owner_is_refused_too(
