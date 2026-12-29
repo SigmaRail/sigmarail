@@ -45,10 +45,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+from zoneinfo import ZoneInfo
 
 from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import KEYS_FILE_ENV, AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.corporate_actions import SplitsUnreadable, splits_between
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.network_time import network_time
 from sigmarail_lab.live.statuses import (
@@ -68,7 +70,10 @@ from sigmarail_lab.live.statuses import (
     STOPPED,
     WAITING_SLOT,
 )
-from sigmarail_lab.v3 import account_file
+from sigmarail_lab.v3 import account_file, morning_splits, paper_actions
+
+if TYPE_CHECKING:
+    from sigmarail.v3_session_capture import LateAction
 
 logger = logging.getLogger("sigmarail.paper_runner")
 
@@ -105,6 +110,9 @@ def listed(requested_action: str, runner_status: str) -> bool:
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
+#: A dividend or split that arrived after its session's file: the alert's kind and words.
+LATE_ACTIONS = {"dividend": (paper_actions.LATE_DIVIDEND, paper_actions.late_dividend_words),
+                "split": (paper_actions.LATE_SPLIT, paper_actions.late_split_words)}
 #: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
 #: time server, or null when the time server couldn't be read. Replaced whole.
 RUNNER_STATUS_FILE = "runner-status.json"
@@ -152,6 +160,9 @@ SALE_UNKNOWN = (
 SALE_UNANSWERED = (
     "The runner asked the broker to sell everything but got no clear answer, so the sale may have gone through. "
     "The runner asks again in {minutes} minutes.")
+
+
+_NEW_YORK = ZoneInfo("America/New_York")
 
 
 def round_up(seconds: float, digits: int) -> float:
@@ -245,8 +256,12 @@ class PaperRunner:
     produce: Callable[[project.DeploymentFolder, Mapping[str, Any]], Produced]
     #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
     time_source: Callable[[], datetime]
+    #: Every stock split from one day through another, or :class:`SplitsUnreadable` (ADR 0150 rule 3).
+    splits: Callable[[date, date], morning_splits.MorningList]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
+    #: The dividends and splits that arrived after their session's file, for the tickers held then.
+    late_actions: Callable[[project.DeploymentFolder, Mapping[str, Any]], Iterable[LateAction]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
@@ -302,6 +317,7 @@ class PaperRunner:
                 self._report(deployment, CLOCK_ALERT, name)
             else:
                 self._report(deployment, RUNNING, name)
+            self._morning_splits(deployment)
             self._capture(deployment)
             return
         if state is not None:
@@ -354,6 +370,8 @@ class PaperRunner:
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
+        # After 09:00 the engine needs the day's splits as soon as it is up.
+        self._morning_splits(deployment)
         try:
             self.docker.run(self._launch(deployment, folder, package, account))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
@@ -570,6 +588,36 @@ class PaperRunner:
             alerted.add(cause)
             self._alert(deployment, "clock", message)
 
+    # ----- the morning's splits (ADR 0150 rule 3) -------------------------------------------
+
+    def _morning_splits(self, deployment: Deployment) -> None:
+        """From 09:00 New York, write the day's list of splits for the engine, once. It covers every
+        day since the last list the account applied, and since any split it couldn't read. While it can't be read no file is written, and
+        the next pass asks again; the engine says so to the person, when it has waited long enough.
+        A failure here never stops a start or a heartbeat."""
+        local = self.now().astimezone(_NEW_YORK)
+        today = local.date()
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        if local.time() < morning_splits.ASK_FROM or today.weekday() >= 5 or \
+                morning_splits.list_path(folder.project, today).exists():
+            return
+        try:
+            package = folder.package()
+            if package is None:
+                return
+            account = saved_account(folder, package, deployment.deployment_id)
+            since = (paper_actions.CorporateActions.from_json(account["corporate_actions"]).ask_from()
+                     if account is not None
+                     else date.fromisoformat(str(package["run_spec"]["start"])) - timedelta(days=SESSION_BEFORE_START_DAYS))
+            if since <= today:
+                morning_splits.write_list(folder.project, today, since, self.splits(since, today))
+        except SplitsUnreadable as exc:
+            logger.warning("paper deployment %s: the day's splits couldn't be read; asked again at the next pass: %s",
+                           deployment.deployment_id, exc)
+        except Exception as exc:  # noqa: BLE001 - tried again at the next pass
+            logger.error("paper deployment %s: the day's splits couldn't be written: %s", deployment.deployment_id,
+                         engine.redact(str(exc), self._secrets(deployment)))
+
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
     def _capture(self, deployment: Deployment, *, force: bool = False) -> None:
@@ -603,6 +651,7 @@ class PaperRunner:
             # alert; the file stays, and a correction needs a new deployment.
             try:
                 messages = self.corrections(folder)
+                late = list(self.late_actions(folder, package)) if self.late_actions is not None else []
             except Exception as exc:  # noqa: BLE001 - tried again at the next pass
                 self._alert(deployment, "capture_failed", f"the corrections check failed; tried again: {exc}")
                 return
@@ -610,6 +659,10 @@ class PaperRunner:
             self.corrections_checked[deployment.deployment_id] = now.date()
             for message in messages:
                 self._alert(deployment, "correction", message)
+            for found in late:
+                kind, words = LATE_ACTIONS[found.action]
+                self._alert_once(deployment, kind, words(found.ticker, found.data_date), ticker=found.ticker,
+                                 session=found.data_date)
 
     # ----- the record (ADR 0100 rule 1) --------------------------------------------------------
 
@@ -640,7 +693,22 @@ class PaperRunner:
         except OSError:
             logger.exception("paper deployment %s: the runner's status can't be written", deployment.deployment_id)
 
-    def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
+    def _alert_once(self, deployment: Deployment, kind: str, message: str, *, ticker: str, session: str) -> None:
+        """An alert said once for its kind, ticker and session, also after the runner restarts: its line in
+        ``runner-alerts.jsonl`` is the record."""
+        monitor = self._monitor(deployment)
+        path = None if monitor is None else monitor / RUNNER_ALERTS_FILE
+        if path is not None and path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    said = json.loads(line)
+                except ValueError:  # a line a crash cut short
+                    continue
+                if (said.get("kind"), said.get("ticker"), said.get("session")) == (kind, ticker, session):
+                    return
+        self._alert(deployment, kind, message, ticker=ticker, session=session)
+
+    def _alert(self, deployment: Deployment, kind: str, message: str, **about: str) -> None:
         """An alert: the runner's log and a line of ``runner-alerts.jsonl`` in the deployment's
         monitor folder, appended and fsynced, with the keys and the warehouse password redacted.
         Never fails the pass."""
@@ -652,7 +720,7 @@ class PaperRunner:
                 return
             at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             _append_line(monitor / RUNNER_ALERTS_FILE,
-                         {"at": at, "source": "runner", "kind": kind, "message": message})
+                         {"at": at, "source": "runner", "kind": kind, "message": message, **about})
         except (OSError, project.DeploymentSetupError):
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
@@ -807,6 +875,28 @@ def check_corrections(folder: project.DeploymentFolder, *, client_factory: Calla
             close()
 
 
+def check_late_actions(folder: project.DeploymentFolder, package: Mapping[str, Any], *,
+                       client_factory: Callable[[], Any]) -> list[LateAction]:
+    """The data area's ``find_late_actions`` for the tickers the account held before each session's open."""
+    from sigmarail.v3_session_capture import find_late_actions
+
+    try:
+        account = saved_account(folder, package, folder.root.name)
+    except account_file.AccountFileError as exc:  # the next start says so in its own alert
+        logger.error("paper deployment %s: the saved account can't be used: %s", folder.root.name, exc)
+        return []
+    if account is None:
+        return []
+    client = client_factory()
+    try:
+        held = paper_actions.CorporateActions.from_json(account["corporate_actions"]).held_on()
+        return find_late_actions(folder.project, held, client)
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
 def _sessions(client: Any, through: str, since: str) -> list[str]:
     """The screener's sessions from ``since`` through ``through``: no more than one a calendar day."""
     from sigmarail.universe import universe_session_dates
@@ -954,7 +1044,9 @@ def main() -> int:  # pragma: no cover - the service's entry point
         produce=lambda folder, package: produce_due(folder, package, held_now(folder, package),
                                                     client_factory=client_factory),
         time_source=lambda: network_time(time_server),
-        corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
+        splits=lambda since, through: splits_between(since, through, settings.data_keys),
+        corrections=lambda folder: check_corrections(folder, client_factory=client_factory),
+        late_actions=lambda folder, package: check_late_actions(folder, package, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:
         runner.tick()

@@ -29,7 +29,8 @@ the cost rows), each sibling table the Universe query joins (ADR 0071 rule 2; th
 populate after the spine, so the spine's piece alone would let a capture read their fields as
 unknown), ``daily_prices`` (the price bars) and, for a strategy that reads the market,
 ``regime_signals_canonical``. ``actions`` isn't checked: a date without a dividend or split has
-no piece, which can't be told from one that isn't loaded. The
+no piece, which can't be told from one that isn't loaded. One that arrives after the file was
+written is found by reading the table again (:func:`find_late_actions`). The
 populate driver writes a table's date piece after it has written and fingerprinted that date's
 rows, and deletes a per-ticker table's date pieces before it rewrites them, so a missing piece
 means the date isn't loaded or is being rebuilt. The marker is read before and after the
@@ -64,7 +65,7 @@ from sigmarail_spec.lang.query import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
 from sigmarail.lang.query_sql import sibling_reads
-from sigmarail.v3_capture import BAR_TABLE, capture_date
+from sigmarail.v3_capture import BAR_TABLE, action_rows, capture_date
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,15 @@ class Correction:
         now = "no date piece" if self.current is None else f"fp {self.current}"
         return (f"{self.data_date}: {self.table} was loaded again after the capture file was written "
                 f"(fp {self.recorded}, now {now}); the file stays")
+
+
+@dataclass(frozen=True)
+class LateAction:
+    """A ``dividend`` or ``split`` of the session ``data_date`` that its file doesn't have."""
+
+    data_date: str
+    ticker: str
+    action: str
 
 
 @dataclass(frozen=True)
@@ -408,6 +418,35 @@ def find_corrections(project: Path, client: Any) -> list[Correction]:
     return out
 
 
-__all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "NotLoaded",
-           "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections", "loaded_marker",
-           "marker_tables", "produce_session_capture", "read_index"]
+def find_late_actions(project: Path, held: Mapping[str, Iterable[str]], client: Any) -> list[LateAction]:
+    """The dividends and splits of written dates that arrived after the date's file (#1581): one per
+    date, ticker and action. ``held`` gives the tickers to look at for each date.
+
+    A dividend counts once its amount is known. An amount or ratio that only changed isn't a late one.
+    A date is passed over while ``daily_prices`` isn't loaded for it and the date before, since the
+    prices decide which session an action belongs to.
+    """
+    project = Path(project)
+    index = _indexed(project)
+    out: list[LateAction] = []
+    before: str | None = None
+    for day, sha in sorted(index.items()):
+        tickers, dates, before = sorted(held.get(day) or ()), {day, before or day}, day
+        if not tickers or any(BAR_TABLE not in loaded_marker(client, [BAR_TABLE], d) for d in sorted(dates)):
+            continue
+        written = _read_checked(project, day, sha)["actions"].get(day) or {}
+        current = action_rows(day, tickers, client=client)
+        for ticker in tickers:
+            for action in ("dividend", "split"):
+                if _count(current.get(ticker), action) > _count(written.get(ticker), action):
+                    out.append(LateAction(day, ticker, action))
+    return out
+
+
+def _count(rows: Iterable[Mapping[str, Any]] | None, action: str) -> int:
+    return sum(row["action"] == action and (action == "split" or row["value"] is not None) for row in rows or ())
+
+
+__all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "LateAction", "NotLoaded",
+           "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections",
+           "find_late_actions", "loaded_marker", "marker_tables", "produce_session_capture", "read_index"]

@@ -38,8 +38,8 @@ output folder (``tests/support/lean_paper_restart.py``), in a session of twelve 
 **Limits.** LEAN's live clock is the real one and can't be set, so the run ends before the money
 settles by itself. The test calls the account's settlement model for 05:59 and 06:00 of the next day:
 it shows the model's rule, not that LEAN calls it. From LEAN's source, its main loop does that at
-the start of every hour (``AlgorithmManager``). ClickHouse isn't reached, so its data providers
-aren't tested, and neither is a decision or its capture file.
+the start of every hour (``AlgorithmManager``). ClickHouse isn't reached, so its map file
+provider isn't tested, and neither is a decision or its capture file.
 
 CI's ``lean-paper-minutes`` job runs it, and a skipped test fails that job. By hand:
 ``SIGMARAIL_LEAN_SMOKE=1 SIGMARAIL_LEAN_IMAGE=<image> pytest -s tests/test_v3_lean_paper_minutes.py``.
@@ -65,6 +65,7 @@ from sigmarail_lab.live.engine import ClickHouse, EngineLaunch
 from sigmarail_lab.live.paper_runner import Deployment, PaperRunner, Produced, Settings
 from sigmarail_lab.live.project import DeploymentFolder, deployment_folder
 from sigmarail_lab.v3.account_file import ACCOUNT_FILE, write_account
+from sigmarail_lab.v3.morning_splits import MorningList, write_list
 from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, load_run_package
 from tests.support.lean_v3 import trade_at_the_open
 from tests.support.paper_minutes_feed import RESTART_BARS, RESTART_SESSION, SESSION, latest_bars
@@ -126,6 +127,7 @@ def start(work: Path, account_type: str, *, again: bool = False) -> tuple[Deploy
     docker = FakeDocker()  # records the container it is asked for, and starts none
     PaperRunner(store=FakeStore([deployment]), docker=docker, settings=settings, broker_for=None,
                 produce=lambda folder, package: Produced(), time_source=FakeTime(at=lambda: now),
+                splits=lambda since, through: (),
                 now=lambda: now).tick()
     (launch,) = docker.launches
     return deployment_folder(settings.root, deployment.deployment_id), launch
@@ -133,16 +135,16 @@ def start(work: Path, account_type: str, *, again: bool = False) -> tuple[Deploy
 
 def make_it_the_proof(folder: DeploymentFolder, config: Path, algorithm: str = "lean_paper_minutes.py") -> None:
     """All that differs from a person's deployment, besides the container's name, labels and network:
-    the entry point, which runs our algorithm on made-up prices, and LEAN's own files for the daily
-    data and the map files, as there is no ClickHouse here."""
+    the entry point, which runs our algorithm on made-up prices, LEAN's own files for the map files, as
+    there is no ClickHouse here, and the morning's list of splits, which the runner writes only from
+    09:00 on a weekday: this session opens whenever the test runs."""
+    today = datetime.now(NEW_YORK).date()
+    write_list(folder.project, today, today - timedelta(days=1), MorningList())
     shutil.copyfile(SUPPORT / algorithm, folder.project / "main.py")
     for name in ("lean_paper_minutes.py", "paper_minutes_feed.py"):
         shutil.copyfile(SUPPORT / name, folder.project / name)
     settings = json.loads(config.read_text())
     settings["map-file-provider"] = "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider"
-    for block in (settings, settings["environments"][settings["environment"]]):
-        block["data-provider"] = "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
-        del block["composite-data-providers"]
     config.write_text(json.dumps(settings))
 
 
@@ -351,7 +353,10 @@ def test_the_restart_is_the_runners_own_from_the_saved_account(tmp_path: Path) -
         "unsettled": [{"amount": 900.0, "settles_at": "2026-12-29T06:00:00"}],
         "holdings": [{"ticker": "SYNB", "lean_id": "SYNB R735QTJ8XC9X", "quantity": 100, "average_price": 20.10,
                       "price": 20.30}],
-        "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None})
+        "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None,
+        "corporate_actions": {"through": "2026-12-28", "sessions": {}, "settled": {}, "stopped": [],
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
+                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []}})
     _, launch = start(tmp_path, "cash", again=True)
     config = json.loads(launch.config.read_text())
     assert json.loads(config["live-cash-balance"]) == [{"Amount": 6_987.0, "Currency": "USD"}]
@@ -380,11 +385,8 @@ def test_the_proof_runs_the_runners_own_project(tmp_path: Path, account_type: st
     assert json.loads(config["live-cash-balance"]) == [{"Amount": 10_000.0, "Currency": "USD"}]
     assert (folder.project / "sigmarail_lab" / "live" / "minute_prices.py").is_file()
     assert f"class {config['algorithm-type-name']}(" in (folder.project / "main.py").read_text()
-    # Every setting but the ones read from ClickHouse is the runner's.
-    data = {"map-file-provider", "data-provider", "composite-data-providers", "environments"}
-    assert {k for k in before if before[k] != config.get(k)} == data and set(config) <= set(before)
-    (was,), (live,) = before["environments"].values(), config["environments"].values()
-    assert {k for k in was if was[k] != live.get(k)} == {"data-provider", "composite-data-providers"}
+    # Every setting but the one read from ClickHouse is the runner's.
+    assert {k for k in before if before[k] != config.get(k)} == {"map-file-provider"} and set(config) == set(before)
     assert "ClickHouse" not in json.dumps({k: v for k, v in config.items() if not k.startswith("clickhouse-")})
 
 

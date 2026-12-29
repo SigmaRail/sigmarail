@@ -26,6 +26,8 @@ from sigmarail_lab.v3 import account_file, paper_clock
 from sigmarail_lab.v3.decision import Fill, OrderIntent
 from sigmarail_lab.v3.live_protection import client_ids
 from sigmarail_lab.v3.minute_fills import PROTECTIVE_STOP
+from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
+from sigmarail_lab.v3.paper_actions import CorporateActions
 
 NEW_YORK = ZoneInfo("America/New_York")
 USD = "USD"
@@ -36,10 +38,6 @@ CENT = 0.005
 
 def _utc(value: datetime) -> str:
     return value.replace(tzinfo=timezone.utc).isoformat()
-
-
-def _has_filled(record: dict[str, Any]) -> bool:
-    return bool(record.get("fill_quantity"))
 
 
 class PaperAccount:
@@ -55,6 +53,11 @@ class PaperAccount:
         self.read: set[int] = set()
         self.protection: str | None = self.saved["protection"] if self.saved else None
         self.last_session: str | None = self.saved["last_session"] if self.saved else None
+        #: The splits and dividends applied and still to come; None until a new deployment's first pass.
+        self.actions: CorporateActions | None = (
+            CorporateActions.from_json(self.saved["corporate_actions"]) if self.saved else None)
+        #: Set while several changes must be saved together or not at all.
+        self.holding_saves = False
         #: Sales whose proceeds haven't settled, oldest first: amount and settlement time.
         self.proceeds: list[dict[str, Any]] = [dict(p) for p in self.saved["unsettled"]] if self.saved else []
         #: The part of ``proceeds`` LEAN itself doesn't know: we settle it.
@@ -75,7 +78,7 @@ class PaperAccount:
 
     def note_decision(self) -> None:
         """The decision being saved has read every order that is over by now."""
-        self.read = {i for i, r in self.algorithm._orders.items() if r["status"] not in account_file.OPEN}
+        self.read = {i for i, r in self.algorithm._orders.items() if not is_open(r)}
 
     def note_state(self, state: dict[str, Any], fills: tuple[Fill, ...]) -> None:
         """The strategy's state, taken together with the fills no decision has counted."""
@@ -110,8 +113,8 @@ class PaperAccount:
         hasn't read yet, and those behind a fill no decision has counted."""
         filled = {f["order_id"] for f in self.fills}
         # A stop still to be put back stays saved as it was, so another crash loses nothing of it.
-        return [r for r in self.stops.values() if not _has_filled(r)] + [r for i, r in self.algorithm._orders.items()
-                if r["status"] in account_file.OPEN or i in filled
+        return [r for r in self.stops.values() if not has_filled(r)] + [r for i, r in self.algorithm._orders.items()
+                if is_open(r) or i in filled
                 or (r["order_type"] != PROTECTIVE_STOP and i not in self.read)]
 
     def _fill_on_its_way(self) -> bool:
@@ -119,17 +122,17 @@ class PaperAccount:
         have it already, and the strategy's state doesn't: that is no account to save. The fill's
         own event saves next."""
         given = getattr(self.algorithm, "_minutes_tried", None) or {}
-        return any(filled is not None and not _has_filled(record) and record["status"] in account_file.OPEN
+        return any(filled is not None and not has_filled(record) and is_open(record)
                    for order_id, (_, filled) in list(given.items())
                    if (record := self.algorithm._orders.get(order_id)) is not None)
 
     def save(self) -> None:
         """Write the account as it is now. Never before :meth:`resume` has put it all back."""
-        if not self.resumed or self.state is None or self._fill_on_its_way():
+        if not self.resumed or self.holding_saves or self.state is None or self._fill_on_its_way():
             return
         algorithm = self.algorithm
         orders, holdings, prices = self._orders(), [], {}
-        waiting = {r["symbol"] for r in orders if r["status"] in account_file.OPEN}
+        waiting = {r["symbol"] for r in orders if is_open(r)}
         for ticker, symbol in sorted(algorithm._symbols.items()):
             holding = algorithm.Portfolio[symbol]
             quantity = int(holding.Quantity)
@@ -144,7 +147,7 @@ class PaperAccount:
             "saved_at": _utc(algorithm._utc_now()), "last_session": self.last_session,
             "cash": float(algorithm.Portfolio.CashBook[USD].Amount), "unsettled": self._unsettled(),
             "holdings": holdings, "prices": prices, "orders": orders, "fills": self.fills, "state": self.state,
-            "protection": self.protection}
+            "protection": self.protection, "corporate_actions": self.actions.to_json()}
         if not self._fill_on_its_way():  # none was given while this was read
             account_file.write_account(self.output / account_file.ACCOUNT_FILE, account)
 
@@ -162,6 +165,7 @@ class PaperAccount:
             hours = self._session_hours(now.date())
             first = now.date() + timedelta(days=1) if hours is not None and now >= hours[1] else now.date()
             self.last_session = (first - timedelta(days=1)).isoformat()
+            self.actions = CorporateActions(through=first - timedelta(days=1))
             self.resumed = True
             algorithm._save_state()
             return None
@@ -226,14 +230,13 @@ class PaperAccount:
         hours = self._session_hours(session)
         if hours is None or now >= hours[1]:
             return True
-        return record["order_type"] == "moo" and now >= hours[0] and not _has_filled(record)
+        return record["order_type"] == "moo" and now >= hours[0] and not has_filled(record)
 
     def _filled_today(self, record: dict[str, Any], now: datetime) -> bool:
         """Whether a stop that sold in part did so in the session still running: it doesn't sell
         again until the next one (one fill an order, #1579)."""
-        day = max((e["time"] for e in record["events"] if e["fill_quantity"]), default="")[:10]
         hours = self._session_hours(now.date())
-        return day == now.date().isoformat() and hours is not None and now < hours[1]
+        return last_filled_on(record) == now.date().isoformat() and hours is not None and now < hours[1]
 
     def _restore_orders(self, now: datetime) -> dict[int, int]:
         """Put the saved orders back, in order. Returns each saved id -> its id in this process:
@@ -243,11 +246,11 @@ class PaperAccount:
         ids, expired = {}, []
         for index, record in enumerate(saved):
             old, over = record["order_id"], index - len(saved)
-            working, is_stop = record["status"] in account_file.OPEN, record["order_type"] == PROTECTIVE_STOP
-            if working and is_stop and not (_has_filled(record) and self._filled_today(record, now)):
+            working, is_stop = is_open(record), record["order_type"] == PROTECTIVE_STOP
+            if working and is_stop and not (has_filled(record) and self._filled_today(record, now)):
                 self.stops[record["symbol"]] = {
                     **record, "missed_market": self.missed_market or bool(record.get("missed_market"))}
-                if not _has_filled(record):
+                if not has_filled(record):
                     continue  # the protection's own step puts it back, for the shares held
                 record = {**record, "status": "canceled", "cancel_requested": True}
             elif working and not is_stop and self._time_passed(record, now):
@@ -293,7 +296,7 @@ class PaperAccount:
         algorithm._orders[order_id] = record
         if order_id > 0:
             algorithm._note_sale(order_id)
-            if _has_filled(record):  # one fill an order: the minute rules read it from here
+            if has_filled(record):  # one fill an order: the minute rules read it from here
                 at = datetime.fromisoformat(record["placed_again_at"])
                 algorithm._minutes_tried = {**(getattr(algorithm, "_minutes_tried", None) or {}), order_id: (at, at)}
         return order_id
@@ -307,9 +310,7 @@ class PaperAccount:
         algorithm, ticker, session = self.algorithm, record["symbol"], record["submitted_for"]
         record["events"] = [*record["events"], self._event(
             "canceled", f"expired: its time passed while the deployment was down (started again {now:%Y-%m-%d %H:%M} ET)")]
-        algorithm._append_paper_index({
-            "kind": "expired", "session": session, "order_id": record["order_id"], "symbol": ticker,
-            "order_type": record["order_type"], "quantity": record["quantity"], **record["events"][-1]})
+        algorithm._append_paper_index(expired_line(record))
         algorithm._alert(paper_clock.EXPIRED_WHILE_DOWN, paper_clock.expired_while_down_words(
             ticker, record["quantity"], int(record["fill_quantity"] or 0), session), ticker=ticker, session=session)
 
