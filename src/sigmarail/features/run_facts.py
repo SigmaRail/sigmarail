@@ -21,7 +21,9 @@ The ``trade`` view explains one trade (ADR 0147 rules 12 and 13): its rows are t
 the screen to the rule that closed it, joined by :mod:`sigmarail.features.run_trade`.
 
 ``get_paper_run_facts`` serves the same views of a paper deployment (#883) from its monitor
-folder's session files (ADR 0099 rule 6), with the same row builders and no ClickHouse.
+folder's session files (ADR 0099 rule 6), with the same row builders and no ClickHouse. Its
+``series`` and ``trade`` views come from the record of each session's close (ADR 0161), which the
+caller reads.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ from typing import Any
 from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTES
 
 from .artifact_redaction import safe_artifact_output
-from .backtest_report import account_exposure, v3_run_daily
+from .backtest_report import account_exposure, total_return_index, v3_run_daily
 from .run_trade import explain_trade, no_trade, strategy_copy
 from .session_record import SessionRecord, read_session_record
 
@@ -88,6 +90,19 @@ NO_TRADE_RECORD = "This run has no session record, so its trades can't be explai
 PAPER_HAS_NO_TRADES = (
     "A paper deployment's record doesn't hold fills or how a position closed, so its trades can't be explained. "
     "Read the deployment's sessions to see what each one decided.")
+#: What only a paper deployment's record of closes leaves unknown, and its missing trade (ADR 0161).
+NET_CASH_ADDED_UNKNOWN = (
+    "The return is unknown from the first session whose cash added or taken out isn't recorded.")
+STARTING_CASH_UNKNOWN = "The return is unknown, because the deployment's starting cash isn't recorded."
+PAPER_BENCHMARK_UNKNOWN = (
+    "The benchmark line is unknown from the first session whose benchmark price or dividend isn't recorded.")
+PAPER_RISK_SWITCH = (
+    "The record of a paper deployment's closes doesn't hold the risk switch. Read the deployment's sessions to see "
+    "whether it was on.")
+PAPER_TRADE_OPEN = "The trade is still open."
+PAPER_NO_TRADE = (
+    "This paper deployment opened no trade in {ticker} on {day}. Pass the session of the trade's first fill as the "
+    "entry session.")
 #: Most tickers one call may filter on.
 MAX_TICKERS = 200
 
@@ -387,10 +402,29 @@ def _finite(value: Any) -> float | None:
     return value if isinstance(value, (int, float)) and math.isfinite(value) else None
 
 
-def _line(equity: list[float | None], base: Any) -> list[float | None]:
-    """Total return as a line that is 100 at ``base``; unknown throughout without a base above 0."""
+def _line(equity: list[float | None], base: Any, added: Iterable[Any] | None = None) -> list[float | None]:
+    """Total return as a line that is 100 at ``base``; unknown throughout without a base above 0.
+
+    ``added`` is the net cash put in during each session (ADR 0161 rule 4), none by default. A
+    session returns ``(equity - added) / previous equity - 1``: cash put in moves the base, so it is
+    never read as a gain. An unknown amount makes the line unknown from that session on.
+    """
     base = _finite(base)
-    return [None if base is None or base <= 0 or value is None else value / base * 100 for value in equity]
+    line, waiting = [], 0.0  # cash put in since the last session whose equity is known
+    for value, cash in zip(equity, [0.0] * len(equity) if added is None else added):
+        if base is not None and (base <= 0 or _finite(cash) is None):
+            base = None
+        if base is None or value is None:
+            line.append(None)
+            waiting += cash if base is not None else 0.0
+            continue
+        waiting += cash
+        line.append((value - waiting) / base * 100)
+        if waiting:
+            # With nothing left before the cash came in, no later return can be chained to it.
+            base = base * value / (value - waiting) if value > waiting else None
+            waiting = 0.0
+    return line
 
 
 def _drawdowns(line: list[float | None]) -> list[float | None]:
@@ -452,6 +486,43 @@ def _shorten(rows: list[dict[str, Any]], most: int) -> list[dict[str, Any]]:
     return [rows[i] for i in sorted(kept)]
 
 
+def _series_rows(days: list[str], equity: list[float | None], cash: list[float | None],
+                 strategy: list[float | None], benchmark: list[float | None], regimes: Mapping[str, bool],
+                 line_unknown: str | None = None, benchmark_unknown: str = BENCHMARK_UNKNOWN,
+                 ) -> list[dict[str, Any]]:
+    """The series view's rows, for a backtest and a paper deployment alike. The two texts say why a
+    session with an account has no strategy line, and why one has no benchmark line."""
+    rows = []
+    has_benchmark = any(value is not None for value in benchmark)
+    for day, value, held, line, fall, other, other_fall in zip(
+            days, equity, cash, strategy, _drawdowns(strategy), benchmark, _drawdowns(benchmark)):
+        exposure = account_exposure(value, held)
+        unknown = {} if value is not None else dict.fromkeys(
+            ("equity", "strategy_line", "strategy_drawdown"), ACCOUNT_UNKNOWN)
+        if value is not None and line is None and line_unknown:
+            unknown |= dict.fromkeys(("strategy_line", "strategy_drawdown"), line_unknown)
+        if has_benchmark and other is None:
+            unknown |= dict.fromkeys(("benchmark_line", "benchmark_drawdown"), benchmark_unknown)
+        if exposure is None:
+            unknown["exposure"] = EXPOSURE_UNKNOWN
+        if regimes and day not in regimes:
+            unknown["regime_on"] = RISK_SWITCH_UNKNOWN
+        rows.append({"session": day, "equity": value, "strategy_line": line, "benchmark_line": other,
+                     "strategy_drawdown": fall, "benchmark_drawdown": other_fall, "exposure": exposure,
+                     "regime_on": regimes.get(day), "unknown": unknown})
+    return rows
+
+
+def _series_answer(run_id: str | None, source: str, days: list[str], rows: list[dict[str, Any]],
+                   start: float | None, benchmark: dict[str, Any], regime: str | None) -> dict[str, Any]:
+    """The series view's answer with every session worked out, shortened when there are too many."""
+    drawn = _shorten(rows, SERIES_MAX_SESSIONS)
+    result = _series_envelope(run_id, source, days, drawn, None)
+    if len(drawn) < len(rows):
+        result["shortened"] = SHORTENED.format(sessions=len(rows), drawn=len(drawn))
+    return result | {"starting_equity": start, "benchmark": benchmark, "regime": {"reason": regime}}
+
+
 @safe_artifact_output
 def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     """Every session's equity, total return lines, drawdowns, exposure and recorded regime, or the
@@ -480,30 +551,11 @@ def _read_series(client: Any, run_id: str) -> dict[str, Any]:
     benchmark = [index.get(day) for day in days]
 
     regimes = record["regimes"]
-    rows = []
-    for day, value, held, line, fall, other, other_fall in zip(
-            days, equity, cash, strategy, _drawdowns(strategy), benchmark, _drawdowns(benchmark)):
-        exposure = account_exposure(value, held)
-        unknown = {} if value is not None else dict.fromkeys(
-            ("equity", "strategy_line", "strategy_drawdown"), ACCOUNT_UNKNOWN)
-        if index and other is None:
-            unknown |= dict.fromkeys(("benchmark_line", "benchmark_drawdown"), BENCHMARK_UNKNOWN)
-        if exposure is None:
-            unknown["exposure"] = EXPOSURE_UNKNOWN
-        if regimes and day not in regimes:
-            unknown["regime_on"] = RISK_SWITCH_UNKNOWN
-        rows.append({"session": day, "equity": value, "strategy_line": line, "benchmark_line": other,
-                     "strategy_drawdown": fall, "benchmark_drawdown": other_fall, "exposure": exposure,
-                     "regime_on": regimes.get(day), "unknown": unknown})
-    drawn = _shorten(rows, SERIES_MAX_SESSIONS)
-    result = _series_envelope(run_id, "v3_sessions", days, drawn, None)
-    if len(drawn) < len(rows):
-        result["shortened"] = SHORTENED.format(sessions=len(rows), drawn=len(drawn))
-    result["starting_equity"] = start
-    result["benchmark"] = {
+    rows = _series_rows(days, equity, cash, strategy, benchmark, regimes)
+    result = _series_answer(run_id, "v3_sessions", days, rows, start, {
         "ticker": captured["ticker"] if captured else None,
-        "reason": BENCHMARK_NOT_SAVED if captured is None else None if index else BENCHMARK_NOT_USABLE}
-    result["regime"] = {"reason": None if regimes else RISK_SWITCH_NOT_RECORDED}
+        "reason": BENCHMARK_NOT_SAVED if captured is None else None if index else BENCHMARK_NOT_USABLE},
+        None if regimes else RISK_SWITCH_NOT_RECORDED)
     return result | failure
 
 
@@ -571,6 +623,10 @@ def get_paper_run_facts(
     evidence: Mapping[str, Any] | None = None,
     run_id: str | None = None,
     entry_session: str | None = None,
+    closes: Iterable[Mapping[str, Any]] = (),
+    starting_cash: Any = None,
+    benchmark: str | None = None,
+    strategy: Any = None,
 ) -> dict[str, Any]:
     """``runFacts`` for a paper deployment: the same views, paging and rows as
     :func:`get_run_facts`, read only from the deployment's monitor ``folder``.
@@ -579,17 +635,93 @@ def get_paper_run_facts(
     ``skipped``, ``reason``, ``sha256``), and one ``sessions/<session>.json`` per decision
     (ADR 0099 rule 6). A session file is used only when its bytes match the index's sha256
     and fit the session record cap; any other is left out of ``rows`` and listed, with why,
-    in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``). The
-    ``series`` and ``trade`` views read no file, so their ``folder`` may be None.
+    in ``unreadable``. ``run_id`` is the caller's name for the run (``paper:<id>``).
+
+    The ``series`` and ``trade`` views read no file, so their ``folder`` may be None. They read
+    ``closes``, the record of each session's close in session order (ADR 0161), and what the
+    deployment started with: its ``starting_cash``, its ``benchmark`` ticker and the ``strategy``
+    copy that names its rules. With no close yet each says that it has none.
     """
     error, view, wanted = _arguments(view, from_session, to_session, cursor, tickers, entry_session)
     if error is not None:
         return error
     if view == "series":
-        return _series_envelope(run_id, "paper_sessions", None, [], PAPER_HAS_NO_LINES)
+        return _read_paper_series(run_id, list(closes), starting_cash, benchmark)
     if view == "trade":
-        return _trade_envelope(run_id, "paper_sessions", None, wanted, PAPER_HAS_NO_TRADES)
+        ticker, entry_session = wanted[0], str(entry_session).strip()
+        return _read_paper_trade(run_id, list(closes), ticker, entry_session, strategy) or {
+            "error": no_trade(ticker, entry_session, PAPER_NO_TRADE), "code": "not_found"}
     return _read_paper(Path(folder), run_id, view, from_session, to_session, wanted, cursor, evidence)
+
+
+@safe_artifact_output
+def _read_paper_series(run_id: str | None, closes: list[Mapping[str, Any]], starting_cash: Any,
+                       ticker: str | None) -> dict[str, Any]:
+    """The series view of a paper deployment's closes, worked out as a backtest's is. A session with
+    no close has no row, and the next one's return is measured from the last close before it."""
+    if not closes:
+        return _series_envelope(run_id, "paper_sessions", None, [], PAPER_HAS_NO_LINES)
+    days = [close["session"] for close in closes]
+    start = _finite(starting_cash)
+    start = start if start and start > 0 else None
+    equity = [_finite(close.get("equity")) for close in closes]
+    index = _paper_benchmark(closes)
+    rows = _series_rows(
+        days, equity, [_finite(close.get("cash")) for close in closes],
+        _line(equity, start, [close.get("net_cash_added") for close in closes]),
+        [index[day] * 100 if day in index else None for day in days], {},
+        STARTING_CASH_UNKNOWN if start is None else NET_CASH_ADDED_UNKNOWN, PAPER_BENCHMARK_UNKNOWN)
+    return _series_answer(run_id, "paper_sessions", days, rows, start, {
+        "ticker": ticker, "reason": None if index else PAPER_BENCHMARK_UNKNOWN}, PAPER_RISK_SWITCH)
+
+
+def _paper_benchmark(closes: list[Mapping[str, Any]]) -> dict[str, float]:
+    """The benchmark's total return by session, up to the first whose close or dividend is unknown:
+    a dividend nobody recorded would be missing from every later value."""
+    prices, dividends = {}, {}
+    for close in closes:
+        recorded = close.get("benchmark") if isinstance(close.get("benchmark"), dict) else {}
+        price, dividend = _finite(recorded.get("closeunadj")), _finite(recorded.get("dividend"))
+        if price is None or price <= 0 or dividend is None:
+            break
+        prices[close["session"]], dividends[close["session"]] = price, dividend
+    return dict(total_return_index(list(prices), prices, dividends, {}))
+
+
+@safe_artifact_output
+def _read_paper_trade(run_id: str | None, closes: list[Mapping[str, Any]], ticker: str, entry_session: str,
+                      strategy: Any) -> dict[str, Any] | None:
+    """One trade from the fills a paper deployment's closes recorded, explained as a backtest's is.
+    The closes hold no decisions, so the steps that need one say it isn't recorded."""
+    if not closes:
+        return _trade_envelope(run_id, "paper_sessions", None, [ticker], PAPER_HAS_NO_TRADES)
+    answer = explain_trade(SessionRecord(_paper_orders(closes, ticker)), ticker, entry_session, strategy_copy(strategy))
+    if answer is None:
+        return None
+    if answer["trade"]["open"]:
+        answer["rows"][-1]["text"] = PAPER_TRADE_OPEN  # a deployment has no end of the run
+    return _trade_envelope(run_id, "paper_sessions", [close["session"] for close in closes], [ticker], None, answer)
+
+
+def _paper_orders(closes: list[Mapping[str, Any]], ticker: str) -> dict[str, Any]:
+    """The ticker's fills as a session record's orders, one order a fill. Shares held that changed
+    without a fill (a split, or a session with no close) are given as a split's are."""
+    orders, actions, before = [], [], None
+    for close in closes:
+        session, fills = close["session"], close.get("fills")
+        fills = fills if isinstance(fills, list) else []
+        fills = [f for f in fills if isinstance(f, dict) and f.get("ticker") == ticker]
+        orders += [{"symbol": ticker, "events": [{"time": session, "fill_quantity": f.get("quantity"),
+                                                  "fill_price": f.get("price"), "fee": f.get("fee")}]} for f in fills]
+        positions, held = close.get("positions"), None
+        if isinstance(positions, dict):
+            held = _finite((positions.get(ticker) or {"quantity": 0}).get("quantity"))
+        if held is not None and before:
+            carried = held - sum(_finite(f.get("quantity")) or 0 for f in fills)
+            if carried > 0 and carried != before:
+                actions.append({"type": "split", "symbol": ticker, "session": session, "quantity_after": carried})
+        before = held
+    return {"orders": orders, "corporate_actions": actions}
 
 
 def _paper_index(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:

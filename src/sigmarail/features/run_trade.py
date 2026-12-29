@@ -49,9 +49,9 @@ _STOPPED_BY = re.compile(r"stopped by terminal effect of rule '([^']+)'")
 _ONCE = re.compile(r"once per (position|symbol|strategy): already fired")
 
 
-def no_trade(ticker: str, entry_session: str) -> str:
+def no_trade(ticker: str, entry_session: str, text: str = NO_TRADE) -> str:
     day = date.fromisoformat(entry_session)
-    return NO_TRADE.format(ticker=ticker, day=f"{day.day} {day:%B %Y}")
+    return text.format(ticker=ticker, day=f"{day.day} {day:%B %Y}")
 
 
 def strategy_copy(snapshot: Any) -> dict[str, Any] | None:
@@ -351,7 +351,8 @@ class _Run:
                     change(filled, order["attach_stop"], by_id, by, False)
 
         reopening = following["fills"][0]["order"] if following else None
-        recorded, before = True, entry
+        # A record with no decisions says nothing of stops.
+        recorded, before = bool(self.records), entry
         for session in sorted(s for s in self.records if _sees_buy(s, *opening) and (end is None or s <= end)):
             if reopening and _sees_buy(session, following["entry_time"][:10], reopening):
                 break

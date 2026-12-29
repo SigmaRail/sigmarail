@@ -217,6 +217,22 @@ def account_exposure(equity: Any, cash: Any) -> float | None:
     return None
 
 
+def total_return_index(days: list[Any], closes: Mapping[Any, float], dividends: Mapping[Any, float],
+                       split_factors: Mapping[Any, float]) -> list[tuple[Any, float]]:
+    """A benchmark's total return from raw closes: 1.0 on the first day, chained over the rest.
+
+    The one calculation behind a backtest's benchmark and a paper deployment's. Every day has a
+    close above 0.
+    """
+    growth = 1.0
+    index = [(day, growth) for day in days[:1]]
+    for previous, day in zip(days, days[1:]):
+        # A split's factor (old/new shares) restates the previous close to the new basis.
+        growth *= (closes[day] + dividends.get(day, 0.0)) / (closes[previous] * split_factors.get(day, 1.0))
+        index.append((day, growth))
+    return index
+
+
 def _session_accounts(v3_sessions: Any) -> list[dict[str, Any]]:
     """Each recorded session's account at the close: its equity, cash and number of positions, as
     recorded. A value the session doesn't carry is None."""
@@ -400,12 +416,8 @@ def _v3_benchmark(
         if any(not math.isfinite(closes[day]) or closes[day] <= 0 for day in days):
             result["reason"] = "invalid_price"
             return result, []
-        growth = 1.0
-        index = [(days[0], growth)]
-        for previous, day in zip(days, days[1:]):
-            # A split's factor (old/new shares) restates the previous close to the new basis.
-            growth *= (closes[day] + dividends.get(day, 0.0)) / (closes[previous] * split_factors.get(day, 1.0))
-            index.append((day, growth))
+        index = total_return_index(days, closes, dividends, split_factors)
+        growth = index[-1][1]
         result["dividends_applied"] = sum(1 for day in dividends if sessions[0] < day <= sessions[-1])
         result["splits_applied"] = sum(1 for day in split_factors if sessions[0] < day <= sessions[-1])
         return finish(growth), index
