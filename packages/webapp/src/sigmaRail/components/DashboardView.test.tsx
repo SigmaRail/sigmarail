@@ -6,6 +6,7 @@ import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
 import runnerAlerts from "../api/runnerAlerts.fixture.json";
 import { ApiError } from "../api/httpErrors";
+import { setAccountsView } from "../dashboard/accountsView";
 import { setPrivate } from "../lib/privacy";
 import { ACCOUNTS_EXAMPLE_LEAD, DashboardView, PAPER_EXAMPLE_LEAD } from "./DashboardView";
 
@@ -219,11 +220,16 @@ describe("Dashboard: each section decides on its own whether it is an example (i
   it("an account's deployments and what is held by hand are rows under it, with the example's hand-worked figures", async () => {
     renderMonitor([running]);
     const accounts = await screen.findByTestId("example-accounts");
-    expect(within(accounts).getAllByText("Held by hand")).toHaveLength(2);
+    expect(within(accounts).getAllByText("Held by hand")).toHaveLength(3);
     expect(within(accounts).getByRole("button", { name: "Example brokerage account" })).toBeInTheDocument();
-    // 100,000 to 110,200, the last session from 109,300; SPY 700 to 728.7; its worst fall from a high.
+    // 100,000 to 110,200, the last session from 109,300; SPY 700 to 728.7. Three holdings are 95% of it:
+    // 38,570 pays nothing, 33,060 pays 1.2% and 33,060 pays 0.5%, so 397 + 165 a year is 0.5%.
     const row = within(accounts).getByRole("button", { name: /Example momentum strategy/ }).closest("tr")!;
-    for (const figure of ["$110,200", "+0.8%", "+10.2%", "+4.1%", "−0.9%", "1 example alert"]) expect(row).toHaveTextContent(figure);
+    expect([...row.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual(["Example momentum strategyRunning, 1 example alert", "$110,200", "3", "95.0%", "+0.8%", "0.5%", "+10.2%", "+4.1%"]);
+    // One example account has a holding whose dividends are not known.
+    expect(within(accounts).getByRole("button", { name: "Example savings account" }).closest("tr")).toHaveTextContent("Unknown");
+    expect(within(accounts).getByRole("link", { name: "Accounts (3)" })).toHaveAttribute("href", "/accounts");
+    expect(accounts).toHaveTextContent("Paper accounts are not in the totals.");
   });
 
   it("an example deployment opens its labelled example detail", async () => {
@@ -234,6 +240,47 @@ describe("Dashboard: each section decides on its own whether it is an example (i
     }
     expect(screen.getByTestId("example-lead")).toHaveTextContent("Example breakout strategy is an example, so every figure below is an example.");
     expect(screen.getByTestId("example-holdings")).toHaveTextContent("7.5% above its stop");
+  });
+});
+
+describe("the Accounts page (issue 1654)", () => {
+  const renderAccounts = () => {
+    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([] as never);
+    render(
+      <MemoryRouter initialEntries={["/accounts"]}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <Where />
+          <DashboardView asOf="2026-12-23" onModeChange={jest.fn()} page="accounts" />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+  };
+  afterEach(() => act(() => setAccountsView({ search: "", sort: { field: "total", direction: "desc" } })));
+
+  it("lists the accounts with their deployments counted, and no total, alerts or paper rows", async () => {
+    renderAccounts();
+    const accounts = await screen.findByTestId("example-accounts");
+    expect(screen.getByTestId("accounts-example-lead")).toHaveTextContent(ACCOUNTS_EXAMPLE_LEAD);
+    expect(within(accounts).getByTestId("example-label")).toBeInTheDocument();
+    expect(within(accounts).getByTestId("accounts-count").textContent).toBe("3 of 3 accounts");
+    // Two deployments run in the first example account, one in the second, none in the third.
+    expect(within(accounts).getAllByTestId("account-row").map((row) => row.querySelector("td:last-child")!.textContent)).toEqual(["2", "1", "0"]);
+    for (const part of ["example-total", "example-paper", "example-stopped"]) expect(screen.queryByTestId(part)).toBeNull();
+  });
+
+  it("a row opens the account's view, and Back returns to the page with the search and the sort as they were", async () => {
+    renderAccounts();
+    fireEvent.change(await screen.findByRole("searchbox"), { target: { value: "xom" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sort by Today" }));
+    expect(screen.getByTestId("accounts-count").textContent).toBe("1 of 3 accounts");
+    fireEvent.click(screen.getByRole("button", { name: "Example savings account" }));
+    expect(address).toBe("/accounts?account=example-savings");
+    expect(await screen.findByRole("heading", { name: "Example savings account" })).toBeInTheDocument();
+    act(() => go(-1));
+    expect(await screen.findByRole("searchbox")).toHaveValue("xom");
+    expect(address).toBe("/accounts");
+    expect(screen.getByTestId("accounts-count").textContent).toBe("1 of 3 accounts");
+    expect(screen.getByRole("button", { name: "Sort by Today" }).closest("th")).toHaveAttribute("aria-sort", "descending");
   });
 });
 

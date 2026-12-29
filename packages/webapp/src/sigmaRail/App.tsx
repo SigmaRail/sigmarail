@@ -1244,8 +1244,8 @@ function SigmaRailAppContent() {
           availableDates={datesDesc}
           onSelectDate={(d) => setAsOf(d)}
         />
-      ) : activeTab === "monitor" ? (
-        <DashboardView asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />
+      ) : activeTab === "monitor" || activeTab === "accounts" ? (
+        <DashboardView page={activeTab === "accounts" ? "accounts" : "dashboard"} asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />
       ) : (
         <BacktestView
           activeTab={activeTab}

@@ -1,10 +1,13 @@
-import { holdingFacts, totalOf, type Account } from "./accountBook";
+import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, realAccounts, sortAccounts, totalOf, type Account } from "./accountBook";
+import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { EXAMPLE_ACCOUNTS, EXAMPLE_PAPER } from "./exampleDeployment";
 import { performanceOf } from "./performance";
 
 const account = (account_id: string, sessions: Array<[string, number, number]>): Account => ({
   account_id,
   name: account_id,
+  broker: null,
+  paper: false,
   sessions: sessions.map(([date, value, net_deposits]) => ({ date, value, net_deposits, spy_close: 50 })),
   parts: [],
   cash: null,
@@ -40,8 +43,8 @@ describe("the example accounts", () => {
       });
     }
   });
-  it("has two accounts with round starting figures and three paper deployments, one stopped", () => {
-    expect(EXAMPLE_ACCOUNTS.map((a) => a.sessions[0].value)).toEqual([250000, 150000]);
+  it("has three accounts with round starting figures and three paper deployments, one stopped", () => {
+    expect(EXAMPLE_ACCOUNTS.map((a) => a.sessions[0].value)).toEqual([250000, 150000, 40000]);
     expect(EXAMPLE_PAPER.map((d) => d.running)).toEqual([true, true, false]);
   });
 });
@@ -54,6 +57,8 @@ describe("an account's holdings", () => {
   const book: Account = {
     account_id: "a",
     name: "A",
+    broker: null,
+    paper: false,
     cash: 500,
     sessions: SESSIONS,
     parts: [
@@ -61,8 +66,8 @@ describe("an account's holdings", () => {
       { kind: "by_hand", deployment_id: null, strategy: null, state: null, alerts_needing_person: null, sessions: SESSIONS },
     ],
     holdings: [
-      { symbol: "AAA", value: 300, today: 0.01, bought_on: "2026-12-01", cost: 250, spy_close_at_buy: 100, deployment_id: "d1" },
-      { symbol: "AAA", value: 200, today: 0.01, bought_on: null, cost: null, spy_close_at_buy: null, deployment_id: null },
+      { symbol: "AAA", value: 300, today: 0.01, bought_on: "2026-12-01", cost: 250, spy_close_at_buy: 100, deployment_id: "d1", yearly_dividends: null },
+      { symbol: "AAA", value: 200, today: 0.01, bought_on: null, cost: null, spy_close_at_buy: null, deployment_id: null, yearly_dividends: null },
     ],
   };
 
@@ -92,5 +97,75 @@ describe("an account's holdings", () => {
     expect(all.filter((row) => row.gain === null && row.spy === null)).toHaveLength(1);
     const first = holdingFacts(EXAMPLE_ACCOUNTS[0]).filter((row) => row.symbol === "AAPL");
     expect(first.map((row) => row.held_by)).toEqual(["Example momentum strategy", null]);
+  });
+});
+
+describe("an account's row in the accounts table (issue 1654)", () => {
+  it("counts a symbol once, and gives positions and dividends as shares of the total", () => {
+    const beta = accountFigures(BETA);
+    expect(beta).toMatchObject({ total: 2100, holdings: 1 });
+    expect(beta.invested).toBeCloseTo(0.5, 10); // 1,050 of 2,100
+    expect(beta.yield).toBeCloseTo(0.01, 10); // 21 a year on 2,100
+    expect(beta.today).toBeCloseTo(0.05, 10);
+    expect(beta.spy).toBeCloseTo(0.1, 10); // 110 against 100
+    const alpha = accountFigures(ALPHA);
+    expect(alpha.holdings).toBe(2); // AAA twice and BBB
+    expect(alpha.invested).toBeCloseTo(0.6, 10); // 300 + 200 + 100 of 1,000
+    expect(alpha.today).toBeCloseTo(1000 / 900 - 1, 10);
+    expect(alpha.since_start).toBeCloseTo(0.25, 10); // 1,000 against 800
+  });
+  it("a yield with one holding's dividends unknown is unknown, never the sum of the rest", () => {
+    expect(accountFigures(ALPHA).yield).toBeNull();
+    // The deployment's own holding pays 6 a year on its 300.
+    expect(accountFigures(ALPHA, ALPHA.parts[0]).yield).toBeCloseTo(0.02, 10);
+    expect(accountFigures(ALPHA, ALPHA.parts[1])).toMatchObject({ total: 700, holdings: 2, yield: null });
+  });
+  it("an account with no session has unknown figures, not zeros", () => {
+    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null });
+  });
+  it("a short position counts toward what is invested", () => {
+    const short = { ...BETA, holdings: [...BETA.holdings, { ...BETA.holdings[0], symbol: "DDD", value: -1470 }] };
+    expect(accountFigures(short).invested).toBeCloseTo(1.2, 10); // 1,050 + 1,470 of 2,100
+  });
+  it("counts an account's deployments, and leaves paper accounts out of the real ones", () => {
+    expect([ALPHA, BETA, GAMMA].map(deploymentsIn)).toEqual([1, 0, 0]);
+    expect(realAccounts([ALPHA, BETA, GAMMA]).map((a) => a.name)).toEqual(["Alpha", "Beta"]);
+  });
+});
+
+describe("the order of the accounts", () => {
+  const names = (accounts: Account[]) => accounts.map((a) => a.name);
+  const all = [ALPHA, BETA, GAMMA, DELTA];
+  it("sorts by a column both ways, with an unknown figure last each way", () => {
+    expect(names(sortAccounts(all, { field: "total", direction: "desc" }))).toEqual(["Beta", "Alpha", "Gamma", "Delta"]);
+    expect(names(sortAccounts(all, { field: "total", direction: "asc" }))).toEqual(["Gamma", "Alpha", "Beta", "Delta"]);
+    // Alpha's yield is unknown too: the two unknowns keep the order they came in.
+    expect(names(sortAccounts(all, { field: "yield", direction: "desc" }))).toEqual(["Beta", "Gamma", "Alpha", "Delta"]);
+    expect(names(sortAccounts(all, { field: "name", direction: "desc" }))).toEqual(["Gamma", "Delta", "Beta", "Alpha"]);
+  });
+  it("keeps pinned accounts first under every sort", () => {
+    expect(names(sortAccounts(all, { field: "total", direction: "desc" }, ["c", "d"]))).toEqual(["Gamma", "Delta", "Beta", "Alpha"]);
+    expect(names(sortAccounts(all, { field: "total", direction: "asc" }, ["b"]))).toEqual(["Beta", "Gamma", "Alpha", "Delta"]);
+  });
+});
+
+describe("searching and filtering the accounts", () => {
+  const kept = (search: string, broker = "") => [ALPHA, BETA, GAMMA, DELTA].filter((a) => accountMatches(a, search, broker)).map((a) => a.name);
+  it("matches part of a name or a whole symbol held, whatever the case", () => {
+    expect(kept("ET")).toEqual(["Beta"]);
+    expect(kept(" aaa ")).toEqual(["Alpha"]);
+    expect(kept("aa")).toEqual([]);
+    expect(kept("")).toEqual(["Alpha", "Beta", "Gamma", "Delta"]);
+  });
+  it("never matches an amount", () => {
+    expect(kept("1000")).toEqual([]);
+    expect(kept("2,100")).toEqual([]);
+  });
+  it("filters by broker, with paper accounts under Paper", () => {
+    expect(brokersOf([ALPHA, BETA, GAMMA, DELTA])).toEqual(["North", "South", "Paper"]);
+    expect(brokersOf([ALPHA, BETA])).toEqual(["North", "South"]);
+    expect(kept("", "North")).toEqual(["Alpha", "Delta"]);
+    expect(kept("", "Paper")).toEqual(["Gamma"]);
+    expect(kept("delta", "South")).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@
  * An account's value counts once. A part's value is a share of its account's, never added to it.
  */
 
-import type { ValuePoint } from "./performance";
+import { performanceOf, type ValuePoint } from "./performance";
 
 /** One share of an account: what one deployment bought, or everything no deployment bought. */
 export type AccountPart = {
@@ -35,11 +35,17 @@ export type AccountHolding = {
   spy_close_at_buy: number | null;
   /** The deployment that bought it; null when it is held by hand. */
   deployment_id: string | null;
+  /** A year of dividends at its current rate, in the account's money; null when it is not known. */
+  yearly_dividends: number | null;
 };
 
 export type Account = {
   account_id: string;
   name: string;
+  /** The brokerage's name as the account's source gives it; null for a paper account or when it is not known. */
+  broker: string | null;
+  /** A paper account holds no real money and is never in a total. */
+  paper: boolean;
   /** The whole account's value per session, with its deposits minus withdrawals. */
   sessions: ValuePoint[];
   /** Its running deployments, and one part for what no deployment bought. They add up to the account. */
@@ -103,4 +109,89 @@ export function totalOf(accounts: Account[]): ValuePoint[] {
         spy_close: points.find((p) => p.spy_close !== null)?.spy_close ?? null,
       };
     });
+}
+
+/** The accounts whose money is real: the only ones a total may add. */
+export const realAccounts = (accounts: Account[]): Account[] => accounts.filter((account) => !account.paper);
+
+/** One row's figures in the accounts table. A figure that depends on a missing fact is null, never 0. */
+export type AccountFigures = {
+  /** Positions plus cash at the latest close. */
+  total: number | null;
+  /** How many different stocks and funds are held. */
+  holdings: number;
+  /** The value of all positions, long plus short, as a share of the total. */
+  invested: number | null;
+  today: number | null;
+  /** A year of dividends at each holding's current rate, as a share of the total; null when any holding's is unknown. */
+  yield: number | null;
+  since_start: number | null;
+  spy: number | null;
+};
+
+/** The figures of an account, or of one part of it when `part` is given. */
+export function accountFigures(account: Account, part?: AccountPart): AccountFigures {
+  const sessions = part ? part.sessions : account.sessions;
+  const held = part ? account.holdings.filter((holding) => holding.deployment_id === part.deployment_id) : account.holdings;
+  const performance = performanceOf(sessions);
+  const total = performance.value;
+  const whole = total !== null && total > 0 ? total : null;
+  const dividends = held.reduce<number | null>((sum, holding) => (sum === null || holding.yearly_dividends === null ? null : sum + holding.yearly_dividends), 0);
+  return {
+    total,
+    holdings: new Set(held.map((holding) => holding.symbol)).size,
+    invested: whole === null ? null : held.reduce((sum, holding) => sum + Math.abs(holding.value), 0) / whole,
+    today: performance.today,
+    yield: whole === null || dividends === null ? null : dividends / whole,
+    since_start: performance.since_start,
+    spy: performance.spy_since_start,
+  };
+}
+
+/** How many deployments are running in the account. */
+export const deploymentsIn = (account: Account): number => account.parts.filter((part) => part.kind === "deployment").length;
+
+export const ACCOUNT_SORTS = ["name", "total", "holdings", "invested", "today", "yield", "since_start", "spy", "deployments"] as const;
+export type AccountSortField = (typeof ACCOUNT_SORTS)[number];
+export type AccountSort = { field: AccountSortField; direction: "asc" | "desc" };
+/** The table opens with the largest account first. */
+export const FIRST_SORT: AccountSort = { field: "total", direction: "desc" };
+
+function sortValue(account: Account, field: AccountSortField): number | string | null {
+  if (field === "name") return account.name.toLowerCase();
+  if (field === "deployments") return deploymentsIn(account);
+  return accountFigures(account)[field];
+}
+
+/**
+ * The accounts in the order the table shows them: pinned accounts first, then by the chosen
+ * column. An unknown figure is last in both directions.
+ */
+export function sortAccounts(accounts: Account[], sort: AccountSort, pinned: readonly string[] = []): Account[] {
+  const sign = sort.direction === "asc" ? 1 : -1;
+  const keyed = accounts.map((account, index) => ({ account, index, key: sortValue(account, sort.field), pin: pinned.includes(account.account_id) }));
+  keyed.sort((a, b) => {
+    if (a.pin !== b.pin) return a.pin ? -1 : 1;
+    if (a.key === null || b.key === null) return a.key === b.key ? a.index - b.index : a.key === null ? 1 : -1;
+    if (a.key === b.key) return a.index - b.index;
+    return (a.key < b.key ? -1 : 1) * sign;
+  });
+  return keyed.map((entry) => entry.account);
+}
+
+/** What the broker column and filter call an account's broker; null when a real account's is not known. */
+export const brokerOf = (account: Account): string | null => (account.paper ? "Paper" : account.broker);
+
+/** Every broker the filter offers, by name, with "Paper" last when a paper account exists. */
+export function brokersOf(accounts: Account[]): string[] {
+  const names = [...new Set(accounts.filter((account) => !account.paper && account.broker !== null).map((account) => account.broker!))].sort();
+  return accounts.some((account) => account.paper) ? [...names, "Paper"] : names;
+}
+
+/** Whether a search by name or by a symbol held, and a broker choice, keep the account. An empty one keeps all. */
+export function accountMatches(account: Account, search: string, broker: string): boolean {
+  if (broker && brokerOf(account) !== broker) return false;
+  const words = search.trim().toLowerCase();
+  if (!words) return true;
+  return account.name.toLowerCase().includes(words) || account.holdings.some((holding) => holding.symbol.toLowerCase() === words);
 }

@@ -112,6 +112,10 @@ describe("Dashboard took over the Monitor page", () => {
     expect(movedPath("/monitor")).toBe("/dashboard");
     expect(movedPath("/en/monitor")).toBe("/dashboard");
     expect(movedPath("/dashboard")).toBeNull();
+    // The Accounts page sits beside it.
+    expect(TAB_PATHS.accounts).toBe("/accounts");
+    expect(tabForPath("/en/accounts")).toBe("accounts");
+    expect(movedPath("/accounts")).toBeNull();
     expect(movedPath("/market")).toBeNull();
   });
 });

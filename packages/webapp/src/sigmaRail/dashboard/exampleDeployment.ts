@@ -85,6 +85,9 @@ export const EXAMPLE_PAPER: ExampleDeployment[] = [
   deployment("example-rotation", "Example rotation strategy", series(18, (i) => ACCOUNT[i] / 4), 0, false),
 ];
 
+/** A year of dividends as a share of a holding's value. XOM has none here, so its account's yield is unknown. */
+const DIVIDEND_RATE: Record<string, number> = { NVDA: 0, AVGO: 0.012, AAPL: 0.005, MSFT: 0.007, JPM: 0.02, KO: 0.03, JNJ: 0.03, PG: 0.025, VTI: 0.013, BND: 0.035, VOO: 0.012 };
+
 /** One example holding: its share of the part that holds it, the session it was bought, and its gain since. */
 type Held = [symbol: string, weight: number, boughtAt: number | null, gain: number | null, today: number];
 
@@ -100,28 +103,30 @@ function holdingsOf(part: AccountPart, held: Held[]): AccountHolding[] {
       cost: gain === null ? null : Math.round(worth / (1 + gain)),
       spy_close_at_buy: boughtAt === null ? null : SPY[boughtAt],
       deployment_id: part.deployment_id,
+      yearly_dividends: symbol in DIVIDEND_RATE ? Math.round(worth * DIVIDEND_RATE[symbol]) : null,
     };
   });
 }
 
-function account(account_id: string, name: string, deployments: Array<[ExampleDeployment, Held[]]>, byHand: ValuePoint[], heldByHand: Held[]): Account {
+function account(account_id: string, name: string, broker: string, deployments: Array<[ExampleDeployment, Held[]]>, byHand: ValuePoint[], heldByHand: Held[]): Account {
   const hand: AccountPart = { kind: "by_hand", deployment_id: null, strategy: null, state: null, alerts_needing_person: null, sessions: byHand };
   const own = deployments.map(([d]): AccountPart => ({ kind: "deployment", deployment_id: d.deployment_id, strategy: d.strategy, state: d.state, alerts_needing_person: d.alerts_needing_person, sessions: d.sessions }));
   const parts = [...own, hand];
   // The account is its parts added up, so each dollar counts once.
   const sessions = byHand.map((point, index) => ({ ...point, value: parts.reduce((sum, part) => sum + part.sessions[index].value, 0) }));
   const holdings = [...own.flatMap((part, index) => holdingsOf(part, deployments[index][1])), ...holdingsOf(hand, heldByHand)];
-  return { account_id, name, sessions, parts, holdings, cash: sessions[sessions.length - 1].value - holdings.reduce((sum, holding) => sum + holding.value, 0) };
+  return { account_id, name, broker, paper: false, sessions, parts, holdings, cash: sessions[sessions.length - 1].value - holdings.reduce((sum, holding) => sum + holding.value, 0) };
 }
 
 /**
- * Two accounts. The first takes a $10,000 deposit on its 13th session, which is not a gain. Its
+ * Three accounts. The first takes a $10,000 deposit on its 13th session, which is not a gain. Its
  * AAPL is held by a deployment and by hand, and its KO came with no buy date or cost.
  */
 export const EXAMPLE_ACCOUNTS: Account[] = [
   account(
     "example-brokerage",
     "Example brokerage account",
+    "Example broker A",
     [
       [MOMENTUM, [["NVDA", 0.35, 3, 0.18, 0.012], ["AVGO", 0.3, 8, 0.09, -0.004], ["AAPL", 0.3, 14, 0.04, 0.006]]],
       [TREND, [["MSFT", 0.5, 0, 0.03, 0.003], ["JPM", 0.45, 5, -0.02, -0.007]]],
@@ -132,10 +137,13 @@ export const EXAMPLE_ACCOUNTS: Account[] = [
   account(
     "example-retirement",
     "Example retirement account",
+    "Example broker B",
     [[DIVIDEND, [["JNJ", 0.5, 0, 0.05, 0.002], ["PG", 0.45, 2, 0.02, -0.001]]]],
     series(N, (i) => 100000 * spy(i)),
     [["VTI", 0.6, 0, 0.04, 0.004], ["BND", 0.3, 0, 0.005, 0.0]],
   ),
+  // No deployment trades here, and one holding's dividends are not known, so its yield reads Unknown.
+  account("example-savings", "Example savings account", "Example broker A", [], series(N, (i) => 40000 * spy(i)), [["VOO", 0.7, 0, 0.04, 0.004], ["XOM", 0.25, 6, 0.01, -0.002]]),
 ];
 
 /** How many alerts an example row has, so nobody reads it as an alert of their own. */

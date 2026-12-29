@@ -71,13 +71,13 @@ describe('Sidebar: navigation names', () => {
     });
   });
 
-  it('puts Dashboard first, above Screener (issue 1654)', async () => {
+  it('puts Dashboard first and Accounts beside it, above Screener (issue 1654)', async () => {
     const { waitForApolloMocks } = renderSidebar({ collapsed: false });
     await waitForApolloMocks();
     const nav = await mainNavigation();
     await nav.findByRole('link', { name: 'Dashboard' });
     const names = nav.getAllByRole('link').map((link) => link.textContent);
-    expect(names.slice(0, 2)).toEqual(['Dashboard', 'Screener']);
+    expect(names.slice(0, 3)).toEqual(['Dashboard', 'Accounts', 'Screener']);
   });
 
   it('shows a short caption on the rail inside the full accessible name', async () => {

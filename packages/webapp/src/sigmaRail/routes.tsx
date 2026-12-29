@@ -14,6 +14,7 @@ export const TAB_PATHS: Record<WorkbenchTab, string> = {
   deploy: "/deploy",
   // Dashboard took over the Monitor page; the tab keeps its id, and the old address still opens it.
   monitor: "/dashboard",
+  accounts: "/accounts",
   market: "/market",
 };
 
@@ -28,6 +29,7 @@ const SEGMENT_TO_TAB: Record<string, WorkbenchTab> = {
   optimize: "optimize",
   deploy: "deploy",
   dashboard: "monitor",
+  accounts: "accounts",
   monitor: "monitor",
   market: "market",
 };
