@@ -41,6 +41,7 @@ from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECOR
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_package import (
+    LEAN_PARAMETER_INDEX_SHA256,
     LEAN_PARAMETER_PATH,
     LEAN_PARAMETER_SHA256,
     load_run_package,
@@ -817,12 +818,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetSecurityInitializer(_security_initializer_for(spec.costs, self))
 
         capture = Capture.from_json(self._package.capture)
-        self._classification = _classification_totals(self._package.capture)
+        self._run_files = {} if self._paper or capture.members else self._read_run_index()
+        captured, self._classification = self._scan_run_files() if self._run_files else (
+            capture.tickers(), _classification_totals(self._package.capture))
         self._record_bytes = 0  # the session record's size so far (#206)
         self._count_record_bytes(self._classification)
         self._runtime = StrategyRuntime(
             self._package.strategy, self._package.params, capture, initial_cash=float(spec.cash)
         )
+        self._runtime.note_data_dates(self._run_files)
         self._count_record_bytes(self._runtime.params)
         self._decide = type(self).decide or self._runtime.decide
         # ADR 0012 and #224: a live deployment keeps the runtime's state, per deployment, and
@@ -846,7 +850,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # deployment's capture starts empty; it also subscribes what its restored state holds or
         # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
-            capture.tickers()
+            captured
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
             | (self._account.tickers() if self._account is not None else set())
         )
@@ -878,8 +882,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # A paper deployment has no end, so no session count and no size projection (ADR 0099 rule 6).
         self._total_sessions = (None if spec.end is None else
                                 _trading_sessions(self.Securities[anchor].Exchange.Hours, spec.start, spec.end))
-        if self._total_sessions is not None and len(capture.members) != self._total_sessions:
-            self.Log(f"SigmaRail v3: the capture has {len(capture.members)} data dates for "
+        data_dates = len(self._run_files or capture.members)
+        if self._total_sessions is not None and data_dates != self._total_sessions:
+            self.Log(f"SigmaRail v3: the capture has {data_dates} data dates for "
                      f"{self._total_sessions} sessions; the record size is projected over the sessions")
         # The benchmark's raw closes and corporate actions, captured with the run (ADR 0014)
         # so its total return is computed from the run's own evidence.
@@ -907,6 +912,42 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         equity = self.AddEquity(ticker, Resolution.Daily)
         equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
         return equity.Symbol
+
+    # -- a backtest's inputs, one file per data date (ADR 0159) -------------------
+
+    def _read_run_index(self):
+        """``{data date: sha256}`` of the run's capture files. A package without rows needs them, and
+        an index that isn't the one the worker staged stops the run: a lost line would be a lost date."""
+        raw = (_PROJECT_ROOT / CAPTURE_DIR / CAPTURE_INDEX).read_bytes()
+        staged = self.GetParameter(LEAN_PARAMETER_INDEX_SHA256) or "no hash"
+        found = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if found != staged:
+            raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
+        return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
+
+    def _scan_run_files(self):
+        """Check every file against the index before the run starts; return the tickers in them and
+        the classification totals. One date's rows are in memory at a time."""
+        tickers, counts = set(), {}
+        date_file = Capture.from_json(self._package.capture)
+        for as_of, sha256 in self._run_files.items():
+            date_file.forget_dates()
+            date_file.add_date_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
+                                    data_date=date.fromisoformat(as_of), sha256=sha256)
+            tickers |= date_file.tickers()
+            counts.update(date_file.classification)
+        return tickers, _classification_totals({"classification": counts} if counts else {})
+
+    def _take_run_file(self, data_date):
+        """Put the data date's file in the capture in place of the date before; return its hash. A
+        file that can't be read stops the run. ``None`` for a date the run has no file for, which
+        the runtime records as not captured."""
+        as_of = data_date.isoformat()
+        self._runtime.capture.forget_dates()
+        if as_of not in self._run_files:
+            return None
+        return self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
+                                              data_date=data_date, sha256=self._run_files[as_of])
 
     # -- a paper deployment's inputs (ADR 0099) ---------------------------------
 
@@ -1395,6 +1436,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             added = self._subscribe_new_tickers(previous)
             if added:
                 record["subscribed"] = added
+        elif getattr(self, "_run_files", None):
+            sha256 = self._take_run_file(previous)
+            if sha256 is not None:
+                record["capture_sha256"] = sha256
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -2386,12 +2431,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         authored = {"moo": ("market", "open"), "moc": ("market", "close"), "limit_day": ("limit", "day"), "stop_day": ("stop", "day"),
                     "stop_limit_day": ("stop_limit", "day"), PROTECTIVE_STOP: ("stop", "day")}
         order_type, session = authored.get(record.get("order_type"), ("market", "open"))
-        if getattr(self, "_paper", False):
-            # ADR 0099 rule 2: a paper deployment's cost rows come from each date's capture file.
-            row = self._runtime.capture.cost_row(getattr(self, "_last_data_through", ""), ticker)
-        else:
-            row = (self._package.capture.get("cost_rows") or {}).get(getattr(self, "_last_data_through", ""), {}).get(ticker, {})
-            row = {f: row.get(f) for f in (self._package.capture.get("cost_fields") or [])}
+        row = self._runtime.capture.cost_row(getattr(self, "_last_data_through", ""), ticker)
         try:
             fill = costs.apply(symbol=ticker, side=side, opens=side == "buy", order_type=order_type, session=session,
                                # The fill model's quantity: a protective stop never sells more

@@ -312,8 +312,7 @@ def v3_document_diagnostics(document) -> list[dict] | None:
 def _v3_run_spec(request_payload: dict, extra_env: dict, run_costs) -> tuple[dict | None, str | None]:
     """The run spec a version 3 job carries (ADR 0007): no field falls back to a default.
 
-    ``data_snapshot`` is completed by the worker once it has captured the Universe rows
-    (ADR 0014), because the capture hash is part of it.
+    The worker completes ``data_snapshot`` with the ClickHouse source it captures from (ADR 0159).
     """
     missing = [name for name in ("initial-cash", "benchmark") if name not in extra_env]
     if missing:

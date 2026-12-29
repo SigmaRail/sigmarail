@@ -225,6 +225,12 @@ FAILURE_REASONS: dict[str, str] = {
 LEAN_FILES_MISSING = "This backtest didn't start because LEAN's market hours file or symbol file is missing."
 LEAN_FILES_MISSING_NEXT = "Restart the backtest worker, then run the backtest again."
 
+#: A capture file or its index missing or changed when the run read it (ADR 0159 rule 3): Python's
+#: missing-file error, or ``CaptureFileError``, whose messages start with the file. The same words
+#: and pattern are in Studio's ``runFailureWords.ts``.
+_CAPTURE_FILE = r"capture/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json)"
+_DATA_FILES_CHANGED = re.compile(rf"No such file or directory: '[^']*/{_CAPTURE_FILE}'|^{_CAPTURE_FILE} ")
+
 _SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."
 _OPEN_LOG = "Open the execution log to see the error, then run it again."
 
@@ -312,6 +318,10 @@ def _classify(text: str) -> dict[str, Any]:
         if _CLICKHOUSE.search(cause):
             return _reason("data_service_error", "The data service failed while the backtest ran.",
                            "Run it again in a few minutes.", True)
+        if _DATA_FILES_CHANGED.search(cause):
+            return _reason("worker_error",
+                           "The backtest stopped because its data files were missing or did not match what was "
+                           "prepared.", "Run it again.", True)
         return _reason("strategy_error", "The strategy stopped with an error while the backtest ran.",
                        "Open the execution log to see where, fix the strategy, and run it again.", False)
     if re.search(r"Traceback \(most recent call last\)|\bRuntime Error\b|Exception:", text):

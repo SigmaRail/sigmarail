@@ -518,7 +518,7 @@ def test_a_session_decided_before_a_restart_is_not_decided_again(paper):
     assert len(_index(root)) == 1
 
 
-def test_a_backtest_reads_no_capture_files_and_writes_no_session_files(paper):
+def test_a_backtest_with_its_rows_in_its_package_reads_no_capture_files_and_writes_no_session_files(paper):
     harness, root = paper
     algorithm = _algorithm(harness, {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)})
 
