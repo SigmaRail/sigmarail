@@ -1,6 +1,6 @@
 # 0159. A backtest's Universe rows are one file per date, and their hash is recorded when the run ends
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-28, #1647)
 - **Date:** 2026-12-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.11. Changes [0014](0014-run-input-capture.md): where a backtest's Universe rows are kept, and where and when their hash is recorded. Extends [0099](0099-live-session-inputs.md) rules 2 and 3 to backtests.
 - **Need:** a backtest should start sooner and read its data as paper does ([#1642](https://github.com/SigmaRail/sigmarail/issues/1642), part B of the [design](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8168802167)). The owner agreed on 2026-12-28 that the hash is recorded when the run ends: "Yes to everything" ([comment](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8173544181)).
@@ -25,7 +25,7 @@
 | `run_package.package` | the document, parameters, run spec and that `capture` | the same, with the rows |
 | `run_package.run_spec` | the run spec, whose `data_snapshot` names the ClickHouse source only | the run spec with the rows' hash in `data_snapshot` |
 
-**Owner's answer on rule 7:** _not yet given. Put the answer and its link here before this record is accepted._
+**Owner's answer on rule 7 (2026-12-28):** asked "Is it OK for the three starting fingerprints to stop covering the data itself?", the owner answered "Yes" ([comment](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8174358312)).
 
 ## Why
 
