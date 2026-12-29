@@ -12,11 +12,14 @@ Rules:
 * Value per session: the daily values the brokerage itself reports. A value written at sync time
   is not a close and is left out. Only market sessions are kept.
 * Deposits and withdrawals are taken out of a return; dividends, interest, fees and trades stay in
-  it. An activity of a kind this module doesn't know, or a transfer with no cash amount, makes that
-  session's ``net_deposits`` ``None``, so the page reads that day's return as unknown.
+  it. An activity this module can't place makes that session's ``net_deposits`` ``None``, so the
+  page reads that day's return as unknown: a kind it doesn't know, a transfer with no cash amount,
+  an amount in another or no currency, or one whose sign contradicts its kind. ``_moved`` has the
+  rule for each kind.
 * Holdings: each account's newest snapshot only. A holding is valued at the stored close of the
   latest stored session, or at the brokerage's own price when no close is stored. An option, a
-  holding in another currency or one with no price has no value here.
+  holding in another or no stated currency, one with no price or one whose record can't be read
+  has no value here.
 * Cash: the brokerage's cash figure already contains cash-like funds, which are also holdings, so
   their value is taken out of it.
 
@@ -51,6 +54,15 @@ FLOWS = (
     "EXTERNAL_ASSET_TRANSFER_IN",
     "EXTERNAL_ASSET_TRANSFER_OUT",
 )
+#: Flows that only come in, and flows that only go out. A transfer may be either.
+INWARD = ("CONTRIBUTION", "EXTERNAL_ASSET_TRANSFER_IN")
+OUTWARD = ("WITHDRAWAL", "DISTRIBUTION", "EXTERNAL_ASSET_TRANSFER_OUT")
+#: One fund swapped for another inside the account: part of the return when no cash moved.
+SWAPS = ("EXCHANGE DELIVERED OUT", "EXCHANGE RECEIVED IN")
+#: A kind the brokerage uses for several things, told apart by the description it gives.
+ADJUSTMENT = "ADJUSTMENT"
+ADJUSTMENT_DEPOSIT = "CHECK DEPOSIT"
+ADJUSTMENT_IN_RETURN = "PAYMENT IN LIEU OF DIVIDEND"
 
 #: The accounts the sync keeps up to date, without the followed portfolios of other people.
 _KEPT = "sync_enabled = 1 AND tracked_portfolio_slug = '' AND execution_tier != 'simulated'"
@@ -71,11 +83,11 @@ ORDER BY account_id, date
 """
 # A time of exactly midnight UTC is a date with no time; any other time is read in New York.
 _ACTIVITIES = f"""
-SELECT account_id, type, amount,
+SELECT account_id, type, amount, description, currency,
        if(toStartOfDay(moment) = moment, toDate(moment), toDate(moment, 'America/New_York')) AS day
 FROM
 (
-    SELECT account_id, type, amount, coalesce(trade_date, settlement_date) AS moment
+    SELECT account_id, type, amount, description, currency, coalesce(trade_date, settlement_date) AS moment
     FROM broker_activities FINAL
     WHERE account_id IN ({_KEPT_IDS}) AND type NOT IN {{in_return:Array(String)}}
 )
@@ -147,10 +159,10 @@ def stored_accounts(client) -> dict[str, Any]:
     for account_id, day, value in client.query(_VALUES).result_rows:
         values[account_id].append((day, value))
     activities = defaultdict(list)
-    for account_id, kind, amount, day in client.query(
+    for account_id, kind, amount, description, currency, day in client.query(
         _ACTIVITIES, parameters={"in_return": list(IN_RETURN)}
     ).result_rows:
-        activities[account_id].append((kind, amount, day))
+        activities[account_id].append((_moved(kind, amount, description, currency), day))
     positions, balances, synced = defaultdict(list), defaultdict(list), {}
     for account_id, at, *position in client.query(_POSITIONS).result_rows:
         positions[account_id].append(position)
@@ -230,7 +242,33 @@ def _instrument(symbol: str) -> tuple[str | None, bool, str | None]:
     if not isinstance(instrument, dict):
         return None, False, None
     option = "option" in str(instrument.get("kind") or "").lower() or "option_symbol" in instrument
-    return instrument.get("symbol") or instrument.get("raw_symbol") or None, option, _code(instrument.get("currency"))
+    ticker = instrument.get("symbol") or instrument.get("raw_symbol")
+    # A symbol that is not text is a record this module can't read: the holding has no name and no value.
+    return ticker if isinstance(ticker, str) else None, option, _code(instrument.get("currency"))
+
+
+def _moved(kind, amount, description, currency) -> float | None:
+    """What an activity deposited (above 0) or withdrew (below 0); 0 when its money is part of the return.
+
+    ``None`` when that can't be told, which makes its session's return unknown.
+    """
+    if kind in SWAPS:
+        return 0.0 if amount == 0 else None
+    words = (description or "").strip().upper()
+    if kind == ADJUSTMENT:
+        if ADJUSTMENT_IN_RETURN in words:
+            return 0.0
+        if words != ADJUSTMENT_DEPOSIT:
+            return None
+    elif kind not in FLOWS:
+        return None
+    # A flow with no cash amount moved shares, and one in another or no currency is not in dollars.
+    if not amount or _code(currency) != MONEY:
+        return None
+    inward = kind in INWARD or kind == ADJUSTMENT
+    if (inward and amount < 0) or (kind in OUTWARD and amount > 0):
+        return None
+    return amount
 
 
 def _holding(position, prices, priced_on, before) -> dict[str, Any]:
@@ -239,12 +277,12 @@ def _holding(position, prices, priced_on, before) -> dict[str, Any]:
     money = _code(currency) or own_money
     close, closeunadj = prices.get((ticker, priced_on), (None, None))
     earlier = prices.get((ticker, before), (None, None))[0]
-    # An option is not priced here, and a stored close is in dollars.
-    countable = not option and money in (None, MONEY)
+    # An option is not priced here. A stored close and a dollar total need a holding known to be in dollars.
+    countable = ticker is not None and not option and money == MONEY
     if not countable:
         close = closeunadj = None
-    # With no stored close, the brokerage's price counts only when it is known to be in dollars.
-    price = closeunadj if closeunadj is not None else (broker_price if countable and money == MONEY else None)
+    # With no stored close, the brokerage's own price is used.
+    price = closeunadj if closeunadj is not None else (broker_price if countable else None)
     countable = countable and units is not None
     return {
         "symbol": ticker,
@@ -295,11 +333,11 @@ def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
         net: float | None = 0.0
         if index:
             earlier = kept[index - 1][0]
-            for kind, amount, moved in activities:
+            for amount, moved in activities:
                 if moved is not None and not earlier < moved <= day:
                     continue
                 # An activity with no date could belong to any session.
-                if moved is None or kind not in FLOWS or not amount or net is None:
+                if moved is None or amount is None or net is None:
                     net = None
                 else:
                     net += amount

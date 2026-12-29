@@ -43,7 +43,7 @@ TABLES = {
         updated_at DateTime64(3, 'UTC')) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, date)""",
     "broker_activities": """(account_id String, id String, type LowCardinality(String),
         trade_date Nullable(DateTime64(3, 'UTC')), settlement_date Nullable(DateTime64(3, 'UTC')),
-        amount Nullable(Float64), updated_at DateTime64(3, 'UTC'))
+        amount Nullable(Float64), description String, currency Nullable(String), updated_at DateTime64(3, 'UTC'))
         ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, id, coalesce(trade_date, updated_at))""",
     "broker_positions": """(account_id String, snapshot_at DateTime64(3, 'UTC'), symbol String,
         units Nullable(Float64), price Nullable(Float64), average_purchase_price Nullable(Float64),
@@ -141,7 +141,7 @@ class Store:
             ),
         )
 
-    def activity(self, account_id, kind, amount, at, *, settled=None):
+    def activity(self, account_id, kind, amount, at, *, settled=None, words="", money="USD"):
         self.add(
             "broker_activities",
             {
@@ -151,6 +151,8 @@ class Store:
                 "trade_date": at,
                 "settlement_date": settled,
                 "amount": amount,
+                "description": words,
+                "currency": json.dumps({"code": money}) if money else None,
                 "updated_at": SYNCED,
             },
         )
@@ -337,6 +339,86 @@ def test_an_activity_that_cannot_be_read_makes_only_its_session_unknown(store, k
     ]
 
 
+def tuesday(store, kind, amount, **stored):
+    """Tuesday's net deposits for an account with that activity and a deposit of 4 on the same day."""
+    store.account("acct-d", "Dune Income")
+    store.values("acct-d", {MON: 100.0, TUE: 110.0, WED: 120.0})
+    store.activity("acct-d", kind, amount, utc(2026, 3, 3), **stored)
+    store.activity("acct-d", "CONTRIBUTION", 4.0, utc(2026, 3, 3, 15, 0))
+    return [point["net_deposits"] for point in one(store)["sessions"]]
+
+
+@pytest.mark.parametrize(
+    ("kind", "amount", "net"),
+    [
+        ("EXCHANGE DELIVERED OUT", 0.0, 4.0),
+        ("EXCHANGE RECEIVED IN", 0.0, 4.0),
+        ("EXCHANGE DELIVERED OUT", -25.0, None),
+        ("EXCHANGE RECEIVED IN", 25.0, None),
+        ("EXCHANGE RECEIVED IN", None, None),
+    ],
+)
+def test_one_fund_swapped_for_another_is_part_of_the_return_only_when_no_cash_moved(store, kind, amount, net):
+    assert tuesday(store, kind, amount) == [0.0, net, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "net"),
+    [
+        ("ADJUSTMENT", "  check Deposit ", 9.0),
+        ("ADJUSTMENT", "PAYMENT IN LIEU OF DIVIDEND ON 10 SHS", 4.0),
+        ("ADJUSTMENT", "CHECK DEPOSIT RETURNED", None),
+        ("ADJUSTMENT", "", None),
+        ("JNLC", "CHECK DEPOSIT", None),
+        ("JNLC", "PAYMENT IN LIEU OF DIVIDEND", None),
+    ],
+)
+def test_an_adjustment_is_read_by_its_description(store, kind, words, net):
+    assert tuesday(store, kind, 5.0, words=words) == [0.0, net, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("kind", "amount", "net"),
+    [
+        ("WITHDRAWAL", 5.0, None),
+        ("DISTRIBUTION", 5.0, None),
+        ("CONTRIBUTION", -5.0, None),
+        ("WITHDRAWAL", -5.0, -1.0),
+        ("DISTRIBUTION", -5.0, -1.0),
+        ("TRANSFER", 5.0, 9.0),
+        ("TRANSFER", -5.0, -1.0),
+    ],
+)
+def test_a_flow_whose_sign_contradicts_its_kind_makes_its_session_unknown(store, kind, amount, net):
+    assert tuesday(store, kind, amount) == [0.0, net, 0.0]
+
+
+def test_a_check_deposit_that_takes_money_out_makes_its_session_unknown(store):
+    assert tuesday(store, "ADJUSTMENT", -5.0, words="CHECK DEPOSIT") == [0.0, None, 0.0]
+
+
+@pytest.mark.parametrize("money", ["CAD", None])
+def test_a_flow_in_another_or_no_currency_makes_its_session_unknown(store, money):
+    assert tuesday(store, "CONTRIBUTION", 5.0, money=money) == [0.0, None, 0.0]
+
+
+def test_a_holding_whose_symbol_is_not_text_reads_unknown_and_the_rest_are_read(store):
+    store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
+    store.account("acct-a", "Alder Growth")
+    store.position("acct-a", "AAA", 10.0, 51.0, paid=40.0)
+    store.position("acct-a", {"symbol": "AAA", "exchange": "X"}, 3.0, 7.0, paid=6.0)
+
+    assert one(store)["holdings"] == [holding(None, None, None, None), holding("AAA", 500.0, 0.25, 400.0)]
+
+
+def test_a_holding_with_no_stated_currency_is_not_valued_in_dollars(store):
+    store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
+    store.account("acct-a", "Alder Growth")
+    store.position("acct-a", "AAA", 10.0, 51.0, paid=40.0, money=None)
+
+    assert one(store)["holdings"] == [holding("AAA", None, None, None)]
+
+
 def test_an_activity_with_no_date_makes_every_later_session_unknown(store):
     store.account("acct-d", "Dune Income")
     store.values("acct-d", {MON: 100.0, TUE: 110.0, WED: 120.0})
@@ -406,8 +488,8 @@ def test_holdings_are_the_newest_snapshot_valued_at_the_stored_close(store):
         holding("CCC", -100.0, 0.25, -120.0),
         # Another currency: its value and cost are unknown, though a symbol of that name has a stored close.
         holding("DDD", None, None, None),
-        # No stored close, and the brokerage's price is in no stated currency.
-        holding("EEE", None, None, 18.0),
+        # No stated currency: nothing about it is counted in dollars.
+        holding("EEE", None, None, None),
         # No stored close: the brokerage's own price, in dollars.
         holding("FFF", 21.0, None, None),
         # The brokerage gives no number of shares.
