@@ -472,6 +472,34 @@ def test_a_reload_after_the_file_was_written_is_a_correction_and_the_file_stays(
         ("2032-03-01", SCREENER, "5555"), ("2032-03-02", MARKET, None)]
 
 
+def test_a_dividend_or_split_that_arrives_after_the_file_is_found_for_the_tickers_held(tmp_path, monkeypatch):
+    from sigmarail.v3_session_capture import LateAction, find_late_actions
+
+    client = _Warehouse(FAKE_ROWS)
+    for day in DATES[:2]:
+        produce(tmp_path, client, day, held=["H"])
+    before = (tmp_path / "capture" / "2032-03-02.json").read_bytes()
+    held = {"2032-03-01": ["A"], "2032-03-02": ["A", "B", "H"], "2032-03-03": ["A"]}  # 03-03 has no file yet
+    assert find_late_actions(tmp_path, held, client) == []
+
+    monkeypatch.setitem(FAKE_ACTIONS, "2032-03-02", {
+        "A": ([("dividend", 0.5), ("split", 3.0)], []),
+        "B": ([("split", 2.0), ("dividend", 0.3)], []),  # only the amount changed
+        "H": ([("dividend", 0.2)], []),  # the file has it with no amount, so it added nothing
+        "C": ([("dividend", 0.1), ("split", 5.0)], [])})  # not held
+    monkeypatch.setitem(FAKE_ACTIONS, "2032-03-03", {"A": ([("dividend", 0.5)], [])})
+    found = [LateAction("2032-03-02", "A", "dividend"), LateAction("2032-03-02", "A", "split"),
+             LateAction("2032-03-02", "H", "dividend")]
+    assert find_late_actions(tmp_path, held, client) == found
+    assert (tmp_path / "capture" / "2032-03-02.json").read_bytes() == before
+
+    # While the prices of the date before are being rebuilt, its session can't be told.
+    piece = client.pieces.pop((BARS, "2032-03-01"))
+    assert find_late_actions(tmp_path, held, client) == []
+    client.pieces[(BARS, "2032-03-01")] = piece
+    assert find_late_actions(tmp_path, held, client) == found
+
+
 def test_a_stop_between_the_file_and_its_line_is_finished_by_the_next_run(tmp_path):
     client = _Warehouse(FAKE_ROWS)
     first = produce(tmp_path, client, "2032-03-01")

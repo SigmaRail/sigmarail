@@ -354,8 +354,8 @@ def test_the_restart_is_the_runners_own_from_the_saved_account(tmp_path: Path) -
         "holdings": [{"ticker": "SYNB", "lean_id": "SYNB R735QTJ8XC9X", "quantity": 100, "average_price": 20.10,
                       "price": 20.30}],
         "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None,
-        "corporate_actions": {"through": "2026-12-28", "sessions": {}, "stopped": [], "far_session": None, "far": [],
-                              "opened": [], "unpriced": [], "unread": None}})
+        "corporate_actions": {"through": "2026-12-28", "sessions": {}, "settled": {}, "stopped": [],
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None}})
     _, launch = start(tmp_path, "cash", again=True)
     config = json.loads(launch.config.read_text())
     assert json.loads(config["live-cash-balance"]) == [{"Amount": 6_987.0, "Currency": "USD"}]

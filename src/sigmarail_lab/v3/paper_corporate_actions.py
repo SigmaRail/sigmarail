@@ -189,7 +189,7 @@ class AccountActions:
                 for ticker in record.note_prices(held_now, priced):
                     alerts.append((words.NO_PRICE, ticker, day, words.no_price_words(
                         ticker, day, held_now[ticker], algorithm._price_without_bar(ticker))))
-            del record.sessions[day]
+            record.settle(day)
         self.account.holding_saves = False
         self.account.save()
         for kind, ticker, day, text in alerts:

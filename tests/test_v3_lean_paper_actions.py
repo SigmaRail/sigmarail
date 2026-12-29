@@ -298,6 +298,11 @@ def test_a_split_in_both_the_list_and_the_data_file_is_applied_once(paper):  # n
     _settle(first, THU)
     assert first.amounts() == (1002.0, 0.0, {"AAA": 20})
     assert _messages(first, "split_not_applied") == []
+    # Who held what before each open stays known, for an action that arrives late.
+    saved = paper(FRI, "09:02", first.trades).saved()["corporate_actions"]
+    assert saved["settled"] == {"2025-06-04": ["AAA"], "2025-06-05": ["AAA"]}
+    assert paper_actions.CorporateActions.from_json(saved).held_on() == {
+        "2025-06-04": ["AAA"], "2025-06-05": ["AAA"], "2025-06-06": ["AAA"]}
 
 
 @pytest.mark.parametrize("value", [2.0, None])

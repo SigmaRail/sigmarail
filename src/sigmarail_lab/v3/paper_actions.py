@@ -28,6 +28,8 @@ FAR_OPEN = "far_open"
 SPLIT_APPLIED = "split_applied"
 SPLIT_NOT_APPLIED = "split_not_applied"
 NO_PRICE = "no_price"
+LATE_DIVIDEND = "late_dividend"
+LATE_SPLIT = "late_split"
 
 #: The recorded reason of a session whose list couldn't be read.
 SPLITS_UNREAD_REASON = "that morning's list of stock splits couldn't be read"
@@ -49,6 +51,8 @@ class CorporateActions:
     through: date
     #: The sessions whose data file hasn't been compared yet, oldest first.
     sessions: dict[date, SessionActions] = field(default_factory=dict)
+    #: The tickers held before the open of each session already compared.
+    settled: dict[date, list[str]] = field(default_factory=dict)
     #: The tickers whose data file listed a split that wasn't applied: they don't trade again.
     stopped: set[str] = field(default_factory=set)
     #: The tickers that don't trade in ``far_session`` because of their open, and those whose open was fine.
@@ -86,9 +90,21 @@ class CorporateActions:
         self.unpriced = missing
         return new
 
+    def settle(self, session: date) -> None:
+        """The session's data file has been compared, so it never is again."""
+        held = self.sessions.pop(session).held
+        if held:
+            self.settled[session] = sorted(held)
+
+    def held_on(self) -> dict[str, list[str]]:
+        """``{session: the tickers held before its open}``."""
+        held = {**self.settled, **{d: sorted(s.held) for d, s in self.sessions.items()}}
+        return {d.isoformat(): tickers for d, tickers in sorted(held.items()) if tickers}
+
     def to_json(self) -> dict[str, Any]:
         return {"through": self.through.isoformat(),
                 "sessions": {d.isoformat(): {"held": s.held, "splits": s.splits} for d, s in self.sessions.items()},
+                "settled": {d.isoformat(): tickers for d, tickers in self.settled.items()},
                 "stopped": sorted(self.stopped), "far_session": _iso(self.far_session), "far": sorted(self.far),
                 "opened": sorted(self.opened), "unpriced": sorted(self.unpriced), "unread": _iso(self.unread)}
 
@@ -99,6 +115,7 @@ class CorporateActions:
             sessions={date.fromisoformat(d): SessionActions(
                 {t: int(q) for t, q in s["held"].items()}, {t: float(r) for t, r in s["splits"].items()})
                 for d, s in sorted(saved["sessions"].items())},
+            settled={date.fromisoformat(d): list(tickers) for d, tickers in sorted(saved["settled"].items())},
             stopped=set(saved["stopped"]), far_session=_date(saved["far_session"]), far=set(saved["far"]),
             opened=set(saved["opened"]), unpriced=set(saved["unpriced"]), unread=_date(saved["unread"]))
 
@@ -168,12 +185,24 @@ def split_not_applied_words(ticker: str, session: date) -> str:
             "may be wrong. Tell whoever runs the server.")
 
 
+def late_dividend_words(ticker: str, session: str) -> str:
+    return (f"{ticker}: a dividend for {session} arrived after that day's data file was written. The file isn't "
+            "changed, so the dividend isn't added to this strategy's cash. Using the corrected data means starting a "
+            "new paper run.")
+
+
+def late_split_words(ticker: str, session: str) -> str:
+    return (f"{ticker}: a split for {session} arrived after that day's data file was written. The file isn't "
+            "changed. Using the corrected data means starting a new paper run.")
+
+
 def no_price_words(ticker: str, session: date, held: int, last_close: float) -> str:
     return (f"{ticker}: there is no price for {session.isoformat()}, and the strategy holds {_shares(held)}. SigmaRail "
             f"values them at the last close it has, ${last_close:.2f}, so the account's value may be out of date. "
             f"Check whether {ticker} was renamed or stopped trading. If it was, tell whoever runs the server.")
 
 
-__all__ = ["FAR_OPEN", "NO_PRICE", "SPLITS_UNREAD", "SPLITS_UNREAD_REASON", "SPLIT_APPLIED", "SPLIT_NOT_APPLIED",
-           "CorporateActions", "SessionActions", "far_open_words", "is_far", "no_price_words", "split_applied_words",
+__all__ = ["FAR_OPEN", "LATE_DIVIDEND", "LATE_SPLIT", "NO_PRICE", "SPLITS_UNREAD", "SPLITS_UNREAD_REASON",
+           "SPLIT_APPLIED", "SPLIT_NOT_APPLIED", "CorporateActions", "SessionActions", "far_open_words", "is_far",
+           "late_dividend_words", "late_split_words", "no_price_words", "split_applied_words",
            "split_not_applied_words", "splits_unread_words"]

@@ -171,7 +171,7 @@ def _no_splits(since, through):
     return ()
 
 
-def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, time=None,
+def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, late=None, time=None,
             splits=_no_splits, now=lambda: NOW):
     docker.on_run = on_launch
     captured = []
@@ -181,7 +181,7 @@ def _runner(settings, deployment, docker, broker, *, on_launch="running", correc
                          produce=lambda folder, package: captured.append(package["run_spec"]["start"]) or Produced(),
                          time_source=time or FakeTime(), splits=splits,
                          now=now, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
-                         corrections=corrections)
+                         corrections=corrections, late_actions=late)
     return runner, docker.launches, captured
 
 
@@ -935,6 +935,34 @@ def test_a_correction_is_an_alert_line(setup):
         ("correction", "2025-06-03: daily_prices loaded again after its file")]
 
 
+def test_a_late_dividend_or_split_is_said_once_also_after_the_runner_restarts(setup):
+    """Text 5 of #1581, word for word; one alert per ticker, date and action."""
+    from sigmarail.v3_session_capture import LateAction
+
+    found = [LateAction("2025-06-03", "AAA", "dividend"), LateAction("2025-06-03", "AAA", "split")]
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+    for _ in range(2):  # the second is a new runner on the same folders
+        runner, _, _ = _runner(setup, _deployment(status="running"), FakeDocker({NAME: "running"}), FakeBroker(),
+                               corrections=lambda folder: [], late=lambda folder, package: found)
+        runner.tick()
+    found.append(LateAction("2025-06-04", "AAA", "dividend"))
+    runner, _, _ = _runner(setup, _deployment(status="running"), FakeDocker({NAME: "running"}), FakeBroker(),
+                           corrections=lambda folder: [], late=lambda folder, package: found)
+    runner.tick()
+
+    dividend = ("AAA: a dividend for {} arrived after that day's data file was written. The file isn't changed, so the "
+                "dividend isn't added to this strategy's cash. Using the corrected data means starting a new paper run.")
+    assert [(a["kind"], a["ticker"], a["session"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("late_dividend", "AAA", "2025-06-03", dividend.format("2025-06-03")),
+        ("late_split", "AAA", "2025-06-03",
+         "AAA: a split for 2025-06-03 arrived after that day's data file was written. The file isn't changed. Using "
+         "the corrected data means starting a new paper run."),
+        ("late_dividend", "AAA", "2025-06-04", dividend.format("2025-06-04"))]
+
+
 def test_a_failed_capture_is_an_alert_line_with_no_keys(setup):
     docker = FakeDocker({NAME: "running"})
     runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
@@ -1398,8 +1426,8 @@ def _save_account(settings, **fields):
         "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
                       "price": 51.0}],
         "prices": {}, "fills": {}, "state": None, "protection": None,
-        "corporate_actions": {"through": "2026-12-14", "sessions": {}, "stopped": [], "far_session": None, "far": [],
-                              "opened": [], "unpriced": [], "unread": None},
+        "corporate_actions": {"through": "2026-12-14", "sessions": {}, "settled": {}, "stopped": [],
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None},
         "orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"},
                    {"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}], **fields})
     return folder
@@ -1535,3 +1563,30 @@ def test_splits_that_cant_be_read_leave_no_file_and_are_asked_for_again_next_min
     # A new deployment has no account yet: from ten days before its first session, the 15th.
     assert splits.asked == [("2026-12-05", "2026-12-14")] * 2
     assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == ()
+
+
+def test_late_dividends_are_looked_for_by_what_the_account_held_before_each_open(setup, monkeypatch):
+    from sigmarail.v3_session_capture import LateAction
+    from sigmarail_lab.live.paper_runner import check_late_actions
+    from tests.test_v3_session_capture import DATES, FAKE_ACTIONS, FAKE_ROWS, _Warehouse, produce
+
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    package = project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                                    today=NOW.date())
+    project.stage(folder, repo_root=setup.repo_root, package=package, deployment_id=DEPLOYMENT)
+    client = _Warehouse(FAKE_ROWS)
+    for day in DATES[:2]:
+        produce(folder.project, client, day)
+    assert check_late_actions(folder, package, client_factory=lambda: client) == []  # a new account
+
+    _save_account(setup, corporate_actions={
+        "through": "2032-03-02", "sessions": {"2032-03-02": {"held": {"A": 5}, "splits": {}}},
+        "settled": {"2032-03-01": ["B"]}, "stopped": [], "far_session": None, "far": [], "opened": [], "unpriced": [],
+        "unread": None})
+    for day in DATES[:2]:
+        monkeypatch.setitem(FAKE_ACTIONS, day, {t: ([("dividend", 0.5)], []) for t in ("A", "B")})
+    assert check_late_actions(folder, package, client_factory=lambda: client) == [
+        LateAction("2032-03-01", "B", "dividend"), LateAction("2032-03-02", "A", "dividend")]
+
+    (folder.output / account_file.ACCOUNT_FILE).write_text("{")  # a start on it has its own alert
+    assert check_late_actions(folder, package, client_factory=lambda: client) == []
