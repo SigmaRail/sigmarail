@@ -670,7 +670,10 @@ class PaperRunner:
             paper_sale.write_request(folder.output, request, self.now().astimezone(timezone.utc).isoformat())
             self._alert(deployment, "sale_requested", SELL_REQUESTED)
         if state == "running":
-            self._report(deployment, CLOCK_ALERT if not self._clock_ok(deployment, daily=True) else RUNNING, name)
+            if self._clock_ok(deployment, daily=True):
+                self._report(deployment, RUNNING, name)
+            else:
+                self._report(deployment, CLOCK_ALERT, name)
             self._morning_splits(deployment)
             self._capture(deployment)
             return
