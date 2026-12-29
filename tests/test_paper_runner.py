@@ -1046,6 +1046,23 @@ def test_each_clock_check_writes_the_signed_skew(setup, skew):
     assert not list((setup.monitor_root / DEPLOYMENT).glob("*.tmp"))
 
 
+def test_the_runners_status_and_first_alert_sync_their_folder(setup, monkeypatch):
+    """#1651: without it a hard crash of the machine can lose the file's name."""
+    from tests.test_v3_durable_files import record_syncs
+
+    folder = setup.monitor_root / DEPLOYMENT
+    folder.mkdir(parents=True)
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(3.0))
+    syncs = record_syncs(monkeypatch, folder)
+
+    runner._write_status(runner.store.rows[0], -3.0)
+    assert syncs == [55, ["runner-status.json"]]
+    runner._write_status(runner.store.rows[0], None)
+    assert syncs[2:] == [55, ["runner-status.json"]]
+    runner._alert(runner.store.rows[0], "clock", "slow")
+    assert syncs[4:] == [80, ["runner-alerts.jsonl", "runner-status.json"]]
+
+
 def test_a_time_server_that_cant_be_read_blocks_the_start_with_a_null_skew(setup, caplog):
     runner, launched, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(None))
     runner.tick()
