@@ -13,10 +13,18 @@ from typing import Any
 
 from sigmarail_lab.v3.decision import PENDING_STATUSES
 
+#: The order type of a protective stop, which is position state and not an order a decision waits on.
+PROTECTIVE_STOP = "protective_stop"
+
 
 def is_open(record: Mapping[str, Any]) -> bool:
     """Whether the order still works at the broker."""
     return record.get("status") in PENDING_STATUSES
+
+
+def is_stop(record: Mapping[str, Any]) -> bool:
+    """Whether the order is a protective stop."""
+    return record.get("order_type") == PROTECTIVE_STOP
 
 
 def has_filled(record: Mapping[str, Any]) -> bool:
@@ -37,4 +45,4 @@ def expired_line(record: Mapping[str, Any]) -> dict[str, Any]:
             **record["events"][-1], **({"unfilled": record["unfilled"]} if "unfilled" in record else {})}
 
 
-__all__ = ["expired_line", "has_filled", "is_open", "last_filled_on"]
+__all__ = ["PROTECTIVE_STOP", "expired_line", "has_filled", "is_open", "is_stop", "last_filled_on"]

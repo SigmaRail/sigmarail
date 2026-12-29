@@ -393,6 +393,20 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("says a session a stop and sell waited through was not decided because of the sale (#1582)", () => {
+    // The engine's whole alert: tests/test_v3_lean_paper_account.py reads the same file.
+    expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message: runnerAlerts.sale_waiting_session })).toEqual({
+      what: "Skipped 4 Jun 2025: a stop and sell was waiting, so the strategy made no decision",
+      did: "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold.",
+      act: false,
+    });
+    expect(alertWords({ at: null, source: "runner", kind: "sale_waiting", ticker: null, session: null, message: runnerAlerts.sell_waits })).toEqual({
+      what: "The stop and sell is waiting to begin, and nothing has been sold yet",
+      did: "Its engine has to be started for the sale, and the one extra engine a stop and sell may use is busy with another deployment's stop and sell. This one begins when that sale ends.",
+      act: false,
+    });
+  });
+
   const afterRestart = (kind: string, message: string, ticker: string | null = "AAA") =>
     alertWords({ at: null, source: "engine", kind, ticker, session: "2025-06-04", message });
 

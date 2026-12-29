@@ -12,7 +12,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
+import { engineWasDown, firstStartedAfter, saleWasWaiting, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -520,10 +520,13 @@ export function alertWords(alert: PaperAlert): AlertWords {
       const down = engineWasDown(message);
       const startedAfter = firstStartedAfter(message);
       const unfinished = stoppedWhileDeciding(message);
+      const selling = saleWasWaiting(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: startedAfter
+        did: selling
+          ? "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold."
+          : startedAfter
           ? "No orders were placed. The strategy makes its first decision before the next session."
           : unfinished
           ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
@@ -649,6 +652,12 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "start_failed":
       return { what: "Its engine didn't start", did: "The runner tries again, a few times a day.", act: false };
+    case "sale_waiting":
+      return {
+        what: "The stop and sell is waiting to begin, and nothing has been sold yet",
+        did: "Its engine has to be started for the sale, and the one extra engine a stop and sell may use is busy with another deployment's stop and sell. This one begins when that sale ends.",
+        act: false,
+      };
     case "liquidated":
       return {
         what: "The stop and sell is done",

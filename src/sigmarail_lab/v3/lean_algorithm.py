@@ -37,7 +37,7 @@ from sigmarail_lab.v3.decision import (
 from sigmarail_lab.v3.durable_files import append_line, replace_file
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
-from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
+from sigmarail_lab.v3.order_records import PROTECTIVE_STOP, expired_line, has_filled, is_open, last_filled_on
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
@@ -143,7 +143,6 @@ MARKET_ORDER_TYPES = ("moo", "moc")
 #: ADR 0087: slippage never takes these fills past their limit; market and stop fills stay uncapped.
 LIMIT_CAPPED_TYPES = ("limit_day", "stop_limit_day")
 #: The order record kind of a position's protective sell stop (ADR 0028 rule 3).
-PROTECTIVE_STOP = "protective_stop"
 ASSUMED_FILL = "SigmaRail assumed fill: "
 
 
@@ -1365,17 +1364,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         #1580): those a stop or a pause passed over whole, and today's when the engine started at
         or after its decision time, since LEAN runs no event from before its start."""
         account = getattr(self, "_account", None)
-        if account is None or self._decide_mode != "before_open" or self._selling():
-            return  # a sale that waits makes no decision; a later start records what it passed over
+        if account is None or self._decide_mode != "before_open":
+            return
+        # A stop and sell that waits makes no decision (ADR 0150 rule 4): each session it waits
+        # through is recorded on its own day with that reason, never later as a missed one.
+        asked = self._sale.asked_at.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None) \
+            if self._selling() else None
         directory, day = self._paper_sessions_dir(), date.fromisoformat(account.last_session)
         while (day := self._trading_day_after(day)) <= now.date():
             name = day.isoformat()
+            decides = self._opening_on(day) - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
+            sale_waited = asked is not None and asked <= decides
             if day == now.date():
-                decides = self._opening_on(day) - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
                 if day in self._decided_sessions or now < decides or not self._morning_splits(now):
                     return  # decided, or not yet its time
                 if self._engine_started < decides and not self._splits_unread(day):
-                    return  # its own event decides it
+                    if asked is None:
+                        return  # its own event decides it
+                    sale_waited = True  # its own event found the sale waiting
             self._decided_sessions.add(day)
             if (directory / f"{name}.json").exists():
                 self._index_session_file(name)
@@ -1392,6 +1398,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     self._skip_unread_splits({"session": name, "data_through": previous.isoformat()}, previous)
                     continue
                 self._runtime.note_skipped_data_date(previous)
+                if sale_waited:
+                    self._skip_session({"session": name, "data_through": previous.isoformat()},
+                                       paper_clock.SALE_WAITING_REASON, message=paper_clock.sale_waiting_words(day))
+                    continue
                 self._skip_session({"session": name, "data_through": previous.isoformat()},
                                    paper_clock.MISSED_DECISION_REASON, message=paper_clock.missed_decision_words(
                                        day, first_start=account.first_start and day == self._engine_started.date()))
@@ -1930,6 +1940,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if opening is None:
             return None
         return opening, _as_datetime(self.Securities[self._anchor].Exchange.Hours.GetNextMarketClose(opening, False))
+
+    def _session_closed(self, day):
+        """Whether ``day``'s regular session has closed."""
+        hours = self._regular_hours(day)
+        return hours is not None and self._now() >= hours[1]
 
     def _trading_day_after(self, day):
         return _as_date(self.Securities[self._anchor].Exchange.Hours.GetNextTradingDay(

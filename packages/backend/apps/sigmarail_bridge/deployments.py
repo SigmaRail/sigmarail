@@ -250,6 +250,10 @@ def holds_slot(row: WorkspaceDeploymentReference) -> bool:
     A stop request frees the slot at once; so does the runner reporting ``stopped`` or
     ``failed``. A deployment whose runner died without reporting keeps its slot until someone
     asks it to stop, which is always allowed.
+
+    A stop and sell holds none either, though its engine runs until the sale ends in SigmaRail's
+    own account (ADR 0150 rule 4): a person's exit never waits for a slot. The host runs one such
+    engine above its limit; each one more takes a start's place, which ``Reads.slots_held`` counts.
     """
     return row.requested_action == "start" and row.runner_status not in ENDED
 
@@ -347,6 +351,15 @@ def _slot_holders():
     return WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(runner_status__in=ENDED)
 
 
+def _own_sales_pending() -> list[Any]:
+    """Every stop and sell on this host that waits in SigmaRail's own account: its engine runs
+    until the sale ends. A sale at a broker needs no engine."""
+    rows = WorkspaceDeploymentReference.objects.filter(requested_action="stop_and_liquidate").exclude(
+        runner_status__in=SALE_DONE | SALE_NOT_DONE)
+    return [pk for pk, configuration in rows.values_list("pk", "configuration")
+            if not (isinstance(configuration, dict) and configuration.get("account_profile_id"))]
+
+
 class Reads:
     """One answer's reads for the request checks, each made once and kept (#958 point 3).
 
@@ -361,6 +374,7 @@ class Reads:
         self._strategies: dict[str, WorkspaceStrategyReference | None] = {}
         self._runs: dict[tuple[str, str], WorkspaceBacktestReference | None] = {}
         self._slots: list[Any] | None = None
+        self._sales: list[Any] = []
         self._strategy_slots: list[tuple[Any, str]] | None = None
         self._saved: dict[tuple[Any, str], str] = {}
         self._saved_read: set[tuple[str, str]] = set()
@@ -395,9 +409,14 @@ class Reads:
         return self._saved.get((strategy.pk, row.strategy_content_hash))
 
     def slots_held(self, exclude_pk=None) -> int:
+        """The slots other deployments take from a start: one for each that holds a slot, and one
+        for each stop and sell waiting in SigmaRail's own account beyond the first, whose engine
+        runs above the limit (#1582)."""
         if self._slots is None:
             self._slots = list(_slot_holders().values_list("pk", flat=True))
-        return sum(1 for pk in self._slots if pk != exclude_pk)
+            self._sales = _own_sales_pending()
+        sales = sum(1 for pk in self._sales if pk != exclude_pk)
+        return sum(1 for pk in self._slots if pk != exclude_pk) + max(0, sales - 1)
 
     def strategy_holds_slot(self, ir_id: str, exclude_pk=None) -> bool:
         """Whether a deployment of this workspace's strategy ``ir_id``, other than ``exclude_pk``,

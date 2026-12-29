@@ -8,17 +8,18 @@ that waits. The runner's part, the request file, is written here by hand.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from sigmarail_lab.v3 import paper_sale
+from sigmarail_lab.v3 import paper_clock, paper_sale
 from sigmarail_lab.v3.decision import OrderIntent
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
-from tests.test_v3_lean_paper_account import SAT, THU, _alerts, _decided, paper  # noqa: F401
+from tests.test_v3_lean_paper_account import MON, SAT, THU, _alerts, _decided, _lines, _sessions, paper  # noqa: F401
 from tests.test_v3_lean_paper_clock import WED, _limit_of_4
 
 TAG = "v3:stop_and_sell#r1"
+FRI = THU + timedelta(days=1)
 
 
 def _account(paper):  # noqa: F811
@@ -217,3 +218,133 @@ def test_a_request_that_cannot_be_read_sells_nothing_and_alerts_once(paper):  # 
     alerts = [line for line in map(json.loads, (world.monitor / "alerts.jsonl").read_text().splitlines())
               if line["kind"] == "stop_and_sell"]
     assert [a["message"] for a in alerts] == [paper_sale.UNREADABLE]
+
+
+# ----- review of the first build: the answer belongs to its request, and a stop that stays ----------
+
+
+def _stops(world):
+    return json.loads((world.results / paper_sale.RESULT_FILE).read_text())["stops"]
+
+
+@pytest.mark.parametrize("left", [
+    "{not json",
+    json.dumps({"request": "r0", "finished_at": "2025-06-03T15:00:00+00:00", "sold": {"AAA": 10}, "unsold": {},
+                "stops": []}),
+], ids=["can't be read", "an earlier request's"])
+def test_an_answer_that_is_not_this_requests_is_no_answer_and_the_sale_writes_its_own(paper, left):  # noqa: F811
+    world = _account(paper)
+    world.run(WED, "09:59", "10:00")
+    (world.results / paper_sale.RESULT_FILE).write_text(left)
+    _ask(world)
+    world.trade("AAA", "10:02", 50.0, 50.5, 49.5, 50.0)
+    world.trade("SATS", "10:02", 25.0, 25.5, 24.5, 25.0)
+
+    world.run(WED, "10:00", "10:06")
+
+    assert sorted(world.fills) == [("Wed 10:03", "market", -10, 50.0), ("Wed 10:03", "market", -4, 25.0)]
+    assert _result(world) == ("r1", {"AAA": 10, "SATS": 4}, {}) and _stops(world) == []
+    assert [a for a in _alerts(world) if a[0] == paper_sale.UNREADABLE_KIND] == []
+
+
+def test_an_answer_that_becomes_unreadable_is_written_again_and_nothing_is_sold_twice(paper):  # noqa: F811
+    world = paper(SAT, "12:00", cash=1000.0)
+    world.algorithm._protection_pass()
+    _ask(world)
+    world.at(SAT, "12:01")
+    world.algorithm._protection_pass()
+    (world.results / paper_sale.RESULT_FILE).write_text("{not json")
+
+    world.at(SAT, "12:02")
+    world.algorithm._protection_pass()
+
+    assert _result(world) == ("r1", {}, {}) and _sales(world) == []
+
+
+def test_a_stop_that_cannot_be_cancelled_holds_the_answer_only_until_the_close_and_is_reported_kept(paper):  # noqa: F811
+    world = _account(paper)
+    world.run(WED, "09:59", "10:00")
+    refused = []
+    world.algorithm._protection.cancel_stop = lambda order_id, reason: refused.append(order_id) and False
+    _ask(world)
+    world.trade("SATS", "10:02", 25.0, 25.5, 24.5, 25.0)
+
+    world.run(WED, "10:00", "10:06")
+    # The buy is cancelled and SATS sold; AAA's stop is asked for every minute and stays.
+    assert world.fills == [("Wed 10:03", "market", -4, 25.0)]
+    assert len(set(refused)) == 1 and len(refused) >= 5
+    assert _sales(world) == [("SATS", -4, "filled", -4)] and _result(world) is None
+
+    world.run(WED, "15:58", "16:01")
+    assert _result(world) == ("r1", {"SATS": 4}, {"AAA": 10}) and _stops(world) == ["AAA"]
+    assert _saved(world) == ({"AAA": 10}, [("AAA", "protective_stop")])
+    assert world.stops() == [(10, 45.0)]
+
+
+# ----- the sessions a sale waits through ------------------------------------------------------------
+
+
+def _waiting_over_thursdays_decision(paper):  # noqa: F811
+    """Asked inside Wednesday's last minute: the sale waits for Thursday's open, through its 09:00."""
+    world = _account(paper)
+    world.run(WED, "15:58", "15:59")
+    _ask(world)
+    world.at(WED, "15:59", 30)
+    world.algorithm._protection_pass()
+    world.run(THU, "08:59", "09:02")
+    return world
+
+
+def test_a_session_a_sale_waits_through_is_recorded_that_day_as_not_decided_because_of_the_sale(paper):  # noqa: F811
+    world = _waiting_over_thursdays_decision(paper)
+
+    assert _sessions(world) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
+    (alert,) = [a for a in _lines(world.monitor / "alerts.jsonl") if a["kind"] == "session_skipped"]
+    assert alert["session"] == "2025-06-05" and alert["message"] == paper_clock.sale_waiting_words(THU)
+    world.run(THU, "09:02", "09:05")  # once
+    assert len([a for a in _lines(world.monitor / "alerts.jsonl") if a["kind"] == "session_skipped"]) == 1
+
+
+def test_a_sale_taken_back_leaves_its_session_recorded_as_waited_and_not_as_an_engine_that_was_off(paper):  # noqa: F811
+    world = _waiting_over_thursdays_decision(paper)
+    assert paper_sale.clear(world.results) is True  # a start
+
+    world.run(THU, "09:02", "09:05")
+    world.run(FRI, "08:58", "08:59")
+
+    assert _sessions(world) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
+
+
+def test_after_a_sale_is_done_a_later_start_records_the_waited_session_and_the_stopped_ones_truly(paper):  # noqa: F811
+    world = _waiting_over_thursdays_decision(paper)
+    world.trade("AAA", "09:30", 50.0, 50.5, 49.5, 50.0, day=THU)
+    world.trade("SATS", "09:30", 25.0, 25.5, 24.5, 25.0, day=THU)
+    world.run(THU, "09:29", "09:34")
+    assert _result(world) == ("r1", {"AAA": 10, "SATS": 4}, {})
+    paper_sale.clear(world.results)  # the runner stops the engine; days later a start
+
+    again = paper(MON, "08:30")
+    again.algorithm._protection_pass()
+
+    assert _sessions(again) == [("2025-06-05", paper_clock.SALE_WAITING_REASON),
+                                ("2025-06-06", paper_clock.MISSED_DECISION_REASON)]
+
+
+def test_an_engine_started_for_a_sale_asked_before_nine_records_that_session_as_waited(paper):  # noqa: F811
+    first = _account(paper)
+    paper_sale.write_request(first.results, "r1", "2025-06-05T12:30:00+00:00")  # Thursday 08:30 in New York
+
+    again = paper(THU, "09:10")  # the engine was down; the runner started it for the sale
+    again.algorithm._protection_pass()
+
+    assert _sessions(again) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
+
+
+def test_an_engine_started_for_a_sale_asked_after_nine_records_that_session_as_missed(paper):  # noqa: F811
+    first = _account(paper)
+    paper_sale.write_request(first.results, "r1", "2025-06-05T13:05:00+00:00")  # Thursday 09:05 in New York
+
+    again = paper(THU, "09:10")
+    again.algorithm._protection_pass()
+
+    assert _sessions(again) == [("2025-06-05", paper_clock.MISSED_DECISION_REASON)]

@@ -253,6 +253,21 @@ def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees
     assert _start_another(setup, "four")["ok"]
 
 
+def test_one_stop_and_sell_takes_no_slot_from_a_start_and_a_second_one_does(setup):
+    """#1582: a sale's engine runs until the sale ends. One runs above the limit of two, so with
+    one sale waiting two starts are still taken; a second waiting sale takes a start's place."""
+    selling = [_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("one", "two")]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=selling[0])["ok"]
+    assert not holds_slot(_row(selling[0]))
+    assert _start_another(setup, "three")["ok"]  # one sale and two starts: three engines at most
+    assert _start_another(setup, "four")["code"] == "deployment_limit"
+
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=selling[1])["ok"]  # never refused for a slot
+    assert _start_another(setup, "four")["code"] == "deployment_limit"  # two sales and one start: three engines
+    _record(selling[0], runner_status="liquidated")
+    assert _start_another(setup, "four")["ok"]  # the first sale ended: one sale and two starts
+
+
 def test_a_retried_start_of_a_strategy_that_holds_a_slot_is_refused(setup):
     """#1576: a start whose answer was lost can be retried and would fill both slots."""
     first = _start_new(setup)["deployment"]["deployment_id"]
