@@ -2,8 +2,9 @@
 
 LEAN's paper broker keeps the account in memory, so this file is the account: cash, sale proceeds
 that haven't settled, shares held, orders, the strategy's state and the sales waiting on their
-stop. The engine writes it (:mod:`sigmarail_lab.v3.paper_account`); the runner reads it for the
-cash and holdings LEAN starts with and for the tickers each session's file must have.
+stop, and the splits and dividends applied so far. The engine writes it
+(:mod:`sigmarail_lab.v3.paper_account`); the runner reads it for the cash and holdings LEAN starts
+with, for the tickers each session's file must have and for the days whose splits are still due.
 
 A file that can't be read whole, is of another version or belongs to another deployment or run
 package is an :class:`AccountFileError`. So is a missing file once the deployment has a session on
@@ -25,11 +26,11 @@ from sigmarail_lab.v3.order_records import is_open
 
 ACCOUNT_FILE = "paper-account.json"
 KIND = "sigmarail.paper_account"
-VERSION = 1
+VERSION = 2
 
 #: Every field of the file, besides the checksum. One missing means the file isn't whole.
 FIELDS = ("kind", "version", "deployment", "run_package", "saved_at", "last_session", "cash", "unsettled", "holdings",
-          "prices", "orders", "fills", "state", "protection")
+          "prices", "orders", "fills", "state", "protection", "corporate_actions")
 
 
 class AccountFileError(RuntimeError):

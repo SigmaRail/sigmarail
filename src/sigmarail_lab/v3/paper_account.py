@@ -27,6 +27,7 @@ from sigmarail_lab.v3.decision import Fill, OrderIntent
 from sigmarail_lab.v3.live_protection import client_ids
 from sigmarail_lab.v3.minute_fills import PROTECTIVE_STOP
 from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
+from sigmarail_lab.v3.paper_actions import CorporateActions
 
 NEW_YORK = ZoneInfo("America/New_York")
 USD = "USD"
@@ -52,6 +53,11 @@ class PaperAccount:
         self.read: set[int] = set()
         self.protection: str | None = self.saved["protection"] if self.saved else None
         self.last_session: str | None = self.saved["last_session"] if self.saved else None
+        #: The splits and dividends applied and still to come; None until a new deployment's first pass.
+        self.actions: CorporateActions | None = (
+            CorporateActions.from_json(self.saved["corporate_actions"]) if self.saved else None)
+        #: Set while several changes must be saved together or not at all.
+        self.holding_saves = False
         #: Sales whose proceeds haven't settled, oldest first: amount and settlement time.
         self.proceeds: list[dict[str, Any]] = [dict(p) for p in self.saved["unsettled"]] if self.saved else []
         #: The part of ``proceeds`` LEAN itself doesn't know: we settle it.
@@ -122,7 +128,7 @@ class PaperAccount:
 
     def save(self) -> None:
         """Write the account as it is now. Never before :meth:`resume` has put it all back."""
-        if not self.resumed or self.state is None or self._fill_on_its_way():
+        if not self.resumed or self.holding_saves or self.state is None or self._fill_on_its_way():
             return
         algorithm = self.algorithm
         orders, holdings, prices = self._orders(), [], {}
@@ -141,7 +147,7 @@ class PaperAccount:
             "saved_at": _utc(algorithm._utc_now()), "last_session": self.last_session,
             "cash": float(algorithm.Portfolio.CashBook[USD].Amount), "unsettled": self._unsettled(),
             "holdings": holdings, "prices": prices, "orders": orders, "fills": self.fills, "state": self.state,
-            "protection": self.protection}
+            "protection": self.protection, "corporate_actions": self.actions.to_json()}
         if not self._fill_on_its_way():  # none was given while this was read
             account_file.write_account(self.output / account_file.ACCOUNT_FILE, account)
 
@@ -159,6 +165,7 @@ class PaperAccount:
             hours = self._session_hours(now.date())
             first = now.date() + timedelta(days=1) if hours is not None and now >= hours[1] else now.date()
             self.last_session = (first - timedelta(days=1)).isoformat()
+            self.actions = CorporateActions(through=first - timedelta(days=1))
             self.resumed = True
             algorithm._save_state()
             return None

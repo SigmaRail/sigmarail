@@ -46,9 +46,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import KEYS_FILE_ENV, AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.corporate_actions import SplitsUnreadable, splits_between
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.network_time import network_time
 from sigmarail_lab.live.statuses import (
@@ -68,7 +70,7 @@ from sigmarail_lab.live.statuses import (
     STOPPED,
     WAITING_SLOT,
 )
-from sigmarail_lab.v3 import account_file
+from sigmarail_lab.v3 import account_file, morning_splits
 
 logger = logging.getLogger("sigmarail.paper_runner")
 
@@ -152,6 +154,9 @@ SALE_UNKNOWN = (
 SALE_UNANSWERED = (
     "The runner asked the broker to sell everything but got no clear answer, so the sale may have gone through. "
     "The runner asks again in {minutes} minutes.")
+
+
+_NEW_YORK = ZoneInfo("America/New_York")
 
 
 def round_up(seconds: float, digits: int) -> float:
@@ -245,6 +250,8 @@ class PaperRunner:
     produce: Callable[[project.DeploymentFolder, Mapping[str, Any]], Produced]
     #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
     time_source: Callable[[], datetime]
+    #: Every stock split from one day through another, or :class:`SplitsUnreadable` (ADR 0150 rule 3).
+    splits: Callable[[date, date], Iterable[morning_splits.ListedSplit]]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
@@ -302,6 +309,7 @@ class PaperRunner:
                 self._report(deployment, CLOCK_ALERT, name)
             else:
                 self._report(deployment, RUNNING, name)
+            self._morning_splits(deployment)
             self._capture(deployment)
             return
         if state is not None:
@@ -354,6 +362,8 @@ class PaperRunner:
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
+        # After 09:00 the engine needs the day's splits as soon as it is up.
+        self._morning_splits(deployment)
         try:
             self.docker.run(self._launch(deployment, folder, package, account))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
@@ -569,6 +579,36 @@ class PaperRunner:
         if cause not in alerted:
             alerted.add(cause)
             self._alert(deployment, "clock", message)
+
+    # ----- the morning's splits (ADR 0150 rule 3) -------------------------------------------
+
+    def _morning_splits(self, deployment: Deployment) -> None:
+        """From 09:00 New York, write the day's list of splits for the engine, once. It covers every
+        day since the last list the account applied. While it can't be read no file is written, and
+        the next pass asks again; the engine says so to the person, when it has waited long enough.
+        A failure here never stops a start or a heartbeat."""
+        local = self.now().astimezone(_NEW_YORK)
+        today = local.date()
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        if local.time() < morning_splits.ASK_FROM or today.weekday() >= 5 or \
+                morning_splits.list_path(folder.project, today).exists():
+            return
+        try:
+            package = folder.package()
+            if package is None:
+                return
+            account = saved_account(folder, package, deployment.deployment_id)
+            since = (date.fromisoformat(account["corporate_actions"]["through"]) + timedelta(days=1)
+                     if account is not None
+                     else date.fromisoformat(str(package["run_spec"]["start"])) - timedelta(days=SESSION_BEFORE_START_DAYS))
+            if since <= today:
+                morning_splits.write_list(folder.project, today, since, self.splits(since, today))
+        except SplitsUnreadable as exc:
+            logger.warning("paper deployment %s: the day's splits couldn't be read; asked again at the next pass: %s",
+                           deployment.deployment_id, exc)
+        except Exception as exc:  # noqa: BLE001 - tried again at the next pass
+            logger.error("paper deployment %s: the day's splits couldn't be written: %s", deployment.deployment_id,
+                         engine.redact(str(exc), self._secrets(deployment)))
 
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
@@ -954,6 +994,7 @@ def main() -> int:  # pragma: no cover - the service's entry point
         produce=lambda folder, package: produce_due(folder, package, held_now(folder, package),
                                                     client_factory=client_factory),
         time_source=lambda: network_time(time_server),
+        splits=lambda since, through: splits_between(since, through, settings.data_keys),
         corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:

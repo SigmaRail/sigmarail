@@ -457,7 +457,7 @@ def _changed(**fields):
     (_torn, "the file is incomplete or damaged"),
     (lambda path: path.write_bytes(b""), "the file is incomplete or damaged"),
     (_changed(cash=9999.0), "the file is incomplete or damaged"),
-    (_changed(version=2), "the file was saved by another version of SigmaRail"),
+    (_changed(version=1), "the file was saved by another version of SigmaRail"),
     (_changed(kind="other"), "the file isn't a saved account"),
 ], ids=["torn", "empty", "edited", "version", "kind"])
 def test_a_file_that_cannot_be_used_is_never_an_empty_account(paper, damage, why):

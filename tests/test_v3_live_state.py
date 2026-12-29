@@ -75,6 +75,7 @@ def _run(doc, *, restart_after=None, fill_before_restart=True, broker_edit=None,
                 write_account(saved / ACCOUNT_FILE, {
                     "deployment": "d1", "run_package": "sha256:p", "saved_at": "", "last_session": None, "cash": cash,
                     "unsettled": [], "prices": {}, "orders": [], "fills": {}, "state": stored, "protection": None,
+                    "corporate_actions": {},
                     "holdings": [{"ticker": "SPY", "lean_id": "SPY R735QTDVITNP", "quantity": qty,
                                   "average_price": avg, "price": close}]})
                 account = read_account(saved, deployment="d1", run_package="sha256:p")

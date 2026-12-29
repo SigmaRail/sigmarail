@@ -22,6 +22,7 @@ from sigmarail_lab.live.alpaca import (
     Liquidation,
     load_keys,
 )
+from sigmarail_lab.live.corporate_actions import SplitsUnreadable
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.paper_runner import (
     Deployment,
@@ -34,7 +35,7 @@ from sigmarail_lab.live.paper_runner import (
     produce_due,
     settings_from_env,
 )
-from sigmarail_lab.v3 import account_file
+from sigmarail_lab.v3 import account_file, morning_splits
 from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -166,15 +167,20 @@ def _deployment(action="start", status=""):
                       params={}, approval_spec=APPROVAL, starting_cash=25000.0, account_type="margin")
 
 
-def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, time=None):
+def _no_splits(since, through):
+    return ()
+
+
+def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, time=None,
+            splits=_no_splits, now=lambda: NOW):
     docker.on_run = on_launch
     captured = []
     store = FakeStore([deployment])
     runner = PaperRunner(store=store, docker=docker, settings=settings,
                          broker_for=lambda profile: broker,
                          produce=lambda folder, package: captured.append(package["run_spec"]["start"]) or Produced(),
-                         time_source=time or FakeTime(),
-                         now=lambda: NOW, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
+                         time_source=time or FakeTime(), splits=splits,
+                         now=now, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
                          corrections=corrections)
     return runner, docker.launches, captured
 
@@ -517,7 +523,10 @@ def test_the_engine_config_is_the_whole_live_config_with_no_quantconnect_account
     assert live["transaction-handler"] == (
         "QuantConnect.Lean.Engine.TransactionHandlers.BacktestingTransactionHandler")
     assert live["data-queue-handler"] == []  # the strategy asks for its own prices (ADR 0156)
-    assert live["data-provider"].endswith("CompositeDataProvider")  # the active environment's, as backtests
+    # From disk alone: LEAN never sees the warehouse's splits and dividends, so it can't apply one the
+    # strategy applies itself (#1581).
+    assert live["data-provider"] == config["data-provider"] == "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
+    assert "composite-data-providers" not in config and "composite-data-providers" not in live
     assert config["live-cash-balance"] == '[{"Amount": 25000.0, "Currency": "USD"}]'
     assert config["live-holdings"] == "[]"
     assert "alpaca" not in json.dumps(config).lower()  # no broker key or setting
@@ -1187,7 +1196,7 @@ def _sale_runner(settings, broker_for):
     clock = [NOW]
     runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=FakeDocker(),
                          settings=settings, broker_for=broker_for, produce=lambda *a: Produced(),
-                         time_source=FakeTime(), now=lambda: clock[0])
+                         time_source=FakeTime(), splits=_no_splits, now=lambda: clock[0])
     return runner, clock
 
 
@@ -1389,6 +1398,8 @@ def _save_account(settings, **fields):
         "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
                       "price": 51.0}],
         "prices": {}, "fills": {}, "state": None, "protection": None,
+        "corporate_actions": {"through": "2026-12-14", "sessions": {}, "stopped": [], "far_session": None, "far": [],
+                              "opened": [], "unpriced": [], "unread": None},
         "orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"},
                    {"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}], **fields})
     return folder
@@ -1469,3 +1480,58 @@ def test_the_session_files_tickers_come_from_the_saved_account(setup):
     assert held_now(folder, folder.package()) == {"AAA", "BBB"}
     _tear(folder)
     assert held_now(folder, folder.package()) is None
+
+
+# ----- the morning's splits (ADR 0150 rule 3, #1581) ----------------------------------------------
+
+
+class Splits:
+    """Answers with ``splits``, or raises it; keeps each range asked for."""
+
+    def __init__(self, splits=()):
+        self.splits, self.asked = splits, []
+
+    def __call__(self, since, through):
+        self.asked.append((since.isoformat(), through.isoformat()))
+        if isinstance(self.splits, Exception):
+            raise self.splits
+        return self.splits
+
+
+def _new_york(day, clock):
+    hour, minute = map(int, clock.split(":"))
+    return datetime(2026, 12, day, hour + 5, minute, tzinfo=timezone.utc)
+
+
+def test_the_days_splits_are_asked_for_once_from_nine_since_the_last_day_the_account_has(setup):
+    split = morning_splits.ListedSplit(date(2026, 12, 16), "AAA", 2.0, 1.0)
+    clock, splits = [_new_york(14, "08:00")], Splits([split])
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    runner.tick()
+    folder = _save_account(setup)  # its splits are applied through Monday the 14th
+    for day, at in ((16, "08:59"), (16, "09:00"), (16, "09:01")):
+        clock[0] = _new_york(day, at)
+        runner.tick()
+        assert splits.asked == ([] if at == "08:59" else [("2026-12-15", "2026-12-16")])
+
+    assert morning_splits.read_list(folder.project, date(2026, 12, 16), date(2026, 12, 15)) == (split,)
+    clock[0] = _new_york(19, "10:00")  # a Saturday
+    runner.tick()
+    assert len(splits.asked) == 1
+
+
+def test_splits_that_cant_be_read_leave_no_file_and_are_asked_for_again_next_minute(setup):
+    clock, splits = [_new_york(14, "09:00")], Splits(SplitsUnreadable("no answer"))
+    runner, _, launched = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    runner.tick()  # a start: the engine is launched all the same, and says it itself at 09:25
+
+    assert len(launched) == 1 and not morning_splits.list_path(folder.project, date(2026, 12, 14)).exists()
+    splits.splits = ()
+    clock[0] = _new_york(14, "09:01")
+    runner.tick()
+    # A new deployment has no account yet: from ten days before its first session, the 15th.
+    assert splits.asked == [("2026-12-05", "2026-12-14")] * 2
+    assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == ()
