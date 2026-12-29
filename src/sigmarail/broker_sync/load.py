@@ -11,7 +11,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from sigmarail.broker_sync import normalize
-from sigmarail.broker_sync.bundle import BrokerSyncError, check_rows, utc_milliseconds
+from sigmarail.broker_sync.bundle import BrokerSyncError, check_rows, is_stale, utc_milliseconds
 
 Row = Dict[str, Any]
 
@@ -88,15 +88,18 @@ class Plan:
         self.failures: Counter = Counter()
         self.new_accounts = 0
         self.disabled_accounts = 0
+        self.stale_accounts = 0
 
-    def add(self, table: str, build: Callable[[], List[Row]]) -> None:
+    def add(self, table: str, build: Callable[[], List[Row]]) -> bool:
         """Adds what ``build`` gives. One account's bad answer leaves out that account's rows for this table only."""
         try:
             self.rows[table] += build()
+            return True
         except BrokerSyncError as error:
             self.failures[(table, str(error))] += 1
         except Exception as error:  # an unexpected shape; its text can hold account data
             self.failures[(table, type(error).__name__)] += 1
+        return False
 
 
 def _answer(requests: Mapping[str, Any], request: str) -> List[Row]:
@@ -150,6 +153,7 @@ def plan(client: Any, bundle: Mapping[str, Any]) -> Plan:
             continue
         made.new_accounts += stored is None
         requests = (bundle.get("by_account") or {}).get(account_id) or {}
+        made.stale_accounts += is_stale(requests)
 
         def account_row() -> List[Row]:
             row = normalize.account(raw, fetched_at)
@@ -181,36 +185,53 @@ def plan(client: Any, bundle: Mapping[str, Any]) -> Plan:
                 current = orders.get((account_id, row["brokerage_order_id"]))
                 if current:
                     # The placed time is in the sort key: another one would add a second order.
-                    row["time_placed"] = current["time_placed"] or row["time_placed"]
+                    # The driver gives a stored time no zone, and would write it back as local time.
+                    if current["time_placed"]:
+                        row["time_placed"] = utc_milliseconds(current["time_placed"])
                     if not _is_newer(fetched_at, current["updated_at"]) or _order_state(row) == _order_state(current):
                         continue
                 changed.append(row)
             return changed
 
-        def value_rows() -> List[Row]:
+        def history_rows() -> List[Row]:
             days: Dict[date, Row] = {}
             for row in _answer(requests, "balance_history"):
                 value = normalize.history_value(row, account_id, fetched_at)
                 if value and value["date"] < fetch_day and (account_id, value["date"]) not in values:
                     days[value["date"]] = value
+            return list(days.values())
+
+        def snapshot_rows() -> List[Row]:
             snapshot = normalize.snapshot_value(raw, position_rows(), balance_rows(), fetch_day, fetched_at)
             today = values.get((account_id, fetch_day))
-            if snapshot and (
-                today is None or (today["source"] == "snapshot" and _is_newer(fetched_at, today["updated_at"]))
-            ):
-                days[fetch_day] = snapshot
-            return list(days.values())
+            replaces = today is None or (today["source"] == "snapshot" and _is_newer(fetched_at, today["updated_at"]))
+            return [snapshot] if snapshot and replaces else []
 
         made.add("broker_accounts", account_row)
         made.add("broker_activities", activity_rows)
         made.add("broker_positions", if_newer("broker_positions", position_rows))
         made.add("broker_balances", if_newer("broker_balances", balance_rows))
         made.add("broker_orders", order_rows)
-        made.add("broker_equity_daily", value_rows)
+        # Holdings that failed leave out the day's own value; the past days don't depend on them.
+        if made.add("broker_equity_daily", history_rows):
+            made.add("broker_equity_daily", snapshot_rows)
     return made
 
 
-def insert(client: Any, made: Plan) -> None:
+def refusal(made: Plan, new_accounts: Optional[int]) -> Optional[str]:
+    """Why these rows may not be written, or None. ``new_accounts`` is the count a person has confirmed."""
+    if made.new_accounts in (0, new_accounts):
+        return None
+    return (
+        f"{made.new_accounts} account(s) are not stored yet. An account that was connected again has a new id, and its "
+        f"history would be stored twice. If they are new, add --new-accounts {made.new_accounts}."
+    )
+
+
+def insert(client: Any, made: Plan, new_accounts: Optional[int] = None) -> None:
+    refused = refusal(made, new_accounts)
+    if refused:
+        raise BrokerSyncError(f"Nothing was written. {refused}")
     for table, rows in made.rows.items():
         if rows:
             columns = list(rows[0])
@@ -233,6 +254,7 @@ def summary(made: Plan, written: bool) -> List[str]:
         lines.append(line + (f", {min(days)} to {max(days)}" if days else ""))
     lines.append(f"accounts not stored before: {made.new_accounts}")
     lines.append(f"accounts skipped because their sync is off: {made.disabled_accounts}")
+    lines.append(f"accounts whose holdings are out of date: {made.stale_accounts}")
     for (table, reason), count in sorted(made.failures.items()):
         lines.append(f"{table}: left out for {count} account(s) ({reason})")
     return lines

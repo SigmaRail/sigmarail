@@ -13,6 +13,12 @@ import pytest
 from sigmarail.broker_sync import bundle, cli, fetch
 
 NOW = datetime(2026, 12, 29, 21, 30, 0, 123456, tzinfo=timezone.utc)
+ACCOUNT = {
+    "id": "acct-1",
+    "name": "Private name",
+    "brokerage_authorization": "conn-1",
+    "sync_status": {"holdings": {"initial_sync_completed": True, "last_successful_sync": "2026-12-28T22:00:00Z"}},
+}
 USER = {"user_id": "user-1", "user_secret": "SECRET"}
 
 
@@ -27,7 +33,8 @@ class Api:
 
     def __init__(self, **answers):
         self.answers = {
-            "list_user_accounts": [{"id": "acct-1", "name": "Private name"}],
+            "list_user_accounts": [ACCOUNT],
+            "list_brokerage_authorizations": [{"id": "conn-1", "disabled": False}],
             "get_account_activities": {"data": [], "pagination": {"total": 0}},
             "get_all_account_positions": {"results": []},
             "get_user_account_balance": [],
@@ -50,8 +57,12 @@ class Api:
         return call
 
 
-def _fetch(api, sleep=lambda seconds: None):
-    return fetch.fetch(SimpleNamespace(account_information=api), USER, now=NOW, sleep=sleep)
+def _client(api):
+    return SimpleNamespace(account_information=api, connections=api)
+
+
+def _fetch(api, sleep=lambda seconds: None, now=NOW):
+    return fetch.fetch(_client(api), USER, now=now, sleep=sleep)
 
 
 def test_a_fetch_keeps_each_answer_as_snaptrade_gave_it():
@@ -63,9 +74,9 @@ def test_a_fetch_keeps_each_answer_as_snaptrade_gave_it():
     )
 
     assert _fetch(api) == {
-        "version": 1,
+        "version": 2,
         "fetched_at": "2026-12-29T21:30:00.123000+00:00",
-        "accounts": {"status": "ok", "rows": [{"id": "acct-1", "name": "Private name"}]},
+        "accounts": {"status": "ok", "rows": [ACCOUNT]},
         "by_account": {
             "acct-1": {
                 "activities": {"status": "ok", "rows": [activity]},
@@ -112,6 +123,12 @@ def test_activities_are_read_to_the_last_page():
             ({"data": [{"id": "a1"}], "pagination": {"total": 2}}, {"data": [], "pagination": {"total": 2}}),
             "the pages hold fewer rows than SnapTrade counts",
         ),
+        (
+            "activities",
+            "get_account_activities",
+            {"data": [{"id": "a1"}]},
+            "SnapTrade does not say how many activities there are",
+        ),
     ],
 )
 def test_a_failed_or_partial_answer_is_saved_as_failed_and_the_rest_is_kept(request_name, method, answer, error):
@@ -140,6 +157,58 @@ def test_an_account_snaptrade_cannot_read_is_not_an_empty_account():
         "orders": "ok",
         "balance_history": "ok",
     }
+
+
+def _synced(at):
+    return {**ACCOUNT, "sync_status": {"holdings": {"last_successful_sync": at}}}
+
+
+DISABLED = {"list_brokerage_authorizations": [{"id": "conn-1", "disabled": True}]}
+
+
+@pytest.mark.parametrize(
+    "answers, error",
+    [
+        (DISABLED, "the connection is disabled"),
+        ({"list_brokerage_authorizations": ApiException(500)}, "SnapTrade does not say whether the connection works"),
+        ({"list_brokerage_authorizations": []}, "SnapTrade does not say whether the connection works"),
+        ({"list_user_accounts": [_synced(None)]}, "SnapTrade gives no time for its last holdings sync"),
+        (
+            {"list_user_accounts": [{"id": "acct-1", "brokerage_authorization": "conn-1"}]},
+            "SnapTrade gives no time for its last holdings sync",
+        ),
+        # 04:59 UTC on the 28th is still the 27th in New York.
+        (
+            {"list_user_accounts": [_synced("2026-12-28T04:59:00Z")]},
+            "the last holdings sync is before the last completed weekday",
+        ),
+    ],
+)
+def test_holdings_that_are_not_known_to_be_current_are_failed(answers, error):
+    saved = _fetch(Api(**answers))
+
+    requests = saved["by_account"]["acct-1"]
+    assert requests["positions"] == requests["balances"] == {"status": "failed", "error": error}
+    assert [requests[name]["status"] for name in ("activities", "orders", "balance_history")] == ["ok"] * 3
+    lines, complete = fetch.summary(saved)
+    assert (lines[-1], complete) == ("accounts whose holdings are out of date: 1", False)
+
+
+@pytest.mark.parametrize(
+    "now, synced, status",
+    [
+        (NOW, "2026-12-28T05:00:00Z", "ok"),
+        (NOW, "2026-12-28", "ok"),
+        # On a Monday, and on the Sunday before it, the last completed weekday is the Friday.
+        (datetime(2026, 12, 28, 15, 0, tzinfo=timezone.utc), "2026-12-25T21:00:00Z", "ok"),
+        (datetime(2026, 12, 27, 15, 0, tzinfo=timezone.utc), "2026-12-25T21:00:00Z", "ok"),
+        (datetime(2026, 12, 28, 15, 0, tzinfo=timezone.utc), "2026-12-24T21:00:00Z", "failed"),
+    ],
+)
+def test_holdings_count_as_current_from_the_last_completed_weekday(now, synced, status):
+    saved = _fetch(Api(list_user_accounts=[_synced(synced)]), now=now)
+
+    assert saved["by_account"]["acct-1"]["positions"]["status"] == status
 
 
 @pytest.mark.parametrize("answer", [ApiException(410), [], [{"id": "acct-1"}, {"id": "acct-1"}]])
@@ -189,7 +258,7 @@ def test_missing_credentials_are_named_and_none_is_shown(monkeypatch, tmp_path, 
 
 def test_the_command_saves_an_owner_only_file_and_shows_only_counts(monkeypatch, tmp_path, capsys):
     api = Api(get_account_balance_history=ApiException(500))
-    monkeypatch.setattr(fetch, "build_client", lambda: (SimpleNamespace(account_information=api), USER))
+    monkeypatch.setattr(fetch, "build_client", lambda: (_client(api), USER))
     out = tmp_path / "new" / "out"
 
     assert cli.main(["fetch", "--out", str(out)]) == 1
@@ -202,7 +271,8 @@ def test_the_command_saves_an_owner_only_file_and_shows_only_counts(monkeypatch,
     assert "SECRET" not in text and "1234.56" not in text
     assert capsys.readouterr() == (
         "accounts: 1\nactivities: 0 rows\npositions: 0 rows\nbalances: 0 rows\norders: 0 rows\n"
-        "balance_history: 0 rows\nbalance_history: failed for 1 account(s) (ApiException 500)\n",
+        "balance_history: 0 rows\nbalance_history: failed for 1 account(s) (ApiException 500)\n"
+        "accounts whose holdings are out of date: 0\n",
         "",
     )
 
@@ -241,6 +311,6 @@ def test_an_unexpected_error_is_named_and_its_text_is_not_shown(monkeypatch, tmp
 def test_fetch_needs_no_clickhouse_driver(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "sigmarail.database", None)
     monkeypatch.setitem(sys.modules, "clickhouse_connect", None)
-    monkeypatch.setattr(fetch, "build_client", lambda: (SimpleNamespace(account_information=Api()), USER))
+    monkeypatch.setattr(fetch, "build_client", lambda: (_client(Api()), USER))
 
     assert cli.main(["fetch", "--out", str(tmp_path / "out")]) == 0

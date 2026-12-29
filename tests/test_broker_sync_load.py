@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import re
+import time
 from datetime import date, datetime, timezone
 
 import pytest
@@ -111,7 +112,7 @@ def _bundle(*accounts, fetched_at=FETCHED, **answers):
     }
     accounts = accounts or (_account(),)
     return {
-        "version": 1,
+        "version": 2,
         "fetched_at": fetched_at.isoformat(),
         "accounts": {"status": "ok", "rows": list(accounts)},
         "by_account": {account["id"]: copy.deepcopy(saved) for account in accounts},
@@ -120,7 +121,7 @@ def _bundle(*accounts, fetched_at=FETCHED, **answers):
 
 def _load(client, bundle):
     made = load.plan(client, bundle)
-    load.insert(client, made)
+    load.insert(client, made, new_accounts=made.new_accounts)
     return made
 
 
@@ -314,6 +315,30 @@ def test_an_order_is_added_again_only_when_its_state_changed():
     assert older.rows["broker_orders"] == []
 
 
+def test_a_changed_order_keeps_its_stored_time_where_the_clock_is_not_utc(monkeypatch):
+    # The driver reads stored times without a zone, and writes a time without one as local time.
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        placed = "2026-12-01T15:00:00Z"
+        client = ClickHouse()
+        _load(client, _bundle(orders=[_order(time_placed=placed)], fetched_at=EARLIER))
+        for rows in client.tables.values():
+            for row in rows:
+                row.update({k: v.replace(tzinfo=None) for k, v in row.items() if isinstance(v, datetime)})
+
+        made = load.plan(client, _bundle(orders=[_order(time_placed=placed, status="FILLED")]))
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    (order,) = made.rows["broker_orders"]
+    assert order["time_placed"] == datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc)
+    assert len(made.rows["broker_accounts"]) == 1
+    times = [value for rows in made.rows.values() for row in rows for value in row.values() if isinstance(value, datetime)]
+    assert {value.tzinfo for value in times} == {timezone.utc}
+
+
 def test_an_order_without_a_placed_time_is_compared_with_its_newest_state():
     stored = [
         {**dict.fromkeys(load.ORDER_STATE), "account_id": "acct-1", "brokerage_order_id": "o1", "action": "", "order_type": "",
@@ -345,8 +370,8 @@ def test_an_empty_account_is_stored_as_empty():
     "failed, left_out",
     [
         ("activities", {"broker_activities"}),
-        ("positions", {"broker_positions", "broker_equity_daily"}),
-        ("balances", {"broker_balances", "broker_equity_daily"}),
+        ("positions", {"broker_positions"}),
+        ("balances", {"broker_balances"}),
         ("orders", {"broker_orders"}),
         ("balance_history", {"broker_equity_daily"}),
     ],
@@ -362,7 +387,26 @@ def test_a_failed_request_leaves_out_that_accounts_table_only(failed, left_out):
 
     assert tables("acct-1") == set(KEYS) - left_out
     assert tables("acct-2") == set(KEYS)
+    values = [row["source"] for row in made.rows["broker_equity_daily"] if row["account_id"] == "acct-1"]
+    if failed in ("positions", "balances"):  # without them only the day's own value is left out
+        assert values == ["balance_history"]
+        left_out = left_out | {"broker_equity_daily"}
     assert {table for table, _ in made.failures} == left_out
+
+
+def test_out_of_date_holdings_are_counted():
+    bundle = _bundle(_account(), _account("acct-2"))
+    for request in ("positions", "balances"):
+        bundle["by_account"]["acct-1"][request] = {"status": "failed", "error": "the connection is disabled"}
+
+    made = load.plan(ClickHouse(), bundle)
+
+    assert "accounts whose holdings are out of date: 1" in load.summary(made, written=False)
+    assert [(row["account_id"], row["source"]) for row in made.rows["broker_equity_daily"]] == [
+        ("acct-1", "balance_history"),
+        ("acct-2", "balance_history"),
+        ("acct-2", "snapshot"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -401,15 +445,42 @@ def test_the_command_is_a_dry_run_that_shows_only_counts_and_dates(monkeypatch, 
         "broker_orders: 1 rows to add, 2026-12-01 to 2026-12-01\n"
         "broker_equity_daily: 2 rows to add, 2026-12-24 to 2026-12-29\n"
         "accounts not stored before: 1\n"
-        "accounts skipped because their sync is off: 0\n",
+        "accounts skipped because their sync is off: 0\n"
+        "accounts whose holdings are out of date: 0\n"
+        "A write would be refused. 1 account(s) are not stored yet. An account that was connected again has a new id, "
+        "and its history would be stored twice. If they are new, add --new-accounts 1.\n",
         "",
     )
+
+
+@pytest.mark.parametrize("confirmed", [(), ("--new-accounts", "1"), ("--new-accounts", "3")])
+def test_accounts_not_stored_before_stop_the_write_unless_their_number_is_given(monkeypatch, capsys, confirmed):
+    client = ClickHouse(broker_accounts=[_stored_account()])
+    bundle = _bundle(_account(), _account("acct-2"), _account("acct-3"))
+
+    assert _command(monkeypatch, client, bundle, "--write", *confirmed) == 1
+
+    assert client.inserts == []
+    assert capsys.readouterr() == (
+        "",
+        "Nothing was written. 2 account(s) are not stored yet. An account that was connected again has a new id, "
+        "and its history would be stored twice. If they are new, add --new-accounts 2.\n",
+    )
+
+    assert _command(monkeypatch, client, bundle, "--write", "--new-accounts", "2") == 0
+    assert client.inserts == list(KEYS)
+
+
+def test_stored_accounts_need_no_confirmation(monkeypatch):
+    client = ClickHouse(broker_accounts=[_stored_account()])
+
+    assert _command(monkeypatch, client, _bundle(), "--write") == 0
 
 
 def test_write_adds_the_rows_and_a_failed_request_still_exits_with_1(monkeypatch, capsys):
     client = ClickHouse()
 
-    assert _command(monkeypatch, client, _bundle(orders=None), "--write") == 1
+    assert _command(monkeypatch, client, _bundle(orders=None), "--write", "--new-accounts", "1") == 1
 
     assert client.inserts == [table for table in KEYS if table != "broker_orders"]
     out = capsys.readouterr().out
@@ -422,7 +493,7 @@ def test_a_folder_is_read_as_the_fetch_left_it(monkeypatch, tmp_path):
     client = ClickHouse()
     monkeypatch.setattr(database, "get_client", lambda: client)
 
-    assert cli.main(["load", "--from", str(tmp_path), "--write"]) == 0
+    assert cli.main(["load", "--from", str(tmp_path), "--write", "--new-accounts", "1"]) == 0
 
     assert client.inserts == list(KEYS)
 
@@ -432,7 +503,7 @@ def test_a_folder_is_read_as_the_fetch_left_it(monkeypatch, tmp_path):
     [
         ("", "The fetch file is empty or cut short. Nothing was loaded.\n"),
         (json.dumps(_bundle())[:-9], "The fetch file is empty or cut short. Nothing was loaded.\n"),
-        ({"version": 2}, "This is not a fetch file this version can read. Nothing was loaded.\n"),
+        ({"version": 1}, "This is not a fetch file this version can read. Nothing was loaded.\n"),
         (
             {**_bundle(), "accounts": {"status": "failed", "error": "ApiException 410"}},
             "The fetch could not list the accounts. Nothing was loaded.\n",
@@ -458,6 +529,6 @@ def test_a_clickhouse_error_shows_its_code_and_not_its_text(monkeypatch, capsys)
 
     client.insert = refuse
 
-    assert _command(monkeypatch, client, _bundle(), "--write") == 1
+    assert _command(monkeypatch, client, _bundle(), "--write", "--new-accounts", "1") == 1
 
     assert capsys.readouterr() == ("", "Stopped: DatabaseError (code 252)\n")

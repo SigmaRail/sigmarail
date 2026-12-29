@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, TextIO
 
 FILE_NAME = "broker-sync.json"
-VERSION = 1
+VERSION = 2
 
 #: What is asked for each account.
 REQUESTS = ("activities", "positions", "balances", "orders", "balance_history")
@@ -17,12 +17,22 @@ REQUESTS = ("activities", "positions", "balances", "orders", "balance_history")
 #: The field each row must have, by request.
 REQUIRED = {
     "accounts": "id",
+    "connections": "id",
     "activities": "id",
     "positions": "instrument",
     "balances": "currency",
     "orders": "brokerage_order_id",
     "balance_history": "date",
 }
+
+
+#: Why SnapTrade's copy of an account's holdings can't be taken as today's.
+STALE = (
+    "the connection is disabled",
+    "SnapTrade does not say whether the connection works",
+    "SnapTrade gives no time for its last holdings sync",
+    "the last holdings sync is before the last completed weekday",
+)
 
 
 class BrokerSyncError(Exception):
@@ -38,6 +48,11 @@ def check_rows(request: str, rows: Any) -> List[Dict[str, Any]]:
     if request == "accounts" and len({row["id"] for row in rows}) < len(rows):
         raise BrokerSyncError("an account is listed twice")
     return rows
+
+
+def is_stale(requests: Mapping[str, Any]) -> bool:
+    """Whether the fetch refused this account's holdings as out of date."""
+    return (requests.get("positions") or {}).get("error") in STALE
 
 
 def write(directory: Path, bundle: Mapping[str, Any]) -> Path:

@@ -34,10 +34,13 @@ def _load(args: argparse.Namespace) -> bool:
     client = get_client()
     made = load.plan(client, saved)
     if args.write:
-        load.insert(client, made)
+        load.insert(client, made, args.new_accounts)
     else:
         print("Dry run: nothing was written. Add --write to write.")
     print("\n".join(load.summary(made, args.write)))
+    refused = None if args.write else load.refusal(made, args.new_accounts)
+    if refused:
+        print(f"A write would be refused. {refused}")
     return not made.failures
 
 
@@ -53,6 +56,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--from", required=True, dest="source", metavar="DIR", help=f"the fetch's folder, or - for {bundle.FILE_NAME} on stdin"
     )
     load.add_argument("--write", action="store_true", help="write the rows; without it only the counts are printed")
+    load.add_argument(
+        "--new-accounts", type=int, metavar="N", help="how many accounts may be stored for the first time; needed if any are"
+    )
     load.set_defaults(run=_load)
     args = parser.parse_args(argv)
     try:

@@ -7,11 +7,12 @@ import logging
 import os
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
-from sigmarail.broker_sync.bundle import REQUESTS, VERSION, BrokerSyncError, check_rows, utc_milliseconds
+from sigmarail.broker_sync.bundle import REQUESTS, STALE, VERSION, BrokerSyncError, check_rows, is_stale, utc_milliseconds
 
 PAGE_SIZE = 1000
 #: SnapTrade gives 30 days of orders unless asked, and 90 at most.
@@ -74,16 +75,18 @@ def _listed(body: Any, key: str) -> Any:
 
 
 def _activities(method: Callable[..., Any], sleep: Callable[[float], None], **arguments: Any) -> List[Any]:
-    """Every page. A page that fails, or fewer rows than SnapTrade says there are, fails the whole request."""
+    """Every page. The request fails when a page does, or when SnapTrade's own count is missing or not reached."""
     rows: List[Any] = []
     while True:
         body = _call(method, sleep, offset=len(rows), limit=PAGE_SIZE, **arguments)
         page = check_rows("activities", _listed(body, "data"))
         rows += page
         total = (body.get("pagination") or {}).get("total")
-        if not page or (len(rows) >= total if total is not None else len(page) < PAGE_SIZE):
+        if not isinstance(total, int):
+            raise BrokerSyncError("SnapTrade does not say how many activities there are")
+        if not page or len(rows) >= total:
             break
-    if total is not None and len(rows) < total:
+    if len(rows) < total:
         raise BrokerSyncError("the pages hold fewer rows than SnapTrade counts")
     return rows
 
@@ -99,11 +102,46 @@ def _saved(request: str, read: Callable[[], Any]) -> Dict[str, Any]:
         return {"status": "failed", "error": type(error).__name__ + (f" {status}" if isinstance(status, int) else "")}
 
 
-def _not_ready(account: Dict[str, Any], request: str) -> bool:
-    """True when SnapTrade says its copy is missing or half done, so an empty answer doesn't mean an empty account."""
+def _last_completed_weekday(now: datetime) -> date:
+    """The latest weekday before today in New York."""
+    day = now.astimezone(ZoneInfo("America/New_York")).date() - timedelta(days=1)
+    while day.weekday() > 4:
+        day -= timedelta(days=1)
+    return day
+
+
+def _synced_on(value: Any) -> Optional[date]:
+    """The New York day of a sync time, or None when there is no time to read."""
+    try:
+        if len(str(value)) == 10:  # a day with no time
+            return date.fromisoformat(str(value))
+        return utc_milliseconds(datetime.fromisoformat(str(value).replace("Z", "+00:00"))).astimezone(
+            ZoneInfo("America/New_York")
+        ).date()
+    except ValueError:
+        return None
+
+
+def _why_not(account: Dict[str, Any], request: str, connections: Dict[str, Any], now: datetime) -> Optional[str]:
+    """Why SnapTrade's answer can't be taken as the account's state, or None when it can."""
     kind = {"positions": "holdings", "balances": "holdings", "activities": "transactions"}.get(request)
     status = (account.get("sync_status") or {}).get(kind) or {}
-    return status.get("initial_sync_completed") is False or bool(status.get("holdings_unavailable"))
+    # Its copy is missing or half done, so an empty answer doesn't mean an empty account.
+    if status.get("initial_sync_completed") is False or status.get("holdings_unavailable"):
+        return "SnapTrade has not finished reading the account"
+    if kind != "holdings":
+        return None
+    disabled, unknown, no_time, too_old = STALE
+    # A disabled connection still answers, with the last state SnapTrade read.
+    connection = connections.get(account.get("brokerage_authorization")) or {}
+    if connection.get("disabled"):
+        return disabled
+    if connection.get("disabled") is None:
+        return unknown
+    synced_on = _synced_on(status.get("last_successful_sync"))
+    if synced_on is None:
+        return no_time
+    return too_old if synced_on < _last_completed_weekday(now) else None
 
 
 def fetch(client: Any, user: Dict[str, str], *, now: datetime, sleep: Callable[[float], None] = time.sleep) -> Dict[str, Any]:
@@ -112,9 +150,14 @@ def fetch(client: Any, user: Dict[str, str], *, now: datetime, sleep: Callable[[
     if accounts.get("rows") == []:
         accounts = {"status": "failed", "error": "SnapTrade lists no accounts"}
 
+    # If this fails, no connection is known to work, and every account's holdings are refused.
+    listed = _saved("connections", lambda: _call(client.connections.list_brokerage_authorizations, sleep, **user))
+    connections = {connection["id"]: connection for connection in listed.get("rows", [])}
+
     def read(request: str, account: Dict[str, Any]) -> Any:
-        if _not_ready(account, request):
-            raise BrokerSyncError("SnapTrade has not finished reading the account")
+        problem = _why_not(account, request, connections, now)
+        if problem:
+            raise BrokerSyncError(problem)
         whose = {"account_id": account["id"], **user}
         if request == "activities":
             return _activities(api.get_account_activities, sleep, **whose)
@@ -149,4 +192,5 @@ def summary(bundle: Dict[str, Any]) -> Tuple[List[str], bool]:
         for error, count in sorted(Counter(one["error"] for one in saved if one["status"] != "ok").items()):
             lines.append(f"{request}: failed for {count} account(s) ({error})")
             complete = False
-    return lines, complete
+    stale = sum(is_stale(requests) for requests in bundle["by_account"].values())
+    return [*lines, f"accounts whose holdings are out of date: {stale}"], complete

@@ -120,8 +120,8 @@ two steps:
 - `fetch --out DIR` reads the linked accounts from SnapTrade and saves them in one owner-only file,
   `DIR/broker-sync.json`. It needs SnapTrade's key and no ClickHouse, so it runs on the machine that
   holds the key.
-- `load --from DIR [--write]` adds a saved fetch to the tables. Without `--write` it only prints the
-  counts. The Lead runs it, through `data-dev.sh run`.
+- `load --from DIR [--write] [--new-accounts N]` adds a saved fetch to the tables. Without `--write`
+  it only prints the counts. The Lead runs it, through `data-dev.sh run`.
 
 `DIR` must be a new folder outside any git checkout. From the work folder:
 
@@ -134,6 +134,14 @@ SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh run sigmarail.broker_sync load 
 Both exit with 1 when any request failed; `load` then leaves out that account's rows for that
 table and adds the rest. Loading one file twice adds nothing the second time. SnapTrade gives at
 most 90 days of orders, so a longer gap between fetches loses orders.
+
+An account whose connection is disabled, or whose holdings SnapTrade last read before the last
+completed weekday, has its positions, its balances and the day's own equity value left out. Its
+activities, orders and past equity values still load.
+
+A write is refused when the fetch holds accounts that are not stored yet, unless `--new-accounts`
+gives their exact number. An account that was connected again has a new id, and its history would
+be stored twice.
 
 While a staging fix is in development the nightly run is suspended: `data-updater.sh stop`.
 It is started again with `data-updater.sh up` when the owner and the Lead agree the tables
