@@ -396,6 +396,26 @@ class WorkspaceDeploymentReference(WorkspaceOwnedModelMixin, TimestampedMixin):
         return self.deployment_id
 
 
+class PaperSessionClose(models.Model):
+    """One session's close of a paper deployment: a copy of the line its engine wrote to
+    ``sessions/closes.jsonl`` (ADR 0161). The file is the source. This table holds nothing the file
+    doesn't, so it can be emptied and filled again, and a session's first row stands."""
+
+    deployment = models.ForeignKey(WorkspaceDeploymentReference, on_delete=models.CASCADE, related_name="closes")
+    session = models.DateField()
+    #: The engine's line as written, ``session`` included.
+    line = DocumentJSONField()
+
+    class Meta:
+        ordering = ["session"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "session"], name="one_paper_close_per_session"),
+        ]
+
+    def __str__(self):
+        return f"{self.deployment} {self.session}"
+
+
 class WorkspaceBrokerAccountReference(WorkspaceOwnedModelMixin, TimestampedMixin):
     """Workspace-owned, non-secret broker profile configuration."""
 
