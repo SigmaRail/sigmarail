@@ -532,3 +532,6 @@ def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeyp
 
     assert result["status"] == outcome, result
     assert ("capture_index_sha256" in json.loads(launched["record"].read_text())) is (outcome == "done")
+    if lost_line:
+        assert ("The list of the run's data files changed while it was running, so its result was not saved. "
+                "Run it again.") in str(result), result

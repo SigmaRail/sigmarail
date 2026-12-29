@@ -524,7 +524,7 @@ def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
 
 
 #: What each capture phase reads, in plain words (#871); see sigmarail.v3_capture.
-CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers outside the Universe"}
+CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers the Universe lists during the run"}
 
 
 def _capture_progress_line(phase: str, done: int, total: int) -> str:

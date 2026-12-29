@@ -147,7 +147,8 @@ def record_capture_hash(project: Path, sessions_json: Path, staged_index_hash: s
     from sigmarail.v3_session_capture import index_hash
 
     if index_hash(project) != staged_index_hash:
-        raise V3JobError("The index of the run's capture files changed during the run.")
+        raise V3JobError("The list of the run's data files changed while it was running, so its result was not "
+                         "saved. Run it again.")
     with sessions_json.open("r+b") as record:
         end = record.seek(-1, os.SEEK_END)
         if record.read(1) != b"}":

@@ -13,6 +13,8 @@
 3. **The files are written and checked before the first decision.** The worker gives the run the hash of the index it wrote, as a LEAN parameter beside the package's hash. An index with another hash, a missing file, or a file whose hash isn't the one in the index stops the run. The worker compares the index again before it records the hash; if it changed, the run fails.
 4. **The package holds no rows.** Its `capture` has the fields and the statement hash, as a paper package's does. The run spec's `data_snapshot` names the ClickHouse source only. So the package hash covers the document, the settings and the query, and no longer the rows.
 5. **The hash of the rows is recorded when the run ends.** A finished run's session record has `capture_index_sha256`, the hash of `capture/index.jsonl`. A run that is unfinished, failed or cancelled has none, and nothing is shown in its place.
+
+   It covers what the run's data files hold for each date: the Universe rows (its members, and the tickers read during the run), the market rows and cost rows the strategy uses, the classification counts, the fields and the statement hash. It doesn't cover the price bars, dividends, splits or benchmark prices used in the simulation. LEAN supplies those while the run is under way and no hash records them. None of the three hashes in rule 7 covers them either, before this record or after it: the run spec names only the benchmark's ticker.
 6. **Runs made before this keep what they recorded.** Their hash stays in `data_snapshot`, and a package that holds its rows can still be run.
 
 7. **Three served hashes change meaning for new backtests.** Equal values no longer mean equal rows; an equal `capture_index_sha256` is what shows that.
@@ -33,7 +35,7 @@ Rejected: a second hash over the rows in their old form. It would need every row
 
 ## Consequences
 
-- Two finished runs with the same `capture_index_sha256` read the same Universe rows. To see on which date two runs differ, compare `capture_sha256` in the `decisions` of their session records (`strategy_run_artifacts`, type `v3_sessions`). No API serves it: run facts returns `capture_index_sha256` only.
+- Two finished runs with the same `capture_index_sha256` read the same Universe, market and cost rows. They can still differ in price bars, dividends, splits or benchmark prices (rule 5), so an equal hash alone doesn't show that two runs had all the same data. To see on which date two runs differ, compare `capture_sha256` in the `decisions` of their session records (`strategy_run_artifacts`, type `v3_sessions`). No API serves it: run facts returns `capture_index_sha256` only.
 - Paper's package has never held its rows, so rule 7 already describes paper.
 - The hash of an older run and of a new one can't be compared.
 - The rows, fills, orders and values of a run don't change.
