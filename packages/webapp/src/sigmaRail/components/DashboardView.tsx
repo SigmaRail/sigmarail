@@ -5,7 +5,7 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
-import { accountFigures, holdingFacts, leavesOutValues, notCountedIn, olderValuesIn, realAccounts, totalOf, totalReturnFrom, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
+import { accountFigures, holdingFacts, latestUnconfirmed, leavesOutValues, notCountedIn, olderValuesIn, realAccounts, totalOf, totalReturnFrom, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf, type Opened } from "../dashboard/accountsView";
@@ -325,6 +325,7 @@ export function notCountedWords(missing: number, of: number): string {
 }
 
 /** Said under the total when a counted account has a daily value its return can't include. */
+export const UNCONFIRMED_WORDS = "A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.";
 export const LEFT_OUT_WORDS = "Returns leave out earlier days whose daily value doesn't match the account's own records.";
 
 function Total({ accounts }: { accounts: Account[] }) {
@@ -333,6 +334,7 @@ function Total({ accounts }: { accounts: Account[] }) {
   const from = totalReturnFrom(accounts);
   const points = from === null ? [] : all.filter((point) => point.date >= from);
   const leftOut = accounts.some(leavesOutValues);
+  const unconfirmed = accounts.some(latestUnconfirmed);
   const older = olderValuesIn(accounts);
   // An account with no stored value adds nothing, so the total is named as the part it is.
   const missing = notCountedIn(accounts);
@@ -366,6 +368,11 @@ function Total({ accounts }: { accounts: Account[] }) {
       {older ? (
         <p data-testid="total-older" className="px-3 pb-1.5 text-[11px] text-ink-muted">
           {olderValuesWords(older)}
+        </p>
+      ) : null}
+      {unconfirmed ? (
+        <p data-testid="total-unconfirmed" className="px-3 pb-1.5 text-[11px] text-ink-muted">
+          {UNCONFIRMED_WORDS}
         </p>
       ) : null}
       {leftOut ? (

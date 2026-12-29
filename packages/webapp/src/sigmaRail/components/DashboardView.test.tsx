@@ -258,6 +258,8 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 2 Dec 2026", "+3.3%"]]);
     expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns leave out earlier days whose daily value doesn't match the account's own records.");
+    // Every latest session is supported, so no return reads Unknown for that reason.
+    expect(within(total).queryByTestId("total-unconfirmed")).toBeNull();
     // Alpha's own row starts on 2 Dec too: 1,000 over 900.
     // The figure and its date stay on one line.
     expect(within(screen.getByTestId("accounts")).getByText("+11.1% · since 2 Dec").closest("td")!.className).toContain("whitespace-nowrap");
@@ -270,7 +272,20 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const total = await screen.findByTestId("total");
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "Unknown"], ["Return", "Unknown"]]);
-    expect(within(total).getByTestId("total-left-out")).toBeTruthy();
+    expect(within(total).getByTestId("total-unconfirmed").textContent).toBe("A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.");
+    // Alpha has no return at all, so nothing of it was left out.
+    expect(within(total).queryByTestId("total-left-out")).toBeNull();
+  });
+
+  it("both sentences show when one account's return starts later and another's latest daily value is not supported", async () => {
+    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i > 0 })) };
+    const beta = { ...BETA, sessions: BETA.sessions.map((point, i) => ({ ...point, supported: i < BETA.sessions.length - 1 })) };
+    serveAccounts({ ...STORED, accounts: [alpha, beta] });
+    renderMonitor([running]);
+    const total = await screen.findByTestId("total");
+    expect([...total.querySelectorAll("p[data-testid]")].map((line) => line.getAttribute("data-testid"))).toEqual(expect.arrayContaining(["total-unconfirmed", "total-left-out"]));
+    expect(within(total).getByTestId("total-unconfirmed").textContent).toBe("A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.");
+    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns leave out earlier days whose daily value doesn't match the account's own records.");
   });
 
   it("the total is the real accounts on every session any of them has, says how old an older value is, and names its latest session by its date, never today", async () => {
@@ -284,6 +299,7 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     // Every real account has a value, so nothing is said to be left out.
     expect(within(total).queryByTestId("total-missing")).toBeNull();
     expect(within(total).queryByTestId("total-left-out")).toBeNull();
+    expect(within(total).queryByTestId("total-unconfirmed")).toBeNull();
     fireEvent.click(within(total).getByRole("button", { name: "About All accounts" }));
     expect(screen.getByTestId("about-text").textContent).toBe(
       "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",

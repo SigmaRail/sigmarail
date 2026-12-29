@@ -1,4 +1,4 @@
-import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, notCountedIn, olderValuesIn, realAccounts, sortAccounts, supportedRun, totalOf, totalReturnFrom, type Account } from "./accountBook";
+import { accountFigures, accountMatches, brokersOf, deploymentsIn, holdingFacts, notCountedIn, olderValuesIn, realAccounts, latestUnconfirmed, leavesOutValues, sortAccounts, supportedRun, totalOf, totalReturnFrom, type Account } from "./accountBook";
 import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 import { performanceOf } from "./performance";
 
@@ -144,6 +144,16 @@ describe("returns keep to the sessions the account's records support", () => {
   it("one supported session after an unsupported one has a start and no return yet", () => {
     const figures = accountFigures(checked("a", [[1000, false], [1100, true]]));
     expect(figures).toMatchObject({ total: 1100, today: null, since_start: null, spy: null, return_from: "2026-12-02" });
+  });
+
+  it("an account leaves earlier values out, has an unconfirmed latest value, or neither, never both", () => {
+    const facts = (sessions: Array<[number, boolean]>) => [leavesOutValues(checked("a", sessions)), latestUnconfirmed(checked("a", sessions))];
+    expect(facts([[1000, true], [1100, true]])).toEqual([false, false]);
+    expect(facts([[1000, false], [1100, true]])).toEqual([true, false]);
+    expect(facts([[1000, true], [1100, false]])).toEqual([false, true]);
+    // Unsupported early and at the latest session: there is no return, so nothing of it was left out.
+    expect(facts([[1000, false], [1050, true], [1100, false]])).toEqual([false, true]);
+    expect(facts([])).toEqual([false, false]);
   });
 
   it("the total's return starts at the latest of the accounts' supported dates", () => {

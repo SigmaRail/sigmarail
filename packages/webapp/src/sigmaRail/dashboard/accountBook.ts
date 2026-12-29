@@ -144,8 +144,14 @@ export function supportedRun(sessions: AccountSession[]): AccountSession[] {
   return sessions.slice(start);
 }
 
-/** Whether the account has a session its return can't include. */
-export const leavesOutValues = (account: Account): boolean => account.sessions.some((point) => !point.supported);
+/** Whether the account's return starts after its first session: its latest session is supported and an earlier one is not. */
+export function leavesOutValues(account: Account): boolean {
+  const run = supportedRun(account.sessions);
+  return run.length > 0 && run.length < account.sessions.length;
+}
+
+/** Whether the account's latest session is not supported, so that it has no return at all. */
+export const latestUnconfirmed = (account: Account): boolean => account.sessions.length > 0 && !account.sessions[account.sessions.length - 1].supported;
 
 /**
  * The first session from which every account with a value is supported up to its latest session,
