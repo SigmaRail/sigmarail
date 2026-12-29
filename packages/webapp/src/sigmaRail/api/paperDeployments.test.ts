@@ -137,6 +137,84 @@ describe("paper deployments client (#883)", () => {
       .toBe("The new request is carried out next.");
   });
 
+  it("says each split and dividend alert in the agreed words, and asks for action only when there is some (#1581)", () => {
+    const words = (kind: string, message = "", session = "2025-06-04") =>
+      alertWords({ at: "", source: "engine", kind, ticker: kind === "splits_unread" ? null : "AAA", session, message });
+    expect(words("splits_unread", runnerAlerts.splits_unread)).toEqual({
+      what: "Nothing trades on 4 Jun 2025: that morning's list of stock splits couldn't be read",
+      did: "No order fills that day, and no protective stop sells, even if its price is reached. The cash and positions are kept. SigmaRail asks again before the next session, for every day it still needs. If this happens again, tell whoever runs the server.",
+      act: true,
+    });
+    expect(words("far_open", runnerAlerts.far_open_held)).toEqual({
+      what: "AAA: doesn't trade on 4 Jun 2025, because it opened far from its last close with no split listed",
+      did: "If it has a protective stop, the stop doesn't act that day. Check whether the stock split. If it did, tell whoever runs the server before the next session. If it didn't, you don't need to do anything.",
+      act: true,
+    });
+    expect(words("far_open", runnerAlerts.far_open_not_held)).toEqual({
+      what: "AAA: doesn't trade on 4 Jun 2025, because it opened far from its last close with no split listed",
+      did: "The strategy holds none of it. You don't need to do anything.",
+      act: false,
+    });
+    expect(words("split_applied", runnerAlerts.split_applied)).toEqual({
+      what: "AAA: a 2-for-1 split was applied on 4 Jun 2025",
+      did: "The strategy now holds 20 shares instead of 10. Its protective stop is now $22.50 instead of $45.00. Nothing was bought or sold.",
+      act: false,
+    });
+    expect(words("split_applied", runnerAlerts.split_applied_no_stop).did).toBe("The strategy now holds 2 shares instead of 1. Nothing was bought or sold.");
+    expect(words("split_applied", runnerAlerts.split_applied_no_shares)).toEqual({
+      what: "AAA: a 1-for-20 split was applied on 4 Jun 2025, and no shares are left",
+      did: "The strategy's 10 shares came to less than one new share. $25.00 was added to its cash instead. No order was placed.",
+      act: false,
+    });
+    expect(words("split_applied", runnerAlerts.split_applied_no_shares_no_price).did).toBe(
+      "The strategy's 10 shares came to less than one new share. No cash was added, because SigmaRail has no price for AAA. No order was placed.");
+    expect(words("split_not_applied")).toEqual({
+      what: "AAA: trading stopped, because a split listed for 4 Jun 2025 hasn't been applied",
+      did: "The strategy's share count for it may be wrong. For the rest of this run, no order in it fills, and any protective stop no longer sells, even if its price is reached. Tell whoever runs the server.",
+      act: true,
+    });
+    expect(words("split_unreadable", runnerAlerts.split_unreadable_held, "2025-06-05")).toEqual({
+      what: "AAA: doesn't trade on 5 Jun 2025, because its split couldn't be read",
+      did: "Its share count doesn't include the split. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.",
+      act: true,
+    });
+    expect(words("split_unreadable", runnerAlerts.split_unreadable_not_held, "2025-06-05")).toEqual({
+      what: "AAA: doesn't trade on 5 Jun 2025, because its split couldn't be read",
+      did: "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything.",
+      act: false,
+    });
+    expect(words("action_not_applied", runnerAlerts.action_not_applied_held)).toEqual({
+      what: "AAA: trading stopped for the rest of this run, because of a stock dividend listed for 4 Jun 2025",
+      did: "A paper run doesn't apply one, so the share count may be wrong. No order in it fills, and any protective stop no longer sells, even if its price is reached. The shares stay in the account. To trade it again, start a new paper run.",
+      act: true,
+    });
+    expect(words("action_not_applied", runnerAlerts.action_not_applied_not_held)).toEqual({
+      what: "AAA: trading stopped for the rest of this run, because of a unit split listed for 4 Jun 2025",
+      did: "A paper run doesn't apply one. The strategy holds none of it, and its order doesn't fill. You don't need to do anything.",
+      act: false,
+    });
+    expect(words("dividend_no_amount", runnerAlerts.dividend_no_amount)).toEqual({
+      what: "AAA: a dividend for 4 Jun 2025 has no amount, so no cash was added",
+      did: "If the amount arrives later, another alert says so, but it isn't added to this run's cash. You don't need to do anything now.",
+      act: false,
+    });
+    expect(words("late_dividend")).toEqual({
+      what: "AAA: a dividend for 4 Jun 2025 arrived too late to be counted",
+      did: "That day's data file isn't changed, so the dividend isn't added to the strategy's cash. Using the corrected data means starting a new paper run.",
+      act: true,
+    });
+    expect(words("late_split")).toEqual({
+      what: "AAA: a split for 4 Jun 2025 arrived after that day's data file was written",
+      did: "The file isn't changed. Using the corrected data means starting a new paper run.",
+      act: true,
+    });
+    expect(words("no_price")).toEqual({
+      what: "AAA: the strategy holds it, but there is no price for 4 Jun 2025",
+      did: "It is valued at its last close, so the account's value may be out of date. Check whether the stock was renamed or stopped trading. If it was, tell whoever runs the server.",
+      act: true,
+    });
+  });
+
   it("says a refused sale waiting to be tried again from the runner's liquidate_failed alert, by its kind (#958)", () => {
     const now = new Date("2026-12-10T15:00:00Z");
     const pending = {

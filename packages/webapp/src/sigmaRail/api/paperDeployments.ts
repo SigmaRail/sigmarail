@@ -512,6 +512,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
   const on = shortDate(alert.session);
   const ticker = alert.ticker ? `${alert.ticker}: ` : "";
   const message = alert.message ?? "";
+  const day = on ?? "a session";
+  const notHeld = /You don't need to do anything\.$/.test(message);
   switch (alert.kind) {
     case "session_skipped": {
       const late = startedTooLate(message);
@@ -734,6 +736,85 @@ export function alertWords(alert: PaperAlert): AlertWords {
       return {
         what: `${ticker}the split history couldn't be read`,
         did: "The engine keeps the shares it holds as recorded.",
+        act: true,
+      };
+    // Splits and dividends (#1581). The engine's sentence says whether the strategy holds the ticker
+    // and gives the figures: runnerAlerts.fixture.json holds each one, and the engine's tests read it too.
+    case "splits_unread":
+      return {
+        what: `Nothing trades on ${day}: that morning's list of stock splits couldn't be read`,
+        did: "No order fills that day, and no protective stop sells, even if its price is reached. The cash and positions are kept. SigmaRail asks again before the next session, for every day it still needs. If this happens again, tell whoever runs the server.",
+        act: true,
+      };
+    case "far_open":
+      return {
+        what: `${ticker}doesn't trade on ${day}, because it opened far from its last close with no split listed`,
+        did: notHeld
+          ? "The strategy holds none of it. You don't need to do anything."
+          : "If it has a protective stop, the stop doesn't act that day. Check whether the stock split. If it did, tell whoever runs the server before the next session. If it didn't, you don't need to do anything.",
+        act: !notHeld,
+      };
+    case "split_applied": {
+      const split = /: a (\S+-for-\S+) split took effect/.exec(message)?.[1];
+      const what = `${ticker}a ${split ? `${split} ` : ""}split was applied on ${day}`;
+      const gone = /The strategy's (\d+ shares?) came to less than one new share, so it now holds none\. (.*?) This isn't a trade/.exec(message);
+      if (gone) {
+        return {
+          what: `${what}, and no shares are left`,
+          did: `The strategy's ${gone[1]} came to less than one new share. ${gone[2]} No order was placed.`,
+          act: false,
+        };
+      }
+      const held = /The strategy now holds \d+ shares? instead of \d+\./.exec(message)?.[0];
+      const stop = /Its protective stop is now \$[\d.]+ instead of \$[\d.]+\./.exec(message)?.[0];
+      return { what, did: [held, stop, "Nothing was bought or sold."].filter(Boolean).join(" "), act: false };
+    }
+    case "split_not_applied":
+      return {
+        what: `${ticker}trading stopped, because a split listed for ${day} hasn't been applied`,
+        did: "The strategy's share count for it may be wrong. For the rest of this run, no order in it fills, and any protective stop no longer sells, even if its price is reached. Tell whoever runs the server.",
+        act: true,
+      };
+    case "split_unreadable":
+      return {
+        what: `${ticker}doesn't trade on ${day}, because its split couldn't be read`,
+        did: notHeld
+          ? "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything."
+          : "Its share count doesn't include the split. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.",
+        act: !notHeld,
+      };
+    case "action_not_applied": {
+      const action = /: a (stock dividend|unit split) is listed/.exec(message)?.[1] ?? "stock dividend or unit split";
+      return {
+        what: `${ticker}trading stopped for the rest of this run, because of a ${action} listed for ${day}`,
+        did: notHeld
+          ? "A paper run doesn't apply one. The strategy holds none of it, and its order doesn't fill. You don't need to do anything."
+          : "A paper run doesn't apply one, so the share count may be wrong. No order in it fills, and any protective stop no longer sells, even if its price is reached. The shares stay in the account. To trade it again, start a new paper run.",
+        act: !notHeld,
+      };
+    }
+    case "dividend_no_amount":
+      return {
+        what: `${ticker}a dividend for ${day} has no amount, so no cash was added`,
+        did: "If the amount arrives later, another alert says so, but it isn't added to this run's cash. You don't need to do anything now.",
+        act: false,
+      };
+    case "late_dividend":
+      return {
+        what: `${ticker}a dividend for ${day} arrived too late to be counted`,
+        did: "That day's data file isn't changed, so the dividend isn't added to the strategy's cash. Using the corrected data means starting a new paper run.",
+        act: true,
+      };
+    case "late_split":
+      return {
+        what: `${ticker}a split for ${day} arrived after that day's data file was written`,
+        did: "The file isn't changed. Using the corrected data means starting a new paper run.",
+        act: true,
+      };
+    case "no_price":
+      return {
+        what: `${ticker}the strategy holds it, but there is no price for ${day}`,
+        did: "It is valued at its last close, so the account's value may be out of date. Check whether the stock was renamed or stopped trading. If it was, tell whoever runs the server.",
         act: true,
       };
     default:
