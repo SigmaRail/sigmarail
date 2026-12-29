@@ -22,6 +22,12 @@ Rules:
   has no value here.
 * Cash: the brokerage's cash figure already contains cash-like funds, which are also holdings, so
   their value is taken out of it.
+* Supported sessions: a stored daily value can be wrong for months, so each one is checked against
+  the account's own records. The newest holdings and cash are walked back through every activity
+  to the session, and the holdings are valued at that session's closes. The session is supported
+  when the stored value is within 1% of that rebuilt value. It is not when a rebuilt holding is
+  negative or has no price; a cash-like fund is valued at the price in its own records. The page
+  works out no return across a session that is not supported. ``_supported`` has the rule.
 
 The reads and the shaping import nothing from Django, so they run against any ClickHouse client.
 """
@@ -65,6 +71,13 @@ SWAPS = ("EXCHANGE DELIVERED OUT", "EXCHANGE RECEIVED IN")
 ADJUSTMENT = "ADJUSTMENT"
 ADJUSTMENT_DEPOSIT = "CHECK DEPOSIT"
 ADJUSTMENT_IN_RETURN = "PAYMENT IN LIEU OF DIVIDEND"
+#: Activity kinds that change how many shares are held, and the ones whose record has the price paid.
+SHARES = ("BUY", "SELL", "REI", "SPLIT", "STOCK SPLIT", "TRANSFER", *SWAPS)
+PRICED = ("BUY", "SELL", "REI")
+#: How far a stored daily value may be from the rebuilt one, as a share of the rebuilt one.
+TOLERANCE = 0.01
+#: Fewer shares than this are what is left of rounding, not a holding.
+DUST = 1e-3
 
 #: The accounts the sync keeps up to date, without the followed portfolios of other people.
 _KEPT = "sync_enabled = 1 AND tracked_portfolio_slug = '' AND execution_tier != 'simulated'"
@@ -86,12 +99,14 @@ ORDER BY account_id, date
 # A time of exactly midnight UTC is a date with no time; any other time is read in New York.
 _ACTIVITIES = f"""
 SELECT account_id, type, amount, description, currency,
-       if(toStartOfDay(moment) = moment, toDate(moment), toDate(moment, 'America/New_York')) AS day
+       if(toStartOfDay(moment) = moment, toDate(moment), toDate(moment, 'America/New_York')) AS day,
+       symbol, units, price
 FROM
 (
-    SELECT account_id, type, amount, description, currency, coalesce(trade_date, settlement_date) AS moment
+    SELECT account_id, type, amount, description, currency, symbol, units, price,
+           coalesce(trade_date, settlement_date) AS moment
     FROM broker_activities FINAL
-    WHERE account_id IN ({_KEPT_IDS}) AND type NOT IN {{in_return:Array(String)}}
+    WHERE account_id IN ({_KEPT_IDS})
 )
 """
 _POSITIONS = f"""
@@ -120,7 +135,7 @@ ORDER BY date
 """
 _PRICES = """
 SELECT ticker, date, close, closeunadj FROM daily_prices FINAL
-WHERE ticker IN {tickers:Array(String)} AND date IN {dates:Array(Date)}
+WHERE ticker IN {tickers:Array(String)} AND date >= {first:Date}
 """
 
 
@@ -160,12 +175,14 @@ def stored_accounts(client) -> dict[str, Any]:
     values = defaultdict(list)
     for account_id, day, value in client.query(_VALUES).result_rows:
         values[account_id].append((day, value))
-    activities = defaultdict(list)
-    for account_id, kind, amount, description, currency, day in client.query(
-        _ACTIVITIES, parameters={"in_return": list(IN_RETURN)}
+    activities, records = defaultdict(list), defaultdict(list)
+    for account_id, kind, amount, description, currency, day, symbol, units, price in client.query(
+        _ACTIVITIES
     ).result_rows:
-        leg = kind if kind in SWAPS else None
-        activities[account_id].append((_moved(kind, amount, description, currency), day, leg))
+        if kind not in IN_RETURN:
+            leg = kind if kind in SWAPS else None
+            activities[account_id].append((_moved(kind, amount, description, currency), day, leg))
+        records[account_id].append((day, kind, _traded(symbol), units or 0.0, amount or 0.0, price))
     positions, balances, synced = defaultdict(list), defaultdict(list), {}
     for account_id, at, *position in client.query(_POSITIONS).result_rows:
         positions[account_id].append(position)
@@ -182,12 +199,14 @@ def stored_accounts(client) -> dict[str, Any]:
         None,
         EMPTY_SNAPSHOT_TICKER,
     }
+    # Every stock an account held on any of its sessions is priced on all of them.
+    held |= {ticker for rows in records.values() for _, kind, ticker, *_ in rows if kind in SHARES and ticker}
+    before = stored_sessions[-2] if len(stored_sessions) > 1 else None
     prices = {}
     if held and priced_on:
-        asked = {"tickers": sorted(held), "dates": stored_sessions[-2:]}
+        asked = {"tickers": sorted(held), "first": min(first, before or priced_on) if values else before or priced_on}
         for ticker, day, close, closeunadj in client.query(_PRICES, parameters=asked).result_rows:
             prices[ticker, day] = (close, closeunadj)
-    before = stored_sessions[-2] if len(stored_sessions) > 1 else None
 
     shaped = []
     for account_id, name, institution, paper, money in accounts:
@@ -199,6 +218,8 @@ def stored_accounts(client) -> dict[str, Any]:
             ),
             key=lambda holding: holding["symbol"] or "",
         )
+        cash = _cash(balances[account_id], holdings) if money == MONEY else None
+        book = (records[account_id], positions[account_id], cash, prices)
         shaped.append(
             {
                 "account_id": hashlib.sha256(account_id.encode()).hexdigest()[:16],
@@ -206,8 +227,10 @@ def stored_accounts(client) -> dict[str, Any]:
                 "broker": None if paper or not institution else institution,
                 "paper": bool(paper),
                 "synced_at": _moment(synced.get(account_id)),
-                "sessions": _sessions(values[account_id], activities[account_id], benchmark) if money == MONEY else [],
-                "cash": _cash(balances[account_id], holdings) if money == MONEY else None,
+                "sessions": (
+                    _sessions(values[account_id], activities[account_id], benchmark, book) if money == MONEY else []
+                ),
+                "cash": cash,
                 "holdings": [{k: v for k, v in holding.items() if not k.startswith("_")} for holding in holdings],
             }
         )
@@ -248,6 +271,17 @@ def _instrument(symbol: str) -> tuple[str | None, bool, str | None]:
     ticker = instrument.get("symbol") or instrument.get("raw_symbol")
     # A symbol that is not text is a record this module can't read: the holding has no name and no value.
     return ticker if isinstance(ticker, str) else None, option, _code(instrument.get("currency"))
+
+
+def _traded(symbol) -> str | None:
+    """The symbol in an activity's record; ``None`` when it names none."""
+    try:
+        record = json.loads(symbol) if isinstance(symbol, str) else None
+    except ValueError:
+        return None
+    while isinstance(record, dict):
+        record = record.get("symbol") or record.get("raw_symbol")
+    return record if isinstance(record, str) and record else None
 
 
 def _moved(kind, amount, description, currency) -> float | None:
@@ -320,8 +354,71 @@ def _cash(balances, holdings) -> float | None:
     return dollars[0] - sum(inside)
 
 
-def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
-    """The account's value at each market session, with what was deposited minus withdrawn by then."""
+def _supported(sessions, records, positions, cash, prices) -> list[bool]:
+    """Whether each session's stored value agrees with the value rebuilt from the account's own records.
+
+    ``sessions`` are ``(day, value)``, oldest first. The newest holdings and ``cash`` are walked back
+    through ``records``: undoing an activity takes its money out of the cash and, for a kind in
+    ``SHARES``, its shares out of the holding. A record that states no amount or no shares moved none.
+    """
+    held: dict[str, float] = defaultdict(float)
+    own: dict[str, list] = defaultdict(list)
+    funds = set()
+    readable = cash is not None and all(day is not None for day, *_ in records)
+    for symbol, units, broker_price, _, cash_like, currency in positions:
+        ticker, option, own_money = _instrument(symbol)
+        if ticker == EMPTY_SNAPSHOT_TICKER:
+            continue
+        if ticker is None or option or units is None or (_code(currency) or own_money) != MONEY:
+            readable = False
+            continue
+        held[ticker] += units
+        if cash_like:
+            funds.add(ticker)
+            if broker_price:
+                own[ticker].append((date.max, broker_price))
+    if not readable:
+        return [False] * len(sessions)
+    for day, kind, ticker, _, _, price in records:
+        if kind in PRICED and ticker in funds and price:
+            own[ticker].append((day, price))
+    for marks in own.values():
+        marks.sort()
+
+    def own_price(ticker, day):
+        # The fund's price in its newest record up to the session, or in its oldest record after it.
+        marks = own.get(ticker)
+        if not marks:
+            return None
+        return next((price for at, price in reversed(marks) if at <= day), marks[0][1])
+
+    undone = sorted(records, key=lambda record: record[0], reverse=True)
+    at, supported = 0, []
+    for day, value in reversed(sessions):
+        while at < len(undone) and undone[at][0] > day:
+            _, kind, ticker, units, amount, _ = undone[at]
+            at += 1
+            cash -= amount
+            if kind in SHARES and ticker:
+                held[ticker] -= units
+        rebuilt: float | None = cash
+        for ticker, units in held.items():
+            if abs(units) < DUST:
+                continue
+            price = prices.get((ticker, day), (None, None))[1] or own_price(ticker, day)
+            if units < 0 or price is None:
+                rebuilt = None
+                break
+            rebuilt += units * price
+        supported.append(rebuilt is not None and value is not None and abs(value - rebuilt) <= TOLERANCE * abs(rebuilt))
+    return supported[::-1]
+
+
+def _sessions(values, activities, benchmark, book) -> list[dict[str, Any]]:
+    """The account's value at each market session, with what was deposited minus withdrawn by then.
+
+    ``book`` is the account's records, newest holdings, cash and the stored prices, as ``_supported`` takes them.
+    """
     newest = max(benchmark, default=None)
     kept = [
         (day, value)
@@ -331,6 +428,7 @@ def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
     # Days before the account first held anything say nothing; an account that never did keeps its last day.
     start = next((index for index, (_, value) in enumerate(kept) if value != 0), len(kept) - 1)
     kept = kept[max(start, 0) :]
+    supported = _supported(kept, *book)
     sessions = []
     for index, (day, value) in enumerate(kept):
         net: float | None = 0.0
@@ -349,5 +447,13 @@ def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
             # A swap's leg without the other is not a swap.
             if legs - {None} not in (set(), set(SWAPS)):
                 net = None
-        sessions.append({"date": day.isoformat(), "value": value, "net_deposits": net, "spy_close": benchmark.get(day)})
+        sessions.append(
+            {
+                "date": day.isoformat(),
+                "value": value,
+                "net_deposits": net,
+                "spy_close": benchmark.get(day),
+                "supported": supported[index],
+            }
+        )
     return sessions

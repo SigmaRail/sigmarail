@@ -21,6 +21,14 @@ class SigmaRailAccountSession(graphene.ObjectType):
     spy_close = graphene.Float(
         description="SPY's close on the session, adjusted for splits. Null when it isn't stored.",
     )
+    supported = graphene.Boolean(
+        required=True,
+        description=(
+            "Whether the account's own records support this value: it is within 1% of the latest holdings walked "
+            "back through the account's activities and priced at this session's close, plus cash. A return over a "
+            "session that isn't supported is unknown."
+        ),
+    )
 
 
 class SigmaRailAccountHolding(graphene.ObjectType):

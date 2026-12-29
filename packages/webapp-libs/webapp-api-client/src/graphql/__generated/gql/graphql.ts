@@ -4449,6 +4449,8 @@ export type SigmaRailAccountSession = {
   netDeposits?: Maybe<Scalars['Float']['output']>;
   /** SPY's close on the session, adjusted for splits. Null when it isn't stored. */
   spyClose?: Maybe<Scalars['Float']['output']>;
+  /** Whether the account's own records support this value: it is within 1% of the latest holdings walked back through the account's activities and priced at this session's close, plus cash. A return over a session that isn't supported is unknown. */
+  supported: Scalars['Boolean']['output'];
   /** The account's whole value at the session's close, in US dollars, as the brokerage reports it. */
   value: Scalars['Float']['output'];
 };

@@ -43,7 +43,8 @@ TABLES = {
         updated_at DateTime64(3, 'UTC')) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, date)""",
     "broker_activities": """(account_id String, id String, type LowCardinality(String),
         trade_date Nullable(DateTime64(3, 'UTC')), settlement_date Nullable(DateTime64(3, 'UTC')),
-        amount Nullable(Float64), description String, currency Nullable(String), updated_at DateTime64(3, 'UTC'))
+        amount Nullable(Float64), description String, currency Nullable(String), symbol Nullable(String),
+        units Nullable(Float64), price Nullable(Float64), updated_at DateTime64(3, 'UTC'))
         ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, id, coalesce(trade_date, updated_at))""",
     "broker_positions": """(account_id String, snapshot_at DateTime64(3, 'UTC'), symbol String,
         units Nullable(Float64), price Nullable(Float64), average_purchase_price Nullable(Float64),
@@ -141,7 +142,9 @@ class Store:
             ),
         )
 
-    def activity(self, account_id, kind, amount, at, *, settled=None, words="", money="USD"):
+    def activity(
+        self, account_id, kind, amount, at, *, settled=None, words="", money="USD", symbol=None, units=None, price=None
+    ):
         self.add(
             "broker_activities",
             {
@@ -153,6 +156,9 @@ class Store:
                 "amount": amount,
                 "description": words,
                 "currency": json.dumps({"code": money}) if money else None,
+                "symbol": json.dumps({"symbol": symbol, "raw_symbol": symbol}) if symbol else None,
+                "units": units,
+                "price": price,
                 "updated_at": SYNCED,
             },
         )
@@ -224,8 +230,18 @@ def one(store):
     return account
 
 
-def session(day, value, net_deposits, spy_close):
-    return {"date": day.isoformat(), "value": value, "net_deposits": net_deposits, "spy_close": spy_close}
+def session(day, value, net_deposits, spy_close, supported=False):
+    return {
+        "date": day.isoformat(),
+        "value": value,
+        "net_deposits": net_deposits,
+        "spy_close": spy_close,
+        "supported": supported,
+    }
+
+
+def supported(store):
+    return [point["supported"] for point in one(store)["sessions"]]
 
 
 def holding(symbol, value, today, cost):
@@ -463,7 +479,8 @@ def test_an_account_that_never_held_anything_keeps_its_last_session_at_zero(stor
 
     account = one(store)
 
-    assert account["sessions"] == [session(WED, 0.0, 0.0, 101.0)]
+    # The stored value and the value rebuilt from its records are both zero.
+    assert account["sessions"] == [session(WED, 0.0, 0.0, 101.0, supported=True)]
     assert account["holdings"] == []
     assert account["cash"] == 0.0
     assert account["synced_at"] == "2026-03-06T19:45:02Z"
@@ -480,6 +497,104 @@ def test_an_account_in_another_currency_has_no_sessions_and_no_cash(store):
         ("Elm Abroad", [], None),
         ("Fir Unstated", [], None),
     ]
+
+
+# --- sessions the account's own records support ----------------------------------------------------------------
+
+
+def book(store):
+    """An account with 100 in cash and 10 AAA, which bought 2 of them for 104 on Wednesday.
+
+    Rebuilt: Thursday 100 + 10 x 53 = 630 and Wednesday 100 + 10 x 52 = 620; before the purchase the cash was
+    204 and the shares 8, so Tuesday is 204 + 8 x 51 = 612 and Monday 204 + 8 x 50 = 604.
+    """
+    store.account("acct-s", "Sorrel Growth")
+    store.prices("AAA", {MON: (50.0, 50.0), TUE: (51.0, 51.0), WED: (52.0, 52.0), THU: (53.0, 53.0)})
+    store.position("acct-s", "AAA", 10.0, 53.0)
+    store.cash("acct-s", 100.0)
+    store.activity("acct-s", "BUY", -104.0, utc(2026, 3, 4, 15, 0), symbol="AAA", units=2.0, price=52.0)
+
+
+def test_a_value_that_is_off_for_a_stretch_and_then_right_again_is_unsupported_only_in_the_stretch(store):
+    book(store)
+    # Tuesday and Wednesday are stored 300 too high.
+    store.values("acct-s", {MON: 604.0, TUE: 912.0, WED: 920.0, THU: 630.0})
+
+    assert one(store)["sessions"] == [
+        session(MON, 604.0, 0.0, 100.0, supported=True),
+        session(TUE, 912.0, 0.0, 102.0),
+        session(WED, 920.0, 0.0, 101.0),
+        session(THU, 630.0, 0.0, 104.0, supported=True),
+    ]
+
+
+def test_a_latest_value_the_records_do_not_support_is_unsupported_after_supported_ones(store):
+    book(store)
+    store.values("acct-s", {MON: 604.0, TUE: 612.0, WED: 620.0, THU: 900.0})
+
+    assert supported(store) == [True, True, True, False]
+
+
+@pytest.mark.parametrize(
+    ("stored", "agrees"),
+    [(636.0, True), (624.0, True), (637.0, False), (623.0, False)],
+    ids=["0.95% above", "0.95% below", "1.11% above", "1.11% below"],
+)
+def test_a_value_within_one_percent_of_the_rebuilt_630_is_supported(store, stored, agrees):
+    book(store)
+    store.values("acct-s", {THU: stored})
+
+    assert supported(store) == [agrees]
+
+
+def test_a_session_on_which_a_holding_has_no_stored_close_is_unsupported(store):
+    book(store)
+    # 5 BBB with a close on Thursday only. At 20 each Wednesday would be 720: nothing says it was 20 then.
+    store.prices("BBB", {THU: (20.0, 20.0)})
+    store.position("acct-s", "BBB", 5.0, 20.0)
+    store.values("acct-s", {WED: 720.0, THU: 730.0})
+
+    assert supported(store) == [False, True]
+
+
+@pytest.mark.parametrize(("cash_like", "agrees"), [(1, True), (0, False)], ids=["cash-like fund", "another fund"])
+def test_a_cash_like_fund_with_no_stored_close_is_priced_from_its_own_records(store, cash_like, agrees):
+    # 20 units at 10 each, 5 of them bought for 50 on Wednesday: 300 on every session, 150 in cash before.
+    store.account("acct-s", "Sorrel Growth")
+    store.position("acct-s", "MMF", 20.0, 10.0, cash_like=cash_like, kind="mutualfund")
+    # The brokerage's cash contains a cash-like fund.
+    store.cash("acct-s", 300.0 if cash_like else 100.0)
+    store.activity("acct-s", "BUY", -50.0, utc(2026, 3, 4, 15, 0), symbol="MMF", units=5.0, price=10.0)
+    store.values("acct-s", {TUE: 300.0, WED: 300.0, THU: 300.0})
+
+    assert supported(store) == [agrees] * 3
+
+
+def test_a_session_whose_rebuilt_holding_is_negative_is_unsupported(store):
+    store.account("acct-s", "Sorrel Growth")
+    store.prices("AAA", {WED: (52.0, 52.0), THU: (53.0, 53.0)})
+    store.position("acct-s", "AAA", 10.0, 53.0)
+    store.cash("acct-s", 100.0)
+    # The records say 15 were bought on Thursday, with 10 held now: 5 fewer than none on Wednesday.
+    store.activity("acct-s", "BUY", -795.0, utc(2026, 3, 5, 15, 0), symbol="AAA", units=15.0, price=53.0)
+    # 895 in cash less 5 x 52 is 635, and that is no value an account can have had.
+    store.values("acct-s", {WED: 635.0, THU: 630.0})
+
+    assert supported(store) == [False, True]
+
+
+def test_no_session_is_supported_without_a_cash_figure_or_with_an_undated_record(store):
+    store.account("acct-n", "Nettle No Cash")
+    store.prices("AAA", {THU: (53.0, 53.0)})
+    store.position("acct-n", "AAA", 10.0, 53.0)
+    store.values("acct-n", {THU: 530.0})
+    store.account("acct-u", "Umber Undated")
+    store.position("acct-u", "AAA", 10.0, 53.0)
+    store.cash("acct-u", 100.0)
+    store.activity("acct-u", "DIVIDEND", 1.0, None)
+    store.values("acct-u", {THU: 630.0})
+
+    assert [[point["supported"] for point in a["sessions"]] for a in read(store)["accounts"]] == [[False], [False]]
 
 
 # --- holdings and cash ----------------------------------------------------------------------------------------
