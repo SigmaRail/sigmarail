@@ -256,7 +256,7 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     // The paper account is in no total.
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 1 Dec 2026", "+10.7%"]]);
-    expect(within(total).getByTestId("total-older").textContent).toBe("1 of 2 accounts is counted at an older value, from 2 Dec 2026.");
+    expect(within(total).getByTestId("total-older").textContent).toBe("1 account is counted at an older value, from 2 Dec 2026.");
     // Every real account has a value, so nothing is said to be left out.
     expect(within(total).queryByTestId("total-missing")).toBeNull();
     fireEvent.click(within(total).getByRole("button", { name: "About All accounts" }));
@@ -274,9 +274,22 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     // Alpha's 1,000 and Beta's 2,100; Zeta has no value to add. The paper account is not one of the three.
     expect(figures[0]).toEqual(["Total value, 2 of 3 accounts", "$3,100"]);
-    expect(within(total).getByTestId("total-missing").textContent).toBe("1 of 3 accounts has no stored value and is not in this total.");
-    expect(within(total).getByTestId("total-older").textContent).toBe("1 of 3 accounts is counted at an older value, from 2 Dec 2026.");
-    expect(notCountedWords(2, 5)).toBe("2 of 5 accounts have no stored value and are not in this total.");
+    expect(within(total).getByTestId("total-missing").textContent).toBe("1 account has no value yet and is left out.");
+    expect(within(total).getByTestId("total-older").textContent).toBe("1 account is counted at an older value, from 2 Dec 2026.");
+    expect(notCountedWords(2, 5)).toBe("2 accounts have no value yet and are left out.");
+    expect(notCountedWords(3, 3)).toBe("No account has a value yet.");
+  });
+
+  it("with one account and no value the total reads Unknown and says so, with no count of accounts", async () => {
+    const empty: Account = { ...EPSILON, account_id: "z", name: "Zeta", sessions: [], holdings: [] };
+    serveAccounts({ ...STORED, accounts: [empty] });
+    renderMonitor([running]);
+    const total = await screen.findByTestId("total");
+    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
+    expect(figures[0]).toEqual(["Total value", "Unknown"]);
+    expect(within(total).getByTestId("total-missing").textContent).toBe("This account has no value yet.");
+    expect(within(total).queryByTestId("total-older")).toBeNull();
+    expect(total.textContent).not.toMatch(/1 of 1/);
   });
 
   it("an account whose deposits are not known on a session makes its returns, and the total's since the start, Unknown, never 0", async () => {
@@ -289,7 +302,7 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     // 2,800 + 1,000 = 3,800, then 3,000 + 1,100 = 4,100 with deposits not known, then 4,200 with only Alpha moving: +2.4% on the day.
     const figures = [...screen.getByTestId("total").querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
     expect(figures.slice(0, 3)).toEqual([["Total value", "$4,200"], ["Last session, 3 Dec 2026", "+2.4%"], ["Return since 1 Dec 2026", "Unknown"]]);
-    expect(screen.getByTestId("total-older").textContent).toBe("2 of 3 accounts are counted at an older value, the oldest from 2 Dec 2026.");
+    expect(screen.getByTestId("total-older").textContent).toBe("2 accounts are counted at older values; each row shows its date.");
     fireEvent.click(within(screen.getByTestId("total")).getByRole("button", { name: "About All accounts" }));
     expect(screen.getByTestId("about-text").textContent).toBe(
       "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",

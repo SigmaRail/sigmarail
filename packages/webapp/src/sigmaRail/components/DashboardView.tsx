@@ -316,19 +316,20 @@ const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
 /** The accounts together. Returns have deposits and withdrawals taken out. */
 /** How old the values are that a total counts for accounts with no value on its latest session. */
 export const olderValuesWords = (older: OlderValues): string =>
-  older.accounts === 1
-    ? `1 of ${older.of} accounts is counted at an older value, from ${formatDate(older.oldest)}.`
-    : `${older.accounts} of ${older.of} accounts are counted at an older value, the oldest from ${formatDate(older.oldest)}.`;
+  older.accounts === 1 ? `1 account is counted at an older value, from ${formatDate(older.oldest)}.` : `${older.accounts} accounts are counted at older values; each row shows its date.`;
 
-export const notCountedWords = (missing: number, of: number): string =>
-  missing === 1 ? `1 of ${of} accounts has no stored value and is not in this total.` : `${missing} of ${of} accounts have no stored value and are not in this total.`;
+export function notCountedWords(missing: number, of: number): string {
+  // Nothing can be counted: there is no total to be left out of.
+  if (missing === of) return of === 1 ? "This account has no value yet." : "No account has a value yet.";
+  return missing === 1 ? "1 account has no value yet and is left out." : `${missing} accounts have no value yet and are left out.`;
+}
 
 function Total({ accounts }: { accounts: Account[] }) {
   const points = totalOf(accounts);
   const older = olderValuesIn(accounts);
   // An account with no stored value adds nothing, so the total is named as the part it is.
   const missing = notCountedIn(accounts);
-  const totalLabel = missing > 0 ? `Total value, ${accounts.length - missing} of ${accounts.length} accounts` : "Total value";
+  const totalLabel = missing > 0 && missing < accounts.length ? `Total value, ${accounts.length - missing} of ${accounts.length} accounts` : "Total value";
   const performance = performanceOf(points);
   const last = points[points.length - 1];
   const before = points[points.length - 2];
