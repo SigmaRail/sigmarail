@@ -33,7 +33,7 @@ def _codes(module, function_name):
 def test_every_refusal_code_has_words():
     codes = (_codes(deployments, "_refused") | _codes(promotion_gate, "_denied") | {"gate_unavailable"}
              | promotion_gate.PROMOTION_CODES)
-    assert {"cash_missing", "sale_not_available", "deployment_limit", "not_allowed"} <= codes  # the scan sees them
+    assert {"cash_missing", "deployment_limit", "not_allowed"} <= codes  # the scan sees them
     assert codes <= set(REFUSAL_WORDS), sorted(codes - set(REFUSAL_WORDS))
 
 

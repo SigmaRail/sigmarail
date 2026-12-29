@@ -119,7 +119,6 @@ REFUSAL_WORDS = {
                                  + _VALIDATOR_MISSING_NEXT),
     "costs_not_stated": ("Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
                          "backtest of this version; every new run states its trading costs."),
-    "sale_not_available": "This deployment can't be stopped and sold yet. You can stop it, which sells nothing.",
     "already_sold": "This deployment's positions were already sold. Nothing was changed.",
     "sale_pending": ("This deployment is still selling its positions. Starting it again cancels the sale; "
                      "confirm that to go ahead."),
@@ -497,13 +496,13 @@ def sell_refusal(row: WorkspaceDeploymentReference, reads: Reads) -> Refusal | N
     runs the same checks (ADR 0103 rule 2). Selling places orders, so it needs the same access as
     a start (#896 review, point 2), and a done sale can't be asked for again (#917 review 1).
 
-    No sale is available yet: nothing can sell inside a simulated account from outside its engine.
-    The last line is the one place that says so; #1582 builds the sale and changes it."""
+    The sale itself is the engine's, inside its own simulated account: the runner asks it and
+    reports what it answers (ADR 0150 rule 4, #1582)."""
     if reads.strategy(row.ir_id) is None:
         return ("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
     if row.requested_action == "stop_and_liquidate" and row.runner_status in SALE_DONE:
         return ("already_sold", "The runner already reported this deployment liquidated.")
-    return ("sale_not_available", "stop_and_liquidate isn't available for a simulated account yet; use stop.")
+    return None
 
 
 def refusal_message(code: str) -> str:
@@ -533,7 +532,7 @@ def request_deployment_action(
     holds a slot. A start of an existing deployment re-checks the gate on that deployment's
     approval run, every time, and keeps the recorded account: stating another is refused. The user
     must be allowed to run the strategy (its owner, or it is shared or a template); so must a
-    stop-and-sell, which isn't available yet (``sell_refusal``). A plain stop needs only membership
+    stop-and-sell (``sell_refusal``). A plain stop needs only membership
     and always succeeds, which is how a slot is freed, and never replaces a pending stop-and-sell.
     A start never silently replaces a pending stop-and-sell: it is refused unless
     ``cancel_pending_sale`` says the person chose to cancel the sale (#909 finding 3). A start of

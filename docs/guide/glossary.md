@@ -605,7 +605,7 @@ Stop sells nothing. The deployment's cash, positions and open orders are saved. 
 
 **Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.
 
-It isn't available yet. You can only stop a deployment, which sells nothing.
+The deployment's waiting orders and protective stops are cancelled, and every position is sold at the next minute's price of a regular session. Asked for while the market is closed, the sale waits for the next regular session, and the strategy makes no new decisions in the meantime. A stock that gets no price before that session's close stays held, and the deployment reads partly sold.
 
 **See also:** [Stop a deployment](#deployment_stop)
 

@@ -36,7 +36,7 @@ from sigmarail_lab.v3.decision import (
 )
 from sigmarail_lab.v3.durable_files import append_line, replace_file
 from sigmarail_lab.v3 import fills as daily_fills
-from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock
+from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
 from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
@@ -471,6 +471,8 @@ class _LeanDesk:
         decision, which the book applies only at the next one, divides it as LEAN divided the
         broker's prices."""
         algorithm = self.algorithm
+        if algorithm._selling():
+            return None  # stop and sell: every stop is cancelled, and none is placed (ADR 0150 rule 4)
         ratio = float((getattr(algorithm, "_pending_splits", None) or {}).get(ticker, 1.0))
         entries = self._filled_entries(ticker)
         if entries:
@@ -663,8 +665,15 @@ class _LeanDesk:
         return order_id
 
     def market_sale(self, ticker, quantity, client_id):
+        return self._sell_at_market(ticker, quantity, f"v3:stop_restored_triggered#{client_id}")
+
+    def sell_all(self, ticker, quantity, tag):
+        """Stop and sell's sale of every share held (:mod:`sigmarail_lab.v3.paper_sale`)."""
+        return self._sell_at_market(ticker, quantity, tag)
+
+    def _sell_at_market(self, ticker, quantity, tag):
         algorithm = self.algorithm
-        intent = OrderIntent(ticker, -int(quantity), "market", f"v3:stop_restored_triggered#{client_id}")
+        intent = OrderIntent(ticker, -int(quantity), "market", tag)
         session = algorithm._now().date()
         algorithm._placing = (intent, session)
         try:
@@ -1000,6 +1009,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._account = PaperAccount(self, output=self._paper_sessions_dir().parent, deployment=deployment,
                                      run_package=self._package.package_hash)
         self._actions = AccountActions(self, self._account, _PROJECT_ROOT)
+        self._sale = paper_sale.Sale(self, self._account)
         # LEAN's time, not the clock's: LEAN set it just before ``Initialize`` and runs each event
         # from then on, so a start that takes past 09:00 still has that day's decision.
         self._engine_started = _as_datetime(self.Time)
@@ -1303,6 +1313,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         now = self._now()  # read once: everything this decision dates is this day's
         if getattr(self, "_paper", False) and not self._decision_due(now):
             return None
+        if self._selling(read=True):
+            self.Log("SigmaRail v3: a stop and sell was asked for, so there is no decision")
+            return None
         if getattr(self, "LiveMode", False):
             if getattr(self, "_paper", False):
                 # Nothing ran at the last close: its orders expire before this decision reads them.
@@ -1352,8 +1365,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         #1580): those a stop or a pause passed over whole, and today's when the engine started at
         or after its decision time, since LEAN runs no event from before its start."""
         account = getattr(self, "_account", None)
-        if account is None or self._decide_mode != "before_open":
-            return
+        if account is None or self._decide_mode != "before_open" or self._selling():
+            return  # a sale that waits makes no decision; a later start records what it passed over
         directory, day = self._paper_sessions_dir(), date.fromisoformat(account.last_session)
         while (day := self._trading_day_after(day)) <= now.date():
             name = day.isoformat()
@@ -1771,6 +1784,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         account = getattr(self, "_account", None)
         if account is not None:
             now = self._now()
+            self._sale.read()
             self._morning_splits(now)  # first: everything after it reads today's shares
             self._settle_cash(now)
             self._record_missed_sessions(now)
@@ -1778,7 +1792,28 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         protection.reconcile_all(minute=True)
         if account is not None:
             account.pass_over()
+            self._sale.step(protection)
             account.save()  # each minute, so a restart knows how long nothing ran
+
+    def _selling(self, read=False):
+        """Whether a stop and sell is asked for (ADR 0150 rule 4): paper only."""
+        sale = getattr(self, "_sale", None)
+        if sale is not None and read:
+            sale.read()
+        return sale is not None and sale.selling
+
+    def _sale_can_be_placed(self):
+        """A market sale placed now fills at the open of the next minute to start. That needs a
+        regular session that is open, with a whole minute still to come, and the day's splits
+        applied. The hours are the exchange calendar's, so a holiday and an early close are covered."""
+        times = self._todays_session()
+        if times is None:
+            return False
+        now, session_open, session_close = times
+        next_minute = now.replace(second=0, microsecond=0)
+        if next_minute < now:
+            next_minute += timedelta(minutes=1)
+        return session_open <= now and next_minute < session_close and self._morning_splits(self._now())
 
     def _unguarded_sale(self, intent, protection, record):
         """A live sale of a ticker no stop guards, clamped to the shares held and not already
