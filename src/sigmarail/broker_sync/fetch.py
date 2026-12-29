@@ -126,11 +126,20 @@ def _why_not(account: Dict[str, Any], request: str, connections: Dict[str, Any],
     """Why SnapTrade's answer can't be taken as the account's state, or None when it can."""
     kind = {"positions": "holdings", "balances": "holdings", "activities": "transactions"}.get(request)
     status = (account.get("sync_status") or {}).get(kind) or {}
+    # Out of date comes first: the load leaves out the account's cached balance only for these reasons.
+    stale = _why_stale(account, status, connections, now) if kind == "holdings" else None
+    if stale:
+        return stale
     # Its copy is missing or half done, so an empty answer doesn't mean an empty account.
     if status.get("initial_sync_completed") is False or status.get("holdings_unavailable"):
         return "SnapTrade has not finished reading the account"
-    if kind != "holdings":
-        return None
+    return None
+
+
+def _why_stale(
+    account: Dict[str, Any], status: Dict[str, Any], connections: Dict[str, Any], now: datetime
+) -> Optional[str]:
+    """Which of the ``STALE`` reasons holds for the account's holdings, or None."""
     disabled, unknown, no_time, too_old = STALE
     # A disabled connection still answers, with the last state SnapTrade read.
     connection = connections.get(account.get("brokerage_authorization")) or {}

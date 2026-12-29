@@ -171,6 +171,13 @@ DISABLED = {"list_brokerage_authorizations": [{"id": "conn-1", "disabled": True}
     [
         (DISABLED, "the connection is disabled"),
         ({"list_brokerage_authorizations": ApiException(500)}, "SnapTrade does not say whether the connection works"),
+        (
+            {
+                **DISABLED,
+                "list_user_accounts": [{**ACCOUNT, "sync_status": {"holdings": {"holdings_unavailable": True}}}],
+            },
+            "the connection is disabled",
+        ),
         ({"list_brokerage_authorizations": []}, "SnapTrade does not say whether the connection works"),
         ({"list_user_accounts": [_synced(None)]}, "SnapTrade gives no time for its last holdings sync"),
         (

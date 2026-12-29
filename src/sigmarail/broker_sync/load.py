@@ -156,7 +156,13 @@ def plan(client: Any, bundle: Mapping[str, Any]) -> Plan:
         made.stale_accounts += is_stale(requests)
 
         def account_row() -> List[Row]:
-            row = normalize.account(raw, fetched_at)
+            account = raw
+            if is_stale(requests):
+                # Its balance is the last one SnapTrade read, and a new row would date it to this fetch.
+                if stored:
+                    return []
+                account = {**raw, "balance": None}
+            row = normalize.account(account, fetched_at)
             if stored:
                 row.update({name: stored[name] for name in KEPT})
                 row["institution_name"] = row["institution_name"] or stored["institution_name"]

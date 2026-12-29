@@ -137,7 +137,8 @@ most 90 days of orders, so a longer gap between fetches loses orders.
 
 An account whose connection is disabled, or whose holdings SnapTrade last read before the last
 completed weekday, has its positions, its balances and the day's own equity value left out. Its
-activities, orders and past equity values still load.
+activities, orders and past equity values still load. Its stored account row stays as it is, and a
+new account is stored without a balance.
 
 A write is refused when the fetch holds accounts that are not stored yet, unless `--new-accounts`
 gives their exact number. An account that was connected again has a new id, and its history would

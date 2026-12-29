@@ -394,6 +394,22 @@ def test_a_failed_request_leaves_out_that_accounts_table_only(failed, left_out):
     assert {table for table, _ in made.failures} == left_out
 
 
+@pytest.mark.parametrize("is_stored", [True, False])
+def test_an_out_of_date_balance_is_never_stored_as_this_fetchs(is_stored):
+    bundle = _bundle()
+    for request in ("positions", "balances"):
+        bundle["by_account"]["acct-1"][request] = {"status": "failed", "error": "the connection is disabled"}
+
+    made = load.plan(ClickHouse(broker_accounts=[_stored_account()] if is_stored else []), bundle)
+
+    # A stored row stays as it is. A new account is stored without a balance.
+    rows = made.rows["broker_accounts"]
+    assert [(row["id"], row["balance"], json.loads(row["payload"])["balance"]) for row in rows] == (
+        [] if is_stored else [("acct-1", "{}", None)]
+    )
+    assert len(made.rows["broker_activities"]) == 1
+
+
 def test_out_of_date_holdings_are_counted():
     bundle = _bundle(_account(), _account("acct-2"))
     for request in ("positions", "balances"):
