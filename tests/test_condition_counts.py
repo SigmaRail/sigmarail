@@ -229,7 +229,7 @@ def test_a_ticker_back_from_a_halt_is_unknown_until_its_warm_up_window_holds_the
 
 #: History fields whose values over a range are the per-date ones to the last digit (ADR 0158).
 EXACT_FIELDS = {
-    **{name: node for name, node in HISTORY_FIELDS.items() if name not in ("raw_mean", "std")},
+    **{name: node for name, node in HISTORY_FIELDS.items() if name != "std"},
     "lowest": window("min", ref("close"), 8), "before": lag(ref("close"), 1), "up_days": UP_DAYS["left"],
     "high_pct": {"type": "rank", "of": window("max", ref("close"), 6), "direction": "desc", "within": ref("sector")},
 }
@@ -315,19 +315,21 @@ def test_every_node_of_the_language_is_proven_or_read_per_date():
 
 
 @pytest.mark.parametrize("node, reason", [
-    *((window(fn, ref("close"), 5),
-        f"it reads the {word} of close over the last 5 sessions, which can differ in the last digit")
-      for fn, word in (("mean", "average"), ("sum", "total"), ("std", "standard deviation"))),
-    (lag(window("mean", ref("close"), 5), 2),
-     "it reads the average of close over the last 5 sessions, which can differ in the last digit"),
-    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"},
-     "it reads the total of close over the last 5 sessions, which can differ in the last digit"),
+    *((node, "it reads the standard deviation of close over the last 5 sessions, which can differ in the last digit")
+      for node in (window("std", ref("close"), 5), lag(window("std", ref("close"), 5), 2),
+                   window("mean", window("std", ref("close"), 5), 3),
+                   {"type": "rank", "of": window("std", ref("close"), 5), "direction": "desc"})),
     *(({"type": "count", "when": HIDING_NODES[kind], "sessions": lit(3)},
        f"it looks back over sessions at “{title}”, which can be known before the stock has every session "
        "looked back at inside it")
       for kind, title in (("any", "Any of"), ("all", "All of"), ("if", "If, then, otherwise"),
                           ("coalesce", "First known"), ("is_known", "Is known"))),
     (window("max", ref("close"), 5), None),
+    # Averages and totals add whole numbers, alone or inside another node.
+    (window("mean", ref("close"), 5), None),
+    (window("sum", ref("close"), 5), None),
+    (lag(window("mean", ref("close"), 5), 2), None),
+    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"}, None),
     (UP_DAYS["left"], None),
     # Without history inside it, or with none around it, such a node changes nothing.
     (window("max", {"type": "coalesce", "args": [ref("close"), lit(0)]}, 5), None),
@@ -424,7 +426,7 @@ def test_left_and_alone_equal_the_funnel_on_every_date_and_members_by_sector_equ
             assert entry["matched"]["mean"][k] == len(by_sector), (day, name)
             assert entry["members"]["mean"][k] == len(in_members), (day, name)
     assert answer["summary"]["not_counted_sessions"] == [NO_ROWS.isoformat()]
-    assert len([s for s, _ in client.statements if "countIf" in s]) == 3, "56 sessions in chunks of 20"
+    assert len([s for s, _ in client.statements if "AS scanned" in s]) == 3, "56 sessions in chunks of 20"
 
 
 TINY = [date(2031, 1, 6), date(2031, 1, 7), date(2031, 1, 8), date(2031, 1, 13)]
@@ -606,7 +608,7 @@ def test_a_universe_query_with_the_strategys_params_and_defs_is_counted():
 def test_the_count_statement_grows_with_each_condition_not_with_its_square_or_the_range():
     """The statement goes to ClickHouse whole, under its max_query_size (256 KiB by default): the
     dates are parameters, and each condition adds a fixed amount. 100 conditions, each a 20-session
-    mean of a lag, over 29 years, are under half the limit."""
+    mean of a lag, over 29 years, are under two thirds of the limit."""
     def cond(i):
         return gt(ref("close"), window("mean", lag(ref("close"), i + 1), 20 + i))
 
@@ -614,5 +616,5 @@ def test_the_count_statement_grows_with_each_condition_not_with_its_square_or_th
         query = _query(where={"type": "all", "items": [cond(i) for i in range(n)]})
         return len(counts_sql(Prepared(query, {}), start, date(2026, 12, 10), sector=True)[0].encode())
 
-    assert size(100, date(1998, 1, 2)) == size(100, date(2026, 1, 2)) < 128 * 1024
+    assert size(100, date(1998, 1, 2)) == size(100, date(2026, 1, 2)) < 256 * 1024 * 2 / 3
     assert size(100, START) - size(50, START) < 1.05 * (size(50, START) - size(1, START)) * 50 / 49

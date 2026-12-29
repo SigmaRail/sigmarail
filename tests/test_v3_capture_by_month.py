@@ -56,6 +56,7 @@ def _document(**query) -> dict:
     return doc
 
 
+DOLLARS = {"type": "mul", "left": ref("close"), "right": lit(1e7 / 3)}
 DOCUMENTS = {
     "history": _document(
         fields={"ticker": ref("ticker"), "close": ref("close"), "low": window("min", ref("close"), 6),
@@ -65,6 +66,14 @@ DOCUMENTS = {
                             "within": ref("sector")}},
         where={"type": "all", "items": [RISING, STOCK]},
         order_by=[{"expr": window("min", ref("close"), 6), "direction": "desc"}]),
+    # Read per date until averages and totals added whole numbers (#1646).
+    "averages": _document(
+        fields={"ticker": ref("ticker"), "average": window("mean", DOLLARS, 10), "total": window("sum", DOLLARS, 7),
+                "before": lag(window("mean", ref("close"), 5), 2), "twice": window("mean", window("mean", DOLLARS, 5), 3),
+                "pct": {"type": "rank", "of": window("mean", DOLLARS, 10), "direction": "desc", "within": ref("sector")}},
+        where={"type": "all", "items": [{"type": "gt", "left": ref("close"), "right": window("mean", ref("close"), 5)},
+                                        STOCK]},
+        order_by=[{"expr": window("sum", DOLLARS, 7), "direction": "desc"}]),
     "no_history": _document(
         fields={"ticker": ref("ticker"), "closeunadj": ref("closeunadj"), "sector": ref("sector"),
                 "pct": {"type": "rank", "of": ref("closeunadj"), "direction": "desc", "within": ref("sector")}},

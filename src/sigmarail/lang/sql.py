@@ -9,6 +9,7 @@ real ClickHouse server.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -441,12 +442,49 @@ def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
 
 # std is stddevPopStable (#182): stddevPop's single-pass formula gives tiny nonzero values, or
 # NaN from a negative variance, for a constant window; the stable form gives 0.
-_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPopStable"}
+_WINDOW_SQL = {"max": "max", "min": "min", "std": "stddevPopStable"}
+
+# mean and sum add whole numbers (ADR 0158 rule 2, #1646). A total of floats depends on the order
+# and the blocks ClickHouse adds them in; a total of whole numbers doesn't. Each value times
+# 2^100 becomes an Int256. Multiplying by a power of two loses nothing, so what a value can lose
+# is only this:
+# * at 1e42 or above, infinite or not a number, it counts as unknown, and so does the result.
+#   Below that, MAX_HISTORY_SESSIONS (504) values total under 6.4e74, and an Int256 holds 5.7e76;
+# * digits below 2^-100 (7.9e-31) are cut, which no value of 2^-48 (3.6e-15) or more has. If every
+#   value in the window is that small the cut could show, so when the largest size is 1e-21 or
+#   less and isn't 0, the result is unknown;
+# * ClickHouse's own conversion of a large float to Int256 is right to about 1 part in 2^63, some
+#   1,000 times finer than a float. It gives one float the same whole number every time.
+_WHOLE_SCALE = 2.0 ** 100
+_WHOLE_LIMIT = 1e42
+_WHOLE_LEAST = 1e-21
+
+
+def _constant(value: float) -> exp.Expression:
+    return exp.Literal.number(repr(value))
+
+
+def _whole_total(n: Window, frame: _Frame, of: exp.Expression) -> exp.Expression:
+    """The ``mean`` or ``sum`` of ``of`` over the frame, the same however the rows are read."""
+    size = exp.Abs(this=of.copy())
+    fits = exp.LT(this=size.copy(), expression=_constant(_WHOLE_LIMIT))  # unknown for an unknown value
+    # ClickHouse converts every row, in the window or not, and refuses infinity: 0 stands in for
+    # what doesn't fit. NULL wouldn't do, because the number behind a NULL is converted too.
+    whole = _fn("toInt256", exp.Mul(this=exp.If(this=fits.copy(), true=of, false=exp.Literal.number(0)),
+                                    expression=_constant(_WHOLE_SCALE)))
+    result: exp.Expression = exp.Div(this=_fn("toFloat64", frame.agg("sum", whole)), expression=_constant(_WHOLE_SCALE))
+    if n.fn == "mean":
+        result = exp.Div(this=result, expression=frame.rows.copy())
+    all_fit = exp.EQ(this=frame.agg("count", only=fits), expression=frame.rows.copy())
+    too_small = exp.Between(this=frame.agg("max", size), low=_constant(math.ulp(0.0)), high=_constant(_WHOLE_LEAST))
+    return frame.when(exp.and_(frame.enough(), all_fit, exp.not_(too_small)), result)
 
 
 def _window(n: Window, lo: _Lowering) -> exp.Expression:
     frame = _Frame(n, lo)
     of = lo(n.of)
+    if n.fn in ("mean", "sum"):
+        return _whole_total(n, frame, of)
     return frame.when(frame.all_known(of), frame.agg(_WINDOW_SQL[n.fn], of))
 
 

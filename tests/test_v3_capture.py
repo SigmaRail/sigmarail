@@ -565,11 +565,11 @@ MONTHS_OTHERS = {"2032-03-31": ["C"], "2032-04-01": ["B"], "2032-04-30": ["A", "
 MONTHS_RUN = {"start": "2032-04-01", "end": "2032-05-05"}
 
 
-def averaged_document() -> dict:
-    """The liquidity document with a 5-session average, which is read per date."""
+def spread_document() -> dict:
+    """The liquidity document with a 5-session standard deviation, which is read per date."""
     doc = liquidity_document()
-    doc["universe"]["query"]["fields"]["avg"] = {
-        "type": "window", "fn": "mean", "of": ref("adv20_dollar"), "sessions": lit(5)}
+    doc["universe"]["query"]["fields"]["spread"] = {
+        "type": "window", "fn": "std", "of": ref("adv20_dollar"), "sessions": lit(5)}
     return doc
 
 
@@ -631,20 +631,20 @@ def test_a_run_of_many_tickers_reads_fewer_dates_in_each_statement(monkeypatch):
     assert _held_to(capture) == MONTHS_OTHERS
 
 
-def test_a_query_that_averages_sessions_is_read_per_date_for_the_whole_run(caplog):
+def test_a_query_with_a_standard_deviation_is_read_per_date_for_the_whole_run(caplog):
     from sigmarail.v3_capture import build_capture
 
-    class Averages(_FakeScreener):
+    class Spreads(_FakeScreener):
         def query(self, sql, parameters=None):
             result = super().query(sql, parameters)
             if "as_of" in (parameters or {}):
-                result = _Result([*result.column_names, "avg"], [(*row, 1.5) for row in result.result_rows])
+                result = _Result([*result.column_names, "spread"], [(*row, 1.5) for row in result.result_rows])
             return result
 
-    client = Averages(MONTHS_ROWS)
+    client = Spreads(MONTHS_ROWS)
     progress = []
     with caplog.at_level("INFO", logger="sigmarail.v3_capture"):
-        capture = build_capture(averaged_document(), {}, **MONTHS_RUN, client=client,
+        capture = build_capture(spread_document(), {}, **MONTHS_RUN, client=client,
                                 progress=lambda *call: progress.append(call))
     assert {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()} == MONTHS_MEMBERS
     assert _held_to(capture) == MONTHS_OTHERS
@@ -652,8 +652,8 @@ def test_a_query_that_averages_sessions_is_read_per_date_for_the_whole_run(caplo
     assert _per_date_calls(client) == [(False, d) for d in MONTHS_MEMBERS] + [(True, d) for d in MONTHS_MEMBERS]
     assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
     assert [r.getMessage() for r in caplog.records] == [
-        "Reading the Universe query for 5 sessions one session at a time, because of this query: it reads the average "
-        "of adv20_dollar over the last 5 sessions, which can differ in the last digit"]
+        "Reading the Universe query for 5 sessions one session at a time, because of this query: it reads the standard "
+        "deviation of adv20_dollar over the last 5 sessions, which can differ in the last digit"]
 
 
 def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):
