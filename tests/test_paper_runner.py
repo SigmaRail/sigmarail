@@ -35,7 +35,7 @@ from sigmarail_lab.live.paper_runner import (
     produce_due,
     settings_from_env,
 )
-from sigmarail_lab.v3 import account_file, morning_splits
+from sigmarail_lab.v3 import account_file, morning_splits, paper_actions
 from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -168,7 +168,7 @@ def _deployment(action="start", status=""):
 
 
 def _no_splits(since, through):
-    return ()
+    return morning_splits.MorningList()
 
 
 def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, late=None, time=None,
@@ -1427,7 +1427,8 @@ def _save_account(settings, **fields):
                       "price": 51.0}],
         "prices": {}, "fills": {}, "state": None, "protection": None,
         "corporate_actions": {"through": "2026-12-14", "sessions": {}, "settled": {}, "stopped": [],
-                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None},
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
+                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []},
         "orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"},
                    {"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}], **fields})
     return folder
@@ -1516,14 +1517,14 @@ def test_the_session_files_tickers_come_from_the_saved_account(setup):
 class Splits:
     """Answers with ``splits``, or raises it; keeps each range asked for."""
 
-    def __init__(self, splits=()):
-        self.splits, self.asked = splits, []
+    def __init__(self, *splits, error=None):
+        self.listed, self.error, self.asked = morning_splits.MorningList(splits), error, []
 
     def __call__(self, since, through):
         self.asked.append((since.isoformat(), through.isoformat()))
-        if isinstance(self.splits, Exception):
-            raise self.splits
-        return self.splits
+        if self.error is not None:
+            raise self.error
+        return self.listed
 
 
 def _new_york(day, clock):
@@ -1533,7 +1534,7 @@ def _new_york(day, clock):
 
 def test_the_days_splits_are_asked_for_once_from_nine_since_the_last_day_the_account_has(setup):
     split = morning_splits.ListedSplit(date(2026, 12, 16), "AAA", 2.0, 1.0)
-    clock, splits = [_new_york(14, "08:00")], Splits([split])
+    clock, splits = [_new_york(14, "08:00")], Splits(split)
     runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
                            time=FakeTime(at=lambda: clock[0]))
     runner.tick()
@@ -1543,26 +1544,40 @@ def test_the_days_splits_are_asked_for_once_from_nine_since_the_last_day_the_acc
         runner.tick()
         assert splits.asked == ([] if at == "08:59" else [("2026-12-15", "2026-12-16")])
 
-    assert morning_splits.read_list(folder.project, date(2026, 12, 16), date(2026, 12, 15)) == (split,)
+    written = morning_splits.read_list(folder.project, date(2026, 12, 16), date(2026, 12, 15))
+    assert written == morning_splits.MorningList((split,))
     clock[0] = _new_york(19, "10:00")  # a Saturday
     runner.tick()
     assert len(splits.asked) == 1
 
 
+def test_the_list_goes_on_covering_the_day_of_a_split_that_couldnt_be_read(setup):
+    clock, splits = [_new_york(14, "08:00")], Splits()
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    runner.tick()
+    unread = paper_actions.UnreadSplit(date(2026, 12, 14), date(2026, 12, 14), morning_splits.BAD_FIGURES)
+    _save_account(setup, corporate_actions=paper_actions.CorporateActions(
+        through=date(2026, 12, 16), unreadable={"AAA": unread}).to_json())
+    clock[0] = _new_york(17, "09:00")
+    runner.tick()
+    assert splits.asked == [("2026-12-14", "2026-12-17")]
+
+
 def test_splits_that_cant_be_read_leave_no_file_and_are_asked_for_again_next_minute(setup):
-    clock, splits = [_new_york(14, "09:00")], Splits(SplitsUnreadable("no answer"))
+    clock, splits = [_new_york(14, "09:00")], Splits(error=SplitsUnreadable("no answer"))
     runner, _, launched = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
                            time=FakeTime(at=lambda: clock[0]))
     folder = project.deployment_folder(setup.root, DEPLOYMENT)
     runner.tick()  # a start: the engine is launched all the same, and says it itself at 09:25
 
     assert len(launched) == 1 and not morning_splits.list_path(folder.project, date(2026, 12, 14)).exists()
-    splits.splits = ()
+    splits.error = None
     clock[0] = _new_york(14, "09:01")
     runner.tick()
     # A new deployment has no account yet: from ten days before its first session, the 15th.
     assert splits.asked == [("2026-12-05", "2026-12-14")] * 2
-    assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == ()
+    assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == morning_splits.MorningList()
 
 
 def test_late_dividends_are_looked_for_by_what_the_account_held_before_each_open(setup, monkeypatch):
@@ -1582,7 +1597,7 @@ def test_late_dividends_are_looked_for_by_what_the_account_held_before_each_open
     _save_account(setup, corporate_actions={
         "through": "2032-03-02", "sessions": {"2032-03-02": {"held": {"A": 5}, "splits": {}}},
         "settled": {"2032-03-01": ["B"]}, "stopped": [], "far_session": None, "far": [], "opened": [], "unpriced": [],
-        "unread": None})
+        "unread": None, "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []})
     for day in DATES[:2]:
         monkeypatch.setitem(FAKE_ACTIONS, day, {t: ([("dividend", 0.5)], []) for t in ("A", "B")})
     assert check_late_actions(folder, package, client_factory=lambda: client) == [

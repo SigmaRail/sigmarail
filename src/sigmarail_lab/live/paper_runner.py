@@ -257,7 +257,7 @@ class PaperRunner:
     #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
     time_source: Callable[[], datetime]
     #: Every stock split from one day through another, or :class:`SplitsUnreadable` (ADR 0150 rule 3).
-    splits: Callable[[date, date], Iterable[morning_splits.ListedSplit]]
+    splits: Callable[[date, date], morning_splits.MorningList]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
     #: The dividends and splits that arrived after their session's file, for the tickers held then.
@@ -592,7 +592,7 @@ class PaperRunner:
 
     def _morning_splits(self, deployment: Deployment) -> None:
         """From 09:00 New York, write the day's list of splits for the engine, once. It covers every
-        day since the last list the account applied. While it can't be read no file is written, and
+        day since the last list the account applied, and since any split it couldn't read. While it can't be read no file is written, and
         the next pass asks again; the engine says so to the person, when it has waited long enough.
         A failure here never stops a start or a heartbeat."""
         local = self.now().astimezone(_NEW_YORK)
@@ -606,7 +606,7 @@ class PaperRunner:
             if package is None:
                 return
             account = saved_account(folder, package, deployment.deployment_id)
-            since = (date.fromisoformat(account["corporate_actions"]["through"]) + timedelta(days=1)
+            since = (paper_actions.CorporateActions.from_json(account["corporate_actions"]).ask_from()
                      if account is not None
                      else date.fromisoformat(str(package["run_spec"]["start"])) - timedelta(days=SESSION_BEFORE_START_DAYS))
             if since <= today:

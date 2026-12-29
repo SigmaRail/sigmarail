@@ -9,22 +9,29 @@ nothing decides and nothing fills. Each split changes the shares, the resting st
 sales and the prices the next decision compares with. A session's data file comes that evening:
 the next decision that reads it (:meth:`AccountActions.settle_files`) adds its dividends to cash
 and checks its splits against those applied. It never applies one.
+
+A ticker whose own split can't be read, or that has a stock dividend or a unit split, doesn't trade
+(:mod:`sigmarail_lab.v3.paper_actions`); the other tickers do.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
-from datetime import date, datetime, time
+import os
+import sys
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
 from sigmarail_lab.v3 import paper_actions as words
 from sigmarail_lab.v3.live_protection import BEFORE_OPEN_DEADLINE
 from sigmarail_lab.v3.minute_fills import PROTECTIVE_STOP
-from sigmarail_lab.v3.morning_splits import ListedSplit, read_list
+from sigmarail_lab.v3.morning_splits import MorningList, read_list
+from sigmarail_lab.v3.order_records import is_open
 from sigmarail_lab.v3.paper_account import USD, PaperAccount
-from sigmarail_lab.v3.paper_actions import CorporateActions, SessionActions
+from sigmarail_lab.v3.paper_actions import CorporateActions, SessionActions, UnreadSplit
 
 #: How far a data file's split ratio may be from the one applied and still be the same split.
 SAME_RATIO = 0.01
@@ -36,6 +43,8 @@ class AccountActions:
     def __init__(self, algorithm: Any, account: PaperAccount, project: Path) -> None:
         self.algorithm, self.account, self.project = algorithm, account, project
         self._closes: tuple[date | None, dict[str, float]] = (None, {})
+        #: An error left the account changed in part: nothing is saved, filled or applied any more.
+        self._broken = False
 
     @property
     def record(self) -> CorporateActions | None:
@@ -55,9 +64,11 @@ class AccountActions:
         today, record = now.date(), self.record
         if record is None or self.settled(today):
             return record is not None
-        splits = read_list(self.project, today, date.fromordinal(record.through.toordinal() + 1))
-        if splits is not None:
-            self._apply(today, splits)
+        if self._broken:
+            return False
+        listed = read_list(self.project, today, record.ask_from())
+        if listed is not None:
+            self._apply(today, listed)
         elif now.time() < time(*BEFORE_OPEN_DEADLINE):
             return False
         else:
@@ -68,13 +79,25 @@ class AccountActions:
     def unread(self, session: date) -> bool:
         return self.record is not None and self.record.unread == session
 
-    def _apply(self, today: date, splits: Iterable[ListedSplit]) -> None:
-        """Every split since the last list, each at the first session it is in force. Saved in one
-        write: an error on the way leaves the file as it was, with none of them applied."""
+    def _apply(self, today: date, listed: MorningList) -> None:
+        """Every split since the last list, each at the first session it is in force. Saved in one write."""
+        with self._whole("the morning's splits"):
+            alerts = self._take(today, listed)
+        self.algorithm._save_state()
+        self._write_lines()
+        for kind, ticker, day, text in alerts:
+            self.algorithm._alert(kind, text, ticker=ticker, session=day.isoformat())
+
+    def _take(self, today: date, listed: MorningList) -> list[tuple[str, str, date, str]]:
         algorithm, record, alerts = self.algorithm, self.record, []
-        self.account.holding_saves = True
         algorithm._settle_orders(today)  # an earlier session's order ends in the shares it was placed in
-        waiting, day = list(splits), record.through
+        through, unread = record.through, _unread_splits(record, listed)
+        # A split already applied is listed again while another ticker's still can't be read.
+        waiting = [s for s in listed.splits
+                   if s.ticker not in unread and s.ex_date >= record.first_unapplied(s.ticker)]
+        actions = [a for a in listed.unapplied if a.ex_date > through]
+        record.unapplied, record.caught_up = {}, set()
+        day = min([through, *(s.ex_date - timedelta(days=1) for s in waiting)])
         while (day := algorithm._trading_day_after(day)) <= today:
             due: dict[str, tuple[float, float]] = {}
             for split in (s for s in waiting if s.ex_date <= day):
@@ -84,18 +107,73 @@ class AccountActions:
             for ticker, (new, old) in sorted(due.items()):
                 alert = self._split(day, ticker, new, old)
                 if alert is not None:
-                    alerts.append((ticker, day, alert))
-            record.sessions[day] = SessionActions(self._held(), {t: new / old for t, (new, old) in due.items()})
-        record.through = today
-        self.account.holding_saves = False
-        algorithm._save_state()
-        for ticker, day, text in alerts:
-            algorithm._alert(words.SPLIT_APPLIED, text, ticker=ticker, session=day.isoformat())
+                    alerts.append((words.SPLIT_APPLIED, ticker, day, alert))
+            ratios = {t: new / old for t, (new, old) in due.items()}
+            if day < today:
+                record.caught_up |= set(due)
+            if day <= through:
+                self._note_late_splits(day, ratios)
+                continue
+            held = self._held()
+            for action in (a for a in actions if a.ex_date <= day):
+                if action.ticker in held and action.ticker not in record.stopped:
+                    alerts.append(self._stop_for_action(day, action.ticker, action.action))
+                elif day == today:
+                    record.unapplied[action.ticker] = action.action
+            actions = [a for a in actions if a.ex_date > day]
+            record.sessions[day] = SessionActions(held, ratios)
+        record.unreadable, record.through = unread, today
+        return alerts
+
+    def _note_late_splits(self, day: date, ratios: Mapping[str, float]) -> None:
+        """A split applied after its session: the sessions since, not settled yet, count it. The
+        ticker hasn't traded since, so each held what is held now."""
+        held = self._held()
+        for session, kept in self.record.sessions.items():
+            if session == day:
+                kept.splits.update(ratios)
+            if session >= day:
+                for ticker in kept.held.keys() & ratios.keys():
+                    kept.held[ticker] = held.get(ticker, 0)
+
+    def _stop_for_action(self, day: date, ticker: str, action: str) -> tuple[str, str, date, str]:
+        """Stop a ticker for the rest of the run, for a stock dividend or unit split; its alert."""
+        desk = self._desk()
+        self.record.stopped.add(ticker)
+        return (words.ACTION_NOT_APPLIED, ticker, day, words.action_not_applied_words(
+            ticker, action, day, desk.held(ticker), desk.stop_price(ticker)))
+
+    def check_orders(self, now: datetime) -> None:
+        """Once the day's decision has placed its orders: say of each ticker held or ordered that its
+        split can't be read, and stop one ordered on the day of an action that isn't applied."""
+        today, record = now.date(), self.record
+        self._write_lines()  # those of a process that stopped before it could
+        if record is None or record.through != today or now.time() < time(*BEFORE_OPEN_DEADLINE):
+            return
+        desk, alerts = self._desk(), []
+        orders: dict[str, list[int]] = {}
+        for order in self.algorithm._orders.values():
+            if order["order_type"] != PROTECTIVE_STOP and is_open(order):
+                orders.setdefault(order["symbol"], []).append(int(order["quantity"]))
+        for ticker, unread in record.unreadable.items():
+            held = desk.held(ticker)
+            if ticker in record.stopped or unread.said == today or not (held or ticker in orders):
+                continue
+            unread.said = today
+            alerts.append((words.SPLIT_UNREADABLE, ticker, today, words.split_unreadable_words(
+                ticker, today, unread, held, desk.stop_price(ticker), orders.get(ticker, ()))))
+        for ticker, action in record.unapplied.items():
+            if ticker in orders and ticker not in record.stopped:
+                alerts.append(self._stop_for_action(today, ticker, action))
+        if alerts:
+            self.account.save()
+        for kind, ticker, day, text in alerts:
+            self.algorithm._alert(kind, text, ticker=ticker, session=day.isoformat())
 
     def _split(self, day: date, ticker: str, new: float, old: float) -> str | None:
         """One ticker's split; the alert's words when shares were held."""
         algorithm, desk, factor = self.algorithm, self._desk(), old / new
-        before, stop_before = desk.held(ticker), desk.stop_price(ticker)
+        before, stop_before, cash = desk.held(ticker), desk.stop_price(ticker), self._cash()
         # The protection moves the resting stop itself: LEAN's copy of it keeps the old shares.
         rescaled = algorithm._rescale_open_orders(ticker, factor, stops=False)
         if before:
@@ -104,10 +182,13 @@ class AccountActions:
         if not before:
             return None
         after = desk.held(ticker)
-        algorithm._corporate_actions.append({
+        self._record({
             "session": day.isoformat(), "symbol": ticker, "type": "split", "split_factor": factor,
             "reference_price": reference, "quantity_after": after, "cash_after": self._cash()})
-        algorithm._count_record_bytes(algorithm._corporate_actions[-1])
+        if not after:
+            # LEAN pays for the part of a share at its price, and nothing when it has none.
+            added = self._cash() - cash if reference > 0 else None
+            return words.no_shares_left_words(ticker, day, new, old, before, added)
         return words.split_applied_words(ticker, day, new, old, before, after, stop_before, desk.stop_price(ticker))
 
     def _priced_since(self, day: date, ticker: str) -> bool:
@@ -123,9 +204,10 @@ class AccountActions:
         """Whether the order may fill today. After a split, a resting stop still at its old price waits
         until the protection has moved it."""
         record, ticker = self.record, order["symbol"]
-        if record is None or not record.trades(ticker, today):
+        if record is None or self._broken or not record.trades(ticker, today):
             return False
-        if order["order_type"] != PROTECTIVE_STOP or not any(ticker in s.splits for s in record.sessions.values()):
+        if order["order_type"] != PROTECTIVE_STOP or not (
+                ticker in record.caught_up or any(ticker in s.splits for s in record.sessions.values())):
             return True
         stop = self._desk().stop_price(ticker)
         return stop is not None and math.isclose(order["stop"], stop, rel_tol=SAME_STOP)
@@ -137,8 +219,8 @@ class AccountActions:
         if record.far_session == today and ticker in record.opened | record.far:
             return
         known, last_close = record.sessions.get(today), None
-        # Not judged when nothing trades anyway, or when the move is the listed split's.
-        if record.through >= today and (known is None or ticker not in known.splits):
+        # Not judged when it doesn't trade anyway, or when the move is the listed split's.
+        if record.through >= today and not record.blocked(ticker) and (known is None or ticker not in known.splits):
             last_close = self._last_closes(today).get(ticker) or lean_price
         if record.judge_open(today, ticker, price, last_close):
             desk = self._desk()
@@ -163,8 +245,15 @@ class AccountActions:
     def settle_files(self, previous: date) -> None:
         """Take each finished session's data file once, oldest first. A session whose file can't be
         read stays to be settled."""
+        with self._whole("a session's data file"):
+            alerts = self._settle(previous)
+        self.account.save()
+        self._write_lines()
+        for kind, ticker, day, text in alerts:
+            self.algorithm._alert(kind, text, ticker=ticker, session=day.isoformat())
+
+    def _settle(self, previous: date) -> list[tuple[str, str, date, str]]:
         algorithm, record, alerts = self.algorithm, self.record, []
-        self.account.holding_saves = True
         for day in sorted(d for d in record.sessions if d <= previous):
             document = algorithm._session_document(day)
             if document is None:
@@ -174,12 +263,15 @@ class AccountActions:
             for ticker, held in sorted(session.held.items()):
                 rows = listed.get(ticker) or ()
                 splits = [row["value"] for row in rows if row["action"] == "split"]
-                if splits and not _was_applied(splits, session.splits.get(ticker)):
+                if splits and ticker not in record.stopped and not _was_applied(splits, session.splits.get(ticker)):
                     record.stopped.add(ticker)
                     alerts.append((words.SPLIT_NOT_APPLIED, ticker, day, words.split_not_applied_words(ticker, day)))
-                for row in rows:
-                    if row["action"] == "dividend":
-                        self._pay(day, ticker, held, row["value"])
+                dividends = [row["value"] for row in rows if row["action"] == "dividend"]
+                if None in dividends:
+                    alerts.append((words.DIVIDEND_NO_AMOUNT, ticker, day, words.dividend_no_amount_words(ticker, day)))
+                for value in dividends:
+                    if value is not None:
+                        self._pay(day, ticker, held, value)
             if day < previous:  # the decision takes its own data date's benchmark
                 algorithm._take_benchmark(as_of, document["benchmark"].get(as_of))
             else:
@@ -190,25 +282,51 @@ class AccountActions:
                     alerts.append((words.NO_PRICE, ticker, day, words.no_price_words(
                         ticker, day, held_now[ticker], algorithm._price_without_bar(ticker))))
             record.settle(day)
-        self.account.holding_saves = False
-        self.account.save()
-        for kind, ticker, day, text in alerts:
-            algorithm._alert(kind, text, ticker=ticker, session=day.isoformat())
+        return alerts
 
-    def _pay(self, day: date, ticker: str, held: int, value: float | None) -> None:
+    def _pay(self, day: date, ticker: str, held: int, value: float) -> None:
         """A dividend, in cash, for the shares held before the open of the day it took effect."""
         algorithm = self.algorithm
-        if value is None:
-            algorithm.Log(f"SigmaRail v3: {ticker}: the dividend of {day.isoformat()} has no amount, so none is added")
-            return
         algorithm.Portfolio.CashBook[USD].AddAmount(held * float(value))
         algorithm.Portfolio.InvalidateTotalPortfolioValue()
-        algorithm._corporate_actions.append({
+        self._record({
             "session": day.isoformat(), "symbol": ticker, "type": "dividend", "distribution": float(value),
             "reference_price": None, "quantity_after": held, "cash_after": self._cash()})
-        algorithm._count_record_bytes(algorithm._corporate_actions[-1])
 
     # ----- the account ---------------------------------------------------------
+
+    @contextmanager
+    def _whole(self, what: str) -> Iterator[None]:
+        """A change to the account that is saved whole or not at all. An error on the way ends the
+        process: the saved account is as it was, and the restart makes the whole change once."""
+        self.account.holding_saves = True
+        try:
+            yield
+        except Exception as error:
+            self._broken = True
+            end_process(f"SigmaRail v3: {what} couldn't be applied in full, so the engine stops and its restart "
+                        f"applies all of it ({type(error).__name__}: {error})")
+            raise
+        self.account.holding_saves = False
+
+    def _record(self, action: dict[str, Any]) -> None:
+        """One split or dividend, for the run's report and for the sessions index."""
+        self.algorithm._corporate_actions.append(action)
+        self.algorithm._count_record_bytes(action)
+        self.record.lines.append({"kind": action["type"], **{k: v for k, v in action.items() if k != "type"}})
+
+    def _write_lines(self) -> None:
+        """The saved lines, each once: one is in the index already when the engine stopped before
+        the account was saved without it."""
+        record = self.record
+        if record is None or not record.lines or self.account.holding_saves:
+            return
+        written = self.algorithm._read_paper_index()
+        for line in record.lines:
+            if line not in written:
+                self.algorithm._append_paper_index(line)
+        record.lines = []
+        self.account.save()
 
     def _desk(self) -> Any:
         return self.algorithm._live_protection().desk
@@ -219,6 +337,23 @@ class AccountActions:
 
     def _cash(self) -> float:
         return float(self.algorithm.Portfolio.CashBook[USD].Amount)
+
+
+def end_process(message: str) -> None:
+    """End the engine at once, saving nothing; the runner restarts it. An error raised through LEAN
+    isn't enough: some of its callers go on."""
+    print(message, file=sys.stderr, flush=True)
+    os._exit(1)
+
+
+def _unread_splits(record: CorporateActions, listed: MorningList) -> dict[str, UnreadSplit]:
+    """The tickers whose split the list can't tell, each from the first day it isn't applied."""
+    unread: dict[str, UnreadSplit] = {}
+    for split in listed.unreadable:
+        if split.ex_date is not None and split.ex_date < record.first_unapplied(split.ticker):
+            continue  # applied already, while it could be read
+        unread.setdefault(split.ticker, UnreadSplit(record.first_unapplied(split.ticker), split.ex_date, split.reason))
+    return unread
 
 
 def _was_applied(values: Iterable[float | None], applied: float | None) -> bool:

@@ -65,7 +65,7 @@ from sigmarail_lab.live.engine import ClickHouse, EngineLaunch
 from sigmarail_lab.live.paper_runner import Deployment, PaperRunner, Produced, Settings
 from sigmarail_lab.live.project import DeploymentFolder, deployment_folder
 from sigmarail_lab.v3.account_file import ACCOUNT_FILE, write_account
-from sigmarail_lab.v3.morning_splits import write_list
+from sigmarail_lab.v3.morning_splits import MorningList, write_list
 from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, load_run_package
 from tests.support.lean_v3 import trade_at_the_open
 from tests.support.paper_minutes_feed import RESTART_BARS, RESTART_SESSION, SESSION, latest_bars
@@ -139,7 +139,7 @@ def make_it_the_proof(folder: DeploymentFolder, config: Path, algorithm: str = "
     there is no ClickHouse here, and the morning's list of splits, which the runner writes only from
     09:00 on a weekday: this session opens whenever the test runs."""
     today = datetime.now(NEW_YORK).date()
-    write_list(folder.project, today, today - timedelta(days=1), ())
+    write_list(folder.project, today, today - timedelta(days=1), MorningList())
     shutil.copyfile(SUPPORT / algorithm, folder.project / "main.py")
     for name in ("lean_paper_minutes.py", "paper_minutes_feed.py"):
         shutil.copyfile(SUPPORT / name, folder.project / name)
@@ -355,7 +355,8 @@ def test_the_restart_is_the_runners_own_from_the_saved_account(tmp_path: Path) -
                       "price": 20.30}],
         "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None,
         "corporate_actions": {"through": "2026-12-28", "sessions": {}, "settled": {}, "stopped": [],
-                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None}})
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
+                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []}})
     _, launch = start(tmp_path, "cash", again=True)
     config = json.loads(launch.config.read_text())
     assert json.loads(config["live-cash-balance"]) == [{"Amount": 6_987.0, "Currency": "USD"}]

@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from sigmarail_lab.v3 import paper_actions
-from sigmarail_lab.v3.paper_actions import CorporateActions, SessionActions, is_far
+from sigmarail_lab.v3.paper_actions import (
+    CorporateActions,
+    SessionActions,
+    UnreadSplit,
+    is_far,
+)
 
 WED, THU, FRI = date(2025, 6, 4), date(2025, 6, 5), date(2025, 6, 6)
 
@@ -48,7 +54,9 @@ def test_a_held_ticker_without_a_price_is_named_once_until_its_price_returns():
 def test_the_record_is_the_same_after_a_restart():
     actions = CorporateActions(
         through=THU, sessions={WED: SessionActions({"AAA": 20}, {"AAA": 2.0}), THU: SessionActions({"AAA": 20})},
-        stopped={"BBB"}, far_session=THU, far={"CCC"}, opened={"AAA"}, unpriced={"DDD"}, unread=WED)
+        stopped={"BBB"}, far_session=THU, far={"CCC"}, opened={"AAA"}, unpriced={"DDD"}, unread=WED,
+        unreadable={"EEE": UnreadSplit(WED, None, "figures", THU), "FFF": UnreadSplit(WED, WED, "two_splits")},
+        unapplied={"GGG": "unit split"}, caught_up={"AAA"}, lines=[{"kind": "dividend", "session": "2025-06-04"}])
     assert CorporateActions.from_json(json.loads(json.dumps(actions.to_json()))) == actions
 
 
@@ -76,9 +84,35 @@ def test_the_agreed_words():
         "anything.")
     assert "Its protective stop" not in paper_actions.split_applied_words("AAA", THU, 2.0, 1.0, 10, 20, None, None)
     assert paper_actions.split_not_applied_words("AAA", THU) == (
-        "AAA: the data file for 2025-06-05 lists a split that hasn't been applied to this strategy's account. SigmaRail "
-        "has stopped trading AAA for this strategy, because its share count may be wrong. Tell whoever runs the server.")
+        "AAA: the data file for 2025-06-05 lists a split that hasn't been applied to this strategy's account, so its "
+        "share count may be wrong. SigmaRail has stopped trading AAA for the rest of this run. No order in it fills, and "
+        "any protective stop no longer sells, even if its price is reached. Tell whoever runs the server.")
+    two = paper_actions.split_unreadable_words("AAA", THU, UnreadSplit(WED, WED, "two_splits"), 0, None, [-1])
+    assert two == (
+        "AAA doesn't trade on 2025-06-05. Two different splits are listed for it on 2025-06-04, so SigmaRail can't apply "
+        "it. Other stocks aren't affected. Its order to sell 1 share doesn't fill that day. You don't need to do "
+        "anything.")
+    assert "No cash was added, because SigmaRail has no price for AAA." in paper_actions.no_shares_left_words(
+        "AAA", THU, 1.0, 20.0, 10, None)
     assert paper_actions.no_price_words("AAA", THU, 12, 48.0) == (
         "AAA: there is no price for 2025-06-05, and the strategy holds 12 shares. SigmaRail values them at the last "
         "close it has, $48.00, so the account's value may be out of date. Check whether AAA was renamed or stopped "
         "trading. If it was, tell whoever runs the server.")
+
+
+def test_studios_copy_of_each_alert_is_the_engines_own():
+    # Studio reads shares, prices and whether the ticker is held from these sentences.
+    fixture = json.loads((Path(__file__).resolve().parents[1] /
+                          "packages/webapp/src/sigmaRail/api/runnerAlerts.fixture.json").read_text(encoding="utf-8"))
+    assert paper_actions.splits_unread_words(WED) == fixture["splits_unread"]
+    assert paper_actions.far_open_words("AAA", WED, 5.0, 50.0, 10, 45.0) == fixture["far_open_held"]
+    assert paper_actions.far_open_words("AAA", WED, 5.0, 50.0, 0, None) == fixture["far_open_not_held"]
+    assert paper_actions.split_applied_words("AAA", WED, 2.0, 1.0, 10, 20, 45.0, 22.5) == fixture["split_applied"]
+    assert paper_actions.split_applied_words("AAA", WED, 2.0, 1.0, 1, 2, None, None) == fixture["split_applied_no_stop"]
+    assert paper_actions.no_shares_left_words("AAA", WED, 1.0, 20.0, 10, 25.0) == fixture["split_applied_no_shares"]
+    assert paper_actions.no_shares_left_words("AAA", WED, 1.0, 20.0, 10, None) == fixture["split_applied_no_shares_no_price"]
+    assert paper_actions.split_unreadable_words("AAA", THU, UnreadSplit(WED, WED, "figures"), 10, 45.0, []) == fixture["split_unreadable_held"]
+    assert paper_actions.split_unreadable_words("AAA", THU, UnreadSplit(WED, WED, "two_splits"), 0, None, [5]) == fixture["split_unreadable_not_held"]
+    assert paper_actions.action_not_applied_words("AAA", "stock dividend", WED, 10, 45.0) == fixture["action_not_applied_held"]
+    assert paper_actions.action_not_applied_words("AAA", "unit split", WED, 0, None) == fixture["action_not_applied_not_held"]
+    assert paper_actions.dividend_no_amount_words("AAA", WED) == fixture["dividend_no_amount"]

@@ -13,21 +13,37 @@ from datetime import timedelta
 
 import pytest
 
-from sigmarail_lab.v3 import morning_splits, paper_actions
+from sigmarail_lab.v3 import morning_splits, paper_actions, paper_corporate_actions
 from sigmarail_lab.v3.decision import OrderIntent
 from sigmarail_lab.v3.live_protection import Waiting
-from sigmarail_lab.v3.morning_splits import ListedSplit
+from sigmarail_lab.v3.morning_splits import (
+    ListedSplit,
+    MorningList,
+    UnappliedAction,
+    UnreadableSplit,
+)
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_paper_account import (  # noqa: F401
-    FRI, MON, THU, WED, _alerts, _decided, _decides, _lines, _sessions, paper)
+    FRI,
+    MON,
+    THU,
+    WED,
+    _alerts,
+    _decided,
+    _decides,
+    _lines,
+    _sessions,
+    paper,
+)
 
 TUE = WED - timedelta(days=1)
 STOP_10 = [("stop", "AAA", -10, "2025-06-04")]
 
 
-def _list(world, day, *splits, since=None):
-    morning_splits.write_list(world.project, day, since or WED - timedelta(days=30),
-                              tuple(ListedSplit(*split) for split in splits))
+def _list(world, day, *splits, since=None, unreadable=(), unapplied=()):
+    morning_splits.write_list(world.project, day, since or WED - timedelta(days=30), MorningList(
+        tuple(ListedSplit(*split) for split in splits), tuple(UnreadableSplit(*u) for u in unreadable),
+        tuple(UnappliedAction(*a) for a in unapplied)))
 
 
 def _no_list(world, *days):
@@ -71,6 +87,13 @@ def _moved(world):
     """The broker accepts the replaced stop."""
     for order_id in sorted(world.broker.pending_update):
         world.broker.confirm_update(order_id)
+
+
+def _no_exit(monkeypatch):
+    """What the engine says as it ends its process, which goes on here."""
+    ended = []
+    monkeypatch.setattr(paper_corporate_actions, "end_process", ended.append)
+    return ended
 
 
 def _messages(world, kind):
@@ -124,15 +147,45 @@ def test_a_stop_in_the_middle_of_a_split_leaves_a_saved_account_that_applies_it_
 
     def stops(*note):
         raise RuntimeError("stopped")
-    first.algorithm._note_split = stops
+    note, first.algorithm._note_split = first.algorithm._note_split, stops
+    ended = _no_exit(monkeypatch)
     with pytest.raises(RuntimeError, match="stopped"):
         first.algorithm._protection_pass()
-    first.algorithm._account.save()
-    assert first.saved()["holdings"][0]["quantity"] == 10
+    assert ended == ["SigmaRail v3: the morning's splits couldn't be applied in full, so the engine stops and its "
+                     "restart applies all of it (RuntimeError: stopped)"]
+    # Were the process to go on, it would apply, save and fill nothing.
+    first.algorithm._note_split = note
+    first.trade("AAA", "09:30", 24.0, 24.0, 24.0, 24.0, day=THU)
+    first.run(THU, "09:02", "09:32")
+    assert first.amounts()[2] == {"AAA": 20} and first.fills == []
+    assert first.saved()["holdings"][0]["quantity"] == 10 and _messages(first, "split_applied") == []
 
     again = paper(THU, "09:05")
     again.algorithm._protection_pass()
     assert again.amounts() == (1000.0, 0.0, {"AAA": 20})
+
+
+def test_a_reverse_split_that_leaves_no_share_says_so_with_its_cash_and_nothing_of_a_stop(paper):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, (THU, "AAA", 1, 20))
+    first.at(THU, "09:01")
+    first.algorithm._protection_pass()
+    assert first.amounts() == (1500.0, 0.0, {})  # half a share at 1,000
+    assert _messages(first, "split_applied") == [
+        "AAA: a 1-for-20 split took effect on 2025-06-05. The strategy's 10 shares came to less than one new share, so "
+        "it now holds none. $500.00 was added to its cash instead. This isn't a trade: no order was placed. You don't "
+        "need to do anything."]
+
+
+def test_a_reverse_split_without_a_price_says_no_cash_was_added(paper):  # noqa: F811
+    first = _held(paper)
+    first.algorithm._set_lean_price(first.algorithm._symbols["AAA"], 0.0)
+    _list(first, THU, (THU, "AAA", 1, 20))
+    first.at(THU, "09:01")
+    first.algorithm._protection_pass()
+    assert first.amounts() == (1000.0, 0.0, {})
+    assert ["No cash was added, because SigmaRail has no price for AAA." in m
+            for m in _messages(first, "split_applied")] == [True]
 
 
 def test_a_waiting_sale_is_rescaled_once(paper):  # noqa: F811
@@ -219,6 +272,128 @@ def test_a_day_without_a_list_trades_nothing_with_one_alert_and_the_next_list_co
     assert [(kind, shares) for _, kind, shares, _ in again.fills] == [("protective_stop", -20)]
 
 
+# ----- a split that can't be read -------------------------------------------------------------------
+
+
+def _unread_thursday(paper):  # noqa: F811
+    """AAA's split of Thursday can't be read; BBB's can. AAA's price is already in new shares."""
+    first = _held(paper, BBB=4)
+    _security(first, "BBB").Price = 20.0
+    _list(first, THU, (THU, "BBB", 2, 1), unreadable=[("AAA", THU, "figures")])
+    first.trade("AAA", "09:30", 24.0, 24.0, 24.0, 24.0, day=THU)
+    first.trade("BBB", "09:30", 10.0, 10.0, 10.0, 10.0, day=THU)
+    first.at(THU, "09:01")
+    first.algorithm._protection_pass()
+    return first
+
+
+def test_a_split_that_cant_be_read_stops_only_its_ticker_that_day_with_one_alert(paper):  # noqa: F811
+    first = _unread_thursday(paper)
+    first.place("moo", 3)
+    first.place("moo", 1, "BBB")
+    first.run(THU, "09:24", "09:33")
+    assert [(kind, shares) for _, kind, shares, _ in first.fills] == [("moo", 1)]
+    assert first.amounts()[2] == {"AAA": 10, "BBB": 9}
+    words = ("AAA doesn't trade on 2025-06-05. The split listed for it on 2025-06-05 has figures that can't be read, so "
+             "SigmaRail can't apply it. Other stocks aren't affected. The strategy still holds 10 shares, and that count "
+             "doesn't include the split. Its protective stop at $45.00 doesn't act that day: it won't sell, even if its "
+             "price is reached. Its order to buy 3 shares doesn't fill that day. Tell whoever runs the server before the "
+             "next session.")
+    assert _messages(first, "split_unreadable") == [words] and _messages(first, "far_open") == []
+    again = paper(THU, "09:40", first.trades)
+    again.run(THU, "09:40", "09:42")
+    assert _messages(again, "split_unreadable") == [words]
+
+
+def test_the_next_list_applies_the_split_once_it_can_be_read_and_the_ticker_trades(paper):  # noqa: F811
+    first = _unread_thursday(paper)
+    first.run(THU, "09:24", "09:33")
+    _file(first, THU, closes={"AAA": 24.0, "BBB": 10.0},
+          actions={"AAA": [("split", 2.0), ("dividend", 0.1)], "BBB": [("split", 2.0)]})
+    assert first.algorithm._actions.record.ask_from() == THU
+    _list(first, FRI, (THU, "AAA", 2, 1), (THU, "BBB", 2, 1), since=THU)  # BBB's again: applied already
+    again = paper(FRI, "09:01", first.trades)
+    again.algorithm._protection_pass()
+    _moved(again)
+    assert again.amounts()[2] == {"AAA": 20, "BBB": 8} and (20, 22.5) in again.stops()
+    _settle(again, THU)
+    assert _messages(again, "split_not_applied") == [] and again.amounts()[0] == 1002.0  # 20 x 0.10
+    again.trade("AAA", "09:30", 22.0, 22.0, 22.0, 22.0, day=FRI)
+    again.run(FRI, "09:29", "09:32")
+    assert [(kind, shares) for _, kind, shares, _ in again.fills] == [("protective_stop", -20)]
+    assert _messages(again, "split_applied")[-1] == paper_actions.split_applied_words("AAA", THU, 2, 1, 10, 20, 45.0, 22.5)
+
+
+def test_a_split_still_unreadable_the_next_morning_keeps_the_ticker_stopped(paper):  # noqa: F811
+    first = _unread_thursday(paper)
+    first.run(THU, "09:24", "09:33")
+    _list(first, FRI, unreadable=[("AAA", THU, "figures")], since=THU)
+    first.trade("AAA", "09:30", 24.0, 24.0, 24.0, 24.0, day=FRI)
+    first.run(FRI, "09:01", "09:33")
+    assert first.fills == [] and first.stops()[0] == (10, 45.0)
+    assert len(_messages(first, "split_unreadable")) == 2  # one a session
+    _file(first, THU, closes={"AAA": 24.0})  # settled without the split: the old stop still can't fill
+    _settle(first, THU)
+    _list(first, MON, (THU, "AAA", 2, 1), since=THU)
+    first.trade("AAA", "09:30", 24.0, 24.0, 24.0, 24.0, day=MON)
+    first.run(MON, "09:01", "09:33")
+    assert first.amounts()[2] == {"AAA": 20, "BBB": 8} and first.fills == []
+
+
+def test_an_unreadable_split_of_a_ticker_neither_held_nor_ordered_raises_no_alert(paper):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, unreadable=[("BBB", None, "figures"), ("ZZZ", THU, "two_splits")])
+    first.trade("AAA", "09:30", 44.0, 44.0, 44.0, 44.0, day=THU)
+    first.run(THU, "09:01", "09:33")
+    assert [(kind, shares) for _, kind, shares, _ in first.fills] == [("protective_stop", -10)]
+    assert _messages(first, "split_unreadable") == []
+
+
+# ----- a stock dividend or a unit split --------------------------------------------------------------
+
+
+def test_a_stock_dividend_stops_a_held_ticker_for_the_rest_of_the_run_with_one_alert(paper):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, unapplied=[(THU, "AAA", "stock dividend")])
+    first.trade("AAA", "09:30", 44.0, 44.0, 44.0, 44.0, day=THU)
+    first.trade("AAA", "09:30", 44.0, 44.0, 44.0, 44.0, day=FRI)
+    first.run(THU, "09:01", "09:33")
+    _file(first, THU, closes={"AAA": 44.0}, actions={"AAA": [("split", 1.05)]})
+    again = paper(FRI, "09:01", first.trades)
+    again.algorithm._protection_pass()
+    _settle(again, THU)
+    again.run(FRI, "09:01", "09:33")
+    assert again.fills == [] and again.amounts() == (1000.0, 0.0, {"AAA": 10})
+    assert _messages(again, "split_not_applied") == []
+    assert _messages(again, "action_not_applied") == [
+        "AAA: a stock dividend is listed for 2025-06-05. A paper run doesn't apply one, so the strategy's count of 10 "
+        "shares may be wrong. SigmaRail has stopped trading AAA for the rest of this run. No order in it fills. Its "
+        "protective stop at $45.00 no longer sells, even if its price is reached. The shares stay in the account. To "
+        "trade AAA again, start a new paper run."]
+
+
+@pytest.mark.parametrize("ordered", [True, False])
+def test_a_unit_split_stops_a_ticker_that_isnt_held_only_when_it_was_ordered_that_day(paper, ordered):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, unapplied=[(THU, "BBB", "unit split")])
+    first.at(THU, "09:01")
+    first.algorithm._protection_pass()
+    if ordered:
+        first.place("moo", 2, "BBB")
+    first.trade("BBB", "09:30", 20.0, 20.0, 20.0, 20.0, day=THU)
+    first.trade("BBB", "09:30", 20.0, 20.0, 20.0, 20.0, day=FRI)
+    first.run(THU, "09:24", "09:33")
+    assert first.fills == [] and _messages(first, "action_not_applied") == ([
+        "BBB: a unit split is listed for 2025-06-05. A paper run doesn't apply one, so SigmaRail has stopped trading BBB "
+        "for the rest of this run. The strategy holds none of it, and its order doesn't fill. You don't need to do "
+        "anything."] if ordered else [])
+    first.at(FRI, "09:01")
+    first.algorithm._protection_pass()
+    first.place("moo", 2, "BBB")
+    first.run(FRI, "09:24", "09:33")
+    assert [shares for *_, shares, _ in first.fills] == ([] if ordered else [2])
+
+
 # ----- an open far from the last close ---------------------------------------------------------------
 
 
@@ -277,12 +452,70 @@ def test_a_dividend_is_added_once_for_the_shares_held_before_the_open(paper):  #
     assert again.amounts()[0] == 906.0
 
 
-def test_a_dividend_of_unknown_amount_adds_nothing(paper):  # noqa: F811
+def test_a_dividend_of_unknown_amount_adds_nothing_and_says_so_once(paper):  # noqa: F811
     first = _held(paper)
     _file(first, WED, closes={"AAA": 50.0}, actions={"AAA": [("dividend", None)]})
     first.at(THU, "09:01")
     _settle(first, WED)
+    _settle(first, WED)
     assert first.amounts()[0] == 1000.0
+    assert _messages(first, "dividend_no_amount") == [
+        "AAA: a dividend is listed for 2025-06-04, but its amount isn't known. No cash is added for it. If the amount "
+        "arrives later, another alert says so, but it isn't added to this run's cash. You don't need to do anything now."]
+
+
+def test_an_error_between_two_dividends_pays_neither_and_the_restart_pays_both_once(paper, monkeypatch):  # noqa: F811
+    first = _held(paper, BBB=4)
+    _file(first, WED, closes={"AAA": 50.0, "BBB": 20.0},
+          actions={"AAA": [("dividend", 0.5)], "BBB": [("dividend", 0.25)]})
+    first.at(THU, "09:01")
+    ended, pay = _no_exit(monkeypatch), first.algorithm._actions._pay
+
+    def stops(day, ticker, *paid):
+        if ticker == "BBB":
+            raise RuntimeError("stopped")
+        pay(day, ticker, *paid)
+    first.algorithm._actions._pay = stops
+    with pytest.raises(RuntimeError, match="stopped"):
+        _settle(first, WED)
+    first.algorithm._account.save()
+    assert len(ended) == 1
+    again = paper(THU, "09:05")
+    _settle(again, WED)
+    assert again.amounts()[0] == 1006.0
+
+
+def _index(world, *kinds):
+    return [line for line in world.algorithm._read_paper_index() if line["kind"] in kinds]
+
+
+def test_each_split_and_dividend_has_one_line_in_the_sessions_index_also_after_a_crash(paper, monkeypatch):  # noqa: F811
+    first = _held(paper)
+    _list(first, THU, (THU, "AAA", 2, 1))
+    first.at(THU, "09:01")
+    first.algorithm._protection_pass()
+    _file(first, WED, closes={"AAA": 50.0})
+    _file(first, THU, closes={"AAA": 25.0}, actions={"AAA": [("dividend", 0.1), ("split", 2.0)]})
+    split = {"kind": "split", "session": "2025-06-05", "symbol": "AAA", "split_factor": 0.5, "reference_price": 50.0,
+             "quantity_after": 20, "cash_after": 1000.0}
+    dividend = {"kind": "dividend", "session": "2025-06-05", "symbol": "AAA", "distribution": 0.1,
+                "reference_price": None, "quantity_after": 20, "cash_after": 1002.0}
+    assert _index(first, "split", "dividend") == [split]
+    first.at(FRI, "09:01")
+    first.algorithm._protection_pass()
+    append = first.algorithm._append_paper_index
+
+    def written_then_stopped(line):
+        append(line)
+        raise OSError("stopped")
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", written_then_stopped)
+    with pytest.raises(OSError, match="stopped"):
+        _settle(first, THU)
+    assert first.saved()["corporate_actions"]["lines"] == [dividend]
+    again = paper(FRI, "09:05")
+    again.algorithm._protection_pass()
+    assert _index(again, "split", "dividend") == [split, dividend]
+    assert again.saved()["corporate_actions"]["lines"] == []
 
 
 def test_a_split_in_both_the_list_and_the_data_file_is_applied_once(paper):  # noqa: F811

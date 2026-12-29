@@ -1811,6 +1811,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._morning_splits(now)  # first: everything after it reads today's shares
             self._settle_cash(now)
             self._record_missed_sessions(now)
+            self._actions.check_orders(now)
         protection.reconcile_all(minute=True)
         if account is not None:
             account.pass_over()

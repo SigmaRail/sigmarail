@@ -153,7 +153,7 @@ def paper(harness, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(harness, "_PROJECT_ROOT", tmp_path / "PROJECT")
     for days in range(14):  # each morning's list has no split, unless a test writes another
         day = WED + timedelta(days=days)
-        morning_splits.write_list(tmp_path / "PROJECT", day, WED - timedelta(days=30), ())
+        morning_splits.write_list(tmp_path / "PROJECT", day, WED - timedelta(days=30), morning_splits.MorningList())
     for name in ("RESULTS_DIR", "MONITOR_DIR"):
         monkeypatch.setattr(harness, name, tmp_path / name)
         (tmp_path / name).mkdir()
@@ -394,25 +394,27 @@ def test_a_buy_that_filled_in_part_keeps_its_fill_and_never_fills_again(paper):
     assert [(line[2], line[3], line[4]) for line in _expired(again)] == [("BBB", 10, "canceled")]
 
 
-def test_a_stop_whose_sold_shares_a_reverse_split_rounds_to_none_is_saved_and_never_sells_again(paper):
+def test_a_stop_sold_in_part_before_a_reverse_split_is_replaced_and_never_sells_again(paper):
     first = _decided(paper, stops={"AAA": 45.0}, AAA=30)
     _limit_of_4(first)
     first.trade("AAA", "09:30", 44.0, 44.5, 43.5, 44.0)
     first.run(WED, "09:29", "09:33")
     assert first.amounts() == (0.0, 176.0, {"AAA": 26})
 
-    first.algorithm._rescale_open_orders("AAA", 10.0)  # 1-for-10: 26 shares become 2, and the 4 sold become none
-    first.broker.positions["AAA"] = 2
-    first.algorithm._runtime.book.positions["AAA"].stop = 450.0
-    first.algorithm._save_state()
-    saved = first.saved()
-    assert [(h["ticker"], h["quantity"]) for h in saved["holdings"]] == [("AAA", 2)]
-    assert [(o["quantity"], o["fill_quantity"], o["stop"]) for o in saved["orders"]] == [(-2, 0, 450.0)]
+    listed = morning_splits.MorningList((morning_splits.ListedSplit(THU, "AAA", 1.0, 10.0),))
+    morning_splits.write_list(first.project, THU, WED - timedelta(days=30), listed)
+    first.at(THU, "09:01")
+    for _ in range(3):
+        first.algorithm._protection_pass()
+        for order_id in sorted(first.broker.pending_cancel):
+            first.broker.confirm_cancel(order_id)
+    # 26 shares become 2, and 0.6 of one at 440 is cash. The 4 sold settle later.
+    assert first.amounts() == (pytest.approx(264.0), 176.0, {"AAA": 2}) and first.stops() == [(2, 450.0)]
 
-    again = paper(WED, "11:00")
-    again.trade("AAA", "11:01", 430.0, 435.0, 425.0, 430.0)
-    again.run(WED, "11:00", "11:05")
-    assert again.fills == [] and again.amounts() == (0.0, 176.0, {"AAA": 2})
+    again = paper(THU, "09:35")
+    again.trade("AAA", "09:36", 460.0, 465.0, 455.0, 460.0, day=THU)
+    again.run(THU, "09:35", "09:38")
+    assert again.fills == [] and again.amounts() == (pytest.approx(440.0), 0.0, {"AAA": 2}) and again.stops() == [(2, 450.0)]
 
 
 # ----- crashes ---------------------------------------------------------------------------------------
