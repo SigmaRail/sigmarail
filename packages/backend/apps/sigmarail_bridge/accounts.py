@@ -57,7 +57,9 @@ FLOWS = (
 #: Flows that only come in, and flows that only go out. A transfer may be either.
 INWARD = ("CONTRIBUTION", "EXTERNAL_ASSET_TRANSFER_IN")
 OUTWARD = ("WITHDRAWAL", "DISTRIBUTION", "EXTERNAL_ASSET_TRANSFER_OUT")
-#: One fund swapped for another inside the account: part of the return when no cash moved.
+#: The two legs of one fund swapped for another inside the account: part of the return when no cash
+#: moved and both legs are in the same account between the same two sessions. A leg alone is shares
+#: that left or arrived, which would read as a loss or a gain.
 SWAPS = ("EXCHANGE DELIVERED OUT", "EXCHANGE RECEIVED IN")
 #: A kind the brokerage uses for several things, told apart by the description it gives.
 ADJUSTMENT = "ADJUSTMENT"
@@ -162,7 +164,8 @@ def stored_accounts(client) -> dict[str, Any]:
     for account_id, kind, amount, description, currency, day in client.query(
         _ACTIVITIES, parameters={"in_return": list(IN_RETURN)}
     ).result_rows:
-        activities[account_id].append((_moved(kind, amount, description, currency), day))
+        leg = kind if kind in SWAPS else None
+        activities[account_id].append((_moved(kind, amount, description, currency), day, leg))
     positions, balances, synced = defaultdict(list), defaultdict(list), {}
     for account_id, at, *position in client.query(_POSITIONS).result_rows:
         positions[account_id].append(position)
@@ -333,7 +336,8 @@ def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
         net: float | None = 0.0
         if index:
             earlier = kept[index - 1][0]
-            for amount, moved in activities:
+            legs = set()
+            for amount, moved, leg in activities:
                 if moved is not None and not earlier < moved <= day:
                     continue
                 # An activity with no date could belong to any session.
@@ -341,5 +345,9 @@ def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
                     net = None
                 else:
                     net += amount
+                    legs.add(leg)
+            # A swap's leg without the other is not a swap.
+            if legs - {None} not in (set(), set(SWAPS)):
+                net = None
         sessions.append({"date": day.isoformat(), "value": value, "net_deposits": net, "spy_close": benchmark.get(day)})
     return sessions

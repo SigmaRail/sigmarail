@@ -348,18 +348,46 @@ def tuesday(store, kind, amount, **stored):
     return [point["net_deposits"] for point in one(store)["sessions"]]
 
 
+OUT, IN = "EXCHANGE DELIVERED OUT", "EXCHANGE RECEIVED IN"
+
+
 @pytest.mark.parametrize(
-    ("kind", "amount", "net"),
+    ("legs", "nets"),
     [
-        ("EXCHANGE DELIVERED OUT", 0.0, 4.0),
-        ("EXCHANGE RECEIVED IN", 0.0, 4.0),
-        ("EXCHANGE DELIVERED OUT", -25.0, None),
-        ("EXCHANGE RECEIVED IN", 25.0, None),
-        ("EXCHANGE RECEIVED IN", None, None),
+        # Both legs between the same two sessions, with no cash moved.
+        ([(OUT, 0.0, 3), (IN, 0.0, 3)], [0.0, 4.0, 0.0]),
+        # A leg alone is shares that left or arrived.
+        ([(OUT, 0.0, 3)], [0.0, None, 0.0]),
+        ([(IN, 0.0, 3)], [0.0, None, 0.0]),
+        # The legs on either side of a session are two lone legs.
+        ([(OUT, 0.0, 3), (IN, 0.0, 4)], [0.0, None, None]),
+        # Cash moved, or the amount is not stated.
+        ([(OUT, -25.0, 3), (IN, 0.0, 3)], [0.0, None, 0.0]),
+        ([(OUT, 0.0, 3), (IN, 25.0, 3)], [0.0, None, 0.0]),
+        ([(OUT, 0.0, 3), (IN, None, 3)], [0.0, None, 0.0]),
     ],
+    ids=["both legs", "delivered alone", "received alone", "different sessions", "cash out", "cash in", "no amount"],
 )
-def test_one_fund_swapped_for_another_is_part_of_the_return_only_when_no_cash_moved(store, kind, amount, net):
-    assert tuesday(store, kind, amount) == [0.0, net, 0.0]
+def test_one_fund_swapped_for_another_is_part_of_the_return_only_with_both_legs_and_no_cash(store, legs, nets):
+    store.account("acct-d", "Dune Income")
+    store.values("acct-d", {MON: 100.0, TUE: 110.0, WED: 120.0})
+    for kind, amount, day in legs:
+        store.activity("acct-d", kind, amount, utc(2026, 3, day))
+    store.activity("acct-d", "CONTRIBUTION", 4.0, utc(2026, 3, 3, 15, 0))
+
+    assert [point["net_deposits"] for point in one(store)["sessions"]] == nets
+
+
+def test_the_legs_of_a_swap_in_different_accounts_are_two_lone_legs(store):
+    for account_id, name, kind in (("acct-a", "Alder Growth", OUT), ("acct-b", "Brook Income", IN)):
+        store.account(account_id, name)
+        store.values(account_id, {MON: 100.0, TUE: 110.0, WED: 120.0})
+        store.activity(account_id, kind, 0.0, utc(2026, 3, 3))
+
+    assert [[point["net_deposits"] for point in account["sessions"]] for account in read(store)["accounts"]] == [
+        [0.0, None, 0.0],
+        [0.0, None, 0.0],
+    ]
 
 
 @pytest.mark.parametrize(
