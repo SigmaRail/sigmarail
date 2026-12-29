@@ -1,0 +1,452 @@
+"""``stored_accounts``: the stored brokerage accounts as the Dashboard reads them (issue 1659).
+
+The reads run on a ClickHouse server this file starts, on tables filled with made-up accounts
+(skipped where the binary isn't installed; CI installs it). Who may read is in test_accounts_access.py.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+from contextlib import closing
+from datetime import date, datetime, timezone
+
+import clickhouse_connect
+import pytest
+from sigmarail.broker_sync.normalize import EMPTY_SNAPSHOT_TICKER
+
+from apps.sigmarail_bridge.accounts import stored_accounts
+
+SERVER_CONFIG = """<clickhouse>
+  <logger><level>warning</level><console>1</console></logger>
+  <listen_host>127.0.0.1</listen_host><http_port>{port}</http_port>
+  <path>{folder}/data/</path><tmp_path>{folder}/tmp/</tmp_path>
+  <mark_cache_size>5368709120</mark_cache_size>
+  <user_directories><users_xml><path>{folder}/users.xml</path></users_xml></user_directories>
+</clickhouse>"""
+SERVER_USERS = """<clickhouse>
+  <profiles><default/></profiles><quotas><default/></quotas>
+  <users>
+    <default><password/><networks><ip>127.0.0.1</ip></networks><profile>default</profile><quota>default</quota></default>
+  </users>
+</clickhouse>"""
+#: The columns the account sync writes that the reader uses, typed as the stored tables type them.
+TABLES = {
+    "broker_accounts": """(id String, name String, number String, institution_name LowCardinality(String),
+        is_paper UInt8, balance String, payload String, execution_tier LowCardinality(String),
+        tracked_portfolio_slug LowCardinality(String), sync_enabled UInt8, updated_at DateTime64(3, 'UTC'))
+        ENGINE = ReplacingMergeTree(updated_at) ORDER BY (id)""",
+    "broker_equity_daily": """(account_id String, date Date, total_equity Float64, source LowCardinality(String),
+        updated_at DateTime64(3, 'UTC')) ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, date)""",
+    "broker_activities": """(account_id String, id String, type LowCardinality(String),
+        trade_date Nullable(DateTime64(3, 'UTC')), settlement_date Nullable(DateTime64(3, 'UTC')),
+        amount Nullable(Float64), updated_at DateTime64(3, 'UTC'))
+        ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, id, coalesce(trade_date, updated_at))""",
+    "broker_positions": """(account_id String, snapshot_at DateTime64(3, 'UTC'), symbol String,
+        units Nullable(Float64), price Nullable(Float64), average_purchase_price Nullable(Float64),
+        cash_equivalent UInt8, currency Nullable(String), updated_at DateTime64(3, 'UTC'))
+        ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, snapshot_at, cityHash64(symbol))""",
+    "broker_balances": """(account_id String, snapshot_at DateTime64(3, 'UTC'), currency String,
+        cash Nullable(Float64), updated_at DateTime64(3, 'UTC'))
+        ENGINE = ReplacingMergeTree(updated_at) ORDER BY (account_id, snapshot_at, cityHash64(currency))""",
+    "daily_prices": """(ticker String, date Date, close Nullable(Float64), closeunadj Nullable(Float64),
+        lastupdated DateTime DEFAULT now()) ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date)""",
+}
+
+FRI, SAT, SUN = date(2026, 2, 27), date(2026, 2, 28), date(2026, 3, 1)
+MON, TUE, WED, THU = date(2026, 3, 2), date(2026, 3, 3), date(2026, 3, 4), date(2026, 3, 5)
+NEXT_FRI, NEXT_SAT = date(2026, 3, 6), date(2026, 3, 7)
+#: The sync that wrote the newest holdings and cash, and one before it.
+SYNCED = datetime(2026, 3, 6, 19, 45, 2, tzinfo=timezone.utc)
+BEFORE = datetime(2026, 3, 5, 20, 0, 0, tzinfo=timezone.utc)
+
+
+def utc(*parts):
+    return datetime(*parts, tzinfo=timezone.utc)
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    if shutil.which("clickhouse") is None:
+        if os.environ.get("GITHUB_ACTIONS"):
+            pytest.fail("CI must have the clickhouse binary")
+        pytest.skip("needs the clickhouse binary")
+    folder = tmp_path_factory.mktemp("clickhouse")
+    with closing(socket.socket()) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    (folder / "config.xml").write_text(SERVER_CONFIG.format(port=port, folder=folder))
+    (folder / "users.xml").write_text(SERVER_USERS)
+    with (folder / "server.log").open("w") as log:
+        process = subprocess.Popen(  # noqa: S603
+            [shutil.which("clickhouse"), "server", f"--config-file={folder}/config.xml"],
+            cwd=folder,
+            stdout=log,
+            stderr=log,
+        )
+        try:
+            deadline = time.monotonic() + 60
+            while True:
+                try:
+                    clickhouse_connect.get_client(host="127.0.0.1", port=port, username="default").close()
+                    break
+                except Exception:
+                    if process.poll() is not None or time.monotonic() > deadline:
+                        pytest.fail("ClickHouse didn't start: " + (folder / "server.log").read_text()[-2000:])
+                    time.sleep(0.2)
+            yield port
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=30)
+
+
+class Store:
+    def __init__(self, client):
+        self.client = client
+
+    def add(self, table, *rows):
+        columns = list(dict.fromkeys(name for row in rows for name in row))
+        self.client.insert(table, [[row.get(name) for name in columns] for row in rows], column_names=columns)
+
+    def account(self, account_id, name, *, money="USD", written=SYNCED, **values):
+        balance = {"total": {"amount": 1.0, "currency": money}} if money else {}
+        row = {
+            "id": account_id,
+            "name": name,
+            "number": f"NUMBER-{account_id}",
+            "institution_name": "",
+            "is_paper": 0,
+            "balance": json.dumps(balance),
+            "payload": json.dumps({"raw": f"RAW-{account_id}"}),
+            "execution_tier": "production",
+            "tracked_portfolio_slug": "",
+            "sync_enabled": 1,
+            "updated_at": written,
+        }
+        self.add("broker_accounts", {**row, **values})
+
+    def values(self, account_id, by_day, *, source="balance_history", written=SYNCED):
+        self.add(
+            "broker_equity_daily",
+            *(
+                {"account_id": account_id, "date": day, "total_equity": value, "source": source, "updated_at": written}
+                for day, value in by_day.items()
+            ),
+        )
+
+    def activity(self, account_id, kind, amount, at, *, settled=None):
+        self.add(
+            "broker_activities",
+            {
+                "account_id": account_id,
+                "id": f"{account_id}-{kind}-{at or settled}",
+                "type": kind,
+                "trade_date": at,
+                "settlement_date": settled,
+                "amount": amount,
+                "updated_at": SYNCED,
+            },
+        )
+
+    def position(
+        self, account_id, symbol, units, price, *, paid=None, at=SYNCED, cash_like=0, money="USD", **instrument
+    ):
+        self.add(
+            "broker_positions",
+            {
+                "account_id": account_id,
+                "snapshot_at": at,
+                "symbol": json.dumps({"symbol": {"symbol": symbol, "kind": "etf", **instrument}}),
+                "units": units,
+                "price": price,
+                "average_purchase_price": paid,
+                "cash_equivalent": cash_like,
+                "currency": json.dumps({"code": money}) if money else None,
+                "updated_at": at,
+            },
+        )
+
+    def cash(self, account_id, cash, *, at=SYNCED, money="USD"):
+        self.add(
+            "broker_balances",
+            {
+                "account_id": account_id,
+                "snapshot_at": at,
+                "currency": json.dumps({"code": money}),
+                "cash": cash,
+                "updated_at": at,
+            },
+        )
+
+    def prices(self, ticker, by_day):
+        self.add(
+            "daily_prices",
+            *(
+                {"ticker": ticker, "date": day, "close": close, "closeunadj": closeunadj}
+                for day, (close, closeunadj) in by_day.items()
+            ),
+        )
+
+
+@pytest.fixture
+def store(server):
+    with closing(clickhouse_connect.get_client(host="127.0.0.1", port=server, username="default")) as admin:
+        admin.command("DROP DATABASE IF EXISTS accounts SYNC")
+        admin.command("CREATE DATABASE accounts")
+    client = clickhouse_connect.get_client(host="127.0.0.1", port=server, username="default", database="accounts")
+    for table, columns in TABLES.items():
+        client.command(f"CREATE TABLE {table} {columns}")
+    with closing(client):
+        found = Store(client)
+        # SPY has a close on every weekday from FRI to THU, and none after.
+        found.prices(
+            "SPY",
+            {FRI: (99.0, 99.0), MON: (100.0, 100.0), TUE: (102.0, 102.0), WED: (101.0, 101.0), THU: (104.0, 104.0)},
+        )
+        yield found
+
+
+def read(store):
+    return stored_accounts(store.client)
+
+
+def one(store):
+    (account,) = read(store)["accounts"]
+    return account
+
+
+def session(day, value, net_deposits, spy_close):
+    return {"date": day.isoformat(), "value": value, "net_deposits": net_deposits, "spy_close": spy_close}
+
+
+def holding(symbol, value, today, cost):
+    return {
+        "symbol": symbol,
+        "value": value,
+        "today": today,
+        "cost": cost,
+        "bought_on": None,
+        "spy_close_at_buy": None,
+        "yearly_dividends": None,
+        "deployment_id": None,
+    }
+
+
+# --- which accounts, and what is never returned -----------------------------------------------------------
+
+
+def test_no_stored_account_is_an_empty_list_with_the_latest_priced_session(store):
+    assert read(store) == {"synced_at": None, "priced_on": "2026-03-05", "accounts": []}
+
+
+def test_only_accounts_the_sync_keeps_are_returned_and_never_a_number_or_raw_record(store):
+    store.account("acct-b", "Brook Savings", institution_name="Northfield Brokerage")
+    store.account("acct-a", "Old Name", written=BEFORE)
+    store.account("acct-a", "Alder Growth")
+    store.account("acct-p", "Practice", is_paper=1, institution_name="Northfield Brokerage")
+    store.account("acct-q", "Practice Two", execution_tier="broker_paper")
+    store.account(
+        "followed", "Someone Else", tracked_portfolio_slug="someone", sync_enabled=0, execution_tier="simulated"
+    )
+    store.account("followed-2", "Someone Synced", tracked_portfolio_slug="someone")
+    store.account("off", "Switched Off", sync_enabled=0)
+
+    answer = read(store)
+
+    assert [(a["name"], a["broker"], a["paper"]) for a in answer["accounts"]] == [
+        ("Alder Growth", None, False),
+        ("Brook Savings", "Northfield Brokerage", False),
+        ("Practice", None, True),
+        ("Practice Two", None, True),
+    ]
+    assert answer["accounts"][0] == {
+        "account_id": hashlib.sha256(b"acct-a").hexdigest()[:16],
+        "name": "Alder Growth",
+        "broker": None,
+        "paper": False,
+        "synced_at": None,
+        "sessions": [],
+        "cash": None,
+        "holdings": [],
+    }
+    served = json.dumps(answer)
+    assert "NUMBER-" not in served and "RAW-" not in served and "acct-" not in served
+
+
+# --- value per session, deposits and withdrawals ----------------------------------------------------------
+
+
+def test_sessions_keep_the_brokerage_closes_of_market_days_and_take_deposits_out(store):
+    store.account("acct-a", "Alder Growth")
+    store.values("acct-a", {TUE: 1.0}, written=BEFORE)
+    # FRI is before the account held anything; SAT and SUN are no sessions; NEXT_FRI's is a value at sync time.
+    store.values("acct-a", {FRI: 0.0, SAT: 0.0, SUN: 990.0, MON: 1000.0, TUE: 1600.0, WED: 1616.0, THU: 1500.0})
+    store.values("acct-a", {NEXT_FRI: 1550.0}, source="snapshot")
+    store.activity("acct-a", "CONTRIBUTION", 1000.0, utc(2026, 3, 2))
+    store.activity("acct-a", "CONTRIBUTION", 500.0, utc(2026, 3, 3))
+    store.activity("acct-a", "DIVIDEND", 16.0, utc(2026, 3, 4, 15, 0))
+    # 02:30 UTC on Thursday is 21:30 on Wednesday in New York.
+    store.activity("acct-a", "WITHDRAWAL", -100.0, utc(2026, 3, 5, 2, 30))
+    store.activity("acct-a", "FEE", -2.0, utc(2026, 3, 5, 15, 0))
+
+    assert one(store)["sessions"] == [
+        session(MON, 1000.0, 0.0, 100.0),
+        session(TUE, 1600.0, 500.0, 102.0),
+        session(WED, 1616.0, -100.0, 101.0),
+        session(THU, 1500.0, 0.0, 104.0),
+    ]
+
+
+def test_a_flow_on_a_day_with_no_value_counts_at_the_next_session_and_later_weekdays_have_no_spy(store):
+    store.account("acct-d", "Dune Income")
+    store.values("acct-d", {MON: 100.0, TUE: 110.0, THU: 130.0, NEXT_FRI: 140.0, NEXT_SAT: 150.0})
+    store.activity("acct-d", "CONTRIBUTION", 7.0, utc(2026, 3, 4))
+    store.activity("acct-d", "TRANSFER", 2.0, utc(2026, 3, 4))
+    store.activity("acct-d", "DISTRIBUTION", -3.0, None, settled=utc(2026, 3, 6))
+
+    assert one(store)["sessions"] == [
+        session(MON, 100.0, 0.0, 100.0),
+        session(TUE, 110.0, 0.0, 102.0),
+        session(THU, 130.0, 9.0, 104.0),
+        session(NEXT_FRI, 140.0, -3.0, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "amount"),
+    [("JNLC", 5.0), ("ADJUSTMENT", 5.0), ("", 5.0), ("TRANSFER", 0.0), ("TRANSFER", None)],
+    ids=["unknown kind", "another unknown kind", "no kind", "transfer of shares", "transfer with no amount"],
+)
+def test_an_activity_that_cannot_be_read_makes_only_its_session_unknown(store, kind, amount):
+    store.account("acct-d", "Dune Income")
+    store.values("acct-d", {MON: 100.0, TUE: 110.0, WED: 120.0})
+    store.activity("acct-d", kind, amount, utc(2026, 3, 3))
+    store.activity("acct-d", "CONTRIBUTION", 4.0, utc(2026, 3, 3, 15, 0))
+
+    assert one(store)["sessions"] == [
+        session(MON, 100.0, 0.0, 100.0),
+        session(TUE, 110.0, None, 102.0),
+        session(WED, 120.0, 0.0, 101.0),
+    ]
+
+
+def test_an_activity_with_no_date_makes_every_later_session_unknown(store):
+    store.account("acct-d", "Dune Income")
+    store.values("acct-d", {MON: 100.0, TUE: 110.0, WED: 120.0})
+    store.activity("acct-d", "CONTRIBUTION", 4.0, None)
+
+    assert [point["net_deposits"] for point in one(store)["sessions"]] == [0.0, None, None]
+
+
+def test_an_account_that_never_held_anything_keeps_its_last_session_at_zero(store):
+    store.account("acct-b", "Brook Savings")
+    store.values("acct-b", {MON: 0.0, TUE: 0.0, WED: 0.0})
+    store.position("acct-b", EMPTY_SNAPSHOT_TICKER, 0.0, 0.0)
+    store.cash("acct-b", 0.0)
+
+    account = one(store)
+
+    assert account["sessions"] == [session(WED, 0.0, 0.0, 101.0)]
+    assert account["holdings"] == []
+    assert account["cash"] == 0.0
+    assert account["synced_at"] == "2026-03-06T19:45:02Z"
+
+
+def test_an_account_in_another_currency_has_no_sessions_and_no_cash(store):
+    store.account("acct-e", "Elm Abroad", money="CAD")
+    store.account("acct-f", "Fir Unstated", money=None)
+    for account_id in ("acct-e", "acct-f"):
+        store.values(account_id, {MON: 100.0, TUE: 110.0})
+        store.cash(account_id, 40.0)
+
+    assert [(a["name"], a["sessions"], a["cash"]) for a in read(store)["accounts"]] == [
+        ("Elm Abroad", [], None),
+        ("Fir Unstated", [], None),
+    ]
+
+
+# --- holdings and cash ----------------------------------------------------------------------------------------
+
+
+def test_holdings_are_the_newest_snapshot_valued_at_the_stored_close(store):
+    store.account("acct-a", "Alder Growth")
+    store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
+    # BBB has split since: its close is adjusted, and the shares held are worth the unadjusted close.
+    store.prices("BBB", {WED: (80.0, 160.0), THU: (100.0, 200.0)})
+    store.prices("CCC", {WED: (20.0, 20.0), THU: (25.0, 25.0)})
+    store.prices("DDD", {WED: (90.0, 90.0), THU: (99.0, 99.0)})
+    store.prices("GGG", {THU: (12.0, 12.0)})
+    store.position("acct-a", "AAA", 99.0, 51.0, paid=1.0, at=BEFORE)
+    store.position("acct-a", "ZZZ", 1.0, 1.0, at=BEFORE)
+    store.position("acct-a", "AAA", 10.0, 51.0, paid=40.0)
+    store.position("acct-a", "BBB", 2.5, 201.0)
+    store.position("acct-a", "CCC", -4.0, 26.0, paid=30.0)
+    store.position("acct-a", "DDD", 5.0, 10.0, paid=9.0, money="CAD")
+    store.position("acct-a", "EEE", 3.0, 7.0, paid=6.0, money=None)
+    store.position("acct-a", "FFF", 3.0, 7.0)
+    store.position("acct-a", "GGG", None, 12.5, paid=11.0)
+    store.position("acct-a", "MMF", 300.0, 1.0, paid=1.0, cash_like=1, kind="mutualfund")
+    store.position("acct-a", "OPT", 2.0, 3.5, paid=1.0, kind="option")
+    store.cash("acct-a", 9999.0, at=BEFORE)
+    store.cash("acct-a", 450.0)
+
+    answer = read(store)
+    (account,) = answer["accounts"]
+
+    assert account["holdings"] == [
+        holding("AAA", 500.0, 0.25, 400.0),
+        holding("BBB", 500.0, 0.25, None),
+        holding("CCC", -100.0, 0.25, -120.0),
+        # Another currency: its value and cost are unknown, though a symbol of that name has a stored close.
+        holding("DDD", None, None, None),
+        # No stored close, and the brokerage's price is in no stated currency.
+        holding("EEE", None, None, 18.0),
+        # No stored close: the brokerage's own price, in dollars.
+        holding("FFF", 21.0, None, None),
+        # The brokerage gives no number of shares.
+        holding("GGG", None, None, None),
+        holding("MMF", 300.0, None, 300.0),
+        holding("OPT", None, None, None),
+    ]
+    # The brokerage's cash of 450 already contains the 300 in the cash-like fund.
+    assert account["cash"] == 150.0
+    assert account["synced_at"] == "2026-03-06T19:45:02Z"
+    assert (answer["synced_at"], answer["priced_on"]) == ("2026-03-06T19:45:02Z", "2026-03-05")
+
+
+def test_cash_is_unknown_when_a_figure_it_needs_is_missing(store):
+    store.account("acct-a", "Alder Cash In Two Currencies")
+    store.cash("acct-a", 50.0)
+    store.cash("acct-a", 20.0, money="CAD")
+    store.account("acct-b", "Brook Fund Without Price")
+    store.cash("acct-b", 50.0)
+    store.position("acct-b", "MMF", 300.0, None, cash_like=1)
+    store.account("acct-c", "Cedar No Cash Figure")
+    store.cash("acct-c", None)
+    store.account("acct-d", "Dune Borrowed")
+    store.cash("acct-d", -75.5)
+    store.cash("acct-d", 0.0, money="CAD")
+
+    assert [(a["name"], a["cash"]) for a in read(store)["accounts"]] == [
+        ("Alder Cash In Two Currencies", None),
+        ("Brook Fund Without Price", None),
+        ("Cedar No Cash Figure", None),
+        ("Dune Borrowed", -75.5),
+    ]
+
+
+def test_with_one_priced_session_a_holding_has_a_value_and_no_return(store):
+    store.client.command("TRUNCATE TABLE daily_prices")
+    store.prices("SPY", {THU: (104.0, 104.0)})
+    store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
+    store.account("acct-a", "Alder Growth")
+    store.position("acct-a", "AAA", 10.0, 51.0)
+
+    assert one(store)["holdings"] == [holding("AAA", 500.0, None, None)]

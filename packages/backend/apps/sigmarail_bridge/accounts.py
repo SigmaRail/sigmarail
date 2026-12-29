@@ -1,0 +1,307 @@
+"""The stored brokerage accounts, as the Dashboard and the Accounts page read them (issue 1659).
+
+Everything comes from the tables the account sync writes and from the stored daily prices; nothing
+here calls the account provider. The reads use the base tables with ``FINAL``: the older views over
+them turn a missing figure into 0, which this module never does. A figure that can't be worked out
+from what is stored is ``None``.
+
+Rules:
+
+* Accounts: the ones the sync keeps up to date. A followed portfolio of someone else is left out.
+  A paper account is marked, so the page keeps it out of real totals.
+* Value per session: the daily values the brokerage itself reports. A value written at sync time
+  is not a close and is left out. Only market sessions are kept.
+* Deposits and withdrawals are taken out of a return; dividends, interest, fees and trades stay in
+  it. An activity of a kind this module doesn't know, or a transfer with no cash amount, makes that
+  session's ``net_deposits`` ``None``, so the page reads that day's return as unknown.
+* Holdings: each account's newest snapshot only. A holding is valued at the stored close of the
+  latest stored session, or at the brokerage's own price when no close is stored. An option, a
+  holding in another currency or one with no price has no value here.
+* Cash: the brokerage's cash figure already contains cash-like funds, which are also holdings, so
+  their value is taken out of it.
+
+The reads and the shaping import nothing from Django, so they run against any ClickHouse client.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import date, datetime, timezone
+from typing import Any
+
+from sigmarail.broker_sync.normalize import EMPTY_SNAPSHOT_TICKER
+
+#: Served when the person asking is not the owner of the workspace the accounts belong to.
+OWNER_ONLY = "Only the owner of the workspace that these accounts belong to can see them."
+#: Served when a read fails.
+READ_FAILED = "Couldn't load the accounts. This doesn't mean there are none: the read failed. Try again."
+
+BENCHMARK = "SPY"
+MONEY = "USD"
+#: Activity kinds whose money is part of the return.
+IN_RETURN = ("BUY", "SELL", "DIVIDEND", "INTEREST", "REI", "FEE", "SERVICE FEE", "SPLIT", "STOCK SPLIT")
+#: Activity kinds that move money into or out of the account.
+FLOWS = (
+    "CONTRIBUTION",
+    "WITHDRAWAL",
+    "TRANSFER",
+    "DISTRIBUTION",
+    "EXTERNAL_ASSET_TRANSFER_IN",
+    "EXTERNAL_ASSET_TRANSFER_OUT",
+)
+
+#: The accounts the sync keeps up to date, without the followed portfolios of other people.
+_KEPT = "sync_enabled = 1 AND tracked_portfolio_slug = '' AND execution_tier != 'simulated'"
+_KEPT_IDS = f"SELECT id FROM broker_accounts FINAL WHERE {_KEPT}"
+
+_ACCOUNTS = f"""
+SELECT id, name, institution_name, is_paper = 1 OR execution_tier = 'broker_paper' AS paper,
+       JSONExtract(balance, 'total', 'currency', 'Nullable(String)') AS money
+FROM broker_accounts FINAL
+WHERE {_KEPT}
+ORDER BY name, id
+"""
+_VALUES = f"""
+SELECT account_id, date, total_equity
+FROM broker_equity_daily FINAL
+WHERE account_id IN ({_KEPT_IDS}) AND source = 'balance_history'
+ORDER BY account_id, date
+"""
+# A time of exactly midnight UTC is a date with no time; any other time is read in New York.
+_ACTIVITIES = f"""
+SELECT account_id, type, amount,
+       if(toStartOfDay(moment) = moment, toDate(moment), toDate(moment, 'America/New_York')) AS day
+FROM
+(
+    SELECT account_id, type, amount, coalesce(trade_date, settlement_date) AS moment
+    FROM broker_activities FINAL
+    WHERE account_id IN ({_KEPT_IDS}) AND type NOT IN {{in_return:Array(String)}}
+)
+"""
+_POSITIONS = f"""
+SELECT account_id, toUnixTimestamp(snapshot_at) AS synced, symbol, units, price, average_purchase_price,
+       cash_equivalent, currency
+FROM broker_positions FINAL
+WHERE (account_id, snapshot_at) IN
+(
+    SELECT account_id, max(snapshot_at) FROM broker_positions
+    WHERE account_id IN ({_KEPT_IDS}) GROUP BY account_id
+)
+"""
+_BALANCES = f"""
+SELECT account_id, toUnixTimestamp(snapshot_at) AS synced, currency, cash
+FROM broker_balances FINAL
+WHERE (account_id, snapshot_at) IN
+(
+    SELECT account_id, max(snapshot_at) FROM broker_balances
+    WHERE account_id IN ({_KEPT_IDS}) GROUP BY account_id
+)
+"""
+_BENCHMARK = """
+SELECT date, close FROM daily_prices FINAL
+WHERE ticker = {ticker:String} AND date >= {first:Date}
+ORDER BY date
+"""
+_PRICES = """
+SELECT ticker, date, close, closeunadj FROM daily_prices FINAL
+WHERE ticker IN {tickers:Array(String)} AND date IN {dates:Array(Date)}
+"""
+
+
+def accounts_client():
+    """The ClickHouse client of every read here."""
+    from .core_data import _clickhouse_client
+
+    return _clickhouse_client(time_limit=20)
+
+
+def may_read_accounts(tenant, user) -> bool:
+    """Whether ``user`` owns the one workspace the stored accounts belong to.
+
+    The stored rows carry no user or workspace, so they belong to the workspace named in
+    ``SIGMARAIL_ACCOUNTS_TENANT_ID``. With that unset, nobody may read them.
+    """
+    from django.conf import settings
+
+    from apps.multitenancy.constants import TenantUserRole
+    from apps.multitenancy.models import TenantMembership
+
+    owning = settings.SIGMARAIL_ACCOUNTS_TENANT_ID
+    if not owning or str(tenant.pk) != owning:
+        return False
+    return TenantMembership.objects.filter(
+        tenant=tenant, user=user, role=TenantUserRole.OWNER, is_accepted=True
+    ).exists()
+
+
+def stored_accounts(client) -> dict[str, Any]:
+    """Every kept account with its value per session, cash and newest holdings.
+
+    ``client`` is a ClickHouse client whose database has ``broker_accounts``, ``broker_equity_daily``,
+    ``broker_activities``, ``broker_positions``, ``broker_balances`` and ``daily_prices``.
+    """
+    accounts = client.query(_ACCOUNTS).result_rows
+    values = defaultdict(list)
+    for account_id, day, value in client.query(_VALUES).result_rows:
+        values[account_id].append((day, value))
+    activities = defaultdict(list)
+    for account_id, kind, amount, day in client.query(
+        _ACTIVITIES, parameters={"in_return": list(IN_RETURN)}
+    ).result_rows:
+        activities[account_id].append((kind, amount, day))
+    positions, balances, synced = defaultdict(list), defaultdict(list), {}
+    for account_id, at, *position in client.query(_POSITIONS).result_rows:
+        positions[account_id].append(position)
+        synced[account_id] = max(at, synced.get(account_id, at))
+    for account_id, at, *balance in client.query(_BALANCES).result_rows:
+        balances[account_id].append(balance)
+        synced[account_id] = max(at, synced.get(account_id, at))
+
+    first = min((rows[0][0] for rows in values.values()), default=date(1970, 1, 1))
+    benchmark = dict(client.query(_BENCHMARK, parameters={"ticker": BENCHMARK, "first": first}).result_rows)
+    stored_sessions = sorted(benchmark)
+    priced_on = stored_sessions[-1] if stored_sessions else None
+    held = {_instrument(symbol)[0] for rows in positions.values() for symbol, *_ in rows} - {
+        None,
+        EMPTY_SNAPSHOT_TICKER,
+    }
+    prices = {}
+    if held and priced_on:
+        asked = {"tickers": sorted(held), "dates": stored_sessions[-2:]}
+        for ticker, day, close, closeunadj in client.query(_PRICES, parameters=asked).result_rows:
+            prices[ticker, day] = (close, closeunadj)
+    before = stored_sessions[-2] if len(stored_sessions) > 1 else None
+
+    shaped = []
+    for account_id, name, institution, paper, money in accounts:
+        holdings = sorted(
+            (
+                _holding(position, prices, priced_on, before)
+                for position in positions[account_id]
+                if _instrument(position[0])[0] != EMPTY_SNAPSHOT_TICKER
+            ),
+            key=lambda holding: holding["symbol"] or "",
+        )
+        shaped.append(
+            {
+                "account_id": hashlib.sha256(account_id.encode()).hexdigest()[:16],
+                "name": name,
+                "broker": None if paper or not institution else institution,
+                "paper": bool(paper),
+                "synced_at": _moment(synced.get(account_id)),
+                "sessions": _sessions(values[account_id], activities[account_id], benchmark) if money == MONEY else [],
+                "cash": _cash(balances[account_id], holdings) if money == MONEY else None,
+                "holdings": [{k: v for k, v in holding.items() if not k.startswith("_")} for holding in holdings],
+            }
+        )
+    return {
+        "synced_at": _moment(max(synced.values(), default=None)),
+        "priced_on": priced_on.isoformat() if priced_on else None,
+        "accounts": shaped,
+    }
+
+
+def _moment(seconds: int | None) -> str | None:
+    if seconds is None:
+        return None
+    return datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _code(currency) -> str | None:
+    """A currency's code, from its name or from the brokerage's record of it."""
+    if isinstance(currency, str):
+        try:
+            currency = json.loads(currency)
+        except ValueError:
+            return currency or None
+    if isinstance(currency, dict):
+        return currency.get("code") or None
+    return currency if isinstance(currency, str) and currency else None
+
+
+def _instrument(symbol: str) -> tuple[str | None, bool, str | None]:
+    """A stored position's symbol, whether it is an option, and its own currency."""
+    try:
+        instrument = json.loads(symbol).get("symbol")
+    except (ValueError, AttributeError):
+        return None, False, None
+    if not isinstance(instrument, dict):
+        return None, False, None
+    option = "option" in str(instrument.get("kind") or "").lower() or "option_symbol" in instrument
+    return instrument.get("symbol") or instrument.get("raw_symbol") or None, option, _code(instrument.get("currency"))
+
+
+def _holding(position, prices, priced_on, before) -> dict[str, Any]:
+    symbol, units, broker_price, paid_each, cash_like, currency = position
+    ticker, option, own_money = _instrument(symbol)
+    money = _code(currency) or own_money
+    close, closeunadj = prices.get((ticker, priced_on), (None, None))
+    earlier = prices.get((ticker, before), (None, None))[0]
+    # An option is not priced here, and a stored close is in dollars.
+    countable = not option and money in (None, MONEY)
+    if not countable:
+        close = closeunadj = None
+    # With no stored close, the brokerage's price counts only when it is known to be in dollars.
+    price = closeunadj if closeunadj is not None else (broker_price if countable and money == MONEY else None)
+    countable = countable and units is not None
+    return {
+        "symbol": ticker,
+        "value": units * price if countable and price is not None else None,
+        "today": close / earlier - 1 if closeunadj is not None and close and earlier else None,
+        "cost": units * paid_each if countable and paid_each is not None else None,
+        # Not stored: the account does not say when a holding was bought or what it pays.
+        "bought_on": None,
+        "spy_close_at_buy": None,
+        "yearly_dividends": None,
+        # No stored account is linked to a deployment.
+        "deployment_id": None,
+        "_inside_cash": (
+            None
+            if not cash_like
+            else units * broker_price
+            if None not in (units, broker_price) and money == MONEY
+            else False
+        ),
+    }
+
+
+def _cash(balances, holdings) -> float | None:
+    """Cash outside every holding; ``None`` when a figure it needs is missing or in another currency."""
+    dollars = [cash for currency, cash in balances if _code(currency) == MONEY]
+    others = [cash for currency, cash in balances if _code(currency) != MONEY]
+    if len(dollars) != 1 or dollars[0] is None or any(cash != 0 for cash in others):
+        return None
+    inside = [holding["_inside_cash"] for holding in holdings if holding["_inside_cash"] is not None]
+    if any(value is False for value in inside):
+        return None
+    return dollars[0] - sum(inside)
+
+
+def _sessions(values, activities, benchmark) -> list[dict[str, Any]]:
+    """The account's value at each market session, with what was deposited minus withdrawn by then."""
+    newest = max(benchmark, default=None)
+    kept = [
+        (day, value)
+        for day, value in values
+        if day in benchmark or ((newest is None or day > newest) and day.weekday() < 5)
+    ]
+    # Days before the account first held anything say nothing; an account that never did keeps its last day.
+    start = next((index for index, (_, value) in enumerate(kept) if value != 0), len(kept) - 1)
+    kept = kept[max(start, 0) :]
+    sessions = []
+    for index, (day, value) in enumerate(kept):
+        net: float | None = 0.0
+        if index:
+            earlier = kept[index - 1][0]
+            for kind, amount, moved in activities:
+                if moved is not None and not earlier < moved <= day:
+                    continue
+                # An activity with no date could belong to any session.
+                if moved is None or kind not in FLOWS or not amount or net is None:
+                    net = None
+                else:
+                    net += amount
+        sessions.append({"date": day.isoformat(), "value": value, "net_deposits": net, "spy_close": benchmark.get(day)})
+    return sessions

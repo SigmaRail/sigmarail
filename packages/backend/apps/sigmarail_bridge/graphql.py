@@ -20,6 +20,8 @@ from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
+from .accounts import OWNER_ONLY, READ_FAILED, accounts_client, may_read_accounts, stored_accounts
+from .accounts_graphql import ACCOUNTS_FIELD
 from .backtest_runs import run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
@@ -773,6 +775,7 @@ class Query(graphene.ObjectType):
     )
 
     sigmarail_stock_summary = STOCK_SUMMARY_FIELD
+    sigmarail_accounts = ACCOUNTS_FIELD
     sigmarail_stock_snapshot = graphene.Field(
         SigmaRailStockSnapshot,
         ticker=graphene.String(required=True),
@@ -2101,6 +2104,21 @@ class Query(graphene.ObjectType):
             )
         finally:
             client.close()
+
+    @staticmethod
+    def resolve_sigmarail_accounts(root, info, tenant_id):
+        tenant = _authorize_tenant(info, tenant_id)
+        if not may_read_accounts(tenant, info.context.user):
+            return {"refusal": OWNER_ONLY}
+        try:
+            client = accounts_client()
+            try:
+                return stored_accounts(client)
+            finally:
+                client.close()
+        except Exception as exc:
+            logger.exception("The stored accounts couldn't be read")
+            raise GraphQLError(READ_FAILED) from exc
 
     @staticmethod
     def resolve_sigmarail_stock_summary(root, info, ticker, tenant_id, as_of_date=None):
