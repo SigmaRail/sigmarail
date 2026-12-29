@@ -23,6 +23,7 @@ describe("a paper session's skip reason in plain words (#883)", () => {
     expect(skipReasonWords("capture file /data/2026-12-10.csv missing", "paper")).toBe("that day's members file was missing");
     expect(skipReasonWords("sha256 mismatch for /data/2026-12-10.csv", "paper")).toBe("that day's members file didn't match its checksum");
     expect(skipReasonWords("unreadable /data/2026-12-10.csv", "paper")).toBe("that day's members file couldn't be used");
+    expect(skipReasonWords("that morning's list of stock splits couldn't be read", "paper")).toBe("that morning's list of stock splits couldn't be read");
     expect(skipReasonWords(null, "paper")).toBe("no reason was recorded");
   });
   it("says a decision started too late, and never blames the members file (#1579)", () => {

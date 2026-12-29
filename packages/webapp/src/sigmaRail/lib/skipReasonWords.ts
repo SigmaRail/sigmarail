@@ -30,6 +30,7 @@ function paperWords(text: string): string {
   if (engineWasDown(text)) return "the engine wasn't running at 09:00 ET, when the decision is made";
   if (firstStartedAfter(text)) return "the deployment started after 09:00 ET, when the decision is made";
   if (startedTooLate(text)) return "the decision didn't start before 09:25 ET, the limit for trading at the open";
+  if (/list of stock splits couldn't be read/.test(text)) return "that morning's list of stock splits couldn't be read";
   // A paper session reads its day's members file; the runtime writes file names and paths.
   if (/data not loaded/.test(text)) return "that day's market data hadn't loaded";
   if (/has \d+ lines for/.test(text)) return "that day's data file was listed twice";
@@ -53,7 +54,7 @@ function backtestWords(text: string): string {
 
 /**
  * A skipped session's recorded reason in plain words (#566, #871, #883, #1003). A backtest keeps any
- * other reason as recorded; a paper session's other reasons are about its members file, or a decision that was missed or started too late.
+ * other reason as recorded; a paper session's other reasons are about its members file, the morning's list of splits, or a decision that was missed or started too late.
  */
 export function skipReasonWords(reason: string | null | undefined, run: "paper" | "backtest"): string {
   const text = (reason ?? "").trim();

@@ -35,8 +35,10 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3 import fills as daily_fills
-from sigmarail_lab.v3 import minute_fills, paper_clock
+from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock
+from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
 from sigmarail_lab.v3.paper_account import PaperAccount
+from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
@@ -319,12 +321,6 @@ def _paper_price_source():
     if not name or not path:
         raise RuntimeError(f"a paper run needs {paper_clock.PRICE_SOURCE_ENV} and {paper_clock.DATA_KEY_ENV}")
     return MinutePriceSource(name, Keys(*paper_clock.read_keys(path, json.loads(Path(path).read_text("utf-8")))))
-
-
-def _has_filled(record):
-    """Whether the order filled, wholly or in part: a reverse split can round its filled
-    shares to none in today's shares, as the broker counts them (#896)."""
-    return bool(record.get("fill_quantity") or record.get("filled_before_split"))
 
 
 def _trading_sessions(hours, start: date, end: date) -> int:
@@ -832,7 +828,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # ADR 0012 and #224: a live deployment keeps the runtime's state, per deployment, and
         # continues from it after a restart: in LEAN's object store, or for paper in the saved
         # account (ADR 0150 rule 4). Backtests don't.
-        self._state_key = self._held_key = self._account = None
+        self._state_key = self._held_key = self._account = self._actions = None
         if getattr(self, "LiveMode", False) and type(self).decide is None:
             deployment = self.GetParameter("deployment-id") or self._package.package_hash
             self._state_key = f"sigmarail/v3-state/{deployment}.json"
@@ -954,12 +950,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _read_capture_file(self, data_date):
         """Add the data date's capture file (rules 2 and 3); return ``(sha256, None)``, or
         ``(None, reason)`` when the session must be skipped. Stale data is never used."""
-        as_of = data_date.isoformat()
+        raw, sha256, reason = self._capture_bytes(data_date.isoformat())
+        if reason is not None:
+            return None, reason
+        try:
+            return self._runtime.add_capture_file(raw, data_date=data_date, sha256=sha256), None
+        except CaptureFileError as exc:
+            return None, str(exc)
+
+    @staticmethod
+    def _capture_bytes(as_of):
+        """``(bytes, the index's sha256, None)`` of a date's capture file, or ``(None, None, reason)``."""
         directory = _PROJECT_ROOT / CAPTURE_DIR
         try:
             lines = (directory / CAPTURE_INDEX).read_text(encoding="utf-8").splitlines()
         except OSError:
-            return None, f"no {CAPTURE_DIR}/{CAPTURE_INDEX}: the capture for {as_of} is missing"
+            return None, None, f"no {CAPTURE_DIR}/{CAPTURE_INDEX}: the capture for {as_of} is missing"
         entries = []
         for line in lines:
             try:
@@ -969,17 +975,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if isinstance(entry, dict) and entry.get("date") == as_of:
                 entries.append(entry)
         if not entries:
-            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has no line for {as_of}: the capture is missing"
+            return None, None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has no line for {as_of}: the capture is missing"
         if len(entries) > 1:
-            return None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has {len(entries)} lines for {as_of}"
+            return None, None, f"{CAPTURE_DIR}/{CAPTURE_INDEX} has {len(entries)} lines for {as_of}"
         try:
-            raw = (directory / f"{as_of}.json").read_bytes()
+            return (directory / f"{as_of}.json").read_bytes(), str(entries[0].get("sha256")), None
         except OSError:
-            return None, f"{CAPTURE_DIR}/{as_of}.json is missing"
-        try:
-            return self._runtime.add_capture_file(raw, data_date=data_date, sha256=str(entries[0].get("sha256"))), None
-        except CaptureFileError as exc:
-            return None, str(exc)
+            return None, None, f"{CAPTURE_DIR}/{as_of}.json is missing"
+
+    def _session_document(self, day):
+        """A finished session's data file as it was written, for its splits and dividends; None
+        while it is missing or isn't what the index says."""
+        raw, sha256, reason = self._capture_bytes(day.isoformat())
+        if reason is not None or "sha256:" + hashlib.sha256(raw).hexdigest() != sha256:
+            return None
+        document = json.loads(raw)
+        return document if all(isinstance(document.get(k), dict) for k in ("actions", "bars", "benchmark")) else None
 
     def _subscribe_new_tickers(self, data_date):
         """Rule 4: subscribe each ticker first seen in the date's file, then take every price from
@@ -1007,17 +1018,25 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._last_bars[ticker] = bar
                 self._set_lean_price(symbol, bar.close / later.get(ticker, 1.0))
             elif ticker in runtime.book.last_prices:
-                # As of the last decision, so every split since then divides it.
-                self._set_lean_price(symbol, runtime.book.last_prices[ticker] / self._pending_splits.get(ticker, 1.0))
+                self._set_lean_price(symbol, self._price_without_bar(ticker))
         # LEAN keeps its account value until the next time step unless told the prices changed.
         self.Portfolio.InvalidateTotalPortfolioValue()
         self._take_file_benchmark(data_date)
+
+    def _price_without_bar(self, ticker):
+        """What a ticker with no bar is valued at: its close at the last decision, divided by every
+        split since then, or LEAN's own price when no decision had one."""
+        close = self._runtime.book.last_prices.get(ticker)
+        if close is None:
+            return float(self.Securities[self._symbols[ticker]].Price)
+        return close / self._pending_splits.get(ticker, 1.0)
 
     def _open_account(self, deployment):
         """Paper keeps its whole account in one file (ADR 0150 rule 4). The strategy's state
         comes back here; the rest waits until LEAN has its cash and holdings."""
         self._account = PaperAccount(self, output=self._paper_sessions_dir().parent, deployment=deployment,
                                      run_package=self._package.package_hash)
+        self._actions = AccountActions(self, self._account, _PROJECT_ROOT)
         # LEAN's time, not the clock's: LEAN set it just before ``Initialize`` and runs each event
         # from then on, so a start that takes past 09:00 still has that day's decision.
         self._engine_started = _as_datetime(self.Time)
@@ -1044,10 +1063,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _take_file_benchmark(self, data_date):
         """ADR 0150 rule 8: the benchmark's close, splits and dividends from the date's file, in
         the record's form. What the file doesn't know is left out or ``None``."""
-        found = self._runtime.capture.benchmark.get(data_date.isoformat())
+        self._take_benchmark(data_date.isoformat(), self._runtime.capture.benchmark.get(data_date.isoformat()))
+
+    def _take_benchmark(self, session, found):
+        """One session's benchmark, as its data file has it."""
         if found is None:
             return
-        session, record = data_date.isoformat(), self._benchmark
+        record = self._benchmark
         for action in sorted(found["actions"], key=lambda a: a["action"] != "split"):  # splits first
             value = action["value"]
             if action["action"] == "split":  # the record's factor is old/new shares, the file's ratio new/old
@@ -1324,11 +1346,38 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # A pause can also have passed over whole sessions; each gets its record first.
                 # The note is first, but after the account is put back: a start tells a new
                 # deployment by its empty sessions folder.
-                self._live_protection().run(lambda: (self._note_deciding(now), self._settle_orders(now.date()),
-                                                     self._settle_cash(now), self._record_missed_sessions(now)))
+                if not self._live_protection().run(lambda: self._prepare_paper_decision(now)):
+                    return None  # the minute pass decides once the morning's splits are read
             # One pass at a time over the orders and the stops: the broker's events wait (#896).
             return self._live_protection().run(lambda: self._decide_session_now(now))
         return self._decide_session_now(now)
+
+    def _prepare_paper_decision(self, now):
+        """What comes before a paper decision; False while the morning's splits aren't there yet."""
+        if not self._morning_splits(now):
+            self._decision_waits = now.date()
+            return False
+        self._note_deciding(now)
+        self._settle_orders(now.date())
+        self._settle_cash(now)
+        self._record_missed_sessions(now)
+        return True
+
+    def _morning_splits(self, now):
+        """Apply the day's splits (ADR 0150 rule 3) once their list is there. True when nothing is
+        left to wait for."""
+        actions = getattr(self, "_actions", None)
+        return actions is None or actions.morning(now)
+
+    def _splits_unread(self, session):
+        actions = getattr(self, "_actions", None)
+        return actions is not None and actions.unread(session)
+
+    def _skip_unread_splits(self, record, previous):
+        """ADR 0150 rule 3: without the morning's splits nothing trades that day."""
+        self._runtime.note_skipped_data_date(previous)
+        self._skip_session(record, paper_actions.SPLITS_UNREAD_REASON, kind=paper_actions.SPLITS_UNREAD,
+                           message=paper_actions.splits_unread_words(date.fromisoformat(record["session"])))
 
     def _settle_cash(self, now):
         """The sale proceeds a restart put back settle at their own time; LEAN settles the rest."""
@@ -1347,8 +1396,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             name = day.isoformat()
             if day == now.date():
                 decides = self._opening_on(day) - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
-                if day in self._decided_sessions or self._engine_started < decides or now < decides:
-                    return  # its own event decides it, or did
+                if day in self._decided_sessions or now < decides or not self._morning_splits(now):
+                    return  # decided, or not yet its time
+                if self._engine_started < decides and not self._splits_unread(day):
+                    return  # its own event decides it
             self._decided_sessions.add(day)
             if (directory / f"{name}.json").exists():
                 self._index_session_file(name)
@@ -1360,6 +1411,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     datetime(day.year, day.month, day.day)))
                 if self._decision_was_cut_short(day, now):
                     self._skip_unfinished_decision(day, previous)
+                    continue
+                if self._splits_unread(day):
+                    self._skip_unread_splits({"session": name, "data_through": previous.isoformat()}, previous)
                     continue
                 self._runtime.note_skipped_data_date(previous)
                 self._skip_session({"session": name, "data_through": previous.isoformat()},
@@ -1420,6 +1474,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 return self._write_interrupted_session(session.isoformat())
             if self._decision_was_cut_short(session, now):
                 return self._skip_unfinished_decision(session, previous)
+            if self._splits_unread(session):
+                return self._skip_unread_splits(record, previous)
             if mode == "before_open":
                 hour, minute, second = BEFORE_OPEN_DEADLINE
                 if now >= datetime(session.year, session.month, session.day, hour, minute, second):
@@ -1433,6 +1489,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 self._runtime.note_skipped_data_date(previous)
                 return self._skip_session(record, reason)
             record["capture_sha256"] = sha256
+            if getattr(self, "_actions", None) is not None:
+                self._actions.settle_files(previous)
             added = self._subscribe_new_tickers(previous)
             if added:
                 record["subscribed"] = added
@@ -1564,13 +1622,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self._wall_clock().astimezone(timezone.utc).replace(tzinfo=None)
         return getattr(self, "UtcTime", None)
 
-    def _skip_session(self, record, reason, *, message=None):
+    def _skip_session(self, record, reason, *, message=None, kind="session_skipped"):
         """Skip the session with an alert (ADR 0015, 0099 rule 3); ``message`` is its whole text."""
         record.update({"skipped": True, "reason": reason})
         self._decisions.append(record)
         # #896 finding 8: a paper session's file says it was skipped, so it isn't tried again today.
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
-        self._alert("session_skipped", message or f"session {record['session']} skipped, {reason}{retry}",
+        self._alert(kind, message or f"session {record['session']} skipped, {reason}{retry}",
                     session=record["session"])
         self._count_record_bytes(record)
         self._check_record_size()
@@ -1741,14 +1799,19 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Every minute, live: settle every ticker against the broker's open orders."""
         protection = self._live_protection()
         protection.run(lambda: self._protect_every_minute(protection))
+        if getattr(self, "_decision_waits", None) is not None and self._actions.settled(self._decision_waits):
+            self._decision_waits = None
+            self._decide_session()
         self._write_engine_status()
 
     def _protect_every_minute(self, protection):
         account = getattr(self, "_account", None)
         if account is not None:
             now = self._now()
+            self._morning_splits(now)  # first: everything after it reads today's shares
             self._settle_cash(now)
             self._record_missed_sessions(now)
+            self._actions.check_orders(now)
         protection.reconcile_all(minute=True)
         if account is not None:
             account.pass_over()
@@ -1818,7 +1881,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if paper:
                 day_order = record["order_type"] not in (None, PROTECTIVE_STOP)
             if (day_order and order_id > 0
-                    and record["status"] in ("pending", "partially_filled")
+                    and is_open(record)
                     and record["submitted_for"] < session.isoformat()
                     and not (paper and record.get("expired"))):
                 if paper:
@@ -1899,6 +1962,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         try:
             prices = self._price_source.ask(sorted(symbols), session_open=clock.open, session_close=clock.close)
             no_answer, error = {*prices.unanswered, *prices.refused, *prices.unreadable}, prices.error
+            self._judge_opens(symbols, prices.bars)
             self._session_minutes().add([bar for bars in prices.bars.values() for bar in bars],
                                         session_open=clock.open, session_close=clock.close)
             for ticker, bars in prices.bars.items():
@@ -1914,6 +1978,19 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if out:
             self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))
 
+    def _judge_opens(self, symbols, bars):
+        """ADR 0150 rule 3: each ticker's first price of the session against its last close, before
+        an order can fill on it. The day's splits come first."""
+        if getattr(self, "_account", None) is None or not bars:
+            return
+        def judge():
+            now = self._now()
+            self._morning_splits(now)
+            for ticker, minutes in bars.items():
+                self._actions.judge_open(now.date(), ticker, minutes[0].open,
+                                         lean_price=float(self.Securities[symbols[ticker]].Price))
+        self._live_protection().run(judge)
+
     def _set_lean_minute(self, symbol, bar):
         start = bar.start.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
         self.Securities[symbol].SetMarketPrice(TradeBar(
@@ -1925,9 +2002,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         one for all the shares held. Returns whether it cancelled anything, and whether nothing is left to."""
         cancelled, done, protection = self._expire_day_orders(before) > 0, True, self._live_protection()
         for order_id, record in list(self._orders.items()):
-            if (record["order_type"] == PROTECTIVE_STOP and record["status"] in ("pending", "partially_filled")
-                    and _has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
-                    and _last_filled_on(record) < before.isoformat()
+            if (record["order_type"] == PROTECTIVE_STOP and is_open(record)
+                    and has_filled(record) and abs(record["fill_quantity"]) < abs(record["quantity"])
+                    and last_filled_on(record) < before.isoformat()
                     and not record.get("cancel_requested")):
                 if protection.cancel_stop(order_id, "filled in part: a new stop covers the shares still held"):
                     cancelled = True
@@ -1955,11 +2032,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """LEAN confirmed an expired order's cancel: its index line, and its alert if it has one."""
         order_id, session, ticker = record["order_id"], record["submitted_for"], record["symbol"]
         never_filled = self._expiring_orders().pop(order_id)
-        self._append_paper_index({
-            "kind": "expired", "session": session, "order_id": order_id, "symbol": ticker,
-            "order_type": record["order_type"], "quantity": record["quantity"], **record["events"][-1],
-            **({"unfilled": record["unfilled"]} if "unfilled" in record else {})})
-        if never_filled is not None and not _has_filled(record):
+        self._append_paper_index(expired_line(record))
+        if never_filled is not None and not has_filled(record):
             failing = never_filled["failing"]
             self._alert(paper_clock.NEVER_FILLED_FAILING if failing else paper_clock.NEVER_FILLED,
                         paper_clock.never_filled_words(ticker, record["quantity"], session, failing=failing),
@@ -1977,7 +2051,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         stop = float(record["attach_stop"])
         self._protective = getattr(self, "_protective", {})
         existing = self._protective.get(ticker)
-        if existing is not None and self._orders[existing]["status"] not in ("pending", "partially_filled"):
+        if existing is not None and not is_open(self._orders[existing]):
             existing = None
         if existing is not None and self._orders[existing].get("entry_order_id") == record["order_id"]:
             self._update_stop(existing, -held, stop)  # a later fill of the same entry
@@ -2100,7 +2174,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._replace_stops_of_unclosed_positions(book, market_selling)
         for ticker, order_id in list(self._protective.items()):
             record = self._orders[order_id]
-            if record["status"] not in ("pending", "partially_filled"):
+            if not is_open(record):
                 del self._protective[ticker]
                 continue
             held = int(self.Portfolio[self._symbols[ticker]].Quantity)
@@ -2129,7 +2203,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         pending = 0
         for order_id in list(open_sales):
             record = self._orders[order_id]
-            if (record.get("status") not in ("pending", "partially_filled") or record.get("cancel_requested")
+            if (not is_open(record) or record.get("cancel_requested")
                     or record.get("order_type") == PROTECTIVE_STOP):
                 open_sales.discard(order_id)  # ended, or a stop: it sells nothing more as a sale
                 continue
@@ -2143,7 +2217,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         shrunk by, at once rather than at the next decision."""
         order_id = getattr(self, "_protective", {}).get(ticker)
         record = self._orders.get(order_id) if order_id is not None else None
-        if record is None or record["status"] not in ("pending", "partially_filled"):
+        if record is None or not is_open(record):
             return  # none, or cancelled for a closing sale: the next decision re-places it
         keep = int(self.Portfolio[self._symbols[ticker]].Quantity) - self._pending_sales(ticker, exclude=sale_id)
         if keep > 0 and keep != -record["quantity"]:
@@ -2239,7 +2313,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         event = OrderEvent(order, self.UtcTime, OrderFee.Zero)
         record = self._orders.get(int(order.Id), {})
         if (order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending) or record.get("cancel_requested")
-                or _has_filled(record) or record.get("decision_close") is None):
+                or has_filled(record) or record.get("decision_close") is None):
             return event
         close = float(record["decision_close"])
         # Version 1 slippage is a fraction of the price; LEAN's model would take today's.
@@ -2279,7 +2353,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             kind=record.get("order_type"), side="buy" if record["quantity"] > 0 else "sell",
             placed_at=max(placed, default=None),
             stop=record.get("stop"), limit=record.get("limit"), tried=tried, filled=filled,
-            open=record["status"] == "pending" and not record.get("cancel_requested") and not _has_filled(record))
+            open=record["status"] == "pending" and not record.get("cancel_requested") and not has_filled(record))
 
     def _minute_fill(self, asset, order):
         """The fill event of any paper order, from the session's minutes alone. LEAN offers each
@@ -2292,6 +2366,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record = self._orders.get(order_id)
         if record is None or order.Status in (OrderStatus.Canceled, OrderStatus.CancelPending):
             return event
+        if getattr(self, "_account", None) is not None and not self._actions.fills(record, self._now().date()):
+            return event  # its splits aren't applied, or the ticker doesn't trade today (ADR 0150 rule 3)
         waiting, minutes, others = self._waiting(record), self._session_minutes(), []
         if waiting.side == "sell" and waiting.kind in (PROTECTIVE_STOP, "limit_day"):
             other_kind = "limit_day" if waiting.kind == PROTECTIVE_STOP else PROTECTIVE_STOP
@@ -2422,7 +2498,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if costs is None or hasattr(costs, "commission") or not event.FillQuantity:
             return event
         record = self._orders.get(int(order.Id), {})
-        if _has_filled(record):
+        if has_filled(record):
             # ADR 0046 rule 4: a capped order's rest expires. LEAN may offer the order again
             # before the next decision cancels it; it takes no second fill.
             return OrderEvent(order, self.UtcTime, OrderFee.Zero)
@@ -2468,7 +2544,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _sibling_limit(self, ticker, *, sell):
         for record in self._orders.values():
             if (record["symbol"] == ticker and record["order_type"] == "limit_day"
-                    and record["status"] in ("pending", "partially_filled") and (record["quantity"] < 0) == sell):
+                    and is_open(record) and (record["quantity"] < 0) == sell):
                 return float(record["limit"])
         return None
 
@@ -2617,7 +2693,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
             record["assumed_fill"] = True
         if (status == "canceled" and getattr(self, "_paper", False) and record["order_type"] == "stop_limit_day"
-                and not _has_filled(record)):
+                and not has_filled(record)):
             miss = minute_fills.stop_limit_miss(self._waiting(record), self._session_minutes().of(record["symbol"]))
             if miss is not None:
                 record["unfilled"] = {"session": record["submitted_for"], **miss}
@@ -2650,9 +2726,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_ingested_slice_time", None) == data.Time:
             return
         self._ingested_slice_time = data.Time
-        self._record_corporate_actions(data)
         paper = getattr(self, "_paper", False)
-        if not paper:
+        if not paper:  # a paper account's splits and dividends are its own (ADR 0150 rules 3 and 8)
+            self._record_corporate_actions(data)
             self._record_benchmark(data)
         has_bars = False
         for ticker, symbol in self._symbols.items():
@@ -2698,17 +2774,20 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._benchmark["closes"].append({"session": _as_date(bar.Time).isoformat(), "close": float(bar.Close)})
             self._count_record_bytes(self._benchmark["closes"][-1])
 
-    def _rescale_open_orders(self, ticker, factor):
+    def _rescale_open_orders(self, ticker, factor, *, stops=True):
         """An open order's record at a split: its prices times ``factor`` (old/new shares), and
         its remaining and filled shares each divided by it and rounded down, as the broker holds
         the order live (#900 item 10). The fill model and the protective-stop sync read these
         records (ADR 0096 Consequences: a split between D and D+1). LEAN's own ``ApplySplit``,
         which a backtest keeps, truncates the ticket's whole quantity instead and leaves its
         filled quantity in old shares, so a partly filled order's LEAN copy can differ from its
-        record by a share; the record is what this algorithm reads."""
+        record by a share; the record is what this algorithm reads. ``stops=False`` leaves the
+        protective stops as they are: on paper the broker doesn't rescale them, the protection does."""
         rescaled = {}  # order id -> its filled shares before the split
         for record in self._orders.values():
-            if record.get("symbol") != ticker or record.get("status") not in ("pending", "partially_filled"):
+            if record.get("symbol") != ticker or not is_open(record):
+                continue
+            if not stops and record["order_type"] == PROTECTIVE_STOP:
                 continue
             for name in ("limit", "stop", "attach_stop"):
                 if record.get(name) is not None:
@@ -2803,6 +2882,20 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         quantity = int(order.Quantity) if factor == 1.0 else split_shares(int(order.Quantity), 1.0 / factor)
         return quantity, (None if price is None else float(price) * factor)
 
+    def _apply_lean_split(self, ticker, day, factor, *, priced_after):
+        """Have LEAN split a paper holding (``factor`` old/new shares): its shares rounded down, its
+        average and last price, and cash for the part of a share left over. LEAN emits no split
+        itself on paper (#1581). ``priced_after``: LEAN's price is already in new shares. Returns
+        the price before the split."""
+        symbol = self._symbols[ticker]
+        security = self.Securities[symbol]
+        if priced_after:
+            self._set_lean_price(symbol, float(security.Price) / factor)
+        reference = float(security.Price)
+        split = Split(symbol, datetime(day.year, day.month, day.day), security.Price, factor, SplitType.SplitOccurred)
+        self.Portfolio.ApplySplit(split, security, True, DataNormalizationMode.Raw)
+        return reference
+
     def _split_history(self, symbol, start, end):
         """LEAN's splits of ``symbol`` from ``start`` to before ``end``, as its data has them."""
         return list(self.History[Split](symbol, start, end))
@@ -2812,7 +2905,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         split only to a process that saw its warning, so a split while none ran would leave
         shares the book can't explain (#896 review of e270d661, m-c). Read from LEAN's split
         history up to this process's start (a later one reaches OnData), each is noted once, by
-        its session, before the shares are checked."""
+        its session, before the shares are checked. A paper account applies its own (#1581)."""
+        if getattr(self, "_account", None) is not None:
+            return
         book = getattr(getattr(self, "_runtime", None), "book", None)
         decided = getattr(book, "decision_date", None)
         if decided is None:
@@ -2975,11 +3070,6 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
             json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
         self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
-
-
-def _last_filled_on(record):
-    """The New York date of an order's last fill, as text; empty when it has none."""
-    return max((str(e["time"]) for e in record["events"] if e["fill_quantity"]), default="")[:10]
 
 
 def _limit_of(record, order):
