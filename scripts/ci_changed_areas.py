@@ -71,6 +71,7 @@ LEAN = (
     "tests/support/lean_v3.py",
     "tests/support/lean_paper_broker.py",
     "tests/support/lean_paper_minutes.py",
+    "tests/support/lean_paper_restart.py",
     "tests/support/paper_minutes_feed.py",
     "scripts/lean-smoke-local.sh",
     "scripts/docker-slot.sh",

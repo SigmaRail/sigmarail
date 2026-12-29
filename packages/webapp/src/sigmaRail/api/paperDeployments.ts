@@ -12,7 +12,7 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { skipReasonWords, startedTooLate } from "../lib/skipReasonWords";
+import { engineWasDown, firstStartedAfter, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
@@ -501,6 +501,12 @@ function shortDate(session: string | null | undefined): string | null {
   return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? formatDate(session) : null;
 }
 
+/** The side and size an engine's message gives for an order, e.g. " to sell 5 shares" (#1580). */
+function orderIn(message: string): { order: string; sale: boolean } {
+  const found = /the order to (buy|sell) (\d+ shares?) for /.exec(message);
+  return { order: found ? ` to ${found[1]} ${found[2]}` : "", sale: found?.[1] === "sell" };
+}
+
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
   const on = shortDate(alert.session);
@@ -509,13 +515,22 @@ export function alertWords(alert: PaperAlert): AlertWords {
   switch (alert.kind) {
     case "session_skipped": {
       const late = startedTooLate(message);
+      const down = engineWasDown(message);
+      const startedAfter = firstStartedAfter(message);
+      const unfinished = stoppedWhileDeciding(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
         what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: late
+        did: startedAfter
+          ? "No orders were placed. The strategy makes its first decision before the next session."
+          : unfinished
+          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
+          : down
+          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
+          : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
-        act: late,
+        act: down || late || unfinished,
       };
     }
     case "correction":
@@ -574,6 +589,50 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
         act: true,
       };
+    case "restarted":
+      return {
+        what: "The engine stopped unexpectedly",
+        did: "The runner starts it again from the saved account. Nothing fills until it is running, so its stops don't sell either. An open order whose time passes expires. If this keeps happening, tell whoever runs the server.",
+        act: false,
+      };
+    case "account_unusable":
+      return {
+        what: "It wasn't started, because its saved account can't be used",
+        did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+        act: true,
+      };
+    case "expired_while_down": {
+      const { order, sale } = orderIn(message);
+      return {
+        what: `${ticker}the order${order}${on ? ` for ${on}` : ""} expired`,
+        did: `Its time passed while the engine wasn't running, and it won't be filled later.${sale ? " The shares it didn't sell are still held." : ""} The strategy's next decision decides whether to place a new one.`,
+        act: false,
+      };
+    }
+    case "not_placed_again": {
+      const stop = /a protective stop had sold (\d+ shares?) before a restart.* for the other (\d+)\./.exec(message);
+      if (stop) {
+        return {
+          what: `${ticker}a protective stop couldn't be placed again after a restart`,
+          did: `It had sold ${stop[1]}. SigmaRail places a new stop for the other ${stop[2]}, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+          act: false,
+        };
+      }
+      const { order, sale } = orderIn(message);
+      return {
+        what: `${ticker}the order${order}${on ? ` for ${on}` : ""} couldn't be placed again after a restart`,
+        did: `It won't be filled.${sale ? " The shares are still held." : ""} The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this shouldn't happen.`,
+        act: true,
+      };
+    }
+    case "late_stop": {
+      const sold = /sold (\d+ shares?) late, at (\$[\d.]+\d)\. Its stop price is (\$[\d.]+\d)\./.exec(message);
+      return {
+        what: `${ticker}a protective stop sold ${sold ? `${sold[1]} late, at ${sold[2]} (stop ${sold[3]})` : "late"}`,
+        did: "The market was open while the engine wasn't running, and the first price after the restart was already at or below the stop. Count this against the engine being down, not the strategy.",
+        act: false,
+      };
+    }
     case "order":
       return {
         what: `${ticker}an open order at the broker isn't one of this deployment's`,
@@ -633,9 +692,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: false,
       };
     case "session_record":
+      if (/stopped after the strategy decided/.test(message)) {
+        return {
+          what: `${on ? `${on}: ` : ""}the engine stopped after the strategy decided, before the decision was fully recorded`,
+          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+          act: true,
+        };
+      }
       return {
         what: `${on ? `${on}: ` : ""}a session's record was found incomplete after a restart`,
-        did: "What was already sent stands and isn't sent again.",
+        did: "The first record is kept, and the session isn't decided again.",
         act: false,
       };
     case "capture_gap": {

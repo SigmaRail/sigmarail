@@ -29,10 +29,12 @@ from sigmarail_lab.live.paper_runner import (
     Produced,
     SettingError,
     Settings,
+    held_now,
     listed,
     produce_due,
     settings_from_env,
 )
+from sigmarail_lab.v3 import account_file
 from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -1372,3 +1374,98 @@ def test_a_start_on_a_deployment_that_gave_up_today_starts_it_again(setup):
     runner.tick()  # it fails to start once more: the first failure of a new start, not a sixth
 
     assert len(launched) == started + 1 and deployment.runner_status == "start_failed"
+
+
+# ----- the saved account (#1580) -----------------------------------------------------------------
+
+
+def _save_account(settings, **fields):
+    """What the engine leaves: 1,204.5 settled, 312 not, 10 AAA at 48 last at 51, and a buy of 3 BBB."""
+    folder = project.deployment_folder(settings.root, DEPLOYMENT)
+    account_file.write_account(folder.output / account_file.ACCOUNT_FILE, {
+        "deployment": DEPLOYMENT, "run_package": folder.package()["hashes"]["package"],
+        "saved_at": "2026-12-14T15:00:00+00:00", "last_session": "2026-12-14", "cash": 1204.5,
+        "unsettled": [{"amount": 312.0, "settles_at": "2026-12-15T11:00:00+00:00"}],
+        "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
+                      "price": 51.0}],
+        "prices": {}, "fills": {}, "state": None, "protection": None,
+        "orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"},
+                   {"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}], **fields})
+    return folder
+
+
+def _started_once(setup, **runner):
+    docker = FakeDocker()
+    made, launched, _ = _runner(setup, _deployment(), docker, None, **runner)
+    made.tick()
+    return made, docker, launched
+
+
+def test_a_restart_gives_lean_the_saved_cash_and_holdings_and_is_always_an_alert(setup):
+    runner, docker, launched = _started_once(setup)
+    config = json.loads(launched[0].config.read_text())
+    assert (config["live-cash-balance"], config["live-holdings"]) == (
+        '[{"Amount": 25000.0, "Currency": "USD"}]', "[]")
+    assert _runner_alerts(setup) == []  # a person started it
+    _save_account(setup)
+    docker.states[NAME] = "exited"
+
+    runner.tick()
+
+    config = json.loads(launched[1].config.read_text())
+    assert json.loads(config["live-cash-balance"]) == [{"Amount": 1204.5, "Currency": "USD"}]
+    assert json.loads(config["live-holdings"]) == [
+        {"symbol": {"value": "AAA", "id": "AAA R735QTJ8XC9X"}, "a": 48.0, "q": 10, "p": 51.0}]
+    assert [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+    assert _runner_alerts(setup)[0]["message"] == ALERTS["restarted"]
+
+
+def test_a_host_restart_is_an_alert_and_a_persons_stop_and_start_is_not(setup):
+    runner, docker, launched = _started_once(setup)
+    docker.states.clear()  # the host restarted: no containers
+    runner.tick()
+    runner.tick()  # it runs: no second alert
+    assert [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+
+    runner.store.rows[0].requested_action = "stop"
+    runner.tick()
+    runner.store.rows[0].requested_action, runner.store.rows[0].runner_status = "start", ""
+    runner.tick()
+    assert len(launched) == 3 and [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+
+
+def _tear(folder):
+    path = folder.output / account_file.ACCOUNT_FILE
+    path.write_bytes(path.read_bytes()[:200])
+
+
+def _remove(folder):
+    (folder.output / account_file.ACCOUNT_FILE).unlink()
+    (folder.output / "sessions").mkdir()
+    (folder.output / "sessions" / "2026-12-14.json").write_text("{}")
+
+
+@pytest.mark.parametrize("damage, why", [
+    (_tear, "the file is incomplete or damaged"), (_remove, "the file is missing, although the deployment has run before")])
+def test_an_account_that_cannot_be_used_ends_the_deployment_and_starts_nothing(setup, damage, why):
+    runner, docker, launched = _started_once(setup)
+    damage(_save_account(setup))
+    docker.states[NAME] = "exited"
+
+    runner.tick()
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports[-1] == ("failed", NAME)
+    assert [(line["kind"], line["message"]) for line in _runner_alerts(setup)] == [
+        ("restarted", ALERTS["restarted"]),
+        ("account_unusable", ALERTS["account_unusable"].replace("{why}", why))]
+
+
+def test_the_session_files_tickers_come_from_the_saved_account(setup):
+    _started_once(setup)
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    assert held_now(folder, folder.package()) == set()  # it never ran: it holds nothing
+    _save_account(setup)
+    assert held_now(folder, folder.package()) == {"AAA", "BBB"}
+    _tear(folder)
+    assert held_now(folder, folder.package()) is None

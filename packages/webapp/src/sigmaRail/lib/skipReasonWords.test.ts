@@ -30,4 +30,17 @@ describe("a paper session's skip reason in plain words (#883)", () => {
       "the decision didn't start before 09:25 ET, the limit for trading at the open",
     );
   });
+  it("says the engine stopped while the strategy was deciding (#1580)", () => {
+    expect(skipReasonWords("the engine stopped while the strategy was deciding, and an unfinished decision isn't made again", "paper")).toBe(
+      "the engine stopped while the strategy was deciding",
+    );
+  });
+  it("says a decision was missed, or came before the deployment's first start (#1580)", () => {
+    expect(skipReasonWords("the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't made later", "paper")).toBe(
+      "the engine wasn't running at 09:00 ET, when the decision is made",
+    );
+    expect(skipReasonWords("The deployment started after 09:00 ET, when the decision is made", "paper")).toBe(
+      "the deployment started after 09:00 ET, when the decision is made",
+    );
+  });
 });

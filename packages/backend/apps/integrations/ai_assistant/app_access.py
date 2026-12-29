@@ -64,8 +64,8 @@ PERMISSIONS = (
     ),
     AppPermission(
         "deployments.stop", "write", "Stop paper trading",
-        "Ask a paper deployment to stop. Nothing is sold, but its simulated account isn't saved: its positions and "
-        "open orders are lost.",
+        "Ask a paper deployment to stop. Nothing is sold, and its cash, positions and open orders are saved. "
+        "While it is stopped nothing fills, so its stops don't sell either.",
     ),
 )
 PERMISSION_BY_CODE = {permission.code: permission for permission in PERMISSIONS}

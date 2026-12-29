@@ -290,11 +290,100 @@ describe("paper deployments client (#883)", () => {
     });
   });
 
+  it("tells an engine that wasn't running from a deployment that started after the decision (#1580)", () => {
+    // The engine's whole alerts: tests/test_v3_lean_paper_account.py reads the same file.
+    const skipped = (message: string) => alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message });
+    expect(skipped(runnerAlerts.missed)).toEqual({
+      what: "Skipped 4 Jun 2025: the engine wasn't running at 09:00 ET, when the decision is made",
+      did: "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does.",
+      act: true,
+    });
+    expect(skipped(runnerAlerts.missed_first_start)).toEqual({
+      what: "Skipped 4 Jun 2025: the deployment started after 09:00 ET, when the decision is made",
+      did: "No orders were placed. The strategy makes its first decision before the next session.",
+      act: false,
+    });
+  });
+
+  const afterRestart = (kind: string, message: string, ticker: string | null = "AAA") =>
+    alertWords({ at: null, source: "engine", kind, ticker, session: "2025-06-04", message });
+
+  it("gives an ended order's side and shares, and a late stop's prices, from the engine's alert (#1580)", () => {
+    expect(afterRestart("expired_while_down", runnerAlerts.expired_while_down, "BBB")).toEqual({
+      what: "BBB: the order to sell 5 shares for 4 Jun 2025 expired",
+      did: "Its time passed while the engine wasn't running, and it won't be filled later. The shares it didn't sell are still held. The strategy's next decision decides whether to place a new one.",
+      act: false,
+    });
+    expect(afterRestart("not_placed_again", runnerAlerts.not_placed_again)).toEqual({
+      what: "AAA: the order to sell 5 shares for 4 Jun 2025 couldn't be placed again after a restart",
+      did: "It won't be filled. The shares are still held. The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this shouldn't happen.",
+      act: true,
+    });
+    expect(afterRestart("late_stop", runnerAlerts.late_stop)).toEqual({
+      what: "AAA: a protective stop sold 10 shares late, at $41.00 (stop $45.00)",
+      did: "The market was open while the engine wasn't running, and the first price after the restart was already at or below the stop. Count this against the engine being down, not the strategy.",
+      act: false,
+    });
+  });
+
+  it("says a decision the engine stopped in, and one it hadn't fully recorded, aren't made again (#1580)", () => {
+    expect(afterRestart("session_skipped", runnerAlerts.unfinished_decision, null)).toEqual({
+      what: "Skipped 4 Jun 2025: the engine stopped while the strategy was deciding",
+      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way.",
+      act: true,
+    });
+    expect(afterRestart("session_record", runnerAlerts.interrupted_decision, null)).toEqual({
+      what: "4 Jun 2025: the engine stopped after the strategy decided, before the decision was fully recorded",
+      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+      act: true,
+    });
+    expect(afterRestart("session_record", "sessions/2025-06-04.json had no index line; added", null)).toEqual({
+      what: "4 Jun 2025: a session's record was found incomplete after a restart",
+      did: "The first record is kept, and the session isn't decided again.",
+      act: false,
+    });
+  });
+
+  it("says a protective stop that couldn't be placed again is replaced (#1580)", () => {
+    const replaced = (sold: string) => ({
+      what: "AAA: a protective stop couldn't be placed again after a restart",
+      did: `It had sold ${sold}. SigmaRail places a new stop for the other 6, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+      act: false,
+    });
+    expect(afterRestart("not_placed_again", runnerAlerts.stop_not_placed_again)).toEqual(replaced("4 shares"));
+    expect(afterRestart("not_placed_again", runnerAlerts.stop_not_placed_again.replace("4 shares", "1 share"))).toEqual(replaced("1 share"));
+  });
+
+  it("says no shares are held for a buy, and names no size when the alert gives none (#1580)", () => {
+    const buy = (message: string) => message.replace("to sell 5 shares", "to buy 1 share");
+    expect(afterRestart("expired_while_down", buy(runnerAlerts.expired_while_down))).toMatchObject({
+      what: "AAA: the order to buy 1 share for 4 Jun 2025 expired",
+      did: "Its time passed while the engine wasn't running, and it won't be filled later. The strategy's next decision decides whether to place a new one.",
+    });
+    expect(afterRestart("not_placed_again", buy(runnerAlerts.not_placed_again)).did).toBe(
+      "It won't be filled. The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this shouldn't happen.");
+    expect(afterRestart("expired_while_down", "other words").what).toBe("AAA: the order for 4 Jun 2025 expired");
+    expect(afterRestart("late_stop", "other words").what).toBe("AAA: a protective stop sold late");
+  });
+
+  it("says what the runner did about a stopped engine and an account it can't use (#1580)", () => {
+    expect(afterRestart("restarted", runnerAlerts.restarted, null)).toEqual({
+      what: "The engine stopped unexpectedly",
+      did: "The runner starts it again from the saved account. Nothing fills until it is running, so its stops don't sell either. An open order whose time passes expires. If this keeps happening, tell whoever runs the server.",
+      act: false,
+    });
+    expect(afterRestart("account_unusable", runnerAlerts.account_unusable, null)).toEqual({
+      what: "It wasn't started, because its saved account can't be used",
+      did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+      act: true,
+    });
+  });
+
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
     expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
-    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "new_kind"]) {
+    for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "restarted", "account_unusable", "expired_while_down", "not_placed_again", "late_stop", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
     }

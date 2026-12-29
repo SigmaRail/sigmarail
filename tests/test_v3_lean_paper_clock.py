@@ -113,7 +113,7 @@ class World:
                     kind == "moo" and (priced is None or self.algorithm.orders_at >= priced.EndTime)):
                 continue
             order.Status = 1
-            order.LimitPrice = None
+            order.LimitPrice = self.algorithm._orders[order_id].get("limit")
             event = getattr(self.model, METHOD[kind])(types.SimpleNamespace(Symbol=order.Symbol), order)
             if event.FillQuantity:
                 self.fills.append((self.algorithm.Time.strftime("%a %H:%M"), kind, event.FillQuantity, event.FillPrice))
