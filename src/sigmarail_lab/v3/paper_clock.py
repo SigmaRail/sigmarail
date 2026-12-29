@@ -7,7 +7,7 @@ have time zones, and a minute is named by its end.
   end the session's minutes, or settle its orders.
 * :class:`PriceOutage` says when the price source has been silent for a ticker long enough to
   alert, once until that ticker is answered for again.
-* The rest are the alerts' words, agreed in #1579.
+* The rest are the alerts' words, agreed in #1579, and those about a restart in #1580.
 """
 
 from __future__ import annotations
@@ -42,6 +42,9 @@ DATA_KEY_ENV = "SIGMARAIL_ALPACA_CREDENTIALS_FILE"
 PRICE_SOURCE = "price_source"
 NEVER_FILLED = "never_filled"
 NEVER_FILLED_FAILING = "never_filled_failing"
+EXPIRED_WHILE_DOWN = "expired_while_down"
+NOT_PLACED_AGAIN = "not_placed_again"
+LATE_STOP = "late_stop"
 
 
 class SessionClock:
@@ -147,6 +150,94 @@ def late_decision_words(session: date, started: datetime) -> str:
             "don't run the server, tell whoever does.")
 
 
-__all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "LAST_FILLS_WAIT", "NEVER_FILLED", "NEVER_FILLED_FAILING", "OUTAGE",
+#: The recorded reason of a session no decision ran for. Studio knows it, and the alerts below, by
+#: "wasn't running at 09:00 ET" and "started after 09:00 ET".
+MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't "
+                          "made later")
+
+
+def missed_decision_words(session: date, *, first_start: bool = False) -> str:
+    """``first_start``: a person started the deployment after the decision's time that day."""
+    if first_start:
+        return (f"The strategy made no decision for {session.isoformat()}. The deployment started after 09:00 ET, when "
+                "the decision is made, and a decision missed then isn't made later. No orders were placed. The "
+                "strategy makes its first decision before the next session. You don't need to do anything.")
+    return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine wasn't running at 09:00 ET, "
+            "when the decision is made, and a decision missed then isn't made later. No new orders were placed for "
+            "that session. The cash and positions are kept. Protective stops work again now, but none could sell "
+            "while the engine wasn't running. The strategy decides again before the next session. If you didn't stop "
+            "it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
+            "whoever does.")
+
+
+#: The recorded reason of a decision that began and never finished. Studio knows it, and the alert
+#: below, by "stopped while the strategy was deciding".
+UNFINISHED_DECISION_REASON = ("the engine stopped while the strategy was deciding, and an unfinished decision isn't "
+                              "made again")
+
+
+def unfinished_decision_words(session: date) -> str:
+    return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine stopped while the strategy "
+            "was deciding, and an unfinished decision isn't made again. No new orders were placed for that session. "
+            "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
+            "wasn't running. The strategy decides again before the next session. Tell whoever runs the server, because "
+            "the next decision may stop the same way.")
+
+
+def interrupted_decision_words(session: date) -> str:
+    """Studio knows it by "stopped after the strategy decided"."""
+    return (f"SigmaRail's engine stopped after the strategy decided for {session.isoformat()}, before that decision "
+            "was fully recorded. The decision isn't made again, and some or all of its orders may not have been "
+            "placed. An order that was saved is placed again, unless its time has passed; then it has its own alert. "
+            "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
+            "wasn't running. The strategy decides again before the next session. If this happens again, tell whoever "
+            "runs the server.")
+
+
+def _shares(quantity: int) -> str:
+    return f"{abs(quantity)} share{'' if abs(quantity) == 1 else 's'}"
+
+
+def expired_while_down_words(ticker: str, quantity: int, filled: int, session: str) -> str:
+    """``quantity`` and ``filled`` are below zero for a sale."""
+    side, rest = ("sell" if quantity < 0 else "buy"), abs(quantity) - abs(filled)
+    return (f"{ticker}: the order to {side} {_shares(quantity)} for {session} expired, because its time passed while "
+            f"SigmaRail's engine wasn't running. "
+            + (f"It had filled {_shares(filled)} before that; the other {rest} {'wasn' if rest == 1 else 'weren'}'t filled"
+               if filled else "None of it was filled")
+            + (", so those shares are still held" if quantity < 0 else "")
+            + ". It won't be filled later: the strategy's next decision decides whether to place a new one. You don't "
+            "need to do anything.")
+
+
+def not_placed_again_words(ticker: str, quantity: int, session: str) -> str:
+    """``quantity`` is below zero for a sale."""
+    sale = quantity < 0
+    return (f"{ticker}: after a restart, SigmaRail couldn't place the order to {'sell' if sale else 'buy'} "
+            f"{_shares(quantity)} for {session} again, so it won't be filled."
+            f"{' Those shares are still held.' if sale else ''} The strategy's next decision decides whether to place "
+            "a new one. Tell whoever runs the server: this shouldn't happen.")
+
+
+def stop_not_placed_again_words(ticker: str, sold: int, rest: int) -> str:
+    """A protective stop that had ``sold`` in part; Studio knows it by "a protective stop had sold"."""
+    return (f"{ticker}: a protective stop had sold {_shares(sold)} before a restart, and SigmaRail couldn't place it "
+            f"again for the other {abs(rest)}. SigmaRail places a new stop for what is still held, usually within a "
+            "minute, and the new stop can sell in the same session. If it can't be placed either, another alert says "
+            "what happened. You don't need to do anything.")
+
+
+def late_stop_words(ticker: str, quantity: int, stop: float, price: float) -> str:
+    return (f"{ticker}: a protective stop sold {_shares(quantity)} late, at ${price:.2f}. Its stop price is "
+            f"${stop:.2f}. The market was open while SigmaRail's engine wasn't running, and the first price after it "
+            "started again was already at or below the stop, so the shares sold at that price. The stop might "
+            "otherwise have sold sooner and at a better price. Count this against the engine being down, not the "
+            "strategy. You don't need to do anything.")
+
+
+__all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "EXPIRED_WHILE_DOWN", "LAST_FILLS_WAIT", "LATE_STOP",
+           "MISSED_DECISION_REASON", "NEVER_FILLED", "NEVER_FILLED_FAILING", "NOT_PLACED_AGAIN", "OUTAGE",
            "PRICE_ASK_DELAY", "PRICE_PASS_EVERY", "PRICE_SOURCE", "PRICE_SOURCE_ENV", "PriceOutage", "SessionClock",
-           "late_decision_reason", "late_decision_words", "never_filled_words", "price_source_words", "read_keys"]
+           "UNFINISHED_DECISION_REASON", "expired_while_down_words", "interrupted_decision_words", "late_decision_reason",
+           "late_decision_words", "late_stop_words", "missed_decision_words", "never_filled_words", "not_placed_again_words",
+           "price_source_words", "read_keys", "stop_not_placed_again_words", "unfinished_decision_words"]

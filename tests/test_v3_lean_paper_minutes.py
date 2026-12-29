@@ -25,6 +25,16 @@ What is expected:
 * **Time.** ``UtcTime`` has a time zone, ``Time`` has none, the image has New York's time zone data,
   and LEAN's clock runs with no price feed.
 
+**A restart (#1580).** A third run, with a cash account, is two containers one after the other on one
+output folder (``tests/support/lean_paper_restart.py``), in a session of twelve minutes:
+
+* The first buys 100 SYNB at 20.10 with a stop at 15.00, which nothing reaches, and 100 SYNC at 10.00
+  with a stop at 9.00, which sells it. SYNW, buy 10 at a limit of 19.00, waits. The process then ends
+  at once. Settled: 10,000 - 2,010 - 1 - 1,000 - 1 - 1 = 6,987. Unsettled: 100 x 9.00 = 900.
+* The runner starts the second from the saved account. LEAN must have the same cash, unsettled cash
+  and holding, and exactly two orders: SYNB's stop and SYNW's, each with its original time. SYNW then
+  falls to its limit and fills once: 6,987 - 190 - 1 = 6,796.
+
 **Limits.** LEAN's live clock is the real one and can't be set, so the run ends before the money
 settles by itself. The test calls the account's settlement model for 05:59 and 06:00 of the next day:
 it shows the model's rule, not that LEAN calls it. From LEAN's source, its main loop does that at
@@ -33,7 +43,7 @@ aren't tested, and neither is a decision or its capture file.
 
 CI's ``lean-paper-minutes`` job runs it, and a skipped test fails that job. By hand:
 ``SIGMARAIL_LEAN_SMOKE=1 SIGMARAIL_LEAN_IMAGE=<image> pytest -s tests/test_v3_lean_paper_minutes.py``.
-It takes about 20 minutes. A run that would cross midnight in New York waits until midnight has passed.
+It takes about 30 minutes. A run that would cross midnight in New York waits until midnight has passed.
 """
 
 from __future__ import annotations
@@ -54,9 +64,10 @@ from sigmarail_lab.live.alpaca import Keys
 from sigmarail_lab.live.engine import ClickHouse, EngineLaunch
 from sigmarail_lab.live.paper_runner import Deployment, PaperRunner, Produced, Settings
 from sigmarail_lab.live.project import DeploymentFolder, deployment_folder
+from sigmarail_lab.v3.account_file import ACCOUNT_FILE, write_account
 from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, load_run_package
 from tests.support.lean_v3 import trade_at_the_open
-from tests.support.paper_minutes_feed import SESSION, latest_bars
+from tests.support.paper_minutes_feed import RESTART_BARS, RESTART_SESSION, SESSION, latest_bars
 from tests.test_paper_runner import FakeDocker, FakeStore, FakeTime
 from tests.test_v3_lean_paper_broker import (
     MARKET_HOURS, Start, container_name, copy_data, docker_command, lean, next_open, run_lean, when,
@@ -70,6 +81,8 @@ MINUTE = timedelta(minutes=1)
 RUN = timedelta(minutes=15)
 #: Seconds until LEAN is ended inside the container.
 LIMIT = 780
+#: The same for each of the restart's two containers: neither runs for a whole session.
+RESTART_LIMIT = 600
 
 
 #: Made up, and unlike any other text, so the test can look for them in LEAN's log.
@@ -84,20 +97,21 @@ def wait_before_start(now: datetime) -> timedelta:
     return midnight - local if local + RUN + MINUTE >= midnight else timedelta(0)
 
 
-def session_times(now: datetime) -> tuple[datetime, datetime]:
+def session_times(now: datetime, length: timedelta = SESSION) -> tuple[datetime, datetime]:
     """The session's open and close in New York time (no zone attached), for a start at ``now`` (UTC)."""
     local = now.astimezone(NEW_YORK).replace(tzinfo=None)
     if (local + RUN).date() != local.date():
         raise RuntimeError("this run would cross midnight in New York: start it after midnight there")
     opens = next_open(local)
-    return opens, opens + SESSION
+    return opens, opens + length
 
 
-def start(work: Path, account_type: str) -> tuple[DeploymentFolder, EngineLaunch]:
-    """What the paper runner stages and asks Docker for when a person starts this deployment."""
+def start(work: Path, account_type: str, *, again: bool = False) -> tuple[DeploymentFolder, EngineLaunch]:
+    """What the paper runner stages and asks Docker for when a person starts this deployment, or
+    ``again``, when it finds the running deployment's container gone."""
     document = json.loads((ROOT / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json").read_text())
     deployment = Deployment(
-        deployment_id=f"paper-minutes-{account_type}", requested_action="start", runner_status="",
+        deployment_id=f"paper-minutes-{account_type}", requested_action="start", runner_status="running" if again else "",
         account_profile_id="none", document=trade_at_the_open(document), params={},
         approval_spec={"benchmark": "SPY",
                        "costs": {"commission_per_share": 0, "commission_minimum": 1, "slippage_bps": 0}},
@@ -117,12 +131,13 @@ def start(work: Path, account_type: str) -> tuple[DeploymentFolder, EngineLaunch
     return deployment_folder(settings.root, deployment.deployment_id), launch
 
 
-def make_it_the_proof(folder: DeploymentFolder, config: Path) -> None:
+def make_it_the_proof(folder: DeploymentFolder, config: Path, algorithm: str = "lean_paper_minutes.py") -> None:
     """All that differs from a person's deployment, besides the container's name, labels and network:
     the entry point, which runs our algorithm on made-up prices, and LEAN's own files for the daily
     data and the map files, as there is no ClickHouse here."""
-    shutil.copyfile(SUPPORT / "lean_paper_minutes.py", folder.project / "main.py")
-    shutil.copyfile(SUPPORT / "paper_minutes_feed.py", folder.project / "paper_minutes_feed.py")
+    shutil.copyfile(SUPPORT / algorithm, folder.project / "main.py")
+    for name in ("lean_paper_minutes.py", "paper_minutes_feed.py"):
+        shutil.copyfile(SUPPORT / name, folder.project / name)
     settings = json.loads(config.read_text())
     settings["map-file-provider"] = "QuantConnect.Data.Auxiliary.LocalDiskMapFileProvider"
     for block in (settings, settings["environments"][settings["environment"]]):
@@ -155,12 +170,16 @@ def lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
+def wait_for_midnight(stage: str) -> None:
+    """Before each run, not once: each starts about ten minutes after the one before it."""
+    while wait := wait_before_start(datetime.now(timezone.utc)):
+        print(f"\n{stage}: waiting {wait} for midnight in New York to pass", flush=True)
+        sleep(wait.total_seconds())
+
+
 @pytest.fixture(scope="module", params=["cash", "margin"])
 def session(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Session:
-    # Before each run, not once: the margin run starts about ten minutes after the cash run.
-    while wait := wait_before_start(datetime.now(timezone.utc)):
-        print(f"\n{request.param}: waiting {wait} for midnight in New York to pass", flush=True)
-        sleep(wait.total_seconds())
+    wait_for_midnight(request.param)
     work = tmp_path_factory.mktemp(f"paper-minutes-{request.param}")
     copy_data(work)
     folder, launch = start(work, request.param)
@@ -249,6 +268,48 @@ def test_leans_log_holds_no_key(session: Session) -> None:
     assert KEYS.secret_key not in session.log
 
 
+@pytest.fixture(scope="module")
+def restart(tmp_path_factory: pytest.TempPathFactory) -> tuple[Start, dict[str, Any], list[dict[str, Any]]]:
+    """Both containers' records, the account the first one left, and the index of the two."""
+    wait_for_midnight("restart")
+    work = tmp_path_factory.mktemp("paper-minutes-restart")
+    copy_data(work)
+    opens, closes = session_times(datetime.now(timezone.utc), RESTART_SESSION)
+    write_market_hours(work / MARKET_HOURS, "America/New_York", opens, closes.strftime("%H:%M:%S"))
+    saved: dict[str, Any] = {}
+    for stage in ("before", "after"):
+        folder, launch = start(work, "cash", again=stage == "after")
+        make_it_the_proof(folder, launch.config, "lean_paper_restart.py")
+        name = container_name("paper-minutes")
+        records, log = run_lean(command_of(launch, name), name, stage=f"restart, {stage}", limit=RESTART_LIMIT,
+                                work=work, results=folder.output)
+        saved = saved or json.loads((folder.output / ACCOUNT_FILE).read_text())
+    return (Start(records, log, opens, opens.replace(tzinfo=NEW_YORK).astimezone(timezone.utc)), saved,
+            lines(folder.output / "sessions" / "index.json"))
+
+
+@lean
+def test_a_restart_continues_from_the_account_a_crash_left(restart) -> None:
+    ran, saved, index = restart
+    before, after = ran.one("account", at="before the crash"), ran.one("account", at="after the restart")
+    settles = datetime.combine(ran.opens.date() + timedelta(days=1), datetime.min.time()) + timedelta(hours=6)
+    assert (saved["cash"], saved["unsettled"]) == (6_987.0, [{"amount": 900.0, "settles_at": settles.isoformat()}])
+    facts = ("cash", "unsettled", "holdings", "working", "lean_open_orders")
+    assert {k: after[k] for k in facts} == {k: before[k] for k in facts}
+    assert [after[k] for k in ("cash", "unsettled", "holdings", "lean_open_orders")] == [
+        6_987.0, 900.0, {"SYNB": [100.0, 20.10]}, 2]
+    day = ran.opens.date().isoformat()
+    assert [order[:5] for order in after["working"]] == [
+        ["SYNB", "protective_stop", -100, 15.00, day], ["SYNW", "limit_day", 10, None, day]]
+
+    last = ran.one("account", at="after the fill")
+    assert (last["cash"], last["unsettled"], last["holdings"]) == (
+        6_796.0, 900.0, {"SYNB": [100.0, 20.10], "SYNW": [10.0, 19.00]})
+    # A fill's line names its order, not its symbol: SYNB bought, SYNC bought and sold, SYNW bought.
+    assert [(f["fill_quantity"], f["fill_price"]) for f in index if f["kind"] == "fill"] == [
+        (100, 20.10), (100, 10.00), (-100, 9.00), (10, 19.00)]
+
+
 # The parts that need no image.
 
 @pytest.mark.parametrize("now, wait", [
@@ -271,6 +332,31 @@ def test_the_session_is_four_minutes_in_new_york_and_never_crosses_midnight() ->
         datetime(2026, 12, 28, 10, 2), datetime(2026, 12, 28, 10, 6))
     with pytest.raises(RuntimeError, match="midnight"):
         session_times(datetime(2026, 12, 29, 4, 50, tzinfo=timezone.utc))  # 23:50
+
+
+def test_the_restarts_minutes_reach_the_stop_first_and_the_limit_later() -> None:
+    opens = datetime(2026, 12, 28, 15, 2, tzinfo=timezone.utc)
+    url = "https://example.test/latest?symbols=SYNC%2CSYNW&feed=iex"
+    lows = [{t: b["l"] for t, b in latest_bars(url, opens + n * MINUTE, opens, RESTART_BARS)["bars"].items()}
+            for n in (2, 3, 6, 7, 20)]
+    assert lows == [{"SYNC": 9.90, "SYNW": 20.00}, {"SYNC": 8.90, "SYNW": 20.00}, {"SYNC": 8.90, "SYNW": 20.00},
+                    {"SYNC": 8.90, "SYNW": 18.90}, {"SYNC": 8.90, "SYNW": 18.90}]
+
+
+def test_the_restart_is_the_runners_own_from_the_saved_account(tmp_path: Path) -> None:
+    folder, _ = start(tmp_path, "cash")
+    write_account(folder.output / ACCOUNT_FILE, {
+        "deployment": "paper-minutes-cash", "run_package": folder.package()["hashes"]["package"],
+        "saved_at": "2026-12-28T15:05:20+00:00", "last_session": "2026-12-28", "cash": 6_987.0,
+        "unsettled": [{"amount": 900.0, "settles_at": "2026-12-29T06:00:00"}],
+        "holdings": [{"ticker": "SYNB", "lean_id": "SYNB R735QTJ8XC9X", "quantity": 100, "average_price": 20.10,
+                      "price": 20.30}],
+        "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None})
+    _, launch = start(tmp_path, "cash", again=True)
+    config = json.loads(launch.config.read_text())
+    assert json.loads(config["live-cash-balance"]) == [{"Amount": 6_987.0, "Currency": "USD"}]
+    assert json.loads(config["live-holdings"]) == [
+        {"symbol": {"value": "SYNB", "id": "SYNB R735QTJ8XC9X"}, "a": 20.10, "q": 100, "p": 20.30}]
 
 
 def test_the_made_up_source_answers_with_the_latest_finished_minute() -> None:

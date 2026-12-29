@@ -1,8 +1,9 @@
-"""The range statement equals the per-date statement on every date (ADR 0051 rule 4).
+"""The range statements equal the per-date statements on every date (ADRs 0051 rule 4 and 0158).
 
 Synthetic screener rows in ``clickhouse local``: ties, unknown values, a ticker missing on
 some dates and a sector filter. For each query, the range statement's rows and positions on
-each date must equal what ``query_to_sql`` returns for that ``as_of``.
+each date must equal what ``query_to_sql`` returns for that ``as_of``, and the range field rows
+must equal what ``held_rows_to_sql`` returns.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pytest
 from sigmarail_spec.lang import parse_query, screener_field_tables, unsupported_look_back_reads
 
 from sigmarail.lang import SqlLoweringError
-from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
+from sigmarail.lang.query_range_sql import has_history, held_rows_range_to_sql, query_range_to_sql
 from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(14) if (date(2024, 1, 1) + timedelta(days=i)).weekday() < 5]
@@ -264,3 +265,73 @@ def test_the_range_statement_binds_every_value():
     assert "2024" not in sql and "common_stock" not in sql
     assert values["range_start"] == "2024-01-01" and values["row_limit"] == 4
     assert "PARTITION BY s.date" in sql, "rank is partitioned by date"
+
+
+# --- the field rows of listed tickers over a range (ADR 0158) -----------------------------------
+
+#: DDD is left out and has rows; ZZZ is asked for and has none.
+LISTED = ["AAA", "BBB", "CCC", "ETF1", "GAP", "NUL", "TIE1", "TIE2", "ZZZ"]
+FIELD_ROWS = {
+    "px": ref("closeunadj"),
+    "adv_pct": {"type": "rank", "of": ref("adv20_dollar"), "direction": "desc"},
+    "rs_low": {"type": "rank", "of": ref("rs_rating"), "direction": "asc", "within": ref("sector")},
+}
+SIBLING_FIELD_ROWS = {
+    "stage": ref("stage_primary"), "trend": ref("inst_sponsor_trend"),
+    "w30_pct": {"type": "rank", "of": ref("price_vs_sma30w"), "direction": "desc", "within": ref("risk_level")},
+}
+
+
+@_needs_local
+@pytest.mark.parametrize("name", sorted(QUERIES))
+def test_listed_tickers_rows_over_a_range_equal_the_per_date_rows_on_every_date(name):
+    data, params = QUERIES[name]
+    siblings = SIBLING_FIELD_ROWS if "sibling" in name else {}
+    query = parse_query({**data, "fields": {"ticker": ref("ticker"), **FIELD_ROWS, **siblings}})
+    sql, values = held_rows_range_to_sql(query, start=DATES[0], end=DATES[-1], tickers=LISTED, params=params)
+    got = _ch(sql, values)
+    expected, members = [], 0
+    for day in DATES:
+        rows = _ch(*held_rows_to_sql(query, as_of=day, tickers=LISTED, params=params))
+        expected += [[day.isoformat(), row[0], *row] for row in rows]
+        # A listed member's row is the one the Universe query itself returns.
+        mine = {row[1]: row[2:] for row in got if row[0] == day.isoformat()}
+        for row in _ch(*query_to_sql(query, as_of=day, params=params)):
+            if row[0] in LISTED:
+                assert mine[row[0]] == row, f"{name}: {row[0]} on {day}"
+                members += 1
+    assert got == expected
+    assert members > 0 and len(got) == 78  # 8 tickers on 10 sessions, GAP without 2 of them
+
+
+@_needs_local
+def test_listed_tickers_ranks_over_a_range_hand_worked():
+    """Two sessions, fields of A, C, D, E, X; the population is close >= 10, best rs_rating first.
+
+    3 Feb: A 90, B 50, C 50 pass; D (rs 70) and X (rs 95) fail; E passes with rs unknown. Among
+    A, B, C the tied B and C are 1st and 2nd of 3 from the bottom, so C is 1.5/3. D added alone is 3rd
+    of 4 from the bottom, 3/4; X added alone is the top, 1. 4 Feb: only A and D pass, so A (rs 10) is
+    1/2 and D (rs 20) is 1; C fails with rs 10 and ties A for the bottom two of 3, 1.5/3. X has no row.
+    """
+    rows = [("A", "2025-02-03", 10, 90), ("B", "2025-02-03", 11, 50), ("C", "2025-02-03", 12, 50),
+            ("D", "2025-02-03", 9, 70), ("E", "2025-02-03", 13, "NULL"), ("X", "2025-02-03", 1, 95),
+            ("A", "2025-02-04", 10, 10), ("C", "2025-02-04", 9, 10), ("D", "2025-02-04", 10, 20)]
+    insert = "INSERT INTO screener_price_tech_daily VALUES " + ", ".join(
+        f"('{t}', '{d}', {px}, 1, {rs}, 'S', 'common_stock', now())" for t, d, px, rs in rows) + "; "
+    query = parse_query(_query(
+        fields={"ticker": ref("ticker"), "pct": {"type": "rank", "of": ref("rs_rating"), "direction": "desc"}},
+        where={"type": "gte", "left": ref("closeunadj"), "right": lit(10)}, limit=lit(1)))
+    sql, values = held_rows_range_to_sql(
+        query, start=date(2025, 2, 1), end=date(2025, 2, 28), tickers=["A", "C", "D", "E", "X"])
+    assert _ch(insert + sql, values) == [
+        ["2025-02-03", "A", "A", "1"], ["2025-02-03", "C", "C", "0.5"], ["2025-02-03", "D", "D", "0.75"],
+        ["2025-02-03", "E", "E", "\\N"], ["2025-02-03", "X", "X", "1"],
+        ["2025-02-04", "A", "A", "0.5"], ["2025-02-04", "C", "C", "0.5"], ["2025-02-04", "D", "D", "1"]]
+
+
+def test_the_field_row_statement_needs_a_ticker_and_dates_in_order():
+    query = parse_query(_query())
+    with pytest.raises(SqlLoweringError, match="at least one ticker"):
+        held_rows_range_to_sql(query, start=DATES[0], end=DATES[-1], tickers=[])
+    with pytest.raises(SqlLoweringError):
+        held_rows_range_to_sql(query, start=DATES[-1], end=DATES[0], tickers=["AAA"])

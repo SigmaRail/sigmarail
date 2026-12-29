@@ -49,6 +49,11 @@ class _SpyScreener:
             return _Result(["d", "n"], [])  # ADR 0047 counts: every row point-in-time
         if "GROUP BY date" in sql:
             return _Result(["date"], [(date.fromisoformat(d),) for d in reversed(SESSIONS) if d <= parameters["through"]])
+        if "range_start" in (parameters or {}):  # the capture reads a month at a time (ADR 0158)
+            days = [date.fromisoformat(d) for d in SESSIONS if parameters["range_start"] <= d <= parameters["range_end"]]
+            if "_sigmarail_ticker" in sql:
+                return _Result(["_sigmarail_date", "_sigmarail_ticker", "ticker"], [(d, "SPY", "SPY") for d in days])
+            return _Result(["date", "ticker", "position"], [(d, "SPY", 1) for d in days])
         if " IN " in sql:
             return _Result(["ticker"], [])
         return _Result(["ticker"], [("SPY",)])
@@ -361,7 +366,7 @@ def test_a_database_hiccup_does_not_stop_the_capture(monkeypatch):
     runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
 
 
-@pytest.mark.parametrize("stop_at", [("members", 0), ("members", 3), ("others", 4)])
+@pytest.mark.parametrize("stop_at", [("members", 0), ("members", 1), ("others", 4)])
 def test_the_captured_rows_file_never_has_a_name_and_goes_away_on_a_cancel(tmp_path, monkeypatch, stop_at):
     """Issue #1331: a run's rows are gigabytes on disk while they are captured. The file has no name,
     so a killed worker leaves nothing behind; a cancel frees it at once."""

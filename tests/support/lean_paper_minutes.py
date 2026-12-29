@@ -18,28 +18,31 @@ if _project_root not in sys.path:
 
 from AlgorithmImports import *  # noqa: E402,F403
 
-from paper_minutes_feed import latest_bars  # noqa: E402
+from paper_minutes_feed import BARS, latest_bars  # noqa: E402
 from sigmarail_lab.live.alpaca import Keys  # noqa: E402
 from sigmarail_lab.live.minute_prices import MinutePriceSource  # noqa: E402
 from sigmarail_lab.v3.decision import OrderIntent  # noqa: E402
 from sigmarail_lab.v3.lean_algorithm import SigmaRailV3Algorithm as _SigmaRailV3Algorithm  # noqa: E402
 
-SEEDS = {"SYNB": 20.00, "SYNN": 30.00, "SYNW": 20.00, "SYNR": 20.00}
 NEW_YORK = "America/New_York"
 
 
 class SigmaRailV3Algorithm(_SigmaRailV3Algorithm):  # the name the runner gives LEAN
+    SEEDS = {"SYNB": 20.00, "SYNN": 30.00, "SYNW": 20.00, "SYNR": 20.00}
+    BARS = BARS
+
     def Initialize(self):
         super().Initialize()  # reads the real price source's settings; the made-up one replaces it
-        for ticker in SEEDS:
-            self._symbols[ticker] = self._subscribe(ticker)
+        for ticker in self.SEEDS:
+            if ticker not in self._symbols:  # a restart has subscribed what the saved account needs
+                self._symbols[ticker] = self._subscribe(ticker)
         self._price_source = MinutePriceSource("alpaca_iex", Keys("synthetic", "synthetic"), fetch=self.answer)
         self.proof_step = "seed"
         self.Schedule.On(self.DateRules.EveryDay(self._anchor), self.TimeRules.Every(timedelta(seconds=5)),
                          self.proof_tick)
 
     def answer(self, request, timeout):
-        return latest_bars(request.full_url, datetime.now(timezone.utc), self._todays_session()[1])
+        return latest_bars(request.full_url, datetime.now(timezone.utc), self._todays_session()[1], self.BARS)
 
     def note(self, kind, **facts):
         wall = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
@@ -65,9 +68,7 @@ class SigmaRailV3Algorithm(_SigmaRailV3Algorithm):  # the name the runner gives 
                       local_has_zone=self.Time.tzinfo is not None, local=self.Time.isoformat(),
                       new_york=datetime.now(ZoneInfo(NEW_YORK)).replace(tzinfo=None).isoformat(),
                       opens=opens.isoformat(), closes=closes.isoformat())
-            # LEAN refuses an order for a security without a price.
-            for ticker, price in SEEDS.items():
-                self._set_lean_price(self._symbols[ticker], price)
+            self.seed_prices()
             self.proof_step = "orders"
         elif self.proof_step == "orders":
             self.place(OrderIntent("SYNB", 100, "moo", tag="proof buy", attach_stop=19.00),
@@ -81,6 +82,11 @@ class SigmaRailV3Algorithm(_SigmaRailV3Algorithm):  # the name the runner gives 
               and all(r["status"] not in ("pending", "partially_filled") for r in orders.values())):
             self.proof_step = "finished"
             self.finish(orders)
+
+    def seed_prices(self):
+        """LEAN refuses an order for a security without a price."""
+        for ticker, price in self.SEEDS.items():
+            self._set_lean_price(self._symbols[ticker], price)
 
     def finish(self, orders):
         for record in orders.values():

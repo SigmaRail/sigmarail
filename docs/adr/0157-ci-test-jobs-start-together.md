@@ -1,6 +1,6 @@
 # 0157. CI's test jobs start together; none waits for the unit tests
 
-- **Status:** Proposed
+- **Status:** Accepted (owner, 2026-12-28, [#1635](https://github.com/SigmaRail/sigmarail/pull/1635))
 - **Date:** 2026-12-28
 - **Context doc:** [Working rules](../architecture/working-rules.md), "Working and validation rules"
 - **Need:** the owner, 2026-12-26: a pull request should not wait over half an hour for CI. On 2026-12-28 the owner chose to have this drafted ([#1634](https://github.com/SigmaRail/sigmarail/issues/1634)).

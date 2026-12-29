@@ -24,6 +24,13 @@ ticker has at least ``rows(node)`` sessions in ``[history_from(date), date]``, t
 the per-date statement needs for the node to be known; so each history node the query reads
 outside another history node is unknown on a row where that window holds fewer sessions. A
 nested node needs no check of its own: the node around it needs its sessions too.
+
+That holds only while every node between two history nodes is unknown when an input is. One
+that isn't, such as ``coalesce``, can make the per-date value known in fewer sessions than
+``rows(node)``, where the range statement still says unknown. And equal rows give an equal value
+to the last digit only where nothing accumulates floats: for a ``mean``, ``sum`` or ``std`` window
+the result depends on the order and the blocks ClickHouse reads the rows in.
+:func:`why_range_can_differ` finds both, for a reader that needs the per-date values exactly.
 """
 
 from __future__ import annotations
@@ -31,10 +38,40 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sigmarail_spec.lang import HISTORY_TYPES, Node, Query
+from sigmarail_spec.lang import (
+    HISTORY_TYPES,
+    Abs,
+    Add,
+    AsRaw,
+    Count,
+    Div,
+    Eq,
+    Gt,
+    Gte,
+    In,
+    Lag,
+    Lit,
+    Lt,
+    Lte,
+    Max,
+    Min,
+    Mul,
+    Neq,
+    Node,
+    Not,
+    Pow,
+    Query,
+    Ref,
+    Since,
+    Sub,
+    ValueAt,
+    Window,
+)
 from sqlglot import exp
 
 from .query_sql import (
+    HELD_FLAG,
+    HELD_TICKER,
     SESSION_COLUMN,
     SOURCE_TABLES,
     TABLE_ALIAS,
@@ -64,11 +101,47 @@ from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 KEY_COLUMN = "_key_{}"
 POSITION_COLUMN = "position"
 GUARD_COLUMN = "_guarded_{}"
+HELD_DATE = "_sigmarail_date"
+
+#: Nodes that are unknown whenever an input is, so the history around one needs every session the
+#: history inside it does. ``all``, ``any``, ``if``, ``coalesce`` and ``is_known`` are not.
+STRICT_TYPES: tuple[type[Node], ...] = (
+    Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, Not, Add, Sub, Mul, Div, Min, Max, Abs, Pow, AsRaw)
+#: History nodes that pick or count sessions, so their value doesn't depend on the order of the rows.
+EXACT_HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Count, Since, ValueAt)
+EXACT_WINDOWS = ("max", "min")
 
 
 def has_history(query: Query) -> bool:
     """Whether ``query`` reads history nodes (ADR 0039)."""
     return any(isinstance(node, HISTORY_TYPES) for root in _roots(query) for node in _walk(root))
+
+
+def why_range_can_differ(query: Query) -> str | None:
+    """Why a range statement's values could differ from the per-date ones; ``None`` when they can't.
+
+    Only what is known to be identical passes (the lists above), so a node added to the language
+    is read per date until it is put on one of them.
+    """
+    for node in (n for root in _roots(query) for n in _walk(root) if isinstance(n, HISTORY_TYPES)):
+        if not (isinstance(node, EXACT_HISTORY_TYPES) or isinstance(node, Window) and node.fn in EXACT_WINDOWS):
+            return f"it reads {node.describe()}, which can differ in the last digit"
+        between = _hides_unknown(node)
+        if between is not None:
+            return (f"it looks back over sessions at “{between.title}”, which can be known "
+                    "before the stock has every session looked back at inside it")
+    return None
+
+
+def _hides_unknown(node: Node) -> Node | None:
+    """The first node below ``node`` that has history inside it and isn't one of ``STRICT_TYPES``."""
+    for _, child in node.children():
+        if isinstance(child, HISTORY_TYPES) or not any(isinstance(n, HISTORY_TYPES) for n in _walk(child)):
+            continue  # a history node is checked as the outer one of its own inputs
+        found = child if not isinstance(child, STRICT_TYPES) else _hides_unknown(child)
+        if found is not None:
+            return found
+    return None
 
 
 def _outer_history(roots: list[Node]) -> dict[str, Node]:
@@ -167,9 +240,9 @@ class _RangeLowering:
             return self.bag.add(self.params[ref.field])
         raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
 
-    def lower(self, node: Any) -> exp.Expression:
-        return lower(node, column=self._column, params=self.bag, basis=self.basis, series=self.series,
-                     rank_partition=(self.day.copy(),))[0]
+    def lower(self, node: Any, population: exp.Expression | None = None) -> exp.Expression:
+        return lower(node, column=self._column, params=self.bag, population=population, basis=self.basis,
+                     series=self.series, rank_partition=(self.day.copy(),))[0]
 
     def in_range(self) -> exp.Expression:
         return exp.Between(this=self.day.copy(), low=_placeholder("range_start", "Date"),
@@ -273,4 +346,53 @@ def query_range_columns_sql(
     return select.sql(dialect="clickhouse"), lo.values(start, end)
 
 
-__all__ = ["POSITION_COLUMN", "has_history", "query_range_columns_sql", "query_range_to_sql"]
+def held_rows_range_to_sql(
+    query: Query, *, start: date, end: date, tickers: list[str], params: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """SQL for the query's fields of the listed tickers on every session in ``[start, end]``.
+
+    The range form of :func:`sigmarail.lang.query_sql.held_rows_to_sql`: on every date, a listed
+    ticker's row is the one that statement returns for that ``as_of``, its ranks placed against
+    that date's population (ADR 0041). ``HELD_DATE`` and ``HELD_TICKER`` come before the fields,
+    and the rows are ordered by them.
+    """
+    if not tickers:
+        raise SqlLoweringError("held_rows_range_to_sql needs at least one ticker")
+    _check_range(start, end)
+    lo = _RangeLowering(query, params)
+    ticker = exp.column("ticker", table=TABLE_ALIAS)
+    held = exp.Anonymous(this="has", expressions=[lo.bag.add_list(list(tickers)), ticker.copy()])
+    population: exp.Expression | None = None
+    where = lo.in_range()
+    if query.where is not None:
+        # Unknown is not true (ADR 0003): a row whose filter is unknown is not in the population.
+        population = exp.Coalesce(this=exp.Paren(this=lo.lower(query.where)), expressions=[exp.false()])
+        where = exp.and_(where, exp.Paren(this=exp.or_(population.copy(), held.copy())))
+    inner = exp.Select(expressions=[
+        exp.alias_(lo.day.copy(), HELD_DATE, quoted=True),
+        exp.alias_(ticker, HELD_TICKER, quoted=True),
+        exp.alias_(held, HELD_FLAG, quoted=True),
+        *(exp.alias_(lo.lower(node, population), name, quoted=True) for name, node in query.fields.items()),
+    ]).from_(lo.source).where(where)
+    inner, joined = lo.join(inner, _roots(query))
+    keys = [exp.column(HELD_DATE, quoted=True), exp.column(HELD_TICKER, quoted=True)]
+    outer = (
+        exp.Select(expressions=[*keys, *(exp.column(name, quoted=True) for name in query.fields)])
+        .from_(exp.Subquery(this=inner))
+        .where(exp.column(HELD_FLAG, quoted=True))
+        .order_by(*(exp.Ordered(this=key.copy(), desc=False) for key in keys))
+    )
+    if joined:
+        outer = with_join_nulls(outer)
+    return outer.sql(dialect="clickhouse"), lo.values(start, end)
+
+
+__all__ = [
+    "HELD_DATE",
+    "POSITION_COLUMN",
+    "has_history",
+    "held_rows_range_to_sql",
+    "query_range_columns_sql",
+    "query_range_to_sql",
+    "why_range_can_differ",
+]

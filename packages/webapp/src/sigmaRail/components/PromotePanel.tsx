@@ -198,7 +198,7 @@ type Choice = "stop" | "stop_and_liquidate" | "start";
 
 const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
-    ask: "Stop this deployment? Nothing is sold, but its simulated account isn't saved: its positions and open orders are lost.",
+    ask: "Stop this deployment? Nothing is sold, and its cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either.",
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
@@ -206,7 +206,7 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
     confirm: "Yes, stop and sell everything",
   },
   start: {
-    ask: "Start this deployment again, with the same strategy and run? Its simulated account wasn't saved, so it can't go on from its earlier positions. It takes one of the 2 slots for deployments running at once.",
+    ask: "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
     confirm: "Yes, start it again",
   },
 };

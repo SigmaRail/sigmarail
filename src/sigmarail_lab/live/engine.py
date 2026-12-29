@@ -29,7 +29,7 @@ import json
 import os
 import shutil
 import socket
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -116,9 +116,11 @@ class ClickHouse:
                    password=(environ.get("CLICKHOUSE_PASSWORD") or "").strip())
 
 
-def engine_config(template: Mapping[str, Any], *, cash: float, clickhouse: ClickHouse, deployment_id: str,
+def engine_config(template: Mapping[str, Any], *, cash: Sequence[Mapping[str, Any]],
+                  holdings: Sequence[Mapping[str, Any]], clickhouse: ClickHouse, deployment_id: str,
                   parameters: Mapping[str, str], algorithm_type: str) -> dict[str, Any]:
-    """The engine's whole config: nothing is merged in later."""
+    """The engine's whole config: nothing is merged in later. ``cash`` and ``holdings`` are the
+    account LEAN starts with, in LEAN's own shape."""
     config: dict[str, Any] = {k: template[k] for k in ENGINE_KEYS if k in template}
     live = {**LIVE_HANDLERS, "live-mode-brokerage": BROKERAGE, "data-queue-handler": []}
     for key in ("data-provider", "composite-data-providers"):
@@ -146,9 +148,9 @@ def engine_config(template: Mapping[str, Any], *, cash: float, clickhouse: Click
         "clickhouse-database": clickhouse.database,
         "clickhouse-user": clickhouse.user,
         "clickhouse-password": clickhouse.password,
-        # LEAN reads both as JSON text. The account starts with its stated cash and no shares.
-        "live-cash-balance": json.dumps([{"Amount": cash, "Currency": "USD"}]),
-        "live-holdings": json.dumps([]),
+        # LEAN reads both as JSON text.
+        "live-cash-balance": json.dumps(list(cash)),
+        "live-holdings": json.dumps(list(holdings)),
     })
     return config
 
