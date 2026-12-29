@@ -20,7 +20,7 @@ it today.
 | `lean-smoke-local.sh` | Runs CI's lean-smoke tests on this checkout against a local LEAN image. | A developer, only when the Lead asks | live |
 | `ci_changed_areas.py` | Decides which CI jobs a pull request needs from its changed paths. | CI (`changes` job) | live |
 | `check_hook_citations.py` | Checks that each rule a hook cites is a real heading in the file it names. | CI | live |
-| `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits, and refuses one opened through the Claude app. | CI (`authorship` job) | live |
+| `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits. One a person or a cloud session opened passes. | CI (`authorship` job) | live |
 | `sdlc-measures.py` | Rework and CI measures for merged goal pull requests. | The Lead, weekly | live |
 | `deploy-on-merge.sh` | Rebuilds the services whose source changed on `main` and fast-forwards the work folder. | Nobody: the Lead rebuilds staging by hand | paused; it moves the work folder to `main`, which ADR 0133 no longer allows |
 | `install-operator-agent.sh` | Installs the launchd agent that would run `deploy-on-merge.sh` every two minutes. | Nobody | paused; the agent is not installed |

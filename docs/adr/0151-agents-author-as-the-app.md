@@ -27,12 +27,12 @@ Rejected:
 - **A repository secret:** a workflow on any branch could read it.
 - **Rewriting the open branches:** it needs forced pushes and new reviews, and the owner asked to leave past commits alone.
 
-**Where this is weak.** The check catches mistakes, not intent: a pull request can edit the check that judges it, a commit's author can be typed by hand, and an agent's pull request under the owner's login without the Claude app's mark looks like the owner's. The second key can do all the first can, on every repository the App is installed on; it only lets one be revoked without the other. "Never merges" is the job's code, not a GitHub limit; `main` stays behind `ci-ok`.
+**Where this is weak.** The check catches mistakes, not intent: a pull request can edit the check that judges it, a commit's author can be typed by hand, and an agent's pull request under the owner's login looks like the owner's, which every cloud session's does for now. The second key can do all the first can, on every repository the App is installed on; it only lets one be revoked without the other. "Never merges" is the job's code, not a GitHub limit; `main` stays behind `ci-ok`.
 
 ## Consequences
 
-- **0085 rule 7 is refined:** the Lead opens each goal's draft pull request, except a cloud session's, which the job opens. Only the Lead pushes, except a cloud session's push of its `cloud/<branch>` (rule 2). The Lead still reviews and merges it ([0048](0048-merge-on-green-and-lead-acceptance.md)). [0133](0133-work-folder-staging-channel.md) is unchanged: a cloud branch never writes to staging.
-- `AGENTS.md` says "never with a person's login". The one exception is rule 2's push and job start, once the job works.
+- **0085 rule 7 is refined:** the Lead opens each goal's draft pull request, except a cloud session's, which the session opens itself for now and the job opens once it works. Only the Lead pushes, except a cloud session's push of its own branch (rule 2). The Lead still reviews and merges it ([0048](0048-merge-on-green-and-lead-acceptance.md)). [0133](0133-work-folder-staging-channel.md) is unchanged: a cloud branch never writes to staging.
+- `AGENTS.md` says "never with a person's login". The one exception is a cloud session: all its GitHub work for now, and only rule 2's push and job start once the job works.
 - A cloud session can't change `.github/workflows/`; a workstation agent makes that change.
 - "Update branch" clicked by a person adds a commit in that person's name, so agents merge `main` in from the workstation or through the job.
 - #1591 builds rules 1, 7 and 8. The cloud-session issue builds the rest, starting with a trial of the job start.
