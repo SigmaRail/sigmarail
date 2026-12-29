@@ -34,6 +34,7 @@ from sigmarail_lab.v3.decision import (
     Position,
     split_shares,
 )
+from sigmarail_lab.v3.durable_files import append_line, replace_file
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock
 from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
@@ -289,26 +290,9 @@ def _complete_lines(path):
     return [line for line in path.read_text(encoding="utf-8").split("\n")[:-1] if line.strip()]
 
 
-def _append_line(path, line):
-    """Append one JSON line to ``path`` and fsync it (#896). A last line a crash cut short was
-    never a record: it is cut off first, so the new line starts a line of its own. One writer
-    per file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(line, separators=(",", ":"), sort_keys=True, default=str) + "\n").encode("utf-8")
-    with path.open("a+b") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        if size:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                handle.seek(0)
-                kept = handle.read().rfind(b"\n") + 1
-                handle.truncate(kept)
-                handle.seek(kept)
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    if not size:
-        _fsync_dir(path.parent)  # a new file's name is on disk too
+def _append_json(path, line):
+    """Append ``line`` to a JSON-lines file, on disk before this returns (#896)."""
+    append_line(path, json.dumps(line, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8"))
 
 
 def _paper_price_source():
@@ -351,27 +335,6 @@ def _as_datetime(value) -> datetime:
         int(value.Year), int(value.Month), int(value.Day),
         int(value.Hour), int(value.Minute), int(value.Second),
     )
-
-
-def _fsync_dir(directory) -> None:
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def _write_durable(path, data: bytes) -> None:
-    """Write ``path`` whole or not at all, and on disk: the file synced, renamed into place, and
-    its folder synced so the new name survives a hard crash (#896 round 2, finding 5)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".tmp")
-    with partial.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    partial.replace(path)
-    _fsync_dir(path.parent)
 
 
 def _event_kind(order_event, status) -> str:
@@ -1108,7 +1071,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if as_of in runtime.capture.classification else {}),
         }
         text = json.dumps(document, separators=(",", ":"), sort_keys=True, default=str)
-        _write_durable(directory / name, text.encode("utf-8"))
+        replace_file(directory / name, text.encode("utf-8"))
         self._append_paper_index({
             "kind": "decision", "session": record["session"], "file": name, "skipped": not decided,
             **({"reason": record.get("reason")} if not decided else {}),
@@ -1129,7 +1092,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Append one line to the sessions index and fsync it (#896), then to the monitor's
         copy (#883). The copy catches up from the index, so a crash between the two leaves no
         line out for long."""
-        _append_line(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX, line)
+        _append_json(self._paper_sessions_dir() / PAPER_SESSIONS_INDEX, line)
         monitor = self._monitor_dir()
         if monitor is None:
             return
@@ -1141,8 +1104,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 # never names a file the monitor doesn't have.
                 name = missing.get("file")
                 if name and not (path.parent / name).exists():
-                    _write_durable(path.parent / name, (self._paper_sessions_dir() / name).read_bytes())
-                _append_line(path, missing)
+                    replace_file(path.parent / name, (self._paper_sessions_dir() / name).read_bytes())
+                _append_json(path, missing)
         except OSError as error:
             self.Debug(f"SigmaRail v3: the monitor's sessions index couldn't be written ({error})")
 
@@ -1159,8 +1122,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if not force and fields == getattr(self, "_engine_status", None):
                 return
             status = {"at": self._utc_stamp(), **fields}
-            _write_durable(monitor / ENGINE_STATUS_FILE,
-                           json.dumps(status, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+            replace_file(monitor / ENGINE_STATUS_FILE,
+                         json.dumps(status, separators=(",", ":"), sort_keys=True).encode("utf-8"))
             self._engine_status = fields
         except Exception as error:  # noqa: BLE001 - a monitor file never stops a deployment
             self.Debug(f"SigmaRail v3: {ENGINE_STATUS_FILE} couldn't be written ({error})")
@@ -1201,7 +1164,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         line = {"at": self._utc_stamp(), "source": "engine", "kind": kind, "message": message,
                 **({"ticker": ticker} if ticker else {}), **({"session": session} if session else {})}
         try:
-            _append_line(monitor / ALERTS_FILE, line)
+            _append_json(monitor / ALERTS_FILE, line)
         except OSError as error:
             self.Debug(f"SigmaRail v3: the alert couldn't be written to {ALERTS_FILE} ({error})")
 
@@ -1238,7 +1201,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 for suffix in (".json", DECIDED_SUFFIX, DECIDING_SUFFIX)):
             return
         note = {"session": session.isoformat(), "began": now.isoformat()}
-        _write_durable(self._deciding_note(session.isoformat()), json.dumps(note, sort_keys=True).encode("utf-8"))
+        replace_file(self._deciding_note(session.isoformat()), json.dumps(note, sort_keys=True).encode("utf-8"))
         self._deciding = session
 
     def _decision_was_cut_short(self, session, now):
@@ -1258,7 +1221,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         and its first order is sent: a restart after it never decides the session again (#896
         finding 4, #1580)."""
         path = self._paper_sessions_dir() / f"{record['session']}{DECIDED_SUFFIX}"
-        _write_durable(path, json.dumps(record, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8"))
+        replace_file(path, json.dumps(record, separators=(",", ":"), sort_keys=True, default=str).encode("utf-8"))
 
     def _write_interrupted_session(self, session):
         """The process stopped after deciding and before the session's file: its orders may be

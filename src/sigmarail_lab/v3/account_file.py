@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from sigmarail_lab.v3.durable_files import replace_file
 from sigmarail_lab.v3.order_records import is_open
 
 ACCOUNT_FILE = "paper-account.json"
@@ -46,25 +46,12 @@ def _checksum(document: Mapping[str, Any]) -> str:
 
 
 def write_account(path: Path, account: Mapping[str, Any]) -> None:
-    """Replace the file: written beside it, synced, renamed over it, and the folder synced. A
-    crash at any point leaves the last complete file."""
+    """Replace the file. A crash at any point leaves the last complete one."""
     # Through JSON once, so the checksum is of exactly what a reader parses.
     document = json.loads(_canonical({"kind": KIND, "version": VERSION, **account}))
     if set(document) != set(FIELDS):
         raise ValueError(f"the account has the wrong fields: {sorted(set(document) ^ set(FIELDS))}")
-    data = _canonical({**document, "checksum": _checksum(document)})
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".tmp")
-    with partial.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    partial.replace(path)
-    folder = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(folder)
-    finally:
-        os.close(folder)
+    replace_file(path, _canonical({**document, "checksum": _checksum(document)}))
 
 
 def read_account(output: Path, *, deployment: str, run_package: str,

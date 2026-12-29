@@ -7,19 +7,20 @@ No file means the list couldn't be read. That is never the same as a file with n
 The file also names each ticker whose own split couldn't be read, and each stock dividend and unit
 split, which a paper run doesn't apply.
 
-This module imports nothing from LEAN, and only the standard library: both containers use it.
+This module imports nothing from LEAN, and nothing outside the standard library: both containers use it.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, time
 from pathlib import Path
 from typing import Any
+
+from sigmarail_lab.v3.durable_files import replace_file
 
 SPLITS_DIR = "splits"
 KIND = "sigmarail.morning_splits"
@@ -93,9 +94,7 @@ def list_path(project: Path, session: date) -> Path:
 
 
 def write_list(project: Path, session: date, since: date, listed: MorningList) -> None:
-    """The complete list from ``since`` through ``session``, written beside its place,
-    synced and renamed into it."""
-    path = list_path(project, session)
+    """The complete list from ``since`` through ``session``, written whole or not at all."""
     document = {"kind": KIND, "version": VERSION, "session": session.isoformat(), "from": since.isoformat(),
                 "splits": [{"ticker": s.ticker, "ex_date": s.ex_date.isoformat(), "new_rate": s.new_rate,
                             "old_rate": s.old_rate} for s in sorted(listed.splits)],
@@ -103,13 +102,8 @@ def write_list(project: Path, session: date, since: date, listed: MorningList) -
                                 "reason": u.reason} for u in listed.unreadable],
                 "unapplied": [{"ticker": a.ticker, "ex_date": a.ex_date.isoformat(), "action": a.action}
                               for a in sorted(listed.unapplied)]}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".tmp")
-    with partial.open("w", encoding="utf-8") as handle:
-        json.dump(document, handle, separators=(",", ":"), sort_keys=True)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(partial, path)
+    replace_file(list_path(project, session),
+                 json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8"))
 
 
 def read_list(project: Path, session: date, since: date) -> MorningList | None:

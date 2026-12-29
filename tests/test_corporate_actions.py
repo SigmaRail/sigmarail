@@ -156,3 +156,17 @@ def test_a_damaged_list_is_unreadable_never_empty(tmp_path, damage):
     path = list_path(tmp_path, THU)
     path.write_text(damage(path.read_text()))
     assert read_list(tmp_path, THU, WED) is None
+
+
+def test_a_written_list_syncs_its_folder(tmp_path, monkeypatch):
+    """#1651: without it a hard crash of the machine can lose the file's name."""
+    from tests.test_v3_durable_files import record_syncs
+
+    folder = list_path(tmp_path, THU).parent
+    folder.mkdir()
+    syncs = record_syncs(monkeypatch, folder)
+    write_list(tmp_path, THU, WED, MorningList())
+    assert syncs == [133, ["2025-06-05.json"]]
+    assert list_path(tmp_path, THU).read_bytes() == (
+        b'{"from":"2025-06-04","kind":"sigmarail.morning_splits","session":"2025-06-05",'
+        b'"splits":[],"unapplied":[],"unreadable":[],"version":1}')
