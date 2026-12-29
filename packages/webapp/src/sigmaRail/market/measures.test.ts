@@ -86,3 +86,15 @@ describe("the sentence for a crossing", () => {
     expect(words("spy-50d", "2026-12-24")).toBe("Above its 50-day average. Whether it crossed is unknown: a figure is not stored for the session before.");
   });
 });
+
+describe("a measure's one-line status", () => {
+  it("is the first words of the sentence, and Unknown when a figure is missing", () => {
+    const { crossingShort } = jest.requireActual("./measures") as typeof import("./measures");
+    expect(crossingShort({ side: "above", crossing: "above" })).toBe("Moved above");
+    expect(crossingShort({ side: "below", crossing: "below" })).toBe("Moved below");
+    expect(crossingShort({ side: "above", crossing: "none" })).toBe("Above");
+    expect(crossingShort({ side: "below", crossing: "unknown" })).toBe("Below");
+    expect(crossingShort({ side: "on", crossing: "none" })).toBe("On");
+    expect(crossingShort({ side: "unknown", crossing: "unknown" })).toBe("Unknown");
+  });
+});

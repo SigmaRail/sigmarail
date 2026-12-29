@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigationType, useSearchParams } from "react-router-dom";
+import { About } from "./About";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -40,18 +41,16 @@ const sessionDate = (value: string | null | undefined) => (value && /^\d{4}-\d{2
 /** One part of the page. An example part carries its label, so nobody reads it as their own figures. */
 type Heading = RefObject<HTMLHeadingElement | null>;
 
-function Part({ title, description, example = false, quiet = false, testId, heading, children }: { title: string; description?: string; example?: boolean; quiet?: boolean; testId: string; heading?: Heading; children: ReactNode }) {
+function Part({ title, description, example = false, quiet = false, testId, heading, children }: { title: string; description?: ReactNode; example?: boolean; quiet?: boolean; testId: string; heading?: Heading; children: ReactNode }) {
   return (
     <Card data-testid={testId} className={`overflow-hidden p-0 shadow-none ${quiet ? "opacity-70" : ""}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
-        <div>
-          <h3 ref={heading} tabIndex={heading ? -1 : undefined} data-testid={heading ? "opened-heading" : undefined} className="text-sm font-semibold outline-none">
-            {title}
-          </h3>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
+        <h3 ref={heading} tabIndex={heading ? -1 : undefined} data-testid={heading ? "opened-heading" : undefined} className="text-[13px] font-semibold outline-none">
+          {title}
+        </h3>
+        {description ? <About what={title}>{description}</About> : null}
         {example ? (
-          <span data-testid="example-label" className="rounded border border-warn px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-warn">
+          <span data-testid="example-label" className="ml-auto shrink-0 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
             {EXAMPLE_LABEL}
           </span>
         ) : null}
@@ -61,7 +60,16 @@ function Part({ title, description, example = false, quiet = false, testId, head
   );
 }
 
-const NotServed = ({ children }: { children: ReactNode }) => <p className="px-3 py-4 text-[12px] text-ink-muted sm:px-4">{children}</p>;
+/** A part with one sentence and nothing else to show: a line, not a card. */
+const PartLine = ({ title, testId, children }: { title: string; testId: string; children: ReactNode }) => (
+  <div data-testid={testId} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12px]">
+    <h3 className="font-semibold text-ink">{title}</h3>
+    {children}
+  </div>
+);
+const Said = ({ children }: { children: ReactNode }) => <span className="text-ink-muted">{children}</span>;
+
+const NotServed = ({ children }: { children: ReactNode }) => <p className="px-3 py-2 text-[12px] text-ink-muted">{children}</p>;
 
 function AccountChart({ points }: { points: AccountPoint[] }) {
   const data = returnsSinceStart(points);
@@ -225,25 +233,28 @@ function NeedsYou({ deployments, nameOf, onOpen }: { deployments: PaperDeploymen
   );
   const checking = records.some((record) => record.isPending);
   const failed = records.some((record) => record.isError);
+  const incomplete = failed ? <Said>Alerts couldn't be loaded for every deployment, so this list may be incomplete. Reload the page to try again.</Said> : null;
+  if (items.length === 0) {
+    return (
+      <PartLine title="Needs you" testId="dashboard-needs-you">
+        {checking ? <Said>Checking your deployments' alerts…</Said> : failed ? null : <Said>No alert needs you.</Said>}
+        {incomplete}
+      </PartLine>
+    );
+  }
   return (
     <Part title="Needs you" testId="dashboard-needs-you">
-      {items.length > 0 ? (
-        <ul>
-          {items.map((item) => (
-            <li key={item.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0 sm:px-4">
-              <span className="min-w-0 text-[12px] text-ink">{item.text}</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => onOpen(item.deploymentId)}>
-                Open
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : checking ? (
-        <NotServed>Checking your deployments' alerts…</NotServed>
-      ) : failed ? null : (
-        <NotServed>No alert needs you.</NotServed>
-      )}
-      {failed ? <NotServed>Alerts couldn't be loaded for every deployment, so this list may be incomplete. Reload the page to try again.</NotServed> : null}
+      <ul>
+        {items.map((item) => (
+          <li key={item.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-1 last:border-b-0">
+            <span className="min-w-0 text-[12px] text-ink">{item.text}</span>
+            <Button type="button" size="sm" variant="outline" className="h-10 sm:h-7" onClick={() => onOpen(item.deploymentId)}>
+              Open
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {incomplete ? <p className="border-t px-3 py-1 text-[12px]">{incomplete}</p> : null}
     </Part>
   );
 }
@@ -275,7 +286,7 @@ function realRows(deployments: PaperDeployment[], nameOf: (d: PaperDeployment) =
   return deployments.map((d) => ({
     id: d.deployment_id,
     name: (
-      <div className="min-w-56" data-open-key={keyOf({ kind: "deployment", id: d.deployment_id })}>
+      <div className="min-w-56 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3" data-open-key={keyOf({ kind: "deployment", id: d.deployment_id })}>
         <DeploymentRow deployment={d} name={nameOf(d)} selected={false} onSelect={() => onOpen(d.deployment_id)} />
         <RowFacts deployment={d} />
       </div>
@@ -339,11 +350,10 @@ function accountRows(accounts: Account[], onOpen: (opened: Opened) => void): Per
   });
 }
 
-const Figure = ({ label, value, note }: { label: string; value: string; note?: string }) => (
+const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className="min-w-0">
     <dt className="text-[11px] text-ink-muted">{label}</dt>
-    <dd className="text-lg font-semibold text-ink">{value}</dd>
-    {note ? <dd className="text-[11px] text-ink-muted">{note}</dd> : null}
+    <dd className="text-[15px] font-semibold tabular-nums text-ink">{value}</dd>
   </div>
 );
 
@@ -356,15 +366,23 @@ function Total({ accounts }: { accounts: Account[] }) {
   const change = last && before ? last.value - before.value - last.net_deposits : null;
   const todayNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
   return (
-    <Part example title="All accounts" description="Paper deployments are not part of this total." testId="example-total">
-      <dl className="grid gap-4 p-3 sm:grid-cols-3 sm:p-4">
+    <Part
+      example
+      title="All accounts"
+      description={
+        <>
+          Paper deployments are not part of this total.
+          {todayNote ? ` Today: ${todayNote}` : ""} SPY returned {percentCell(performance.spy_since_start)} over the same dates. Returns leave out deposits and
+          withdrawals.
+        </>
+      }
+      testId="example-total"
+    >
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
         <Figure label="Total value" value={performance.value === null ? UNKNOWN_CELL : ownMoney(performance.value, { digits: 0 })} />
-        <Figure label="Today" value={percentCell(performance.today)} note={todayNote} />
-        <Figure
-          label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"}
-          value={percentCell(performance.since_start)}
-          note={`SPY returned ${percentCell(performance.spy_since_start)} over the same dates. Returns leave out deposits and withdrawals.`}
-        />
+        <Figure label="Today" value={percentCell(performance.today)} />
+        <Figure label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"} value={percentCell(performance.since_start)} />
+        <Figure label="SPY, same dates" value={percentCell(performance.spy_since_start)} />
       </dl>
     </Part>
   );
@@ -419,7 +437,7 @@ function AccountHoldings({ account, byHand, asOf, heading, onOpenDeployment }: {
         : `Cash is ${ownMoney(account.cash, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
   return (
     <>
-      <p data-testid="accounts-example-lead" className="text-[12px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
+      <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
       <Part
         example
         heading={heading}
@@ -428,7 +446,7 @@ function AccountHoldings({ account, byHand, asOf, heading, onOpenDeployment }: {
         testId="example-account-holdings"
       >
         <DataTable rows={rows} columns={columns} viewId="dashboard-account-holdings" getRowId={(row) => `${row.symbol}-${row.deployment_id ?? "by-hand"}`} {...TABLE} />
-        {byHand ? null : <p className="border-t px-3 py-2 text-[12px] text-ink-muted sm:px-4">{cash}</p>}
+        {byHand ? null : <p className="border-t px-3 py-1 text-[12px] text-ink-muted">{cash}</p>}
       </Part>
       {look ? (
         <V3TickerQuickLook ticker={look} asOf={asOf} tickers={[...new Set(rows.map((row) => row.symbol))]} row={null} fields={[]} onStep={setLook} onClose={() => setLook(null)} />
@@ -507,21 +525,21 @@ function RealDetail({ deployment, name, heading }: { deployment: PaperDeployment
   return (
     <>
       <DeploymentHeading heading={heading} strategy={name ?? "Strategy not recorded"} state={deployment.holds_slot ? "Running" : "Stopped"} />
-      <Card data-testid="dashboard-selected" className="p-3 shadow-none sm:p-4">
+      <Card data-testid="dashboard-selected" className="p-3 shadow-none">
         <DeploymentMonitor deploymentId={deployment.deployment_id} summary={deployment} name={name} />
       </Card>
-      <Part title="Return against SPY" description="Both since the deployment's first session." testId="dashboard-account">
-        <NotServed>{ACCOUNT_NOT_SERVED}</NotServed>
-      </Part>
-      <Part title="Holdings" testId="dashboard-holdings">
-        <NotServed>
+      <PartLine title="Return against SPY" testId="dashboard-account">
+        <Said>{ACCOUNT_NOT_SERVED}</Said>
+      </PartLine>
+      <PartLine title="Holdings" testId="dashboard-holdings">
+        <Said>
           {typeof positions === "number" ? `It holds ${positions} ${positions === 1 ? "position" : "positions"}. ` : ""}
           {HOLDINGS_NOT_SERVED}
-        </NotServed>
-      </Part>
-      <Part title={detail?.next_session ? `Orders for ${sessionDate(detail.next_session)}` : "Orders for the next session"} testId="dashboard-orders">
-        <NotServed>{ORDERS_NOT_SERVED}</NotServed>
-      </Part>
+        </Said>
+      </PartLine>
+      <PartLine title={detail?.next_session ? `Orders for ${sessionDate(detail.next_session)}` : "Orders for the next session"} testId="dashboard-orders">
+        <Said>{ORDERS_NOT_SERVED}</Said>
+      </PartLine>
       <Part title="Its market rules" testId="dashboard-rules">
         <RulesReadList rules={rules} />
       </Part>
@@ -537,7 +555,7 @@ function ExampleDetail({ deploymentId, heading, onOpenAccount }: { deploymentId:
   return (
     <>
       <DeploymentHeading heading={heading} strategy={deployment.strategy} state={deployment.state} account={exampleAccountOf(deploymentId)} onOpenAccount={onOpenAccount} />
-      <p data-testid="example-lead" className="text-[12px] text-ink">
+      <p data-testid="example-lead" className="px-1 text-[11px] text-ink">
         {deployment.strategy} is an example, so every figure below is an example.
       </p>
       <Part example title="Return against SPY" description={`Both since the deployment's first session, ${formatDate(book.first_session)}.`} testId="example-account">
@@ -604,11 +622,18 @@ export function DashboardView({
     else if (viewKey !== null) heading.current?.focus();
   }, [viewKey, navigation]);
 
+  const privateHint = hidden
+    ? "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay."
+    : "Hide your cash amounts and share counts. Percentages and stock prices stay.";
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b bg-background px-3 py-3 sm:px-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <PageHeadline header="Dashboard" subheader="Your accounts and the deployments trading in them." className="space-y-1" />
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-background px-3 py-1.5">
+        <div className="[&_[data-orientation]]:hidden">
+          <PageHeadline header="Dashboard" />
+        </div>
+        <About what="Dashboard">Your accounts and the deployments trading in them.</About>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -616,17 +641,14 @@ export function DashboardView({
             aria-pressed={hidden}
             aria-label={hidden ? "Private: on" : "Private: off"}
             aria-describedby="dashboard-private-hint"
+            title={privateHint}
             onClick={() => setPrivate(!hidden)}
           >
             {hidden ? "Private: on" : "Private: off"}
           </Button>
-          <p id="dashboard-private-hint" className="basis-full text-[11px] text-ink-muted">
-            {hidden
-              ? "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay."
-              : "Hide your cash amounts and share counts. Percentages and stock prices stay."}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+          <span id="dashboard-private-hint" className="sr-only">
+            {privateHint}
+          </span>
           {shown ? (
             <Button type="button" onClick={() => setOpened(null)} variant="outline" size="sm">
               All accounts and deployments
@@ -639,7 +661,7 @@ export function DashboardView({
       </header>
 
       {/* Remounted when Private changes, so no cell keeps an amount it drew before. */}
-      <div ref={content} key={hidden ? "private" : "open"} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+      <div ref={content} key={hidden ? "private" : "open"} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
         {waiting ? (
           <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
         ) : real ? (
@@ -654,7 +676,7 @@ export function DashboardView({
             {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
 
             {/* Accounts are not served yet: this section is an example whether or not a deployment exists. */}
-            <p data-testid="accounts-example-lead" className="text-[12px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
+            <p data-testid="accounts-example-lead" className="px-1 text-[11px] text-ink">{ACCOUNTS_EXAMPLE_LEAD}</p>
             <Total accounts={EXAMPLE_ACCOUNTS} />
             <Part example title="Accounts" description={
                 hidden
@@ -665,42 +687,45 @@ export function DashboardView({
             </Part>
 
             {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}
-            <Part title="Paper deployments" description="Paper deployments trade no real money, so they are never in the total or in an account's value." testId="dashboard-deployments-part">
-              {deploymentsStatus.kind !== "ready" ? (
-                <div className="p-3 sm:p-4">
-                  <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
-                </div>
-              ) : deployments.length === 0 ? (
-                <div className="px-4 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">No paper deployment yet.</p>
-                  {readiness.kind === "closed" ? (
-                    // The runs and what each still needs are on Deploy (#949 point 2).
-                    <>
-                      <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">
-                        {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
-                      </p>
-                      <Button type="button" onClick={() => onModeChange("deploy")} className="mt-3" variant="outline" size="sm">
-                        Choose a run on Deploy
-                      </Button>
-                    </>
-                  ) : readiness.kind === "unknown" ? (
-                    <p data-testid="paper-closed" className="mx-auto mt-2 max-w-md text-[12px] text-ink">{readiness.text}</p>
-                  ) : readiness.kind === "checking" ? (
-                    <p data-testid="paper-checking" className="mx-auto mt-2 max-w-md text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
-                  ) : (
-                    <Button type="button" onClick={() => onModeChange("deploy")} className="mt-3" size="sm">
-                      Go to Deploy
-                    </Button>
-                  )}
-                </div>
-              ) : running.length === 0 ? (
-                <NotServed>No paper deployment is running.</NotServed>
-              ) : (
+            {deploymentsStatus.kind === "ready" && running.length > 0 ? (
+              <Part title="Paper deployments" description="Paper deployments trade no real money, so they are never in the total or in an account's value." testId="dashboard-deployments-part">
                 <div data-testid="dashboard-deployments">
                   <PerformanceTable rows={realRows(running, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper" withState={false} />
                 </div>
-              )}
-            </Part>
+              </Part>
+            ) : (
+              <PartLine title="Paper deployments" testId="dashboard-deployments-part">
+                <About what="Paper deployments">Paper deployments trade no real money, so they are never in the total or in an account's value.</About>
+                {deploymentsStatus.kind !== "ready" ? (
+                  <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
+                ) : deployments.length > 0 ? (
+                  <Said>No paper deployment is running.</Said>
+                ) : (
+                  <>
+                    <Said>No paper deployment yet.</Said>
+                    {readiness.kind === "closed" ? (
+                      // The runs and what each still needs are on Deploy (#949 point 2).
+                      <>
+                        <span data-testid="paper-closed" className="text-ink">
+                          {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
+                        </span>
+                        <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm" className="h-10 sm:h-7">
+                          Choose a run on Deploy
+                        </Button>
+                      </>
+                    ) : readiness.kind === "unknown" ? (
+                      <span data-testid="paper-closed" className="text-ink">{readiness.text}</span>
+                    ) : readiness.kind === "checking" ? (
+                      <span data-testid="paper-checking" className="text-ink-muted">{READINESS_CHECKING}</span>
+                    ) : (
+                      <Button type="button" onClick={() => onModeChange("deploy")} size="sm" className="h-10 sm:h-7">
+                        Go to Deploy
+                      </Button>
+                    )}
+                  </>
+                )}
+              </PartLine>
+            )}
             {stopped.length > 0 ? (
               <Part quiet title="Stopped paper deployments" testId="dashboard-stopped">
                 <PerformanceTable rows={realRows(stopped, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper-stopped" withState={false} />
@@ -710,7 +735,7 @@ export function DashboardView({
             {none ? (
               // Example rows only while no deployment exists: once one does, its row says what is not available.
               <>
-                <p data-testid="paper-example-lead" className="text-[12px] text-ink">{PAPER_EXAMPLE_LEAD}</p>
+                <p data-testid="paper-example-lead" className="px-1 text-[11px] text-ink">{PAPER_EXAMPLE_LEAD}</p>
                 <Part example title="Example paper deployments" testId="example-paper">
                   <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => d.running), openDeployment)} first="Deployment" viewId="dashboard-example-paper" />
                 </Part>

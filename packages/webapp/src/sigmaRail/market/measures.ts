@@ -204,3 +204,11 @@ export function crossingWords(measure: Measure, reading: Pick<MeasureReading, "s
   if (reading.crossing === "none") return `${where}, as in the session before.`;
   return `${where}. Whether it crossed is unknown: a figure is not stored for the session before.`;
 }
+
+/** The first words of `crossingWords`, for a one-line row; the sentence itself is shown beside it. */
+export function crossingShort(reading: Pick<MeasureReading, "side" | "crossing">): string {
+  if (reading.side === "unknown") return "Unknown";
+  if (reading.crossing === "above") return "Moved above";
+  if (reading.crossing === "below") return "Moved below";
+  return reading.side === "on" ? "On" : reading.side === "above" ? "Above" : "Below";
+}

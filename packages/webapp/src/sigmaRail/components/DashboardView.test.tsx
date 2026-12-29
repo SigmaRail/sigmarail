@@ -176,8 +176,8 @@ describe("Dashboard: paper deployments, one row each (issue 1654)", () => {
 describe("Dashboard: needs you (issue 1654)", () => {
   it("lists the alerts that need a person across the deployments, and opens the deployment", async () => {
     renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction"), alert("never_filled")] });
-    const needs = await screen.findByTestId("dashboard-needs-you");
-    await within(needs).findByText(/A data correction/);
+    // The line that says it is checking becomes the list once the alerts are read.
+    const needs = (await screen.findByText(/A data correction/)).closest<HTMLElement>('[data-testid="dashboard-needs-you"]')!;
     expect(within(needs).getAllByRole("listitem")).toHaveLength(1);
     expect(needs).toHaveTextContent("RS leaders: A data correction: a table was loaded again after a day's members file was written.");
     fireEvent.click(within(needs).getByRole("button", { name: "Open" }));
@@ -286,8 +286,8 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
 
   it("Needs you lists a real deployment's alert only, never an example's", async () => {
     renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction")] });
-    const needs = await screen.findByTestId("dashboard-needs-you");
-    await within(needs).findByText(/A data correction/);
+    // The line that says it is checking becomes the list once the alerts are read.
+    const needs = (await screen.findByText(/A data correction/)).closest<HTMLElement>('[data-testid="dashboard-needs-you"]')!;
     expect(within(needs).getAllByRole("listitem")).toHaveLength(1);
     expect(needs.textContent).not.toMatch(/Example/);
   });

@@ -1,3 +1,4 @@
+import { About } from "../About";
 import { useMemo, useState } from "react";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
@@ -6,6 +7,7 @@ import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxi
 import { STRENGTH_PERIODS, type StrengthPeriod } from "../../api/marketData";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatNumber, formatPercent } from "../../lib/format";
 import {
+  crossingShort,
   crossingWords,
   lineValue,
   MEASURES,
@@ -35,7 +37,7 @@ export function measureValueText(measure: Measure, value: number | null): string
 
 const CHART_SESSIONS = [30, 60, 120] as const;
 
-function MeasureChart({ measure, days, asOf }: { measure: Measure; days: MarketDay[]; asOf: string }) {
+function MeasureChart({ measure, days, asOf, words }: { measure: Measure; days: MarketDay[]; asOf: string; words: string }) {
   const [sessions, setSessions] = useState<number>(60);
   const at = sessionIndex(days, asOf);
   const data = useMemo(
@@ -51,11 +53,11 @@ function MeasureChart({ measure, days, asOf }: { measure: Measure; days: MarketD
   const tick = (value: number) => (measure.unit === "share" ? formatPercent(value, { digits: 0 }) : formatNumber(value, { digits: 0 }));
   return (
     <Card data-testid="measure-chart" className="flex min-h-0 flex-col p-0 shadow-none">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 border-b px-3 py-1">
         <div>
-          <h3 className="text-sm font-semibold">{measure.name}</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            The last {data.length} sessions to {formatDate(data[data.length - 1]?.date)}. The dashed line is {measure.line.label}.
+          <h3 className="text-[13px] font-semibold">{measure.name}</h3>
+          <p className="text-[11px] text-muted-foreground">
+            <span data-testid="measure-chart-words">{words}</span> The last {data.length} sessions to {formatDate(data[data.length - 1]?.date)}. The dashed line is {measure.line.label}.
           </p>
         </div>
         <div className="flex gap-1" role="group" aria-label="Sessions shown">
@@ -66,7 +68,7 @@ function MeasureChart({ measure, days, asOf }: { measure: Measure; days: MarketD
           ))}
         </div>
       </div>
-      <div className="h-64 min-w-0 p-3 sm:h-80 sm:p-4">
+      <div className="h-56 min-w-0 flex-1 p-2 xl:h-auto xl:min-h-[220px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <CartesianGrid vertical={false} {...gridDefaults} />
@@ -98,7 +100,7 @@ const MOVE_COLUMNS: GridColumn<IndustryMove>[] = [
     label: "Change",
     accessor: (row) => row.change,
     align: "right",
-    cell: (row) => `${formatNumber(row.change, { digits: 0, sign: "always" })} points`,
+    cell: (row) => <span className="whitespace-nowrap">{`${formatNumber(row.change, { digits: 0, sign: "always" })} points`}</span>,
   },
 ];
 
@@ -120,7 +122,7 @@ function IndustryMoves({ days, asOf }: { days: MarketDay[]; asOf: string }) {
         });
   const table = (title: string, rows: IndustryMove[], id: string) => (
     <div className="min-w-0 flex-1" data-testid={id}>
-      <h4 className="px-3 pt-3 text-xs font-semibold sm:px-4">{title}</h4>
+      <h4 className="px-3 pt-1.5 text-xs font-semibold">{title}</h4>
       <DataTable
         rows={rows}
         columns={MOVE_COLUMNS}
@@ -136,16 +138,14 @@ function IndustryMoves({ days, asOf }: { days: MarketDay[]; asOf: string }) {
   );
   return (
     <Card data-testid="industry-moves" className="p-0 shadow-none">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
-        <div className="max-w-3xl">
-          <h3 className="text-sm font-semibold">Industries whose strength changed most in a week</h3>
-          <p className="mt-0.5 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
+        <h3 className="text-[13px] font-semibold">Industries whose strength changed most in a week</h3>
+        <About what="the industries' strength">
             Strength is a percentile from 0 (weakest) to 100 (strongest), from the performance of an industry's stocks over {periodWords}.
             {nowDate && beforeDate ? ` ${formatDate(beforeDate)} against ${formatDate(nowDate)}.` : ""} Industries with fewer than {MIN_INDUSTRY_MEMBERS} stocks
             are left out.
-          </p>
-        </div>
-        <div className="flex gap-1" role="group" aria-label="Performance measured over">
+        </About>
+        <div className="ml-auto flex gap-1" role="group" aria-label="Performance measured over">
           {STRENGTH_PERIODS.map((p) => (
             <Button key={p.value} type="button" size="sm" variant={p.value === period ? "secondary" : "ghost"} aria-pressed={p.value === period} onClick={() => setPeriod(p.value)}>
               {p.label}
@@ -154,7 +154,7 @@ function IndustryMoves({ days, asOf }: { days: MarketDay[]; asOf: string }) {
         </div>
       </div>
       {status.kind !== "ready" ? (
-        <div className="p-3 sm:p-4">
+        <div className="px-3 py-2">
           <PanelState size="inline" testId="industry-moves-state" status={status} />
         </div>
       ) : (
@@ -187,13 +187,28 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
   const at = sessionIndex(days, asOf);
   const read = at >= 0 ? days[at].date : null;
 
+  /** A measure's reading, and its sentence: a S&P 500 measure waits for its own figures. */
+  const statusOf = (m: Measure) => {
+    const reading = measureReading(m, days, asOf);
+    const fromSp500 = m.column.startsWith("sp500_") && sp500.data === undefined;
+    const waiting = fromSp500 && !sp500.error;
+    const failed = fromSp500 && Boolean(sp500.error);
+    const words = waiting ? "Checking the stored figure…" : failed ? "This measure couldn't be loaded." : crossingWords(m, reading);
+    return { reading, waiting, failed, words };
+  };
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b bg-background px-3 py-3 sm:px-4">
-        <PageHeadline header="Market" subheader="Trend, breadth and volatility for one session, and what changed since the session before." className="space-y-1" />
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b bg-background px-3 py-1.5">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <div className="[&_[data-orientation]]:hidden">
+          <PageHeadline header="Market" />
+        </div>
+          <About what="Market">Trend, breadth and volatility for one session, and what changed since the session before.</About>
+        </div>
         <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
         {status.kind !== "ready" ? (
           <PanelState size="inline" testId="market-state" status={status} />
         ) : (
@@ -206,19 +221,17 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
             {sp500.error ? (
               <PanelState size="inline" testId="market-sp500-state" status={panelStatus(sp500, { what: "the S&P 500 measures" })} />
             ) : null}
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+            <div className="grid gap-2 xl:grid-cols-2">
               <Card className="p-0 shadow-none">
-                <div className="border-b px-3 py-2.5 sm:px-4">
-                  <h3 className="text-sm font-semibold">Measures</h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Choose a measure to chart it.</p>
+                <div className="flex flex-wrap items-baseline gap-x-2 border-b px-3 py-1">
+                  <h3 className="text-[13px] font-semibold">Measures</h3>
+                  <p className="text-[11px] text-muted-foreground">Choose a measure to chart it.</p>
                 </div>
                 <ul data-testid="market-measures">
                   {MEASURES.map((m) => {
-                    const reading = measureReading(m, days, asOf);
-                    const fromSp500 = m.column.startsWith("sp500_") && sp500.data === undefined;
-                    const waiting = fromSp500 && !sp500.error;
-                    const failed = fromSp500 && Boolean(sp500.error);
+                    const { reading, waiting, failed, words } = statusOf(m);
                     const crossed = reading.crossing === "above" || reading.crossing === "below";
+                    const tone = crossed ? "font-medium text-ink" : "text-ink-muted";
                     return (
                       <li key={m.id}>
                         <button
@@ -226,23 +239,23 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
                           data-testid={`measure-${m.id}`}
                           aria-pressed={m.id === measure.id}
                           onClick={() => setMeasureId(m.id)}
-                          className={`grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-b px-3 py-2 text-left hover:bg-surface-sunk sm:px-4 ${m.id === measure.id ? "bg-surface-sunk" : ""}`}
+                          className={`grid min-h-10 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-b px-3 py-1 text-left hover:bg-surface-sunk sm:min-h-8 sm:grid-cols-[minmax(0,1fr)_auto_3.5rem_5.25rem] sm:py-0.5 ${m.id === measure.id ? "bg-surface-sunk" : ""}`}
                         >
-                          <span className="min-w-0">
-                            <span className="block text-[12px] font-medium text-ink">{m.name}</span>
-                            <span className={`mt-0.5 block text-[11px] ${crossed ? "font-medium text-ink" : "text-ink-muted"}`}>
-                              {waiting ? "Checking the stored figure…" : failed ? "This measure couldn't be loaded." : crossingWords(m, reading)}
-                            </span>
-                          </span>
+                          <span className="min-w-0 text-[12px] font-medium text-ink">{m.name}</span>
                           <Sparkline values={reading.spark} className="text-ink-muted" />
-                          <span className="w-20 text-right text-[12px] tabular-nums text-ink">{waiting || failed ? "" : measureValueText(m, reading.value)}</span>
+                          <span className="w-16 text-right text-[12px] tabular-nums text-ink sm:w-auto">{waiting || failed ? "" : measureValueText(m, reading.value)}</span>
+                          {/* The whole sentence on a phone; on a wider screen its first words, and the sentence above the chart. */}
+                          <span data-testid="measure-words" className={`col-span-3 text-[11px] sm:hidden ${tone}`}>{words}</span>
+                          <span aria-hidden title={words} className={`hidden text-[11px] sm:block ${tone}`}>
+                            {waiting || failed ? "" : crossingShort(reading)}
+                          </span>
                         </button>
                       </li>
                     );
                   })}
                 </ul>
               </Card>
-              <MeasureChart measure={measure} days={days} asOf={asOf} />
+              <MeasureChart measure={measure} days={days} asOf={asOf} words={statusOf(measure).words} />
             </div>
             <IndustryMoves days={days} asOf={asOf} />
           </>
