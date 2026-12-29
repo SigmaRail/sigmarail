@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { LearnButton } from "../learn/LearnButton";
+import { PrivateButton } from "./PrivateButton";
 import { RuntimeStatus } from "./RuntimeStatus";
 
 function currentHistoryIndex(): number {
@@ -13,7 +14,12 @@ function currentHistoryIndex(): number {
 /** App-level browser history controls. Track the furthest in-app entry so Forward is
  * available after Back, without guessing from the browser's total (cross-site) history.
  */
-export function HistoryNavigation() {
+/**
+ * `current` is the selected tab's name. On a phone the navigation is closed, so the bar shows it;
+ * on a wider screen the navigation shows the selected tab and the name is for screen readers only.
+ * `heading` is false on a page that has a first heading of its own.
+ */
+export function HistoryNavigation({ current, heading = true }: { current?: string; heading?: boolean } = {}) {
   const location = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
@@ -62,7 +68,15 @@ export function HistoryNavigation() {
       >
         <ArrowRight className="h-4 w-4" />
       </Button>
+      {current ? (
+        heading ? (
+          <h1 data-testid="current-tab" className="min-w-0 truncate pl-1 text-[13px] font-semibold text-ink sm:sr-only">{current}</h1>
+        ) : (
+          <p data-testid="current-tab" className="min-w-0 truncate pl-1 text-[13px] font-semibold text-ink sm:hidden">{current}</p>
+        )
+      ) : null}
       <RuntimeStatus />
+      <PrivateButton />
       <LearnButton />
     </header>
   );

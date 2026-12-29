@@ -46,7 +46,7 @@ import { skipReasonWords } from "../lib/skipReasonWords";
 import { formatMeasure } from "../lib/measures";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -714,20 +714,16 @@ export function PromotePanel({
     // Below lg the page scrolls as one: no detail squeezed into a nested box under the runs (#948).
     <div data-testid="deploy-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:overflow-hidden">
       <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
-        <header className="shrink-0 border-b px-3 py-3 sm:px-4">
-          <PageHeadline
-            header="Deploy"
-            subheader="Runs a finished backtest's strategy on paper, and watches and stops it here."
-            className="space-y-1"
-          />
+        <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-1">
+          <About what="Deploy">Runs a finished backtest's strategy on paper, and watches and stops it here.</About>
           {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
           {(readiness.kind === "closed" && readiness.text !== verdict?.text) ||
           (readiness.kind === "unknown" && verdict?.kind !== "check_failed") ? (
-            <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
+            <p data-testid="paper-closed" role="status" className="rounded border border-warn bg-surface-sunk px-3 py-1 text-[12px] font-medium text-ink">
               {readiness.text}
             </p>
           ) : readiness.kind === "checking" ? (
-            <p data-testid="paper-checking" role="status" className="mt-2 text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
+            <p data-testid="paper-checking" role="status" className="text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
           ) : null}
         </header>
       </Learnable>

@@ -77,7 +77,8 @@ import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
+import { usePrivate } from "../lib/privacy";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -1322,13 +1323,9 @@ function RunsTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeadline
-            header="Backtest runs"
-            subheader="Review results, compare runs, and continue a strategy into deployment."
-            className="space-y-1"
-          />
+      <header className={`space-y-2 border-b bg-background px-3 py-1.5 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <About what="Backtests">Review results, compare runs, and continue a strategy into deployment.</About>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" onClick={() => setNewBacktestOpen(true)}>
@@ -1686,6 +1683,8 @@ export function BacktestView({
   const navigate = useNavigate();
   const location = useLocation();
   const generateLocalePath = useGenerateLocalePath();
+  // Private is one setting for all of Studio (issue 1654); Deploy is drawn again when it changes.
+  const hidden = usePrivate();
   const [paperRunId, setPaperRunId] = useState<string | null>(null);
   const [optimizerCompareRunIds, setOptimizerCompareRunIds] = useState<string[]>([]);
   const [loadedComposeSpec, setLoadedComposeSpec] = useState<BacktestSpecSummary | null>(null);
@@ -1913,7 +1912,7 @@ export function BacktestView({
           />
         </div>
       ) : activeTab === "deploy" ? (
-        <PromotePanel initialRunId={paperRunId} />
+        <PromotePanel key={hidden ? "private" : "open"} initialRunId={paperRunId} />
       ) : null}
     </div>
   );

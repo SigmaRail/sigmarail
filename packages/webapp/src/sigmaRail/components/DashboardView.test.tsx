@@ -88,7 +88,9 @@ describe("Dashboard with nothing deployed (#869)", () => {
     expect(screen.queryByRole("button", { name: "Go to Deploy" })).toBeNull();
     expect(screen.getByRole("button", { name: "Choose a run on Deploy" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /settings/i })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open Deploy" })).toBeTruthy();
+    // "Open Deploy" is gone, and the page no longer announces its own tab (issue 1654).
+    expect(screen.queryByRole("button", { name: "Open Deploy" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
     jest.mocked(live.fetchPromotionGate).mockReset();
   });
 
@@ -357,19 +359,9 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
     expect(heading.textContent).toBe("Example momentum strategyRunning in Example brokerage account");
   });
 
-  it("the Private button's name is its label, and the hint says what it does", async () => {
-    renderMonitor([]);
-    const button = screen.getByRole("button", { name: "Private: off" });
-    expect(button).toHaveAccessibleDescription("Hide your cash amounts and share counts. Percentages and stock prices stay.");
-    fireEvent.click(button);
-    expect(screen.getByRole("button", { name: "Private: on" })).toHaveAccessibleDescription(
-      "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay.",
-    );
-  });
 });
 
 describe("Dashboard: Private (issue 1654)", () => {
-  const toggle = () => screen.getByRole("button", { name: /^Private/ });
   // No dollar amount and no share count of the person's own: a stock's price may stay.
   const noAmounts = (text: string | null) => {
     expect(text).not.toMatch(/\$\d{1,3},\d{3}/);
@@ -380,10 +372,9 @@ describe("Dashboard: Private (issue 1654)", () => {
     renderMonitor([]);
     await screen.findByTestId("example-paper");
     expect(document.body.innerHTML).toMatch(/\$400,\d{3}|\$110,200/);
-    expect(toggle()).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(toggle());
-    expect(toggle()).toHaveAttribute("aria-pressed", "true");
-    expect(toggle()).toHaveTextContent("Private: on");
+    // The control is in Studio's top bar now; the page follows the one setting.
+    expect(screen.queryByRole("button", { name: /^Private/ })).toBeNull();
+    act(() => setPrivate(true));
     noAmounts(document.body.innerHTML);
     expect(document.body.innerHTML).not.toMatch(/110,200|110200/);
     // The total has no percentage to stand for it; an account shows its share of the total.
@@ -421,7 +412,6 @@ describe("Dashboard: Private (issue 1654)", () => {
     cleanup();
     expect(window.localStorage.getItem("sigmarail.dashboard.private")).toBe("1");
     renderMonitor([]);
-    expect(toggle()).toHaveAttribute("aria-pressed", "true");
     await screen.findByTestId("example-paper");
     noAmounts(document.body.innerHTML);
   });

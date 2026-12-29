@@ -1,6 +1,5 @@
 import { About } from "../About";
 import { useMemo, useState } from "react";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
@@ -199,18 +198,13 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b bg-background px-3 py-1.5">
-        <div className="flex flex-wrap items-center gap-x-2">
-          <div className="[&_[data-orientation]]:hidden">
-          <PageHeadline header="Market" />
-        </div>
-          <About what="Market">Trend, breadth and volatility for one session, and what changed since the session before.</About>
-        </div>
-        <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
-      </header>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
         {status.kind !== "ready" ? (
-          <PanelState size="inline" testId="market-state" status={status} />
+          // The session can still be changed while a session's figures are missing or loading.
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <PanelState size="inline" testId="market-state" status={status} />
+            <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
+          </div>
         ) : (
           <>
             {read && read !== asOf ? (
@@ -223,9 +217,13 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
             ) : null}
             <div className="grid gap-2 xl:grid-cols-2">
               <Card className="p-0 shadow-none">
-                <div className="flex flex-wrap items-baseline gap-x-2 border-b px-3 py-1">
+                <div className="flex flex-wrap items-center gap-x-2 border-b px-3 py-1">
                   <h3 className="text-[13px] font-semibold">Measures</h3>
+                  <About what="Market">Trend, breadth and volatility for one session, and what changed since the session before.</About>
                   <p className="text-[11px] text-muted-foreground">Choose a measure to chart it.</p>
+                  <div className="ml-auto">
+                    <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
+                  </div>
                 </div>
                 <ul data-testid="market-measures">
                   {MEASURES.map((m) => {

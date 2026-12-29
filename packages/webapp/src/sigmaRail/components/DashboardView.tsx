@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import { useNavigationType, useSearchParams } from "react-router-dom";
 import { About } from "./About";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
@@ -14,7 +13,7 @@ import { alertsNeedingWords, performanceOf, type Performance, type ValuePoint } 
 import { useDeployments, useRulesRead, type RulesRead } from "../dashboard/useDeployments";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatPercent } from "../lib/format";
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
-import { isPrivate, ownMoney, ownShares, setPrivate, usePrivate } from "../lib/privacy";
+import { isPrivate, ownMoney, ownShares, usePrivate } from "../lib/privacy";
 import { MEASURES } from "../market/measures";
 import { Sparkline } from "../market/Sparkline";
 import type { StudioMode } from "../types";
@@ -622,46 +621,15 @@ export function DashboardView({
     else if (viewKey !== null) heading.current?.focus();
   }, [viewKey, navigation]);
 
-  const privateHint = hidden
-    ? "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay."
-    : "Hide your cash amounts and share counts. Percentages and stock prices stay.";
-
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b bg-background px-3 py-1.5">
-        <div className="[&_[data-orientation]]:hidden">
-          <PageHeadline header="Dashboard" />
-        </div>
-        <About what="Dashboard">Your accounts and the deployments trading in them.</About>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={hidden ? "secondary" : "outline"}
-            aria-pressed={hidden}
-            aria-label={hidden ? "Private: on" : "Private: off"}
-            aria-describedby="dashboard-private-hint"
-            title={privateHint}
-            onClick={() => setPrivate(!hidden)}
-          >
-            {hidden ? "Private: on" : "Private: off"}
-          </Button>
-          <span id="dashboard-private-hint" className="sr-only">
-            {privateHint}
-          </span>
-          {shown ? (
-            <Button type="button" onClick={() => setOpened(null)} variant="outline" size="sm">
-              All accounts and deployments
-            </Button>
-          ) : null}
-          <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm">
-            Open Deploy
-          </Button>
-        </div>
-      </header>
-
       {/* Remounted when Private changes, so no cell keeps an amount it drew before. */}
       <div ref={content} key={hidden ? "private" : "open"} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
+        {shown ? (
+          <Button type="button" onClick={() => setOpened(null)} variant="outline" size="sm" className="h-10 sm:h-7">
+            All accounts and deployments
+          </Button>
+        ) : null}
         {waiting ? (
           <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
         ) : real ? (

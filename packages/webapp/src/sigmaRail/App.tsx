@@ -1,3 +1,4 @@
+import { SECTION_NAMES } from "./tabs/tabModel";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
@@ -1153,7 +1154,8 @@ function SigmaRailAppContent() {
   return (
     <div className={activeTab === "charts" ? "flex min-h-full flex-col" : "flex h-full min-h-0 flex-col"}>
       <LearnSurface>
-      <HistoryNavigation />
+      {/* The selected tab's name is the page's first heading, unless the page has one of its own. */}
+      <HistoryNavigation current={SECTION_NAMES[activeTab]} heading={activeTab !== "charts" && activeTab !== "compose"} />
       {draftQuestion}
       <NameDialog
         open={nameDialog != null}
