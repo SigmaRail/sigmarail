@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router-dom";
 import * as live from "../api/live";
 import * as backtests from "../api/backtests";
 import * as paper from "../api/paperDeployments";
@@ -17,11 +18,21 @@ jest.mock("../api/paperDeployments", () => ({
 }));
 
 let lastClient: QueryClient;
+// Where the page is, and the router's own navigate for Back.
+let address = "";
+let go: NavigateFunction;
+function Where() {
+  const location = useLocation();
+  address = `${location.pathname}${location.search}`;
+  go = useNavigate();
+  return null;
+}
 
 function renderMonitor(
   deployments: unknown[] | (() => Promise<never>),
   onModeChange = jest.fn(),
   detail?: unknown,
+  at = "/dashboard",
 ) {
   if (typeof deployments === "function") jest.mocked(paper.fetchPaperDeployments).mockImplementation(deployments);
   else jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
@@ -33,9 +44,12 @@ function renderMonitor(
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
   lastClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={lastClient}>
-      <DashboardView asOf="2026-12-23" onModeChange={onModeChange} />
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={[at]}>
+      <QueryClientProvider client={lastClient}>
+        <Where />
+        <DashboardView asOf="2026-12-23" onModeChange={onModeChange} />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
   return onModeChange;
 }
@@ -78,9 +92,9 @@ describe("Dashboard with nothing deployed (#869)", () => {
     jest.mocked(live.fetchPromotionGate).mockReset();
   });
 
-  it("says Nothing deployed yet, not a server error", async () => {
+  it("says No paper deployment yet, not a server error", async () => {
     renderMonitor([]);
-    expect((await screen.findAllByText("Nothing deployed yet.")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("No paper deployment yet.")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Runtime status is unavailable")).toBeNull();
   });
 
@@ -166,13 +180,13 @@ describe("Dashboard: needs you (issue 1654)", () => {
     await within(needs).findByText(/A data correction/);
     expect(within(needs).getAllByRole("listitem")).toHaveLength(1);
     expect(needs).toHaveTextContent("RS leaders: A data correction: a table was loaded again after a day's members file was written.");
-    fireEvent.click(within(needs).getByRole("button", { name: "Open the deployment" }));
+    fireEvent.click(within(needs).getByRole("button", { name: "Open" }));
     expect(await screen.findByTestId("dashboard-selected")).toBeInTheDocument();
   });
 
-  it("says nothing needs you when no alert does", async () => {
+  it("says no alert needs you when no alert does", async () => {
     renderMonitor([running], jest.fn(), { ...running, alerts: [alert("never_filled")] });
-    expect(await within(await screen.findByTestId("dashboard-needs-you")).findByText("Nothing needs you.")).toBeInTheDocument();
+    expect(await within(await screen.findByTestId("dashboard-needs-you")).findByText("No alert needs you.")).toBeInTheDocument();
   });
 });
 
@@ -204,10 +218,10 @@ describe("Dashboard: each section decides on its own whether it is an example (i
     renderMonitor([running]);
     const accounts = await screen.findByTestId("example-accounts");
     expect(within(accounts).getAllByText("Held by hand")).toHaveLength(2);
-    expect(within(accounts).getByRole("button", { name: /Brokerage account/ })).toBeInTheDocument();
+    expect(within(accounts).getByRole("button", { name: "Example brokerage account" })).toBeInTheDocument();
     // 100,000 to 110,200, the last session from 109,300; SPY 700 to 728.7; its worst fall from a high.
     const row = within(accounts).getByRole("button", { name: /Example momentum strategy/ }).closest("tr")!;
-    for (const figure of ["$110,200", "+0.8%", "+10.2%", "+4.1%", "−0.9%", "1 needs you"]) expect(row).toHaveTextContent(figure);
+    for (const figure of ["$110,200", "+0.8%", "+10.2%", "+4.1%", "−0.9%", "1 example alert"]) expect(row).toHaveTextContent(figure);
   });
 
   it("an example deployment opens its labelled example detail", async () => {
@@ -216,7 +230,7 @@ describe("Dashboard: each section decides on its own whether it is an example (i
     for (const part of ["example-account", "example-holdings", "example-orders", "example-rules"]) {
       expect(within(screen.getByTestId(part)).getByTestId("example-label")).toBeInTheDocument();
     }
-    expect(screen.getByTestId("example-lead")).toHaveTextContent("Example breakout strategy is an invented deployment, so every part below shows invented figures.");
+    expect(screen.getByTestId("example-lead")).toHaveTextContent("Example breakout strategy is an example, so every figure below is an example.");
     expect(screen.getByTestId("example-holdings")).toHaveTextContent("7.5% above its stop");
   });
 });
@@ -224,7 +238,7 @@ describe("Dashboard: each section decides on its own whether it is an example (i
 describe("Dashboard: every holding in an account (issue 1654)", () => {
   it("an account opens all its holdings; a symbol held both ways is two rows", async () => {
     renderMonitor([running]);
-    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: "Example brokerage account" }));
     const holdings = await screen.findByTestId("example-account-holdings");
     expect(within(holdings).getByTestId("example-label")).toBeInTheDocument();
     const apple = within(holdings).getAllByRole("link", { name: "AAPL" });
@@ -239,7 +253,7 @@ describe("Dashboard: every holding in an account (issue 1654)", () => {
 
   it("a missing buy date or cost reads Unknown, and so does the SPY comparison that depends on it", async () => {
     renderMonitor([running]);
-    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: "Example brokerage account" }));
     const row = within(await screen.findByTestId("example-account-holdings")).getByRole("link", { name: "KO" }).closest("tr")!;
     expect(within(row).getAllByText("Unknown")).toHaveLength(2);
     expect(row.textContent).not.toMatch(/buy|sell/i);
@@ -252,6 +266,105 @@ describe("Dashboard: every holding in an account (issue 1654)", () => {
     expect(within(holdings).getAllByRole("link", { name: "AAPL" })).toHaveLength(1);
     expect(within(holdings).queryByRole("link", { name: "NVDA" })).toBeNull();
     expect(holdings.textContent).not.toMatch(/Example momentum strategy/);
+  });
+});
+
+describe("Dashboard: the designer's findings (issue 1654)", () => {
+  const openAccount = async () => fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: "Example brokerage account" }));
+
+  it("Needs you is not shown while no deployment exists, and example rows say their alerts are examples", async () => {
+    renderMonitor([]);
+    const paperRows = await screen.findByTestId("example-paper");
+    expect(screen.queryByTestId("dashboard-needs-you")).toBeNull();
+    expect(screen.queryByText("Needs you")).toBeNull();
+    // The pullback example has two alerts, the momentum example one, the breakout example none.
+    expect(within(paperRows).getByRole("button", { name: /Example pullback strategy/ }).closest("tr")).toHaveTextContent("2 example alerts");
+    expect(within(paperRows).getByRole("button", { name: /Example breakout strategy/ }).closest("tr")).toHaveTextContent("None");
+    expect(within(screen.getByTestId("example-accounts")).getByRole("button", { name: /Example momentum strategy/ }).closest("tr")).toHaveTextContent("1 example alert");
+    expect(document.body.textContent).not.toMatch(/needs you|need you|invented/i);
+  });
+
+  it("Needs you lists a real deployment's alert only, never an example's", async () => {
+    renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction")] });
+    const needs = await screen.findByTestId("dashboard-needs-you");
+    await within(needs).findByText(/A data correction/);
+    expect(within(needs).getAllByRole("listitem")).toHaveLength(1);
+    expect(needs.textContent).not.toMatch(/Example/);
+  });
+
+  it("Held by is the second column and opens the deployment, which names itself and links to its account", async () => {
+    renderMonitor([running]);
+    await openAccount();
+    const holdings = await screen.findByTestId("example-account-holdings");
+    expect(screen.getByTestId("accounts-example-lead")).toHaveTextContent(ACCOUNTS_EXAMPLE_LEAD);
+    expect(within(holdings).getAllByRole("columnheader").slice(0, 2).map((cell) => cell.textContent)).toEqual(["Symbol", "Held by"]);
+    fireEvent.click(within(holdings).getAllByRole("button", { name: "Example momentum strategy" })[0]);
+    const heading = await screen.findByTestId("deployment-heading");
+    expect(within(heading).getByRole("heading", { name: "Example momentum strategy" })).toBeInTheDocument();
+    expect(address).toBe("/dashboard?deployment=example-momentum");
+    fireEvent.click(within(heading).getByRole("button", { name: "Running in Example brokerage account" }));
+    expect(await screen.findByRole("heading", { name: "Example brokerage account" })).toBeInTheDocument();
+    expect(address).toBe("/dashboard?account=example-brokerage");
+  });
+
+  it("an opened paper deployment says its state on paper, with no account to link to", async () => {
+    renderMonitor([running]);
+    await openRow();
+    const heading = await screen.findByTestId("deployment-heading");
+    expect(within(heading).getByRole("heading", { name: "RS leaders" })).toBeInTheDocument();
+    expect(heading).toHaveTextContent("Running on paper");
+    expect(within(heading).queryByRole("button")).toBeNull();
+  });
+
+  it("the opened view is in the address: Back returns to the list, with the focus on the heading and then on the row", async () => {
+    renderMonitor([running]);
+    await screen.findByTestId("example-accounts");
+    expect(address).toBe("/dashboard");
+    await openAccount();
+    expect(address).toBe("/dashboard?account=example-brokerage");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Example brokerage account" })).toHaveFocus());
+    act(() => void go(-1));
+    const accounts = await screen.findByTestId("example-accounts");
+    expect(address).toBe("/dashboard");
+    await waitFor(() => expect(within(accounts).getByRole("button", { name: "Example brokerage account" })).toHaveFocus());
+    fireEvent.click(within(accounts).getAllByRole("button", { name: "Held by hand" })[0]);
+    expect(address).toBe("/dashboard?account=example-brokerage&held=by-hand");
+    expect(await screen.findByRole("heading", { name: "Example brokerage account: held by hand" })).toBeInTheDocument();
+  });
+
+  it("a reload keeps what was open: a real deployment, an account, and nothing for a name it doesn't know", async () => {
+    renderMonitor([running], jest.fn(), undefined, "/dashboard?deployment=dep-1");
+    expect(await screen.findByTestId("dashboard-selected")).toHaveTextContent("RS leaders");
+    expect(screen.queryByTestId("dashboard-deployments")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("opened-heading")).toHaveFocus());
+    expect(screen.getByTestId("opened-heading")).toHaveTextContent(/^RS leaders$/);
+    cleanup();
+    renderMonitor([running], jest.fn(), undefined, "/dashboard?account=example-retirement");
+    expect(await screen.findByRole("heading", { name: "Example retirement account" })).toBeInTheDocument();
+    cleanup();
+    renderMonitor([running], jest.fn(), undefined, "/dashboard?deployment=gone");
+    expect(await screen.findByTestId("dashboard-deployments")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All accounts and deployments" })).toBeNull();
+  });
+
+  it("with Private on, the address, the heading and the account link carry no amount", async () => {
+    setPrivate(true);
+    renderMonitor([running]);
+    await openAccount();
+    fireEvent.click(within(await screen.findByTestId("example-account-holdings")).getAllByRole("button", { name: "Example momentum strategy" })[0]);
+    const heading = await screen.findByTestId("deployment-heading");
+    expect(address).toBe("/dashboard?deployment=example-momentum");
+    expect(heading.textContent).toBe("Example momentum strategyRunning in Example brokerage account");
+  });
+
+  it("the Private button's name is its label, and the hint says what it does", async () => {
+    renderMonitor([]);
+    const button = screen.getByRole("button", { name: "Private: off" });
+    expect(button).toHaveAccessibleDescription("Hide your cash amounts and share counts. Percentages and stock prices stay.");
+    fireEvent.click(button);
+    expect(screen.getByRole("button", { name: "Private: on" })).toHaveAccessibleDescription(
+      "Your cash amounts and share counts are hidden on Dashboard and Deploy. Percentages and stock prices stay.",
+    );
   });
 });
 
@@ -282,7 +395,7 @@ describe("Dashboard: Private (issue 1654)", () => {
   it("hides the amounts of an account's holdings and of a deployment's detail", async () => {
     setPrivate(true);
     renderMonitor([]);
-    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: /Brokerage account/ }));
+    fireEvent.click(within(await screen.findByTestId("example-accounts")).getByRole("button", { name: "Example brokerage account" }));
     const holdings = await screen.findByTestId("example-account-holdings");
     noAmounts(document.body.innerHTML);
     expect(within(holdings).queryByRole("columnheader", { name: "Value" })).toBeNull();
@@ -292,9 +405,11 @@ describe("Dashboard: Private (issue 1654)", () => {
     await screen.findByTestId("example-orders");
     noAmounts(document.body.innerHTML);
     // 40 shares of the first example holding, and an order for 25: neither count is in the page.
-    expect(within(screen.getByTestId("example-holdings")).getAllByText("Hidden")).toHaveLength(4);
+    expect(within(screen.getByTestId("example-holdings")).queryByRole("columnheader", { name: "Shares" })).toBeNull();
+    expect(within(screen.getByTestId("example-holdings")).queryByText("Hidden")).toBeNull();
     expect(screen.getByTestId("example-holdings").innerHTML).not.toMatch(/>40</);
-    expect(screen.getByTestId("example-orders")).toHaveTextContent("number of shares hidden");
+    expect(within(screen.getByTestId("example-orders")).getAllByText(/^(Buy|Sell)$/).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("example-orders").textContent).not.toMatch(/shares|Hidden/);
   });
 
   it("hides a real deployment's stated starting cash, and the choice is still on when the page is opened again", async () => {

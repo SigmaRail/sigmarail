@@ -64,6 +64,8 @@ export type HoldingFacts = {
   spy: number | null;
   /** The deployment's strategy; null when it is held by hand. */
   held_by: string | null;
+  /** The deployment that holds it; null when it is held by hand. */
+  deployment_id: string | null;
 };
 
 export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts[] {
@@ -82,6 +84,7 @@ export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts
           ? last.spy_close / holding.spy_close_at_buy - 1
           : null,
       held_by: holding.deployment_id === null ? null : account.parts.find((part) => part.deployment_id === holding.deployment_id)?.strategy ?? null,
+      deployment_id: holding.deployment_id,
     }));
 }
 

@@ -3,7 +3,7 @@ import type { DeploymentBook } from "./deploymentBook";
 import type { ValuePoint } from "./performance";
 
 /**
- * Example figures only (issue 1654): invented names and figures, shown under an "Example figures"
+ * Example figures only (issue 1654): example names and figures, shown under an "Example figures"
  * label. A section shows them only while nothing real exists for it, and nothing real is mixed
  * into a section that shows them.
  */
@@ -121,7 +121,7 @@ function account(account_id: string, name: string, deployments: Array<[ExampleDe
 export const EXAMPLE_ACCOUNTS: Account[] = [
   account(
     "example-brokerage",
-    "Brokerage account",
+    "Example brokerage account",
     [
       [MOMENTUM, [["NVDA", 0.35, 3, 0.18, 0.012], ["AVGO", 0.3, 8, 0.09, -0.004], ["AAPL", 0.3, 14, 0.04, 0.006]]],
       [TREND, [["MSFT", 0.5, 0, 0.03, 0.003], ["JPM", 0.45, 5, -0.02, -0.007]]],
@@ -131,12 +131,22 @@ export const EXAMPLE_ACCOUNTS: Account[] = [
   ),
   account(
     "example-retirement",
-    "Retirement account",
+    "Example retirement account",
     [[DIVIDEND, [["JNJ", 0.5, 0, 0.05, 0.002], ["PG", 0.45, 2, 0.02, -0.001]]]],
     series(N, (i) => 100000 * spy(i)),
     [["VTI", 0.6, 0, 0.04, 0.004], ["BND", 0.3, 0, 0.005, 0.0]],
   ),
 ];
+
+/** How many alerts an example row has, so nobody reads it as an alert of their own. */
+export function exampleAlertWords(count: number): string {
+  if (count === 0) return "None";
+  return count === 1 ? "1 example alert" : `${count} example alerts`;
+}
+
+/** The example account an example deployment trades in; null for a paper deployment. */
+export const exampleAccountOf = (deploymentId: string): Account | null =>
+  EXAMPLE_ACCOUNTS.find((a) => a.parts.some((part) => part.deployment_id === deploymentId)) ?? null;
 
 /** An example deployment's detail: its own value over time, with the example holdings, orders and rules. */
 export function exampleDetail(deploymentId: string): { deployment: ExampleDeployment; book: DeploymentBook } | null {

@@ -77,7 +77,7 @@ function MeasureChart({ measure, days, asOf }: { measure: Measure; days: MarketD
               labelFormatter={(value) => formatDate(String(value))}
               formatter={(value, name) => `${measureValueText(measure, typeof value === "number" ? value : null)} · ${name}`}
             />
-            <Line type="monotone" dataKey="value" name="value" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line type="monotone" dataKey="value" name={measure.unit === "share" ? "Stocks above" : measure.name.split(" ")[0]} stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
             <Line type="monotone" dataKey="line" name={measure.line.label} stroke="#64748b" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
@@ -140,10 +140,9 @@ function IndustryMoves({ days, asOf }: { days: MarketDay[]; asOf: string }) {
         <div className="max-w-3xl">
           <h3 className="text-sm font-semibold">Industries whose strength changed most in a week</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Each industry has a strength percentile from 0 to 100, measured on its stocks' performance over {periodWords}: 100 is the strongest
-            industry and 0 the weakest. A rise is a gain in strength.
-            {nowDate && beforeDate ? ` Compared: ${formatDate(beforeDate)} and ${formatDate(nowDate)}.` : ""} Industries with fewer than{" "}
-            {MIN_INDUSTRY_MEMBERS} stocks are left out.
+            Strength is a percentile from 0 (weakest) to 100 (strongest), from the performance of an industry's stocks over {periodWords}.
+            {nowDate && beforeDate ? ` ${formatDate(beforeDate)} against ${formatDate(nowDate)}.` : ""} Industries with fewer than {MIN_INDUSTRY_MEMBERS} stocks
+            are left out.
           </p>
         </div>
         <div className="flex gap-1" role="group" aria-label="Performance measured over">
@@ -191,7 +190,7 @@ export function MarketView({ asOf, availableDates, onSelectDate }: MarketViewPro
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
       <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b bg-background px-3 py-3 sm:px-4">
-        <PageHeadline header="Market" subheader="The measures you follow, and what each crossed since the session before." className="space-y-1" />
+        <PageHeadline header="Market" subheader="Trend, breadth and volatility for one session, and what changed since the session before." className="space-y-1" />
         <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </header>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">

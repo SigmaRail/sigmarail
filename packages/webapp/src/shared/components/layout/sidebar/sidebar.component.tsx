@@ -172,9 +172,9 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
 
   const menuSections: MenuSection[] = [
     {
-      // First, above the Screener: the accounts and every deployment (issue 1654).
-      id: 'overview',
-      label: 'Overview',
+      // First, above the Screener, alone and with no section name (issue 1654).
+      id: 'dashboard',
+      label: '',
       items: [
         {
           path: 'dashboard',
@@ -444,7 +444,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
     return (
       <div key={section.id} className="flex flex-col gap-1">
         {visibleIndex > 0 && <Separator className="my-2" />}
-        {(!isSidebarCollapsed || !isWideViewport) && (
+        {section.label && (!isSidebarCollapsed || !isWideViewport) && (
           <span className="px-3 py-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
             {section.label}
           </span>
