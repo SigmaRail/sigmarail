@@ -32,11 +32,13 @@ from sigmarail.condition_counts import (
     stats,
 )
 from sigmarail.lang.query_range_sql import (
+    adds_over_sessions,
     has_history,
+    held_rows_range_to_sql,
     query_range_columns_sql,
     query_range_to_sql,
 )
-from sigmarail.lang.query_sql import query_to_sql
+from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 from sigmarail.universe_funnel import count_funnel, funnel_sql
 from sigmarail.universe_v3 import UniverseQueryError
 
@@ -221,6 +223,48 @@ def test_a_ticker_back_from_a_halt_is_unknown_until_its_warm_up_window_holds_the
     assert sorted(rows) == [d.isoformat() for d in SESSIONS[59:66]]
     assert [rows[d.isoformat()] for d in SESSIONS[59:63]] == ["\\N"] * 4
     assert all(rows[d.isoformat()] != "\\N" for d in SESSIONS[63:66])
+
+
+#: History fields whose values over a range are the per-date ones to the last digit (ADR 0158).
+EXACT_FIELDS = {
+    **{name: node for name, node in HISTORY_FIELDS.items() if name != "raw_mean"},
+    "lowest": window("min", ref("close"), 8), "before": lag(ref("close"), 1), "up_days": UP_DAYS["left"],
+    "std_pct": {"type": "rank", "of": window("std", ref("close"), 6), "direction": "desc", "within": ref("sector")},
+}
+#: DDD and ETF1 are left out and have rows; ETF1 fails the filter. NEW and HALT have short histories.
+LISTED = ["AAA", "BBB", "CCC", "GAP", "HALT", "NEW", "NUL"]
+
+
+@_needs_local
+@pytest.mark.parametrize("start", [START, SESSIONS[0]], ids=["mid_history", "from_the_first_session"])
+def test_listed_tickers_history_rows_over_a_range_equal_the_per_date_rows_on_every_date(start):
+    query = parse_query(_query(fields={"ticker": ref("ticker"), **EXACT_FIELDS},
+                               where={"type": "all", "items": [RISING, STOCK]}))
+    assert not adds_over_sessions(query)
+    sql, values = held_rows_range_to_sql(query, start=start, end=END, tickers=LISTED)
+    got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
+    batch = []
+    for day in SESSIONS[SESSIONS.index(start):]:
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
+    assert got == _tsv(_ch(" ".join(batch)))
+    # Seven tickers on each session but NO_ROWS, less the sessions HALT, NEW and GAP miss.
+    assert len(got) == {START: 343, SESSIONS[0]: 552}[start]
+
+
+@pytest.mark.parametrize("node, adds", [
+    (window("mean", ref("close"), 5), True),
+    (window("sum", ref("close"), 5), True),
+    (lag(window("mean", ref("close"), 5), 2), True),
+    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"}, True),
+    (window("std", ref("close"), 5), False),
+    (window("max", ref("close"), 5), False),
+    (UP_DAYS["left"], False),
+])
+def test_only_a_mean_or_sum_window_adds_over_sessions(node, adds):
+    assert adds_over_sessions(parse_query(_query(fields={"ticker": ref("ticker"), "x": node}))) is adds
+    assert adds_over_sessions(parse_query(_query(where=gt(node, lit(1))))) is adds
+    assert adds_over_sessions(parse_query(_query(order_by=[{"expr": node, "direction": "asc"}]))) is adds
 
 
 def test_a_history_query_reading_a_sibling_field_is_refused_over_a_range():

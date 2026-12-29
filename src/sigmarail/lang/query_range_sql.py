@@ -24,6 +24,10 @@ ticker has at least ``rows(node)`` sessions in ``[history_from(date), date]``, t
 the per-date statement needs for the node to be known; so each history node the query reads
 outside another history node is unknown on a row where that window holds fewer sessions. A
 nested node needs no check of its own: the node around it needs its sessions too.
+
+Equal rows give an equal value to the last digit for every node but a ``mean`` or ``sum``
+window: ClickHouse adds floats in an order that depends on the frame and on how the rows fall
+into blocks, so those can differ in the last digit (:func:`adds_over_sessions`).
 """
 
 from __future__ import annotations
@@ -31,10 +35,12 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from sigmarail_spec.lang import HISTORY_TYPES, Node, Query
+from sigmarail_spec.lang import HISTORY_TYPES, Node, Query, Window
 from sqlglot import exp
 
 from .query_sql import (
+    HELD_FLAG,
+    HELD_TICKER,
     SESSION_COLUMN,
     SOURCE_TABLES,
     TABLE_ALIAS,
@@ -64,11 +70,22 @@ from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 KEY_COLUMN = "_key_{}"
 POSITION_COLUMN = "position"
 GUARD_COLUMN = "_guarded_{}"
+HELD_DATE = "_sigmarail_date"
 
 
 def has_history(query: Query) -> bool:
     """Whether ``query`` reads history nodes (ADR 0039)."""
     return any(isinstance(node, HISTORY_TYPES) for root in _roots(query) for node in _walk(root))
+
+
+def adds_over_sessions(query: Query) -> bool:
+    """Whether ``query`` reads a ``mean`` or ``sum`` over sessions, anywhere in its expressions.
+
+    Their range and per-date values can differ in the last digit, so a reader that needs the
+    per-date statement's exact values can't take them from a range statement.
+    """
+    return any(isinstance(node, Window) and node.fn in ("mean", "sum")
+               for root in _roots(query) for node in _walk(root))
 
 
 def _outer_history(roots: list[Node]) -> dict[str, Node]:
@@ -167,9 +184,9 @@ class _RangeLowering:
             return self.bag.add(self.params[ref.field])
         raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
 
-    def lower(self, node: Any) -> exp.Expression:
-        return lower(node, column=self._column, params=self.bag, basis=self.basis, series=self.series,
-                     rank_partition=(self.day.copy(),))[0]
+    def lower(self, node: Any, population: exp.Expression | None = None) -> exp.Expression:
+        return lower(node, column=self._column, params=self.bag, population=population, basis=self.basis,
+                     series=self.series, rank_partition=(self.day.copy(),))[0]
 
     def in_range(self) -> exp.Expression:
         return exp.Between(this=self.day.copy(), low=_placeholder("range_start", "Date"),
@@ -273,4 +290,53 @@ def query_range_columns_sql(
     return select.sql(dialect="clickhouse"), lo.values(start, end)
 
 
-__all__ = ["POSITION_COLUMN", "has_history", "query_range_columns_sql", "query_range_to_sql"]
+def held_rows_range_to_sql(
+    query: Query, *, start: date, end: date, tickers: list[str], params: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """SQL for the query's fields of the listed tickers on every session in ``[start, end]``.
+
+    The range form of :func:`sigmarail.lang.query_sql.held_rows_to_sql`: on every date, a listed
+    ticker's row is the one that statement returns for that ``as_of``, its ranks placed against
+    that date's population (ADR 0041). ``HELD_DATE`` and ``HELD_TICKER`` come before the fields,
+    and the rows are ordered by them.
+    """
+    if not tickers:
+        raise SqlLoweringError("held_rows_range_to_sql needs at least one ticker")
+    _check_range(start, end)
+    lo = _RangeLowering(query, params)
+    ticker = exp.column("ticker", table=TABLE_ALIAS)
+    held = exp.Anonymous(this="has", expressions=[lo.bag.add_list(list(tickers)), ticker.copy()])
+    population: exp.Expression | None = None
+    where = lo.in_range()
+    if query.where is not None:
+        # Unknown is not true (ADR 0003): a row whose filter is unknown is not in the population.
+        population = exp.Coalesce(this=exp.Paren(this=lo.lower(query.where)), expressions=[exp.false()])
+        where = exp.and_(where, exp.Paren(this=exp.or_(population.copy(), held.copy())))
+    inner = exp.Select(expressions=[
+        exp.alias_(lo.day.copy(), HELD_DATE, quoted=True),
+        exp.alias_(ticker, HELD_TICKER, quoted=True),
+        exp.alias_(held, HELD_FLAG, quoted=True),
+        *(exp.alias_(lo.lower(node, population), name, quoted=True) for name, node in query.fields.items()),
+    ]).from_(lo.source).where(where)
+    inner, joined = lo.join(inner, _roots(query))
+    keys = [exp.column(HELD_DATE, quoted=True), exp.column(HELD_TICKER, quoted=True)]
+    outer = (
+        exp.Select(expressions=[*keys, *(exp.column(name, quoted=True) for name in query.fields)])
+        .from_(exp.Subquery(this=inner))
+        .where(exp.column(HELD_FLAG, quoted=True))
+        .order_by(*(exp.Ordered(this=key.copy(), desc=False) for key in keys))
+    )
+    if joined:
+        outer = with_join_nulls(outer)
+    return outer.sql(dialect="clickhouse"), lo.values(start, end)
+
+
+__all__ = [
+    "HELD_DATE",
+    "POSITION_COLUMN",
+    "adds_over_sessions",
+    "has_history",
+    "held_rows_range_to_sql",
+    "query_range_columns_sql",
+    "query_range_to_sql",
+]
