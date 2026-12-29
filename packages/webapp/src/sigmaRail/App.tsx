@@ -1232,8 +1232,10 @@ function SigmaRailAppContent() {
         />
       ) : activeTab === "market" ? (
         <MarketView
-          initialAsOfDate={asOf}
+          asOf={asOf}
+          availableDates={datesDesc}
           onSelectDate={(d) => setAsOf(d)}
+          onOpenDashboard={() => handleTabChange("monitor")}
         />
       ) : activeTab === "monitor" ? (
         <MonitorView

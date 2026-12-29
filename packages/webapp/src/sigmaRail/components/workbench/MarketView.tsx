@@ -1,389 +1,285 @@
-import { formatMoney, formatNumber, formatPercent } from "../../lib/format";
-import { useState, useEffect, useMemo, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
-import {
-  createChart,
-  IChartApi,
-  LineSeries,
-  HistogramSeries,
-  ColorType,
-  type LineData,
-  type HistogramData,
-  type Time,
-  type MouseEventParams,
-} from "lightweight-charts";
-import { fetchMarketContext, type MarketContextPoint } from "../../api/screens";
-import { cn } from "../../lib/utils";
-import { Button } from "@sb/webapp-core/components/ui/button";
-import { Input } from "@sb/webapp-core/components/ui/input";
-import { Card } from "@sb/webapp-core/components/ui/card";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { Button } from "@sb/webapp-core/components/ui/button";
+import { Card } from "@sb/webapp-core/components/ui/card";
+import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
+import { STRENGTH_PERIODS, type StrengthPeriod } from "../../api/marketData";
+import { DeploymentStrip } from "../../dashboard/DeploymentStrip";
+import { startDate, useDeployments, useRulesRead } from "../../dashboard/useDeployments";
+import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatNumber, formatPercent } from "../../lib/format";
+import {
+  crossingWords,
+  lineValue,
+  MEASURES,
+  measureById,
+  measureReading,
+  MIN_INDUSTRY_MEMBERS,
+  sessionIndex,
+  type IndustryMove,
+  type MarketDay,
+  type Measure,
+} from "../../market/measures";
+import { Sparkline } from "../../market/Sparkline";
+import { useIndustryMoves, useMarketDays } from "../../market/useMarketData";
+import { DataTable, type GridColumn } from "../DataTable";
+import { PanelState, panelStatus } from "../PanelState";
+import { DateNavigator } from "./DateNavigator";
 
-const todayIso = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+export const UNKNOWN = "unknown";
 
-interface MarketViewProps {
-  initialAsOfDate?: string;
-  onSelectDate?: (date: string) => void;
-  className?: string;
+/** A measure's value in its own unit; a missing one reads "unknown", never 0. */
+export function measureValueText(measure: Measure, value: number | null): string {
+  if (value === null) return UNKNOWN;
+  if (measure.unit === "share") return formatPercent(value);
+  if (measure.unit === "price") return formatMoney(value, { digits: 2 });
+  return formatNumber(value, { digits: 2 });
 }
 
-export function MarketView({
-  initialAsOfDate = todayIso(),
-  onSelectDate,
-  className,
-}: MarketViewProps) {
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  });
-  const [endDate, setEndDate] = useState(initialAsOfDate);
-  const [asOfDate, setAsOfDate] = useState(initialAsOfDate);
-  const [isDarkMode, setIsDarkMode] = useState(() => document.documentElement.classList.contains("dark"));
-  const [submittedRange, setSubmittedRange] = useState<{ start: string; end: string } | null>(() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 1);
-    return {
-      start: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
-      end: initialAsOfDate,
-    };
-  });
+const CHART_SESSIONS = [30, 60, 120] as const;
 
-  const query = useQuery({
-    queryKey: ["market-context", submittedRange?.start, submittedRange?.end],
-    queryFn: () => fetchMarketContext(submittedRange!.start, submittedRange!.end, 2000),
-    enabled: !!submittedRange?.start && !!submittedRange?.end,
-    staleTime: 60_000,
-  });
-
-  const handleRangeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmittedRange({ start: startDate, end: endDate });
-  };
-
-  const handleInspectChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const newDate = e.target.value;
-    setAsOfDate(newDate);
-    onSelectDate?.(newDate);
-
-    const currentRange = submittedRange ?? { start: startDate, end: endDate };
-    if (newDate < currentRange.start) {
-      setStartDate(newDate);
-      setSubmittedRange({ start: newDate, end: currentRange.end });
-    } else if (newDate > currentRange.end) {
-      setEndDate(newDate);
-      setSubmittedRange({ start: currentRange.start, end: newDate });
-    }
-  };
-
-  const data = query.data ?? [];
-
-  const chartContainerRef = useRef<HTMLDivElement>(null);
-  const chartApiRef = useRef<IChartApi | null>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => setIsDarkMode(root.classList.contains("dark")));
-    observer.observe(root, { attributes: true, attributeFilter: ["class"] });
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const container = chartContainerRef.current;
-    if (!container || data.length === 0) return;
-
-    const chartBg = isDarkMode ? "#09090b" : "#ffffff";
-    const chartText = isDarkMode ? "#a1a1aa" : "#52525b";
-    const chartGrid = isDarkMode ? "#27272a" : "#e4e4e7";
-    const chart = createChart(container, {
-      autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: chartBg }, textColor: chartText },
-      grid: { vertLines: { color: chartGrid }, horzLines: { color: chartGrid } },
-      rightPriceScale: { borderColor: chartGrid },
-      leftPriceScale: { borderColor: chartGrid },
-      timeScale: { borderColor: chartGrid, timeVisible: true, secondsVisible: false },
-      crosshair: { mode: 1 },
-    });
-
-    chartApiRef.current = chart;
-
-    // The chart starts with one pane. Add only the three additional panes used
-    // below, then give the main price pane most of the available height.
-    chart.addPane();
-    chart.addPane();
-    chart.addPane();
-    const [pricePane, breadthPane, allocationPane, volatilityPane] = chart.panes();
-    pricePane?.setStretchFactor(4);
-    breadthPane?.setStretchFactor(1);
-    allocationPane?.setStretchFactor(1);
-    volatilityPane?.setStretchFactor(1);
-
-    const spyLine = chart.addSeries(LineSeries, { color: "#3b82f6", lineWidth: 2, priceScaleId: "right", title: "SPY" }, 0);
-    const vixLine = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 1, priceScaleId: "left", title: "VIX" }, 0);
-
-    const breadth200d = chart.addSeries(LineSeries, { color: "#22c55e", lineWidth: 1, priceScaleId: "right", title: "Breadth 200d" }, 1);
-    const breadth50d = chart.addSeries(LineSeries, { color: "#3b82f6", lineWidth: 1, priceScaleId: "right", title: "Breadth 50d" }, 1);
-
-    const allocationTier = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 2, priceScaleId: "right", title: "Alloc Tier" }, 2);
-    const compositeScore = chart.addSeries(LineSeries, { color: "#22d3ee", lineWidth: 1, priceScaleId: "left", title: "Composite" }, 2);
-    const maStackScore = chart.addSeries(LineSeries, { color: "#a855f7", lineWidth: 1, priceScaleId: "ma_stack", title: "MA Stack" }, 2);
-
-    const vixClose = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 2, priceScaleId: "right", title: "VIX Close" }, 3);
-    const vixContango = chart.addSeries(HistogramSeries, { color: "#ef4444", priceScaleId: "vix_contango", title: "VIX Contango" }, 3);
-    const vixVsSma = chart.addSeries(LineSeries, { color: "#22d3ee", lineWidth: 1, priceScaleId: "left", title: "VIX vs SMA20" }, 3);
-
-    const spyLines: LineData<Time>[] = [];
-    const vixLines: LineData<Time>[] = [];
-    const breadth200dLines: LineData<Time>[] = [];
-    const breadth50dLines: LineData<Time>[] = [];
-    const allocationTierLines: LineData<Time>[] = [];
-    const compositeScoreLines: LineData<Time>[] = [];
-    const maStackScoreLines: LineData<Time>[] = [];
-    const vixCloseLines: LineData<Time>[] = [];
-    const vixContangoData: HistogramData<Time>[] = [];
-    const vixVsSmaLines: LineData<Time>[] = [];
-
-    data.forEach((d) => {
-      const time = d.date as Time;
-      if (d.spy_close !== null) spyLines.push({ time, value: d.spy_close });
-      if (d.vix_close !== null) vixLines.push({ time, value: d.vix_close });
-      if (d.breadth_200d !== null) breadth200dLines.push({ time, value: d.breadth_200d * 100 });
-      if (d.breadth_50d !== null) breadth50dLines.push({ time, value: d.breadth_50d * 100 });
-      if (d.weekly_allocation_tier !== null) allocationTierLines.push({ time, value: d.weekly_allocation_tier });
-      if (d.composite_score_normalized !== null) compositeScoreLines.push({ time, value: d.composite_score_normalized });
-      if (d.ma_stack_score !== null) maStackScoreLines.push({ time, value: d.ma_stack_score });
-      if (d.vix_close !== null) vixCloseLines.push({ time, value: d.vix_close });
-      if (d.vix_contango_proxy !== null) vixContangoData.push({ time, value: d.vix_contango_proxy ? 1 : 0, color: d.vix_contango_proxy ? "#ef4444" : "#22c55e" });
-      if (d.vix_vs_sma20d_pct !== null) vixVsSmaLines.push({ time, value: d.vix_vs_sma20d_pct * 100 });
-    });
-
-    spyLine.setData(spyLines);
-    vixLine.setData(vixLines);
-    breadth200d.setData(breadth200dLines);
-    breadth50d.setData(breadth50dLines);
-    allocationTier.setData(allocationTierLines);
-    compositeScore.setData(compositeScoreLines);
-    maStackScore.setData(maStackScoreLines);
-    vixClose.setData(vixCloseLines);
-    vixContango.setData(vixContangoData);
-    vixVsSma.setData(vixVsSmaLines);
-
-    const handleChartClick = (param: MouseEventParams<Time>) => {
-      if (param.time && onSelectDate) {
-        onSelectDate(param.time as string);
-        setAsOfDate(param.time as string);
-      }
-    };
-
-    chart.subscribeClick(handleChartClick);
-
-    return () => {
-      chart.unsubscribeClick(handleChartClick);
-      chart.remove();
-      chartApiRef.current = null;
-    };
-  }, [data, onSelectDate, isDarkMode]);
-
-  const metrics: { key: keyof MarketContextPoint; label: string; type: "tier" | "pct" | "flag" | "score" | "price" | "vix" }[] = useMemo(
-    () => [
-      { key: "weekly_allocation_tier", label: "Allocation Tier", type: "tier" },
-      { key: "weekly_allocation_fraction", label: "Allocation Fraction", type: "pct" },
-      { key: "composite_score_normalized", label: "Composite Score", type: "score" },
-      { key: "market_regime_signal", label: "Regime Signal", type: "score" },
-      { key: "is_bear_market_active", label: "Bear Market Active", type: "flag" },
-      { key: "breadth_200d", label: "Breadth 200d", type: "pct" },
-      { key: "breadth_50d", label: "Breadth 50d", type: "pct" },
-      { key: "spy_close", label: "SPY Close", type: "price" },
-      { key: "spy_above200d", label: "SPY > 200d", type: "flag" },
-      { key: "spy_below200d_3d", label: "SPY < 200d 3d", type: "flag" },
-      { key: "ma_stack_score", label: "MA Stack Score", type: "score" },
-      { key: "risk_on_fast_flags", label: "Risk-On Flags", type: "score" },
-      { key: "risk_off_fast_flags", label: "Risk-Off Flags", type: "score" },
-      { key: "clamp_risk_off", label: "Clamp Risk-Off", type: "flag" },
-      { key: "distribution_count_25d", label: "Distribution Count 25d", type: "score" },
-      { key: "trend_score", label: "Trend Score", type: "score" },
-      { key: "vix_close", label: "VIX Close", type: "vix" },
-      { key: "vix_spike_flag", label: "VIX Spike", type: "flag" },
-      { key: "vix_contango_proxy", label: "VIX Contango", type: "flag" },
-      { key: "vix_vs_sma20d_pct", label: "VIX vs SMA20 %", type: "pct" },
-    ],
-    [],
+function MeasureChart({ measure, days, asOf }: { measure: Measure; days: MarketDay[]; asOf: string }) {
+  const [sessions, setSessions] = useState<number>(60);
+  const at = sessionIndex(days, asOf);
+  const data = useMemo(
+    () =>
+      (at < 0 ? [] : days.slice(Math.max(0, at - sessions + 1), at + 1)).map((day) => ({
+        date: day.date,
+        value: day.values[measure.column] ?? null,
+        line: lineValue(measure, day),
+      })),
+    [days, at, sessions, measure],
   );
+  const span = axisSpanDays(data[0]?.date, data[data.length - 1]?.date);
+  const tick = (value: number) => (measure.unit === "share" ? formatPercent(value, { digits: 0 }) : formatNumber(value, { digits: 0 }));
+  return (
+    <Card data-testid="measure-chart" className="flex min-h-0 flex-col p-0 shadow-none">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+        <div>
+          <h3 className="text-sm font-semibold">{measure.name}</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            The last {data.length} sessions to {formatDate(data[data.length - 1]?.date)}. The dashed line is {measure.line.label}.
+          </p>
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Sessions shown">
+          {CHART_SESSIONS.map((count) => (
+            <Button key={count} type="button" size="sm" variant={count === sessions ? "secondary" : "ghost"} aria-pressed={count === sessions} onClick={() => setSessions(count)}>
+              {count} sessions
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="h-64 min-w-0 p-3 sm:h-80 sm:p-4">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
+            <CartesianGrid vertical={false} {...gridDefaults} />
+            <XAxis dataKey="date" tickFormatter={(value: string) => formatAxisDate(value, span)} minTickGap={28} {...axisDefaults} />
+            <YAxis domain={["auto", "auto"]} width={52} tickFormatter={tick} {...axisDefaults} />
+            <ChartTooltip
+              title={measure.name}
+              labelFormatter={(value) => formatDate(String(value))}
+              formatter={(value, name) => `${measureValueText(measure, typeof value === "number" ? value : null)} · ${name}`}
+            />
+            <Line type="monotone" dataKey="value" name="value" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line type="monotone" dataKey="line" name={measure.line.label} stroke="#64748b" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </Card>
+  );
+}
 
-  const formatValue = (point: MarketContextPoint, key: keyof MarketContextPoint): string => {
-    const val = point[key];
-    if (val === null || val === undefined) return "—";
-    const metric = metrics.find((m) => m.key === key);
-    if (!metric) return String(val);
-    switch (metric.type) {
-      case "pct":
-        return typeof val === "number" ? formatPercent(val) : String(val);
-      case "tier":
-        return typeof val === "number" ? formatPercent(val / 100, { digits: 0 }) : String(val);
-      case "flag":
-        return typeof val === "number" ? (val ? "●" : "○") : String(val);
-      case "score":
-        return typeof val === "number" ? formatNumber(val, { digits: 1 }) : String(val);
-      case "price":
-        return typeof val === "number" ? formatMoney(val, { digits: 2 }) : String(val);
-      case "vix":
-        return typeof val === "number" ? formatNumber(val, { digits: 2 }) : String(val);
-      default:
-        return String(val);
-    }
-  };
+const percentile = (value: unknown) => formatNumber(typeof value === "number" ? value : null, { digits: 0 });
 
-  const getColor = (point: MarketContextPoint | null, key: keyof MarketContextPoint): string => {
-    if (!point) return "text-ink-muted";
-    const val = point[key];
-    if (val === null || val === undefined) return "text-ink-muted";
-    const metric = metrics.find((m) => m.key === key);
-    if (!metric) return "text-ink-muted";
-    if (metric.type === "flag") return typeof val === "number" && val ? "text-green-400" : "text-red-400";
-    if (metric.type === "tier" && typeof val === "number") return val >= 67 ? "text-green-400" : val >= 33 ? "text-amber-400" : "text-red-400";
-    if (metric.type === "score" && typeof val === "number") return val >= 50 ? "text-green-400" : "text-red-400";
-    if (metric.type === "vix" && typeof val === "number") return val > 30 ? "text-red-400" : val > 20 ? "text-amber-400" : "text-green-400";
-    return "text-ink-muted";
-  };
+const MOVE_COLUMNS: GridColumn<IndustryMove>[] = [
+  { id: "name", label: "Industry", accessor: (row) => row.name, always: true },
+  { id: "members", label: "Stocks", accessor: (row) => row.members, align: "right", cell: (_row, value) => percentile(value) },
+  { id: "before", label: "A week earlier", accessor: (row) => row.before, align: "right", cell: (_row, value) => percentile(value) },
+  { id: "now", label: "This session", accessor: (row) => row.now, align: "right", cell: (_row, value) => percentile(value) },
+  {
+    id: "change",
+    label: "Change",
+    accessor: (row) => row.change,
+    align: "right",
+    cell: (row) => `${formatNumber(row.change, { digits: 0, sign: "always" })} points`,
+  },
+];
 
-  const asOfPoint = data.find((d) => d.date === asOfDate) ?? null;
+function IndustryMoves({ days, asOf }: { days: MarketDay[]; asOf: string }) {
+  const [period, setPeriod] = useState<StrengthPeriod>("perf_3m");
+  const { query, nowDate, beforeDate } = useIndustryMoves(days, asOf, period);
+  const periodWords = STRENGTH_PERIODS.find((p) => p.value === period)!.label;
+  const status =
+    nowDate && !beforeDate
+      ? ({ kind: "empty", text: "No session a week earlier is stored to compare with." } as const)
+      : panelStatus(query, {
+          what: "the industries' strength",
+          empty: (moves) =>
+            moves.stored === 0
+              ? { text: `No industry strength is stored for ${formatDate(nowDate)}.` }
+              : moves.rose.length + moves.fell.length === 0
+                ? { text: "No industry's strength percentile changed over the week." }
+                : null,
+        });
+  const table = (title: string, rows: IndustryMove[], id: string) => (
+    <div className="min-w-0 flex-1" data-testid={id}>
+      <h4 className="px-3 pt-3 text-xs font-semibold sm:px-4">{title}</h4>
+      <DataTable
+        rows={rows}
+        columns={MOVE_COLUMNS}
+        viewId={`market-${id}`}
+        getRowId={(row) => row.name}
+        showColumnToggle={false}
+        showDensityToggle={false}
+        persistColumns={false}
+        enableSorting={false}
+        emptyLabel="None."
+      />
+    </div>
+  );
+  return (
+    <Card data-testid="industry-moves" className="p-0 shadow-none">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b px-3 py-2.5 sm:px-4">
+        <div className="max-w-3xl">
+          <h3 className="text-sm font-semibold">Industries whose strength changed most in a week</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Each industry has a strength percentile from 0 to 100, measured on its stocks' performance over {periodWords}: 100 is the strongest
+            industry and 0 the weakest. A rise is a gain in strength.
+            {nowDate && beforeDate ? ` Compared: ${formatDate(beforeDate)} and ${formatDate(nowDate)}.` : ""} Industries with fewer than{" "}
+            {MIN_INDUSTRY_MEMBERS} stocks are left out.
+          </p>
+        </div>
+        <div className="flex gap-1" role="group" aria-label="Performance measured over">
+          {STRENGTH_PERIODS.map((p) => (
+            <Button key={p.value} type="button" size="sm" variant={p.value === period ? "secondary" : "ghost"} aria-pressed={p.value === period} onClick={() => setPeriod(p.value)}>
+              {p.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {status.kind !== "ready" ? (
+        <div className="p-3 sm:p-4">
+          <PanelState size="inline" testId="industry-moves-state" status={status} />
+        </div>
+      ) : (
+        <div className="flex flex-col divide-y lg:flex-row lg:divide-x lg:divide-y-0">
+          {table("Gained the most strength", query.data?.rose ?? [], "industries-rose")}
+          {table("Lost the most strength", query.data?.fell ?? [], "industries-fell")}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+interface MarketViewProps {
+  /** The session the page reads, shared with the other pages. */
+  asOf: string;
+  /** The stored sessions, newest first. */
+  availableDates: string[];
+  onSelectDate: (date: string) => void;
+  onOpenDashboard: () => void;
+}
+
+export function MarketView({ asOf, availableDates, onSelectDate, onOpenDashboard }: MarketViewProps) {
+  const location = useLocation();
+  const asked = new URLSearchParams(location.search).get("measure");
+  const [measureId, setMeasureId] = useState<string>(() => measureById(asked)?.id ?? MEASURES[0].id);
+  useEffect(() => {
+    const next = measureById(asked);
+    if (next) setMeasureId(next.id);
+  }, [asked]);
+  const measure = measureById(measureId) ?? MEASURES[0];
+
+  const selection = useDeployments();
+  const rules = useRulesRead(selection.selected);
+  const { context, sp500, days } = useMarketDays(asOf, startDate(selection.selected));
+  const status = panelStatus(context, {
+    what: "the market's stored figures",
+    empty: (rows) => (rows.length === 0 ? { text: `No market figures are stored on or before ${formatDate(asOf)}.` } : null),
+  });
+  const at = sessionIndex(days, asOf);
+  const read = at >= 0 ? days[at].date : null;
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col overflow-y-auto bg-background lg:overflow-hidden", className)}>
-      <header className="shrink-0 space-y-3 border-b px-3 py-3 sm:px-4">
-        <PageHeadline
-          header="Market context"
-          subheader="Review regime, breadth, and volatility through time."
-          className="space-y-1"
-        />
-
-        <Card className="flex flex-col gap-3 p-3 shadow-none sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-        <form onSubmit={handleRangeSubmit} aria-label="Market history date range" className="grid min-w-0 grid-cols-[1fr_auto_1fr_auto] items-end gap-2 sm:flex sm:items-end">
-          <label className="min-w-0 text-xs font-medium text-muted-foreground">From
-          <Input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="mt-1 block h-9 min-w-0 w-full font-mono text-xs sm:mt-1 sm:w-auto"
-          />
-          </label>
-          <span className="pb-2 text-muted-foreground">to</span>
-          <label className="min-w-0 text-xs font-medium text-muted-foreground">Through
-          <Input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="mt-1 block h-9 min-w-0 w-full font-mono text-xs sm:mt-1 sm:w-auto"
-          />
-          </label>
-          <Button
-            type="submit"
-            variant="outline"
-            className="h-9 px-3 text-xs"
-          >
-            Load
-          </Button>
-        </form>
-
-        </Card>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 border-b bg-background px-3 py-3 sm:px-4">
+        <PageHeadline header="Market" subheader="The measures you follow, and what each crossed since the session before." className="space-y-1" />
+        <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </header>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:flex-row lg:overflow-hidden">
-        <Card aria-label="Market history chart" className="relative min-h-[34rem] w-full min-w-0 flex-1 overflow-hidden rounded-none border-0 bg-background shadow-none lg:min-h-0">
-          {query.isLoading && <div className="absolute inset-0 z-[1] grid place-items-center bg-surface/70 text-sm text-ink-muted">Loading market history…</div>}
-          {query.isError && <div className="absolute inset-x-3 top-3 z-[2] rounded-md border border-danger/30 bg-danger-soft p-3 text-sm text-danger">Market data could not be loaded: {(query.error as Error).message}</div>}
-          <div ref={chartContainerRef} className="h-[34rem] w-full sm:h-[38rem] lg:h-full" />
-        </Card>
-
-        <Card className="w-full shrink-0 rounded-none border-x-0 border-b-0 border-t p-3 shadow-none lg:w-80 lg:overflow-y-auto lg:border-b lg:border-l lg:border-t-0">
-          <div className="space-y-2 border-b border-line pb-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Current Session</h2>
-              <label className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground">
-                <span>As of</span>
-                <Input
-                  aria-label="Inspect date"
-                  type="date"
-                  value={asOfDate}
-                  onChange={handleInspectChange}
-                  className="h-8 w-36 px-2 font-mono text-xs"
-                />
-              </label>
-            </div>
-            {asOfPoint ? (
-              <>
-              <div className="grid grid-cols-2 gap-2 font-mono sm:grid-cols-3 lg:grid-cols-2">
-                {metrics.slice(0, 6).map((m) => (
-                  <Card key={m.key} className={cn("rounded-md p-2 shadow-none", getColor(asOfPoint, m.key).replace("text-", "border-") + "/30")}>
-                    <span className="text-[10px] uppercase font-medium text-muted-foreground">{m.label}</span>
-                    <div className={cn("mt-0.5 text-sm font-semibold", getColor(asOfPoint, m.key))}>
-                      {formatValue(asOfPoint, m.key)}
-                    </div>
-                  </Card>
-                ))}
-              </div>
-              <details className="group pt-1">
-                <summary className="min-h-10 cursor-pointer list-none rounded-md border border-line px-3 py-2 text-xs font-medium text-ink-muted hover:bg-surface-raised [&::-webkit-details-marker]:hidden">All session metrics <span className="float-right group-open:rotate-180">⌄</span></summary>
-                <div className="grid grid-cols-2 gap-2 pt-2 font-mono sm:grid-cols-3 lg:grid-cols-2">
-                  {metrics.slice(6).map((m) => (
-                  <Card key={m.key} className={cn("rounded-md p-2 shadow-none", getColor(asOfPoint, m.key).replace("text-", "border-") + "/30")}>
-                    <span className="text-[10px] uppercase font-medium text-muted-foreground">{m.label}</span>
-                    <div className={cn("mt-0.5 text-sm font-semibold", getColor(asOfPoint, m.key))}>{formatValue(asOfPoint, m.key)}</div>
-                  </Card>
-                  ))}
+      <DeploymentStrip selection={selection} days={days} asOf={asOf} onOpenDashboard={onOpenDashboard} onOpenMarket={() => undefined} />
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+        {status.kind !== "ready" ? (
+          <PanelState size="inline" testId="market-state" status={status} />
+        ) : (
+          <>
+            {read && read !== asOf ? (
+              <p data-testid="market-session-note" className="text-xs text-ink-muted">
+                No figures are stored for {formatDate(asOf)}. These are for {formatDate(read)}, the latest session before it.
+              </p>
+            ) : null}
+            {sp500.error ? (
+              <PanelState size="inline" testId="market-sp500-state" status={panelStatus(sp500, { what: "the S&P 500 measures" })} />
+            ) : null}
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+              <Card className="p-0 shadow-none">
+                <div className="border-b px-3 py-2.5 sm:px-4">
+                  <h3 className="text-sm font-semibold">Measures</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {rules.kind === "known"
+                      ? rules.measures.size > 0
+                        ? "The marked measures are read by the selected deployment's rules."
+                        : "The selected deployment's rules read none of these measures."
+                      : rules.kind === "unknown"
+                        ? rules.reason
+                        : "Choose a measure to chart it."}
+                    {rules.kind === "known" && rules.others > 0
+                      ? ` Its rules also read ${rules.others} other stored market ${rules.others === 1 ? "figure" : "figures"} that this page doesn't chart yet.`
+                      : ""}
+                  </p>
                 </div>
-              </details>
-              </>
-            ) : (
-              <p className="text-xs text-ink-muted">Choose a date on the chart to inspect its available metrics.</p>
-            )}
-          </div>
-
-          <details className="group pt-3">
-            <summary className="min-h-10 cursor-pointer list-none rounded-md border border-line px-3 py-2 text-xs font-medium text-ink-muted hover:bg-surface-raised [&::-webkit-details-marker]:hidden">Metric guide <span className="float-right group-open:rotate-180">⌄</span></summary>
-            <div className="grid grid-cols-1 gap-1 pt-2 font-mono text-[10px] text-ink-muted">
-              {metrics.map((m) => (
-                <div key={m.key} className="flex items-center gap-1.5 p-1 rounded border border-line/50 hover:bg-surface-raised transition-colors">
-                  <span className="w-8 text-center font-bold" style={{ color: getColor({ date: "", [m.key]: 1 } as unknown as MarketContextPoint, m.key).replace("text-", "") }}>
-                    {m.type === "flag" ? "●" : m.type === "tier" ? "▲" : "■"}
-                  </span>
-                  <span className="font-semibold truncate">{m.label}</span>
-                  <span className="text-[9px] truncate flex-1">{getMetricDescription(m.key)}</span>
-                </div>
-              ))}
+                <ul data-testid="market-measures">
+                  {MEASURES.map((m) => {
+                    const reading = measureReading(m, days, asOf);
+                    const fromSp500 = m.column.startsWith("sp500_") && sp500.data === undefined;
+                    const waiting = fromSp500 && !sp500.error;
+                    const failed = fromSp500 && Boolean(sp500.error);
+                    const crossed = reading.crossing === "above" || reading.crossing === "below";
+                    return (
+                      <li key={m.id}>
+                        <button
+                          type="button"
+                          data-testid={`measure-${m.id}`}
+                          aria-pressed={m.id === measure.id}
+                          onClick={() => setMeasureId(m.id)}
+                          className={`grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 border-b px-3 py-2 text-left hover:bg-surface-sunk sm:px-4 ${m.id === measure.id ? "bg-surface-sunk" : ""}`}
+                        >
+                          <span className="min-w-0">
+                            <span className="flex flex-wrap items-center gap-x-2 text-[12px] font-medium text-ink">
+                              {m.name}
+                              {rules.kind === "known" && rules.measures.has(m.id) ? (
+                                <span data-testid={`measure-read-${m.id}`} className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-white">
+                                  Read by the deployment's rules
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className={`mt-0.5 block text-[11px] ${crossed ? "font-medium text-ink" : "text-ink-muted"}`}>
+                              {waiting ? "Checking the stored figure…" : failed ? "This measure couldn't be loaded." : crossingWords(m, reading)}
+                            </span>
+                          </span>
+                          <Sparkline values={reading.spark} className="text-ink-muted" />
+                          <span className="w-20 text-right text-[12px] tabular-nums text-ink">{waiting || failed ? "" : measureValueText(m, reading.value)}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
+              <MeasureChart measure={measure} days={days} asOf={asOf} />
             </div>
-          </details>
-        </Card>
+            <IndustryMoves days={days} asOf={asOf} />
+          </>
+        )}
       </div>
     </div>
   );
-}
-
-function getMetricDescription(key: keyof MarketContextPoint): string {
-  const descriptions: Record<string, string> = {
-    weekly_allocation_tier: "Weekly regime allocation tier (0/33/67/100)",
-    weekly_allocation_fraction: "Continuous allocation fraction 0..1",
-    composite_score_normalized: "Regime composite score normalized 0..100",
-    market_regime_signal: "Regime bucket signal (0/50/100)",
-    is_bear_market_active: "Bear market override active",
-    breadth_200d: "Fraction of universe above 200d SMA",
-    breadth_50d: "Fraction of universe above 50d SMA",
-    spy_close: "SPY official close price",
-    spy_above200d: "SPY above 200d SMA",
-    spy_below200d_3d: "SPY below 200d for 3+ days",
-    ma_stack_score: "MA stack score 0..5",
-    risk_on_fast_flags: "Fast risk-on diagnostic count 0..4",
-    risk_off_fast_flags: "Fast risk-off diagnostic count 0..4",
-    clamp_risk_off: "Daily clamp forcing risk-off",
-    distribution_count_25d: "Distribution days in last 25 sessions",
-    trend_score: "Weekly trend template score 0..6",
-    vix_close: "VIX index close",
-    vix_spike_flag: "VIX ATR% > 1.5x 20d avg",
-    vix_contango_proxy: "UVXY basis > SVXY basis (contango)",
-    vix_vs_sma20d_pct: "VIX vs 20d SMA percentage",
-  };
-  return descriptions[key] || "";
 }
