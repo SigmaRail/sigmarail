@@ -2,14 +2,17 @@
 
 A version 3 job carries a run spec without ``data_snapshot`` (ADR 0007). The worker
 captures the document's Universe rows for every decision date (ADR 0014), completes
-the run spec with a data snapshot naming the ClickHouse source and the capture hash,
-and builds the run package. The staged LEAN project runs ``sigmarail_lab.v3`` and
-reads everything from the package; LEAN receives only the package path and hash.
+the run spec with a data snapshot naming the ClickHouse source, and builds the run
+package. The staged LEAN project runs ``sigmarail_lab.v3`` with the package and the
+rows in one file per data date, the format paper reads (ADR 0159); LEAN receives only
+the package path and hash. When the run is done, the worker adds the hash of the files'
+index to its session record.
 """
 
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -73,24 +76,21 @@ def v3_job_inputs(extra_env: Mapping[str, Any]) -> tuple[dict[str, Any], dict[st
     return strategy, run_spec
 
 
-def data_snapshot(source: str, capture_hash: str) -> str:
-    """The run spec's data snapshot: the ClickHouse source plus the capture's content hash."""
-    return f"{source};capture={capture_hash}"
-
-
 def build_v3_run_package(
     strategy: Mapping[str, Any], stated_run_spec: Mapping[str, Any], *, client: Any, source: str,
     params: Mapping[str, Any] | None = None, progress: Any = None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Capture the Universe rows and assemble the run package (validates the run spec).
 
+    Returns the package, whose capture has no dates (ADR 0159), and the whole capture.
     ``progress`` is passed to ``sigmarail.v3_capture.build_capture``. The captured rows are in a
-    temporary file (issue #1331): call ``close_v3_run_package`` once the package is written.
+    temporary file (issue #1331): call ``close_v3_capture`` once the project is staged.
     """
     from sigmarail_spec.document import load_document, param_values
 
     from sigmarail.v3_capture import build_capture
-    from sigmarail_lab.v3.run_package import build_run_package, content_hash
+    from sigmarail.v3_session_capture import without_dates
+    from sigmarail_lab.v3.run_package import build_run_package
     from sigmarail_lab.v3.session_rows import close_sessions
 
     from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
@@ -102,22 +102,25 @@ def build_v3_run_package(
     capture = build_capture(strategy, values, start=stated_run_spec["start"], end=stated_run_spec["end"],
                             client=client, progress=progress, cost_fields=cost_fields)
     try:
-        run_spec = {**dict(stated_run_spec), "data_snapshot": data_snapshot(source, content_hash(capture))}
-        return build_run_package(strategy, values, run_spec, capture)
+        # ADR 0159: the hash of the rows the run reads is recorded when the run ends.
+        run_spec = {**dict(stated_run_spec), "data_snapshot": source}
+        return build_run_package(strategy, values, run_spec, without_dates(capture)), capture
     except BaseException:
         close_sessions(capture)
         raise
 
 
-def close_v3_run_package(package: Mapping[str, Any]) -> None:
-    """Free the temporary file behind a package's captured rows."""
+def close_v3_capture(capture: Mapping[str, Any]) -> None:
+    """Free the temporary file behind the captured rows."""
     from sigmarail_lab.v3.session_rows import close_sessions
 
-    close_sessions(package["capture"])
+    close_sessions(capture)
 
 
-def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mapping[str, Any]) -> StagedProject:
-    """Stage the maintained lab source as a version 3 project with its run package."""
+def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mapping[str, Any],
+                     capture: Mapping[str, Any]) -> StagedProject:
+    """Stage the maintained lab source as a version 3 project with its run package and capture files."""
+    from sigmarail.v3_session_capture import write_run_files
     from sigmarail_lab.v3.run_package import write_run_package
 
     staged = stage_lean_project(lean_root, job_id=job_id, strategy_id=ir_id)
@@ -128,9 +131,26 @@ def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mappi
     # ADR 0007: LEAN parameters carry only run identity, given on the command line.
     config["parameters"] = {}
     config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    # Issue #1234: written piece by piece; indented, the text was built whole at several times its size.
     write_run_package(project / RUN_PACKAGE_FILE, package)
+    write_run_files(project, capture)
     return staged
+
+
+def record_capture_hash(project: Path, sessions_json: Path) -> None:
+    """Add ``capture_index_sha256``, the hash of the index of the files the run read, to a finished
+    run's session record (ADR 0159). A run that failed or was cancelled gets none.
+
+    The record is one JSON object of up to 200 MB, so the field goes in before its closing brace
+    instead of the record being read and written again.
+    """
+    from sigmarail.v3_session_capture import index_hash
+
+    with sessions_json.open("r+b") as record:
+        end = record.seek(-1, os.SEEK_END)
+        if record.read(1) != b"}":
+            raise V3JobError(f"{sessions_json.name} does not end as a JSON object.")
+        record.seek(end)
+        record.write(b',"capture_index_sha256":' + json.dumps(index_hash(project)).encode("ascii") + b"}")
 
 
 def configure_v3_lean_config(path: Path, run_spec: Mapping[str, Any]) -> None:
@@ -171,10 +191,10 @@ __all__ = [
     "V3JobError",
     "build_v3_lean_cmd",
     "build_v3_run_package",
-    "close_v3_run_package",
+    "close_v3_capture",
     "configure_v3_lean_config",
-    "data_snapshot",
     "is_v3_job",
+    "record_capture_hash",
     "stage_v3_project",
     "v3_job_inputs",
 ]

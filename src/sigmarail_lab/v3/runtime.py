@@ -105,10 +105,11 @@ class Capture:
     the query returned it). ``others[as_of][symbol]`` is the query's fields for a symbol
     the filter or limit dropped that day.
 
-    A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
-    per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
-    added, never changes. A backtest's rows may stay in its package file, read one date at a
-    time (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
+    It starts with no dates and gains one per session from its capture file (ADR 0099 rule 2,
+    :meth:`add_date_file`). Paper keeps every date; a backtest keeps the latest
+    (:meth:`forget_dates`, ADR 0159). A date's rows never change. A package from before ADR 0159
+    holds a backtest's rows itself, read one date at a time
+    (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
     """
 
     fields: tuple[str, ...]
@@ -165,7 +166,7 @@ class Capture:
         return cls(**cls._parse(data))
 
     def add_date_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
-        """Add one data date from a paper deployment's capture file (ADR 0099 rules 2 and 3).
+        """Add one data date from its capture file (ADR 0099 rules 2 and 3, ADR 0159).
 
         ``raw`` is the file's bytes and ``sha256`` its line in ``capture/index.jsonl``. The file
         is one date of the capture format, for this capture's fields. Returns the hash computed
@@ -204,6 +205,12 @@ class Capture:
         if self.market is not None and as_of in (parsed["market"] or {}):
             self.market[as_of] = parsed["market"][as_of]  # type: ignore[index]
         return computed
+
+    def forget_dates(self) -> None:
+        """Drop every date. A backtest holds one at a time: its files stay on disk (ADR 0159)."""
+        for section in (self.members, self.others, self.cost_rows, self.classification, self.market):
+            if section is not None:
+                section.clear()  # type: ignore[attr-defined]
 
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
         rows = self.members.get(as_of.isoformat())
@@ -365,7 +372,7 @@ class StrategyRuntime:
         self._seen_orders = set()
         self._verify_after_restore = True
 
-    # ----- a paper deployment's capture, one date per session (ADR 0099) --------------------
+    # ----- the capture files, one data date per session (ADR 0099, ADR 0159) ----------------
 
     def add_capture_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
         """Add the data date's capture file; return the hash the decision records (rule 2).
@@ -374,6 +381,10 @@ class StrategyRuntime:
         computed = self.capture.add_date_file(raw, data_date=data_date, sha256=sha256)
         self._note_data_date(data_date.isoformat())
         return computed
+
+    def note_data_dates(self, data_dates: Iterable[str]) -> None:
+        """A backtest's data dates are all known when it starts (ADR 0159)."""
+        self._data_dates = sorted({*self._data_dates, *data_dates})
 
     def note_skipped_data_date(self, data_date: date) -> None:
         """A paper session skipped without its file is still a session (ADR 0096 rule 3)."""

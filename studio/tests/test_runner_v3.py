@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import errno
 import gc
+import hashlib
 import io
 import json
 import os
@@ -103,15 +104,18 @@ def test_job_inputs_require_exactly_the_stated_run_spec(change, message):
 def test_run_package_pins_capture_params_and_complete_run_spec():
     from sigmarail_lab.v3.run_package import content_hash, parse_run_package
 
-    package = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
+    package, capture = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
 
     parsed = parse_run_package(package)
-    capture = package["capture"]
     assert list(capture["members"]) == ["2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
     assert all(rows == [{"ticker": "SPY"}] for rows in capture["members"].values())
     assert package["params"] == {"target": 0.95}
-    assert package["run_spec"] == {**STATED, "data_snapshot": f"clickhouse:h:8123/db;capture={content_hash(capture)}"}
-    assert parsed.hashes["capture"] == content_hash(capture)
+    # ADR 0159: the package has the query's fields and hash and no rows; the snapshot names the source.
+    assert package["run_spec"] == {**STATED, "data_snapshot": "clickhouse:h:8123/db"}
+    assert package["capture"] == {
+        "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {}, "others": {},
+        "classification": {}, "query_sql_hash": capture["query_sql_hash"]}
+    assert parsed.hashes["capture"] == content_hash(package["capture"])
 
 
 def test_lean_command_carries_only_the_two_run_package_parameters(tmp_path):
@@ -127,8 +131,9 @@ def test_lean_command_carries_only_the_two_run_package_parameters(tmp_path):
 def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
     from sigmarail_lab.v3.run_package import canonical_json
 
-    package = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(), source="clickhouse:h:8123/db")
-    staged = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package)
+    package, capture = v3_jobs.build_v3_run_package(SPY_DOCUMENT, STATED, client=_SpyScreener(),
+                                                    source="clickhouse:h:8123/db")
+    staged = v3_jobs.stage_v3_project(tmp_path, job_id="job-v3", ir_id="spy", package=package, capture=capture)
 
     config = json.loads((staged.root / "config.json").read_text())
     assert config["algorithm-type-name"] == "SigmaRailV3Algorithm"
@@ -137,6 +142,11 @@ def test_staged_project_runs_the_v3_algorithm_from_its_package(tmp_path):
     assert json.loads((staged.root / "run-package.json").read_text()) == package
     # Issue #1234: written as the canonical text its hashes are over, not indented.
     assert (staged.root / "run-package.json").read_text() == canonical_json(package)
+    # ADR 0159: the rows are beside it, one file per data date.
+    index = [json.loads(line) for line in (staged.root / "capture/index.jsonl").read_text().splitlines()]
+    assert [entry["date"] for entry in index] == ["2024-11-29", "2024-12-02", "2024-12-03", "2024-12-04"]
+    assert json.loads((staged.root / "capture/2024-12-03.json").read_text())["members"] == {
+        "2024-12-03": [{"ticker": "SPY"}]}
 
 
 def test_v3_jobs_never_detach(tmp_path, monkeypatch):
@@ -187,6 +197,21 @@ def _open_unnamed_files() -> int:
     return count
 
 
+def _workspace_reference(monkeypatch, *, cancelled=False):
+    models = types.ModuleType("apps.sigmarail_bridge.models")
+
+    class _Refs:
+        class objects:
+            @staticmethod
+            def filter(**kw):
+                return types.SimpleNamespace(exists=lambda: cancelled)
+
+    models.WorkspaceBacktestReference = _Refs
+    for name in ("apps", "apps.sigmarail_bridge"):
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
+
+
 def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact(tmp_path, monkeypatch):
     """The whole worker path with LEAN and the stores replaced by fakes."""
     screener = _SpyScreener()
@@ -203,18 +228,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     monkeypatch.setattr(runner, "_read_lean_result_summary", lambda path: {"total_return": 0.01})
     recorded = {}
     monkeypatch.setattr(runner, "_insert_strategy_run", lambda **kw: recorded.update(kw))
-    models = types.ModuleType("apps.sigmarail_bridge.models")
-
-    class _Refs:
-        class objects:
-            @staticmethod
-            def filter(**kw):
-                return types.SimpleNamespace(exists=lambda: False)
-
-    models.WorkspaceBacktestReference = _Refs
-    for name in ("apps", "apps.sigmarail_bridge"):
-        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or types.ModuleType(name))
-    monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
+    _workspace_reference(monkeypatch)
     launched = {}
 
     # Issue #1234: once the package is on disk the worker lets go of its capture while LEAN runs.
@@ -223,9 +237,9 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     open_before = _open_unnamed_files()
 
     def _build(*args, **kwargs):
-        package = build(*args, **kwargs)
-        held["rows"] = weakref.ref(package["capture"]["members"])
-        return package
+        package, capture = build(*args, **kwargs)
+        held["rows"] = weakref.ref(capture["members"])
+        return package, capture
 
     monkeypatch.setattr(v3_jobs, "build_v3_run_package", _build)
 
@@ -237,7 +251,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
             launched["cmd"] = cmd
             launched["lean_config"] = json.loads(Path(cmd[cmd.index("--lean-config") + 1]).read_text())
             out = tmp_path / cmd[cmd.index("--output") + 1]
-            (out / v3_jobs.SESSIONS_ARTIFACT).write_text("{}")
+            (out / v3_jobs.SESSIONS_ARTIFACT).write_text('{"kind":"sigmarail.v3.sessions"}')
             stdout.write(b"Engine.Main(): Analysis Complete\n")
 
         def wait(self):
@@ -251,6 +265,10 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
 
     assert result["status"] == "done", result
+    # ADR 0159: the finished run's record says which files it read.
+    index = (tmp_path / ".sigmarail/runs/job-v3/project/capture/index.jsonl").read_bytes()
+    assert json.loads(recorded["v3_sessions_json"].read_text()) == {
+        "kind": "sigmarail.v3.sessions", "capture_index_sha256": "sha256:" + hashlib.sha256(index).hexdigest()}
     assert launched["capture_released"] is True
     assert launched["open_temporary_files"] == open_before  # issue #1331
     assert statuses[0] == "running" and statuses[-1] == "done"
@@ -459,3 +477,49 @@ def test_run_job_v3_cancelled_during_capture_never_starts_lean(tmp_path, monkeyp
     # Only the capture's progress update was attempted: the job is never marked failed.
     assert statuses == ["running"]
     assert screener.closed
+
+
+@pytest.mark.parametrize("log, outcome", [
+    (b"Engine.Main(): Analysis Complete\n", "done"),
+    (b"Runtime Error: x\n", "failed"),
+    (b"Engine.Main(): Analysis Complete\n", "cancelled"),
+])
+def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeypatch, log, outcome):
+    """ADR 0159: a failed or cancelled run did not read every file, so its hash stays unknown."""
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", _SpyScreener)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
+    monkeypatch.setattr(runner, "python_for_lean", lambda: "python")
+    monkeypatch.setattr(runner, "_clickhouse_host_for_lean_container", lambda: "ch-host")
+    monkeypatch.setattr(runner, "_insert_strategy_run", lambda **kw: None)
+    monkeypatch.setattr(runner, "_read_strategy_run_summary", lambda job_id: None)
+    monkeypatch.setattr(runner, "_read_lean_result_summary", lambda path: {"total_return": 0.01})
+    monkeypatch.setattr(runner, "_record_failed_run", lambda **kw: "failed")
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: True)
+    _workspace_reference(monkeypatch, cancelled=outcome == "cancelled")
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
+    launched = {}
+
+    class _Proc:
+        returncode = 0
+
+        def __init__(self, cmd, cwd, stdout, stderr):
+            launched["record"] = tmp_path / cmd[cmd.index("--output") + 1] / v3_jobs.SESSIONS_ARTIFACT
+            launched["record"].write_text('{"kind":"sigmarail.v3.sessions"}')
+            stdout.write(log)
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(runner.subprocess, "Popen", _Proc)
+
+    result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+
+    assert result["status"] == outcome, result
+    assert ("capture_index_sha256" in json.loads(launched["record"].read_text())) is (outcome == "done")

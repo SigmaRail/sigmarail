@@ -358,6 +358,9 @@ def _view(record: SessionRecord | None, run_id: str, view: str, from_session: st
         result["evidence"] = dict(evidence) if evidence is not None else None
         result["run_spec"] = v3_sessions.get("run_spec")
         result["run_package"] = v3_sessions.get("run_package")
+        if v3_sessions.get("capture_index_sha256") is not None:
+            # ADR 0159: only a finished run has one; two runs with the same hash read the same rows.
+            result["capture_index_sha256"] = v3_sessions["capture_index_sha256"]
         result["orders_total"] = record.count("orders")
         if benchmark:
             result["benchmark"] = {k: v for k, v in benchmark.items() if k not in ("closes", "corporate_actions")}

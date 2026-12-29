@@ -1208,12 +1208,12 @@ def run_job(
     if v3_jobs.is_v3_job(extra_env):
         if detach:
             raise ValueError("Version 3 jobs run only in the blocking backtest worker.")
-        # ADR 0014: capture the Universe rows before LEAN starts; the package pins them.
+        # ADR 0014: capture the Universe rows before LEAN starts.
         strategy_document, stated_run_spec = v3_jobs.v3_job_inputs(extra_env or {})
         capture_started_at = datetime.utcnow()
         capture_client = get_client()
         try:
-            v3_package = v3_jobs.build_v3_run_package(
+            v3_package, v3_capture = v3_jobs.build_v3_run_package(
                 strategy_document, stated_run_spec, client=capture_client,
                 source=_clickhouse_source_name(),
                 progress=_v3_capture_progress(job_id, extra_env, started_at=capture_started_at),
@@ -1225,10 +1225,12 @@ def run_job(
         finally:
             capture_client.close()
         try:
-            staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
+            staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package,
+                                              capture=v3_capture)
         finally:
-            v3_jobs.close_v3_run_package(v3_package)
-        # Issue #1234: LEAN reads the package from disk; the worker keeps only what it passes on.
+            v3_jobs.close_v3_capture(v3_capture)
+            del v3_capture  # LEAN reads the rows from disk; the worker keeps none (issue #1234)
+        # The worker keeps only what it passes on.
         v3_package = {"run_spec": v3_package["run_spec"], "hashes": v3_package["hashes"]}
     else:
         staged = stage_lean_project(
@@ -1508,6 +1510,8 @@ def run_job(
     result_summary = None
     if succeeded and not is_cancelled:
         try:
+            if v3_package is not None and (output_path / v3_jobs.SESSIONS_ARTIFACT).is_file():
+                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT)
             if postgres_control:
                 # PostgreSQL owns tenant-scoped job state and the compact
                 # summary. ClickHouse remains the analytical store for the

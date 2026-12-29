@@ -243,12 +243,15 @@ def _write_once(path: Path, data: bytes) -> None:
     _fsync_dir(path.parent)
 
 
+def _index_line(data_date: str, sha256: str) -> bytes:
+    return canonical_bytes({"date": data_date, "sha256": sha256}) + b"\n"
+
+
 def _append_index(project: Path, data_date: str, sha256: str) -> None:
     """Append the date's line and fsync it. A torn last line (a crash mid-append, #932) is cut
     off first, so the new line starts a line of its own; complete lines are never touched. One
     writer per deployment."""
     path = _index_path(project)
-    line = json.dumps({"date": data_date, "sha256": sha256}, sort_keys=True, separators=(",", ":")) + "\n"
     with path.open("a+b") as handle:
         size = handle.seek(0, os.SEEK_END)
         if size:
@@ -260,11 +263,46 @@ def _append_index(project: Path, data_date: str, sha256: str) -> None:
                 logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
                                content[kept:].decode("utf-8", errors="replace"))
                 handle.truncate(kept)
-        handle.write(line.encode("utf-8"))  # O_APPEND: at the end, after any cut
+        handle.write(_index_line(data_date, sha256))  # O_APPEND: at the end, after any cut
         handle.flush()
         os.fsync(handle.fileno())
     if not size:
         _fsync_dir(path.parent)  # a new index's name is on disk too
+
+
+# --- a backtest's files (ADR 0159) --------------------------------------------------------------
+
+#: The capture's sections keyed by data date; everything else describes the query.
+_DATED = ("members", "others", "market", "cost_rows", "classification")
+
+
+def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
+    """The capture's fields and statement hash with no dates, as a paper package's initial capture."""
+    return {name: {} if name in _DATED else value for name, value in capture.items()}
+
+
+def write_run_files(project: Path, capture: Mapping[str, Any]) -> None:
+    """Write a backtest's whole capture as one file per data date and their index.
+
+    The files and the index lines are the ones this module's docstring describes, without what a
+    backtest leaves to LEAN (bars, dividends, splits, benchmark) and without ``loaded``. LEAN
+    starts only after this returns, and a run that stops here is run again from the start, so
+    nothing is synced to disk one file at a time. One date's rows are in memory at a time.
+    """
+    (Path(project) / CAPTURE_DIR).mkdir()
+    with _index_path(project).open("xb") as index:
+        for data_date in capture["members"]:
+            data = canonical_bytes({
+                name: ({data_date: value[data_date]} if data_date in value else {}) if name in _DATED else value
+                for name, value in capture.items()})
+            with capture_path(project, data_date).open("xb") as handle:
+                handle.write(data)
+            index.write(_index_line(data_date, file_hash(data)))
+
+
+def index_hash(project: Path) -> str:
+    """The hash of the index's bytes: every file's date and hash, in order."""
+    return file_hash(_index_path(project).read_bytes())
 
 
 # --- the producer ----------------------------------------------------------------------------

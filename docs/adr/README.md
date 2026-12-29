@@ -116,7 +116,8 @@ A row says what was decided and when to read it, not whether it is built: search
 | # | Decision | Status | Read when changing |
 |---|---|---|---|
 | [0007](0007-explicit-run-settings.md) | Require explicit run settings | Accepted; refined by 0046, 0087 | backtest, optimization, live submission |
-| [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted | run packages, backtest data loading, optimization |
+| [0014](0014-run-input-capture.md) | Capture run inputs for reproducibility | Accepted; changed by [0159](0159-a-backtest-reads-one-file-per-date.md) when accepted | run packages, backtest data loading, optimization |
+| [0159](0159-a-backtest-reads-one-file-per-date.md) | A backtest's Universe rows are one file per date, and their hash is recorded when the run ends | Proposed; changes 0014 | `write_run_files`, `capture_index_sha256`, `data_snapshot`, the run package's `capture`, comparing the data of two runs |
 | [0015](0015-timing-price-basis-stops.md) | Decision timing, price basis and stops | Accepted; refined by 0042, 0080, 0096 | schedules, price fields, stops, Execution |
 | [0028](0028-resting-session-orders.md) | Resting session orders: buy stops at a pivot and limit targets | Accepted (refined by 0050, 0080, 0087, 0096); amended 2026-12-09 (rule 6, confirmed cancel before a closing sale, #807; rule 4, entry-bar stop after a limit entry is known, #769) | Execution order types, sessions, fill models, entry stops |
 | [0046](0046-cost-expressions.md) | A run's costs and fill limit are expressions over each fill | Accepted; refined by 0087 | run cost model, slippage, commissions and fees, participation limits, the fill model |

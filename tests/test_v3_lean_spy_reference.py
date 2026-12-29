@@ -251,18 +251,20 @@ def test_spy_buy_and_hold_case_1_through_the_v3_job_path(sigmarail_clickhouse_se
     client = clickhouse_connect.get_client(host="127.0.0.1", port=ch["http_port"], username="default",
                                            database=DATABASE)
     try:
-        package = v3_jobs.build_v3_run_package(strategy, stated, client=client,
-                                               source=f"clickhouse:test/{DATABASE}")
+        package, capture = v3_jobs.build_v3_run_package(strategy, stated, client=client,
+                                                        source=f"clickhouse:test/{DATABASE}")
     finally:
         client.close()
     # Session D0 has no earlier screener session, so the capture covers D0..D2.
-    assert package["capture"]["members"] == {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}
-    assert package["run_spec"]["data_snapshot"] == (
-        f"clickhouse:test/{DATABASE};capture={package['hashes']['capture']}")
+    assert capture["members"] == {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}
+    # ADR 0159: LEAN reads them from one file per date; the package has none.
+    assert package["capture"]["members"] == {}
+    assert package["run_spec"]["data_snapshot"] == f"clickhouse:test/{DATABASE}"
     package_hash = package["hashes"]["package"]
 
     workspace = lean_workspace(tmp_path, "sigmarail-v3-spy")
-    staged = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3", package=package)
+    staged = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3", package=package,
+                                      capture=capture)
     trading_lab_root, lean_python, image = _lean_paths()
     command = v3_jobs.build_v3_lean_cmd(
         python=str(lean_python), wrapper=trading_lab_root / "scripts/lean_backtest_composite.py",

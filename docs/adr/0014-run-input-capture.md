@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-28
-- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (2026-12-09, #819): the appended live session may hold stand-in rows, marked `stand_in` (capture version 3), for live `at_close` only.
+- **Refined by:** [0098](0098-live-decisions-at-the-close.md) (2026-12-09, #819): the appended live session may hold stand-in rows, marked `stand_in` (capture version 3), for live `at_close` only. [0159](0159-a-backtest-reads-one-file-per-date.md) (proposed 2026-12-28, #1642): a backtest's Universe rows are one file per date, and their hash is recorded when the run ends, not in the run package.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.11
 
 ## Decision
