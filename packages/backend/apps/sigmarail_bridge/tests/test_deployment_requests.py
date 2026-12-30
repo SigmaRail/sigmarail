@@ -268,6 +268,18 @@ def test_one_stop_and_sell_takes_no_slot_from_a_start_and_a_second_one_does(setu
     assert _start_another(setup, "four")["ok"]  # the first sale ended: one sale and two starts
 
 
+def test_a_waiting_sale_of_a_deployment_started_with_a_broker_account_takes_a_starts_place_too(setup):
+    """#1665: the runner starts an engine for it as for any other, so it counts the same."""
+    selling = [_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("one", "two")]
+    for deployment_id in selling:
+        row = _row(deployment_id)
+        _record(deployment_id, configuration={**row.configuration, "account_profile_id": "paper-1"})
+        assert _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)["ok"]
+
+    assert _start_another(setup, "three")["ok"]
+    assert _start_another(setup, "four")["code"] == "deployment_limit"  # two sales and one start: three engines
+
+
 def test_a_retried_start_of_a_strategy_that_holds_a_slot_is_refused(setup):
     """#1576: a start whose answer was lost can be retried and would fill both slots."""
     first = _start_new(setup)["deployment"]["deployment_id"]

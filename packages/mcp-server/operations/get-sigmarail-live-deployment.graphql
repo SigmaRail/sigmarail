@@ -6,7 +6,8 @@
 # again); whether it holds one of the deployment slots; whether it holds a paper account at a broker (false for a
 # deployment with its own simulated account); whether a stop_and_liquidate is waiting for the runner; and whether a
 # start or a stop_and_liquidate would pass the request checks for the asking user (a person starts one in Studio;
-# the promotion gate's verdict is separate).
+# the promotion gate's verdict is separate). sell_refused is null while can_sell is true, and otherwise
+# {code, message}: already_sold or not_allowed, and why in a sentence.
 # Read them as served; never rebuild them from runner_status. starting_cash (US dollars) and account_type (cash or
 # margin) are what the person who started it stated for its simulated account, not what it holds today; null when not
 # on record. configuration holds the rest of what it started with: start_session, benchmark, costs, code_revision and

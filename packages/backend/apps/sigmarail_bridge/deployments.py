@@ -79,7 +79,7 @@ _VALIDATOR_REJECTED_NEXT = (
 #: Each refusal in plain words, the sentence Studio shows and the MCP returns (#883 item 12):
 #: never a code, field name or record number. ``detail`` keeps the technical reason.
 REFUSAL_WORDS = {
-    "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
+    "unknown_action": "Only start, stop, or stop and sell can be asked for.",
     "deployment_limit": (f"At most {MAX_RUNNING} paper deployments run at once. A stop and sell that is waiting for another stop "
                          f"and sell to finish counts as one of the {MAX_RUNNING}. Stop a deployment, or wait for the stop "
                          "and sell to end, then start this one."),
@@ -230,20 +230,31 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
     }
 
 
-def deployment_states(row: WorkspaceDeploymentReference, user, reads: Reads | None = None) -> dict[str, bool]:
-    """``ended``, ``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start`` and
-    ``can_sell`` (ADR 0103 rule 2, amended). ``ended``: the runner reported a status in the
+#: Why a deployment offers no stop and sell, beside its Stop: by :func:`sell_refusal`'s code (#1665).
+SELL_REFUSED_WORDS = {
+    "already_sold": "This deployment's positions were already sold. Stop sells nothing.",
+    "not_allowed": ("Stop sells nothing. Only someone who may run this strategy can stop and sell its "
+                    "deployment."),
+}
+
+
+def deployment_states(row: WorkspaceDeploymentReference, user, reads: Reads | None = None) -> dict[str, Any]:
+    """``ended``, ``holds_slot``, ``holds_account``, ``sale_pending``, ``can_start``, ``can_sell``
+    and ``sell_refused`` (ADR 0103 rule 2, amended). ``ended``: the runner reported a status in the
     runtime's ``ENDED`` set, so no engine runs for the deployment. ``can_start`` and ``can_sell``
     say whether that request would pass the checks that read no warehouse, for ``user``; the
-    promotion gate's verdict is served apart."""
+    promotion gate's verdict is served apart. ``sell_refused`` is None while ``can_sell``, and
+    otherwise the refusal's code and the sentence that says why."""
     reads = reads or Reads(row.tenant, user)
+    refused = sell_refusal(row, reads)
     return {
         "ended": row.runner_status in ENDED,
         "holds_slot": holds_slot(row),
         "holds_account": holds_account(row),
         "sale_pending": sale_pending(row),
         "can_start": start_refusal(row, reads) is None,
-        "can_sell": sell_refusal(row, reads) is None,
+        "can_sell": refused is None,
+        "sell_refused": None if refused is None else {"code": refused[0], "message": SELL_REFUSED_WORDS[refused[0]]},
     }
 
 
@@ -355,12 +366,10 @@ def _slot_holders():
 
 
 def _own_sales_pending() -> list[Any]:
-    """Every stop and sell on this host that waits in SigmaRail's own account: its engine runs
-    until the sale ends. A sale at a broker needs no engine."""
-    rows = WorkspaceDeploymentReference.objects.filter(requested_action="stop_and_liquidate").exclude(
-        runner_status__in=SALE_DONE | SALE_NOT_DONE)
-    return [pk for pk, configuration in rows.values_list("pk", "configuration")
-            if not (isinstance(configuration, dict) and configuration.get("account_profile_id"))]
+    """Every stop and sell on this host that waits: its engine runs until the sale ends. The runner
+    sells every deployment in SigmaRail's own account, one started with an account at a broker too."""
+    return list(WorkspaceDeploymentReference.objects.filter(requested_action="stop_and_liquidate").exclude(
+        runner_status__in=SALE_DONE | SALE_NOT_DONE).values_list("pk", flat=True))
 
 
 class Reads:

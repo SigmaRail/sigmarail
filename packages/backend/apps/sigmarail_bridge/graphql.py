@@ -45,7 +45,7 @@ def _runner_fields(row, user, reads=None) -> dict:
     return {key: fields[key] for key in
             ("strategy_title", "strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
              "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
-             "can_start", "can_sell")}
+             "can_start", "can_sell", "sell_refused")}
 
 
 def _first_saved_by_run(tenant, rows) -> dict:
@@ -680,7 +680,8 @@ class Query(graphene.ObjectType):
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). Read "
+            "warehouse (the promotion gate's verdict is apart). sell_refused is null while can_sell is true, and "
+            "otherwise {code, message}: already_sold or not_allowed, and why in a sentence. Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
@@ -715,7 +716,8 @@ class Query(graphene.ObjectType):
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). Read "
+            "warehouse (the promotion gate's verdict is apart). sell_refused is null while can_sell is true, and "
+            "otherwise {code, message}: already_sold or not_allowed, and why in a sentence. Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "

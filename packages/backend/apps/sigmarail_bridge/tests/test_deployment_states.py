@@ -29,6 +29,17 @@ def _states(deployment_id, user):
     return {key: fields[key] for key in STATES}
 
 
+ALREADY_SOLD = {"code": "already_sold",
+                "message": "This deployment's positions were already sold. Stop sells nothing."}
+NOT_ALLOWED = {"code": "not_allowed", "message": (
+    "Stop sells nothing. Only someone who may run this strategy can stop and sell its deployment.")}
+
+
+def _sell_refused(deployment_id, user):
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    return deployment_fields(row, user)["sell_refused"]
+
+
 def _would_pass(setup, user, deployment_id, action):
     """Whether the request passes, then undone: the request checks are the served answer's."""
     with transaction.atomic():
@@ -71,6 +82,7 @@ def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, 
                                              "sale_pending": pending, "can_start": True,
                                              # A sale that is done can't be asked for again; any other can.
                                              "can_sell": runner_status != statuses.LIQUIDATED}
+    assert _sell_refused(deployment_id, setup.user) == (ALREADY_SOLD if runner_status == statuses.LIQUIDATED else None)
 
 
 @pytest.mark.parametrize("runner_status", sorted(statuses.STATUSES | {""}))
@@ -124,6 +136,8 @@ def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membe
     tenant_membership_factory(user=other, tenant=setup.tenant)
     states = _agrees(setup, deployment_id, other)
     assert states["can_start"] is False
+    assert _sell_refused(deployment_id, other) == NOT_ALLOWED
+    assert _sell_refused(deployment_id, setup.user) is None
     WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
     assert _agrees(setup, deployment_id, other)["can_start"] is True
 
