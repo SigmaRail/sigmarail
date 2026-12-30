@@ -9,14 +9,18 @@ A run cuts its work into batches of at most 250 stocks and one calendar year, ne
 and stores them in ``lineage_work`` before it writes anything. Each batch replaces its stocks' rows
 of that year by inserts (:mod:`sigmarail.replace_rows`) and is recorded as done after its deletion
 markers are in. A run that stopped is finished with ``--resume`` and its number: only batches not
-recorded are built, each from its start.
+recorded are built, each from its start. A run that stopped while it was planned is refused.
 
 No statement may use more than ``--max-memory-gb``. A batch that would is run again with its stocks
 in twice as many parts. Each batch prints its rows, seconds and peak memory, and each table its
 seconds for a million rows. ``--plan`` prints the batches' size and writes nothing.
 
-It holds the populate lock, so it and a populate never write at the same time. It records nothing in
-``build_state``: a table must have its state recorded when it comes off hold.
+It holds the populate lock, so it and a populate never write at the same time.
+
+``--record`` also records each batch's pieces in ``build_state`` with the fingerprints their sources
+had when the command started, so that a populate finds them current once the table comes off hold. It
+first reads every source once. Without it a filled piece has no state, and that populate builds it
+again.
 """
 
 from __future__ import annotations
@@ -25,16 +29,15 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
-from datetime import date
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from datetime import date, timedelta
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
 
-from . import lineage
+from . import fingerprints, lineage
 from .build_id import build_id_text
 from .config import create_shared_parser, process_shared_args
 from .fingerprints import quote_string
-from .populate_retry import RETRY_DELAYS, first_line, is_memory_error
 from .replace_rows import replace_rows
-from .transform_sql import TransformSpec, discover_transform_specs, register_transform_view, view_call
+from .transform_sql import TransformSpec, discover_transform_specs, output_columns, register_transform_view, view_call
 
 COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
 #: The table they are divided from.
@@ -42,14 +45,17 @@ PRESENT = "screener_price_tech_daily"
 #: At most this many stocks and one calendar year in a batch (#1682, "Fill and check").
 BATCH_TICKERS = 250
 MAX_MEMORY_GB = 4.0
-#: The most parts a batch's stocks are cut into.
-MAX_PARTS = 64
 #: Typed tickers are written into one statement, so their number is limited.
 MAX_TYPED = 1000
 #: Every stock over a longer range than this needs the owner's yes, with the reason (ADR 0133).
 UNAPPROVED_DAYS = 366
 ROUND = 1
 CAUSE = "manual"
+#: The cause and round of the row for each table that says all of the run's work is planned.
+PLANNED = "planned"
+PLANNED_ROUND = 0
+
+T = TypeVar("T")
 
 
 class FillError(RuntimeError):
@@ -63,9 +69,10 @@ class Batch:
     end: date
     tickers: int
 
-    def scope(self) -> str:
-        """The batch's rows in its table, stored or not."""
-        return f"ticker IN ({self.work.tickers()}) AND date BETWEEN {_day(self.start)} AND {_day(self.end)}"
+    def scope(self, parts: int = 1, part: int = 0) -> str:
+        """The batch's rows in its table, stored or not, or those of one part of its stocks."""
+        one = f" AND cityHash64(ticker) % {parts} = {part}" if parts > 1 else ""
+        return f"ticker IN ({self.work.tickers()}){one} AND date BETWEEN {_day(self.start)} AND {_day(self.end)}"
 
     def params(self, parts: int = 1, part: int = 0) -> Dict[str, Any]:
         """The parameters with which a transform view returns the batch, or one part of its stocks."""
@@ -100,11 +107,6 @@ def specs_of(targets: Sequence[str]) -> Dict[str, TransformSpec]:
     if missing := sorted(set(targets) - set(found)):
         raise FillError(f"no transform for {', '.join(missing)}")
     return found
-
-
-def output_columns(spec: TransformSpec) -> List[str]:
-    """The columns the view returns, but for the version, which the write sets."""
-    return [name for name in (c.strip("`") for c in spec.columns) if name != "lastupdated"]
 
 
 # --- which stocks ----------------------------------------------------------------------------
@@ -175,14 +177,29 @@ def plan(client: Any, build: str, target: str, pieces: str, settings: Dict[str, 
         settings=settings)
 
 
+def record_planned(client: Any, build: str, targets: Sequence[str]) -> None:
+    """Record in one insert that every table's work is planned. Until then the run is refused: it
+    could lack a table it was asked for, and nothing else would show that."""
+    names = ", ".join(quote_string(t) for t in targets)
+    client.command(
+        f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) "
+        f"SELECT {quote_string(build)}, arrayJoin([{names}]), {PLANNED_ROUND}, 0, '', "
+        f"toDate(0), toDate(0), {quote_string(PLANNED)}, toDate(0), toDate(0)")
+
+
 def stored_targets(client: Any, build: str) -> List[str]:
-    """The tables a fill run planned."""
+    """The tables a fill run was asked for."""
     found = {row[0] for row in client.query(
         f"SELECT DISTINCT target FROM lineage_work WHERE build_id = {quote_string(build)}").result_rows}
     if not found:
         raise FillError(f"no run {build} in lineage_work")
     if other := sorted(found - set(COMPONENTS)):
         raise FillError(f"run {build} is not a component fill: it built {', '.join(other)}")
+    # A run from before the record existed built its first batch only after planning every table.
+    if not client.query(
+            f"SELECT count() FROM lineage_work WHERE build_id = {quote_string(build)} "
+            f"AND (cause = {quote_string(PLANNED)} OR done_at > toDateTime64(0, 3, 'UTC'))").result_rows[0][0]:
+        raise FillError(f"run {build} stopped before all its work was planned: start a new run")
     return [target for target in COMPONENTS if target in found]
 
 
@@ -207,38 +224,85 @@ class Written:
     parts: int
 
 
+def in_parts(batch: Batch, attempt: Callable[[int], T], parts: int = 1) -> Tuple[T, int]:
+    """:func:`sigmarail.lineage.in_parts` for a batch: a memory failure attempts all of it again."""
+    return lineage.in_parts(f"batch {batch.work.no}", attempt, parts)
+
+
+def forget_state(client: Any, batch: Batch) -> None:
+    """Delete the recorded state of the pieces the batch writes into: it describes the rows before."""
+    pieces = (f"`table` = {quote_string(batch.work.target)} "
+              f"AND period_end >= {_day(batch.start)} AND period_start <= {_day(batch.end)} "
+              f"AND (kind = 'date' OR ticker IN ({batch.work.tickers()}))")
+    if client.query(f"SELECT count() FROM build_state WHERE {pieces}").result_rows[0][0]:
+        client.command(f"DELETE FROM build_state WHERE {pieces}")
+
+
+class Recorder:
+    """Records filled batches in ``build_state`` as a populate would have (ADR 0068 rule 7).
+
+    The inputs are the fingerprints taken here, before the first row is written. A source that
+    changes during the fill therefore leaves its pieces stale, never wrongly current."""
+
+    def __init__(self, pop: Any, targets: Sequence[str], build_id: int):
+        pop.build_id = build_id  # a resumed run's rows carry that run's number
+        held = list(specs_of(targets).values())
+        # With the schedule: a table that a scheduled transform writes keeps the state it has.
+        specs = [s for s in pop._get_transform_specs(None) if s.target not in targets] + held
+        client = pop._retrying_client()
+        today = getattr(pop, "_lineage_today", None) or date.today()
+        effective = lineage.effective_today(client, today)
+        fingerprints.fingerprint_sources(client, specs, effective, settings=pop._populate_query_settings(),
+                                         log=lambda line: print(line, flush=True))
+        self.driver = lineage.Driver(pop, held, specs, effective, today, bodies=pop._view_bodies(), record_only=True)
+        self.nodes = {node.target: node for node in self.driver.nodes}
+
+    def record(self, batch: Batch) -> None:
+        """Record the pieces that lie wholly in the batch's dates; the rest stay without state."""
+        def period(day: date) -> Tuple[date, date]:
+            return fingerprints.piece_period(day, self.driver.effective)
+
+        node = self.nodes[batch.work.target]
+        first, last = period(batch.start), period(batch.end)
+        start = batch.start if first[0] == batch.start else first[1] + timedelta(days=1)
+        end = batch.end if last[1] == batch.end else last[0] - timedelta(days=1)
+        if start != batch.start or end != batch.end:
+            print(f"  batch {batch.work.no}: a period only partly in {batch.start} to {batch.end} is not recorded",
+                  flush=True)
+        if start > end:
+            return
+        written = self.driver._build_chunk(node, self.driver._inputs(node),
+                                           lineage.Chunk(start, end, batch.work, scoped=True))
+        if node.date_pieces:
+            self.driver._refresh_date_pieces(node, [(written.start, written.end)])
+
+
 def fill_batch(client: Any, spec: TransformSpec, batch: Batch, build_id: int, settings: Dict[str, Any],
-               parts: int = 1) -> Written:
-    """Replace the batch's rows and record it. A memory failure starts the whole batch again, so its
-    markers are only ever written after all of its rows."""
+               parts: int = 1, recorder: Optional[Recorder] = None) -> Written:
+    """Replace the batch's rows and mark it done. A memory failure starts the whole batch again, so its
+    markers are only ever written after all of its rows. The state the pieces had goes first, and
+    ``recorder`` writes the new one before the batch counts as done."""
     columns = output_columns(spec)
+    forget_state(client, batch)
     started = time.monotonic()
-    waits = list(RETRY_DELAYS)
-    while True:
+
+    def attempt(parts: int) -> Meter:
         meter = Meter(client)
-        try:
-            replace_rows(
-                meter, spec.target, scope=batch.scope(), columns=columns, build_id=build_id, settings=settings,
-                selects=[f"SELECT * FROM {view_call(spec, batch.params(parts, part))}" for part in range(parts)])
-            break
-        except Exception as error:
-            if lineage.is_query_memory_limit(error) and parts < MAX_PARTS:
-                parts *= 2
-                print(f"  batch {batch.work.no} passed the memory limit; running it again in {parts} parts", flush=True)
-            elif is_memory_error(error) and not lineage.is_query_memory_limit(error) and waits:
-                wait = waits.pop(0)
-                print(f"  the server is short of memory; trying batch {batch.work.no} again in {wait} s "
-                      f"({first_line(error)})", flush=True)
-                time.sleep(wait)
-            else:
-                raise
+        replace_rows(
+            meter, spec.target, scope=batch.scope(), columns=columns, build_id=build_id, settings=settings,
+            selects=[f"SELECT * FROM {view_call(spec, batch.params(parts, part))}" for part in range(parts)])
+        return meter
+
+    meter, parts = in_parts(batch, attempt, parts)
+    if recorder:
+        recorder.record(batch)
     lineage.mark_done(client, batch.work.where())
     *rows, markers = meter.commands  # replace_rows writes its markers last
     return Written(sum(n for n, _ in rows), markers[0], time.monotonic() - started,
                    max(memory for _, memory in meter.commands), parts)
 
 
-def fill(client: Any, build_id: int, settings: Dict[str, Any]) -> None:
+def fill(client: Any, build_id: int, settings: Dict[str, Any], recorder: Optional[Recorder] = None) -> None:
     """Build every batch of the run that is not recorded as done."""
     build = build_id_text(build_id)
     targets = stored_targets(client, build)
@@ -250,7 +314,7 @@ def fill(client: Any, build_id: int, settings: Dict[str, Any]) -> None:
         print(f"{target}: {len(left)} batches to build, {already} already built", flush=True)
         parts, total = 1, []
         for batch in left:
-            done = fill_batch(client, specs[target], batch, build_id, settings, parts)
+            done = fill_batch(client, specs[target], batch, build_id, settings, parts, recorder)
             parts = done.parts  # what one batch needed, the next one likely needs too
             total.append(done)
             print(f"  batch {batch.work.no} ({batch.start} to {batch.end}, {batch.tickers} stocks): "
@@ -282,6 +346,9 @@ def _parser() -> argparse.ArgumentParser:
                         help=f"The most memory a statement may use (default {MAX_MEMORY_GB:g}).")
     parser.add_argument("--approved", metavar="REASON",
                         help=f"The owner's reason; needed for every stock over more than {UNAPPROVED_DAYS} days.")
+    parser.add_argument("--record", action="store_true",
+                        help="Also record the filled pieces in build_state, so that they count as current off hold. "
+                             "A month or year that --start or --end cuts is not recorded.")
     parser.add_argument("--plan", action="store_true", help="Print the size of the work and write nothing.")
     return parser
 
@@ -346,9 +413,11 @@ def run(args: argparse.Namespace, pop: Any) -> int:
             absent = client.query(f"SELECT ticker FROM ({tickers}) WHERE ticker NOT IN ({planned}) ORDER BY ticker")
             if absent.result_rows:
                 print(f"No rows for {', '.join(row[0] for row in absent.result_rows)}", flush=True)
+        record_planned(client, build_id_text(build_id), targets)
     print(f"Run {build_id}, at most {args.max_memory_gb:g} GB a statement. If it stops, finish it with "
           f"--resume {build_id}", flush=True)
-    fill(client, build_id, settings)
+    recorder = Recorder(pop, stored_targets(client, build_id_text(build_id)), build_id) if args.record else None
+    fill(client, build_id, settings, recorder)
     return build_id
 
 

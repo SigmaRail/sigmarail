@@ -90,6 +90,11 @@ SETTINGS index_granularity = 8192;
 -- Convert weekly availability cutoffs to native week-key bounds so ClickHouse
 -- can prune weekly source partitions.
 --
+-- HELD (#1682): this view uses daily_metrics by ticker, but its COMMENT declares the read by date, so
+-- one stock's dividend makes every stock's stages stale on all of its dates. To switch on, in reads
+-- change "daily_metrics":{"columns":[...],"by":"date"} to the plain list "daily_metrics":[...]. The
+-- SELECT stays the same. That makes every stored piece stale, so it needs the owner's yes.
+--
 DROP VIEW IF EXISTS xform_stage_analysis;
 
 CREATE VIEW IF NOT EXISTS xform_stage_analysis

@@ -653,6 +653,11 @@ def _param_literal(value: Any, ptype: Optional[str]) -> str:
     return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+def output_columns(spec: TransformSpec) -> List[str]:
+    """The columns the view returns, but for the version, which the write sets."""
+    return [name for name in (c.strip("`") for c in spec.columns) if name != "lastupdated"]
+
+
 def view_call(spec: TransformSpec, params: Dict[str, Any], *, view_name: Optional[str] = None) -> str:
     """``<view>(name=literal, ...)``, for a ``FROM``. Only parameters declared in the view body are passed."""
     vname = view_name or spec.view_name

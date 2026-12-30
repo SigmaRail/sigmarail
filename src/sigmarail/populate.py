@@ -1984,6 +1984,8 @@ class DataPopulator:
             self.fingerprint_sources(today=effective, write_gate=True)
             keep = {spec.target for spec in all_specs if spec.target}
             keep |= {plan.table for plan in fingerprints.source_plans(all_specs)}
+            # The state of a table on hold still describes its rows, for when it comes off hold (#1682).
+            keep |= {s.target for s in discover_transform_specs(modules=self.modules) if s.target and self._spec_on_hold(s)}
             lineage.drop_unscheduled_state(self._retrying_client(), keep, log)
             self._register_scheduled_views(all_specs)
             driver = lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log)

@@ -22,11 +22,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Optional, Sequence
 
-from .build_id import BUILD_ID_COLUMN
+from .build_id import BUILD_ID_COLUMN, MARKER_COLUMN
 from .fingerprints import quote_identifier
 
 VERSION_COLUMN = "lastupdated"
-MARKER_COLUMN = "is_deleted"
 #: The time zone of every ``lastupdated`` column.
 VERSION_ZONE = "America/New_York"
 
