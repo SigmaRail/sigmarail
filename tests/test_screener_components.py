@@ -18,8 +18,10 @@ from sigmarail_spec.lang.point_in_time import shipped_transforms
 from sigmarail_spec.lang.screen_mask import screen_hash, screen_mask
 from sigmarail_spec.lang.screener import (
     SCREENER_COMPONENTS,
+    SCREENER_SIBLING_TABLES,
     SCREENER_TABLE,
     STOCK_ID,
+    screener_join_key,
     screener_not_joined,
     screener_row_table,
     screener_source_tables,
@@ -33,6 +35,8 @@ from sigmarail.lang.query_sql import held_rows_to_sql, query_tables, query_to_sq
 
 CORE, SPLIT, RETURN = "screener_core_daily", "screener_split_prices_daily", "daily_total_return"
 RATINGS, STAGES = "screener_ratings_daily", "screener_stage_weekly_daily"
+#: Every table a screener query can join.
+JOINED = (*SCREENER_COMPONENTS, *SCREENER_SIBLING_TABLES)
 
 #: Weekdays from 2024-01-01: close, high, closeadj and rs_rating of each stock on each session.
 DAYS = [date(2024, 1, d) for d in (1, 2, 3, 4, 5, 8)]
@@ -45,12 +49,11 @@ DIVIDEND = {"AAA": [40, 41, 42, 43, 44, 45], "BBB": [None] * 6}
 STAGE = {"AAA": "2", "BBB": "4"}
 
 
-@pytest.fixture(autouse=True, params=["keys as declared", "every table by ID"])
-def keys(request, monkeypatch):
-    """Each test runs with the keys the tables declare now, and with every joined table keyed by ID."""
-    if request.param == "every table by ID":
-        for table in (CORE, SPLIT, RETURN, RATINGS, STAGES):
-            monkeypatch.setitem(shipped_transforms()[table], "key", [STOCK_ID, "date"])
+@pytest.fixture(autouse=True)
+def keys(monkeypatch):
+    """Every joined table has the key it must declare before the switch goes on."""
+    for table in JOINED:
+        monkeypatch.setitem(shipped_transforms()[table], "key", [STOCK_ID, "date"])
 
 
 def _create(table: str, columns: str, engine: str) -> str:
@@ -410,20 +413,48 @@ def _joined_on(sql: str, table: str) -> str:
     return re.search(rf"\bON {alias}\.(\w+) = s\.\1 AND {alias}\.date = s\.date", sql).group(1)
 
 
-def test_a_join_uses_the_key_both_tables_declare(monkeypatch):
+def test_every_join_of_the_divided_tables_is_by_id():
     query = parse_query(_beside((CORE, SPLIT, RETURN, RATINGS, STAGES)))
-    for table in (RETURN, RATINGS, STAGES):
-        monkeypatch.setitem(shipped_transforms()[table], "key", ["ticker", "date"])
-    monkeypatch.setitem(shipped_transforms()[STAGES], "key", [STOCK_ID, "date"])
     with use_screener_components(True):
         # The list of a period's members reads no field, so it joins nothing.
         for sql in (sql for name, (sql, _) in _statements(query).items() if name != "period"):
-            assert {t: _joined_on(sql, t) for t in (SPLIT, RETURN, RATINGS, STAGES)} == {
-                SPLIT: STOCK_ID, RETURN: "ticker", RATINGS: "ticker", STAGES: STOCK_ID}
+            assert {t: _joined_on(sql, t) for t in (SPLIT, RETURN, RATINGS, STAGES)} == dict.fromkeys(
+                (SPLIT, RETURN, RATINGS, STAGES), STOCK_ID)
     # Today's one table is keyed by ticker, so a sibling already keyed by ID still joins to it on ticker.
     sql, _ = query_to_sql(query, as_of=DAYS[-1])
     assert stock_key(screener_row_table()) == "ticker" and STOCK_ID not in sql
     assert _joined_on(sql, STAGES) == "ticker"
+
+
+@pytest.mark.parametrize("key", [["ticker", "date"], ["date", STOCK_ID], [STOCK_ID, "date", "action"]])
+@pytest.mark.parametrize("table", JOINED)
+def test_the_divided_tables_refuse_a_table_with_another_key(monkeypatch, table, key):
+    monkeypatch.setitem(shipped_transforms()[table], "key", key)
+    said = (f"^{table} can't be joined to the divided price tables: its key is \\({', '.join(key)}\\) "
+            rf"and must be \({STOCK_ID}, date\)$")
+    with use_screener_components(True), pytest.raises(RuntimeError, match=said):
+        screener_join_key(SPLIT if table == CORE else table)
+    assert screener_join_key(table) == "ticker"  # the switch is off
+
+
+@pytest.mark.parametrize("table", [CORE, SPLIT, RETURN, RATINGS, STAGES])
+def test_no_statement_falls_back_to_a_join_by_ticker(monkeypatch, table):
+    monkeypatch.setitem(shipped_transforms()[table], "key", ["ticker", "date"])
+    query = parse_query(_beside((CORE, SPLIT, RETURN, RATINGS, STAGES)))
+    span = {"start": DAYS[2], "end": DAYS[-1]}
+    with use_screener_components(True):
+        for compiled in (lambda: query_to_sql(query, as_of=DAYS[-1]),
+                         lambda: held_rows_to_sql(query, as_of=DAYS[-1], tickers=["AAA"]),
+                         lambda: query_range_columns_sql(query, dict(query.fields), **span)):
+            with pytest.raises(RuntimeError, match=f"^{table} can't be joined"):
+                compiled()
+
+
+@pytest.mark.parametrize("table", [CORE, SPLIT, RETURN])
+def test_no_look_back_falls_back_to_a_join_by_ticker(monkeypatch, table):
+    monkeypatch.setitem(shipped_transforms()[table], "key", ["ticker", "date"])
+    with use_screener_components(True), pytest.raises(RuntimeError, match=f"^{table} can't be joined"):
+        query_to_sql(parse_query(QUERIES["look_back_three_tables"]), as_of=DAYS[-1])
 
 
 def test_the_id_is_not_a_field_a_person_can_use():

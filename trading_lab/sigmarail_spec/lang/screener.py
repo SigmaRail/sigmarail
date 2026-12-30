@@ -30,7 +30,7 @@ SCREENER_TABLE = "screener_price_tech_daily"
 SCREENER_SIBLING_TABLES: tuple[str, ...] = (
     "screener_ratings_daily", "screener_fundamentals_daily", "screener_ownership_daily", "screener_stage_weekly_daily",
 )
-"""Sibling tables keyed by ``(ticker, date)``, in lookup order (ADR 0071 rule 1). Their columns join
+"""Sibling tables with one row for a stock and session, in lookup order (ADR 0071 rule 1). Their columns join
 the catalog one by one, each when its lineage passes the point-in-time check (rule 5,
 :mod:`sigmarail_spec.lang.point_in_time`)."""
 
@@ -234,10 +234,18 @@ def stock_key(table: str) -> str:
 def screener_join_key(table: str) -> str:
     """The stock column ``table`` is joined on to :func:`screener_row_table`, with ``date`` (ADR 0071 rule 4).
 
-    It is ``permaticker`` where both tables declare it as their key, and ``ticker`` otherwise.
+    It is ``ticker`` while the present table's rows are read. With the component tables it is
+    ``permaticker``, and a table that does not declare ``(permaticker, date)`` as its key is refused:
+    joined by ticker, a renamed stock would lose the rows still under its former one.
     """
-    keys = {stock_key(table), stock_key(screener_row_table())}
-    return STOCK_ID if keys == {STOCK_ID} else "ticker"
+    if not _reads_components():
+        return "ticker"
+    for name in (screener_row_table(), table):
+        key = shipped_transforms().get(name, {}).get("key", [])
+        if list(key) != [STOCK_ID, "date"]:
+            raise RuntimeError(f"{name} can't be joined to the divided price tables: its key is "
+                               f"({', '.join(key)}) and must be ({STOCK_ID}, date)")
+    return STOCK_ID
 
 
 def screener_component(field: str) -> str | None:

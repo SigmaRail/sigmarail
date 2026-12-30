@@ -320,10 +320,10 @@ def join_siblings(
 
     Each sibling is read ``FINAL``, on the dates ``on_dates(date column)`` keeps, with only the
     fields the query reads; its text fields as text, whatever their storage type. The join is
-    ``LEFT ANY`` on ``date`` and the stock column both tables declare as their key (:func:`screener_join_key`),
-    with ``join_use_nulls = 1`` on this ``SELECT``, so a
-    stock without a sibling row on a date reads every field of that table as NULL, never a
-    type default (ADR 0071 rules 2 and 4). The setting stays on this ``SELECT``: a statement
+    ``LEFT ANY`` on ``date`` and the stock column :func:`screener_join_key` gives, with
+    ``join_use_nulls = 1`` on this ``SELECT``, so a stock without a sibling row on a date reads
+    every field of that table as NULL, never a type default (ADR 0071 rules 2 and 4). The setting
+    stays on this ``SELECT``: a statement
     that embeds it keeps its own join behaviour. With ``stocks``, a ``SELECT`` of
     spine rows without its columns, only the stocks of those rows are read.
     """
