@@ -102,16 +102,27 @@ function scoreText(score: number): string {
   return text.includes(".") ? text : `${text}.0`;
 }
 
+/**
+ * The one gap every market signal carries, when none of them has a value. The switch's own score
+ * is on the line above, so a lone "Risk-off score: Not recorded" under "score 1.0" reads as if it
+ * denied it; the gap is said once, of the signals.
+ */
+function sharedGap(signals: TradeValue[] | null): string | null {
+  const gap = signals?.[0]?.gap ?? null;
+  return gap != null && signals!.every((signal) => signal.gap === gap) ? gap : null;
+}
+
 function RiskSwitchLines({ state, words }: { state: TradeRiskSwitch | null; words: Words }) {
   if (!state) return null;
   const on = state.on == null ? "Not recorded" : state.on ? "on" : "off";
+  const signalsGap = state.signals_gap ?? sharedGap(state.signals);
   return (
     <>
       <Line>
         {state.score != null ? `Risk switch: ${on} (score ${scoreText(state.score)})` : `Risk switch: ${on}. Score: ${state.gap ?? "No value"}`}
       </Line>
-      {state.signals_gap ? (
-        <Line>Market signals: {state.signals_gap}</Line>
+      {signalsGap ? (
+        <Line>Market signals: {signalsGap}</Line>
       ) : state.signals?.length ? (
         <Line>Market signals: {state.signals.map((signal) => valueText(signal, words)).join(" · ")}</Line>
       ) : null}

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 
 import type { TradeStep } from "../../api/runFacts";
 import { TradeExplanation } from "./TradeExplanation";
@@ -110,6 +110,33 @@ describe("why this trade, drawn from the trade view (#1559)", () => {
   it("shows a risk switch with no score, and leaves it out when the view has none", () => {
     const line = step({ ...alphaRow, risk_switch: { on: true, score: null, gap: "No value", signals: [], signals_gap: null } });
     expect(line.slice(-1)).toEqual(["Risk switch: on. Score: No value"]);
+  });
+
+  it("says once that the market signals weren't recorded, under the switch's own score (#1559)", () => {
+    const signal = (field: string, title: string, value: unknown, gap: string | null) => ({ field, title, value, gap });
+    const lines = (signals: ReturnType<typeof signal>[]) =>
+      step({ ...alphaRow, risk_switch: { on: true, score: 1, gap: null, signals, signals_gap: null } }).slice(-2);
+    // The run recorded the switch and its score, and no value of the signal behind it.
+    expect(lines([signal("mkt.s_risk_off", "Risk-off score", null, "Not recorded")])).toEqual([
+      "Risk switch: on (score 1.0)",
+      "Market signals: Not recorded",
+    ]);
+    cleanup();
+    expect(lines([signal("mkt.s_risk_off", "Risk-off score", null, "Not recorded"), signal("mkt.breadth", "Breadth", null, "Not recorded")])).toEqual([
+      "Risk switch: on (score 1.0)",
+      "Market signals: Not recorded",
+    ]);
+    cleanup();
+    // One signal with a value, or two different gaps: each is named with its own.
+    expect(lines([signal("mkt.breadth", "Breadth", 0.62, null), signal("mkt.trend", "Trend", null, "No value")])).toEqual([
+      "Risk switch: on (score 1.0)",
+      "Market signals: Breadth: 0.62 · Trend: No value",
+    ]);
+    cleanup();
+    expect(lines([signal("mkt.breadth", "Breadth", null, "Not recorded"), signal("mkt.trend", "Trend", null, "No value")])).toEqual([
+      "Risk switch: on (score 1.0)",
+      "Market signals: Breadth: Not recorded · Trend: No value",
+    ]);
   });
 
   it("leaves the risk switch out when the view has none", () => {
