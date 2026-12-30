@@ -37,7 +37,7 @@ from .models import (
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import evidence, promotion_gate, stored_screens, strategy_store
-from .backtest_runs import job_fields, run_phase, run_schedule, run_sessions
+from .backtest_runs import finished_since, instant, job_fields, run_phase, run_schedule, run_sessions
 from .deployments import START_KEYS, Reads, refusal_message, starting_account
 
 logger = logging.getLogger(__name__)
@@ -687,6 +687,14 @@ class DomainAPIRouteView(APIView):
             except (TypeError, ValueError):
                 return Response({"detail": "limit must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
             jobs = WorkspaceBacktestReference.objects.filter(tenant=workspace)
+            # The count is over every job of the workspace, whatever ``limit`` and ``status`` say.
+            counted = {}
+            since_text = request.query_params.get("finished_since", "").strip()
+            if since_text:
+                since = instant(since_text)
+                if since is None:
+                    return Response({"detail": "finished_since must be an ISO 8601 time"}, status=status.HTTP_400_BAD_REQUEST)
+                counted = {"finished_since": finished_since(jobs, since)}
             status_filter = request.query_params.get("status", "").strip()
             if status_filter:
                 jobs = jobs.filter(status=status_filter)
@@ -709,7 +717,7 @@ class DomainAPIRouteView(APIView):
                     "sessions": run_sessions(progress),
                     "evidence": evidence.run_evidence(job),
                 })
-            return Response({"jobs": records, "count": len(records)})
+            return Response({"jobs": records, "count": len(records), **counted})
 
         direct_job_match = re.fullmatch(r"backtests/jobs/([^/]+)", path)
         if method == "GET" and direct_job_match:

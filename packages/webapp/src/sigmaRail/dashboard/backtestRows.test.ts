@@ -1,5 +1,5 @@
 import type { BacktestJobListItem } from "../types";
-import { finishedToday, runIdOf, runningAndWaiting, timeLeftWords } from "./backtestRows";
+import { runIdOf, runningAndWaiting, startOfDay, timeLeftWords } from "./backtestRows";
 import { columnsThatFit } from "./columnsByWidth";
 import { BACKTEST_DROPS } from "./BacktestsPart";
 import { STRATEGY_DROPS } from "./DeployedStrategies";
@@ -31,18 +31,9 @@ describe("the Dashboard's backtest rows (issue 1654)", () => {
     expect(timeLeftWords(0)).toBe("Unknown");
   });
 
-  it("counts the runs that finished on the viewer's day: not a failed one, not yesterday's, not one with no time", () => {
-    const now = new Date(2026, 11, 29, 15, 0);
-    const jobs = [
-      job("a", "done", { completed_at: new Date(2026, 11, 29, 0, 5).toISOString() }),
-      job("b", "done", { completed_at: new Date(2026, 11, 29, 14, 59).toISOString() }),
-      job("yesterday", "done", { completed_at: new Date(2026, 11, 28, 23, 55).toISOString() }),
-      job("failed", "failed", { completed_at: new Date(2026, 11, 29, 10, 0).toISOString() }),
-      job("untimed", "done", { completed_at: null }),
-      job("live", "running"),
-    ];
-    expect(finishedToday(jobs, now)).toBe(2);
-    expect(finishedToday([], now)).toBe(0);
+  it("counts what finished today from the start of the viewer's day", () => {
+    expect(startOfDay(new Date(2026, 11, 29, 15, 42, 7, 250))).toEqual(new Date(2026, 11, 29, 0, 0, 0, 0));
+    expect(startOfDay(new Date(2026, 11, 29, 0, 0, 0, 0))).toEqual(new Date(2026, 11, 29, 0, 0, 0, 0));
   });
 
   it("opens the run a job made, or the job itself while it has none", () => {
