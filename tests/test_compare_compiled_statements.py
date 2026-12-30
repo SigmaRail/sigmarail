@@ -16,8 +16,9 @@ _spec.loader.exec_module(comparison)
 QUERIES = {
     "spine": comparison.screener_query(where={"type": "gt", "left": comparison.ref("rs_rating"),
                                               "right": comparison.ref("floor", "param")}),
-    "unknown field": comparison.screener_query(where={"type": "gt", "left": comparison.ref("no_such_field"),
-                                                      "right": comparison.lit(1)}),
+    "refused": comparison.screener_query(where={
+        "type": "gt", "left": comparison.ref("technical_rating"),
+        "right": {"type": "lag", "of": comparison.ref("rs_rating"), "sessions": comparison.lit(1)}}),
 }
 KINDS = ["one day", "held, one day", "range members", "range columns", "held, range"]
 
@@ -31,7 +32,7 @@ def test_the_same_code_gives_no_difference_and_another_table_gives_one_for_each_
     assert [(key, kind) for key, kind, _, _ in changed] == [("spine", kind) for kind in KINDS]
     for _, _, (was, _), (now, _) in changed:
         assert was.replace("screener_price_tech_daily", "screener_core_daily") == now
-    assert {statement[0] for statement in before["unknown field"].values()} == {"refused"}
+    assert {statement[0] for statement in before["refused"].values()} == {"refused"}
 
 
 def test_a_changed_bound_value_is_a_difference(monkeypatch):
@@ -42,6 +43,6 @@ def test_a_changed_bound_value_is_a_difference(monkeypatch):
 
 
 def test_queries_are_found_at_any_depth_of_a_document():
-    inner, outer = QUERIES["spine"], comparison.screener_query(where={"nested": QUERIES["unknown field"]})
+    inner, outer = QUERIES["spine"], comparison.screener_query(where={"nested": QUERIES["refused"]})
     document = json.loads(json.dumps({"universe": {"query": inner}, "alphas": [{"query": outer}, {"type": "query", "from": "x"}]}))
-    assert comparison.screener_queries(document) == [inner, outer, QUERIES["unknown field"]]
+    assert comparison.screener_queries(document) == [inner, outer, QUERIES["refused"]]
