@@ -2,7 +2,7 @@
   "annotations_sha256": "29d587166db2966d61bbd085e2af48fed12c0534f1b0531a248275a045a301a4",
   "generator": {
     "path": "tools/build.py",
-    "sha256": "985c4727f63cdcd269295f70956bb3b9ea797cd67a85752b33c89789f87c49b6"
+    "sha256": "cd2a3389619e9294d35f26c16c1ee8c17d6dd9c5a9ab6b42c7ecc37053e0a8b6"
   },
   "runtime_provenance": {
     "bootstrapped_from": {

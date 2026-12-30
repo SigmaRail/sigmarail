@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from sigmarail_spec.lang import FieldCatalog, check_query, parse_query, screener_catalog
+from sigmarail_spec.lang import FieldCatalog, check_query, parse_query, screener, screener_catalog
+from sigmarail_spec.lang.point_in_time import shipped_transforms
 from sigmarail_spec.lang.screener import (
     SCREENER_SIBLING_TABLES,
     SCREENER_TABLE,
@@ -12,6 +13,7 @@ from sigmarail_spec.lang.screener import (
     screener_held_out,
     screener_sibling_columns,
     screener_text_columns,
+    stock_key,
 )
 
 
@@ -115,3 +117,22 @@ def test_text_columns_are_the_admitted_enum_and_date_columns():
     assert kinds["stage_primary"] == "enum" and kinds["inst_public_asof_date"] == "date"
     assert set(kinds) <= set(screener_field_tables())
     assert all(screener_catalog().get("row", name).type == "string" for name in kinds)
+
+
+def test_each_table_declares_its_key():
+    keys = {name: transform["key"] for name, transform in shipped_transforms().items()}
+    assert keys["screener_price_tech_daily"] == ["ticker", "date"]
+    assert keys["screener_core_daily"] == keys["screener_split_prices_daily"] == ["permaticker", "date"]
+    assert keys["screener_forecast_models_daily"] == ["ticker", "date", "model_type"]
+    assert keys["screener_vcp_pivot_daily"] == ["date", "ticker"]
+    assert (stock_key("screener_core_daily"), stock_key("screener_vcp_pivot_daily")) == ("permaticker", "ticker")
+
+
+def test_a_table_keyed_by_the_stock_id_offers_no_field_for_it(monkeypatch):
+    """ADR 0071 rule 5: ``permaticker`` joins tables and is not a value to read."""
+    columns = screener._table_columns
+    monkeypatch.setattr(screener, "_table_columns", lambda table: (
+        *columns(table), ("permaticker", "String", "The stock's ID")))
+    offered = {spec.name for _, spec, _ in screener._sibling_candidates.__wrapped__()}
+    assert "permaticker" not in offered and "technical_rating" in offered
+    assert screener._catalog_specs((("permaticker", "String", "The stock's ID"),)) == []

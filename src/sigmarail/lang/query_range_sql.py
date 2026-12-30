@@ -95,6 +95,7 @@ from .query_sql import (
     resolve_limit,
     sibling_column,
     sibling_reads,
+    spine_key,
     spine_source,
     with_join_nulls,
 )
@@ -173,9 +174,9 @@ def _range_history_source(
     """
     names = history_names(query, basis)
     col = history_column
-    ticker, day = col("ticker"), col("date")
+    stock, day = col(spine_key()), col("date")
     number = exp.Window(
-        this=exp.Anonymous(this="row_number"), partition_by=[ticker.copy()],
+        this=exp.Anonymous(this="row_number"), partition_by=[stock.copy()],
         order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
     )
     def sessions(day: exp.Expression) -> exp.Expression:
@@ -189,7 +190,7 @@ def _range_history_source(
     source = _subquery(base.where(sessions(day.copy())))
     # Every node is computed on every row with a sliding frame (none is "latest"), so the
     # series' total is never read; the session number stands in for it.
-    series = HistorySeries(ticker=ticker, date=day, session=col(SESSION_COLUMN), total=col(SESSION_COLUMN),
+    series = HistorySeries(stock=stock, date=day, session=col(SESSION_COLUMN), total=col(SESSION_COLUMN),
                            sessions=history.sessions, latest=set())
     source = history_layers(history, source, names, series, column, bag, basis)
 
@@ -199,7 +200,7 @@ def _range_history_source(
         rows = history.rows(node)
         # The earliest of the node's last ``rows`` sessions is inside this date's warm-up window.
         earliest = exp.Window(
-            this=exp.Anonymous(this="min", expressions=[day.copy()]), partition_by=[ticker.copy()],
+            this=exp.Anonymous(this="min", expressions=[day.copy()]), partition_by=[stock.copy()],
             order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
             spec=exp.WindowSpec(kind="ROWS", start=bag.add_count(rows - 1), start_side="PRECEDING",
                                 end="CURRENT ROW"),
