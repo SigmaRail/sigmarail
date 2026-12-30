@@ -6,8 +6,8 @@ it today.
 
 | Script | What it does | Who runs it | State |
 | --- | --- | --- | --- |
-| `status.sh` | One read-only report: the work folder's branch and pull request, the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
-| `agent-board.py` | Shows work in flight and claims an issue by creating its branch. | The Lead | live |
+| `status.sh` | One read-only report: the work folder's branch and the promotion pull request (`staging` to `main`), the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
+| `agent-board.py` | Shows work in flight and claims an issue by creating its branch, cut from `staging`. | The Lead | live |
 | `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
 | `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
 | `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-updater.sh` and `paper-runner.sh` | live |
