@@ -29,4 +29,4 @@ One pull request per goal, each waiting for a full CI run, held finished work ap
 - A goal has no pull request of its own (0085 rules 1 and 4, and 0151's "goal's draft pull request"). Its sign-off checklist and status blocks go on its issue; the promotion pull request closes the issues it carries.
 - The rebuild ask joins the owner's list in 0065 rule 8.
 - Live review on port 4300 serves `staging` (0085 rule 3) and shows a builder's change only after the Lead has merged it into `staging`.
-- `AGENTS.md`, `working-rules.md`, the `cycle` skill and the `quant-developer` and `data-engineer` playbooks describe this. `scripts/deploy-on-merge.sh` stays paused. `scripts/agent-board.py claim` still cuts branches from `origin/main`.
+- `AGENTS.md`, `working-rules.md`, the `cycle` skill and the `quant-developer` and `data-engineer` playbooks describe this. `scripts/deploy-on-merge.sh` stays paused. `scripts/agent-board.py claim` cuts branches from `staging`.
