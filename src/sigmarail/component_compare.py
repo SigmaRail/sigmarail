@@ -2,12 +2,15 @@
 
     python -m sigmarail.component_compare --run 1871234567890123456
 
-For the stocks and dates of each batch the run built, it reads both tables with ``FINAL`` and reports
-rows missing from the component table, rows only it holds, keys it holds twice, and for each field the
-number of different values and the largest difference. Values must be equal, not close.
+For the stocks and dates of each batch the run built, it reads both tables with ``FINAL``, and the
+keys the present table's transform gives now. It reports rows missing from the component table, rows only
+it holds, keys it holds twice, keys the transform gives and neither table holds, and for each field the
+number of different values and the largest difference. Values must be equal, not close. A row that only
+the present table holds and its transform no longer gives has a count of its own, repeated beside PASS:
+the source lost it, rightly or not.
 
-The present table can be behind its own sources. So in a batch with differences the present table's
-transform is run again: where the component has the value that gives, the present table is behind, and
+The present table can be behind its own sources. So in a batch with different values the present table's
+transform is run in full: where the component has the value that gives, the present table is behind, and
 the difference is listed and passes. One correction is expected: ``classification_pit`` is false where
 a stock's label is the 1970 seed's (ADR 0047 rule 4), and the present table has it true. Those rows are
 counted and pass. Every other difference fails. The exit code is 0 when all pass.
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import sys
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .build_id import build_id_text
@@ -27,6 +31,7 @@ from .component_fill import (
     Batch,
     FillError,
     batches,
+    in_parts,
     memory_settings,
     output_columns,
     specs_of,
@@ -38,6 +43,10 @@ from .fingerprints import quote_string
 from .transform_sql import TransformSpec, view_call
 
 MISSING, EXTRA, TWICE = "missing row", "extra row", "row held twice"
+#: Only the present table holds it and its transform gives it no more; the transform gives it and neither holds it.
+GONE, NEITHER = "row no longer given", "row in neither table"
+#: The kinds that aren't a field, with '' for the row that counts.
+ROW_KINDS = ("", MISSING, EXTRA, TWICE, GONE, NEITHER)
 #: How many tickers a line names.
 NAMED = 5
 #: The field whose value the component corrects, and where: the present transform calls a label from the
@@ -95,30 +104,35 @@ class Report:
             lines.append(f"  {self.unfinished} batches of the run are not built and were not compared")
         if not self.rows:
             lines.append("  no rows to compare")
-        lines.append(f"{self.target}: {'PASS' if self.passed else 'FAIL'}")
+        verdict = "PASS" if self.passed else "FAIL"
+        if self.passed and GONE in self.found:
+            verdict += (f", but {self.found[GONE].values:,} rows are only in {PRESENT} "
+                        "and its transform no longer gives them")
+        lines.append(f"{self.target}: {verdict}")
         return lines
 
 
-def compare_sql(spec: TransformSpec, batch: Batch, present: Optional[TransformSpec] = None) -> str:
-    """One batch's differences by kind, with a first row of kind '' that counts the rows.
-
-    ``present`` adds the present table's rows as its transform gives them now; without it no
-    difference counts as the present table being behind."""
+def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, *, explain: bool = False,
+                parts: int = 1, part: int = 0) -> str:
+    """One batch's differences by kind, with a first row of kind '' that counts the rows; or those of
+    one part of its stocks. ``present`` is the present table's transform: it gives the keys that should
+    exist and, with ``explain``, the values. Without ``explain`` no value counts as behind."""
     fields = [c for c in output_columns(spec) if c not in ("ticker", "date")]
     # Text makes unknown equal to unknown and NaN equal to NaN, and shows every other difference.
     # A flag is false or true in a stored table and 0 or 1 from the view, so it goes by number.
     values = "[" + ", ".join(
         f"transform(ifNull(toString({c}), '\\\\N'), ['false', 'true'], ['0', '1'])" for c in fields) + "]"
     names = "[" + ", ".join(quote_string(c) for c in fields) + "]"
-    sides = [f"{spec.target} FINAL WHERE {batch.scope()}", f"{PRESENT} FINAL WHERE {batch.scope()}"]
-    if present:
-        # The view returns some columns under a source's name, so its columns go by position: the
-        # empty first part names them.
-        columns = ", ".join(present.columns)
-        sides.append(f"(SELECT {columns} FROM {PRESENT} WHERE 0 "
-                     f"UNION ALL SELECT * FROM {view_call(present, batch.params())})")
+    scope = batch.scope(parts, part)
+    # The view returns some columns under a source's name, so its columns go by position: the
+    # empty first part names them.
+    fresh = (f"(SELECT {', '.join(present.columns)} FROM {PRESENT} WHERE 0 "
+             f"UNION ALL SELECT * FROM {view_call(present, batch.params(parts, part))})")
     rows = " UNION ALL ".join(
-        f"SELECT {side} AS side, ticker, date, {values} AS held FROM {source}" for side, source in enumerate(sides))
+        f"SELECT {side} AS side, ticker, date, {held} AS held FROM {source}" for side, held, source in (
+            (0, values, f"{spec.target} FINAL WHERE {scope}"),
+            (1, values, f"{PRESENT} FINAL WHERE {scope}"),
+            (2, values if explain else "emptyArrayString()", fresh)))
     corrects = CORRECTED in fields
     # The stocks with a seed, and the date of each one's first label after it (1970-01-01 for none).
     seeds = f"""
@@ -139,8 +153,8 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: Optional[TransformSp
                    kind = {quote_string(CORRECTED)} AND ({seed_only}) AS from_seed,
                    from_seed AND component[i] = '0' AND present[i] = '1' AS expected,
                    multiIf(kind = '', 0, kind = {quote_string(TWICE)}, 0, from_seed, 0,
-                           i = 0, {int(bool(present))} AND (n_component > 0) = (n_fresh > 0),
-                           n_fresh > 0 AND component[i] = fresh[i]) AS behind
+                           i = 0, kind = {quote_string(GONE)} OR (kind = {quote_string(EXTRA)} AND n_fresh > 0),
+                           {int(explain)} AND n_fresh > 0 AND component[i] = fresh[i]) AS behind
             FROM (
                 SELECT ticker, date,
                        countIf(side = 0) AS n_component, countIf(side = 1) AS n_present, countIf(side = 2) AS n_fresh,
@@ -148,15 +162,30 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: Optional[TransformSp
                        anyIf(held, side = 2) AS fresh,
                        arrayConcat(
                            if(n_component > 1, [{quote_string(TWICE)}], []),
-                           multiIf(n_component = 0 AND n_present > 0, [{quote_string(MISSING)}],
+                           multiIf(n_component = 0 AND n_present = 0, [{quote_string(NEITHER)}],
+                                   n_component = 0 AND n_fresh = 0, [{quote_string(GONE)}],
+                                   n_component = 0, [{quote_string(MISSING)}],
                                    n_component > 0 AND n_present = 0, [{quote_string(EXTRA)}],
                                    arrayFilter((name, a, b) -> a != b, {names}, component, present))) AS kinds
                 FROM ({rows})
                 GROUP BY ticker, date
-                HAVING n_component + n_present > 0
             ) AS k{seeds}
         )
         GROUP BY kind ORDER BY kind"""
+
+
+def _found(client: Any, spec: TransformSpec, present: TransformSpec, batch: Batch, settings: Dict[str, Any],
+           parts: int) -> List[Tuple[Any, ...]]:
+    """The batch's differences, a row for each kind in each part of its stocks. The present
+    transform's values are read only for a part with a value that differs and is not a correction."""
+    rows: List[Tuple[Any, ...]] = []
+    for part in range(parts):
+        found = client.query(compare_sql(spec, batch, present, parts=parts, part=part), settings=settings).result_rows
+        if any(kind not in ROW_KINDS and values > expected for kind, values, _, expected, *_ in found):
+            found = client.query(compare_sql(spec, batch, present, explain=True, parts=parts, part=part),
+                                 settings=settings).result_rows
+        rows += found
+    return rows
 
 
 def compare(client: Any, build_id: int, settings: Dict[str, Any]) -> List[Report]:
@@ -167,10 +196,10 @@ def compare(client: Any, build_id: int, settings: Dict[str, Any]) -> List[Report
     reports = []
     for target in targets:
         report = Report(target, unfinished=len(batches(client, build, target, done=False)))
+        parts = 1  # what one batch needed, the next one likely needs too
         for batch in batches(client, build, target, done=True):
-            found = client.query(compare_sql(specs[target], batch), settings=settings).result_rows
-            if len(found) > 1:
-                found = client.query(compare_sql(specs[target], batch, specs[PRESENT]), settings=settings).result_rows
+            found, parts = in_parts(
+                batch, partial(_found, client, specs[target], specs[PRESENT], batch, settings), parts)
             for kind, values, behind, expected, largest, where, tickers, rows, present_rows in found:
                 if kind:
                     report.found.setdefault(kind, Difference()).add(

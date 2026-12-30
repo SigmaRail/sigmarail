@@ -2804,7 +2804,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/83-schema-stage_analysis.sql",
-      "sql_sha256": "8018e33d86d539003ed4346d705d9a33f9d0e2c9b87cdaa478500b02ed6be7c3",
+      "sql_sha256": "3bfba2c88fcc602a2e762d719646f69e508e1571d238d324475726d51f4c9999",
       "target": "stage_analysis",
       "view": "xform_stage_analysis"
     },

@@ -15,7 +15,8 @@ import pytest
 
 from sigmarail import component_compare as cc
 from sigmarail import component_fill as cf
-from sigmarail import lineage, populate, ticker_gate
+from sigmarail import fingerprints, lineage, populate, ticker_gate
+from sigmarail.replace_rows import replace_rows
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import discover_transform_specs, view_call
 from tests.support.clickhouse_server import copy_tables, own_database, private_server
@@ -123,10 +124,10 @@ def _fill(client, *argv: str) -> int:
     return cf.run(cf._parser().parse_args(argv), pop)
 
 
-def _present(client, build_id: int) -> None:
+def _present(client, build_id: int, target: str = CORE) -> None:
     """Write the present table's rows for the run's batches with its own transform."""
     spec = cf.specs_of([cf.PRESENT])[cf.PRESENT]
-    for batch in cf.batches(client, str(build_id), CORE, done=True):
+    for batch in cf.batches(client, str(build_id), target, done=True):
         client.command(f"INSERT INTO {cf.PRESENT} ({', '.join(spec.columns)}) "
                        f"SELECT * FROM {view_call(spec, batch.params())}")
 
@@ -171,7 +172,7 @@ def test_every_stock_is_filled_only_inside_the_dates(db):
 
 @pytest.mark.parametrize("table, nth, expected", [
     (CORE, 2, [1, 2]),            # batch 1's markers
-    ("lineage_work", 2, [1, 2]),  # batch 1's record: the first insert is the plan
+    ("lineage_work", 3, [1, 2]),  # batch 1's record: the plan and its own record come first
     (CORE, 3, [2]),               # batch 2's rows
 ])
 def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
@@ -188,6 +189,28 @@ def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
     assert _count(db, f"{CORE} FINAL") == 8
     # Each batch has 4 rows: the resumed run wrote the batches that were left and no other.
     assert _count(db, CORE) - written == 4 * len(expected)
+
+
+@pytest.mark.parametrize("nth", [2, 3])  # the second table's plan, then the record that planning finished
+def test_a_run_stopped_while_it_was_planned_is_refused(db, capsys, nth):
+    with pytest.raises(ConnectionError):
+        _fill(Fails(db, "lineage_work", nth, ConnectionError("gone")), "--tickers", "AAA,SPL")
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    capsys.readouterr()
+
+    assert (cf.main(["--resume", run]), cc.main(["--run", run])) == (2, 2)
+
+    assert capsys.readouterr().err == f"run {run} stopped before all its work was planned: start a new run\n" * 2
+    assert [_count(db, t) for t in cf.COMPONENTS] == [0, 0]
+
+
+def test_a_run_from_before_planning_was_recorded_is_still_compared(db):
+    # Such a run built its first batch only after it had planned every table.
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    db.command("ALTER TABLE lineage_work DELETE WHERE round = 0 SETTINGS mutations_sync = 2")
+
+    assert {t: r.passed for t, r in _reports(db, run).items()} == {CORE: True, SPLIT: True}
 
 
 def test_a_batch_over_the_memory_limit_is_built_in_parts(db, capsys):
@@ -396,16 +419,62 @@ def test_a_component_behind_its_sources_fails(db):
     assert (report.found["close"].values, report.found["close"].behind, report.found["close"].largest) == (1, 0, 1.0)
 
 
-def test_a_row_only_the_present_table_holds_is_missing(db):
+def test_a_row_only_the_present_table_still_holds_has_its_own_count(db):
+    # No source row gives it any more, so the component is right not to hold it. But a source that lost
+    # rows looks the same, so the last line says it too.
     db.command(f"INSERT INTO {cf.PRESENT} (ticker, date) VALUES ('AAA', '2023-06-01')")
     run = _fill(db, "--tickers", "AAA")
     _present(db, run)
 
     report = _reports(db, run)[CORE]
 
-    # The present transform gives no such row now, so the present table is behind.
-    found = report.found["missing row"]
-    assert (found.values, found.behind, found.where) == (1, 1, ("AAA", date(2023, 6, 1)))
+    assert {k: (d.values, d.behind, d.where) for k, d in report.found.items()} == {
+        "row no longer given": (1, 1, ("AAA", date(2023, 6, 1)))}
+    assert report.passed
+    assert report.lines()[-1] == f"{CORE}: PASS, but 1 rows are only in {cf.PRESENT} and its transform no longer gives them"
+
+
+def test_a_row_the_transform_gives_and_neither_table_holds_fails(db):
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    _sessions(db, "AAA", 50.0, [NEW_DAY], "2025-01-06 18:00:00")
+
+    for report in _reports(db, run).values():
+        assert {k: (d.values, d.behind, d.where) for k, d in report.found.items()} == {
+            "row in neither table": (1, 0, ("AAA", NEW_DAY))}
+        assert (report.passed, report.rows, report.present_rows) == (False, 4, 4)
+
+
+class ShortOfMemory:
+    """A client whose nth comparison query raises the query memory limit once."""
+
+    def __init__(self, client, nth: int):
+        self._client, self._left = client, nth
+
+    def query(self, sql, *args, **kwargs):
+        if "AS n_component" in sql:
+            self._left -= 1
+            if self._left == 0:
+                raise RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded: would use 5 GiB")
+        return self._client.query(sql, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+
+@pytest.mark.parametrize("nth", [1, 2])  # the first query of a batch, then the one that explains its differences
+def test_a_comparison_over_the_memory_limit_runs_in_parts(db, capsys, nth):
+    run = _fill(db, "--tickers", "AAA,SPL,DIV", "--table", SPLIT)
+    _present(db, run, SPLIT)
+    db.command(f"INSERT INTO {SPLIT} SELECT * REPLACE (close + 3 AS close, lastupdated + 10 AS lastupdated) "
+               f"FROM {SPLIT} FINAL WHERE date = '{DAYS[3]}'")
+
+    report = _reports(ShortOfMemory(db, nth), run)[SPLIT]
+
+    assert "batch 1 passed the memory limit; running it again in 2 parts" in capsys.readouterr().out
+    assert (report.rows, report.present_rows) == (12, 12)
+    assert {k: (d.values, d.behind, d.largest, d.tickers) for k, d in report.found.items()} == {
+        "close": (3, 0, 3.0, {"AAA", "DIV", "SPL"})}
 
 
 def test_an_unfinished_run_fails(db):
@@ -501,3 +570,191 @@ def test_a_new_session_rewrites_the_current_month_of_the_stocks_that_traded(curr
     _sessions(current, "AAA", 50.0, [NEW_DAY], "2025-01-06 18:00:00")
 
     assert _stale(current) == {(CORE, "AAA", "2025-01"), (SPLIT, "AAA", "2025-01")}
+
+
+# --- the populate writes them by inserts only ------------------------------------------------
+
+
+def _withdraw(client, ticker: str, where: str = "1", tables=("daily_metrics",)) -> None:
+    for table in tables:
+        client.command(f"ALTER TABLE {table} DELETE WHERE ticker = '{ticker}' AND {where} SETTINGS mutations_sync = 2")
+
+
+def _rows(client, table: str, ticker: str) -> list:
+    """(date, marker) of every stored row of the stock, replaced ones left out."""
+    return client.query(f"SELECT date, argMax(is_deleted, lastupdated) FROM {table} WHERE ticker = '{ticker}' "
+                        "GROUP BY date ORDER BY date").result_rows
+
+
+def _rewrites(client) -> int:
+    """DELETE and ALTER statements the component tables got."""
+    return client.query("SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                        f"AND table IN ('{CORE}', '{SPLIT}')").result_rows[0][0]
+
+
+def test_a_populate_marks_a_withdrawn_session_without_a_delete(current):
+    _withdraw(current, "AAA", f"date = '{DAYS[3]}'")
+
+    _driver(*_populator(current)).run()
+
+    for table in cf.COMPONENTS:
+        assert _rows(current, table, "AAA") == [(DAYS[0], 0), (DAYS[1], 0), (DAYS[2], 0), (DAYS[3], 1)]
+        assert current.query(f"SELECT date FROM {table} FINAL WHERE ticker = 'AAA' ORDER BY date").result_rows == [
+            (DAYS[0],), (DAYS[1],), (DAYS[2],)]
+    assert _rewrites(current) == 0
+    assert _stale(current) == set()
+
+
+def test_a_populate_stopped_before_the_markers_leaves_the_piece_stale_and_the_next_one_finishes(current):
+    _withdraw(current, "AAA", f"date = '{DAYS[3]}'")
+    pop, specs = _populator(current)
+    pop.client = Fails(current, CORE, 2, RuntimeError("stopped"))  # the first insert is the rows
+
+    with pytest.raises(RuntimeError, match="stopped"):
+        _driver(pop, specs).run()
+
+    assert _rows(current, CORE, "AAA")[3] == (DAYS[3], 0)
+    assert _stale(current) == {(CORE, "AAA", "2025-01"), (SPLIT, "AAA", "2025-01")}
+
+    _driver(*_populator(current)).run()
+
+    assert _rows(current, CORE, "AAA")[3] == (DAYS[3], 1)
+    assert _stale(current) == set()
+
+
+def test_a_populate_over_the_memory_limit_replaces_the_chunk_in_parts(current, capsys):
+    for ticker in ("AAA", "DIV"):
+        _sessions(current, ticker, CLOSES[ticker] + 1, DAYS[3:], "2025-01-04 18:00:00")
+    pop, specs = _populator(current)
+    pop.client = Fails(current, SPLIT, 1, RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded"))
+
+    _driver(pop, specs).run()
+
+    assert f"{SPLIT}, 2025-01-01 to 2025-01-31 passed the memory limit; running it again in 2 parts" in capsys.readouterr().out
+    assert current.query(f"SELECT ticker, close FROM {SPLIT} FINAL WHERE date = '{DAYS[3]}' ORDER BY ticker"
+                         ).result_rows == [("AAA", 51.0), ("DIV", 81.0), ("SPL", 200.0)]
+    assert _stale(current) == set()
+
+
+def test_a_stock_gone_from_every_source_is_marked_without_a_delete(current):
+    _withdraw(current, "AAA", tables=[table for table, in current.query(
+        "SELECT name FROM system.tables WHERE database = currentDatabase() AND engine LIKE '%MergeTree' "
+        f"AND name IN ({', '.join(map(repr, SOURCES))}) AND has_own_data AND name IN (SELECT table FROM "
+        "system.columns WHERE database = currentDatabase() AND name = 'ticker')").result_rows])
+
+    results = _driver(*_populator(current)).run()
+
+    assert {r.target: r.orphans for r in results if r.target in cf.COMPONENTS} == {CORE: 2, SPLIT: 2}
+
+    for table in cf.COMPONENTS:
+        assert _rows(current, table, "AAA") == [(day, 1) for day in DAYS]
+        assert _count(current, f"{table} FINAL") == 8  # DIV and SPL, four sessions each
+    assert _rewrites(current) == 0
+    assert _count(current, "build_state FINAL", f"ticker = 'AAA' AND table IN ('{CORE}', '{SPLIT}')") == 0
+
+
+def test_the_ticker_gate_check_does_not_count_marked_rows(current):
+    current.command(f"INSERT INTO {CORE} (ticker, date, lastupdated) VALUES ('HELD', '{DAYS[3]}', '{STAMP}')")
+    assert ticker_gate.guard_counts(current, [(CORE, True)]) == [ticker_gate.GuardCount(CORE, 1, 1, 0)]
+
+    replace_rows(current, CORE, scope="ticker = 'HELD'", selects=[], columns=[], build_id=9)
+
+    assert ticker_gate.guard_counts(current, [(CORE, True)]) == [ticker_gate.GuardCount(CORE, 0, 0, 0)]
+
+
+# --- a fill that records its state -----------------------------------------------------------
+
+
+def _recorded(client, *argv: str) -> int:
+    """A fill with --record on 6 January 2025, while no transform is scheduled."""
+    pop = populate.DataPopulator()
+    pop.client, pop._lineage_today = client, NEW_DAY
+    pop._get_transform_specs = lambda *args, **kwargs: []
+    return cf.run(cf._parser().parse_args([*argv, "--record"]), pop)
+
+
+def _state(client, table: str = CORE) -> list:
+    return client.query("SELECT ticker, period_start, period_end, build_id FROM build_state FINAL "
+                        f"WHERE table = '{table}' AND build_id != '' ORDER BY ticker, period_start").result_rows
+
+
+def test_a_recorded_fill_leaves_nothing_to_build_off_hold(db):
+    run = _recorded(db, "--tickers", "AAA,DIV,SPL")
+
+    months = [(date(2024, 12, 1), date(2024, 12, 31)), (date(2025, 1, 1), date(2025, 1, 31))]
+    assert _state(db) == [(t, *month, str(run)) for t in ("AAA", "DIV", "SPL") for month in months]
+    assert _stale(db) == set()
+
+
+def test_a_close_corrected_after_a_recorded_fill_is_built_off_hold(db):
+    _recorded(db, "--tickers", "AAA,DIV,SPL")
+
+    _sessions(db, "AAA", 51.0, DAYS[3:], "2025-01-04 18:00:00")
+
+    assert (SPLIT, "AAA", "2025-01") in _stale(db)
+    assert {(table, ticker) for table, ticker, _ in _stale(db)} <= {(CORE, "AAA"), (SPLIT, "AAA")}
+
+
+def test_a_period_the_dates_cut_is_not_recorded(db, capsys):
+    _recorded(db, "--all", "--start", "2024-12-31", "--end", "2025-01-31", "--table", CORE)
+
+    assert [row[:2] for row in _state(db)] == [(t, date(2025, 1, 1)) for t in ("AAA", "DIV", "SPL")]
+    assert "a period only partly in 2024-12-31 to 2024-12-31 is not recorded" in capsys.readouterr().out
+    assert {row for row in _stale(db) if row[0] == CORE} == {(CORE, t, "2024-12") for t in ("AAA", "DIV", "SPL")}
+
+
+def test_a_stopped_recorded_fill_is_finished_and_recorded(db):
+    with pytest.raises(ConnectionError):
+        _recorded(Fails(db, CORE, 3, ConnectionError("gone")), "--tickers", "AAA", "--table", CORE)
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    assert _state(db) == [("AAA", date(2025, 1, 1), date(2025, 1, 31), run)]
+
+    _recorded(db, "--resume", run)
+
+    assert _state(db) == [("AAA", date(2024, 12, 1), date(2024, 12, 31), run),
+                          ("AAA", date(2025, 1, 1), date(2025, 1, 31), run)]
+
+
+def test_a_fill_without_a_record_removes_the_state_of_the_rows_it_replaces(db):
+    first = _recorded(db, "--tickers", "AAA,DIV", "--table", CORE)
+
+    _fill(db, "--tickers", "AAA", "--table", CORE)
+
+    assert _state(db) == [("DIV", date(2024, 12, 1), date(2024, 12, 31), str(first)),
+                          ("DIV", date(2025, 1, 1), date(2025, 1, 31), str(first))]
+
+
+def test_a_populate_keeps_the_state_of_a_table_on_hold(db):
+    _recorded(db, "--tickers", "AAA", "--table", CORE)
+    for table in ("sep", "sfp"):  # the ticker gate's prices, which a populate reads first
+        db.command(raw_table_ddl(table).strip().rstrip(";"))
+    db.command("INSERT INTO build_state (table, kind, ticker) VALUES ('gone_table', 'ticker_period', 'AAA')")
+    pop = populate.DataPopulator()
+    pop.client, pop._lineage_today = db, NEW_DAY
+    pop._get_transform_specs = lambda *args, **kwargs: []
+
+    pop._populate_lineage([], None, str(NEW_DAY), plan_only=False, manual=False)
+
+    assert len(_state(db)) == 2
+    assert _count(db, "build_state FINAL", "table = 'gone_table'") == 0
+
+
+def test_the_year_s_rollover_does_not_wait_for_a_table_on_hold(db):
+    _recorded(db, "--tickers", "AAA,DIV,SPL")
+    db.command(f"SYSTEM START MERGES {CORE}")  # the merged year takes its build_id by an ALTER
+    pop, specs = _populator(db)
+    scheduled = [s for s in specs if s.target == CORE]
+    # A populate first drops the state of tables that only the one on hold reads.
+    lineage.drop_unscheduled_state(
+        db, {*cf.COMPONENTS, *(p.table for p in fingerprints.source_plans(scheduled))}, lambda line: None)
+    new_year = date(2026, 1, 2)
+    effective = lineage.effective_today(db, new_year)
+    driver = lineage.Driver(pop, scheduled, scheduled, effective, new_year,
+                            bodies={f"xform_{CORE}": scheduled[0].body}, log=lambda line: None)
+
+    assert driver.rollover() == new_year
+
+    assert [row[1:3] for row in _state(db) if row[0] == "AAA"] == [
+        (date(2024, 1, 1), date(2024, 12, 31)), (date(2025, 1, 1), date(2025, 1, 31))]
+    assert [row[1] for row in _state(db, SPLIT) if row[0] == "AAA"] == [date(2025, 1, 1)]
+    assert lineage.effective_today(db, new_year) == new_year

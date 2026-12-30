@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS lineage_work
     `ticker` String COMMENT 'Ticker of the piece; empty for a date piece',
     `period_start` Date COMMENT 'First day of the piece',
     `period_end` Date COMMENT 'Last day of the piece, inclusive',
-    `cause` LowCardinality(String) COMMENT 'Why the piece is rebuilt: new, code, input:<source>, orphan, manual, or run for a plain populate',
+    `cause` LowCardinality(String) COMMENT 'Why the piece is rebuilt: new, code, input:<source>, orphan, manual, run for a plain populate, or planned for a component fill\'s record, with no ticker, that its planning finished',
     `chunk_start` Date COMMENT 'First day of the chunk''s date range (the view''s chunk_start_date)',
     `chunk_end` Date COMMENT 'Last day of the chunk''s date range (the view''s chunk_end_date)',
     `planned_at` DateTime64(3, 'UTC') DEFAULT now64(3) COMMENT 'When the piece was planned',
