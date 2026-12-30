@@ -596,7 +596,9 @@ def test_a_snapshot_orphan_keeps_its_rows_and_says_so(monkeypatch):
     lines = []
     driver.log = lines.append
     driver._delete_orphans(node, 1, 1)
-    assert [c.split(" WHERE")[0] for c in table.commands] == ["DELETE FROM build_state"]
+    # The state rows go, then the work rows are marked done; the table's own rows are not touched.
+    assert [c.split(" (")[0].split(" WHERE")[0] for c in table.commands] == [
+        "DELETE FROM build_state", "INSERT INTO lineage_work"]
     assert "SELECT ticker, period_start, period_end FROM lineage_work WHERE" in table.commands[0]
     assert table.rows == NIGHTLY
     assert lines == ["🧹 ticker_classification_daily: deleted the build state of 1 orphan piece(s); "
