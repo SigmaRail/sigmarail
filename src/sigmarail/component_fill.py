@@ -1,0 +1,375 @@
+"""Fill the tables divided from ``screener_price_tech_daily``, while they are on hold (#1682).
+
+    python -m sigmarail.component_fill --sample 250                       # chosen stocks, full history
+    python -m sigmarail.component_fill --tickers AAPL,MSFT                # these stocks, full history
+    python -m sigmarail.component_fill --all --start 2026-01-01 --end 2026-12-31
+    python -m sigmarail.component_fill --resume 1871234567890123456       # what that run left
+
+A run cuts its work into batches of at most 250 stocks and one calendar year, newest year first,
+and stores them in ``lineage_work`` before it writes anything. Each batch replaces its stocks' rows
+of that year by inserts (:mod:`sigmarail.replace_rows`) and is recorded as done after its deletion
+markers are in. A run that stopped is finished with ``--resume`` and its number: only batches not
+recorded are built, each from its start.
+
+No statement may use more than ``--max-memory-gb``. A batch that would is run again with its stocks
+in twice as many parts. Each batch prints its rows, seconds and peak memory, and each table its
+seconds for a million rows. ``--plan`` prints the batches' size and writes nothing.
+
+It holds the populate lock, so it and a populate never write at the same time. It records nothing in
+``build_state``: a table must have its state recorded when it comes off hold.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from . import lineage
+from .build_id import build_id_text
+from .config import create_shared_parser, process_shared_args
+from .fingerprints import quote_string
+from .populate_retry import RETRY_DELAYS, first_line, is_memory_error
+from .replace_rows import replace_rows
+from .transform_sql import TransformSpec, discover_transform_specs, register_transform_view, view_call
+
+COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
+#: The table they are divided from.
+PRESENT = "screener_price_tech_daily"
+#: At most this many stocks and one calendar year in a batch (#1682, "Fill and check").
+BATCH_TICKERS = 250
+MAX_MEMORY_GB = 4.0
+#: The most parts a batch's stocks are cut into.
+MAX_PARTS = 64
+#: Typed tickers are written into one statement, so their number is limited.
+MAX_TYPED = 1000
+#: Every stock over a longer range than this needs the owner's yes, with the reason (ADR 0133).
+UNAPPROVED_DAYS = 366
+ROUND = 1
+CAUSE = "manual"
+
+
+class FillError(RuntimeError):
+    """The fill cannot run as asked; the text says why."""
+
+
+@dataclass(frozen=True)
+class Batch:
+    work: lineage.Work
+    start: date
+    end: date
+    tickers: int
+
+    def scope(self) -> str:
+        """The batch's rows in its table, stored or not."""
+        return f"ticker IN ({self.work.tickers()}) AND date BETWEEN {_day(self.start)} AND {_day(self.end)}"
+
+    def params(self, parts: int = 1, part: int = 0) -> Dict[str, Any]:
+        """The parameters with which a transform view returns the batch, or one part of its stocks."""
+        return {**self.work.params(), "work_parts": parts, "work_part": part,
+                "chunk_start_date": str(self.start), "chunk_end_date": str(self.end)}
+
+
+class Meter:
+    """A client that keeps the rows written and the peak memory of each command it runs."""
+
+    def __init__(self, client: Any):
+        self.client = client
+        self.commands: List[Tuple[int, int]] = []
+
+    def query(self, *args: Any, **kwargs: Any) -> Any:
+        return self.client.query(*args, **kwargs)
+
+    def command(self, *args: Any, **kwargs: Any) -> Any:
+        done = self.client.command(*args, **kwargs)
+        summary = done.summary
+        self.commands.append((int(summary["written_rows"]), int(summary["memory_usage"])))
+        return done
+
+
+def _day(value: date) -> str:
+    return f"toDate('{value.isoformat()}')"
+
+
+def specs_of(targets: Sequence[str]) -> Dict[str, TransformSpec]:
+    """The transform of each table, from the schema files of the running code."""
+    found = {spec.target: spec for spec in discover_transform_specs() if spec.target in targets}
+    if missing := sorted(set(targets) - set(found)):
+        raise FillError(f"no transform for {', '.join(missing)}")
+    return found
+
+
+def output_columns(spec: TransformSpec) -> List[str]:
+    """The columns the view returns, but for the version, which the write sets."""
+    return [name for name in (c.strip("`") for c in spec.columns) if name != "lastupdated"]
+
+
+# --- which stocks ----------------------------------------------------------------------------
+
+
+def typed_sql(tickers: Sequence[str]) -> str:
+    return f"SELECT arrayJoin([{', '.join(quote_string(t) for t in tickers)}]) AS ticker"
+
+
+def sample_sql(count: int) -> str:
+    """``count`` stocks: a fifth each with a split, a reverse split, a dividend and a spinoff, and
+    with none of these. A stock with several counts for the rarest. The choice is by hash, so
+    it is the same each time while the data is."""
+    return f"""
+        SELECT ticker FROM (
+            SELECT ticker, multiIf(spinoff, 1, reverse, 2, split, 3, dividend, 4, 5) AS kind
+            FROM (
+                SELECT g.ticker AS ticker,
+                       countIf(a.action IN ('spinoff', 'spinoffdividend')) > 0 AS spinoff,
+                       countIf(a.action IN ('split', 'adrratiosplit') AND a.value < 1) > 0 AS reverse,
+                       countIf(a.action IN ('split', 'adrratiosplit') AND a.value > 1) > 0 AS split,
+                       countIf(a.action = 'dividend') > 0 AS dividend
+                FROM admitted_tickers AS g LEFT JOIN actions AS a FINAL ON a.ticker = g.ticker
+                WHERE g.ticker IN (SELECT ticker FROM daily_metrics)
+                GROUP BY g.ticker
+            )
+            ORDER BY cityHash64(ticker), ticker
+            LIMIT {-(-count // 5)} BY kind
+        )
+        LIMIT {count}"""
+
+
+def pieces_sql(target: str, tickers: Optional[str], start: Optional[date], end: Optional[date]) -> str:
+    """The batch, stock and dates of each piece of work.
+
+    A stock has a piece for each year in which one of three tables holds it: ``daily_metrics``, which
+    decides the rows; the table itself, so that a stored row whose source row is gone gets its
+    marker; and the present table, so that the comparison sees a row only that one holds."""
+    where = " AND ".join([
+        *([f"ticker IN ({tickers})"] if tickers else []),
+        *([f"date >= {_day(start)}"] if start else []),
+        *([f"date <= {_day(end)}"] if end else []),
+    ]) or "1"
+    held = " UNION DISTINCT ".join(
+        f"SELECT DISTINCT toYear(date) AS year, ticker FROM {table} WHERE {where}"
+        for table in ("daily_metrics", target, PRESENT))
+    first = f"greatest(makeDate(year, 1, 1), {_day(start)})" if start else "makeDate(year, 1, 1)"
+    last = f"least(makeDate(year, 12, 31), {_day(end)})" if end else "makeDate(year, 12, 31)"
+    return f"""
+        SELECT dense_rank() OVER (ORDER BY year DESC, batch) AS no, ticker,
+               {first} AS first_day, {last} AS last_day
+        FROM (
+            SELECT year, ticker, intDiv(row_number() OVER (PARTITION BY year ORDER BY ticker) - 1, {BATCH_TICKERS}) AS batch
+            FROM (
+                {held}
+            )
+        )"""
+
+
+def plan(client: Any, build: str, target: str, pieces: str, settings: Dict[str, Any]) -> None:
+    """Store the run's batches for ``target``."""
+    client.command(
+        f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) "
+        f"SELECT {quote_string(build)}, {quote_string(target)}, {ROUND}, no, ticker, "
+        f"first_day, last_day, {quote_string(CAUSE)}, first_day, last_day FROM ({pieces})",
+        settings=settings)
+
+
+def stored_targets(client: Any, build: str) -> List[str]:
+    """The tables a fill run planned."""
+    found = {row[0] for row in client.query(
+        f"SELECT DISTINCT target FROM lineage_work WHERE build_id = {quote_string(build)}").result_rows}
+    if not found:
+        raise FillError(f"no run {build} in lineage_work")
+    if other := sorted(found - set(COMPONENTS)):
+        raise FillError(f"run {build} is not a component fill: it built {', '.join(other)}")
+    return [target for target in COMPONENTS if target in found]
+
+
+def batches(client: Any, build: str, target: str, *, done: bool) -> List[Batch]:
+    """A run's batches in order: those recorded as done, or those not."""
+    rows = client.query(
+        "SELECT chunk_no, min(chunk_start), max(chunk_end), count() FROM lineage_work FINAL "
+        f"WHERE {lineage.work_where(build, target, ROUND)} GROUP BY chunk_no "
+        f"HAVING (min(done_at) > toDateTime64(0, 3, 'UTC')) = {int(done)} ORDER BY chunk_no").result_rows
+    return [Batch(lineage.Work(build, target, ROUND, no), start, end, count) for no, start, end, count in rows]
+
+
+# --- the write -------------------------------------------------------------------------------
+
+
+@dataclass
+class Written:
+    rows: int
+    markers: int
+    seconds: float
+    memory: int
+    parts: int
+
+
+def fill_batch(client: Any, spec: TransformSpec, batch: Batch, build_id: int, settings: Dict[str, Any],
+               parts: int = 1) -> Written:
+    """Replace the batch's rows and record it. A memory failure starts the whole batch again, so its
+    markers are only ever written after all of its rows."""
+    columns = output_columns(spec)
+    started = time.monotonic()
+    waits = list(RETRY_DELAYS)
+    while True:
+        meter = Meter(client)
+        try:
+            replace_rows(
+                meter, spec.target, scope=batch.scope(), columns=columns, build_id=build_id, settings=settings,
+                selects=[f"SELECT * FROM {view_call(spec, batch.params(parts, part))}" for part in range(parts)])
+            break
+        except Exception as error:
+            if lineage.is_query_memory_limit(error) and parts < MAX_PARTS:
+                parts *= 2
+                print(f"  batch {batch.work.no} passed the memory limit; running it again in {parts} parts", flush=True)
+            elif is_memory_error(error) and not lineage.is_query_memory_limit(error) and waits:
+                wait = waits.pop(0)
+                print(f"  the server is short of memory; trying batch {batch.work.no} again in {wait} s "
+                      f"({first_line(error)})", flush=True)
+                time.sleep(wait)
+            else:
+                raise
+    lineage.mark_done(client, batch.work.where())
+    *rows, markers = meter.commands  # replace_rows writes its markers last
+    return Written(sum(n for n, _ in rows), markers[0], time.monotonic() - started,
+                   max(memory for _, memory in meter.commands), parts)
+
+
+def fill(client: Any, build_id: int, settings: Dict[str, Any]) -> None:
+    """Build every batch of the run that is not recorded as done."""
+    build = build_id_text(build_id)
+    targets = stored_targets(client, build)
+    specs = specs_of(targets)
+    for target in targets:
+        register_transform_view(client, specs[target])
+        left = batches(client, build, target, done=False)
+        already = len(batches(client, build, target, done=True))
+        print(f"{target}: {len(left)} batches to build, {already} already built", flush=True)
+        parts, total = 1, []
+        for batch in left:
+            done = fill_batch(client, specs[target], batch, build_id, settings, parts)
+            parts = done.parts  # what one batch needed, the next one likely needs too
+            total.append(done)
+            print(f"  batch {batch.work.no} ({batch.start} to {batch.end}, {batch.tickers} stocks): "
+                  f"{done.rows:,} rows, {done.markers:,} markers, {done.seconds:.1f} s, "
+                  f"{done.memory / 1e6:,.0f} MB", flush=True)
+        rows, seconds = sum(d.rows for d in total), sum(d.seconds for d in total)
+        rate = f", {seconds / rows * 1e6:.1f} s a million rows" if rows else ""
+        print(f"{target}: {rows:,} rows, {sum(d.markers for d in total):,} markers, {seconds:.1f} s{rate}, "
+              f"peak {max((d.memory for d in total), default=0) / 1e6:,.0f} MB", flush=True)
+
+
+# --- the command -----------------------------------------------------------------------------
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        parents=[create_shared_parser()], description=__doc__.split("\n", 1)[0],
+        epilog="Compare a run with the present table: python -m sigmarail.component_compare --run RUN")
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--tickers", help=f"Comma-separated tickers, at most {MAX_TYPED}, over full history.")
+    which.add_argument("--sample", type=int, metavar="N",
+                       help="N stocks over full history, with splits, reverse splits, dividends, spinoffs and no event.")
+    which.add_argument("--all", action="store_true", help="Every stock, from --start to --end.")
+    which.add_argument("--resume", type=int, metavar="RUN", help="Build what this run left.")
+    parser.add_argument("--start", type=date.fromisoformat, help="First date, with --all.")
+    parser.add_argument("--end", type=date.fromisoformat, help="Last date, with --all.")
+    parser.add_argument("--table", action="append", choices=COMPONENTS, help="Only this table; repeat for more.")
+    parser.add_argument("--max-memory-gb", type=float, default=MAX_MEMORY_GB,
+                        help=f"The most memory a statement may use (default {MAX_MEMORY_GB:g}).")
+    parser.add_argument("--approved", metavar="REASON",
+                        help=f"The owner's reason; needed for every stock over more than {UNAPPROVED_DAYS} days.")
+    parser.add_argument("--plan", action="store_true", help="Print the size of the work and write nothing.")
+    return parser
+
+
+def _selection(args: argparse.Namespace) -> Optional[str]:
+    """The subquery of the chosen tickers; None for every stock."""
+    if args.all:
+        if not (args.start and args.end) or args.start > args.end:
+            raise FillError("--all needs --start and a later or equal --end")
+        if (args.end - args.start).days + 1 > UNAPPROVED_DAYS and not (args.approved or "").strip():
+            raise FillError(f"every stock over more than {UNAPPROVED_DAYS} days needs the owner's yes: "
+                            "give the reason with --approved")
+        return None
+    if args.start or args.end:
+        raise FillError("--start and --end go with --all; a list of stocks is filled over its full history")
+    if args.sample is not None:
+        if not 1 <= args.sample <= MAX_TYPED:
+            raise FillError(f"--sample takes 1 to {MAX_TYPED}")
+        return sample_sql(args.sample)
+    tickers = sorted({t.strip().upper() for t in args.tickers.split(",") if t.strip()})
+    if not 1 <= len(tickers) <= MAX_TYPED:
+        raise FillError(f"--tickers takes 1 to {MAX_TYPED} tickers")
+    return typed_sql(tickers)
+
+
+def memory_settings(gigabytes: float) -> Dict[str, Any]:
+    """The query settings that hold a statement to ``gigabytes``."""
+    limit = int(gigabytes * 1e9)
+    if limit <= 0:
+        raise FillError("--max-memory-gb must be above 0")
+    spill = min(limit // 4, 1_000_000_000)
+    return {"max_memory_usage": limit, "max_memory_usage_for_user": int(limit * 1.1),
+            "max_bytes_before_external_group_by": spill, "max_bytes_before_external_sort": spill}
+
+
+def run(args: argparse.Namespace, pop: Any) -> int:
+    """Plan and fill, or finish ``--resume``'s run; returns the run's number, 0 for ``--plan``."""
+    client = pop.client
+    settings = {**pop._populate_query_settings(), **memory_settings(args.max_memory_gb)}
+    if args.resume is not None:
+        if args.plan or args.table or args.start or args.end:
+            raise FillError("--resume takes the run's own tables and dates")
+        build_id = args.resume
+        stored_targets(client, build_id_text(build_id))
+    else:
+        tickers = _selection(args)
+        targets = [t for t in COMPONENTS if not args.table or t in args.table]
+        pieces = {t: pieces_sql(t, tickers, args.start, args.end) for t in targets}
+        if args.plan:
+            for target, sql in pieces.items():
+                count, stocks = client.query(
+                    f"SELECT uniqExact(no), uniqExact(ticker) FROM ({sql})", settings=settings).result_rows[0]
+                print(f"{target}: {count:,} batches, {stocks:,} stocks")
+            return 0
+        build_id = pop.build_id
+        for target, sql in pieces.items():
+            plan(client, build_id_text(build_id), target, sql, settings)
+        planned = f"SELECT ticker FROM lineage_work WHERE build_id = {quote_string(build_id_text(build_id))}"
+        if not client.query(f"SELECT count() FROM ({planned})").result_rows[0][0]:
+            raise FillError("no stock has a row to fill")
+        if args.tickers:
+            absent = client.query(f"SELECT ticker FROM ({tickers}) WHERE ticker NOT IN ({planned}) ORDER BY ticker")
+            if absent.result_rows:
+                print(f"No rows for {', '.join(row[0] for row in absent.result_rows)}", flush=True)
+    print(f"Run {build_id}, at most {args.max_memory_gb:g} GB a statement. If it stops, finish it with "
+          f"--resume {build_id}", flush=True)
+    fill(client, build_id, settings)
+    return build_id
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    from .populate import EXIT_LOCK_HELD, DataPopulator
+
+    args = _parser().parse_args(argv)
+    process_shared_args(args)
+    pop = DataPopulator()
+    try:
+        if args.plan:
+            run(args, pop)
+            return 0
+        with lineage.populate_lock(pop._lineage_lock_path()):
+            run(args, pop)
+    except lineage.PopulateLockHeld as error:
+        print(error, file=sys.stderr)
+        return EXIT_LOCK_HELD
+    except FillError as error:
+        print(error, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
