@@ -3110,6 +3110,8 @@ export type Query = {
   /** Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, portfolio, risk, execution, series or trade. Every view except series and trade returns at most 260 sessions per read from the session from or the cursor through to, optionally only for tickers. The series view covers the whole run in one read, without pages. For each session returned it gives the strategy's equity in dollars; the total return of the strategy and of the benchmark, each as a line starting at 100; the drawdown of each; the share of equity invested; and whether the strategy's risk switch (its market regime) was on, as the run recorded it for that session. Drawdowns and the share invested are fractions (0.12 = 12%). A run of up to 1,000 sessions returns every session. A longer run is shortened to at most 1,000 sessions, which always include the first and last sessions and every line's highs, lows and deepest drawdown. The answer says how many sessions the run has, how many are drawn, and whether it was shortened. In a shortened run, don't count sessions or risk switch changes from the rows, because some sessions are left out. A risk switch the run didn't record is unknown, not off, and the answer says so. The trade view explains one trade of a backtest: pass one ticker, and the session of the trade's first fill as entrySession. It returns what the run recorded, in order: the screen, the Alpha rule, the Portfolio target and any limit that cut it, the orders and fills, each stop change, and what closed the trade. Weights are fractions of equity (0.12 = 12%); slippage is in dollars and in basis points. "Not recorded" means the run didn't keep the value, "No value" means the run recorded it as missing, and "Not checked" means the rule was skipped, with why. Studio and SigmaRail MCP both read runs through it. A paper deployment's sessions read the same way with run "paper:<deploymentId>" (ADR 0099 rule 6), as each session's record in sigmarailLiveDeployment gives it. */
   runFacts?: Maybe<Scalars['GenericScalar']['output']>;
   scimTokens?: Maybe<ScimTokenConnection>;
+  /** The stored brokerage accounts with their value per session, cash and holdings. Only the owner of the workspace the accounts belong to gets them. A null figure is unknown, not zero. */
+  sigmarailAccounts?: Maybe<SigmaRailAccounts>;
   /** Compare two finished backtests of one workspace. Read differences first: it says in sentences which sessions the runs share, and how their strategy, version, period, costs, benchmark and starting cash differ. shared_sessions covers only the sessions both runs have: how many, the first and last, and for each run its total return, its max drawdown and its line, which starts at 100 from the run's equity just before the first shared session. Returns and drawdowns there are fractions (0.12 = 12%), and max drawdown is measured from each session's close. run_a, run_b and diff cover each whole run: diff gives run A's value, run B's value and B minus A, so when the periods differ its figures aren't like for like. When the runs can't be compared, or one isn't finished, reason says why and shared_sessions has no figures; go by reason, not by error. */
   sigmarailBacktestCompare?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read one tenant-owned backtest job, its progress snapshot and its document's schedule (Trade at the open or Trade at the close). strategy_content_saved_at is when the job's version (strategy_content_hash) was first saved, in UTC (ISO 8601), or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). */
@@ -3555,6 +3557,11 @@ export type QueryScimTokensArgs = {
   before?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
   last?: InputMaybe<Scalars['Int']['input']>;
+  tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailAccountsArgs = {
   tenantId: Scalars['ID']['input'];
 };
 
@@ -4392,6 +4399,68 @@ export type SendAiMessageMutation = {
   __typename?: 'SendAiMessageMutation';
   error?: Maybe<Scalars['String']['output']>;
   ok?: Maybe<Scalars['Boolean']['output']>;
+};
+
+export type SigmaRailAccount = {
+  __typename?: 'SigmaRailAccount';
+  /** An ID for this account in Studio. It isn't the brokerage's account number. */
+  accountId: Scalars['String']['output'];
+  /** Cash outside every holding in the newest cash snapshot, in US dollars: the brokerage's cash figure minus the value of the holdings it marks as cash equivalent, which that figure already contains. Negative when the account has borrowed. Null when it isn't known. */
+  cashOutsideHoldings?: Maybe<Scalars['Float']['output']>;
+  /** Everything in the account's newest holdings snapshot. Empty when it held nothing. */
+  holdings: Array<SigmaRailAccountHolding>;
+  /** The brokerage's name. Null for a paper account or when it isn't known. */
+  institutionName?: Maybe<Scalars['String']['output']>;
+  /** The account's name at the brokerage. */
+  name: Scalars['String']['output'];
+  /** True for a paper account, which holds no real money and belongs in no total. */
+  paper: Scalars['Boolean']['output'];
+  /** The account's value at each market session, oldest first. The newest is the last close the brokerage has reported, which can be older than snapshotAt. Empty when the account isn't in US dollars. */
+  sessions: Array<SigmaRailAccountSession>;
+  /** When this account was last read from the brokerage, in UTC: the newer of its holdings snapshot and its cash snapshot, which can differ. A holding's own date is its priceDate. Null if never. */
+  snapshotAt?: Maybe<Scalars['String']['output']>;
+};
+
+export type SigmaRailAccountHolding = {
+  __typename?: 'SigmaRailAccountHolding';
+  /** What was paid for it, in US dollars: the shares held times the brokerage's average purchase price. Null when the brokerage doesn't say. */
+  cost?: Maybe<Scalars['Float']['output']>;
+  /** The date of that price: the session of the close, or the New York date of the holdings snapshot the brokerage's price came with. Null when the holding has no value. */
+  priceDate?: Maybe<Scalars['String']['output']>;
+  /** Which price valued it. closeunadj: SigmaRail's stored unadjusted close. brokerage: the brokerage's own price, used only when no close is stored. Null when the holding has no value. */
+  priceSource?: Maybe<Scalars['String']['output']>;
+  /** The symbol's return on priceDate, as a fraction: its adjusted close on priceDate over its adjusted close on the session before, minus 1. Null unless priceSource is closeunadj, and when either close isn't stored. */
+  ret1d?: Maybe<Scalars['Float']['output']>;
+  /** The holding's symbol. Null when the brokerage gives none. */
+  symbol?: Maybe<Scalars['String']['output']>;
+  /** Its value in US dollars: the shares in the account's newest holdings snapshot times the price priceSource names; priceDate is that price's date. Negative for a short position. Null for an option, for a holding in another currency and when no price is known. */
+  value?: Maybe<Scalars['Float']['output']>;
+};
+
+export type SigmaRailAccountSession = {
+  __typename?: 'SigmaRailAccountSession';
+  /** The session's date. */
+  date: Scalars['String']['output'];
+  /** Deposits minus withdrawals since the session before, in US dollars. Null when the account has an activity whose kind or date isn't known, or a transfer with no cash amount, in that time: the session's return is then unknown. */
+  netDeposits?: Maybe<Scalars['Float']['output']>;
+  /** SPY's close on the session, adjusted for splits. Null when it isn't stored. */
+  spyClose?: Maybe<Scalars['Float']['output']>;
+  /** Whether the account's own records support totalEquity: it is within 1% of the latest holdings walked back through the account's activities and priced at this session's close, plus cash. A return over a session that isn't supported is unknown. */
+  supported: Scalars['Boolean']['output'];
+  /** The account's whole value at the session's close, in US dollars, as the brokerage reports it. */
+  totalEquity: Scalars['Float']['output'];
+};
+
+export type SigmaRailAccounts = {
+  __typename?: 'SigmaRailAccounts';
+  /** The stored brokerage accounts that are kept up to date. An empty list means none is stored. Null when refused. */
+  accounts?: Maybe<Array<SigmaRailAccount>>;
+  /** The latest session with stored prices: the priceDate of every holding valued at a stored close. Null when no price is stored. */
+  pricedOn?: Maybe<Scalars['String']['output']>;
+  /** Why the accounts aren't given to you. Null when they are. */
+  refusal?: Maybe<Scalars['String']['output']>;
+  /** When any account was last read from the brokerage, in UTC: the newest snapshotAt. Null if never. */
+  snapshotAt?: Maybe<Scalars['String']['output']>;
 };
 
 export type SigmaRailStockSnapshot = {
