@@ -1274,6 +1274,9 @@ class Driver:
         self.client = RetryingClient(lambda: populator.client, on_retry=self._count_retry)
         #: One result per transform this run reached, the one that stopped included.
         self.results: List[NodeResult] = []
+        #: Per table, the stretches before a chunk whose rows of earlier runs took this run's
+        #: ``build_id``. The ticker gate check can't tell there which rows this run wrote.
+        self.restamped: Dict[str, List[Tuple[date, date]]] = {}
         self.specs = list(specs)
         self.all_specs = list(all_specs)
         self.effective = effective
@@ -1336,7 +1339,8 @@ class Driver:
         rows keeps to the range as well: a piece outside it stays stale for a later run.
 
         With ``since``, only the stale pieces that reach that date or a later one: older stale
-        pieces and orphans keep their state, so the next run without ``since`` finds them.
+        pieces, and every orphan whatever its date, keep their rows and state, so the next run
+        without ``since`` finds them.
 
         ``admit(target, done, about)`` is called before each transform with stale pieces, and
         before each round of a self-reach cascade: ``done`` pieces are rebuilt or deleted so far
@@ -1560,7 +1564,7 @@ class Driver:
         # may write rows dated before the chunk (a weekly row dated on its week's Monday).
         self._hook("fingerprint", node, chunk)
         written = self._written_range(node, chunk)
-        if written.start < chunk.start:
+        if written.start < chunk.start and not node.snapshot:  # a snapshot's rows keep the build that wrote them
             # The earlier piece now holds rows of two runs: give the rest of it this run's
             # build_id, so its state row names the build of every row it covers (rule 7).
             # build_id is not fingerprinted; a stop here leaves this chunk stale, and the
@@ -1572,6 +1576,7 @@ class Driver:
                 f"SELECT count() FROM {quote_identifier(node.target)} WHERE {others}", settings=dict(self.settings)
             ).result_rows[0][0]
             if count:
+                self.restamped.setdefault(node.target, []).append((early.start, early.end))
                 self.client.command(
                     f"ALTER TABLE {quote_identifier(node.target)} UPDATE {BUILD_ID_COLUMN} = {int(self.build_id)} "
                     f"WHERE {others}",

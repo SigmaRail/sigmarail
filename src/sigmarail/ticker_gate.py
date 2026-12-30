@@ -8,6 +8,8 @@ derived table takes its tickers from. After each populate this module:
   window with its dates (rule 3);
 - counts, in every derived table, the held-out tickers and the rows dated inside a shell
   window (a weekly row by its whole week), and fails the run on any count above zero (rule 8).
+  A run limited to some dates or tickers, and every run in a snapshot table, fails only for the
+  excluded rows it wrote itself, and reports the rest.
 
 It also holds the query for the gate's shell days, which ``fingerprints.py`` records as pieces
 at the start of each run (rule 11), and the write of the stored gate (rule 12): ``admitted_tickers``
@@ -19,11 +21,12 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+from sigmarail.build_id import BUILD_ID_COLUMN
 from sigmarail.sql_script import normalise_sql
 
 logger = logging.getLogger(__name__)
@@ -206,6 +209,10 @@ def _tickers(n: int) -> str:
     return "ticker" if n == 1 else "tickers"
 
 
+def _rows(n: int) -> str:
+    return f"{n} {'row' if n == 1 else 'rows'}"
+
+
 def _quoted(category: str) -> str:
     return f"'{category}'" if category else "a blank category"
 
@@ -225,22 +232,52 @@ def gate_report(client) -> GateReport:
 # --- guard (rule 8) -------------------------------------------------------------------------------
 
 
-def guard_sql(table: str, has_date: bool) -> str:
-    """Held-out tickers and rows dated inside a shell window, in one derived table.
+@dataclass(frozen=True)
+class GateRun:
+    """The populate the guard judges (rule 8).
+
+    Where a run leaves excluded rows it could not remove, only the ones it wrote itself, found by
+    its ``build_id``, fail it. That is every table of a ``limited`` run (recent dates, a date range
+    or some tickers), which leaves older pieces and orphans to a later run, and in any run the
+    ``snapshots``, whose rows are written once and never deleted.
+    """
+
+    build_id: int
+    limited: bool = False
+    snapshots: FrozenSet[str] = frozenset()
+    #: Per table, the first and last days where the driver gave earlier runs' rows this run's
+    #: ``build_id`` (``lineage.Driver.restamped``): there it doesn't show who wrote a row.
+    restamped: Mapping[str, Sequence[Tuple[date, date]]] = field(default_factory=dict)
+
+    def fails_only_for_its_own(self, table: str) -> bool:
+        return self.limited or table in self.snapshots
+
+
+def guard_sql(table: str, has_date: bool, run: Optional[GateRun] = None) -> str:
+    """Held-out tickers, their rows, and rows dated inside a shell window, in one derived table.
 
     A row of a week-dated table counts when its whole week, Monday to Sunday, is inside the
     window: the merger's week keeps its row, dated a Monday before the merger (rule 8).
+
+    The fourth number is the excluded rows that ``run`` wrote, whatever their date, 0 without a
+    ``run``. Rows in a stretch the driver restamped don't count, as they can be an earlier run's.
     """
     last_day = "toMonday(d.date) + 6" if table in WEEK_DATED_TABLES else "d.date"
-    window = (
-        "countIf(g.gate_ticker != '' AND g.gate_from IS NOT NULL "
-        f"AND d.date >= g.gate_from AND {last_day} < g.gate_to)"
-        if has_date
-        else "toUInt64(0)"
-    )
+    in_window = (
+        "g.gate_ticker != '' AND g.gate_from IS NOT NULL "
+        f"AND d.date >= g.gate_from AND {last_day} < g.gate_to"
+    ) if has_date else "0"
     columns = "ticker, date" if has_date else "ticker"
+    written = "toUInt64(0)"
+    if run:
+        columns += f", {BUILD_ID_COLUMN}"
+        own = f"d.{BUILD_ID_COLUMN} = {int(run.build_id)}"
+        for first, last in run.restamped.get(table, ()) if has_date else ():
+            own += f" AND d.date NOT BETWEEN toDate('{first.isoformat()}') AND toDate('{last.isoformat()}')"
+        written = f"countIf({own} AND (g.gate_ticker = '' OR ({in_window})))"
     return (
-        f"SELECT uniqExactIf(d.ticker, g.gate_ticker = ''), {window} "
+        f"SELECT uniqExactIf(d.ticker, g.gate_ticker = ''), countIf(g.gate_ticker = ''), "
+        f"countIf({in_window}), {written} "
         f"FROM (SELECT {columns} FROM {table}) AS d "
         f"LEFT JOIN {_GATE_ROWS} ON g.gate_ticker = d.ticker"
     )
@@ -250,19 +287,50 @@ def guard_sql(table: str, has_date: bool) -> str:
 class GuardCount:
     table: str
     held_out_tickers: int
+    held_out_rows: int
     window_rows: int
+    #: The excluded rows this run wrote itself, counted where only those fail it; 0 elsewhere.
+    written_rows: int = 0
 
     @property
     def failed(self) -> bool:
-        return self.held_out_tickers > 0 or self.window_rows > 0
+        return self.held_out_rows > 0 or self.window_rows > 0
+
+    @property
+    def left_over(self) -> bool:
+        """Some excluded rows are not known to be this run's."""
+        return self.held_out_rows + self.window_rows > self.written_rows
 
 
-def guard_counts(client, tables: Iterable[Tuple[str, bool]]) -> List[GuardCount]:
+def guard_counts(client, tables: Iterable[Tuple[str, bool]], run: Optional[GateRun] = None) -> List[GuardCount]:
+    """The counts of each table; with ``run``, also the excluded rows it wrote where only those fail it.
+
+    A table without a ``build_id`` can't show them and reads 0. No table a transform writes is
+    without one.
+    """
+    tables = list(tables)
+    marked = _tables_with_build_id(client, [table for table, _ in tables]) if run else set()
     counts = []
     for table, has_date in tables:
-        held, rows = _query(client, guard_sql(table, has_date))[0]
-        counts.append(GuardCount(table, int(held), int(rows)))
+        own = run if run and run.fails_only_for_its_own(table) and table in marked else None
+        counts.append(GuardCount(table, *(int(n) for n in _query(client, guard_sql(table, has_date, own))[0])))
     return counts
+
+
+def _tables_with_build_id(client, tables: Sequence[str]) -> Set[str]:
+    return {str(table) for table, in client.query(
+        "SELECT table FROM system.columns WHERE database = currentDatabase() "
+        f"AND table IN {{names:Array(String)}} AND name = '{BUILD_ID_COLUMN}'",
+        parameters={"names": list(tables)},
+    ).result_rows}
+
+
+def _listed(failed: Sequence[GuardCount]) -> str:
+    return "; ".join(
+        f"{c.table} ({c.held_out_tickers} held-out {_tickers(c.held_out_tickers)} with {_rows(c.held_out_rows)}, "
+        f"{_rows(c.window_rows)} in a shell window)"
+        for c in failed
+    )
 
 
 def guard_message(counts: Sequence[GuardCount]) -> Optional[str]:
@@ -270,16 +338,49 @@ def guard_message(counts: Sequence[GuardCount]) -> Optional[str]:
     failed = [c for c in counts if c.failed]
     if not failed:
         return None
-    parts = [
-        f"{c.table} ({c.held_out_tickers} held-out {_tickers(c.held_out_tickers)}, "
-        f"{c.window_rows} {'row' if c.window_rows == 1 else 'rows'} in a shell window)"
-        for c in failed
-    ]
     return (
         f"The populate failed the ticker gate check: {len(failed)} derived "
         f"{'table holds' if len(failed) == 1 else 'tables hold'} rows the gate excludes: "
-        + "; ".join(parts)
+        + _listed(failed)
         + ". Rebuild each table named, or delete its held-out rows, then run the populate again."
+    )
+
+
+def leftover_message(counts: Sequence[GuardCount]) -> Optional[str]:
+    """What a limited run says of the excluded rows it left; None when there are none."""
+    failed = [c for c in counts if c.left_over]
+    if not failed:
+        return None
+    return (
+        f"Ticker gate check: {len(failed)} derived {'table holds' if len(failed) == 1 else 'tables hold'} "
+        f"rows the gate excludes: {_listed(failed)}. This run was limited to some dates or tickers, so rows "
+        "from earlier runs do not fail it. The next history run or full populate rebuilds what is stale and "
+        "fails on any that are left."
+    )
+
+
+def snapshot_message(counts: Sequence[GuardCount]) -> Optional[str]:
+    """What any run says of the excluded rows it left in snapshot tables; None when there are none."""
+    failed = [c for c in counts if c.left_over]
+    if not failed:
+        return None
+    return (
+        f"Ticker gate check: {len(failed)} snapshot {'table holds' if len(failed) == 1 else 'tables hold'} "
+        f"rows the gate excludes: {_listed(failed)}. A snapshot is written once and no run rebuilds or deletes "
+        "it, so rows from earlier runs do not fail this one. They stay until the owner approves removing them."
+    )
+
+
+def written_message(counts: Sequence[GuardCount]) -> Optional[str]:
+    """None when the run wrote none of the excluded rows; otherwise the reason it fails."""
+    wrote = [c for c in counts if c.written_rows]
+    if not wrote:
+        return None
+    return (
+        "The populate failed the ticker gate check: this run wrote rows the gate excludes: "
+        + "; ".join(f"{c.table} ({_rows(c.written_rows)})" for c in wrote)
+        + ". The transform of each table named does not apply the ticker gate: correct it, then run the "
+        "populate again."
     )
 
 
@@ -297,18 +398,31 @@ def guarded_tables(client, targets: Iterable[str]) -> List[Tuple[str, bool]]:
     return [(table, "date" in cols) for table, cols in sorted(rows) if "ticker" in cols]
 
 
-def report_and_guard(client, targets: Iterable[str], *, write: bool = True) -> Optional[str]:
+def report_and_guard(
+    client, targets: Iterable[str], *, write: bool = True, run: Optional[GateRun] = None
+) -> Optional[str]:
     """Log the report, run the guard; return the failure message, or None when it passes.
 
-    Run by hand it writes the stored gate first (rule 12). A populate, which wrote the gate
-    before its first transform, passes ``write=False``.
+    Run by hand it writes the stored gate first (rule 12) and fails on any excluded row. A
+    populate, which wrote the gate before its first transform, passes ``write=False`` and itself
+    as ``run``: where it fails only for the excluded rows it wrote, the others are logged as a
+    warning.
     """
     if write:
         write_gate(client)
     for line in gate_report(client).lines():
         logger.info(line)
         print(line, flush=True)
-    message = guard_message(guard_counts(client, guarded_tables(client, targets)))
+    counts = guard_counts(client, guarded_tables(client, targets), run)
+    snapshots = [c for c in counts if run and c.table in run.snapshots]
+    others = [c for c in counts if c not in snapshots]
+    limited = bool(run and run.limited)
+    for warning in (leftover_message(others) if limited else None, snapshot_message(snapshots)):
+        if warning:
+            logger.warning(warning)
+            print(f"⚠️  {warning}", flush=True)
+    failures = [guard_message(others), written_message(snapshots)] if not limited else [written_message(counts)]
+    message = " ".join(failure for failure in failures if failure) or None
     if message:
         logger.error(message)
     return message
