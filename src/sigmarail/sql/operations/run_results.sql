@@ -36,9 +36,9 @@ CREATE TABLE IF NOT EXISTS run_cash_event
     session Date COMMENT 'The session the event took effect: the record''s session',
     ticker LowCardinality(String) COMMENT 'The record''s symbol',
     type LowCardinality(String) COMMENT 'dividend or split',
-    amount Nullable(Float64) COMMENT 'USD the event added: the record''s cash_after minus the cash just before it (the previous event''s cash_after in the session, or the previous close''s cash); null when either is missing',
+    amount Nullable(Float64) COMMENT 'USD the event added. A dividend: the record''s distribution x quantity_after. A split: the cash paid for a part of a share, which is the session''s cash change across its events (their shared cash_after minus the cash just before them) less its dividends. Null when it can''t be told apart: a dividend of a ticker that splits the same session, a split when more than one held ticker splits and cash is left, or a figure is missing',
     split_factor Nullable(Float64) COMMENT 'The record''s split_factor, old shares per new share; null for a dividend',
-    quantity_after Int32 COMMENT 'Shares held after the event: the record''s quantity_after',
+    quantity_after Int32 COMMENT 'Shares held after the session''s events: the record''s quantity_after. An event of shares never held has no row',
     loaded_at DateTime DEFAULT now() COMMENT 'When the row was loaded; the newest row of a key is the one read'
 )
 ENGINE = ReplacingMergeTree(loaded_at)
