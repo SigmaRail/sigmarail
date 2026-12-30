@@ -74,9 +74,9 @@ class PaperAccount:
         #: The highest number given to a line of the sessions index (ADR 0161). The saved account
         #: reflects every result line up to its own.
         self.results_seq: int = int(self.saved["results_seq"]) if self.saved else 0
-        #: When the account this process started from was saved; None for a new deployment.
-        self.started_from: datetime | None = (
-            datetime.fromisoformat(self.saved["saved_at"]) if self.saved else None)
+        #: The last session whose close was priced: a price ask at or after it was answered for
+        #: every ticker asked about. The prices this account holds are then that close's.
+        self.close_priced: str | None = self.saved["close_priced"] if self.saved else None
 
     def tickers(self) -> set[str]:
         """What a restart must subscribe: each ticker held, and each with a saved order."""
@@ -156,7 +156,7 @@ class PaperAccount:
             "cash": float(algorithm.Portfolio.CashBook[USD].Amount), "unsettled": self._unsettled(),
             "holdings": holdings, "prices": prices, "orders": orders, "fills": self.fills, "state": self.state,
             "protection": self.protection, "corporate_actions": self.actions.to_json(),
-            "results_seq": self.results_seq}
+            "results_seq": self.results_seq, "close_priced": self.close_priced}
         if not self._fill_on_its_way():  # none was given while this was read
             account_file.write_account(self.output / account_file.ACCOUNT_FILE, account)
 

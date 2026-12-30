@@ -1131,13 +1131,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _emit(self, line, *, seq=None, save=True):
         """Write one result line to the sessions index under the next number, then save the
         account that reflects it (rule 4; ``save`` False when the caller's own save follows). A
-        line that can't be written is said once and never tried again: LEAN doesn't wait."""
+        line that can't be written raises, and nothing is saved for it: its number is never
+        given to another line."""
         line = {**line, "seq": self._take_seq() if seq is None else seq}
-        try:
-            self._append_paper_index(line)
-        except OSError as error:
-            self.Debug(f"SigmaRail v3: result line {line['seq']} ({line['kind']}) couldn't be written "
-                       f"to the sessions index ({error})")
+        self._append_paper_index(line)
         account = getattr(self, "_account", None)
         if save and account is not None:
             account.save()
@@ -1146,10 +1143,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _emit_order(self, record, kind="order", *, save=False):
         """An order's line for its last event. The order's first line gives it its ``order_ref``."""
         seq = self._take_seq()
-        record.setdefault("order_ref", seq)
         line = (expired_line if kind == "expired" else order_line)(
-            record, **({} if kind == "expired" else {"kind": kind}), broker_ids=self._broker_ids(record["order_id"]))
-        return self._emit(line, seq=seq, save=save)
+            {**record, "order_ref": record.get("order_ref", seq)}, **({} if kind == "expired" else {"kind": kind}),
+            broker_ids=self._broker_ids(record["order_id"]))
+        self._emit(line, seq=seq, save=False)
+        record.setdefault("order_ref", seq)  # only a line that was written is named
+        if save and getattr(self, "_account", None) is not None:
+            self._account.save()
+        return seq
 
     def _broker_ids(self, order_id):
         """LEAN's ``Order.BrokerId`` for an order at a real brokerage. LEAN's paper and backtesting
@@ -1170,24 +1171,32 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _record_close(self, session, clock):
         """One ``close`` line a session: the account's equity, and its cash, settled and not,
-        once the session's last minute is priced and its last fills are in. A process that
-        started after the close writes it only from an account saved after the close; a close
-        nobody priced has no line."""
+        once its last fills are in. Only a session whose close was priced has one (the account
+        says which, so a later process knows too). Returns False when the line couldn't be
+        written: the next pass tries again, under a new number, before anything expires."""
         account = getattr(self, "_account", None)
-        if account is None:
-            return
+        if account is None or account.close_priced != session.isoformat():
+            return True
         if getattr(self, "_closes_written", None) is None:
+            # Read again after a failed write: the line may have reached the file all the same.
             self._closes_written = closed_sessions(self._read_paper_index())
-        priced = clock.asked is not None and clock.asked >= clock.close
-        carried = account.started_from is not None and account.started_from >= clock.close
-        if session.isoformat() in self._closes_written or not (priced or carried):
-            return
-        self._closes_written.add(session.isoformat())
+        if session.isoformat() in self._closes_written:
+            return True
         books = self.Portfolio
         close = clock.close.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
-        self._emit({"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
-                    "equity": float(books.TotalPortfolioValue),
-                    "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)})
+        try:
+            self._emit({"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
+                        "equity": float(books.TotalPortfolioValue),
+                        "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)})
+        except OSError as error:
+            if not getattr(self, "_close_unwritten", False):
+                self.Debug(f"SigmaRail v3: the close of {session.isoformat()} couldn't be written to the "
+                           f"sessions index ({error}); it is tried again")  # once, however long it lasts
+            self._close_unwritten, self._closes_written = True, None
+            return False
+        self._close_unwritten = False
+        self._closes_written.add(session.isoformat())
+        return True
 
     def _write_engine_status(self, *, force=False):
         """``engine-status.json`` in the monitor folder (#883): after each session and fill
@@ -2000,7 +2009,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._session_minutes().end()
         elif due == "settle":
             def settle():
-                self._record_close(today, clock)  # the last fills are in; nothing has expired yet
+                # The last fills are in; nothing has expired yet.
+                if not self._record_close(today, clock):
+                    return False, False
                 return self._settle_orders(today + timedelta(days=1))
             clock.settled = protection.run(settle)[1]
 
@@ -2063,6 +2074,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if error is not None and error != getattr(self, "_price_error", None):
             self.Debug(f"SigmaRail v3: {error}")  # once, however many minutes it lasts
         self._price_error = error
+        account = getattr(self, "_account", None)
+        if account is not None and clock.asked >= clock.close and error is None and not no_answer:
+            # ADR 0161 rule 1: the close is priced once an ask at or after it is answered for
+            # every ticker. The minute's save keeps it.
+            account.close_priced = _as_date(self.Time).isoformat()
         out = self._outage().note(clock.asked, symbols, no_answer)
         if out:
             self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))

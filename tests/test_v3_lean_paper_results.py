@@ -74,12 +74,75 @@ def test_a_session_has_one_close_line_with_the_equity_and_all_the_cash(paper):  
     assert _index(again, "close", "void") == [close]
 
 
-def test_a_session_nobody_priced_at_its_close_has_no_close_line(paper):  # noqa: F811
+def test_a_session_nobody_priced_at_its_close_has_no_close_line_however_often_it_restarts(paper):  # noqa: F811
     first = _decided(paper, cash=1000.0, AAA=10)
     first.run(WED, "09:29", "09:32")
     again = paper(WED, "16:20")  # down from 09:32 through the close: the saved prices are the morning's
     again.run(WED, "16:20", "16:22")
-    assert _index(again, "close") == []
+    assert again.saved()["saved_at"] > "2025-06-04T20:20"  # saved after the close, and of no close price
+    third = paper(WED, "16:25")
+    third.run(WED, "16:25", "16:27")
+    assert _index(third, "close") == []
+    assert third.saved()["close_priced"] is None
+
+
+def test_a_close_the_price_source_never_answered_for_has_no_close_line(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.run(WED, "15:57", "15:59")
+    first.down = {"AAA"}  # asked at 16:00 and 16:01, and no answer comes
+    first.run(WED, "15:59", "16:10")
+    assert [at for at, _ in first.asks[-2:]] == ["16:00:10", "16:01:10"]
+    assert _index(first, "close") == []
+    assert first.saved()["close_priced"] is None
+
+
+def test_a_close_answered_for_is_kept_by_the_saved_account(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.run(WED, "15:58", "16:00")
+    assert first.saved()["close_priced"] is None  # the asks so far were for minutes before the close
+    first.run(WED, "16:00", "16:02")
+    assert first.saved()["close_priced"] == "2025-06-04"
+
+
+def test_a_close_line_that_cannot_be_written_is_tried_again_before_anything_expires(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    order_id = _limit(first)
+    append, failed = first.algorithm._append_paper_index, []
+
+    def fails_twice(line):
+        if line["kind"] == "close" and len(failed) < 2:
+            failed.append(line["seq"])
+            raise OSError("no space left")
+        append(line)
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", fails_twice)
+    first.run(WED, "15:58", "16:10")
+
+    assert failed == [1, 2]  # a number that was tried is never given again
+    assert [(line["kind"], line["seq"]) for line in _index(first)] == [("close", 3), ("expired", 4)]
+    assert _index(first, "expired")[0]["order_id"] == order_id
+    assert first.saved()["results_seq"] == 4
+
+
+def test_an_order_line_that_cannot_be_written_raises_and_the_account_is_not_saved_for_it(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    order_id = first.place("moo", 5, "BBB")
+    first.algorithm._save_state()
+    append = first.algorithm._append_paper_index
+
+    def no_space(line):
+        raise OSError("no space left")
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", no_space)
+    first.at(WED, "09:31")
+    with pytest.raises(OSError, match="no space left"):
+        first.broker.fill(order_id, 5, 20.0)
+
+    saved = first.saved()
+    assert (saved["cash"], saved["holdings"], saved["results_seq"]) == (100.0, [], 0)  # the fill has no line: not saved
+    assert "order_ref" not in first.algorithm._orders[order_id]  # no line of this order exists to name
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", append)
+    other = _limit(first)
+    first.broker.broker_cancel(other)
+    assert [(line["kind"], line["seq"], line["order_ref"]) for line in _index(first)] == [("order", 2, 2)]
 
 
 # ----- the order lines -------------------------------------------------------------------------------
@@ -251,11 +314,12 @@ def test_an_order_refused_when_placed_again_has_a_line_under_its_first_ones_numb
 def test_an_account_saved_before_result_lines_is_read_once_as_reflecting_none(paper):  # noqa: F811
     first = _decided(paper, cash=1000.0)
     path = first.results / account_file.ACCOUNT_FILE
-    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("results_seq", "checksum")}
+    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("results_seq", "close_priced", "checksum")}
     old["version"] = 2
     path.write_text(json.dumps({**old, "checksum": account_file._checksum(old)}))
 
-    assert account_file.read_account(first.results, deployment="d1", run_package=PACKAGE)["results_seq"] == 0
+    read = account_file.read_account(first.results, deployment="d1", run_package=PACKAGE)
+    assert (read["results_seq"], read["close_priced"]) == (0, None)
     again = paper(WED, "09:10")
     order_id = _limit(again)
     again.broker.broker_cancel(order_id)
