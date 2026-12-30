@@ -123,10 +123,10 @@ def _fill(client, *argv: str) -> int:
     return cf.run(cf._parser().parse_args(argv), pop)
 
 
-def _present(client, build_id: int) -> None:
+def _present(client, build_id: int, target: str = CORE) -> None:
     """Write the present table's rows for the run's batches with its own transform."""
     spec = cf.specs_of([cf.PRESENT])[cf.PRESENT]
-    for batch in cf.batches(client, str(build_id), CORE, done=True):
+    for batch in cf.batches(client, str(build_id), target, done=True):
         client.command(f"INSERT INTO {cf.PRESENT} ({', '.join(spec.columns)}) "
                        f"SELECT * FROM {view_call(spec, batch.params())}")
 
@@ -171,7 +171,7 @@ def test_every_stock_is_filled_only_inside_the_dates(db):
 
 @pytest.mark.parametrize("table, nth, expected", [
     (CORE, 2, [1, 2]),            # batch 1's markers
-    ("lineage_work", 2, [1, 2]),  # batch 1's record: the first insert is the plan
+    ("lineage_work", 3, [1, 2]),  # batch 1's record: the plan and its own record come first
     (CORE, 3, [2]),               # batch 2's rows
 ])
 def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
@@ -188,6 +188,28 @@ def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
     assert _count(db, f"{CORE} FINAL") == 8
     # Each batch has 4 rows: the resumed run wrote the batches that were left and no other.
     assert _count(db, CORE) - written == 4 * len(expected)
+
+
+@pytest.mark.parametrize("nth", [2, 3])  # the second table's plan, then the record that planning finished
+def test_a_run_stopped_while_it_was_planned_is_refused(db, capsys, nth):
+    with pytest.raises(ConnectionError):
+        _fill(Fails(db, "lineage_work", nth, ConnectionError("gone")), "--tickers", "AAA,SPL")
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    capsys.readouterr()
+
+    assert (cf.main(["--resume", run]), cc.main(["--run", run])) == (2, 2)
+
+    assert capsys.readouterr().err == f"run {run} stopped before all its work was planned: start a new run\n" * 2
+    assert [_count(db, t) for t in cf.COMPONENTS] == [0, 0]
+
+
+def test_a_run_from_before_planning_was_recorded_is_still_compared(db):
+    # Such a run built its first batch only after it had planned every table.
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    db.command("ALTER TABLE lineage_work DELETE WHERE round = 0 SETTINGS mutations_sync = 2")
+
+    assert {t: r.passed for t, r in _reports(db, run).items()} == {CORE: True, SPLIT: True}
 
 
 def test_a_batch_over_the_memory_limit_is_built_in_parts(db, capsys):
@@ -396,16 +418,62 @@ def test_a_component_behind_its_sources_fails(db):
     assert (report.found["close"].values, report.found["close"].behind, report.found["close"].largest) == (1, 0, 1.0)
 
 
-def test_a_row_only_the_present_table_holds_is_missing(db):
+def test_a_row_only_the_present_table_still_holds_has_its_own_count(db):
+    # No source row gives it any more, so the component is right not to hold it. But a source that lost
+    # rows looks the same, so the last line says it too.
     db.command(f"INSERT INTO {cf.PRESENT} (ticker, date) VALUES ('AAA', '2023-06-01')")
     run = _fill(db, "--tickers", "AAA")
     _present(db, run)
 
     report = _reports(db, run)[CORE]
 
-    # The present transform gives no such row now, so the present table is behind.
-    found = report.found["missing row"]
-    assert (found.values, found.behind, found.where) == (1, 1, ("AAA", date(2023, 6, 1)))
+    assert {k: (d.values, d.behind, d.where) for k, d in report.found.items()} == {
+        "row no longer given": (1, 1, ("AAA", date(2023, 6, 1)))}
+    assert report.passed
+    assert report.lines()[-1] == f"{CORE}: PASS, but 1 rows are only in {cf.PRESENT} and its transform no longer gives them"
+
+
+def test_a_row_the_transform_gives_and_neither_table_holds_fails(db):
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    _sessions(db, "AAA", 50.0, [NEW_DAY], "2025-01-06 18:00:00")
+
+    for report in _reports(db, run).values():
+        assert {k: (d.values, d.behind, d.where) for k, d in report.found.items()} == {
+            "row in neither table": (1, 0, ("AAA", NEW_DAY))}
+        assert (report.passed, report.rows, report.present_rows) == (False, 4, 4)
+
+
+class ShortOfMemory:
+    """A client whose nth comparison query raises the query memory limit once."""
+
+    def __init__(self, client, nth: int):
+        self._client, self._left = client, nth
+
+    def query(self, sql, *args, **kwargs):
+        if "AS n_component" in sql:
+            self._left -= 1
+            if self._left == 0:
+                raise RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded: would use 5 GiB")
+        return self._client.query(sql, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+
+@pytest.mark.parametrize("nth", [1, 2])  # the first query of a batch, then the one that explains its differences
+def test_a_comparison_over_the_memory_limit_runs_in_parts(db, capsys, nth):
+    run = _fill(db, "--tickers", "AAA,SPL,DIV", "--table", SPLIT)
+    _present(db, run, SPLIT)
+    db.command(f"INSERT INTO {SPLIT} SELECT * REPLACE (close + 3 AS close, lastupdated + 10 AS lastupdated) "
+               f"FROM {SPLIT} FINAL WHERE date = '{DAYS[3]}'")
+
+    report = _reports(ShortOfMemory(db, nth), run)[SPLIT]
+
+    assert "batch 1 passed the memory limit; running it again in 2 parts" in capsys.readouterr().out
+    assert (report.rows, report.present_rows) == (12, 12)
+    assert {k: (d.values, d.behind, d.largest, d.tickers) for k, d in report.found.items()} == {
+        "close": (3, 0, 3.0, {"AAA", "DIV", "SPL"})}
 
 
 def test_an_unfinished_run_fails(db):
