@@ -1,3 +1,4 @@
+import contextlib
 import sys
 import types
 
@@ -64,6 +65,8 @@ def test_running_update_does_not_overwrite_cancelled_job(monkeypatch):
         "apps": apps,
         "apps.sigmarail_bridge": bridge,
         "apps.sigmarail_bridge.models": models,
+        "common": types.ModuleType("common"),
+        "common.database": types.SimpleNamespace(short_database_use=contextlib.nullcontext),
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
 

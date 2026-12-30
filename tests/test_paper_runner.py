@@ -851,6 +851,7 @@ def test_a_keys_file_readable_by_others_is_refused(tmp_path):
 
 
 def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatch):
+    import contextlib
     import sys
     import types
 
@@ -891,6 +892,9 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
     models = types.SimpleNamespace(WorkspaceDeploymentReference=types.SimpleNamespace(objects=_Query([row, unstated, ended, *to_sell, stale])),
                                    WorkspaceBacktestReference=types.SimpleNamespace(objects=_Query([run])))
     monkeypatch.setattr(store_module, "_django", lambda: models)
+    monkeypatch.setitem(sys.modules, "common", types.ModuleType("common"))
+    monkeypatch.setitem(sys.modules, "common.database",
+                        types.SimpleNamespace(short_database_use=contextlib.nullcontext))
     monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(timezone=types.SimpleNamespace(now=lambda: "now")))
 
     deployment, old, *selling = store_module.DjangoStore().deployments()

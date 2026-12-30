@@ -19,7 +19,6 @@ import time
 from typing import Optional, Generator
 from django.conf import settings
 from django.core.cache import cache
-from django.db import connections
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -30,6 +29,7 @@ from rest_framework.throttling import UserRateThrottle
 from openai import OpenAI
 
 from apps.multitenancy.models import Tenant, TenantMembership, user_has_permission, get_user_permissions_for_tenant
+from common.database import give_back_connections
 from .app_access import APP_CLAIM, disconnected_message
 from .authentication import TailscaleMCPGatewayAuthentication
 from .models import ConnectedApp
@@ -71,12 +71,9 @@ def _give_back_database(request):
     """Close this thread's database connections before it waits on the MCP server.
 
     The wait can last ``UPSTREAM_ANSWER_SECONDS``, and the MCP server answers by calling this
-    backend again on a connection of its own. Django opens a new connection at the next query.
-    A connection inside a transaction is left alone: closing it would lose the transaction.
+    backend again on a connection of its own.
     """
-    for held in connections.all(initialized_only=True):
-        if not held.in_atomic_block:
-            held.close()
+    give_back_connections()
 
 
 def upstream_client(timeout: float = 60.0) -> httpx.Client:
@@ -1647,6 +1644,8 @@ class MCPChatView(APIView):
                 completion_kwargs["tools"] = openai_tools
                 completion_kwargs["tool_choice"] = "auto"
 
+            # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+            give_back_connections()
             response = openai_client.chat.completions.create(**completion_kwargs)
             assistant_message = response.choices[0].message
 
@@ -1764,6 +1763,8 @@ class MCPChatView(APIView):
                 yield self._sse_event("status", {"message": "Processing data..."})
 
                 # Get next response
+                # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+                give_back_connections()
                 response = openai_client.chat.completions.create(**completion_kwargs)
                 assistant_message = response.choices[0].message
 
