@@ -327,6 +327,64 @@ def test_a_flag_the_present_table_is_behind_on_passes(db):
     assert report.passed
 
 
+def _labels(client) -> None:
+    """AAA has the 1970 seed and one genuine snapshot, of its third session; SPL has only the seed. A
+    seed written before its read date was kept has 1970 there too (205-schema)."""
+    seed = date(1970, 1, 1)
+    _insert(client, "ticker_classification_daily", [
+        {"ticker": t, "date": d, "sector": s, "observed_on": d}
+        for t, d, s in (("AAA", seed, "Energy"), ("AAA", DAYS[2], "Technology"), ("SPL", seed, "Materials"))])
+
+
+def test_a_label_from_the_seed_is_not_point_in_time(db):
+    _labels(db)
+
+    _fill(db, "--tickers", "AAA,SPL", "--table", CORE)
+
+    assert db.query(f"SELECT ticker, date, sector, classification_pit FROM {CORE} FINAL ORDER BY ticker, date").result_rows == [
+        ("AAA", DAYS[0], "Energy", False), ("AAA", DAYS[1], "Energy", False),
+        ("AAA", DAYS[2], "Technology", True), ("AAA", DAYS[3], "Technology", True),
+        *(("SPL", d, "Materials", False) for d in DAYS)]
+
+
+def test_the_seed_s_corrected_flag_is_counted_and_passes(db):
+    _labels(db)
+    run = _fill(db, "--tickers", "AAA,SPL", "--table", CORE)
+    _present(db, run)
+
+    report = _reports(db, run)[CORE]
+
+    # AAA's two sessions before its snapshot and SPL's four.
+    assert list(report.found) == ["classification_pit"]
+    found = report.found["classification_pit"]
+    assert (found.values, found.behind, found.expected, found.tickers) == (6, 0, 6, {"AAA", "SPL"})
+    assert report.lines()[1].startswith(
+        "  classification_pit: 6 different, 0 because the present table is behind, 6 expected (the label is "
+        "the 1970 seed's), largest difference 1 (")
+    assert report.passed
+
+
+@pytest.mark.parametrize("ticker, day, flag", [
+    ("AAA", DAYS[2], "false"),  # a genuine snapshot's row, wrongly false
+    ("SPL", DAYS[0], "true"),   # a seed's row, wrongly true, where the present table has false
+])
+def test_any_other_difference_in_the_flag_fails(db, ticker, day, flag):
+    _labels(db)
+    run = _fill(db, "--tickers", "AAA,SPL", "--table", CORE)
+    _present(db, run)
+    row = f"ticker = '{ticker}' AND date = '{day}'"
+    db.command(f"INSERT INTO {CORE} SELECT * REPLACE ({flag} AS classification_pit, lastupdated + 10 AS lastupdated) "
+               f"FROM {CORE} FINAL WHERE {row}")
+    db.command(f"INSERT INTO {cf.PRESENT} SELECT * REPLACE (NOT {flag} AS classification_pit, "
+               f"lastupdated + 10 AS lastupdated) FROM {cf.PRESENT} FINAL WHERE {row}")
+
+    report = _reports(db, run)[CORE]
+
+    found = report.found["classification_pit"]
+    assert (found.values, found.behind, found.expected) == ((7, 0, 6) if ticker == "AAA" else (6, 0, 5))
+    assert not report.passed
+
+
 def test_a_component_behind_its_sources_fails(db):
     run = _fill(db, "--tickers", "AAA")
     _sessions(db, "AAA", 51.0, DAYS[3:], "2025-01-04 18:00:00")

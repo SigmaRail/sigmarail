@@ -4834,7 +4834,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/214-schema-screener_core_daily.sql",
-      "sql_sha256": "54ae293f8a099de4f94d9e3db80270f7b534805c61e11d8705faa063619ddd52",
+      "sql_sha256": "b52f713e44ecc47c85d4f7ca52bdda0f8b11b62f1ce7090d135c830b6135f83c",
       "target": "screener_core_daily",
       "view": "xform_screener_core_daily"
     },
