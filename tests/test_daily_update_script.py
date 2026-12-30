@@ -5,6 +5,8 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 
 def _fake_command(path: Path, body: str) -> None:
     path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8")
@@ -21,6 +23,7 @@ def _run_daily_update(
     populate_exit: int = 0,
     history_exit: int = 0,
     audit: bool = False,
+    load_says: str = "",
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -38,6 +41,7 @@ def _run_daily_update(
     _fake_command(
         fake_bin / "sigmarail-load",
         'echo load >> "$SIGMARAIL_UPDATE_CALL_LOG"; echo "$*" >> "$SIGMARAIL_UPDATE_LOAD_ARGS"; '
+        'printf "%s" "$LOAD_SAYS"; '
         '[ "${FAIL_LOAD:-0}" = 0 ]',
     )
     _fake_command(
@@ -58,6 +62,7 @@ def _run_daily_update(
             "SIGMARAIL_UPDATE_CALL_LOG": str(calls),
             "SIGMARAIL_UPDATE_LOAD_ARGS": str(tmp_path / "load-args.log"),
             "SIGMARAIL_UPDATE_NOTIFY_LOG": str(tmp_path / "notifications.log"),
+            "LOAD_SAYS": load_says,
             "FAIL_LOAD": "1" if fail_load else "0",
             "FAIL_INTRADAY": str(int(fail_intraday)),
             "FAIL_FRED": str(int(fail_fred)),
@@ -245,3 +250,38 @@ def test_a_history_run_that_finds_the_lock_held_is_skipped_and_exits_3(tmp_path)
         'display notification "Recent dates are updated. The history rebuild was skipped: another populate is '
         'running." with title "SigmaRail history rebuild skipped"',
     ]
+
+
+@pytest.mark.parametrize("exits, code, last", [
+    ({}, 0, "=== SigmaRail daily update completed successfully ==="),
+    ({"populate_exit": 1}, 2, "=== SigmaRail daily update finished; metrics population failed (exit 1) ==="),
+    ({"populate_exit": 75}, 3, "=== SigmaRail daily update finished; metrics population was skipped because another "
+                               "populate is running ==="),
+    ({"history_exit": 1}, 2, "=== SigmaRail daily update finished; recent dates are updated but the history rebuild "
+                             "failed (exit 1) ==="),
+    ({"history_exit": 75}, 3, "=== SigmaRail daily update finished; recent dates are updated and the history rebuild "
+                              "was skipped because another populate is running ==="),
+])
+def test_the_final_summary_names_the_tickers_of_the_price_check(tmp_path, exits, code, last):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "sigmarail-daily-update.log").write_text("PRICE CHECK SUMMARY: 1 ticker(s) need a person: LASTNIGHT\n")
+    said = "2 ticker(s) need a person: ABC, XYZ"
+    result = _run_daily_update(tmp_path, load_says=f"PRICE CHECK SUMMARY: {said}\n", **exits)
+
+    assert result.returncode == code
+    lines = (logs / "sigmarail-daily-update.log").read_text(encoding="utf-8").splitlines()
+    assert lines[-2].endswith(f"] Price check: {said}")
+    assert lines[-1].endswith(last)
+    assert ('display notification "2 ticker(s) need a person. The log has the details." with title "SigmaRail price check"'
+            in (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines())
+
+
+def test_a_night_without_price_problems_does_not_repeat_the_last_ones(tmp_path):
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "sigmarail-daily-update.log").write_text("PRICE CHECK SUMMARY: 1 ticker(s) need a person: LASTNIGHT\n")
+    result = _run_daily_update(tmp_path)
+
+    assert result.returncode == 0
+    assert "Price check:" not in result.stdout

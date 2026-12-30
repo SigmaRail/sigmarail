@@ -39,7 +39,7 @@ The full daily load runs this step after the price rename step, under the same `
 
 ### Older prices after a load
 
-Each load of a `sep` or `sfp` file also puts the stored rows older than the file on the file's basis ([ADR 0131](../adr/0131-one-heal-after-the-price-load.md)). It prints `OLDER SEP ROWS` with what it changed. If a ticker is held or has a price step that no event explains, it ends with `PRICE CHECK: these tickers need a person` and still exits 0. Those tickers are listed after every load until they are repaired or accepted.
+Each load of a `sep` or `sfp` file also puts the stored rows older than the file on the file's basis ([ADR 0131](../adr/0131-one-heal-after-the-price-load.md)). It prints `OLDER SEP ROWS` with what it changed. If a ticker is held or has a price step that no event explains, it ends with `PRICE CHECK: these tickers need a person` and still exits 0. The nightly update repeats the count and the tickers as `Price check:`, just before its last line. Those tickers are listed after every load until they are repaired or accepted.
 
 `sigmarail-price-runs` lists stopped runs, open items and saved copies, and changes nothing. With `--apply` it does one of these, holding the daily update's lock. All but `--finish` also need the owner's reason in `SIGMARAIL_OWNER_APPROVED_REBUILD`. It exits 2 when it refuses.
 
