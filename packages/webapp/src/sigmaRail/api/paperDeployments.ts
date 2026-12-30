@@ -567,9 +567,9 @@ export function alertWords(alert: PaperAlert): AlertWords {
           : startedAfter
           ? "No orders were placed. The strategy makes its first decision before the next session."
           : unfinished
-          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
+          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If someone pressed Stop at that time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may stop the same way."
           : down
-          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
+          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning, or its disk was full. If you don't run the server, tell whoever does."
           : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
@@ -738,7 +738,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       if (/stopped after the strategy decided/.test(message)) {
         return {
           what: `${on ? `${on}: ` : ""}the engine stopped after the strategy decided, before the decision was fully recorded`,
-          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; either then has its own alert. The cash and positions are kept. If this happens again, tell whoever runs the server.",
           act: true,
         };
       }

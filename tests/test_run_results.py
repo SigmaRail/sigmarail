@@ -1077,3 +1077,92 @@ def test_a_load_creates_the_missing_tables_first(capsys):
     assert capsys.readouterr().out.startswith(
         "Created run_cash_event, run_close, run_order_event, run_result_load, run_trade.\n"
     )
+
+
+# ---------------------------------------------------------------------------------------------
+# An order event with an unknown fill quantity, status or symbol is refused, never filled in.
+
+
+def _without(field):
+    """The record with one unknown: AAA's first fill (order 1) has no ``fill_quantity`` or no
+    ``status``, or order 1 has no ``symbol``."""
+    record = _record()
+    order = record["orders"][0]
+    del (order if field == "symbol" else order["events"][1])[field]
+    return record
+
+
+@pytest.mark.parametrize(
+    ("field", "why"),
+    [
+        (
+            "fill_quantity",
+            "order 1's event at 2024-01-02T16:00:00 has no readable fill_quantity",
+        ),
+        ("status", "order 1's event at 2024-01-02T16:00:00 has no readable status"),
+        ("symbol", "order 1 has no readable symbol"),
+    ],
+)
+def test_an_order_event_with_an_unknown_is_refused_and_names_the_order(
+    field, why, capsys
+):
+    with pytest.raises(ValueError) as refused:
+        R.project(_without(field), _lean(), RUN)
+    assert str(refused.value) == why
+
+    client = _Client(_without(field), _lean())
+    assert R.main(["--run", RUN], client=client) == 1
+    assert client.writes == [] and client.stored == {}
+    assert capsys.readouterr().out == (
+        "run-1: FAILED, can't be loaded: its record can't be turned into rows "
+        f"(ValueError: {why})\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "why"),
+    [
+        (
+            "fill_quantity",
+            "sixty",
+            "order 1's event at 2024-01-02T16:00:00 has no readable fill_quantity",
+        ),
+        (
+            "fill_quantity",
+            60.5,
+            "order 1's event at 2024-01-02T16:00:00 has no readable fill_quantity",
+        ),
+        (
+            "status",
+            None,
+            "order 1's event at 2024-01-02T16:00:00 has no readable status",
+        ),
+        ("symbol", None, "order 1 has no readable symbol"),
+        ("symbol", "", "order 1 has no readable symbol"),
+    ],
+)
+def test_an_unreadable_value_is_refused_as_a_missing_one_is(field, value, why):
+    record = _record()
+    order = record["orders"][0]
+    (order if field == "symbol" else order["events"][1])[field] = value
+    with pytest.raises(ValueError) as refused:
+        R.project(record, _lean(), RUN)
+    assert str(refused.value) == why
+
+
+def test_an_order_with_no_id_is_named_by_its_place_in_the_record():
+    record = _record()
+    del record["orders"][1]["order_id"]
+    del record["orders"][1]["symbol"]
+    with pytest.raises(ValueError) as refused:
+        R.project(record, _lean(), RUN)
+    assert str(refused.value) == "order number 2 has no readable symbol"
+
+
+def test_an_event_that_fills_nothing_still_stores_zero_shares():
+    rows = R.project(_record(), _lean(), RUN)["run_order_event"]
+    assert [(r["seq"], r["status"], r["fill_quantity"]) for r in rows[:3]] == [
+        (1, "pending", 0),
+        (2, "rejected", 0),
+        (3, "pending", 0),
+    ]

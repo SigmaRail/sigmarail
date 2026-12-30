@@ -10,7 +10,8 @@ it today.
 | `agent-board.py` | Shows work in flight and claims an issue by creating its branch. | The Lead | live |
 | `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
 | `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
-| `data-secrets.sh` | The Keychain reads and Compose settings the two data scripts share. | Sourced by `data-dev.sh` and `data-updater.sh` | live |
+| `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-updater.sh` and `paper-runner.sh` | live |
+| `paper-runner.sh` | Starts or replaces the paper runner's container with its price key from the Keychain, and shows it and the paper deployments' containers. It never stops a paper deployment. | The Lead | live |
 | `daily-update.sh` | The nightly job itself: the Sharadar load, then the derived-table populate. | The updater container's scheduler | live |
 | `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
 | `measure-minute-bars.py` | Measures how soon a finished minute's bar appears at Alpaca, through one live regular session; read-only, no orders (#1577). | The Lead, once, in a session | live |
