@@ -19,6 +19,7 @@ import time
 from typing import Optional, Generator
 from django.conf import settings
 from django.core.cache import cache
+from django.db import connections
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -66,14 +67,27 @@ def _bound_answer(response):
     response.stream = _BoundedBody(response.stream, response.request, time.monotonic() + UPSTREAM_ANSWER_SECONDS)
 
 
+def _give_back_database(request):
+    """Close this thread's database connections before it waits on the MCP server.
+
+    The wait can last ``UPSTREAM_ANSWER_SECONDS``, and the MCP server answers by calling this
+    backend again on a connection of its own. Django opens a new connection at the next query.
+    A connection inside a transaction is left alone: closing it would lose the transaction.
+    """
+    for held in connections.all(initialized_only=True):
+        if not held.in_atomic_block:
+            held.close()
+
+
 def upstream_client(timeout: float = 60.0) -> httpx.Client:
-    """The client for every request to the MCP server: one whose answer always ends.
+    """The client for every request to the MCP server: one whose answer always ends, and whose
+    thread holds no database connection while it waits.
 
     The MCP server answers some requests with an event stream that it keeps open. A view that read
     such an answer never returned, so its thread and that thread's database connection were never
     given back, until PostgreSQL had none left (#1254).
     """
-    return httpx.Client(timeout=timeout, event_hooks={"response": [_bound_answer]})
+    return httpx.Client(timeout=timeout, event_hooks={"request": [_give_back_database], "response": [_bound_answer]})
 
 
 def normalize_tool_name(tool_name: str) -> str:
