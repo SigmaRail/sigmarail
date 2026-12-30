@@ -982,6 +982,7 @@ def _list_date(text: str) -> date:
 def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.config import create_shared_parser, process_shared_args
     from sigmarail.database import get_client
+    from sigmarail.price_adjustment import PRICE_TABLES, finish_open_runs
 
     parser = argparse.ArgumentParser(
         description=(
@@ -1048,7 +1049,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"update holds it ({path})."
             )
     try:
-        command = PriceReassigner(get_client(), apply=writing)
+        client = get_client()
+        if writing:  # a load that stopped part-way still has rows to rescale under these tickers (ADR 0131)
+            for table in sorted(PRICE_TABLES):
+                finish_open_runs(client, table)
+        command = PriceReassigner(client, apply=writing)
         if args.runs:
             lines = command.report(runs, args.list_date)
             print(report_text(lines), flush=True)

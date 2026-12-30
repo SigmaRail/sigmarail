@@ -1119,6 +1119,16 @@ class PriceRenamer:
 # --- report ---------------------------------------------------------------------
 
 
+def last_moved_dates(results: Sequence[RenameResult], table: str) -> Dict[str, date]:
+    """The last date each applied rename moved under its new symbol: the row after it is where the two histories meet."""
+    last: Dict[str, date] = {}
+    for result in results:
+        if result.table == table and result.status == APPLIED and result.moved:
+            day = max(bar.date for bar in result.moved)
+            last[result.rename.new] = max(day, last.get(result.rename.new, day))
+    return last
+
+
 def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -> str:
     counts = Counter(r.status for r in results)
     checks = Counter(r.check for r in results if r.status == REFUSED)
@@ -1191,6 +1201,7 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
 def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.config import create_shared_parser, process_shared_args
     from sigmarail.database import get_client
+    from sigmarail.price_adjustment import check_joins, finish_open_runs
 
     parser = argparse.ArgumentParser(
         description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
@@ -1233,6 +1244,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
     try:
         client = get_client()
+        if args.apply:  # a load that stopped part-way still has rows to rescale under the old symbols (ADR 0131)
+            for table in PRICE_TABLES:
+                finish_open_runs(client, table)
         renamer = PriceRenamer(client, apply=args.apply)
         tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
         results = renamer.run(tickers=tickers or None)
@@ -1241,7 +1255,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             with args.report.open("w", encoding="utf-8") as fh:
                 for r in results:
                     fh.write(json.dumps(r.summary()) + "\n")
-        return 0
+        new_breaks = False
+        if args.apply:
+            for table in PRICE_TABLES:
+                joins = check_joins(client, table, last_moved_dates(results, table))
+                if joins.new_breaks or joins.known_breaks:
+                    print(joins.text(table), flush=True)
+                new_breaks = new_breaks or bool(joins.new_breaks)
+        return 1 if new_breaks else 0
     finally:
         if lock is not None:
             lock.close()
