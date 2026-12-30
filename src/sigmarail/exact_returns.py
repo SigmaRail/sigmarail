@@ -1,7 +1,7 @@
 """Record the checked event list, build ``daily_total_return`` for some tickers, and check it (#1682).
 
 ``build`` records the splits, dividends and spinoffs of the given tickers in ``checked_actions``,
-then builds their ``daily_total_return`` through the lineage driver. The table's view is
+then replaces their ``daily_total_return`` rows. The table's view is
 ``on_hold``, so the populate leaves it out and this command is the only thing that fills it.
 ``compare`` reads only: it sets each stored return beside the one from the vendor's ``closeadj``.
 
@@ -18,10 +18,12 @@ import time
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
-from sigmarail.transform_sql import discover_transform_specs, register_transform_view
+from sigmarail import component_fill, lineage
+from sigmarail.build_id import build_id_text
+from sigmarail.transform_sql import register_transform_view
 
 TARGET = "daily_total_return"
-STEPS = "checked_action_steps"
+MAX_MEMORY_GB = 4.0
 
 #: The vendor rounds a dollar amount to five decimals: the most one amount can be off by.
 AMOUNT_ROUNDING = 0.5e-5
@@ -33,8 +35,8 @@ LIST_OVER = 0.001
 COLUMNS = ("ticker, date, action, value, status, reason, vendor_value, vendor_sent, split_factor, "
            "previous_value, trade_date, closeunadj")
 
-#: ClickHouse settings of the two INSERTs: a missing row of a LEFT JOIN reads as NULL.
-SETTINGS = {"join_use_nulls": 1, "max_memory_usage": 4_000_000_000}
+#: ClickHouse settings of the recorder and the comparison: a missing row of a LEFT JOIN reads as NULL.
+SETTINGS = {"join_use_nulls": 1, "max_memory_usage": int(MAX_MEMORY_GB * 1e9)}
 
 _PRICES = """
 px AS (
@@ -237,10 +239,6 @@ WHERE v.prev_date IS NOT NULL AND v.ca > 0 AND v.prev_ca > 0
 """
 
 
-def _summary(result: Any) -> Dict[str, str]:
-    return getattr(result, "summary", None) or {}
-
-
 def record(client, tickers: Sequence[str]) -> int:
     """Record the events of ``tickers`` in ``checked_actions``; the number of rows written.
 
@@ -248,35 +246,42 @@ def record(client, tickers: Sequence[str]) -> int:
     """
     written = 0
     for sql in (SPLITS_SQL, AMOUNTS_SQL):
-        summary = _summary(client.command(sql, parameters={"tickers": list(tickers)}, settings=SETTINGS))
-        written += int(summary.get("written_rows", 0))
+        done = client.command(sql, parameters={"tickers": list(tickers)}, settings=SETTINGS)
+        written += int(done.summary["written_rows"])
     return written
 
 
-def build(populator, tickers: Sequence[str], start: date, end: date) -> List[Any]:
-    """Record the events of ``tickers``, then build their ``daily_total_return`` pieces in the range.
+def build(populator, tickers: Sequence[str], start: date, end: date) -> Dict[str, int]:
+    """Record the events of ``tickers``, then replace their ``daily_total_return`` rows in the range.
 
-    The populate's own steps for one table, which it would leave out because it is on hold: the
-    populate lock, the view from its file, the event list's fingerprints, the lineage driver.
+    The rows are written as the screener's component tables are (:mod:`sigmarail.component_fill`):
+    batches of at most 250 stocks and one year, by inserts only. Like them it records nothing in
+    ``build_state``, so the first populate after the table comes off hold builds it again.
     """
-    from sigmarail import fingerprints, lineage
-
-    client = populator.client
-    today = getattr(populator, "_lineage_today", None) or date.today()
+    client = component_fill.Meter(populator.client)
+    settings = {**populator._populate_query_settings(), **component_fill.memory_settings(MAX_MEMORY_GB)}
+    build_id = populator.build_id
+    run = build_id_text(build_id)
     with lineage.populate_lock(populator._lineage_lock_path()):
         began = time.monotonic()
-        rows = record(client, tickers)
-        print(f"checked_actions: {rows:,} rows written in {time.monotonic() - began:.1f} s", flush=True)
-        spec = next(s for s in discover_transform_specs(modules=populator.modules) if s.target == TARGET)
-        others = [s for s in populator._get_transform_specs(None) if s.target != TARGET]
-        register_transform_view(client, spec)
-        effective = lineage.effective_today(client, today)
-        plans = [p for p in fingerprints.source_plans([*others, spec]) if p.table == STEPS]
-        fingerprints.fingerprint_source(client, plans[0], effective, settings=populator._populate_query_settings())
-        driver = lineage.Driver(populator, [spec], [*others, spec], effective, today,
-                                bodies=populator._view_bodies(), log=lambda line: print(line, flush=True))
-        driver.run(manual=(start, end, list(tickers)))
-    return driver.results
+        events = record(client, tickers)
+        memory = [used for _, used in client.commands]
+        print(f"checked_actions: {events:,} rows written in {time.monotonic() - began:.1f} s, "
+              f"{max(memory) / 1e6:,.0f} MB", flush=True)
+        spec = component_fill.specs_of([TARGET])[TARGET]
+        register_transform_view(populator.client, spec)
+        pieces = component_fill.pieces_sql(TARGET, component_fill.typed_sql(tickers), start, end, ("daily_prices",))
+        component_fill.plan(populator.client, run, TARGET, pieces, settings)
+        rows = markers = 0
+        parts = 1
+        for batch in component_fill.batches(populator.client, run, TARGET, done=False):
+            done = component_fill.fill_batch(populator.client, spec, batch, build_id, settings, parts)
+            parts = done.parts
+            rows, markers = rows + done.rows, markers + done.markers
+            memory.append(done.memory)
+            print(f"  {batch.start} to {batch.end}, {batch.tickers} stocks: {done.rows:,} rows, "
+                  f"{done.markers:,} markers, {done.seconds:.1f} s, {done.memory / 1e6:,.0f} MB", flush=True)
+    return {"events": events, "rows": rows, "markers": markers, "memory": max(memory)}
 
 
 def compare(client, tickers: Sequence[str], show: int = 200) -> Dict[str, Any]:
@@ -286,7 +291,7 @@ def compare(client, tickers: Sequence[str], show: int = 200) -> Dict[str, Any]:
     their events: an event with no known value is not a mismatch.
     """
     params = {"tickers": list(tickers)}
-    settings = {"join_use_nulls": 1, "max_memory_usage": 4_000_000_000}
+    settings = SETTINGS
     totals = client.query(
         "SELECT count(), countIf(is_built = 0), countIf(is_built = 1 AND isNull(exact)), "
         "quantileExact(0.5)(difference), max(difference), "
@@ -309,17 +314,9 @@ def _tickers(args: argparse.Namespace) -> List[str]:
     tickers = sorted({name.strip() for name in names if name.strip()})
     if not tickers:
         raise SystemExit("No tickers given.")
+    if len(tickers) > component_fill.MAX_TYPED:
+        raise SystemExit(f"At most {component_fill.MAX_TYPED} tickers a run.")
     return tickers
-
-
-def _peak_memory(client, since: str) -> Optional[int]:
-    """The largest memory of one query on the server since ``since``; ``None`` when it keeps no log."""
-    client.command("SYSTEM FLUSH LOGS")
-    return client.query(
-        "SELECT max(memory_usage) FROM system.query_log WHERE type != 'QueryStart' "
-        "AND event_time >= toDateTime({since:String}) AND current_database = currentDatabase() "
-        f"AND (query LIKE '%{TARGET}%' OR query LIKE '%checked_action%')",
-        parameters={"since": since}).result_rows[0][0]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -362,17 +359,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     from sigmarail.populate import DataPopulator
 
-    populator = DataPopulator()
-    client = populator.client
-    since = str(client.query("SELECT toString(now())").result_rows[0][0])
     began = time.monotonic()
-    build(populator, tickers, args.start_date, args.end_date)
+    done = build(DataPopulator(), tickers, args.start_date, args.end_date)
     seconds = time.monotonic() - began
-    rows = client.query(f"SELECT count() FROM {TARGET} FINAL WHERE ticker IN {{tickers:Array(String)}}",
-                        parameters={"tickers": tickers}).result_rows[0][0]
-    peak = _peak_memory(client, since)
-    print(f"{len(tickers):,} tickers, {rows:,} rows in {seconds:.1f} s; peak memory of one query "
-          + (f"{peak / 1e6:,.0f} MB" if peak else "not recorded"))
+    rate = f", {seconds / done['rows'] * 1e6:.1f} s a million rows" if done["rows"] else ""
+    print(f"{len(tickers):,} tickers: {done['rows']:,} rows, {done['markers']:,} markers, {seconds:.1f} s{rate}; "
+          f"peak memory of one query {done['memory'] / 1e6:,.0f} MB")
     return 0
 
 

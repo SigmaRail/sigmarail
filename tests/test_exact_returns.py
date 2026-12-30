@@ -2,7 +2,7 @@
 
 Synthetic SEP and ACTIONS rows go through the populate (``daily_prices``) and then through
 ``exact_returns.build``: the recorder, ``checked_action_steps`` and ``xform_daily_total_return``
-by the lineage driver, on a real ClickHouse. Every expected value is worked by hand beside its rows.
+as the command fills it, on a real ClickHouse. Every expected value is worked by hand beside its rows.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from datetime import date, timedelta
 import pytest
 
 from sigmarail import exact_returns
+from sigmarail.build_id import new_build_id
 from sigmarail.sql_script import split_sql_statements
 from tests.support.ticker_gate import install_gate, raw_table_ddl
 
@@ -56,12 +57,15 @@ class World:
                                          "lastupdated"])
 
     def build(self, *tickers):
-        """The nightly for daily_prices, then the command; the number of rows it wrote."""
+        """The nightly for daily_prices, then the command."""
         self.populator.populate_metrics(metrics_to_process=["daily_price_sequence", "daily_prices"],
                                         end_date=str(TODAY), lineage=True)
-        before = self.one("SELECT count() FROM daily_total_return")
-        exact_returns.build(self.populator, list(tickers), date(1990, 1, 1), TODAY)
-        return self.one("SELECT count() FROM daily_total_return") - before
+        return self.fill(*tickers)
+
+    def fill(self, *tickers):
+        """The command alone, as its own run: a run number belongs to one process."""
+        self.populator.build_id = new_build_id()
+        return exact_returns.build(self.populator, list(tickers), date(1990, 1, 1), TODAY)
 
     def one(self, sql):
         return self.client.query(sql).result_rows[0][0]
@@ -293,29 +297,49 @@ def test_a_split_the_prices_contradict_is_left_out_and_one_only_they_show_is_use
     assert world.column("FIND") == close_to(None, 0.01)
 
 
-def test_a_second_run_writes_nothing_and_a_new_event_rebuilds_only_its_ticker(world):
+def test_recording_again_writes_nothing_and_a_row_without_a_price_is_replaced_by_a_marker(world):
+    d = DAYS
+    world.prices("AAA", [(d[0], 100, 100, 100), (d[1], 99, 99, 99), (d[2], 99, 99, 99)])
+    world.event("AAA", d[1], "dividend", 1)
+    world.build("AAA")
+    assert exact_returns.record(world.client, ["AAA"]) == 0
+    assert world.one("SELECT count() FROM checked_actions") == 1
+
+    world.client.command(f"DELETE FROM daily_prices WHERE date = '{d[2]}'")
+    done = world.fill("AAA")
+    assert (done["events"], done["rows"], done["markers"]) == (0, 2, 1)
+    assert world.column("AAA") == close_to(None, 0.0)
+    assert world.one("SELECT count() FROM system.mutations WHERE database = currentDatabase() "
+                     "AND table = 'daily_total_return'") == 0
+
+
+def test_in_the_lineage_a_new_event_rebuilds_every_year_of_its_ticker_and_no_other(world):
+    from sigmarail import fingerprints, lineage
+    from sigmarail.component_fill import specs_of
+
     d = DAYS
     earlier = date(2023, 12, 29)  # another year, so another piece: an event moves its adjusted prices too
     for ticker in ("AAA", "BBB"):
         world.prices(ticker, [(earlier, 100, 100, 100), (d[0], 100, 100, 100), (d[1], 99, 99, 99)])
     world.event("BBB", d[1], "dividend", 1)
-    assert world.build("AAA", "BBB") == 6
-    events = world.one("SELECT count() FROM checked_actions")
-    assert exact_returns.record(world.client, ["AAA", "BBB"]) == 0
-    assert world.one("SELECT count() FROM checked_actions") == events == 1
+    world.build("AAA", "BBB")
+    spec = specs_of([exact_returns.TARGET])[exact_returns.TARGET]
+    others = world.populator._get_transform_specs(None)
+    plan = next(p for p in fingerprints.source_plans([*others, spec]) if p.table == "checked_action_steps")
 
-    from sigmarail import fingerprints, lineage
+    def drive():
+        """What the populate will do for the table once it is off hold."""
+        fingerprints.fingerprint_source(world.client, plan, TODAY)
+        driver = lineage.Driver(world.populator, [spec], [*others, spec], TODAY, TODAY,
+                                bodies=world.populator._view_bodies(), log=lambda line: None)
+        driver.run()
+        return [(r.target, r.counts, r.pieces) for r in driver.results]
 
+    drive()
+    assert drive() == [("daily_total_return", {}, 0)]
     world.event("AAA", d[1], "dividend", 2)
     assert exact_returns.record(world.client, ["AAA", "BBB"]) == 1
-    spec = next(s for s in exact_returns.discover_transform_specs() if s.target == exact_returns.TARGET)
-    others = world.populator._get_transform_specs(None)
-    plan = next(p for p in fingerprints.source_plans([*others, spec]) if p.table == exact_returns.STEPS)
-    fingerprints.fingerprint_source(world.client, plan, TODAY)
-    driver = lineage.Driver(world.populator, [spec], [*others, spec], TODAY, TODAY,
-                            bodies=world.populator._view_bodies(), log=lambda line: None)
-    driver.run()
-    assert [(r.target, r.counts, r.pieces) for r in driver.results] == [("daily_total_return", {"input:checked_action_steps": 2}, 2)]
+    assert drive() == [("daily_total_return", {"input:checked_action_steps": 2}, 2)]
     assert world.column("BBB") == close_to(None, 0.0, 0.0)
     assert world.column("AAA") == close_to(None, 0.0, 0.01)
     assert world.column("AAA", "closeadj") == close_to(100 * 99 / 101, 100 * 99 / 101, 99)
@@ -360,7 +384,7 @@ def test_the_command_builds_a_list_of_tickers_and_prints_the_comparison(world, t
     out = capsys.readouterr().out
     assert "checked_actions: 2 rows written in " in out
     last = out.splitlines()[-1]
-    assert last.startswith("2 tickers, 4 rows in ") and last.endswith(" MB")
+    assert last.startswith("2 tickers: 4 rows, 0 markers, ") and last.endswith(" MB")
 
     assert exact_returns.main(["compare", "--tickers", "EVIL,MISS"]) == 0
     assert capsys.readouterr().out.splitlines() == [
