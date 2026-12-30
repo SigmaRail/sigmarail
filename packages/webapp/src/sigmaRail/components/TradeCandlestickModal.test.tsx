@@ -657,7 +657,7 @@ describe("a campaign whose symbol split during the run (#1499)", () => {
     const bar = (i: number) => document.querySelectorAll("svg g.cursor-pointer")[i]!;
     /** Where the buy of 6 Feb is drawn, and the top and bottom of that day's bar. */
     const buyMarker = () => {
-      const label = [...document.querySelectorAll("svg text")].find((text) => text.textContent === "TEST +100")!;
+      const label = [...document.querySelectorAll("svg text")].find((text) => text.textContent === "BUY +100")!;
       const y = Number(/, (.+)\)/.exec(label.parentElement!.getAttribute("transform")!)![1]);
       const wick = bar(1).querySelector("line")!;
       return { y, top: Number(wick.getAttribute("y1")), bottom: Number(wick.getAttribute("y2")) };

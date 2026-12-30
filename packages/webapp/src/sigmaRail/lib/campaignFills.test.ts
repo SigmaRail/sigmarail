@@ -18,7 +18,7 @@ import {
 import { tradeEntryGapWords } from "./splitWords";
 
 describe("campaignFillsForSymbol", () => {
-  it("labels NVDA test/add then time-stop and T1 from order_events fills", () => {
+  it("labels NVDA's buys and sales by side and shares, from order_events fills", () => {
     const orders = [
       {
         symbolValue: "NVDA",
@@ -68,13 +68,13 @@ describe("campaignFillsForSymbol", () => {
     ];
     const fills = campaignFillsForSymbol(orders, "NVDA 2T");
     expect(fills.map((f) => [f.date, f.kind, f.qty])).toEqual([
-      ["2024-02-06", "test", 44],
-      ["2024-02-13", "add", 24],
-      ["2024-02-21", "time_stop", 35],
-      ["2024-02-23", "t1", 7],
+      ["2024-02-06", "buy", 44],
+      ["2024-02-13", "buy", 24],
+      ["2024-02-21", "sell", 35],
+      ["2024-02-23", "sell", 7],
     ]);
-    expect(fills[2]?.label).toContain("TIME-STOP");
-    expect(fills[3]?.label).toContain("T1");
+    // A sale's size says nothing of why it sold: 35 of 68 shares is no "time stop".
+    expect(fills.map((f) => f.label)).toEqual(["BUY +44", "BUY +24", "SELL -35", "SELL -7"]);
     expect(fills.map((f) => f.openAfter)).toEqual([44, 68, 33, 26]);
     expect(campaignShareTotals(fills)).toEqual({
       bought: 68,
@@ -83,7 +83,7 @@ describe("campaignFillsForSymbol", () => {
     });
   });
 
-  it("treats a near-full sell as a stop and ignores unfilled orders", () => {
+  it("doesn't call a sale of every share a stop, and ignores unfilled orders", () => {
     const orders = [
       {
         symbol: { value: "AAPL" },
@@ -109,11 +109,33 @@ describe("campaignFillsForSymbol", () => {
     ];
     const fills = campaignFillsForSymbol(orders, "AAPL");
     expect(fills).toHaveLength(2);
-    expect(fills[0]?.kind).toBe("test");
-    expect(fills[1]?.kind).toBe("stop");
+    expect(fills.map((f) => f.label)).toEqual(["BUY +100", "SELL -100"]);
   });
 
-  it("resets buyIndex to test when position returns to flat between campaigns", () => {
+  it("calls a sale a stop only when its order carries the protective stop's tag (#1559)", () => {
+    const row = (time: string, quantity: number, tag?: string) => ({
+      symbolValue: "FOXA", time, status: "filled", direction: quantity > 0 ? "buy" : "sell", fillQuantity: quantity, fillPrice: 34, quantity, ...(tag ? { tag } : {}),
+    });
+    const orders = [
+      // A buy that attached a stop is not the stop: its own order is tagged by its rule.
+      row("2024-07-01", 574, "v3:e1"),
+      // Every share sold by a rule's order: not a stop.
+      row("2025-03-10", -574, "v3:e1"),
+      row("2025-04-01", 100),
+      // 40 of 100 sold by the protective stop's own order, then the rest with no tag recorded.
+      row("2025-04-08", -40, "v3:attach_stop:7"),
+      row("2025-04-09", -60),
+    ];
+    expect(campaignFillsForSymbol(orders, "FOXA").map((f) => [f.kind, f.label])).toEqual([
+      ["buy", "BUY +574"],
+      ["sell", "SELL -574"],
+      ["buy", "BUY +100"],
+      ["stop", "STOP -40"],
+      ["sell", "SELL -60"],
+    ]);
+  });
+
+  it("labels every buy the same, before and after the position returns to flat", () => {
     const orders = [
       { symbolValue: "TSLA", time: "2024-01-02", status: "filled", direction: "buy", fillQuantity: 50, fillPrice: 200, quantity: 50 },
       { symbolValue: "TSLA", time: "2024-01-05", status: "filled", direction: "buy", fillQuantity: 25, fillPrice: 210, quantity: 25 },
@@ -123,10 +145,7 @@ describe("campaignFillsForSymbol", () => {
     ];
     const fills = campaignFillsForSymbol(orders, "TSLA");
     expect(fills).toHaveLength(4);
-    expect(fills[0]?.kind).toBe("test");
-    expect(fills[1]?.kind).toBe("add");
-    expect(fills[2]?.kind).toBe("stop");
-    expect(fills[3]?.kind).toBe("test");
+    expect(fills.map((f) => f.label)).toEqual(["BUY +50", "BUY +25", "SELL -75", "BUY +40"]);
   });
 
   it("normalizes Lean ticker suffixes", () => {
@@ -352,12 +371,12 @@ describe("a campaign whose symbol split (#1499)", () => {
     expect([campaign.unpricedPartShare?.date, campaign.unpricedPartShare?.qty, campaign.unpricedPartShare?.shares]).toEqual(["2026-01-20", 0.5, 0.75]);
   });
 
-  it("labels the first buy after a split paid out the whole holding as a new first buy", () => {
+  it("counts the shares open from none again after a split paid out the whole holding", () => {
     // 5 and 5 at $1 through a 1-for-10 are one share, and the run recorded none: it was paid out.
     const orders = [fill("2026-01-05", 5, 1), fill("2026-01-06", 5, 1), fill("2026-02-03", 3, 11)];
     const campaign = campaignForSymbol(orders, "BBB", [split("2026-01-20", 10, 0, 10)]);
     expect(campaign.basisKnown).toBe(true);
-    expect(campaign.fills.map((f) => [f.kind, f.openAfter])).toEqual([["test", 5], ["add", 10], ["test", 3]]);
+    expect(campaign.fills.map((f) => [f.kind, f.openAfter])).toEqual([["buy", 5], ["buy", 10], ["buy", 3]]);
   });
 
   it("reads a $200 gain with nothing left for 100 bought at $40, a 2-for-1 split, 200 sold at $21", () => {
@@ -365,8 +384,8 @@ describe("a campaign whose symbol split (#1499)", () => {
     const { fills } = campaign;
     // The rows stay as traded; the buy is 200 of the shares the campaign ended in.
     expect(fills.map((f) => [f.qty, f.price, f.shares, f.openAfter, f.kind])).toEqual([
-      [100, 40, 200, 100, "test"],
-      [200, 21, 200, 0, "stop"],
+      [100, 40, 200, 100, "buy"],
+      [200, 21, 200, 0, "sell"],
     ]);
     expect([campaign.basisKnown, campaign.basisDay, campaign.partShares]).toEqual([true, "2026-02-02", []]);
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 200, partShare: null }]);
@@ -419,7 +438,7 @@ describe("a campaign whose symbol split (#1499)", () => {
     const part = { date: "2026-01-20", qty: 0.5, price: 21, shares: 0.5 };
     expect(campaign.partShares).toEqual([part]);
     expect(campaign.splits).toEqual([{ date: "2026-01-20", quantityAfter: 10, partShare: part }]);
-    expect(campaign.fills.map((f) => [f.shares, f.openAfter, f.kind])).toEqual([[10.5, 7, "test"], [10, 0, "stop"]]);
+    expect(campaign.fills.map((f) => [f.shares, f.openAfter, f.kind])).toEqual([[10.5, 7, "buy"], [10, 0, "sell"]]);
     expect(campaignShareTotals(campaign.fills, campaign.partShares)).toEqual({ bought: 10.5, sold: 10.5, remaining: 0 });
     // $210 in over 10.5 shares is $20.00; out 210 + 10.50 = $220.50; 220.50 - 210 = $10.50, 5%.
     const perf = campaignPerformance(campaign.fills, 25, campaign.partShares)!;
@@ -430,7 +449,7 @@ describe("a campaign whose symbol split (#1499)", () => {
   it("holds only the shares bought again after that: 10 left, no part share among them", () => {
     const orders = [fill("2026-01-05", 7, 30), fill("2026-02-02", -10, 21), fill("2026-02-03", 10, 22)];
     const campaign = campaignForSymbol(orders, "BBB", threeForTwo);
-    expect(campaign.fills.map((f) => [f.openAfter, f.kind])).toEqual([[7, "test"], [0, "stop"], [10, "test"]]);
+    expect(campaign.fills.map((f) => [f.openAfter, f.kind])).toEqual([[7, "buy"], [0, "sell"], [10, "buy"]]);
     expect(campaignShareTotals(campaign.fills, campaign.partShares)).toEqual({ bought: 20.5, sold: 10.5, remaining: 10 });
     // In 210 + 220 = $430; out $220.50; 10 left at $25.00: 220.50 + 250 - 430 = $40.50.
     const perf = campaignPerformance(campaign.fills, 25, campaign.partShares)!;

@@ -1,16 +1,11 @@
 /** Classify a symbol's filled orders into pyramid adds vs scale-out tranches. */
 import type { BacktestReport, CandleBar, ClosedTradeItem } from "../types";
 
-export type CampaignFillKind =
-  | "test"
-  | "add"
-  | "full"
-  | "time_stop"
-  | "t1"
-  | "t2"
-  | "t3"
-  | "stop"
-  | "trim";
+/**
+ * What the run's orders record a fill to be: a buy, a sale, or the sale by a protective stop,
+ * which the runtime tags. Nothing is read from a fill's size: a sale of every share is not a stop.
+ */
+export type CampaignFillKind = "buy" | "sell" | "stop";
 
 export type CampaignFill = {
   date: string;
@@ -228,31 +223,17 @@ function orderPrice(row: Record<string, unknown>): number {
   return Number.isFinite(px) ? px : 0;
 }
 
-function sellKindFromFrac(frac: number): CampaignFillKind {
-  if (frac >= 0.9) return "stop";
-  if (frac >= 0.4 && frac <= 0.62) return "time_stop";
-  if (frac >= 0.15 && frac < 0.28) return "t1";
-  if (frac >= 0.28 && frac < 0.38) return "t2";
-  if (frac >= 0.38 && frac < 0.45) return "t3";
-  return "trim";
+/** The tag the runtime gives a protective stop's order (`STOP_TAG`, `src/sigmarail_lab/v3/live_protection.py`). */
+const STOP_TAG = /^v3:attach_stop:/;
+
+function orderIsStop(row: Record<string, unknown>): boolean {
+  const tag = row.tag ?? row.Tag;
+  return typeof tag === "string" && STOP_TAG.test(tag);
 }
 
-function buyLabel(kind: CampaignFillKind, qty: number): string {
+function fillLabel(kind: CampaignFillKind, qty: number): string {
   const n = Number.isInteger(qty) ? String(qty) : qty.toFixed(0);
-  if (kind === "test") return `TEST +${n}`;
-  if (kind === "add") return `ADD +${n}`;
-  if (kind === "full") return `FULL +${n}`;
-  return `BUY +${n}`;
-}
-
-function sellLabel(kind: CampaignFillKind, qty: number): string {
-  const n = Number.isInteger(qty) ? String(qty) : qty.toFixed(0);
-  if (kind === "time_stop") return `TIME-STOP -${n}`;
-  if (kind === "t1") return `T1 -${n}`;
-  if (kind === "t2") return `T2 -${n}`;
-  if (kind === "t3") return `T3 -${n}`;
-  if (kind === "stop") return `STOP -${n}`;
-  return `TRIM -${n}`;
+  return kind === "buy" ? `BUY +${n}` : `${kind === "stop" ? "STOP" : "SELL"} -${n}`;
 }
 
 /**
@@ -360,6 +341,8 @@ type ParsedFill = {
   side: "buy" | "sell";
   qty: number;
   price: number;
+  /** A sale by a protective stop, as the order's tag records it. */
+  stop: boolean;
   dayCertain: boolean;
 };
 
@@ -447,6 +430,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       side: sideQty.side,
       qty: sideQty.qty,
       price,
+      stop: sideQty.side === "sell" && orderIsStop(row),
       dayCertain: orderDayCertain(row, date),
     });
   }
@@ -461,7 +445,6 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
   const parts: Array<Pick<PartShare, "date" | "qty" | "price">> = [];
   let basisKnown = splits != null;
   let openQty = 0;
-  let buyIndex = 0;
   let nextSplit = 0;
   // The trade the shares held belong to, from its first buy to the sale that leaves none; and why
   // it can't be told, once a count is in doubt: no later sale is then known to leave none.
@@ -492,7 +475,6 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       parts.push({ date: split.session, qty: part, price: split.part_share_price ?? null });
     }
     openQty = split.quantity_after!;
-    if (openQty === 0) buyIndex = 0;
   };
   const applySplitsTo = (date: string) => {
     while (nextSplit < recorded.length && recorded[nextSplit]!.session <= date) {
@@ -511,34 +493,27 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     applySplitsTo(date);
     const unorderedGap = group.some((fill) => fill.at == null) ? "no_fill_times" : "fill_order_unknown";
     const unordered: HeldTrade | null = orderDecidesTrade(openQty, group) ? { entry: { gap: unorderedGap, session: date }, emptiedOn: null } : null;
-    for (const { side, qty, price, at, orderId, dayCertain } of group) {
+    for (const { side, qty, price, at, orderId, stop, dayCertain } of group) {
       const fill = { date, side, qty, price };
       if (fill.side === "buy") {
-        const kind: CampaignFillKind =
-          buyIndex === 0 ? "test" : buyIndex === 1 ? "add" : "full";
-        buyIndex += 1;
         openQty += fill.qty;
         buys.push({ date, at, orderId, trade: tradeOfBuy(date, dayCertain, unordered) });
         fills.push({
           ...fill,
-          kind,
-          label: buyLabel(kind, fill.qty),
+          kind: "buy",
+          label: fillLabel("buy", fill.qty),
           openAfter: openQty,
         });
         continue;
       }
-      const frac = openQty > 0 ? fill.qty / openQty : 1;
-      const kind = sellKindFromFrac(frac);
+      const kind: CampaignFillKind = stop ? "stop" : "sell";
       if (fill.qty > openQty + SHARE_TOLERANCE) heldGap ??= "shares_not_matched";
       openQty = wholeIfClose(Math.max(0, openQty - fill.qty));
-      if (openQty === 0) {
-        buyIndex = 0;
-        held = null;
-      }
+      if (openQty === 0) held = null;
       fills.push({
         ...fill,
         kind,
-        label: sellLabel(kind, fill.qty),
+        label: fillLabel(kind, fill.qty),
         openAfter: openQty,
       });
     }
@@ -769,13 +744,7 @@ export function campaignHoldingSignRuns(
 }
 
 export const CAMPAIGN_FILL_COLORS: Record<CampaignFillKind, string> = {
-  test: "#10b981",
-  add: "#34d399",
-  full: "#6ee7b7",
-  time_stop: "#f59e0b",
-  t1: "#f43f5e",
-  t2: "#e11d48",
-  t3: "#be123c",
+  buy: "#10b981",
+  sell: "#fb7185",
   stop: "#881337",
-  trim: "#fb7185",
 };
