@@ -51,7 +51,7 @@ NO_CHANNEL = "no_channel"
 NO_CHANNEL_MESSAGE = "This alert wasn't sent, because no way to send alerts is set up yet."
 #: ``send`` stopped with an error that doesn't say whether the alert went out.
 OUTCOME_UNKNOWN = "outcome_unknown"
-OUTCOME_UNKNOWN_MESSAGE = "It isn't known whether this alert was sent, because the send stopped before it answered."
+OUTCOME_UNKNOWN_MESSAGE = "It isn't known whether this alert was sent, because the send stopped with an error. It won't be tried again."
 
 
 @dataclass(frozen=True)
@@ -67,6 +67,11 @@ class Alert:
     kind: str | None = None
     ticker: str | None = None
     session: str | None = None
+
+
+class AlertFileShorter(Exception):
+    """An alert file ends before the position the sender had reached in it: it was replaced or cut,
+    so the sender can't tell which of its alerts are new. Nothing from that file is sent."""
 
 
 class SendFailed(Exception):
@@ -147,7 +152,8 @@ def send_new_alerts(folder: Path, send: Send = send_nothing, *,
 
     The first call in a folder sends nothing: it records the alerts already there as seen and
     not sent. An error writing ``alert-sends.jsonl`` is raised, and the alerts after it wait for
-    the next call."""
+    the next call. An alert file shorter than the position reached in it raises
+    ``AlertFileShorter``, after the other file's alerts are tried."""
     folder = Path(folder)
     written: list[dict] = []
 
@@ -161,15 +167,26 @@ def send_new_alerts(folder: Path, send: Send = send_nothing, *,
         record({"state": SEEN_NOT_SENT,
                 "through": {name: _complete_lines(folder / name)[1] for name in ALERT_FILES}})
         return written
+    shorter: list[str] = []
     for name in ALERT_FILES:
         start, tried = positions[name]
+        try:
+            size = (folder / name).stat().st_size
+        except FileNotFoundError:
+            size = 0
+        if size < start:
+            shorter.append(f"{name} is {size} bytes long, but the sender had reached byte {start} of it: "
+                           "the file was replaced or cut, so none of its alerts are sent")
+            continue
         for offset, raw in _complete_lines(folder / name, start)[0]:
             if offset <= tried:
                 continue
             line = _object(raw)
             message = None if line is None else _text(line.get("message"))
             if message is None:
-                continue  # not an alert: nothing to send, and nothing to record
+                # Not an alert: nothing to send, and nothing to record.
+                logger.warning("%s at byte %s: the line has no message, so it isn't sent", name, offset)
+                continue
             alert = Alert(file=name, offset=offset, message=message,
                           **{key: _text(line.get(key)) for key in ("at", "source", "kind", "ticker", "session")})
             about = {"file": name, "offset": offset}
@@ -184,10 +201,12 @@ def send_new_alerts(folder: Path, send: Send = send_nothing, *,
                 record({**about, "state": UNKNOWN, "code": OUTCOME_UNKNOWN, "message": OUTCOME_UNKNOWN_MESSAGE})
             else:
                 record({**about, "state": SENT})
+    if shorter:
+        raise AlertFileShorter("; ".join(shorter))
     return written
 
 
 __all__ = [
-    "ALERT_FILES", "FAILED", "NO_CHANNEL", "OUTCOME_UNKNOWN", "SEEN_NOT_SENT", "SENDS_FILE", "SENT", "UNKNOWN",
+    "ALERT_FILES", "AlertFileShorter", "FAILED", "NO_CHANNEL", "OUTCOME_UNKNOWN", "SEEN_NOT_SENT", "SENDS_FILE", "SENT", "UNKNOWN",
     "Alert", "Send", "SendFailed", "SendUnknown", "send_new_alerts", "send_nothing",
 ]
