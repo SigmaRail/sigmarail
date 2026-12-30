@@ -515,6 +515,53 @@ def test_a_held_ticker_is_carried_once_its_event_is_recorded(world):
     assert world.rows("HELD", OLDER, columns="close") == [(200,)] * 3
 
 
+def test_a_spinoff_without_its_value_is_held_until_the_value_is_recorded(world):
+    """A probe's x0.5 was applied because any lower closeadj passed for a spinoff's. Its size is not known."""
+    world.store("SPIN", OLDER + SERVED[:-1])
+    world.event("SPIN", TODAY, "spinoff", 1)
+    held = [f"SPIN before {EDGE}: no recorded split, dividend or spinoff explains close x1 and closeadj x0.5: "
+            f"the spinoff of {TODAY} is recorded without its value"]
+    report = world.load(vendor("SPIN", tr=0.5))
+    assert world.rows("SPIN", OLDER, columns="close, closeadj") == [(100, 100)] * 3
+    assert (report.adjusted, report.held) == ([], held)
+    world.event("SPIN", TODAY, "spinoffdividend", 100)  # 100 a share on a close of 100 halves the older closeadj
+    assert world.load(vendor("OTHR", [TODAY])).adjusted == ["SPIN"]
+    assert world.rows("SPIN", OLDER, columns="close, closeadj") == [(100, 50)] * 3
+
+
+def test_a_spinoff_of_another_value_does_not_explain_the_factor(world):
+    world.store("SPIN", OLDER + SERVED[:-1])
+    world.event("SPIN", TODAY, "spinoff", 1)
+    world.event("SPIN", TODAY, "spinoffdividend", 25)  # x0.8
+    report = world.load(vendor("SPIN", tr=0.5))
+    assert world.rows("SPIN", OLDER, columns="close, closeadj") == [(100, 100)] * 3
+    assert report.held == [f"SPIN before {EDGE}: no recorded split, dividend or spinoff explains close x1 and closeadj x0.5"]
+
+
+@pytest.mark.parametrize("later_edge", [False, True])
+def test_a_held_ticker_with_a_new_event_keeps_its_older_rows_until_a_person_resolves_it(world, later_edge):
+    """Held at x2, then a dividend of x0.98. The older rows need both; the file's own rows show only the second."""
+    days = [TODAY - timedelta(days=n) for n in range(8, 0, -1)]
+    world.store("HELD", OLDER + days)
+    first = "no recorded split, dividend or spinoff explains close x2 and closeadj x2"
+    assert world.load(vendor("HELD", days + [TODAY], px=2, tr=2)).held == [f"HELD before {days[0]}: {first}"]
+    ex = TODAY + timedelta(days=1)
+    world.pays("HELD", 0.98, 200, ex)
+    edge = days[3] if later_edge else days[0]
+    sent = [d for d in days if d >= edge] + [TODAY, ex]
+    text = World.csv("HELD", sent, lambda d: 100.0, 2, 1.96, 1, "2026-12-19 00:00:00")
+    report = world.load(text)
+    assert report.adjusted == []
+    assert world.rows("HELD", OLDER, columns="close, closeadj") == [(100, 100)] * 3
+    again = f"HELD before {edge}: {first}; then close x1 and closeadj x0.98 before a person had resolved that"
+    assert again in report.held
+    # The split arrives late. It explains the first factor alone, so nothing is carried by itself any more.
+    world.event("HELD", TODAY, "split", 0.5)
+    assert world.load(vendor("OTHR", [TODAY])).adjusted == []
+    assert world.rows("HELD", OLDER, columns="close, closeadj") == [(100, 100)] * 3
+    assert again in _reported(world)
+
+
 def test_two_shared_dates_that_nothing_confirms_stay_held(world):
     """The older rows already have a step at the edge, so two dates are all there is to go by."""
     days = [TODAY - timedelta(days=n) for n in (2, 1, 0)]

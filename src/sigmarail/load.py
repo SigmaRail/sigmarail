@@ -1493,12 +1493,16 @@ def main() -> int:
 
         # ADR 0131: the older rows were rescaled as each sep/sfp file loaded. This looks for a step no event
         # explains. One ticker's problem is reported and does not stop the others' night: the exit code stays 0.
-        price_check = ""
+        price_check = price_summary = ""
         if loader.check_prices:
             try:
-                price_check = "\n".join(r.text(table) for table, r in price_problems(loader).items())
+                problems = price_problems(loader)
+                price_check = "\n".join(r.text(table) for table, r in problems.items())
+                tickers = sorted({t for r in problems.values() for t in r.tickers})
+                price_summary = f"{len(tickers)} ticker(s) need a person: {', '.join(tickers)}"
             except Exception as e:
                 price_check = f"The check itself failed: {_redact_sensitive_text(e)}"
+                price_summary = "the check itself failed: see the load's output"
 
         # ADR 0142 rule 2: which security held which ticker, from the lists and prices just loaded.
         not_due = ticker_identity_not_due(args, failed_downloads)
@@ -1541,6 +1545,8 @@ def main() -> int:
                 + price_check)
             print(message, flush=True)
             logger.error(message)
+            # scripts/daily-update.sh repeats this line in the night's final summary.
+            print(f"PRICE CHECK SUMMARY: {price_summary}", flush=True)
 
         logger.info("SigmaRail load process completed successfully!")
         return 0

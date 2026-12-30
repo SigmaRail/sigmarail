@@ -228,9 +228,9 @@ def explained(price: Estimate, total: Estimate, events: Sequence[Event]) -> Opti
 
     A split of v divides older prices by v. A dividend, or a spinoff's recorded value, multiplies older closeadj by
     1 / (1 + value / close). An ADR ratio change multiplies prices by its value, or leaves them. A spinoff without
-    a value can only lower closeadj. A factor that no event asks for is exactly 1.
+    a value explains nothing, because its size is not known. A factor that no event asks for is exactly 1.
     """
-    prices, adjusted, traded, size, rounded, spinoff = [1.0], 1.0, 1.0, 0.0, 0.0, False
+    prices, adjusted, traded, size, rounded = [1.0], 1.0, 1.0, 0.0, 0.0
     for e in events:
         if e.action == "split" and e.value > 0:
             prices = [p / e.value for p in prices]
@@ -243,8 +243,6 @@ def explained(price: Estimate, total: Estimate, events: Sequence[Event]) -> Opti
             traded /= 1 + e.value / e.closeunadj
             size += e.value / e.close
             rounded += HALF_UNIT / e.close
-        elif e.action == "spinoff":
-            spinoff = True
     noise = 4 * price.error / price.factor
     px = next((1.0 if p == 1 else _whole_split(price.factor, price.error) for p in prices
                if abs(price.factor / p - 1) <= noise + (1e-3 if p != 1 else 0)), None)  # 1 for 15 is recorded as 0.0667
@@ -259,9 +257,14 @@ def explained(price: Estimate, total: Estimate, events: Sequence[Event]) -> Opti
                 return px, px
             # The vendor's own number, unless rounding hides it more than ``actions`` rounds its value.
             return px, px * (ratio if noise <= 0.08 * abs(1 - want) else want)
-        if spinoff and ratio / want < 1:
-            return px, px * ratio
     return None
+
+
+def _without_value(events: Sequence[Event]) -> str:
+    """The spinoffs among ``events`` that have no recorded value, for the note of a held ticker."""
+    valued = {e.date for e in events if e.action == "spinoffdividend" and e.value > 0}
+    days = sorted({e.date for e in events if e.action == "spinoff"} - valued)
+    return "".join(f": the spinoff of {d} is recorded without its value" for d in days[:1])
 
 
 @dataclass(frozen=True)
@@ -338,7 +341,7 @@ def decide(ticker: str, pairs: Sequence[Pair], prev: Bar, stored: Optional[Bar],
     if found is None and not fits:
         return result("held", "the new and stored prices differ by no one factor" if one is None else
                       f"no recorded split, dividend or spinoff explains close x{one[0].factor:.6g} and "
-                      f"closeadj x{one[1].factor:.6g}")
+                      f"closeadj x{one[1].factor:.6g}{_without_value(later)}")
     if found is None or found == (1.0, 1.0):
         return None
     px, tr = found
@@ -516,6 +519,11 @@ class Report:
     def problems(self) -> List[str]:
         return self.held + self.new_breaks + self.open_breaks
 
+    @property
+    def tickers(self) -> List[str]:
+        """The tickers of the problems: each problem's text starts with its ticker."""
+        return sorted({x.split()[0] for x in self.problems})
+
     def text(self, table: str) -> str:
         def some(items: List[str]) -> str:
             return "; ".join(items[:20]) + (f"; and {len(items) - 20} more" if len(items) > 20 else "")
@@ -547,13 +555,42 @@ def _from_evidence(text: str) -> Tuple[List[Pair], Bar, Optional[Bar], Bar, date
             bar(said["incoming"]), date.fromisoformat(said["newest"]))
 
 
+def _waiting(client: Any, table: str) -> Dict[str, Tuple["Item", bool]]:
+    """Each ticker held by an earlier load, with its oldest hold and whether that is a run given up."""
+    if not _exists(client, "price_breaks"):
+        return {}
+    items = [i for i in read_items(client, table) if i.kind == "held"]
+    given_up: Set[Tuple[str, str]] = set()
+    for chunk in _chunks(items):
+        given_up.update(client.query(
+            "SELECT DISTINCT run_id, ticker FROM price_adjustment_factor WHERE status = 'apply' AND (run_id, ticker) IN ("
+            + ", ".join(f"({_q(i.run_id)}, {_q(i.ticker)})" for i in chunk) + ")").result_rows)
+    found: Dict[str, Tuple[Item, bool]] = {}
+    for item in items:
+        found.setdefault(item.ticker, (item, (item.run_id, item.ticker) in given_up))
+    return found
+
+
+def _held_again(factor: Factor, item: "Item") -> Factor:
+    """The hold of a ticker that was held already. It has no evidence, so no later load carries it by itself."""
+    now = factor.note if factor.status == "held" else f"close x{factor.px:.6g} and closeadj x{factor.tr:.6g}"
+    note = f"{item.note.split('; then ')[0]}; then {now} before a person had resolved that"
+    return replace(factor, px=1.0, tr=1.0, status="held", note=note, evidence="")
+
+
 def measure(client: Any, table: str) -> List[Factor]:
-    """The factors of the file in ``<table>_incoming``, against the stored rows. It only reads."""
+    """The factors of the file in ``<table>_incoming``, against the stored rows. It only reads.
+
+    A ticker that is still held is not carried: its shared dates took the file's basis when it was held and its
+    older rows did not, so a factor measured on those dates is not the older rows'. The same dates loaded again
+    after a run was given up are carried, as long as the stored rows have no step at the edge.
+    """
     incoming = incoming_table(table)
     rows, oldest, newest = client.query(f"SELECT count(), min(date), max(date) FROM {incoming}").result_rows[0]
     if not rows:
         return []
     factors: List[Factor] = []
+    waiting = _waiting(client, table)
     buckets = max(4, rows // 250_000 + 1)
     for bucket in range(buckets):
         mine = f"cityHash64(ticker) % {buckets} = {bucket}"
@@ -592,6 +629,12 @@ def measure(client: Any, table: str) -> List[Factor]:
             factor = decide(ticker, shared, prev, was, now, events, later.get(ticker, []))
             if factor and factor.status == "held":
                 factor = replace(factor, evidence=_evidence(shared, prev, was, now, spans[ticker][1]))
+            if factor and factor.status in ("apply", "held") and ticker in waiting:
+                item, given_up = waiting[ticker]
+                same_basis = (was is not None and was.usable and prev.usable
+                              and step(prev, was, replace(events, unsure=False)).clean)
+                if not (given_up and item.date == edge[1] and same_basis):
+                    factor = _held_again(factor, item)
             if factor:
                 factors.append(factor)
     return factors
@@ -907,8 +950,8 @@ def check_open(client: Any, table: str, tickers: Optional[Set[str]] = None) -> R
 def retry_held(client: Any, table: str, *, check: bool = True) -> Report:
     """Judge each held ticker again on what it was held for, with the events recorded since.
 
-    Only while the row before the edge is the one it was judged on: a ticker whose older rows changed since stays
-    held until a person repairs or accepts it.
+    Only while the row before the edge is the one it was judged on: a ticker whose older rows changed since, or
+    that was held again since, stays held until a person repairs or accepts it.
     """
     items = [i for i in read_items(client, table) if i.kind == "held"]
     if not items:
@@ -917,7 +960,8 @@ def retry_held(client: Any, table: str, *, check: bool = True) -> Report:
         "SELECT run_id, ticker, any(evidence) FROM price_adjustment_factor WHERE (run_id, ticker) IN ("
         + ", ".join(f"({_q(i.run_id)}, {_q(i.ticker)})" for i in chunk)
         + ") AND status = 'held' AND evidence != '' GROUP BY run_id, ticker").result_rows}
-    judged = [(i, _from_evidence(saved[i.run_id, i.ticker])) for i in items if (i.run_id, i.ticker) in saved]
+    personal = {i.ticker for i in items if (i.run_id, i.ticker) not in saved}
+    judged = [(i, _from_evidence(saved[i.run_id, i.ticker])) for i in items if i.ticker not in personal]
     edges = read_edges(client, table, [(i.ticker, i.date) for i, _ in judged])
     factors: List[Factor] = []
     closed: List[Item] = []
