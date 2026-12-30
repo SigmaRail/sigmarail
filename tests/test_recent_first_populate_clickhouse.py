@@ -100,7 +100,7 @@ def _populator(client, views=None):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None
-    pop._check_ticker_gate = lambda: None
+    pop._check_ticker_gate = lambda limited_from: None
     pop._lineage_today = TODAY
     pop.allowed_transform_targets = set(specs)
     pop._get_all_derived_tables = lambda: list(specs)
@@ -241,6 +241,66 @@ def test_a_history_run_at_the_limit_runs(db, monkeypatch):
     assert _stale(db) == {}
 
 
+# --- the ticker gate check, on a ticker newly held out ---------------------------------------------
+
+def _hold_out_spl(client) -> None:
+    """17 January arrives, and SPL loses its price-list entry (ADR 0135 rule 4)."""
+    _insert_sequence(client, [TODAY])
+    for ticker, close in (("AAA", 50), ("SPL", 200)):
+        _insert_prices(client, ticker, close, [TODAY], "2025-01-17 18:00:00")
+    client.command("ALTER TABLE tickers DELETE WHERE ticker = 'SPL'", settings={"mutations_sync": 2})
+
+
+def _gated_populate(client, monkeypatch, **options) -> list:
+    """A populate that runs the real gate check; the screens it refreshed."""
+    pop = _populator(client)
+    del pop._check_ticker_gate
+    refreshed: list = []
+    pop._refresh_screens = lambda: refreshed.append(True)
+    pop.populate_metrics(end_date=str(TODAY), lineage=True, **options)
+    return refreshed
+
+
+def _last_day(client, table: str, ticker: str):
+    days = [row[0] for row in _rows(client, table, ticker, "close")]
+    return days[-1] if days else None
+
+
+def test_the_recent_run_passes_with_a_held_out_tickers_older_rows_and_the_history_run_removes_them(
+        db, monkeypatch, capsys):
+    _hold_out_spl(db)
+
+    assert _gated_populate(db, monkeypatch, recent=True) == [True]
+
+    assert "2 derived tables hold rows the gate excludes: ema_daily (1 held-out ticker" in capsys.readouterr().out
+    assert _last_day(db, "ema_daily", "AAA") == TODAY
+    assert _last_day(db, "ema_daily", "SPL") == date(2024, 12, 31)
+
+    assert _gated_populate(db, monkeypatch, history=True) == [True]
+    assert _last_day(db, "ema_daily", "SPL") is None
+    assert _last_day(db, "ema_weekly", "SPL") is None
+
+
+@pytest.mark.parametrize("limits, last", [
+    ({"start_date": "2025-01-17"}, date(2024, 12, 31)),  # January's whole piece is rebuilt, without SPL
+    ({"force_refresh": True, "tickers": ["AAA"]}, date(2025, 1, 16)),  # SPL is not touched
+])
+def test_a_manual_run_limited_by_date_or_ticker_passes_with_a_held_out_tickers_rows(db, monkeypatch, limits, last):
+    _hold_out_spl(db)
+    assert _gated_populate(db, monkeypatch, **limits) == [True]
+    assert _last_day(db, "ema_daily", "AAA") == TODAY
+    assert _last_day(db, "ema_daily", "SPL") == last
+
+
+def test_a_history_run_fails_on_a_held_out_tickers_rows_it_leaves_behind(db, monkeypatch):
+    _hold_out_spl(db)
+    _gated_populate(db, monkeypatch, history=True)
+    # A row no state records: nothing is stale, so the run leaves it.
+    db.command("INSERT INTO ema_daily (ticker, date, close) VALUES ('SPL', '2024-06-03', 200)")
+    with pytest.raises(RuntimeError, match=r"1 derived table holds rows the gate excludes: ema_daily \(1 held-out"):
+        _gated_populate(db, monkeypatch, history=True)
+
+
 # --- the limit while the history run goes on -------------------------------------------------------
 
 def _view(target: str, order: int, source: str, column: str, select: str, **config) -> str:
@@ -297,6 +357,25 @@ def _values(client, table: str, ticker: str, month: str) -> set:
     return {row[0] for row in client.query(
         f"SELECT value FROM {table} FINAL WHERE ticker = '{ticker}' AND formatDateTime(date, '%Y-%m') = '{month}'"
     ).result_rows}
+
+
+#: Made-up daily_metrics, and a screener projection that drops SPL's row of the latest session.
+UNCOVERED_VIEWS = {
+    "daily_metrics": BENCHMARK_VIEWS["copied"].replace("xform_copied", "xform_daily_metrics").replace(
+        '"target": "copied"', '"target": "daily_metrics"'),
+    "screener_price_tech_daily": _view(
+        "screener_price_tech_daily", 2, "daily_metrics", "value",
+        "SELECT ticker, date, value, now() AS lastupdated FROM daily_metrics FINAL "
+        "WHERE NOT (ticker = 'SPL' AND date = '2025-01-17') AND date"),
+}
+
+
+def test_the_recent_run_still_fails_when_the_latest_session_is_not_covered(db, monkeypatch):
+    _add_tables(db, UNCOVERED_VIEWS)
+    _split_today(db)
+    pop = _populator(db, UNCOVERED_VIEWS)
+    with pytest.raises(RuntimeError, match="missing_tickers=1, extra_tickers=0"):
+        pop.populate_metrics(end_date=str(TODAY), lineage=True, recent=True)
 
 
 @pytest.fixture

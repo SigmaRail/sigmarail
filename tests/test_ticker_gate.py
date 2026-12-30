@@ -546,6 +546,57 @@ def test_the_populate_leaves_a_table_on_hold_out_of_the_check_and_says_so(capsys
         pop._check_ticker_gate()
 
 
+# derived_run on a limited run's build 7 from 4 January 2021: that run wrote two warrant rows and one
+# shell-window row. The rest are build 5's, or are dated before the start.
+LIMITED = """
+CREATE TABLE {name} (ticker String, date Date, build_id UInt64) ENGINE = MergeTree ORDER BY (ticker, date);
+INSERT INTO {name} VALUES ('AAA','2021-01-04',7),('WRT','2021-01-01',7),('WRT','2021-01-04',5),
+  ('GHOST','2021-01-05',5),('MRG','2021-09-13',5){own};
+"""
+OWN_ROWS = ",('WRT','2021-01-05',7),('WRT','2021-01-06',7),('MRG','2021-09-14',7)"
+LIMITED_RUN = (7, date(2021, 1, 4))
+
+
+@needs_local
+def test_the_guard_counts_the_excluded_rows_a_limited_run_wrote_from_its_start_on():
+    weekly = sorted(ticker_gate.WEEK_DATED_TABLES)[0]
+    client = LocalClient(_world() + LIMITED.format(name="derived_run", own=OWN_ROWS)
+                         + LIMITED.format(name=weekly, own=OWN_ROWS))
+    tables = [("derived_nodate", False), ("derived_run", True), ("derived_x", True), (weekly, True)]
+    counts = ticker_gate.guard_counts(client, tables, ticker_gate.LimitedRun(*LIMITED_RUN))
+    # derived_nodate has no date, derived_x no build_id, and a weekly row's build can be another run's.
+    assert [(c.table, c.held_out_tickers, c.written_rows) for c in counts] == [
+        ("derived_nodate", 0, 0), ("derived_run", 2, 3), ("derived_x", 2, 0), (weekly, 2, 0)]
+
+
+def _limited_populator(own: str) -> DataPopulator:
+    pop = DataPopulator.__new__(DataPopulator)
+    pop.client = LocalClient(_world() + LIMITED.format(name="daily_metrics", own=own))
+    pop.modules = []
+    pop.build_id = LIMITED_RUN[0]
+    return pop
+
+
+@needs_local
+def test_a_limited_run_reports_the_excluded_rows_of_earlier_runs_and_passes(capsys):
+    _limited_populator("")._check_ticker_gate(LIMITED_RUN[1])
+    assert (
+        "Ticker gate check: 1 derived table holds rows the gate excludes: daily_metrics (2 held-out tickers, "
+        "1 row in a shell window). This run was limited to some dates or tickers, so rows from earlier runs do "
+        "not fail it. The next history run or full populate rebuilds what is stale and fails on any that are left."
+    ) in capsys.readouterr().out
+
+
+@needs_local
+def test_a_limited_run_fails_for_the_excluded_rows_it_wrote():
+    with pytest.raises(RuntimeError) as failed:
+        _limited_populator(OWN_ROWS)._check_ticker_gate(LIMITED_RUN[1])
+    assert str(failed.value) == (
+        "The populate failed the ticker gate check: this run wrote rows the gate excludes: daily_metrics (3 rows). "
+        "The transform of each table named does not apply the ticker gate: correct it, then run the populate again."
+    )
+
+
 # --- every populate runs the report and guard (rules 4, 5 and 8) ----------------------------------
 
 RUN_DB = "t1327_gate_populate"

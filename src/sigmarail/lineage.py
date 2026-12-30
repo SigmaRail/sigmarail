@@ -1336,7 +1336,8 @@ class Driver:
         rows keeps to the range as well: a piece outside it stays stale for a later run.
 
         With ``since``, only the stale pieces that reach that date or a later one: older stale
-        pieces and orphans keep their state, so the next run without ``since`` finds them.
+        pieces, and every orphan whatever its date, keep their rows and state, so the next run
+        without ``since`` finds them.
 
         ``admit(target, done, about)`` is called before each transform with stale pieces, and
         before each round of a self-reach cascade: ``done`` pieces are rebuilt or deleted so far

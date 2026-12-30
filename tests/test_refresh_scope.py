@@ -898,7 +898,7 @@ def _scoped_populator(target, tickers):
     pop.coverage_checks = []
     pop._verify_screener_price_tech_coverage = lambda end, tickers=None: pop.coverage_checks.append((end, tickers))
     pop._refresh_screens = lambda: None  # stored screens are tested in tests/test_screen_store.py
-    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
+    pop._check_ticker_gate = lambda limited_from: None  # the gate check is tested in tests/test_ticker_gate.py
     return pop
 
 
@@ -1350,7 +1350,7 @@ def _two_target_run(pop, plan, fail_target=None):
     pop._get_transform_specs = lambda metrics: specs
     pop._populate_query_settings = lambda *a, **k: {}
     pop._warn_on_empty_targets = lambda specs: None
-    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
+    pop._check_ticker_gate = lambda limited_from: None  # the gate check is tested in tests/test_ticker_gate.py
     real = pop._execute_transform_for_chunk_with_recovery
 
     def run(spec, start, end, size, merge_table=None):
