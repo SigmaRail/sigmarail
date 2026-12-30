@@ -1,0 +1,272 @@
+"""A backtest's Universe rows are one file per data date, in the format paper reads (ADR 0159).
+
+``AlgorithmImports`` is stubbed: the harness's own ``Initialize`` and decision run here, not LEAN.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from sigmarail_lab.v3.decision import Bar
+from sigmarail_lab.v3.runtime import CaptureFileError
+from tests.test_v3_capture import FAKE_ROWS
+from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
+from tests.test_v3_session_capture import COSTS, DATES, _Warehouse, market_document, produce
+
+TINY = {
+    "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"],
+    "members": {"2032-03-01": [{"ticker": "B"}, {"ticker": "A"}], "2032-03-02": []},
+    "others": {"2032-03-01": {"C": {"ticker": "C"}}},
+    "classification": {"2032-03-01": {"rows": 2, "not_pit": 1}, "2032-03-02": {"rows": 0, "not_pit": 0}},
+    "query_sql_hash": "sha256:q",
+}
+FIRST = (b'{"classification":{"2032-03-01":{"not_pit":1,"rows":2}},"fields":["ticker"],'
+         b'"kind":"sigmarail.universe_capture","members":{"2032-03-01":[{"ticker":"B"},{"ticker":"A"}]},'
+         b'"others":{"2032-03-01":{"C":{"ticker":"C"}}},"query_sql_hash":"sha256:q","version":2}')
+SECOND = (b'{"classification":{"2032-03-02":{"not_pit":0,"rows":0}},"fields":["ticker"],'
+          b'"kind":"sigmarail.universe_capture","members":{"2032-03-02":[]},'
+          b'"others":{},"query_sql_hash":"sha256:q","version":2}')
+
+
+def _sha(raw: bytes) -> str:
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def _capture():
+    from sigmarail.v3_capture import build_capture
+
+    return build_capture(market_document(), {}, start="2032-03-02", end="2032-03-04",
+                         client=_Warehouse(FAKE_ROWS), cost_fields=COSTS)
+
+
+# ----- what is written -----------------------------------------------------------------------------
+
+
+def test_each_date_is_a_canonical_file_and_the_index_has_its_hash(tmp_path):
+    from sigmarail.v3_session_capture import index_hash, without_dates, write_run_files
+
+    returned = write_run_files(tmp_path, TINY)
+
+    assert sorted(p.name for p in (tmp_path / "capture").iterdir()) == [
+        "2032-03-01.json", "2032-03-02.json", "index.jsonl"]
+    assert (tmp_path / "capture/2032-03-01.json").read_bytes() == FIRST
+    assert (tmp_path / "capture/2032-03-02.json").read_bytes() == SECOND
+    index = (f'{{"date":"2032-03-01","sha256":"{_sha(FIRST)}"}}\n'
+             f'{{"date":"2032-03-02","sha256":"{_sha(SECOND)}"}}\n').encode()
+    assert (tmp_path / "capture/index.jsonl").read_bytes() == index
+    assert returned == index_hash(tmp_path) == _sha(index)
+    assert without_dates(TINY) == {
+        "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {}, "others": {},
+        "classification": {}, "query_sql_hash": "sha256:q"}
+
+
+def test_a_backtests_file_is_papers_without_what_lean_supplies(tmp_path):
+    """On the run's last data date: before it, a backtest's others include tickers seen later."""
+    from sigmarail.v3_session_capture import write_run_files
+
+    for day in DATES:
+        produce(tmp_path / "paper", _Warehouse(FAKE_ROWS), day)
+    write_run_files(tmp_path, _capture())
+
+    paper = json.loads((tmp_path / "paper/capture/2032-03-03.json").read_bytes())
+    backtest = json.loads((tmp_path / "capture/2032-03-03.json").read_bytes())
+    assert backtest["members"]["2032-03-03"][1] == {"ticker": "D", "closeunadj": 40.0, "adv20_dollar": 40e6}
+    assert set(paper) - set(backtest) == {"bars", "actions", "loaded"}
+    assert backtest == {name: paper[name] for name in backtest}
+
+
+# ----- what the algorithm reads --------------------------------------------------------------------
+
+
+def _started(harness, monkeypatch, project, capture, staged=None):  # noqa: F811
+    """The algorithm after its own ``Initialize``, ready to decide 03-02 to 03-04 before the open."""
+    monkeypatch.setattr(harness, "_PROJECT_ROOT", project)
+    for name in ("AccountType", "Resolution", "DataNormalizationMode", "_security_initializer_for",
+                 "_brokerage_name", "_enable_close_fills", "_decision_time_rule"):
+        monkeypatch.setattr(harness, name, MagicMock(), raising=False)
+    monkeypatch.setattr(harness, "_trading_sessions", lambda *args: 3)
+    document = market_document()
+    document["schedule"] = {"decide": "before_open", "minutes": 30}
+    document["execution"]["rules"][0]["then"][0]["session"] = "open"
+    package = SimpleNamespace(
+        strategy=document, params={"target": 0.5, "min_adv": 20e6}, package_hash="sha256:p", hashes={}, capture=capture,
+        run_spec=MagicMock(is_paper=False, cash=100_000, benchmark="SPY", start=date(2032, 3, 2),
+                           end=date(2032, 3, 4)))
+    monkeypatch.setattr(harness, "load_run_package", lambda *args, **kwargs: package)
+    monkeypatch.setattr(harness, "resolve_package_path", lambda *args: "x")
+    algorithm = harness.SigmaRailV3Algorithm()
+    for name in ("SetStartDate", "SetEndDate", "SetCash", "SetTimeZone", "SetBrokerageModel",
+                 "SetSecurityInitializer", "SetBenchmark", "Schedule", "DateRules", "TimeRules",
+                 "Settings", "_restore_splits", "_place"):
+        setattr(algorithm, name, MagicMock())
+    algorithm.GetParameter = {"sigmarail-capture-index-sha256": staged}.get
+    algorithm.logged, algorithm.subscribed = [], []
+    algorithm.Log = algorithm.Debug = algorithm.logged.append
+    algorithm.AddEquity = lambda ticker, resolution: (
+        algorithm.subscribed.append(ticker) or MagicMock(Symbol=f"sym-{ticker}"))
+    hours = SimpleNamespace(GetPreviousTradingDay=lambda at: at - timedelta(days=1),
+                            GetNextMarketOpen=lambda at, extended: datetime(at.year, at.month, at.day, 9, 30))
+    security = SimpleNamespace(Exchange=SimpleNamespace(Hours=hours), Price=10.0)
+    algorithm.Securities = {f"sym-{t}": security for t in ("A", "B", "C", "D", "SPY")}
+    holding = SimpleNamespace(Quantity=0, AveragePrice=0.0, HoldingsValue=0.0)
+    algorithm.Portfolio = type("P", (), {"Cash": 100_000.0, "TotalPortfolioValue": 100_000.0, "TotalFees": 0.0,
+                                         "__getitem__": lambda self, symbol: holding})()
+    algorithm.Initialize()
+    algorithm._pending_splits = {}
+    return algorithm
+
+
+def _decided(algorithm):
+    """Decide the three sessions; return each one's rows as the rules read them, and its orders."""
+    read = []
+    decide = algorithm._runtime.decide
+
+    def reading(context):
+        capture, day = algorithm._runtime.capture, context.data_through
+        intents = decide(context)
+        read.append({
+            "date": day.isoformat(), "members": [dict(r) for r in capture.rows(day)],
+            "others": {t: capture.other(day, t) for t in "ABCD"}, "market": capture.market_row(day),
+            "costs": {t: capture.cost_row(day.isoformat(), t) for t in "ABCD"},
+            "held in memory": len(capture.members),
+            "orders": [(i.symbol, i.quantity, i.order_type) for i in intents]})
+        return []
+
+    algorithm._decide = reading
+    for day in DATES:
+        data_date = date.fromisoformat(day)
+        algorithm._last_bars = {t: Bar(data_date, 10.0, 10.0, 10.0, 10.0, 1e6) for t in "ABCD"}
+        algorithm.Time = datetime(2032, 3, data_date.day + 1, 9, 0)
+        algorithm._decide_session()
+    return read
+
+
+def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness, tmp_path, monkeypatch):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    capture = _capture()
+    staged = write_run_files(tmp_path, capture)
+    in_package = {name: dict(value) if hasattr(value, "keys") else value for name, value in capture.items()}
+    before = _started(harness, monkeypatch, tmp_path / "none", in_package)
+    after = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+
+    old, new = _decided(before), _decided(after)
+
+    assert [r.pop("held in memory") for r in old] == [3, 3, 3]
+    assert [r.pop("held in memory") for r in new] == [1, 1, 1]
+    assert new == old
+    assert new[1]["members"] == [{"ticker": "A", "closeunadj": 11.0, "adv20_dollar": 100e6},
+                                 {"ticker": "C", "closeunadj": 31.0, "adv20_dollar": 60e6}]
+    assert new[1]["others"] == {"A": None, "C": None, "D": None,
+                                "B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}}
+    assert new[1]["costs"]["C"] == {"adv20_dollar": 60e6, "closeunadj": 31.0}
+    assert after._runtime.records == before._runtime.records and len(after._runtime.records) == 3
+    assert after.subscribed == before.subscribed == ["A", "B", "C", "D", "SPY"]
+    assert after._classification == before._classification == {"rows": 6, "not_pit": 1}
+    assert after._runtime._data_dates == before._runtime._data_dates == DATES
+    assert not [line for line in after.logged if "the capture has" in line]  # 3 data dates for 3 sessions
+    # Each decision also names its file's hash, as a paper session's does.
+    hashes = [json.loads(line)["sha256"] for line in (tmp_path / "capture/index.jsonl").read_text().splitlines()]
+    assert [d.pop("capture_sha256") for d in after._decisions] == hashes
+    assert after._decisions == before._decisions
+
+
+@pytest.mark.parametrize("break_it, error", [
+    (lambda folder: (folder / "2032-03-02.json").write_bytes(b"{}"), CaptureFileError),
+    (lambda folder: (folder / "2032-03-02.json").unlink(), FileNotFoundError),
+    (lambda folder: (folder / "index.jsonl").unlink(), FileNotFoundError),
+    (lambda folder: (folder / "index.jsonl").write_text((folder / "index.jsonl").read_text() * 2), CaptureFileError),
+    # The lost line is the last date's: every file still in the index is good.
+    (lambda folder: (folder / "index.jsonl").write_text(
+        "".join((folder / "index.jsonl").read_text().splitlines(keepends=True)[:-1])), CaptureFileError),
+])
+def test_a_damaged_or_missing_file_stops_the_run_before_it_starts(harness, tmp_path, monkeypatch, break_it, error):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    capture = _capture()
+    staged = write_run_files(tmp_path, capture)
+    break_it(tmp_path / "capture")
+
+    with pytest.raises(error):
+        _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+
+
+def test_a_file_changed_during_the_run_stops_it(harness, tmp_path, monkeypatch):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    capture = _capture()
+    staged = write_run_files(tmp_path, capture)
+    algorithm = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+    (tmp_path / "capture/2032-03-02.json").write_bytes(b"{}")
+
+    with pytest.raises(CaptureFileError, match="2032-03-02"):
+        _decided(algorithm)
+    assert [d["session"] for d in algorithm._decisions] == ["2032-03-02"]
+
+
+def test_a_session_whose_data_date_has_no_file_is_recorded_as_not_captured(harness, tmp_path, monkeypatch):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    capture = _capture()
+    capture["members"] = {d: capture["members"][d] for d in ("2032-03-01", "2032-03-03")}
+    staged = write_run_files(tmp_path, capture)
+    algorithm = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+    algorithm._last_bars = {"A": Bar(date(2032, 3, 2), 10.0, 10.0, 10.0, 10.0, 1e6)}
+    algorithm.Time = datetime(2032, 3, 3, 9, 0)
+
+    algorithm._decide_session()
+
+    assert algorithm._runtime.records[-1]["skipped"] == "no captured universe for 2032-03-02"
+    assert "capture_sha256" not in algorithm._decisions[-1]
+
+
+def test_a_run_given_no_index_hash_is_refused(harness, tmp_path, monkeypatch):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    capture = _capture()
+    write_run_files(tmp_path, capture)
+
+    with pytest.raises(CaptureFileError, match="the run was staged with no hash"):
+        _started(harness, monkeypatch, tmp_path, without_dates(capture))
+
+
+# ----- the hash a finished run records -------------------------------------------------------------
+
+
+def test_the_hash_is_added_to_the_record_the_harness_writes(harness, tmp_path, monkeypatch):  # noqa: F811
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+    from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+
+    capture = _capture()
+    staged = write_run_files(tmp_path, capture)
+    algorithm = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+    algorithm._package.run_spec = SimpleNamespace(to_dict=lambda: {"benchmark": "SPY"})
+    monkeypatch.setattr(harness, "Path", lambda p: tmp_path / "absent" if p == "/Results" else type(tmp_path)(p))
+    algorithm._write_sessions_artifact()
+    (path,) = tmp_path.rglob(v3_jobs.SESSIONS_ARTIFACT)
+    written = json.loads(path.read_text())
+
+    v3_jobs.record_capture_hash(tmp_path, path, staged)
+
+    index = (tmp_path / "capture/index.jsonl").read_bytes()
+    assert json.loads(path.read_text()) == {**written, "capture_index_sha256": _sha(index)}
+    assert written["universe_classification"] == {"rows": 6, "not_pit": 1}
+
+
+def test_a_record_cut_short_gets_no_hash(tmp_path):
+    from sigmarail.v3_session_capture import write_run_files
+    from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+
+    staged = write_run_files(tmp_path, TINY)
+    record = tmp_path / "sessions.json"
+    record.write_text('{"decisions":[')
+
+    with pytest.raises(v3_jobs.V3JobError, match="sessions.json does not end as a JSON object"):
+        v3_jobs.record_capture_hash(tmp_path, record, staged)
+    assert record.read_text() == '{"decisions":['

@@ -14,6 +14,7 @@ from sigmarail.features.backtest_runs import list_backtest_runs
 from sigmarail_lab.run_failure import failure_reason
 
 from . import strategy_store
+from .deployments import Reads
 from .models import WorkspaceBacktestReference, WorkspaceStrategyReference
 
 #: Job statuses listed as unfinished jobs; a status filter of one of these lists no completed runs.
@@ -94,20 +95,50 @@ def run_sessions(progress: object) -> dict[str, Any] | None:
     return {"done": done, "total": total, "date": str(date)[:10] if date else None}
 
 
-def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
+def job_fields(reference: WorkspaceBacktestReference, reads: Reads) -> dict[str, Any]:
+    """What every list of backtest jobs serves of one job: the one place its row is built.
+
+    ``strategy_title`` is the deployment's (``Reads.strategy_title``): ``None`` when this user
+    can't use the strategy, or it is gone or untitled. A period date the job didn't record is
+    ``None``. Pass one :class:`Reads` for a list, so a strategy is read once however many of its
+    jobs are listed."""
     configuration = reference.configuration if isinstance(reference.configuration, dict) else {}
-    progress = reference.progress if isinstance(reference.progress, dict) else {}
+
+    def when(value):
+        return value.isoformat() if value else None
+
     return {
-        **_NO_METRICS,
+        "job_id": reference.job_id,
         "run_id": reference.run_id or reference.job_id,
         "ir_id": reference.ir_id,
+        "strategy_title": reads.strategy_title(reference.ir_id),
         "status": reference.status,
-        "error_message": reference.error_message or None,
+        "start_date": configuration.get("start_date") or None,
+        "end_date": configuration.get("end_date") or None,
+        "created_at": when(reference.created_at),
+        "updated_at": when(reference.updated_at),
+        "progress": reference.progress if isinstance(reference.progress, dict) else {},
+        "error_message": reference.error_message,
         "failure": failure_reason(reference.status, reference.error_message),
-        "progress_pct": progress.get("progress_pct"),
-        "run_timestamp": reference.created_at.isoformat() if reference.created_at else None,
-        "period_start": configuration.get("start_date"),
-        "period_end": configuration.get("end_date"),
+        "schedule": run_schedule(reference.strategy_snapshot),
+    }
+
+
+def _job_row(reference: WorkspaceBacktestReference, reads: Reads) -> dict[str, Any]:
+    """A job as a row of the run list: its fields under the names a completed run uses."""
+    job = job_fields(reference, reads)
+    return {
+        **_NO_METRICS,
+        "run_id": job["run_id"],
+        "ir_id": job["ir_id"],
+        "strategy_title": job["strategy_title"],
+        "status": job["status"],
+        "error_message": job["error_message"] or None,
+        "failure": job["failure"],
+        "progress_pct": job["progress"].get("progress_pct"),
+        "run_timestamp": job["created_at"],
+        "period_start": job["start_date"],
+        "period_end": job["end_date"],
     }
 
 
@@ -150,6 +181,7 @@ def list_workspace_backtest_runs(
     workspace,
     client,
     *,
+    user,
     status: str | None = None,
     include_jobs: bool = True,
     search: str | None = None,
@@ -157,6 +189,9 @@ def list_workspace_backtest_runs(
     **filters: Any,
 ) -> dict[str, Any]:
     """The workspace's runs: unfinished jobs first, then completed runs, newest first.
+
+    ``user`` is who reads the list: a job row's ``strategy_title`` is served by the rule of
+    :func:`job_fields`.
 
     ``filters`` are those of ``sigmarail.features.backtest_runs.list_backtest_runs``.
     Each run carries ``spec_title``, ``spec_ir_content_hash`` (the strategy's current
@@ -180,6 +215,7 @@ def list_workspace_backtest_runs(
     jobs: list[dict[str, Any]] = []
     if include_jobs and status != "done":
         ir_id = (filters.get("ir_id") or "").strip()
+        reads = Reads(workspace, user)
         for reference in references:
             if reference.status == "done" or (status and reference.status != status):
                 continue
@@ -187,7 +223,7 @@ def list_workspace_backtest_runs(
                 continue
             if (reference.run_id or reference.job_id) in done_ids:
                 continue
-            jobs.append(_job_row(reference))
+            jobs.append(_job_row(reference, reads))
 
     runs = jobs + completed["runs"]
     ir_ids = {str(run.get("ir_id") or "") for run in runs} - {""}

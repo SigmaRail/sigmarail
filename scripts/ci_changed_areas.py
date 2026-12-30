@@ -4,10 +4,10 @@
     python3 scripts/ci_changed_areas.py changed.txt   # prints name=true|false, one per area
 
 `changed.txt` lists the changed paths, one per line. Workflow and shared test
-infrastructure changes test everything. The two LEAN jobs are the slowest,
+infrastructure changes test everything. The LEAN jobs are the slowest,
 so their areas list only what a LEAN run loads (issue #177):
 
-- `lean` (lean-smoke): the LEAN integration, the run package and capture, the data path
+- `lean` (lean-smoke, lean-paper-minutes): the LEAN integration, the run package and capture, the data path
   the synthetic screener is read through, the backtest worker, and the Spec modules
   the runtime imports. Spec documentation, tests, tools and editing helpers do not count.
 - `e2e_lean` (e2e-lean): `lean`, plus the end-to-end stack and the LEAN scenario.
@@ -70,6 +70,9 @@ LEAN = (
     "tests/test_v3_lean_*.py",
     "tests/support/lean_v3.py",
     "tests/support/lean_paper_broker.py",
+    "tests/support/lean_paper_minutes.py",
+    "tests/support/lean_paper_restart.py",
+    "tests/support/paper_minutes_feed.py",
     "scripts/lean-smoke-local.sh",
     "scripts/docker-slot.sh",
     *SPEC_RUNTIME,

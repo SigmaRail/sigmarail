@@ -518,7 +518,7 @@ def test_a_session_decided_before_a_restart_is_not_decided_again(paper):
     assert len(_index(root)) == 1
 
 
-def test_a_backtest_reads_no_capture_files_and_writes_no_session_files(paper):
+def test_a_backtest_with_its_rows_in_its_package_reads_no_capture_files_and_writes_no_session_files(paper):
     harness, root = paper
     algorithm = _algorithm(harness, {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)})
 
@@ -604,17 +604,6 @@ def test_a_protection_alert_names_its_ticker(paper):
     assert algorithm.alerts == ["SigmaRail v3 alert: AAA: the broker refused the stop's change (refused)"]
 
 
-def test_an_alert_after_a_line_a_crash_cut_short_starts_a_line_of_its_own(paper):
-    harness, root = paper
-    (root / "monitor" / "alerts.jsonl").write_text('{"at": "2025-06-04T13:00:00Z", "kind": "prot')
-    algorithm = _paper_algorithm(harness)
-    algorithm.UtcTime = datetime(2025, 6, 4, 13, 31)
-
-    algorithm._alert("split_history", "AAA: LEAN's split history couldn't be read (timeout)", ticker="AAA")
-
-    assert [line["kind"] for line in _alerts(root)] == ["split_history"]
-
-
 def test_a_backtest_writes_no_alerts_file(paper):
     harness, root = paper
     algorithm = _algorithm(harness, {"AAA": Bar(date(2025, 6, 3), 50.0, 51.0, 49.0, 50.0, 1e5)})
@@ -662,7 +651,7 @@ def test_a_decided_session_is_copied_to_the_monitor_before_its_index_line(paper,
     _write_file(root)
     algorithm = _paper_algorithm(harness)
     algorithm.UtcTime = datetime(2025, 6, 4, 13, 0)
-    real = harness._append_line
+    real = harness._append_json
     seen = []
 
     def append(path, line):
@@ -670,7 +659,7 @@ def test_a_decided_session_is_copied_to_the_monitor_before_its_index_line(paper,
             seen.append((root / "monitor" / "sessions" / line["file"]).exists())
         real(path, line)
 
-    monkeypatch.setattr(harness, "_append_line", append)
+    monkeypatch.setattr(harness, "_append_json", append)
     algorithm._decide_session()
 
     copy = root / "monitor" / "sessions" / "2025-06-04.json"

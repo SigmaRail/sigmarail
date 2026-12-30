@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-05, #345), by the owner; rule 3 superseded by [0065](0065-two-issue-threads-and-owner-approvals.md)
 - **Date:** 2026-12-05
+- **Refined by:** [#1636](https://github.com/SigmaRail/sigmarail/issues/1636) (2026-12-28, the owner): the critic reads the proposal on the issue; Need and Cost are stated there and copied into the record.
 - **Context doc:** `.claude/skills/cycle/SKILL.md`, plan step 4; refines [0048](0048-merge-on-green-and-lead-acceptance.md) rules 2 and 3
 - **Need:** product spec §7 and answers 9–10 (MVP first); the owner's request and approval in the Lead chat, 2026-12-05 (#343)
 - **Cost:** none in production; one read-only Sonnet agent run per briefed issue and per record

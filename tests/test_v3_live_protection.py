@@ -20,6 +20,7 @@ import pytest
 from sigmarail_lab.v3.decision import Bar, OrderIntent
 from sigmarail_lab.v3.live_protection import (AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, Protection,
                                               Waiting)
+from sigmarail_lab.v3.order_records import has_filled
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_live_restart import HELD_KEY, _held_then_down, _restarted, _stop_id, _Store
 
@@ -1316,7 +1317,7 @@ def test_r6_reverse_split_never_rounds_a_filled_order_to_unfilled(harness):  # n
 
     record = algorithm._orders[40]
     assert (record["quantity"], record["fill_quantity"]) == (0, 0)  # the broker's counts (#896 review of 87f1068b, e)
-    assert harness._has_filled(record)  # still filled: a market-on-close fill isn't taken again
+    assert has_filled(record)  # still filled: a market-on-close fill isn't taken again
 
 
 def test_r6_a_sale_held_across_a_split_is_sold_in_new_shares(harness):  # noqa: F811

@@ -29,7 +29,7 @@ Studio already has an [in-page bridge for agents](../../packages/webapp/src/sigm
 
 A panel earns its place when the person has to **look, compare, choose or adjust**. If Claude only needs the answer to carry on, text is better: it is cheaper and Claude can reason over it.
 
-One panel serves a job, not a tool. Eight panels would cover the product, from about 60 tools. Panel 1 is built and 2 is decided. Each of 3 to 8 needs its own record first.
+One panel serves a job, not a tool. Eight panels would cover the product, from about 60 tools. Panel 1 is built and 2 is decided. Each of 3 to 8 needs its design agreed on an issue first; a record, if it needs one, comes in the pull request that builds it.
 
 | Panel | What the person does in it | Tools behind it today | What has to come first |
 |---|---|---|---|

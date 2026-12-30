@@ -20,7 +20,9 @@ from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
-from .backtest_runs import run_schedule
+from .accounts import OWNER_ONLY, READ_FAILED, accounts_client, may_read_accounts, stored_accounts
+from .accounts_graphql import ACCOUNTS_FIELD
+from .backtest_runs import job_fields, run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
@@ -41,7 +43,7 @@ def _runner_fields(row, user, reads=None) -> dict:
 
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
+            ("strategy_title", "strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
              "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
              "can_start", "can_sell")}
 
@@ -678,7 +680,7 @@ class Query(graphene.ObjectType):
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). can_sell is false for now: selling everything isn't available yet. Read "
+            "warehouse (the promotion gate's verdict is apart). Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
@@ -705,13 +707,15 @@ class Query(graphene.ObjectType):
             "whether that folder was available, not_started or unavailable. It also returns sessions "
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
-            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
+            "next_session, null when not yet reported, and clock_skew_seconds: how many seconds this server's "
+            "clock is ahead of a public time server's (negative when behind), at the runner's last check. It is null "
+            "when there was no check yet or the time server gave no usable answer. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). can_sell is false for now: selling everything isn't available yet. Read "
+            "warehouse (the promotion gate's verdict is apart). Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
@@ -771,6 +775,7 @@ class Query(graphene.ObjectType):
     )
 
     sigmarail_stock_summary = STOCK_SUMMARY_FIELD
+    sigmarail_accounts = ACCOUNTS_FIELD
     sigmarail_stock_snapshot = graphene.Field(
         SigmaRailStockSnapshot,
         ticker=graphene.String(required=True),
@@ -1631,26 +1636,14 @@ class Query(graphene.ObjectType):
         if status:
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
-        jobs = []
-        for row in rows[:bounded_limit]:
-            progress = row.progress if isinstance(row.progress, dict) else {}
-            configuration = row.configuration if isinstance(row.configuration, dict) else {}
-            jobs.append({
-                "job_id": row.job_id,
-                "run_id": row.run_id or row.job_id,
-                "ir_id": row.ir_id,
-                "status": row.status,
-                "start_date": configuration.get("start_date"),
-                "end_date": configuration.get("end_date"),
-                "created_at": row.created_at.isoformat() if row.created_at else None,
-                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-                "progress": progress,
-                "error_message": row.error_message,
-                "failure": failure_reason(row.status, row.error_message),
-                "schedule": run_schedule(row.strategy_snapshot),
-                "result_summary": unknown_alpha_beta(row.result_summary),
-                "evidence": run_evidence(row),
-            })
+        from .deployments import Reads
+
+        reads = Reads(tenant, info.context.user)
+        jobs = [{
+            **job_fields(row, reads),
+            "result_summary": unknown_alpha_beta(row.result_summary),
+            "evidence": run_evidence(row),
+        } for row in rows[:bounded_limit]]
         return {"jobs": jobs, "count": len(jobs)}
 
     @staticmethod
@@ -2101,6 +2094,21 @@ class Query(graphene.ObjectType):
             client.close()
 
     @staticmethod
+    def resolve_sigmarail_accounts(root, info, tenant_id):
+        tenant = _authorize_tenant(info, tenant_id)
+        if not may_read_accounts(tenant, info.context.user):
+            return {"refusal": OWNER_ONLY}
+        try:
+            client = accounts_client()
+            try:
+                return stored_accounts(client)
+            finally:
+                client.close()
+        except Exception as exc:
+            logger.exception("The stored accounts couldn't be read")
+            raise GraphQLError(READ_FAILED) from exc
+
+    @staticmethod
     def resolve_sigmarail_stock_summary(root, info, ticker, tenant_id, as_of_date=None):
         _authorize_tenant(info, tenant_id)
 
@@ -2374,8 +2382,9 @@ class Mutation(graphene.ObjectType):
             "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
             "until a stop request, or until the runner reports it ended; stopping one frees its slot, and starting "
             "an ended one takes a slot again. A deployment registered without its starting cash or account type "
-            "takes both on its first start. stop sells nothing, and the simulated account isn't saved: its positions "
-            "and open orders are lost. stop_and_liquidate isn't available yet and is refused (sale_not_available). "
+            "takes both on its first start. stop sells nothing, and the cash, positions and open orders are saved. While "
+            "it is stopped nothing fills, so its stops don't sell either; started again, it goes on from the saved "
+            "account, and an open order whose time passed expires. stop_and_liquidate cancels the waiting orders and protective stops, sells every position at the next minute's price of a regular session, and then stops; runner_status says when it is done, and whether everything was sold. "
             "A start of a deployment with a pending stop_and_liquidate cancels that sale, "
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
             "whether it did. Paper only: no real money. A refusal returns ok false, a code, "

@@ -9,6 +9,7 @@ import * as paper from "../api/paperDeployments";
 import * as strategyV3 from "../api/strategyV3";
 import type { PaperDeployment } from "../api/paperDeployments";
 import { PromotePanel } from "./PromotePanel";
+import { setPrivate } from "../lib/privacy";
 import { LearnProvider } from "../learn/LearnProvider";
 import { learnContentFromSpec } from "../learn/specContent";
 import { DEPLOY_TOPICS, DEPLOY_TOUR_ID, deployTours } from "../learn/tours";
@@ -86,6 +87,26 @@ function renderPanel({
   );
   return client;
 }
+
+it("Private leaves the form alone: the typed starting cash stays readable, and switching Private keeps what was typed (#1654)", async () => {
+  setPrivate(true);
+  try {
+    renderPanel();
+    await stateAccount("100000", "Cash");
+    expect(cashField()).toHaveValue("100000");
+    // Turning Private off and on again clears nothing.
+    act(() => setPrivate(false));
+    expect(cashField()).toHaveValue("100000");
+    expect(typeField()).toHaveTextContent("Cash");
+    act(() => setPrivate(true));
+    expect(cashField()).toHaveValue("100000");
+    fireEvent.click(screen.getByRole("button", { name: "Deploy to paper" }));
+    // The person is confirming the amount they typed, so the review shows it.
+    expect(within(screen.getByTestId("deploy-review")).getByText("Starting cash").nextElementSibling!.textContent).toBe("$100,000");
+  } finally {
+    setPrivate(false);
+  }
+});
 
 const cashField = () => screen.getByLabelText("Starting cash (US dollars)");
 const typeField = () => screen.getByLabelText("Account type");
@@ -170,7 +191,7 @@ describe("Deploy to paper (#883)", () => {
     expect(cashField()).toHaveAccessibleDescription("The cash the simulated account holds when the deployment first starts.");
     expect(typeField()).toHaveTextContent(/^Choose an account type$/);
     expect(typeField()).toHaveAccessibleDescription(
-      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once.",
+      "Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a cash account may refuse a purchase that the backtest made.",
     );
     fireEvent.keyDown(typeField(), { key: "Enter" });
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Cash", "Margin"]);
@@ -293,13 +314,16 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const monitor = await screen.findByTestId("deployment-monitor");
     expect(within(monitor).getByTestId("deployment-version")).toHaveTextContent(/^version saved 10 Dec 2026, 23:26$/);
     expect(within(monitor).getByTestId("id-badge-version")).toHaveTextContent(/^Versionabcdef01Copy$/);
+    // The ids are for support: they sit at the card's end, after everything a person reads.
+    expect(within(monitor).getByTestId("deployment-support").textContent).toMatch(/^For supportVersionabcdef01CopyDeployment/);
+    expect(monitor.lastElementChild).toBe(within(monitor).getByTestId("deployment-support"));
     expect(monitor.textContent).not.toMatch(/version #/);
   });
 
   it("shows the runner's status, how long since it reported, and the account it started with (#1576)", async () => {
     renderPanel({ deployments: [deployment({ runner_status: "clock_alert", starting_cash: 25000.5, account_type: "margin" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
-    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("clock is more than 2 seconds off the broker's"));
+    await waitFor(() => expect(within(monitor).getByTestId("runner-status")).toHaveTextContent("Running, but this server's clock couldn't be checked, or is more than 2 seconds off"));
     expect(within(monitor).getByTestId("runner-heartbeat")).toHaveTextContent("just now");
     expect(within(monitor).getByTestId("starting-cash").textContent).toBe("$25,000.50");
     expect(within(monitor).getByTestId("account-type").textContent).toBe("Margin, no real money");
@@ -336,19 +360,25 @@ describe("Monitor and stop a paper deployment (#883)", () => {
             { at: ago(9), source: "runner", kind: "correction", ticker: null, session: null, message: "fp changed for 2026-12-09" },
           ],
           skipped_sessions: [{ session: "2026-12-11", reason: "capture/2026-12-10.json is missing" }],
+          sessions: [{ session: "2026-12-11", skipped: true, reason: "capture/2026-12-10.json is missing", record: null }],
         }),
       ],
     });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
-    expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
-    expect(skip).toHaveTextContent("resting orders and stops kept");
+    expect(skip).toHaveTextContent("11 Dec 2026 was skipped: that day's members file was missing.");
+    expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
-    const skipped = within(monitor).getByTestId("deployment-skipped");
-    expect(skipped).toHaveTextContent("Skipped sessions (1)");
-    expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
+    // One list of sessions: the skipped one is a line in it, and what a skip leaves in place is behind its "?".
+    expect(within(monitor).queryByTestId("deployment-skipped")).toBeNull();
+    expect(monitor.textContent).not.toMatch(/Skipped sessions/);
+    const sessions = within(monitor).getByTestId("deployment-sessions");
+    expect(within(sessions).getByTestId("session-line").textContent).toBe("11 Dec 2026 was skipped: that day's members file was missing.");
+    expect(within(sessions).queryByTestId("about-text")).toBeNull();
+    fireEvent.click(within(sessions).getByRole("button", { name: "About skipped sessions" }));
+    expect(within(sessions).getByTestId("about-text").textContent).toBe("A skipped session places no new orders. Protective stops stay in place and can sell while the deployment is running.");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
@@ -365,7 +395,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     renderPanel({ deployments: [running] });
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Stop this deployment? Nothing is sold, but its simulated account isn't saved: its positions and open orders are lost.",
+      "Stop this deployment? Nothing is sold, and its cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either.",
     );
     expect(paper.requestDeployment).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Yes, stop it" }));
@@ -409,7 +439,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Sale requested");
     fireEvent.click(within(controls).getByRole("button", { name: "Start again" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
-      "Start this deployment again, with the same strategy and run? Its simulated account wasn't saved, so it can't go on from its earlier positions. It takes one of the 2 slots for deployments running at once.",
+      "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Yes, start it again" }));
     await waitFor(() => expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "start", deploymentId: failed.deployment_id }));
@@ -608,7 +638,7 @@ describe("The engine's report and each session's record (#883)", () => {
     renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
-    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, after that day's data loads");
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, 09:00 ET, on the data of the session before");
   });
 
   it("says unknown, not zero, when the engine hasn't reported", async () => {
@@ -637,12 +667,12 @@ describe("The engine's report and each session's record (#883)", () => {
     const sessions = await screen.findByTestId("deployment-sessions");
     expect(sessions).toHaveTextContent("Sessions, newest first (2)");
     const [decided, skipped] = within(sessions).getAllByTestId("session-line");
-    expect(skipped).toHaveTextContent("10 Dec 2026: skipped, that day's market data hadn't loaded");
-    fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
+    expect(skipped.textContent).toBe("10 Dec 2026 was skipped: that day's market data hadn't loaded.");
+    fireEvent.click(within(decided).getByRole("button", { name: "Stocks chosen and orders" }));
     const record = await within(decided).findByTestId("session-record");
-    expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(record).toHaveTextContent("Stocks chosen (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 
@@ -653,7 +683,7 @@ describe("The engine's report and each session's record (#883)", () => {
         sessions: [{ session: "2026-12-11", skipped: false, reason: null, record: { run: "paper:x", from: "2026-12-11", to: "2026-12-11" } }] })],
     });
     const line = await screen.findByTestId("session-line");
-    fireEvent.click(within(line).getByRole("button", { name: "Members and orders" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Stocks chosen and orders" }));
     expect(await within(line).findByText("This session's record can't be opened yet.")).toBeTruthy();
     expect(within(line).queryByRole("button")).toBeNull();
   });

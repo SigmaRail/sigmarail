@@ -5,13 +5,18 @@ pinned LEAN fork image's own launcher with ``--config`` at a file the runner wri
 
 * the stack's engine settings, the ClickHouse providers backtests use
   (``trading_lab/lean_config_template.json``), with the warehouse's connection;
-* the live environment block: the brokerage, the transaction handler and the data queue handler;
-* the paper account's key, secret and paper setting, under the names the brokerage reads;
+* the live environment block: LEAN's own paper broker and its transaction handler, and no data
+  queue handler, since the strategy asks for its own prices (ADR 0150 rule 2, ADR 0156);
+* the account's stated cash. LEAN's paper broker has no setting for the account type, which is
+  in the run package;
 * the algorithm, and the run identity as its ``parameters`` (from the staged project).
 
 The file is mode 600 in the deployment's mode-700 folder under the runner's root, mounted
 read-only into that deployment's container alone, written at every start and deleted when the
-container stops. Nothing logs it.
+container stops. Nothing logs it. It holds no broker key.
+
+The data updater's Alpaca key, for prices, is a file of its own beside the config, kept the same
+way. The container's environment holds only its path and the price source's name.
 
 Mounts are the ones the LEAN CLI gives a backtest: the project at ``/LeanCLI`` (with
 ``PYTHONPATH=/LeanCLI``), the output folder at ``/Results``, the data folder at ``/Lean/Data``
@@ -24,10 +29,12 @@ import json
 import os
 import shutil
 import socket
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from sigmarail_lab.live.alpaca import Keys
 
 PURPOSE_LABEL = "org.sigmarail.purpose"
 DEPLOYMENT_LABEL = "org.sigmarail.deployment"
@@ -37,23 +44,29 @@ ENVIRONMENT = "live-paper"
 #: Seconds a stop gives the engine before it is killed (ADR 0100 rule 2, amended).
 STOP_TIMEOUT = 60
 
-#: The brokerage's names, as SigmaRail/Lean.Brokerages.Alpaca reads them: its factory takes the
-#: key, secret and paper setting from these config keys, and LEAN finds the brokerage and data
-#: queue handler by the class name. The LEAN fork's image check starts the image with this
-#: config against a stand-in for Alpaca (sigmarail-brokerages/probe, #914).
-BROKERAGE = "AlpacaBrokerage"
-DATA_QUEUE_HANDLER = "AlpacaBrokerage"
-KEY_NAMES = {"key_id": "alpaca-api-key", "secret_key": "alpaca-api-secret"}
-PAPER_SETTING = "alpaca-paper-trading"
+#: LEAN's own paper broker, which needs no account (ADR 0150 rule 2, proven in #1572).
+BROKERAGE = "PaperBrokerage"
 
+#: The data key's file, as the data updater's own secret names and writes it
+#: (``sigmarail.credentials``), and the price source's name, in the container's environment.
+DATA_KEY_FILE = "alpaca-data-key.json"
+DATA_KEY_IN_CONTAINER = "/Lean/Launcher/alpaca-data-key.json"
+DATA_KEY_ENV = "SIGMARAIL_ALPACA_CREDENTIALS_FILE"
+PRICE_SOURCE_ENV = "SIGMARAIL_PAPER_PRICE_SOURCE"
+
+#: LEAN's files on disk alone, not the backtests' provider, which makes LEAN's split and dividend
+#: files from the warehouse. LEAN applies what those files list by itself, so a split or dividend
+#: would count twice: on paper only the harness applies them (ADR 0150 rules 3 and 8, #1581).
+#: Prices come from the session's file and the price source, so nothing else needs the warehouse here.
+DATA_PROVIDER = "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
 #: The engine settings backtests use, without secrets (as the backtest worker copies them).
 ENGINE_KEYS = (
-    "data-provider", "composite-data-providers", "data-channel-provider", "data-aggregator",
+    "data-channel-provider", "data-aggregator",
     "factor-file-provider", "map-file-provider", "cache-timeout-seconds", "initialization-timeout",
     "clickhouse-timeout-seconds", "clickhouse-data-mode", "clickhouse-materialize", "clickhouse-trace",
     "clickhouse-history-pad-days",
 )
-#: The live handlers, as the LEAN CLI's live environment has them.
+#: The live handlers, as LEAN's own ``live-paper`` environment has them.
 LIVE_HANDLERS = {
     "live-mode": True,
     "setup-handler": "QuantConnect.Lean.Engine.Setup.BrokerageSetupHandler",
@@ -61,7 +74,7 @@ LIVE_HANDLERS = {
     "data-feed-handler": "QuantConnect.Lean.Engine.DataFeeds.LiveTradingDataFeed",
     "real-time-handler": "QuantConnect.Lean.Engine.RealTime.LiveTradingRealTimeHandler",
     "history-provider": ["SubscriptionDataReaderHistoryProvider"],
-    "transaction-handler": "QuantConnect.Lean.Engine.TransactionHandlers.BrokerageTransactionHandler",
+    "transaction-handler": "QuantConnect.Lean.Engine.TransactionHandlers.BacktestingTransactionHandler",
 }
 
 
@@ -108,15 +121,17 @@ class ClickHouse:
                    password=(environ.get("CLICKHOUSE_PASSWORD") or "").strip())
 
 
-def engine_config(template: Mapping[str, Any], *, keys: Any, clickhouse: ClickHouse, deployment_id: str,
+def engine_config(template: Mapping[str, Any], *, cash: Sequence[Mapping[str, Any]],
+                  holdings: Sequence[Mapping[str, Any]], clickhouse: ClickHouse, deployment_id: str,
                   parameters: Mapping[str, str], algorithm_type: str) -> dict[str, Any]:
-    """The engine's whole config: nothing is merged in later."""
+    """The engine's whole config: nothing is merged in later. ``cash`` and ``holdings`` are the
+    account LEAN starts with, in LEAN's own shape."""
     config: dict[str, Any] = {k: template[k] for k in ENGINE_KEYS if k in template}
-    live = {**LIVE_HANDLERS, "live-mode-brokerage": BROKERAGE, "data-queue-handler": [DATA_QUEUE_HANDLER]}
-    for key in ("data-provider", "composite-data-providers"):
-        if key in config:
-            live[key] = config[key]  # the active environment's providers, as backtests set them
+    # In the environment too, where backtests set it.
+    live = {**LIVE_HANDLERS, "live-mode-brokerage": BROKERAGE, "data-queue-handler": [],
+            "data-provider": DATA_PROVIDER}
     config.update({
+        "data-provider": DATA_PROVIDER,
         "environment": ENVIRONMENT,
         "environments": {ENVIRONMENT: live},
         "algorithm-id": f"L-{deployment_id[:8]}",
@@ -138,9 +153,9 @@ def engine_config(template: Mapping[str, Any], *, keys: Any, clickhouse: ClickHo
         "clickhouse-database": clickhouse.database,
         "clickhouse-user": clickhouse.user,
         "clickhouse-password": clickhouse.password,
-        KEY_NAMES["key_id"]: keys.key_id,
-        KEY_NAMES["secret_key"]: keys.secret_key,
-        PAPER_SETTING: True,  # paper only (ADR 0099); the first cut has no live account
+        # LEAN reads both as JSON text.
+        "live-cash-balance": json.dumps(list(cash)),
+        "live-holdings": json.dumps(list(holdings)),
     })
     return config
 
@@ -154,18 +169,25 @@ def redact(text: str, secrets: list[str]) -> str:
 
 
 def write_config(tmp: Path, config: Mapping[str, Any]) -> Path:
+    return _write_private(tmp / CONFIG_FILE, config)
+
+
+def write_data_key(tmp: Path, keys: Keys) -> Path:
+    return _write_private(tmp / DATA_KEY_FILE, {"api_key": keys.key_id, "api_secret": keys.secret_key})
+
+
+def _write_private(path: Path, document: Mapping[str, Any]) -> Path:
     """Mode 600 from its creation; replaced whole at every start."""
-    path = tmp / CONFIG_FILE
     path.unlink(missing_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(config, handle)
+        json.dump(document, handle)
     return path
 
 
 #: Where the engine writes what Studio's monitor reads (#883): alerts and a copy of the
 #: sessions index, nothing else. The backend mounts the monitor tree read-only; it never mounts
-#: the deployments' folders, beside the engine configs that hold the keys.
+#: the deployments' folders, beside the engine configs and the data key.
 MONITOR_IN_CONTAINER = "/Monitor"
 
 
@@ -180,6 +202,8 @@ class EngineLaunch:
     output: Path
     storage: Path
     data_folder: Path
+    data_key: Path
+    price_source: str
     network: str | None = None
     oom_score_adj: int | None = None
     #: The deployment's own folder of the monitor tree (#883), the only one it can write there.
@@ -194,13 +218,15 @@ class EngineLaunch:
             "name": self.name,
             "command": ["--config", CONFIG_IN_CONTAINER],  # the image's entrypoint is the launcher
             "labels": {PURPOSE_LABEL: "live", DEPLOYMENT_LABEL: self.deployment_id},
-            "environment": {"PYTHONPATH": "/LeanCLI", "DOTNET_NOLOGO": "true", "DOTNET_CLI_TELEMETRY_OPTOUT": "true"},
+            "environment": {"PYTHONPATH": "/LeanCLI", "DOTNET_NOLOGO": "true", "DOTNET_CLI_TELEMETRY_OPTOUT": "true",
+                            DATA_KEY_ENV: DATA_KEY_IN_CONTAINER, PRICE_SOURCE_ENV: self.price_source},
             "volumes": {
                 str(self.project): {"bind": "/LeanCLI", "mode": "rw"},  # Python writes __pycache__
                 str(self.output): {"bind": "/Results", "mode": "rw"},
                 str(self.data_folder): {"bind": "/Lean/Data", "mode": "rw"},
                 str(self.storage): {"bind": "/Storage", "mode": "rw"},
                 str(self.config): {"bind": CONFIG_IN_CONTAINER, "mode": "ro"},
+                str(self.data_key): {"bind": DATA_KEY_IN_CONTAINER, "mode": "ro"},
             },
             "detach": True,
             "auto_remove": False,  # the runner reads its exit and log, then removes it
@@ -227,4 +253,5 @@ __all__ = [
     "redact",
     "wipe_tmp",
     "write_config",
+    "write_data_key",
 ]

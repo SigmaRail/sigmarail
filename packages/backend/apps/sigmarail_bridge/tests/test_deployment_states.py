@@ -53,7 +53,7 @@ def test_a_started_deployment_holds_a_slot_and_no_account_at_a_broker(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, runner_status=statuses.RUNNING)
     assert _agrees(setup, deployment_id) == {"ended": False, "holds_slot": True, "holds_account": False,
-                                             "sale_pending": False, "can_start": True, "can_sell": False}
+                                             "sale_pending": False, "can_start": True, "can_sell": True}
 
 
 @pytest.mark.parametrize(("runner_status", "ended", "pending"), [
@@ -61,13 +61,16 @@ def test_a_started_deployment_holds_a_slot_and_no_account_at_a_broker(setup):
     (statuses.STOPPED, True, True),
     (statuses.PARTIALLY_LIQUIDATED, True, False),
     (statuses.LIQUIDATION_FAILED, True, False),
+    (statuses.LIQUIDATION_UNKNOWN, True, False),
     (statuses.LIQUIDATED, True, False),
 ])
 def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, ended, pending):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, requested_action="stop_and_liquidate", runner_status=runner_status)
     assert _agrees(setup, deployment_id) == {"ended": ended, "holds_slot": False, "holds_account": False,
-                                             "sale_pending": pending, "can_start": True, "can_sell": False}
+                                             "sale_pending": pending, "can_start": True,
+                                             # A sale that is done can't be asked for again; any other can.
+                                             "can_sell": runner_status != statuses.LIQUIDATED}
 
 
 @pytest.mark.parametrize("runner_status", sorted(statuses.STATUSES | {""}))
@@ -112,7 +115,7 @@ def test_a_deployment_with_no_cash_and_type_on_record_cant_start_as_it_is(setup)
         approval_run_id="approval")
     states = _agrees(setup, "bare")
     assert states == {"ended": False, "holds_slot": False, "holds_account": False, "sale_pending": False,
-                      "can_start": False, "can_sell": False}
+                      "can_start": False, "can_sell": True}
 
 
 def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membership_factory):
@@ -170,3 +173,24 @@ def test_the_lists_queries_dont_grow_with_its_rows(setup):
     many, more_rows = count()
     assert (rows, more_rows) == (3, 11)
     assert many == few, (few, many)
+
+
+def test_a_deployment_serves_its_strategys_title_to_a_user_who_may_use_it(
+        setup, user_factory, tenant_membership_factory):
+    """Issue 1654: the Dashboard names a deployed strategy without matching it through finished
+    runs. No title, or a strategy the user can't use, reads ``None``: never the identifier."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    variables = {"tenantId": to_global_id("TenantType", setup.tenant.id), "id": deployment_id}
+    body = setup.api.post("/api/graphql/", {"query": LIST, "variables": variables}, format="json").json()
+    assert body["data"]["sigmarailLiveDeployments"]["deployments"][0]["strategy_title"] == "Leaders"
+    assert body["data"]["sigmarailLiveDeployment"]["strategy_title"] == "Leaders"
+
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant)
+    assert deployment_fields(row, other)["strategy_title"] is None
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    assert deployment_fields(row, other)["strategy_title"] == "Leaders"
+
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(title="")
+    assert deployment_fields(row, setup.user)["strategy_title"] is None

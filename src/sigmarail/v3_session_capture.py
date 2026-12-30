@@ -29,7 +29,8 @@ the cost rows), each sibling table the Universe query joins (ADR 0071 rule 2; th
 populate after the spine, so the spine's piece alone would let a capture read their fields as
 unknown), ``daily_prices`` (the price bars) and, for a strategy that reads the market,
 ``regime_signals_canonical``. ``actions`` isn't checked: a date without a dividend or split has
-no piece, which can't be told from one that isn't loaded. The
+no piece, which can't be told from one that isn't loaded. One that arrives after the file was
+written is found by reading the table again (:func:`find_late_actions`). The
 populate driver writes a table's date piece after it has written and fingerprinted that date's
 rows, and deletes a per-ticker table's date pieces before it rewrites them, so a missing piece
 means the date isn't loaded or is being rebuilt. The marker is read before and after the
@@ -64,7 +65,8 @@ from sigmarail_spec.lang.query import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
 from sigmarail.lang.query_sql import sibling_reads
-from sigmarail.v3_capture import BAR_TABLE, capture_date
+from sigmarail.v3_capture import BAR_TABLE, action_rows, capture_date
+from sigmarail_lab.v3.durable_files import append_line, sync_folder
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +104,15 @@ class Correction:
         now = "no date piece" if self.current is None else f"fp {self.current}"
         return (f"{self.data_date}: {self.table} was loaded again after the capture file was written "
                 f"(fp {self.recorded}, now {now}); the file stays")
+
+
+@dataclass(frozen=True)
+class LateAction:
+    """A ``dividend`` or ``split`` of the session ``data_date`` that its file doesn't have."""
+
+    data_date: str
+    ticker: str
+    action: str
 
 
 @dataclass(frozen=True)
@@ -219,14 +230,6 @@ def _read_checked(project: Path, data_date: str, expected: str) -> dict[str, Any
     return json.loads(data)
 
 
-def _fsync_dir(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
 def _write_once(path: Path, data: bytes) -> None:
     """Write ``path`` whole, or not at all; never over an existing file."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -240,31 +243,61 @@ def _write_once(path: Path, data: bytes) -> None:
         os.link(tmp, path)  # FileExistsError if the name exists: the file is never replaced
     finally:
         tmp.unlink()
-    _fsync_dir(path.parent)
+    sync_folder(path.parent)
+
+
+def _index_line(data_date: str, sha256: str) -> bytes:
+    return canonical_bytes({"date": data_date, "sha256": sha256})
 
 
 def _append_index(project: Path, data_date: str, sha256: str) -> None:
-    """Append the date's line and fsync it. A torn last line (a crash mid-append, #932) is cut
-    off first, so the new line starts a line of its own; complete lines are never touched. One
-    writer per deployment."""
+    """Append the date's line, on disk before this returns. A torn last line (a crash mid-append,
+    #932) is cut off first; complete lines are never touched. One writer per deployment."""
     path = _index_path(project)
-    line = json.dumps({"date": data_date, "sha256": sha256}, sort_keys=True, separators=(",", ":")) + "\n"
-    with path.open("a+b") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        if size:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                handle.seek(0)
-                content = handle.read()
-                kept = content.rfind(b"\n") + 1
-                logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
-                               content[kept:].decode("utf-8", errors="replace"))
-                handle.truncate(kept)
-        handle.write(line.encode("utf-8"))  # O_APPEND: at the end, after any cut
-        handle.flush()
-        os.fsync(handle.fileno())
-    if not size:
-        _fsync_dir(path.parent)  # a new index's name is on disk too
+    torn = append_line(path, _index_line(data_date, sha256))
+    if torn:
+        logger.warning("%s: cut a torn last line before appending %s: %r", path, data_date,
+                       torn.decode("utf-8", errors="replace"))
+
+
+# --- a backtest's files (ADR 0159) --------------------------------------------------------------
+
+#: The capture's sections keyed by data date; everything else describes the query.
+_DATED = ("members", "others", "market", "cost_rows", "classification")
+
+
+def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
+    """The capture's fields and statement hash with no dates, as a paper package's initial capture."""
+    return {name: {} if name in _DATED else value for name, value in capture.items()}
+
+
+def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:
+    """Write a backtest's whole capture as one file per data date and their index; return the
+    index's hash.
+
+    The files and the index lines are the ones this module's docstring describes, without what a
+    backtest leaves to LEAN (bars, dividends, splits, benchmark) and without ``loaded``. LEAN
+    starts only after this returns, and a run that stops here is run again from the start, so
+    nothing is synced to disk one file at a time. One date's rows are in memory at a time.
+    """
+    (Path(project) / CAPTURE_DIR).mkdir()
+    written = hashlib.sha256()
+    with _index_path(project).open("xb") as index:
+        for data_date in capture["members"]:
+            data = canonical_bytes({
+                name: ({data_date: value[data_date]} if data_date in value else {}) if name in _DATED else value
+                for name, value in capture.items()})
+            with capture_path(project, data_date).open("xb") as handle:
+                handle.write(data)
+            line = _index_line(data_date, file_hash(data)) + b"\n"
+            index.write(line)
+            written.update(line)
+    return "sha256:" + written.hexdigest()
+
+
+def index_hash(project: Path) -> str:
+    """The hash of the index's bytes: every file's date and hash, in order."""
+    return file_hash(_index_path(project).read_bytes())
 
 
 # --- the producer ----------------------------------------------------------------------------
@@ -365,6 +398,35 @@ def find_corrections(project: Path, client: Any) -> list[Correction]:
     return out
 
 
-__all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "NotLoaded",
-           "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections", "loaded_marker",
-           "marker_tables", "produce_session_capture", "read_index"]
+def find_late_actions(project: Path, held: Mapping[str, Iterable[str]], client: Any) -> list[LateAction]:
+    """The dividends and splits of written dates that arrived after the date's file (#1581): one per
+    date, ticker and action. ``held`` gives the tickers to look at for each date.
+
+    A dividend counts once its amount is known. An amount or ratio that only changed isn't a late one.
+    A date is passed over while ``daily_prices`` isn't loaded for it and the date before, since the
+    prices decide which session an action belongs to.
+    """
+    project = Path(project)
+    index = _indexed(project)
+    out: list[LateAction] = []
+    before: str | None = None
+    for day, sha in sorted(index.items()):
+        tickers, dates, before = sorted(held.get(day) or ()), {day, before or day}, day
+        if not tickers or any(BAR_TABLE not in loaded_marker(client, [BAR_TABLE], d) for d in sorted(dates)):
+            continue
+        written = _read_checked(project, day, sha)["actions"].get(day) or {}
+        current = action_rows(day, tickers, client=client)
+        for ticker in tickers:
+            for action in ("dividend", "split"):
+                if _count(current.get(ticker), action) > _count(written.get(ticker), action):
+                    out.append(LateAction(day, ticker, action))
+    return out
+
+
+def _count(rows: Iterable[Mapping[str, Any]] | None, action: str) -> int:
+    return sum(row["action"] == action and (action == "split" or row["value"] is not None) for row in rows or ())
+
+
+__all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "LateAction", "NotLoaded",
+           "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections",
+           "find_late_actions", "loaded_marker", "marker_tables", "produce_session_capture", "read_index"]

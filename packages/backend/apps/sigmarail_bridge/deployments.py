@@ -80,7 +80,9 @@ _VALIDATOR_REJECTED_NEXT = (
 #: never a code, field name or record number. ``detail`` keeps the technical reason.
 REFUSAL_WORDS = {
     "unknown_action": "Only start, stop, or stop and sell everything can be asked for.",
-    "deployment_limit": f"At most {MAX_RUNNING} paper deployments run at once. Stop one first.",
+    "deployment_limit": (f"At most {MAX_RUNNING} paper deployments run at once. A stop and sell that is waiting for another stop "
+                         f"and sell to finish counts as one of the {MAX_RUNNING}. Stop a deployment, or wait for the stop "
+                         "and sell to end, then start this one."),
     "strategy_already_deployed": ("This strategy already has a paper deployment running or starting. Stop that one "
                                   "before you start another."),
     "cash_missing": ("The deployment wasn't started because it has no starting cash. Enter an amount in US dollars, "
@@ -119,7 +121,6 @@ REFUSAL_WORDS = {
                                  + _VALIDATOR_MISSING_NEXT),
     "costs_not_stated": ("Not approved for paper yet: this run's trading costs haven't been stated. Run a new "
                          "backtest of this version; every new run states its trading costs."),
-    "sale_not_available": "This deployment can't be stopped and sold yet. You can stop it, which sells nothing.",
     "already_sold": "This deployment's positions were already sold. Nothing was changed.",
     "sale_pending": ("This deployment is still selling its positions. Starting it again cancels the sale; "
                      "confirm that to go ahead."),
@@ -211,6 +212,7 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
     return {
         "deployment_id": row.deployment_id,
         "ir_id": row.ir_id,
+        "strategy_title": reads.strategy_title(row.ir_id),
         "strategy_content_hash": row.strategy_content_hash,
         "strategy_content_saved_at": reads.saved_at(row),
         "approval_run_id": row.approval_run_id or None,
@@ -251,6 +253,10 @@ def holds_slot(row: WorkspaceDeploymentReference) -> bool:
     A stop request frees the slot at once; so does the runner reporting ``stopped`` or
     ``failed``. A deployment whose runner died without reporting keeps its slot until someone
     asks it to stop, which is always allowed.
+
+    A stop and sell holds none either, though its engine runs until the sale ends in SigmaRail's
+    own account (ADR 0150 rule 4): a person's exit never waits for a slot. The host runs one such
+    engine above its limit; each one more takes a start's place, which ``Reads.slots_held`` counts.
     """
     return row.requested_action == "start" and row.runner_status not in ENDED
 
@@ -348,6 +354,15 @@ def _slot_holders():
     return WorkspaceDeploymentReference.objects.filter(requested_action="start").exclude(runner_status__in=ENDED)
 
 
+def _own_sales_pending() -> list[Any]:
+    """Every stop and sell on this host that waits in SigmaRail's own account: its engine runs
+    until the sale ends. A sale at a broker needs no engine."""
+    rows = WorkspaceDeploymentReference.objects.filter(requested_action="stop_and_liquidate").exclude(
+        runner_status__in=SALE_DONE | SALE_NOT_DONE)
+    return [pk for pk, configuration in rows.values_list("pk", "configuration")
+            if not (isinstance(configuration, dict) and configuration.get("account_profile_id"))]
+
+
 class Reads:
     """One answer's reads for the request checks, each made once and kept (#958 point 3).
 
@@ -362,6 +377,7 @@ class Reads:
         self._strategies: dict[str, WorkspaceStrategyReference | None] = {}
         self._runs: dict[tuple[str, str], WorkspaceBacktestReference | None] = {}
         self._slots: list[Any] | None = None
+        self._sales: list[Any] = []
         self._strategy_slots: list[tuple[Any, str]] | None = None
         self._saved: dict[tuple[Any, str], str] = {}
         self._saved_read: set[tuple[str, str]] = set()
@@ -370,6 +386,12 @@ class Reads:
         if ir_id not in self._strategies:
             self._strategies[ir_id] = _accessible_strategy(self.tenant, self.user, ir_id)
         return self._strategies[ir_id]
+
+    def strategy_title(self, ir_id: str) -> str | None:
+        """The saved strategy's title, or ``None`` when this user can't use the strategy or it
+        has no title: a client says so; the identifier is never served in its place."""
+        strategy = self.strategy(ir_id)
+        return (strategy.title or None) if strategy is not None else None
 
     def approval_run(self, ir_id: str, run_id: str) -> WorkspaceBacktestReference | None:
         if (ir_id, run_id) not in self._runs:
@@ -396,9 +418,14 @@ class Reads:
         return self._saved.get((strategy.pk, row.strategy_content_hash))
 
     def slots_held(self, exclude_pk=None) -> int:
+        """The slots other deployments take from a start: one for each that holds a slot, and one
+        for each stop and sell waiting in SigmaRail's own account beyond the first, whose engine
+        runs above the limit (#1582)."""
         if self._slots is None:
             self._slots = list(_slot_holders().values_list("pk", flat=True))
-        return sum(1 for pk in self._slots if pk != exclude_pk)
+            self._sales = _own_sales_pending()
+        sales = sum(1 for pk in self._sales if pk != exclude_pk)
+        return sum(1 for pk in self._slots if pk != exclude_pk) + max(0, sales - 1)
 
     def strategy_holds_slot(self, ir_id: str, exclude_pk=None) -> bool:
         """Whether a deployment of this workspace's strategy ``ir_id``, other than ``exclude_pk``,
@@ -497,13 +524,13 @@ def sell_refusal(row: WorkspaceDeploymentReference, reads: Reads) -> Refusal | N
     runs the same checks (ADR 0103 rule 2). Selling places orders, so it needs the same access as
     a start (#896 review, point 2), and a done sale can't be asked for again (#917 review 1).
 
-    No sale is available yet: nothing can sell inside a simulated account from outside its engine.
-    The last line is the one place that says so; #1582 builds the sale and changes it."""
+    The sale itself is the engine's, inside its own simulated account: the runner asks it and
+    reports what it answers (ADR 0150 rule 4, #1582)."""
     if reads.strategy(row.ir_id) is None:
         return ("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
     if row.requested_action == "stop_and_liquidate" and row.runner_status in SALE_DONE:
         return ("already_sold", "The runner already reported this deployment liquidated.")
-    return ("sale_not_available", "stop_and_liquidate isn't available for a simulated account yet; use stop.")
+    return None
 
 
 def refusal_message(code: str) -> str:
@@ -533,7 +560,7 @@ def request_deployment_action(
     holds a slot. A start of an existing deployment re-checks the gate on that deployment's
     approval run, every time, and keeps the recorded account: stating another is refused. The user
     must be allowed to run the strategy (its owner, or it is shared or a template); so must a
-    stop-and-sell, which isn't available yet (``sell_refusal``). A plain stop needs only membership
+    stop-and-sell (``sell_refusal``). A plain stop needs only membership
     and always succeeds, which is how a slot is freed, and never replaces a pending stop-and-sell.
     A start never silently replaces a pending stop-and-sell: it is refused unless
     ``cancel_pending_sale`` says the person chose to cancel the sale (#909 finding 3). A start of

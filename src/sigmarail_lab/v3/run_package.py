@@ -32,6 +32,8 @@ RUN_PACKAGE_VERSION = 1
 #: LEAN parameters carry only run identity (ADR 0007, section 4.10).
 LEAN_PARAMETER_PATH = "sigmarail-run-package"
 LEAN_PARAMETER_SHA256 = "sigmarail-run-package-sha256"
+#: The hash of a backtest's capture/index.jsonl as the worker staged it (ADR 0159).
+LEAN_PARAMETER_INDEX_SHA256 = "sigmarail-capture-index-sha256"
 
 PACKAGE_FIELDS = frozenset({"kind", "version", "strategy", "params", "run_spec", "capture", "hashes"})
 RUN_SPEC_FIELDS = frozenset(
@@ -192,8 +194,9 @@ def _hashes_for(strategy: Any, params: Any, run_spec: Any, capture: Any, digests
             data = piece.encode("utf-8")
             for digest in digests:
                 digest.update(data)
-    # ADR 0014: the captured Universe rows are part of the run's identity. The package hash is
-    # over {"capture", "params", "run_spec", "strategy"}: the capture's text once for both.
+    # The package hash is over {"capture", "params", "run_spec", "strategy"}: the capture's text
+    # once for both. The capture has the query's fields and statement hash; its rows are in one file
+    # per date, outside these hashes (ADR 0099, ADR 0159). Only a package from before 0159 has rows.
     capture_digest, package = digests
     for name, value in (("params", params), ("run_spec", run_spec), ("strategy", strategy)):
         package.update(f',"{name}":'.encode())

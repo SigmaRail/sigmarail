@@ -1,6 +1,6 @@
 import type { RunCosts } from "./lib/runCosts";
 export type StudioMode = "screen" | "research" | "deploy" | "monitor";
-export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "market";
+export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "accounts" | "market";
 export type BacktestSubTab = "compose" | "runs" | "optimize" | "paper";
 
 export type ScreenSource = "preset" | "ir";
@@ -699,6 +699,8 @@ export type ExecutionProjectsResponse = {
 
 export type BacktestJobListItem = {
   job_id: string;
+  /** The saved strategy's title; null or absent when the strategy is gone or untitled. */
+  strategy_title?: string | null;
   phase?: RunPhase | null;
   sessions?: RunSessions | null;
   is_shared?: boolean;

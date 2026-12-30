@@ -529,8 +529,8 @@ def test_a_market_on_close_order_filled_inside_its_own_submission_takes_the_runs
     costs = parse_run_costs({"schema_version": 2, "commission": {"type": "lit", "value": 0},
                              "fees": {"type": "lit", "value": 0}, "slippage_bps": {"type": "lit", "value": 5},
                              "max_fill_quantity": {"type": "lit", "value": 1_000_000}})
-    algorithm._package = types.SimpleNamespace(strategy={}, params={}, capture={},
-                                               run_spec=types.SimpleNamespace(costs=costs))
+    algorithm._package = types.SimpleNamespace(strategy={}, params={}, run_spec=types.SimpleNamespace(costs=costs))
+    algorithm._runtime = types.SimpleNamespace(capture=Capture(fields=("ticker",), members={}), records=[])
     model = harness._daily_fill_model(algorithm, market=True)
     lean_order = _lean_order(harness, 1, 10)
     algorithm.Transactions.GetOrderById = lambda order_id: types.SimpleNamespace(Quantity=10, Tag="v3:e1")

@@ -95,10 +95,10 @@ def _moc_filled(harness, at, close_hour=16):  # noqa: F811
     hours = types.SimpleNamespace(
         GetNextMarketClose=lambda t, extended: datetime(t.year, t.month, t.day, close_hour, 0))
     algorithm = types.SimpleNamespace(
-        Time=at, _anchor="SPY", Securities={"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))},
+        _anchor="SPY", Securities={"SPY": types.SimpleNamespace(Exchange=types.SimpleNamespace(Hours=hours))},
         _orders={31: {"symbol": "AAA", "quantity": 10, "attach_stop": 44.0, "order_type": "moc",
                       "submitted_for": "2025-06-03"}},
-        _fills_since_decision=[types.SimpleNamespace(order_id=31)])
+        _fills_since_decision=[types.SimpleNamespace(order_id=31)], _now=lambda: at)
     return harness._LeanDesk(algorithm)
 
 

@@ -18,7 +18,7 @@ Report, in this order:
 - **Conflicts:** each as record path, the rule, and the `path:line` or issue text that breaks it. Say `none` if there are none.
 - **Principles:** each principle the change breaks, with `path:line`. Say `none` if there are none.
 - **Owner needed:** yes when the change removes, renames or redefines part of a surface in `contracts.md` without the owner's quoted yes, unless an accepted record already decided that removal (ADR 0066).
-- **Needs a record first:** yes or no. Yes when the change alters a strategy, expression, metric, query, rule, slot or run contract that no accepted record covers.
+- **Needs a record in the build:** yes or no. Yes when the change alters a strategy, expression, metric, query, rule, slot or run contract that no accepted record covers.
 - **Spec artifacts:** whether the change edits a path listed in `SOURCES` in `packages/sigmarail-spec/tools/build.py`, and so needs a lock refresh and regenerated documents.
 
 Keep it under 30 lines. Do not propose a design; say what the records allow.

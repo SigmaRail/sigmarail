@@ -19,6 +19,7 @@ import time
 from typing import Optional, Generator
 from django.conf import settings
 from django.core.cache import cache
+from django.db import connections
 from django.http import HttpResponse, StreamingHttpResponse
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
@@ -39,6 +40,54 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 # Tool Name Normalization - Convert PascalCase to snake_case
 # ============================================================================
+
+
+# How long the MCP server may take to finish an answer once it has started one. httpx's own
+# timeout is per read, so it never ends a stream that is held open and sent keep-alive bytes.
+UPSTREAM_ANSWER_SECONDS = 60.0
+
+
+class _BoundedBody(httpx.SyncByteStream):
+    """An answer's body that raises ``httpx.ReadTimeout`` when it is still arriving at ``ends``."""
+
+    def __init__(self, body, request, ends: float):
+        self._body, self._request, self._ends = body, request, ends
+
+    def __iter__(self):
+        for chunk in self._body:
+            yield chunk
+            if time.monotonic() >= self._ends:
+                raise httpx.ReadTimeout("The MCP server did not finish its answer in time", request=self._request)
+
+    def close(self):
+        self._body.close()
+
+
+def _bound_answer(response):
+    response.stream = _BoundedBody(response.stream, response.request, time.monotonic() + UPSTREAM_ANSWER_SECONDS)
+
+
+def _give_back_database(request):
+    """Close this thread's database connections before it waits on the MCP server.
+
+    The wait can last ``UPSTREAM_ANSWER_SECONDS``, and the MCP server answers by calling this
+    backend again on a connection of its own. Django opens a new connection at the next query.
+    A connection inside a transaction is left alone: closing it would lose the transaction.
+    """
+    for held in connections.all(initialized_only=True):
+        if not held.in_atomic_block:
+            held.close()
+
+
+def upstream_client(timeout: float = 60.0) -> httpx.Client:
+    """The client for every request to the MCP server: one whose answer always ends, and whose
+    thread holds no database connection while it waits.
+
+    The MCP server answers some requests with an event stream that it keeps open. A view that read
+    such an answer never returned, so its thread and that thread's database connection were never
+    given back, until PostgreSQL had none left (#1254).
+    """
+    return httpx.Client(timeout=timeout, event_hooks={"request": [_give_back_database], "response": [_bound_answer]})
 
 
 def normalize_tool_name(tool_name: str) -> str:
@@ -300,7 +349,7 @@ class MCPClient:
             payload["params"] = params
 
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with upstream_client() as client:
                 response = client.post(
                     f"{self.mcp_server_url}/mcp",
                     json=payload,
@@ -889,7 +938,7 @@ class MCPProxyView(APIView):
                     headers[protocol_header] = value
 
             # Make the request to MCP server
-            with httpx.Client(timeout=60.0) as client:
+            with upstream_client() as client:
                 response = client.post(
                     mcp_url,
                     json=mcp_request,
@@ -1425,7 +1474,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
         called_panel = None if named_panel else self._called_panel(mcp_request)
         upstream_url = plain_url + (f"?app={called_panel}" if called_panel else named_panel)
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with upstream_client() as client:
                 upstream = client.post(upstream_url, json=mcp_request, headers=headers)
                 if called_panel and method == "tools/call" and self._tool_not_found(upstream):
                     # The list then shows the ordinary tool of this name, if there is one, so call that.
@@ -1478,7 +1527,9 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 if protocol_header in upstream.headers:
                     proxied[protocol_header] = upstream.headers[protocol_header]
             return proxied
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as error:
+            # Names the request that the MCP server left unanswered or unfinished (#1254).
+            logger.warning("Apollo MCP request timed out: method=%s %s", method, type(error).__name__)
             return Response(
                 {"error": "AI assistant request timed out. Please try again."},
                 status=status.HTTP_504_GATEWAY_TIMEOUT,

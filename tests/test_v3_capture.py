@@ -91,16 +91,34 @@ class _FakeScreener:
         if "GROUP BY date" in sql:
             through = parameters["through"]
             return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
-        day = self.rows.get(parameters["as_of"], {})
         names = ["ticker", "closeunadj", "adv20_dollar"]
-        if "has(" in sql:
+        held = "has(" in sql
+        if "as_of" in parameters:
+            day = parameters["as_of"]
+            return _Result(names, [self.fields(day, t) for t in self.picked(day, parameters, held)])
+        # The range statements (ADR 0158): the same rows for every session of the range.
+        found = [(date.fromisoformat(day), t, i) for day in self.sessions(parameters)
+                 for i, t in enumerate(self.picked(day, parameters, held), start=1)]
+        if not held:
+            return _Result(["date", "ticker", "position"], found)
+        return _Result(["_sigmarail_date", "_sigmarail_ticker", *names],
+                       [(day, t, *self.fields(day.isoformat(), t)) for day, t, _ in found])
+
+    def sessions(self, parameters):
+        return [d for d in sorted(self.rows) if parameters["range_start"] <= d <= parameters["range_end"]]
+
+    def fields(self, as_of, ticker):
+        row = self.rows[as_of][ticker]
+        return ticker, row["closeunadj"], row["adv20_dollar"]
+
+    def picked(self, as_of, parameters, held):
+        day = self.rows.get(as_of, {})
+        if held:
             wanted = {t for v in parameters.values() if isinstance(v, list) for t in v}
-            picked = sorted(t for t in day if t in wanted)
-        else:
-            floor = next(v for k, v in parameters.items() if k not in {"as_of", "row_limit"})
-            picked = sorted((t for t in day if day[t]["adv20_dollar"] >= floor),
-                            key=lambda t: (-day[t]["adv20_dollar"], t))[: parameters.get("row_limit")]
-        return _Result(names, [(t, day[t]["closeunadj"], day[t]["adv20_dollar"]) for t in picked])
+            return sorted(t for t in day if t in wanted)
+        floor = next(v for k, v in parameters.items() if k not in {"as_of", "row_limit", "range_start", "range_end"})
+        return sorted((t for t in day if day[t]["adv20_dollar"] >= floor),
+                      key=lambda t: (-day[t]["adv20_dollar"], t))[: parameters.get("row_limit")]
 
 
 #: SPY's market row (ADR 0033); 2032-03-02 has none.
@@ -153,14 +171,13 @@ def test_capture_has_members_in_query_order_and_others_for_every_member_ticker()
     assert "market" not in capture and not any("regime_signals_canonical" in sql for sql, _ in client.calls)
     # The session listing never looks at the end session itself.
     assert client.calls[0][1] == {"through": "2032-03-03"}
-    # The others query keeps the fields, reads the population (rows passing where) with the
-    # held tickers, keeps only the tickers and has no limit (ADR 0041).
+    # The field rows keep the fields, read the population (rows passing where) with the run's
+    # tickers, keep only those tickers and have no limit (ADR 0041).
     others = [(sql, params) for sql, params in client.calls
               if "has(" in sql and "regime_signals_canonical" not in sql and "classification_pit" not in sql]
-    assert len(others) == 3  # one statement per decision date with a missing ticker
+    assert len(others) == 1  # one statement for the month (ADR 0158)
     assert all("LIMIT" not in sql and "s.adv20_dollar >= " in sql and '"_sigmarail_held"' in sql for sql, _ in others)
-    assert [next(v for v in params.values() if isinstance(v, list)) for _, params in others] == [
-        ["C", "D"], ["B", "D"], ["B", "C"]]
+    assert [next(v for v in params.values() if isinstance(v, list)) for _, params in others] == [["A", "B", "C", "D"]]
     # ADR 0047: each date's members, and those read without a point-in-time classification.
     assert capture["classification"] == {"2032-03-01": {"rows": 2, "not_pit": 0},
                                          "2032-03-02": {"rows": 2, "not_pit": 1},
@@ -273,14 +290,20 @@ class _WideScreener(_FakeScreener):
                            [(d.isoformat(), t, 50e6 + int(t[1:])) for d in parameters["dates"] for t in parameters["tickers"]])
         if "GROUP BY date" in sql:
             return _Result(["date"], [(date.fromisoformat(d),) for d in self.days if d <= parameters["through"]])
-        day = self.days.index(parameters["as_of"])
-        if "has(" in sql:
-            picked = next(v for v in parameters.values() if isinstance(v, list))
-        else:
-            first = 5 * day % len(self.tickers)
-            picked = self.tickers[first: first + 5]
-        return _Result(["ticker", "closeunadj", "adv20_dollar"],
-                       [(t, 10.0 + int(t[1:]) + day / 100, 50e6 + int(t[1:])) for t in picked])
+        return super().query(sql, parameters)
+
+    def sessions(self, parameters):
+        return [d for d in self.days if parameters["range_start"] <= d <= parameters["range_end"]]
+
+    def fields(self, as_of, ticker):
+        n = int(ticker[1:])
+        return ticker, 10.0 + n + self.days.index(as_of) / 100, 50e6 + n
+
+    def picked(self, as_of, parameters, held):
+        if held:
+            return next(v for v in parameters.values() if isinstance(v, list))
+        first = 5 * self.days.index(as_of) % len(self.tickers)
+        return self.tickers[first: first + 5]
 
 
 def _wide_capture(sessions: int) -> dict:
@@ -293,12 +316,13 @@ def _wide_capture(sessions: int) -> dict:
 
 def test_a_wide_capture_keeps_its_rows_out_of_memory(monkeypatch):
     """Issue #1331: the rows of every session were held as Python objects, about 18 GB for 2008-2026.
-    The peak counts, since that is what gets a worker killed: one session's rows, one cost
+    The peak counts, since that is what gets a worker killed: one field statement's rows, one cost
     statement's, and what Python has yet to collect. As objects these rows are about five times their text."""
     from sigmarail import v3_capture
     from sigmarail_lab.v3.run_package import canonical_json
 
     monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)  # of 400 sessions here
+    monkeypatch.setattr(v3_capture, "MAX_FIELD_ROWS", 600)  # two sessions of 300 tickers
 
     _wide_capture(2)  # what the queries cache is not the capture's
     gc.collect()
@@ -382,22 +406,22 @@ def test_a_strategy_that_reads_the_market_captures_its_market_rows():
     assert Capture.from_json(capture).market_row(date(2032, 3, 2)) is None
 
 
-def test_capture_reports_progress_per_decision_date_and_phase():
+def test_capture_reports_progress_per_statement_and_phase():
     """Issue #135: the worker shows which phase the capture is in and how many dates are done."""
     from sigmarail.v3_capture import build_capture
 
     calls = []
     build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS),
                   progress=lambda phase, done, total: calls.append((phase, done, total)))
-    assert calls == [("members", 0, 3), ("members", 1, 3), ("members", 2, 3), ("members", 3, 3),
-                     ("others", 0, 3), ("others", 1, 3), ("others", 2, 3), ("others", 3, 3)]
+    assert calls == [("members", 0, 3), ("members", 3, 3), ("others", 0, 3), ("others", 3, 3)]
+
 
 def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field_limit():
     """Issue #141: ClickHouse refuses more than ``http_max_fields`` (1000) query parameters."""
     from sigmarail.v3_capture import build_capture
 
     # 1500 tickers are members on 2032-03-01 and none of them on 2032-03-02, so the second
-    # date's others are 1500 tickers: still one statement with one list parameter.
+    # date's others are 1500 tickers: the run's 1501 are still one list parameter.
     tickers = [f"T{i:04d}" for i in range(1500)]
     rows = {
         "2032-03-01": {t: _row(10.0, 100e6) for t in tickers},
@@ -413,12 +437,12 @@ def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field
     assert [r["ticker"] for r in capture["members"]["2032-03-02"]] == ["Z"]
     assert sorted(capture["others"]["2032-03-02"]) == tickers
     others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql and "classification_pit" not in sql]
-    assert len(others_calls) == 2  # 03-02 (the 1500) and 03-01 (Z)
+    assert len(others_calls) == 1  # both dates are in one month
     # The classification counts are one statement too, with list parameters (ADR 0047).
     assert len([sql for sql, _ in client.calls if "classification_pit" in sql]) == 1
     # Every statement sends a handful of parameters, never one per ticker.
     assert max(len(params) for _, params in client.calls) < 10
-    assert sorted(len(v) for _, params in others_calls for v in params.values() if isinstance(v, list)) == [1, 1500]
+    assert sorted(len(v) for _, params in others_calls for v in params.values() if isinstance(v, list)) == [1501]
 
 
 # --- holding ranks (ADR 0041) ---------------------------------------------------------------
@@ -522,3 +546,191 @@ def test_a_fractional_limit_override_is_refused_before_the_capture_queries():
     with pytest.raises(DocumentError, match="sets the Universe limit"):
         build_capture(doc, {"max_names": 1.5}, start="2032-03-02", end="2032-03-04", client=client)
     assert client.calls == []
+
+
+# --- reading by month (ADR 0158) -------------------------------------------------------------
+
+#: Three months: a decision date in March, two in April, three in May (the last is the run's end).
+MONTHS_ROWS = {
+    "2032-03-31": {"A": _row(10.0, 100e6), "B": _row(20.0, 50e6), "C": _row(30.0, 30e6)},
+    "2032-04-01": {"A": _row(11.0, 100e6), "B": _row(21.0, 10e6), "C": _row(31.0, 60e6)},
+    "2032-04-30": {"A": _row(12.0, 1e6), "B": _row(22.0, 5e6)},
+    "2032-05-03": {"A": _row(13.0, 100e6), "B": _row(23.0, 90e6), "D": _row(41.0, 40e6)},
+    "2032-05-04": {"B": _row(24.0, 90e6), "D": _row(42.0, 95e6)},
+    "2032-05-05": {"B": _row(25.0, 90e6)},
+}
+MONTHS_MEMBERS = {"2032-03-31": ["A", "B"], "2032-04-01": ["A", "C"], "2032-04-30": [],
+                  "2032-05-03": ["A", "B"], "2032-05-04": ["D", "B"]}
+MONTHS_OTHERS = {"2032-03-31": ["C"], "2032-04-01": ["B"], "2032-04-30": ["A", "B"], "2032-05-03": ["D"]}
+MONTHS_RUN = {"start": "2032-04-01", "end": "2032-05-05"}
+
+
+def averaged_document() -> dict:
+    """The liquidity document with a 5-session average, which is read per date."""
+    doc = liquidity_document()
+    doc["universe"]["query"]["fields"]["avg"] = {
+        "type": "window", "fn": "mean", "of": ref("adv20_dollar"), "sessions": lit(5)}
+    return doc
+
+
+class _ShortOfMemory(_FakeScreener):
+    """Refuses, as ClickHouse does, a range statement over more than ``most`` sessions."""
+
+    def __init__(self, rows, most, message="Code: 241. DB::Exception: Query memory limit exceeded: would use 1.1 GiB. "
+                                           "(MEMORY_LIMIT_EXCEEDED)"):
+        super().__init__(rows)
+        self.most, self.message = most, message
+
+    def query(self, sql, parameters=None):
+        if "range_start" in (parameters or {}) and len(self.sessions(parameters)) > self.most:
+            self.calls.append((sql, dict(parameters)))
+            raise RuntimeError(self.message)
+        return super().query(sql, parameters)
+
+
+def _ranges(client) -> list[tuple[bool, str, str]]:
+    return [("has(" in sql, p["range_start"], p["range_end"]) for sql, p in client.calls if "range_start" in p]
+
+
+def _per_date_calls(client) -> list[tuple[bool, str]]:
+    return [("has(" in sql, p["as_of"]) for sql, p in client.calls if "as_of" in p]
+
+
+def _held_to(capture) -> dict:
+    return {d: list(rows) for d, rows in capture["others"].items()}
+
+
+def test_a_run_is_read_with_two_statements_for_each_month(caplog):
+    from sigmarail.v3_capture import build_capture
+
+    client = _FakeScreener(MONTHS_ROWS)
+    progress = []
+    with caplog.at_level("INFO", logger="sigmarail.v3_capture"):
+        capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client,
+                                progress=lambda *call: progress.append(call))
+
+    assert {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()} == MONTHS_MEMBERS
+    assert _held_to(capture) == MONTHS_OTHERS
+    # D joins in May: its rows of earlier months would be others, and it has none. A, from March,
+    # has one in April. Each month starts and ends at the run's own dates.
+    months = [("2032-03-31", "2032-03-31"), ("2032-04-01", "2032-04-30"), ("2032-05-03", "2032-05-04")]
+    assert _ranges(client) == [(False, *m) for m in months] + [(True, *m) for m in months]
+    assert _per_date_calls(client) == []
+    assert progress == [("members", 0, 5), ("members", 1, 5), ("members", 3, 5), ("members", 5, 5),
+                        ("others", 0, 5), ("others", 1, 5), ("others", 3, 5), ("others", 5, 5)]
+    assert [r.getMessage() for r in caplog.records] == ["Reading the Universe query for 5 sessions a month at a time"]
+
+
+def test_a_run_of_many_tickers_reads_fewer_dates_in_each_statement(monkeypatch):
+    from sigmarail import v3_capture
+
+    monkeypatch.setattr(v3_capture, "MAX_FIELD_ROWS", 7)  # four tickers over the run: one date a statement
+    client = _FakeScreener(MONTHS_ROWS)
+    capture = v3_capture.build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client)
+    assert [(a, b) for held, a, b in _ranges(client) if held] == [(d, d) for d in MONTHS_MEMBERS]
+    assert _held_to(capture) == MONTHS_OTHERS
+
+
+def test_a_query_that_averages_sessions_is_read_per_date_for_the_whole_run(caplog):
+    from sigmarail.v3_capture import build_capture
+
+    class Averages(_FakeScreener):
+        def query(self, sql, parameters=None):
+            result = super().query(sql, parameters)
+            if "as_of" in (parameters or {}):
+                result = _Result([*result.column_names, "avg"], [(*row, 1.5) for row in result.result_rows])
+            return result
+
+    client = Averages(MONTHS_ROWS)
+    progress = []
+    with caplog.at_level("INFO", logger="sigmarail.v3_capture"):
+        capture = build_capture(averaged_document(), {}, **MONTHS_RUN, client=client,
+                                progress=lambda *call: progress.append(call))
+    assert {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()} == MONTHS_MEMBERS
+    assert _held_to(capture) == MONTHS_OTHERS
+    assert _ranges(client) == []
+    assert _per_date_calls(client) == [(False, d) for d in MONTHS_MEMBERS] + [(True, d) for d in MONTHS_MEMBERS]
+    assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
+    assert [r.getMessage() for r in caplog.records] == [
+        "Reading the Universe query for 5 sessions one session at a time, because of this query: it reads the average "
+        "of adv20_dollar over the last 5 sessions, which can differ in the last digit"]
+
+
+def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):
+    """No query is refused over a range and accepted per date today, so the refusal is raised here."""
+    from sigmarail import universe_v3
+    from sigmarail.lang.sql import SqlLoweringError
+    from sigmarail.v3_capture import build_capture
+
+    def refuse(*_, **__):
+        raise SqlLoweringError("not over a range")
+
+    monkeypatch.setattr(universe_v3, "held_rows_range_to_sql", refuse)
+    client = _FakeScreener(MONTHS_ROWS)
+    capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client)
+    assert _held_to(capture) == MONTHS_OTHERS
+    assert _ranges(client) == [] and len(_per_date_calls(client)) == 10
+
+
+@pytest.mark.parametrize("most, ranges, per_date", [
+    # April and May don't fit whole, and each of their dates does.
+    (1, [("2032-03-31", "2032-03-31"), ("2032-04-01", "2032-04-30"), ("2032-04-01", "2032-04-01"),
+         ("2032-04-30", "2032-04-30"), ("2032-05-03", "2032-05-04"), ("2032-05-03", "2032-05-03"),
+         ("2032-05-04", "2032-05-04")], []),
+    # Not even one date fits: each is read with the per-date statements.
+    (0, [("2032-03-31", "2032-03-31"), ("2032-04-01", "2032-04-30"), ("2032-04-01", "2032-04-01"),
+         ("2032-04-30", "2032-04-30"), ("2032-05-03", "2032-05-04"), ("2032-05-03", "2032-05-03"),
+         ("2032-05-04", "2032-05-04")],
+     [(False, d) for d in MONTHS_MEMBERS]
+     + [(held, d) for d in MONTHS_MEMBERS for held in (False, True)]),
+])
+def test_a_month_clickhouse_has_no_memory_for_is_read_in_smaller_pieces(most, ranges, per_date):
+    from sigmarail.v3_capture import build_capture
+    from sigmarail_lab.v3.run_package import content_hash
+
+    whole = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=_FakeScreener(MONTHS_ROWS))
+    client = _ShortOfMemory(MONTHS_ROWS, most)
+    progress = []
+    capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client,
+                            progress=lambda *call: progress.append(call))
+    assert _ranges(client) == [(False, *r) for r in ranges] + [(True, *r) for r in ranges]
+    assert _per_date_calls(client) == per_date
+    assert content_hash(capture) == content_hash(whole)
+    assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
+
+
+def test_any_other_clickhouse_error_ends_the_run_at_once():
+    from sigmarail.v3_capture import build_capture
+
+    client = _ShortOfMemory(MONTHS_ROWS, 0, "Code: 159. DB::Exception: Timeout exceeded. (TIMEOUT_EXCEEDED)")
+    with pytest.raises(RuntimeError, match="Timeout exceeded"):
+        build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client)
+    assert _ranges(client) == [(False, "2032-03-31", "2032-03-31")]
+
+
+def test_a_cancelled_run_stops_after_the_statement_it_is_on():
+    from sigmarail.v3_capture import build_capture
+
+    class Stopped(Exception):
+        pass
+
+    def progress(phase, done, total):
+        if done:
+            raise Stopped
+
+    client = _FakeScreener(MONTHS_ROWS)
+    with pytest.raises(Stopped):
+        build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client, progress=progress)
+    assert _ranges(client) == [(False, "2032-03-31", "2032-03-31")]
+
+
+def test_data_that_changes_between_the_two_statements_ends_the_run():
+    from sigmarail.v3_capture import build_capture
+
+    class Changing(_FakeScreener):
+        def picked(self, as_of, parameters, held):
+            found = super().picked(as_of, parameters, held)
+            return [t for t in found if t != "C"] if held else found
+
+    with pytest.raises(RuntimeError, match="The market data for 2032-04-01 changed while"):
+        build_capture(liquidity_document(), {}, **MONTHS_RUN, client=Changing(MONTHS_ROWS))

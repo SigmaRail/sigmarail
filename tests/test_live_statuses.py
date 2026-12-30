@@ -21,6 +21,7 @@ CLASSIFIED = {
     statuses.LIQUIDATED: (True, True, False),
     statuses.PARTIALLY_LIQUIDATED: (True, False, True),
     statuses.LIQUIDATION_FAILED: (True, False, True),
+    statuses.LIQUIDATION_UNKNOWN: (True, False, True),
 }
 SETS = ("ENDED", "SALE_DONE", "SALE_NOT_DONE")
 
@@ -32,7 +33,8 @@ def _constants() -> dict[str, str]:
 def test_the_module_names_each_status_the_issue_lists_and_nothing_else():
     assert set(_constants().values()) == statuses.STATUSES == {
         "running", "starting", "waiting_slot", "clock_skew", "clock_alert", "start_failed",
-        "stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed"}
+        "stopped", "failed", "liquidated", "partially_liquidated", "liquidation_failed",
+        "liquidation_unknown"}
     assert len(_constants()) == len(statuses.STATUSES)  # one name per status
 
 
@@ -53,22 +55,36 @@ def test_the_module_imports_nothing_from_lean_or_docker():
     assert [getattr(node, "module", None) for node in imported] == ["__future__"]
 
 
-def _report_calls() -> list[ast.Call]:
-    tree = ast.parse(inspect.getsource(paper_runner))
+def _self_calls(tree: ast.AST, method: str) -> list[ast.Call]:
     return [node for node in ast.walk(tree)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-            and node.func.attr == "_report"
+            and node.func.attr == method
             and isinstance(node.func.value, ast.Name) and node.func.value.id == "self"]
 
 
+def _reported_statuses() -> list[ast.expr]:
+    """The status each report names. ``_sale_ended`` reports the status its caller gives it, so
+    what its callers pass is read in place of that one report."""
+    tree = ast.parse(inspect.getsource(paper_runner))
+    ended = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_sale_ended")
+    position = [arg.arg for arg in ended.args.args].index("status") - 1  # self isn't passed
+    passed_on = _self_calls(ended, "_report")
+    assert [ast.unparse(call.args[1]) for call in passed_on] == ["status"]
+    stores = [node for node in ast.walk(ended)
+              if isinstance(node, ast.Name) and node.id == "status" and isinstance(node.ctx, ast.Store)]
+    assert not stores, "_sale_ended reports the status it was given, unchanged"
+    direct = [call.args[1] for call in _self_calls(tree, "_report") if ast.dump(call, include_attributes=True)
+              != ast.dump(passed_on[0], include_attributes=True)]
+    return direct + [call.args[position] for call in _self_calls(tree, "_sale_ended")]
+
+
 def test_the_runner_reports_only_the_modules_constants():
-    calls = _report_calls()
-    assert calls, "the runner reports through self._report"
+    named = _reported_statuses()
+    assert named, "the runner reports through self._report"
     reported = set()
-    for call in calls:
-        status = call.args[1]
-        assert isinstance(status, ast.Name), f"line {call.lineno}: a status is reported as a literal"
-        assert status.id in _constants(), f"line {call.lineno}: {status.id} isn't a statuses constant"
+    for status in named:
+        assert isinstance(status, ast.Name), f"line {status.lineno}: a status is reported as a literal"
+        assert status.id in _constants(), f"line {status.lineno}: {status.id} isn't a statuses constant"
         assert getattr(paper_runner, status.id) is getattr(statuses, status.id)
         reported.add(getattr(statuses, status.id))
     # Every status the module names is one the runner writes.
