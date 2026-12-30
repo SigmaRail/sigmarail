@@ -78,6 +78,17 @@ def test_every_session_is_evaluated_and_a_matched_exclude_wins():
     assert rows["BBB"]["row"]["rs_rating"] == 90
 
 
+def test_a_session_a_needed_table_lacks_is_left_out():
+    """A price table a day behind would show that day's members as none (#1682)."""
+    def held(query, sessions, run, params):
+        return {date(2025, 6, 4): ("screener_split_prices_daily", date(2025, 6, 4))}
+
+    with patch("sigmarail.universe_v3_results.unloaded_sessions", held):
+        result = _preview(_with_exclude(example("trend-template-breakout")))
+    assert [p["last_session"] for p in result["points"]] == ["2025-06-02", "2025-06-03"]
+    assert result["members"]["as_of"] == "2025-06-03"
+
+
 def test_an_unknown_condition_doesnt_match():
     result = _preview(_with_exclude(example("trend-template-breakout")), as_of="2025-06-02")
     ccc = next(r for r in result["members"]["rows"] if r["ticker"] == "CCC")
