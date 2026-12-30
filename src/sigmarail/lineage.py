@@ -99,6 +99,10 @@ CHUNK_EARLY_DAYS = 31
 SELF_REACH_ROUNDS = 400
 
 QUERY_SETTINGS = {"join_use_nulls": 0}
+
+#: The latest sessions a ``--recent`` run looks at to find where to start. Three weeks: a weekly
+#: table's latest row is the Monday of its last closed week, up to ten sessions back.
+RECENT_SESSIONS = 15
 #: Pieces in one slice of a per-ticker transform's check (ADR 0141 rule 3).
 SLICE_PIECES = 70_000
 #: Times one slice is cut in two after it passed its own memory limit, before the failure stands:
@@ -815,6 +819,46 @@ def rewrite_inputs_sql(node: Node, inputs: Sequence[SourceInput], part: Optional
     )
 
 
+def recent_start(client, nodes: Sequence[Node], log: Callable[[str], None], settings=None) -> date:
+    """The date a ``--recent`` run starts from: the first session some table has not completed.
+
+    Only the latest :data:`RECENT_SESSIONS` sessions of ``sep`` are looked at. A date-grain table
+    has completed a session it has a state row for; any other table, the sessions up to its latest
+    row. A table that has not completed even the oldest of them is far behind (or empty): it is
+    named in the log and does not set the start, so it cannot widen the run to its whole history.
+    The start is moved back to its week's Monday, where a weekly table dates its row.
+    """
+    sessions = ("(SELECT DISTINCT date FROM sep WHERE date > (SELECT max(date) FROM sep) - 60 "
+                f"ORDER BY date DESC LIMIT {RECENT_SESSIONS})")
+    merged = {**dict(settings or {}), **QUERY_SETTINGS}
+
+    def ask(sql: str) -> tuple:
+        return client.query(sql, settings=merged).result_rows[0]
+
+    oldest, latest, count = ask(f"SELECT min(date), max(date), count() FROM {sessions}")
+    if not count:
+        raise RuntimeError("sep has no rows, so there are no recent dates to populate: load the prices first")
+    first_missing: Dict[str, date] = {}
+    for node in nodes:
+        if not node.date_column:
+            continue  # a table without dates is one piece, rebuilt whenever it is stale
+        if node.kind == "date":
+            missing = f"date NOT IN (SELECT period_start {_state(node.target, 'date')})"
+        else:
+            missing = (f"date > (SELECT max(toDate({quote_identifier(node.date_column)})) "
+                       f"FROM {quote_identifier(node.target)})")
+        first = ask(f"SELECT minOrNull(date) FROM {sessions} WHERE {missing}")[0]
+        if first is not None:
+            first_missing[node.target] = first
+    behind = sorted(target for target, first in first_missing.items() if first == oldest)
+    if behind:
+        log(f"🧭 No complete session since {oldest} or earlier in: {', '.join(behind)}. "
+            "This run builds only their recent pieces; the older ones wait for the history run.")
+    start = min((first for first in first_missing.values() if first != oldest),
+                default=oldest if behind else latest)
+    return start - timedelta(days=start.weekday())
+
+
 def summarise(counts: Mapping[str, int]) -> str:
     """``12 stale: new 10, input 2 (sep 2)`` for the plan and the run log."""
     groups: Dict[str, int] = defaultdict(int)
@@ -1253,9 +1297,13 @@ class Driver:
 
     # -- run --
 
-    def run(self, manual: Optional[Tuple[date, date, Optional[Sequence[str]]]] = None) -> List[NodeResult]:
+    def run(self, manual: Optional[Tuple[date, date, Optional[Sequence[str]]]] = None,
+            since: Optional[date] = None) -> List[NodeResult]:
         """Rebuild what is stale, or with ``manual`` (start, end, tickers) the pieces that range
         overlaps, widened to whole pieces, whether stale or not.
+
+        With ``since``, only the stale pieces that reach that date or a later one: older stale
+        pieces and orphans keep their state, so the next run without ``since`` finds them.
 
         ``self.results`` keeps what each transform did; when one stops on an error, it keeps what
         that transform did so far, marked failed, and the error goes on to the caller."""
@@ -1266,7 +1314,7 @@ class Driver:
             result = NodeResult(node.target, {}, failed=True)
             results.append(result)
             try:
-                self._run_node(node, manual, result)
+                self._run_node(node, manual, result, since)
             finally:
                 result.seconds = time.monotonic() - started
                 result.retries = self.pop.retries - retries_before
@@ -1277,7 +1325,7 @@ class Driver:
             self._hook("transform_done", node)
         return results
 
-    def _run_node(self, node: Node, manual, result: NodeResult) -> None:
+    def _run_node(self, node: Node, manual, result: NodeResult, since: Optional[date] = None) -> None:
         """One transform's stale pieces, chunk by chunk; ``result`` counts as it goes.
 
         The pieces and the chunks are rows of ``lineage_work`` (ADR 0127): a survey round holds
@@ -1287,8 +1335,9 @@ class Driver:
         inputs = self._inputs(node)
         date_ranges: List[Tuple[date, date]] = []
         survey = next_round(self.client, self.build_text, node.target)
+        restrict = f"period_end >= {date_literal(since)}" if since and node.kind != "table" else None
         if manual is None:
-            self._survey_stale(node, inputs, survey)
+            self._survey_stale(node, inputs, survey, restrict=restrict)
             counts = {c: n for c, n in work_counts(self.client, self.build_text, node.target, survey).items() if c}
             if counts.get("orphan"):
                 date_ranges += self._delete_orphans(node, survey, counts["orphan"])
@@ -1306,7 +1355,7 @@ class Driver:
         self.log(f"🧱 {node.target}: {summarise(counts)}")
         planned = self._run_round(node, inputs, survey, result, date_ranges)
         if node.lineage.self_reach and node.per_ticker and planned:
-            self._follow_self_reach(node, inputs, planned, result, date_ranges)
+            self._follow_self_reach(node, inputs, planned, result, date_ranges, restrict)
         if node.date_pieces:
             self._refresh_date_pieces(node, date_ranges)
 
@@ -1317,16 +1366,17 @@ class Driver:
         )
 
     def _survey_stale(self, node: Node, inputs, round_: int, *, orphans: bool = True,
-                      tickers: Optional[str] = None) -> None:
+                      tickers: Optional[str] = None, restrict: Optional[str] = None) -> None:
         """Store a node's stale pieces as a survey round, slice by slice (ADR 0141 rule 3).
 
         A slice cut in two after a memory failure may store a piece again: the row replaces
-        itself. ``tickers`` keeps the check to those tickers (rule 4).
+        itself. ``tickers`` keeps the check to those tickers (rule 4), and ``restrict`` to those
+        expected pieces, without orphans.
         """
         settings = {**dict(self.settings), **QUERY_SETTINGS}
 
         def run(client, part):
-            sql = staleness_sql(node, inputs, orphans=orphans, part=part, tickers=tickers)
+            sql = staleness_sql(node, inputs, orphans=orphans, part=part, tickers=tickers, restrict=restrict)
             client.command(survey_sql(sql, self.build_text, node.target, round_), settings=settings)
 
         each_slice(self.client, node, inputs, run, self.settings, tickers=tickers)
@@ -1372,19 +1422,20 @@ class Driver:
         return planned
 
     def _follow_self_reach(self, node: Node, inputs, planned: int, result: NodeResult,
-                           ranges: List[Tuple[date, date]]) -> None:
+                           ranges: List[Tuple[date, date]], restrict: Optional[str] = None) -> None:
         """Rebuild the pieces a rebuilt piece stales through the view's own previous row.
 
         Each pass surveys the staleness of the tickers the round before rebuilt and rebuilds what
         it finds, in date order: a piece whose stored values changed stales the next piece, and
         one whose values did not ends its ticker's cascade (ADR 0124 rule 3, ADR 0068 rule 6).
+        ``restrict`` keeps a date-limited run to its own pieces.
         """
         carried = f"input:{node.target}"
         for _ in range(SELF_REACH_ROUNDS):
             rebuilt = (f"SELECT ticker FROM lineage_work WHERE "
                        f"{work_where(self.build_text, node.target, planned)} AND chunk_no > 0")
             survey = planned + 1
-            self._survey_stale(node, inputs, survey, orphans=False, tickers=rebuilt)
+            self._survey_stale(node, inputs, survey, orphans=False, tickers=rebuilt, restrict=restrict)
             found = work_counts(self.client, self.build_text, node.target, survey)
             if not found:
                 return
@@ -1466,16 +1517,28 @@ class Driver:
                     settings={"mutations_sync": 2},
                 )
         stored = self._fingerprint(node, chunk_rows(node, written))
-        if any(key not in recorded_inputs for key in stored):
-            # Pieces the view wrote before the chunk: their inputs. The keys are those of the
-            # rows in the written range, as stored: such a piece may have no state yet (an
-            # orphan's state was deleted), so it is not among the expected pieces.
+        # Pieces the view wrote into before the chunk, which this chunk did not rebuild. One with a
+        # state row keeps the inputs and code recorded there: if it was stale it stays stale, so a
+        # date-limited run does not hide it from the next run.
+        earlier = {key for key in stored if key not in recorded_inputs}
+        kept = self._recorded(node, chunk, written) if earlier else {}
+        if not earlier <= set(kept):
+            # Those without one: an expected piece was never built, and stays out of build_state. Any
+            # other (its ticker's first week, or an orphan whose state was deleted) holds only what
+            # this run wrote, so its inputs are read now. The keys are those of the stored rows.
+            before = (f"period_end >= {date_literal(written.start)} AND period_start < {date_literal(chunk.start)}")
+            unbuilt = {tuple(row[:3]) for row in self._chunk_check(node, inputs, chunk, restrict=before, orphans=False)}
             keys = fpm._piece_keys_sql(node.target, node.kind, self.effective, node.date_column,
                                        False, chunk_rows(node, written))
             written_pieces = ("SELECT _ticker AS ticker, _period_start AS period_start, "
                               f"_period_end AS period_end FROM ({keys})")
             for row in self._chunk_check(node, inputs, chunk, pieces=written_pieces, all_rows=True):
-                recorded_inputs.setdefault(tuple(row[:3]), dict(row[4]))
+                key = tuple(row[:3])
+                if key in earlier and key not in kept:
+                    if key in unbuilt:
+                        del stored[key]
+                    else:
+                        recorded_inputs[key] = dict(row[4])
         # 5. The state rows, in two inserts so that a test can stop between them.
         empty = self._empty_fp()
         empty_cols = {fpm.column_set_key(s): empty for s in node.column_sets}
@@ -1483,8 +1546,8 @@ class Driver:
         for key in sorted(set(recorded_inputs) | set(stored)):
             fp, fp_cols = stored.get(key) or (empty, empty_cols)
             build = self.build_text if key in stored else ""
-            state.append([node.target, node.kind, *key, fp, fp_cols, node.code_fp,
-                          recorded_inputs.get(key, {}), build])
+            code, inputs_read = kept.get(key) or (node.code_fp, recorded_inputs.get(key, {}))
+            state.append([node.target, node.kind, *key, fp, fp_cols, code, inputs_read, build])
         half = len(state) // 2
         for part, batch in enumerate((state[:half], state[half:])):
             if part == 1:
@@ -1492,8 +1555,19 @@ class Driver:
             if batch:
                 self.client.insert("build_state", batch, column_names=STATE_COLUMNS)
         if node.lineage.self_reach and node.per_ticker:
-            self._record_self_inputs(node, inputs, state, written)
+            self._record_self_inputs(node, inputs, [row for row in state if tuple(row[2:5]) not in kept], written)
         return written
+
+    def _recorded(self, node: Node, chunk: Chunk, written: Chunk) -> Dict[Key, Tuple[int, Dict[str, int]]]:
+        """The code and input fingerprints recorded for the pieces from ``written`` up to ``chunk``."""
+        where = (f"kind = {quote_string(node.kind)} AND period_end >= {date_literal(written.start)} "
+                 f"AND period_start < {date_literal(chunk.start)}")
+        if chunk.scoped and chunk.work is not None:
+            where += f" AND ticker IN ({chunk.work.tickers()})"
+        return {tuple(row[:3]): (row[3], dict(row[4])) for row in self.client.query(
+            f"SELECT ticker, period_start, period_end, code_fp, input_fp FROM build_state FINAL "
+            f"WHERE `table` = {quote_string(node.target)} AND {where}", settings=dict(self.settings),
+        ).result_rows}
 
     def _record_self_inputs(self, node: Node, inputs, state: List[list], written: Chunk) -> None:
         """Record, for each piece of the chunk, the previous piece the chunk itself just stored.

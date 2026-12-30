@@ -19,6 +19,7 @@ def _run_daily_update(
     fail_intraday: int = 0,
     fail_fred: int = 0,
     populate_exit: int = 0,
+    history_exit: int = 0,
     audit: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     fake_bin = tmp_path / "bin"
@@ -42,7 +43,8 @@ def _run_daily_update(
     _fake_command(
         fake_bin / "sigmarail-populate",
         'case "$*" in *--audit*) echo audit >> "$SIGMARAIL_UPDATE_CALL_LOG"; exit 0;; esac; '
-        'echo populate >> "$SIGMARAIL_UPDATE_CALL_LOG"; exit "${POPULATE_EXIT:-0}"',
+        'echo "populate $*" >> "$SIGMARAIL_UPDATE_CALL_LOG"; '
+        'case "$*" in *--history*) exit "${HISTORY_EXIT:-0}";; esac; exit "${POPULATE_EXIT:-0}"',
     )
     calls = tmp_path / "calls.log"
     env = os.environ.copy()
@@ -61,6 +63,7 @@ def _run_daily_update(
             "FAIL_FRED": str(int(fail_fred)),
             "SIGMARAIL_ALPACA_CREDENTIALS_FILE": "",
             "POPULATE_EXIT": str(populate_exit),
+            "HISTORY_EXIT": str(history_exit),
             # The weekly audit runs today when asked for, else on no day.
             "SIGMARAIL_LINEAGE_AUDIT_WEEKDAY": str(datetime.now().isoweekday()) if audit else "",
         }
@@ -73,14 +76,18 @@ def _run_daily_update(
     return subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True, check=False)
 
 
+RECENT_CALL = "populate --recent --metrics all --mode prod"
+HISTORY_CALL = "populate --history --metrics all --mode prod"
 FRED_CALL = "fred -m sigmarail.features.macro rates --mode prod --write"
 
 
-def test_daily_update_runs_load_then_populate_then_fred_rates(tmp_path):
+def test_daily_update_runs_recent_dates_then_rates_then_history(tmp_path):
     result = _run_daily_update(tmp_path)
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate", FRED_CALL]
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
+        "load", RECENT_CALL, FRED_CALL, HISTORY_CALL,
+    ]
     assert "Completed: FRED rates" in result.stdout
 
 
@@ -101,15 +108,16 @@ def test_daily_update_skips_populate_after_load_failure(tmp_path):
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load"]
 
 
-def test_daily_update_loads_alpaca_bars_last_when_credentials_are_granted(tmp_path):
+def test_daily_update_loads_alpaca_bars_before_history_when_credentials_are_granted(tmp_path):
     result = _run_daily_update(tmp_path, alpaca_credentials="{}")
 
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
         "load",
-        "populate",
+        RECENT_CALL,
         FRED_CALL,
         "intraday -m sigmarail.intraday_bars alpaca --mode prod --recent-days 7 --skip-if-unconfigured --write",
+        HISTORY_CALL,
     ]
 
 
@@ -128,7 +136,9 @@ def test_fred_rates_failure_warns_without_failing_the_sharadar_update(tmp_path):
     assert "Failed: FRED rates (exit 1)" in result.stderr
     assert "completed successfully" in result.stdout
     # The later Alpaca step still runs.
-    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()[-1].startswith("intraday ")
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()[-2:] == [
+        INTRADAY_CALL, HISTORY_CALL,
+    ]
     assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
         'display notification "FRED rates failed to load; Sharadar data is updated" '
         'with title "SigmaRail update warning"',
@@ -143,7 +153,9 @@ def test_the_audit_runs_after_a_populate_that_succeeded(tmp_path):
     result = _run_daily_update(tmp_path, audit=True)
 
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ["load", "populate", "audit", FRED_CALL]
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
+        "load", RECENT_CALL, "audit", FRED_CALL, HISTORY_CALL,
+    ]
 
 
 def test_a_failed_populate_still_loads_rates_and_bars_then_exits_2(tmp_path):
@@ -151,8 +163,8 @@ def test_a_failed_populate_still_loads_rates_and_bars_then_exits_2(tmp_path):
 
     assert result.returncode == 2
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
-        "load", "populate", FRED_CALL, INTRADAY_CALL,
-    ], "no audit after a failed populate"
+        "load", RECENT_CALL, FRED_CALL, INTRADAY_CALL,
+    ], "no audit and no history run after a failed recent run"
     assert "Failed: Derived metrics population (exit 1)" in result.stderr
     assert "completed successfully" not in result.stdout
     assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
@@ -166,8 +178,8 @@ def test_a_populate_that_finds_the_lock_held_is_skipped_and_exits_3(tmp_path):
 
     assert result.returncode == 3
     assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == [
-        "load", "populate", FRED_CALL, INTRADAY_CALL,
-    ], "no audit while another populate writes"
+        "load", RECENT_CALL, FRED_CALL, INTRADAY_CALL,
+    ], "no audit and no history run while another populate writes"
     assert "Skipped: Derived metrics population, because another populate holds the lock." in result.stdout
     assert "Failed: Derived metrics population" not in result.stderr
     assert "completed successfully" not in result.stdout
@@ -191,4 +203,45 @@ def test_exit_75_from_another_step_is_a_failure_not_a_skip(tmp_path):
         'display notification "Alpaca five-minute bars failed; Sharadar data is updated" '
         'with title "SigmaRail update warning"',
         'display notification "Sharadar data and metrics updated" with title "SigmaRail update complete"',
+    ]
+
+
+ALL_CALLS = ["load", RECENT_CALL, FRED_CALL, INTRADAY_CALL, HISTORY_CALL]
+
+
+def test_a_history_run_held_for_approval_does_not_fail_the_night(tmp_path):
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", history_exit=76)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ALL_CALLS
+    assert "Held: Derived history rebuild, because it needs the owner's approval." in result.stdout
+    assert "Failed:" not in result.stderr
+    assert "completed successfully" in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "Recent dates are updated. The history rebuild is over its limit and needs the owner\'s '
+        'approval; the log has the counts." with title "SigmaRail history rebuild needs approval"',
+    ]
+
+
+def test_a_failed_history_run_says_that_recent_dates_are_updated_and_exits_2(tmp_path):
+    result = _run_daily_update(tmp_path, alpaca_credentials="{}", history_exit=1)
+
+    assert result.returncode == 2
+    assert (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines() == ALL_CALLS
+    assert "Failed: Derived history rebuild (exit 1)" in result.stderr
+    assert "completed successfully" not in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "Recent dates are updated, but the history rebuild failed. The log names the cause." '
+        'with title "SigmaRail history rebuild failed"',
+    ]
+
+
+def test_a_history_run_that_finds_the_lock_held_is_skipped_and_exits_3(tmp_path):
+    result = _run_daily_update(tmp_path, history_exit=75)
+
+    assert result.returncode == 3
+    assert "Skipped: Derived history rebuild, because another populate holds the lock." in result.stdout
+    assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
+        'display notification "Recent dates are updated. The history rebuild was skipped: another populate is '
+        'running." with title "SigmaRail history rebuild skipped"',
     ]

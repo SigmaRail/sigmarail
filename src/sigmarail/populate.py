@@ -179,9 +179,9 @@ def _rewrite_metric_sql_database_qualifier(sql_content: str) -> str:
 
 
 def _env_number(name: str, default: float) -> float:
-    """A numeric environment setting; a malformed value falls back to the default."""
+    """A numeric environment setting; unset or empty is the default, and so is a malformed value."""
     try:
-        value = float(os.environ.get(name, default))
+        value = float(os.environ.get(name) or default)
     except (TypeError, ValueError):
         value = float('nan')
     if not math.isfinite(value) or value < 0:
@@ -1742,8 +1742,13 @@ class DataPopulator:
         plan_only: bool = False,
         tickers: Optional[List[str]] = None,
         lineage: Optional[bool] = None,
+        recent: bool = False,
+        history: bool = False,
     ) -> bool:
         """Populate metrics tables.
+
+        ``recent`` and ``history`` are the nightly update's two lineage runs: see
+        :meth:`_populate_lineage`. Without lineage, ``recent`` is an ordinary run.
 
         ``lineage`` (default: ``SIGMARAIL_POPULATE_LINEAGE=1``) runs the lineage driver of ADR 0068
         instead of the refresh plan: see :meth:`_populate_lineage`.
@@ -1808,6 +1813,7 @@ class DataPopulator:
             if self._lineage_enabled(lineage):
                 return self._populate_lineage(
                     sql_files, explicit_start, end_date, plan_only=plan_only, manual=manual,
+                    recent=recent, history=history,
                 )
 
             if not plan_only:
@@ -1926,6 +1932,8 @@ class DataPopulator:
         *,
         plan_only: bool,
         manual: bool,
+        recent: bool = False,
+        history: bool = False,
     ) -> bool:
         """Populate by recorded lineage (ADR 0068 rules 5-9 and 11; #412).
 
@@ -1935,6 +1943,10 @@ class DataPopulator:
         tickers overlap instead, and records their state, so the transforms below are stale for
         the next run. A run of the whole schedule then merges an aged-out year's month pieces
         when nothing is stale. ``plan_only`` prints the stale counts by cause and writes nothing.
+
+        ``recent`` rebuilds only the stale pieces from :func:`lineage.recent_start` on. ``history``
+        is an ordinary run that first counts what is stale, and stops with
+        :class:`HistoryNeedsApproval` when that is over the limit and the owner has not approved it.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
             raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
@@ -1962,7 +1974,13 @@ class DataPopulator:
                 if manual:
                     start = _to_date(start_date or self.FULL_HISTORY_START)
                     driver.run(manual=(start, _to_date(end_date), getattr(self, "_manual_scope", None)))
+                elif recent:
+                    since = lineage.recent_start(self.client, driver.nodes, log, self._populate_query_settings())
+                    log(f"🧭 Recent run: stale pieces from {since} on; older ones wait for the history run")
+                    driver.run(since=since)
                 else:
+                    if history:
+                        _check_history_size(driver.plan(), log)
                     driver.run()
                     if {s.target for s in specs} >= {s.target for s in all_specs}:
                         driver.rollover()
@@ -2823,6 +2841,41 @@ def _transform_record(result: lineage.NodeResult) -> Dict[str, Any]:
 EXIT_LOCK_HELD = 75
 
 
+#: Exit code when a history run is over the limit without the owner's approval: held, not failed.
+EXIT_HISTORY_HELD = 76
+
+#: The most stale pieces a history run rebuilds without the owner's approval. The count is what is
+#: stale before the run; rebuilding roughly doubles it, because a rebuilt piece stales its readers.
+#: At the 14,000 pieces an hour measured on staging, 100,000 is about 15 hours: it ends before the
+#: next night's update, which a longer run would block by holding the populate lock.
+HISTORY_PIECE_LIMIT = 100_000
+
+
+class HistoryNeedsApproval(RuntimeError):
+    """The history run is over its limit and was not started; nothing was rebuilt."""
+
+
+def _check_history_size(planned: List[lineage.NodeResult], log) -> None:
+    """Stop a history run that is over ``SIGMARAIL_HISTORY_PIECE_LIMIT``, unless the owner approved it."""
+    counts: Dict[str, int] = {}
+    for result in planned:
+        for cause, n in result.counts.items():
+            counts[cause] = counts.get(cause, 0) + n
+    total = sum(counts.values())
+    limit = int(_env_number("SIGMARAIL_HISTORY_PIECE_LIMIT", HISTORY_PIECE_LIMIT))
+    log(f"🧭 History run: {lineage.summarise(counts)} (limit {limit:,} pieces)")
+    if total <= limit:
+        return
+    reason = os.environ.get("SIGMARAIL_OWNER_APPROVED_REBUILD", "").strip()
+    if not reason:
+        raise HistoryNeedsApproval(
+            f"The history rebuild was not started: {total:,} pieces are stale, over the limit of {limit:,}. "
+            "It needs the owner's approval, with the reason. Once the owner agrees, set "
+            "SIGMARAIL_OWNER_APPROVED_REBUILD to that reason and start the history run again."
+        )
+    log(f"Rebuild approved by the owner: {reason}")
+
+
 def _lock_held_line(held: lineage.PopulateLockHeld) -> str:
     if held.since is None:
         return "Skipped: another populate holds the lock."
@@ -2840,6 +2893,10 @@ def main():
         print(_lock_held_line(held), flush=True)
         run["error"] = str(held)
         code = EXIT_LOCK_HELD
+    except HistoryNeedsApproval as held:
+        print(held, flush=True)
+        run["error"] = str(held)
+        code = EXIT_HISTORY_HELD
     if run["writes"]:
         _append_run_record(run, code)
     return code
@@ -2853,7 +2910,7 @@ def _append_run_record(run: Dict[str, Any], code: int) -> None:
             "build_id": populator.build_id,
             "started": run["started"],
             "ended": populate_runs.now_text(),
-            "outcome": {0: "completed", EXIT_LOCK_HELD: "lock_held"}.get(code, "failed"),
+            "outcome": {0: "completed", EXIT_LOCK_HELD: "lock_held", EXIT_HISTORY_HELD: "held"}.get(code, "failed"),
             "exit_code": code,
             "error": run["error"],
             "lineage": populator._lineage_enabled(True if args.lineage else None),
@@ -2901,6 +2958,24 @@ def _main(run: Dict[str, Any]) -> int:
             'plan. Also on with SIGMARAIL_POPULATE_LINEAGE=1. With --plan: print stale counts by cause.'
         ),
     )
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        '--recent',
+        action='store_true',
+        help=(
+            'With lineage: rebuild only the stale pieces of the latest dates, from the first recent session '
+            'some table has not completed. Older stale pieces stay queued for --history.'
+        ),
+    )
+    which.add_argument(
+        '--history',
+        action='store_true',
+        help=(
+            'With lineage: count the stale pieces, then rebuild them if there are at most '
+            f'SIGMARAIL_HISTORY_PIECE_LIMIT ({HISTORY_PIECE_LIMIT:,} by default). Above that it needs the '
+            "owner's reason in SIGMARAIL_OWNER_APPROVED_REBUILD, and otherwise exits 76 without rebuilding."
+        ),
+    )
     parser.add_argument(
         '--tickers',
         nargs='+',
@@ -2940,6 +3015,18 @@ def _main(run: Dict[str, Any]) -> int:
         print(
             "❌ --fingerprint-sources runs alone, without --metrics, --rebuild, --plan, --tickers, "
             "--register-views, --force-refresh or --start-date",
+            flush=True,
+        )
+        return 2
+    if (args.recent or args.history) and (
+        args.metrics is None or args.rebuild or args.plan or args.tickers or args.register_views
+        or args.force_refresh or args.start_date or args.end_date or args.audit or args.audit_dry_run
+        or args.fingerprint_sources
+    ):
+        print(
+            "❌ --recent and --history each need --metrics and choose their own dates and pieces: they cannot be "
+            "combined with --start-date, --end-date, --force-refresh, --tickers, --rebuild, --plan, --audit, "
+            "--register-views or --fingerprint-sources",
             flush=True,
         )
         return 2
@@ -3001,6 +3088,10 @@ def _main(run: Dict[str, Any]) -> int:
         if args.plan and args.rebuild:
             print("❌ --plan writes nothing and cannot be combined with --rebuild", flush=True)
             return 2
+        if args.history and not populator._lineage_enabled(True if args.lineage else None):
+            print("The history run has nothing to do: without lineage the first populate covers every date.",
+                  flush=True)
+            return 0
         tables = list(dict.fromkeys(args.metrics or []))
         if args.rebuild and (not tables or 'all' in tables):
             print("❌ --rebuild needs the tables to rebuild in --metrics, for example: "
@@ -3046,6 +3137,8 @@ def _main(run: Dict[str, Any]) -> int:
                 plan_only=bool(args.plan),
                 tickers=scoped_tickers,
                 lineage=True if args.lineage else None,
+                recent=args.recent,
+                history=args.history,
             )
 
             if not metrics_processed_range:
@@ -3061,7 +3154,7 @@ def _main(run: Dict[str, Any]) -> int:
         print("✅ SigmaRail populate process finished successfully", flush=True)
         return 0
 
-    except lineage.PopulateLockHeld:
+    except (lineage.PopulateLockHeld, HistoryNeedsApproval):
         raise
     except Exception as e:
         logger.error(f"An unexpected error occurred during the populate process: {e}")

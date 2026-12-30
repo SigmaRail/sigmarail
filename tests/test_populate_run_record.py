@@ -42,6 +42,8 @@ class StandInPopulator:
         self.run_transforms = [dict(TRANSFORM)]
         if self.outcome == "lock_held":
             raise lineage.PopulateLockHeld("/data/populate-sigmarail.lock", 1765800000.0)
+        if self.outcome == "held":
+            raise populate.HistoryNeedsApproval("The history rebuild was not started: 7 pieces are stale.")
         if self.outcome == "failed":
             self.run_transforms[0].update(failed=True)
             raise RuntimeError("daily_metrics: chunk 2020-05-15 to 2020-05-21 failed")
@@ -107,6 +109,53 @@ def test_a_held_lock_exits_75_and_says_since_when(run_main, capsys):
     assert "Skipped: another populate holds the lock, running since 2025-12-15 12:00:00 UTC." in out
     [line] = _lines(logs)
     assert (line["outcome"], line["exit_code"]) == ("lock_held", 75)
+
+
+def test_a_history_run_held_for_approval_exits_76_and_is_recorded_as_held(run_main, capsys):
+    run, logs = run_main
+
+    assert run("--metrics", "all", "--history", outcome="held") == 76
+    assert "The history rebuild was not started: 7 pieces are stale." in capsys.readouterr().out
+    [line] = _lines(logs)
+    assert (line["outcome"], line["exit_code"], line["error"]) == (
+        "held", 76, "The history rebuild was not started: 7 pieces are stale.")
+
+
+def test_without_lineage_the_history_run_has_nothing_to_do(run_main, monkeypatch, capsys):
+    run, _ = run_main
+    monkeypatch.setattr(StandInPopulator, "_lineage_enabled", staticmethod(lambda requested: False))
+
+    # The stand-in's populate would fail: the history run must not reach it.
+    assert run("--metrics", "all", "--history", outcome="failed") == 0
+    assert "The history run has nothing to do" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("which", ["--recent", "--history"])
+@pytest.mark.parametrize("extra", [
+    ("--start-date", "2026-12-01"), ("--end-date", "2026-12-01"), ("--force-refresh",), ("--plan",),
+    ("--tickers", "AAPL"), ("--rebuild",), ("--audit",), ("--register-views",),
+])
+def test_recent_and_history_choose_their_own_dates_and_pieces(run_main, capsys, which, extra):
+    run, _ = run_main
+
+    assert run("--metrics", "all", which, *extra) == 2
+    assert "--recent and --history each need --metrics" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("text, limit", [(None, 100_000), ("", 100_000), ("250", 250)])
+def test_the_history_limit_is_100_000_pieces_unless_set(monkeypatch, text, limit):
+    monkeypatch.delenv("SIGMARAIL_OWNER_APPROVED_REBUILD", raising=False)
+    if text is None:
+        monkeypatch.delenv("SIGMARAIL_HISTORY_PIECE_LIMIT", raising=False)
+    else:
+        monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", text)
+
+    def check(pieces):
+        populate._check_history_size([lineage.NodeResult("daily_metrics", counts={"new": pieces})], lambda line: None)
+
+    check(limit)
+    with pytest.raises(populate.HistoryNeedsApproval):
+        check(limit + 1)
 
 
 def test_a_record_that_cannot_be_written_keeps_the_exit_code(run_main, capsys):
