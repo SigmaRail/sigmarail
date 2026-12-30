@@ -366,6 +366,44 @@ services:
       - ../src/sigmarail:/work/sigmarail:ro
       - ../packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
     restart: "no"
+  # A long staging rebuild (a full populate), apart from the work folder (ADR 0163). The same
+  # image, settings, secrets and volume as the two containers above, so it shares their populate
+  # lock and logs. Its code comes from a checkout of its own, a git worktree outside the work
+  # folder that scripts/data-rebuild.sh creates and names here, so a branch switch or merge in
+  # the work folder does not change a running rebuild. One container is one populate: it has no
+  # scheduler, a plain `up` does not start it, and it refuses to run without the owner's reason.
+  data-rebuild:
+    <<: *data-updater
+    profiles: [data-rebuild]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$SIGMARAIL_OWNER_APPROVED_REBUILD" ] || [ "$$#" -eq 0 ]; then
+          echo "A rebuild needs the owner's yes with a reason and populate arguments: scripts/data-rebuild.sh start" >&2
+          exit 2
+        fi
+        echo "Rebuild approved by the owner: $$SIGMARAIL_OWNER_APPROVED_REBUILD (branch $$SIGMARAIL_BUILD_BRANCH, $$SIGMARAIL_BUILD_REVISION; sigmarail.populate $$*)"
+        exec python -m sigmarail.populate "$$@"
+      - data-rebuild
+    command: []
+    environment:
+      <<: *data-updater-environment
+      PYTHONPATH: /work
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-unknown}
+      SIGMARAIL_OWNER_APPROVED_REBUILD: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}
+    volumes:
+      - sigmarail_data_updater:/var/lib/sigmarail
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
+      # scripts/data-rebuild.sh sets the checkout; the fallback only keeps the file parseable without it.
+      - ${SIGMARAIL_REBUILD_CHECKOUT:-/tmp/sigmarail-rebuild-not-configured}/src/sigmarail:/work/sigmarail:ro
+      - ${SIGMARAIL_REBUILD_CHECKOUT:-/tmp/sigmarail-rebuild-not-configured}/packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
+    restart: "no"
+    labels:
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-unknown}
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      org.sigmarail.source.tree: ${SIGMARAIL_REBUILD_CHECKOUT:-unknown}
+      org.sigmarail.rebuild.reason: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}
   mcp-server:
     image: sigmarail/apollo-mcp:main
     build:

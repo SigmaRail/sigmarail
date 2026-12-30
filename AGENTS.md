@@ -26,7 +26,7 @@ The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-chann
 - The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge. That runs in the development container, which mounts the work folder's code and has no scheduler.
 - Branches in secondary worktrees may read staging. Their writes go to a test ClickHouse (a Docker container), never to staging.
 - The nightly load and populate is its own container, always built from `main`; development never runs in it. It is stopped while a staging fix is in development, and started again when the owner agrees the tables are stable.
-- A full database rebuild or a full populate needs the owner's yes for that run, with the reason. A retry after a failure is a new ask.
+- A full database rebuild or a full populate needs the owner's yes for that run, with the reason. A retry after a failure is a new ask. The Lead starts it with `scripts/data-rebuild.sh`, which refuses without the reason. It runs in its own container, from a checkout of its own on a branch cut from `staging` when it starts, so the work folder is free for merges, deploys and code work meanwhile. Other writes to staging wait until it finishes.
 - Keep to the current objective. Three or four subagents at once, no more, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
 
 ## Commands

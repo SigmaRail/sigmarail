@@ -36,7 +36,7 @@ else
 
   echo "Running data jobs (service, pid, command)"
   jobs=""
-  for service in data-dev data-updater; do
+  for service in data-dev data-updater data-rebuild; do
     for id in $(docker ps -q --filter label=com.docker.compose.project=sigmarail \
         --filter "label=com.docker.compose.service=$service" 2>/dev/null); do
       jobs+="$(docker exec "$id" python -c '
