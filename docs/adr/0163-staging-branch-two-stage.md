@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-30
-- **Context doc:** [`working-rules.md`](../architecture/working-rules.md), "Working and validation rules", "Development cycle" and "Production and LEAN"; the `cycle` skill. Amends [0133](0133-work-folder-staging-channel.md) rules 1, 2, 7, 8 and 9, and [0085](0085-standing-team-and-live-review.md) rules 1, 3, 4 and 7.
+- **Context doc:** [`working-rules.md`](../architecture/working-rules.md), "Working and validation rules", "Development cycle" and "Production and LEAN"; the `cycle` skill. Amends [0133](0133-work-folder-staging-channel.md) rules 1, 2, 3 (for the rebuild container only), 7, 8 and 9, and [0085](0085-standing-team-and-live-review.md) rules 1, 3, 4 and 7.
 - **Need:** owner request, 2026-12-30, in chat: "our local primary worktree should be on a \"staging\" branch off of main that does not need to pass CI to be merged. we should create a two stage CI and make it the case the GitHub CI passing is a separate job from fast fail merging and deployment on the local primary worktree. We need to be able to bring everything together more quickly, CI cleanup can be a secondary loop." Earlier the same day: get the work "deployed and pushed into main and available and then if the CI fails, have a side track that's responsible for fixing failed CI", and "I want you to start asking me for permission to do a database rebuild, its too costly and there has to be a good reason."
 - **Cost:** none in tables or rows; one long-lived branch, `staging`, to keep in step with `main`
 
@@ -13,10 +13,10 @@
 3. **First stage: merge and deploy at once.** The Lead merges each finished branch into `staging` with a merge commit, pushes it, and deploys backend, backtest worker and MCP from `staging` straight away. A failure shows on the running stack, not hours later in CI.
 4. **Second stage: promote to `main`.** `staging` reaches `main` through one pull request at a time, merged with a merge commit once `ci-ok` is green. Never a squash: the two branches must share history. `main` still changes only through a pull request and still requires `ci-ok`; it is never bypassed.
 5. **Failed CI is a side track.** One agent fixes a failed run while other work goes on. Its fix goes to `staging` and to the promotion branch.
-6. **A full database rebuild or a full populate needs the owner's yes for that run,** with the reason. A retry after a failure is a new ask. This adds to 0133 rule 9.
+6. **A full database rebuild or a full populate needs the owner's yes for that run,** with the reason. A retry after a failure is a new ask. This adds to 0133 rule 9. The rebuild runs in its own container (`data-rebuild`, started by `scripts/data-rebuild.sh`, which refuses without the reason and prints it first in the log). Its code is a git worktree outside the work folder, on a branch cut from `staging`, or from a named branch, when the rebuild starts. A branch switch, merge or deploy in the work folder therefore does not change a running rebuild. It is still one writer at a time: the Lead starts it from the work folder, it does not start while the nightly container or a development data job runs, and development writes to staging are refused until it finishes. This amends 0133 rule 3 for the rebuild only.
 7. **Three or four subagents at once,** where 0133 rule 7 said two.
 
-Unchanged from 0133: only the work folder writes to staging ClickHouse, by the Lead (rules 3 and 4); the nightly container is built from `main` (rule 5); a secondary worktree may read staging and writes only to a test ClickHouse (rule 6).
+Unchanged from 0133, but for the rebuild container in rule 6: only the work folder writes to staging ClickHouse, by the Lead (rules 3 and 4); the nightly container is built from `main` (rule 5); a secondary worktree may read staging and writes only to a test ClickHouse (rule 6).
 
 ## Why
 

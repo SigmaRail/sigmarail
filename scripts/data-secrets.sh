@@ -1,4 +1,4 @@
-# Sourced by scripts/data-updater.sh and scripts/data-dev.sh; expects REPO_ROOT.
+# Sourced by scripts/data-updater.sh, scripts/data-dev.sh and scripts/data-rebuild.sh; expects REPO_ROOT.
 # The settings Docker Compose needs for the data containers, and the Keychain reads that hand
 # them their secrets. Compose grants the secrets only as files under /run/secrets.
 case "$REPO_ROOT" in

@@ -9,8 +9,9 @@ it today.
 | `status.sh` | One read-only report: the work folder's branch and pull request, the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
 | `agent-board.py` | Shows work in flight and claims an issue by creating its branch. | The Lead | live |
 | `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
+| `data-rebuild.sh` | Runs a long staging rebuild (a full populate) in its own container, from a checkout of its own beside the work folder (ADR 0163). | The Lead, with the owner's yes and reason for that run | live |
 | `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
-| `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-updater.sh` and `paper-runner.sh` | live |
+| `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-rebuild.sh`, `data-updater.sh` and `paper-runner.sh` | live |
 | `paper-runner.sh` | Starts or replaces the paper runner's container with its price key from the Keychain, and shows it and the paper deployments' containers. It never stops a paper deployment. | The Lead | live |
 | `daily-update.sh` | The nightly job itself: the Sharadar load, then the derived-table populate. | The updater container's scheduler | live |
 | `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
@@ -28,7 +29,7 @@ it today.
 
 ## The data containers
 
-Two containers share one image, `sigmarail/data-updater:main`, and one volume for logs, input
+Three containers share one image, `sigmarail/data-updater:main`, and one volume for logs, input
 files and the populate lock:
 
 - `data-updater` is the nightly run. It is built only from `origin/main`, mounts no source, and
@@ -36,8 +37,12 @@ files and the populate lock:
   derived-table populate. A failed load stops the populate.
 - `data-dev` is for development. It has no schedule and mounts the work folder's code
   read-only, so a job there runs exactly what the work folder holds.
+- `data-rebuild` is for a long rebuild (a full populate). One container is one populate. Its
+  code is a git worktree beside the work folder, on a branch `data-rebuild.sh start` cuts from
+  `staging` (or from the branch named), so a branch switch, merge or deploy in the work folder
+  does not change a running rebuild.
 
-Neither starts, stops, migrates or optimizes ClickHouse. Both are separate from the LEAN
+None starts, stops, migrates or optimizes ClickHouse. All are separate from the LEAN
 backtest worker, which needs Docker socket access.
 
 ## Credentials
@@ -105,13 +110,43 @@ It is the updater's image, settings and secrets with no scheduler. The work fold
 `src/sigmarail` and Spec package source are mounted read-only and come first on the import
 path, so a job runs exactly what the work folder holds; nothing is copied and no image is
 rebuilt. `up` starts only this container. `run` refuses from a secondary worktree, while
-`origin/main` holds work the branch lacks, and while a load or populate runs in either
-container. Both containers share the `sigmarail_data_updater` volume, and so the populate
+`origin/main` holds work the branch lacks, and while a load or populate runs in this
+container, the nightly updater or a rebuild container. The containers share the `sigmarail_data_updater` volume, and so the populate
 lock and the logs. The image holds the installed dependencies: after a dependency change on
 `main`, run `data-updater.sh build` and `data-dev.sh up` again.
 
 A module that reads standard input is told so with `-`, and `run` passes the input on. The
 container sees no other host folder.
+
+## Rebuild container
+
+A full populate runs for hours. It runs in a third container, `data-rebuild`, so that the work
+folder is free meanwhile (ADR 0163). A rebuild needs the owner's yes for that run, with the
+reason; a retry is a new ask.
+
+```bash
+SIGMARAIL_LEAD_DATA_STEP=1 SIGMARAIL_OWNER_APPROVED_REBUILD="<the owner's reason>" \
+  ./scripts/data-rebuild.sh start -- --mode prod --metrics
+./scripts/data-rebuild.sh status
+./scripts/data-rebuild.sh logs
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-rebuild.sh stop
+```
+
+- `start` runs `python -m sigmarail.populate` with the arguments after `--`, detached. It cuts
+  a new branch, `rebuild/<UTC time>`, from `staging`, or from the branch given with
+  `--branch NAME`, into a git worktree at `SIGMARAIL_REBUILD_CHECKOUT` (by default
+  `sigmarail-rebuild` beside the repository). The container mounts that checkout's
+  `src/sigmarail` and Spec package read-only. Rows are stamped `rebuild-<commit>`.
+- `start` refuses without the reason, from a secondary worktree, when the branch lacks work on
+  `origin/main`, when the checkout holds uncommitted files, and while another writer is up: a
+  rebuild container, any nightly updater container (stop it first), or a data job in the
+  development container. The reason is the first line of the container's log.
+- While a rebuild runs, `data-dev.sh run` and `data-updater.sh up` and `run` refuse: one writer
+  at a time. Merges, deploys, reads of staging and code work in the work folder go on. Leave
+  the rebuild's checkout alone until it finishes.
+- `status` prints the branch and commit, the reason, how long it has run and the log's last
+  line. `stop` stops only the rebuild container. A finished container is kept for its log
+  until the next `start` removes it. Old `rebuild/*` branches are not deleted.
 
 ### Broker accounts
 

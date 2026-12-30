@@ -158,15 +158,30 @@ refuse_if_busy() {
   fi
 }
 
+# A staging rebuild runs in its own container (scripts/data-rebuild.sh) for hours; the nightly
+# load must not start under it. One writer at a time.
+refuse_if_rebuilding() {
+  local ids
+  ids="$(docker ps -q \
+      --filter label=com.docker.compose.project=sigmarail \
+      --filter label=com.docker.compose.service=data-rebuild)"
+  if [[ -n "$ids" ]]; then
+    echo "A staging rebuild is running (scripts/data-rebuild.sh status); not going to $1 now." >&2
+    exit 3
+  fi
+}
+
 case "${1:-}" in
   up)
     refuse_if_busy "recreate the updater container"
+    refuse_if_rebuilding "start the updater"
     export_main
     # Build while the old container keeps working, then check again: a job can start during
     # the build, and recreating the container would kill it.
     SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD=build-only SIGMARAIL_DATA_UPDATER_SHARADAR_API_KEY=build-only compose_main build data-updater
     load_keychain_secrets
     refuse_if_busy "recreate the updater container"
+    refuse_if_rebuilding "start the updater"
     compose_main up -d --no-build data-updater
     ;;
   stop)
@@ -182,6 +197,7 @@ case "${1:-}" in
     ;;
   run)
     refuse_if_busy "start another update"
+    refuse_if_rebuilding "start another update"
     load_keychain_secrets
     # run builds nothing: it uses the image `up` built from origin/main, so it takes that revision.
     SIGMARAIL_BUILD_REVISION="$(running_revision)"

@@ -12,7 +12,7 @@
 #   scripts/data-dev.sh status                                # is it up, and what would run
 #
 # Only the Lead runs it, from the work folder, one job at a time: `run` refuses while a load or
-# populate runs in this container or in the nightly updater. Rows it writes are stamped
+# populate runs in this container, in the nightly updater or in a rebuild container. Rows it writes are stamped
 # dev-<commit>, with -dirty for uncommitted work. The image holds the installed dependencies;
 # after a dependency change on main, rebuild it (scripts/data-updater.sh build) and `up` again.
 set -euo pipefail
@@ -138,7 +138,8 @@ case "${1:-}" in
     work_folder_only
     refuse_if_behind_main
     id="$(container)"
-    refuse_if_busy data-dev data-updater
+    # A rebuild (scripts/data-rebuild.sh) is a writer too: no development write runs under it.
+    refuse_if_busy data-dev data-updater data-rebuild
     echo "Running the work folder's code as $(revision)." >&2
     # An argument that is just "-" means the module reads standard input.
     stdin=""

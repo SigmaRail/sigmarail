@@ -21,7 +21,7 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
     # A one-off container is listed only when the caller did not filter one-off ones out.
-    for service in data-dev data-updater; do
+    for service in data-dev data-updater data-rebuild; do
       if [[ "$*" == *"service=$service"* ]]; then
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service-oneoff "* && "$*" != *oneoff=False* ]] && echo "id-$service-oneoff"
@@ -127,9 +127,10 @@ def test_run_passes_standard_input_only_to_a_module_told_to_read_it(work: Path, 
     assert module_run.endswith(" id-data-dev python -m sigmarail.broker_sync load --from -")
 
 
-@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater"])
-def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: Path, busy):
-    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", **{busy: "sigmarail-populate --rebuild"})
+@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater", "BUSY_id_data_rebuild"])
+def test_run_refuses_while_a_job_runs_in_any_data_container(work: Path, tmp_path: Path, busy):
+    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", running="data-dev data-updater data-rebuild",
+                         **{busy: "sigmarail-populate --rebuild"})
 
     assert result.returncode == 3
     assert "one writer at a time" in result.stderr
