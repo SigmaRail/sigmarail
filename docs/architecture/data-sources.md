@@ -37,6 +37,24 @@ Each full daily load (`sigmarail-load --download`) also runs a rename step after
 
 The full daily load runs this step after the price rename step, under the same `--no-renames` and `--apply-renames` switches. It covers every rename not yet logged, not only the last 30 days. It first downloads the served window of the seven tables for a renamed symbol that was not fetched yet. The first move is made by hand: until a `sigmarail-fundamentals-renames --apply --approved FILE` over every rename has completed with none left for a new approval and none unfinished, the nightly step moves nothing, even with `--apply-renames`. It still downloads and loads those source rows, and reports the renames. Each completed run by hand is a row in `fundamentals_rename_runs`. A failure stops the load before populate only if rows had started to change.
 
+### Older prices after a load
+
+Each load of a `sep` or `sfp` file also puts the stored rows older than the file on the file's basis ([ADR 0131](../adr/0131-one-heal-after-the-price-load.md)). It prints `OLDER SEP ROWS` with what it changed. If a ticker is held or has a price step that no event explains, it ends with `PRICE CHECK: these tickers need a person` and still exits 0. Those tickers are listed after every load until they are repaired or accepted.
+
+`sigmarail-price-runs` lists stopped runs, open items and saved copies, and changes nothing. With `--apply` it does one of these, holding the daily update's lock. All but `--finish` also need the owner's reason in `SIGMARAIL_OWNER_APPROVED_REBUILD`. It exits 2 when it refuses.
+
+| When | Command |
+| --- | --- |
+| A load stopped part-way | Nothing: the next load, rename or reassignment finishes it |
+| The load says that a run cannot be finished by itself, and its file is still in the data folder | `--finish RUN --file FILE --apply`. A file with other rows is refused |
+| The same, and the file is gone | `--abandon RUN --apply` puts the older rows back from the saved copy and holds their tickers. Then download and load the same dates again: the stopped load may have written only part of its file |
+| A finished run changed rows wrongly | `--restore RUN [--tickers A,B] --apply` puts back the rows it changed. It is refused for rows that were changed again since. It prints the run that undoes the restore |
+| A reported step or held ticker is right as it is | `--accept sep:TICKER:DATE --apply` stops its reports |
+
+Don't edit the `price_adjustment_*`, `price_breaks` or `*_incoming` tables by hand. After an abandon or a restore, populate the changed tickers again.
+
+`sigmarail-repair-price-steps` finds the rows that older loads left wrong. It only reads unless it has `--apply` and the owner's reason. A load's saved copy is dropped 14 days after the load, unless one of its tickers is still open; a repair's copy stays.
+
 ### Rows stored under another company's ticker
 
 Some stored SEP and SFP rows belong to an earlier company whose ticker was later given to another, and no ACTIONS rename explains them. `sigmarail-price-reassign` moves them from a list a person has reviewed ([ADR 0145](../adr/0145-misfiled-price-rows.md)). No nightly job calls it.
