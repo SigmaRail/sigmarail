@@ -8,7 +8,9 @@ number of different values and the largest difference. Values must be equal, not
 
 The present table can be behind its own sources. So in a batch with differences the present table's
 transform is run again: where the component has the value that gives, the present table is behind, and
-the difference is listed and passes. Every other difference fails. The exit code is 0 when all pass.
+the difference is listed and passes. One correction is expected: ``classification_pit`` is false where
+a stock's label is the 1970 seed's (ADR 0047 rule 4), and the present table has it true. Those rows are
+counted and pass. Every other difference fails. The exit code is 0 when all pass.
 """
 
 from __future__ import annotations
@@ -38,6 +40,10 @@ from .transform_sql import TransformSpec, view_call
 MISSING, EXTRA, TWICE = "missing row", "extra row", "row held twice"
 #: How many tickers a line names.
 NAMED = 5
+#: The field whose value the component corrects, and where: the present transform calls a label from the
+#: 1970 seed point-in-time, because the seed's date and its read date can both be 1970-01-01.
+CORRECTED = "classification_pit"
+SEED_DATE = "toDate('1970-01-01')"
 
 
 @dataclass
@@ -46,14 +52,20 @@ class Difference:
 
     values: int = 0
     behind: int = 0  # of these, how many are the present table's: it is behind its sources
+    expected: int = 0  # and how many are the correction of CORRECTED
     largest: Optional[float] = None
     where: Optional[Tuple[str, Any]] = None  # the largest one's ticker and date, or any one's
     tickers: Set[str] = field(default_factory=set)
 
-    def add(self, values: int, behind: int, largest: Optional[float], where: Tuple[str, Any],
+    @property
+    def explained(self) -> bool:
+        return self.values == self.behind + self.expected
+
+    def add(self, values: int, behind: int, expected: int, largest: Optional[float], where: Tuple[str, Any],
             tickers: Sequence[str]) -> None:
         self.values += values
         self.behind += behind
+        self.expected += expected
         self.tickers.update(tickers)
         if self.where is None or (largest is not None and (self.largest is None or largest > self.largest)):
             self.largest, self.where = largest, where
@@ -69,15 +81,16 @@ class Report:
 
     @property
     def passed(self) -> bool:
-        return self.rows > 0 and not self.unfinished and all(d.values == d.behind for d in self.found.values())
+        return self.rows > 0 and not self.unfinished and all(d.explained for d in self.found.values())
 
     def lines(self) -> List[str]:
         lines = [f"{self.target}: {self.rows:,} rows, {self.present_rows:,} in {PRESENT}"]
         for name, d in sorted(self.found.items()):
             named = ", ".join(sorted(d.tickers)[:NAMED]) + (", ..." if len(d.tickers) > NAMED else "")
             size = "" if d.largest is None else f", largest difference {d.largest:g}"
+            expected = f", {d.expected:,} expected (the label is the 1970 seed's)" if d.expected else ""
             lines.append(f"  {name}: {d.values:,} different, {d.behind:,} because the present table is behind"
-                         f"{size} ({d.where[0]} {d.where[1]}); {len(d.tickers):,} stocks: {named}")
+                         f"{expected}{size} ({d.where[0]} {d.where[1]}); {len(d.tickers):,} stocks: {named}")
         if self.unfinished:
             lines.append(f"  {self.unfinished} batches of the run are not built and were not compared")
         if not self.rows:
@@ -106,14 +119,26 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: Optional[TransformSp
                      f"UNION ALL SELECT * FROM {view_call(present, batch.params())})")
     rows = " UNION ALL ".join(
         f"SELECT {side} AS side, ticker, date, {values} AS held FROM {source}" for side, source in enumerate(sides))
+    corrects = CORRECTED in fields
+    # The stocks with a seed, and the date of each one's first label after it (1970-01-01 for none).
+    seeds = f"""
+                LEFT JOIN (
+                    SELECT ticker, minIf(date, date > {SEED_DATE}) AS first_label
+                    FROM ticker_classification_daily WHERE ticker IN ({batch.work.tickers()})
+                    GROUP BY ticker HAVING min(date) = {SEED_DATE}
+                ) AS s ON s.ticker = k.ticker""" if corrects else ""
+    seed_only = f"s.ticker != '' AND (s.first_label = {SEED_DATE} OR s.first_label > k.date)" if corrects else "0"
     return f"""
-        SELECT kind, count(), countIf(behind), max(gap), argMax((ticker, date), ifNull(gap, -1)),
+        SELECT kind, count(), countIf(behind), countIf(expected), max(gap), argMax((ticker, date), ifNull(gap, -1)),
                groupUniqArray(ticker), sum(n_component), sum(n_present)
         FROM (
-            SELECT ticker, date, n_component, n_present, arrayJoin(arrayConcat([''], kinds)) AS kind,
+            SELECT k.ticker AS ticker, k.date AS date, n_component, n_present,
+                   arrayJoin(arrayConcat([''], kinds)) AS kind,
                    indexOf({names}, kind) AS i,
                    if(i = 0, NULL, abs(toFloat64OrNull(component[i]) - toFloat64OrNull(present[i]))) AS gap,
-                   multiIf(kind = '', 0, kind = {quote_string(TWICE)}, 0,
+                   kind = {quote_string(CORRECTED)} AND ({seed_only}) AS from_seed,
+                   from_seed AND component[i] = '0' AND present[i] = '1' AS expected,
+                   multiIf(kind = '', 0, kind = {quote_string(TWICE)}, 0, from_seed, 0,
                            i = 0, {int(bool(present))} AND (n_component > 0) = (n_fresh > 0),
                            n_fresh > 0 AND component[i] = fresh[i]) AS behind
             FROM (
@@ -129,7 +154,7 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: Optional[TransformSp
                 FROM ({rows})
                 GROUP BY ticker, date
                 HAVING n_component + n_present > 0
-            )
+            ) AS k{seeds}
         )
         GROUP BY kind ORDER BY kind"""
 
@@ -146,9 +171,10 @@ def compare(client: Any, build_id: int, settings: Dict[str, Any]) -> List[Report
             found = client.query(compare_sql(specs[target], batch), settings=settings).result_rows
             if len(found) > 1:
                 found = client.query(compare_sql(specs[target], batch, specs[PRESENT]), settings=settings).result_rows
-            for kind, values, behind, largest, where, tickers, rows, present_rows in found:
+            for kind, values, behind, expected, largest, where, tickers, rows, present_rows in found:
                 if kind:
-                    report.found.setdefault(kind, Difference()).add(values, behind, largest, where, tickers)
+                    report.found.setdefault(kind, Difference()).add(
+                        values, behind, expected, largest, where, tickers)
                 else:
                     report.rows += rows
                     report.present_rows += present_rows

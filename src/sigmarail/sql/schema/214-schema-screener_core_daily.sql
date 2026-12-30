@@ -167,7 +167,9 @@ SELECT
     c.sicsector AS sicsector,
     c.sicindustry AS sicindustry,
     -- ADR 0047 rule 4. An unmatched ASOF row carries the key default (ticker '').
+    -- A seed is never point-in-time, though its date and its observed_on can both be 1970-01-01.
     c.ticker != ''
+        AND c.date > toDate('1970-01-01')
         AND c.observed_on >= c.date
         AND c.observed_on <= addDays(c.date, multiIf(toDayOfWeek(c.date) = 5, 3, toDayOfWeek(c.date) = 6, 2, 1))
         AS classification_pit,
