@@ -10,13 +10,19 @@ As of 2025-01-17 the pieces are 2023 as one year and then one per month. ``ema_w
 on its week's Monday, so the build of January 2025 also writes the row of 30 December 2024, which
 belongs to December's piece. It also reads five sessions ahead, so a new session in January stales
 December for every ticker: that piece is older than the recent run's start and waits for history.
+
+A starting point several tests share (the built tables, the split after its recent run, the restated
+benchmark, a held run) is prepared once for the module, and each test works on a copy of its own.
 """
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import sys
+from contextlib import ExitStack, contextmanager, redirect_stdout
 from datetime import date, timedelta
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,8 +30,8 @@ import pytest
 
 from sigmarail import lineage, populate, populate_runs
 from sigmarail.sql_script import split_sql_statements
-from sigmarail.transform_sql import parse_transform
-from tests.support.clickhouse_server import own_database, private_server
+from sigmarail.transform_sql import discover_transform_specs, parse_transform
+from tests.support.clickhouse_server import copy_tables, own_database, private_server
 from tests.support.query_size import SizeGuard
 from tests.support.ticker_gate import gate_statements, raw_table_ddl
 
@@ -60,15 +66,58 @@ def _insert_sequence(client, days) -> None:
                    + ",".join(f"('{d}',{SESSIONS.index(d) + 1})" for d in days))
 
 
+@lru_cache(maxsize=None)
+def _source_specs(modules: tuple) -> tuple:
+    return tuple(discover_transform_specs(modules=list(modules)))
+
+
+def _work_on(client, folder: Path, patch) -> None:
+    """Every populator reads and writes ``client``; the run records and the lock are in ``folder``."""
+    patch.setattr(populate.DataPopulator, "_lineage_lock_path", lambda self: folder / "populate.lock")
+    patch.setenv("SIGMARAIL_LOG_DIR", str(folder))
+    for variable in ("SIGMARAIL_HISTORY_PIECE_LIMIT", "SIGMARAIL_OWNER_APPROVED_REBUILD"):
+        patch.delenv(variable, raising=False)
+    # A populate parses every schema file about three times. The files do not change here: parse them once.
+    patch.setattr(populate, "discover_transform_specs",
+                  lambda modules=None: list(_source_specs(tuple(modules or ()))))
+    patch.setattr(populate, "get_client", lambda: client)
+
+
+@pytest.fixture(scope="module")
+def prepare(port, tmp_path_factory):
+    """``prepare(name, source)``: build a starting point in the block. Its settings end with the block;
+    its database, a copy of ``source`` when given, stays for the module."""
+    with ExitStack() as databases:
+        @contextmanager
+        def prepared(name: str, source: str | None = None):
+            client = databases.enter_context(own_database(port, name))
+            if source:
+                copy_tables(port, source, name)
+            folder = tmp_path_factory.mktemp(name)
+            with pytest.MonkeyPatch.context() as patch:
+                _work_on(client, folder, patch)
+                yield client, folder, patch
+
+        yield prepared
+
+
 @pytest.fixture
-def db(port, tmp_path, monkeypatch):
-    """Both tables built through 16 January, everything current."""
-    monkeypatch.setattr(populate.DataPopulator, "_lineage_lock_path", lambda self: tmp_path / "populate.lock")
-    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
-    for name in ("SIGMARAIL_HISTORY_PIECE_LIMIT", "SIGMARAIL_OWNER_APPROVED_REBUILD"):
-        monkeypatch.delenv(name, raising=False)
-    with own_database(port, f"recent_{tmp_path.name.replace('-', '_')}"[:60]) as client:
-        monkeypatch.setattr(populate, "get_client", lambda: client)
+def copy_of(port, tmp_path, monkeypatch):
+    """``copy_of(source)``: a client on the test's own copy of a starting point."""
+    name = f"recent_{tmp_path.name.replace('-', '_')}"[:60]
+    with own_database(port, name) as client:
+        def copied(source: str):
+            copy_tables(port, source, name)
+            _work_on(client, tmp_path, monkeypatch)
+            return client
+
+        yield copied
+
+
+@pytest.fixture(scope="module")
+def built(prepare):
+    """The database with both tables built through 16 January, everything current."""
+    with prepare("built") as (client, _, _):
         statements = [raw_table_ddl(t).strip().rstrip(";") for t in ("tickers", "sep", "sfp")]
         statements += [s.strip().rstrip(";") for s in gate_statements(admit_all=True)]
         statements += split_sql_statements((SCHEMA / "06-schema-daily_price-sequence.sql").read_text())[:1]
@@ -85,7 +134,13 @@ def db(port, tmp_path, monkeypatch):
         _insert_prices(client, "SPL", 200, SESSIONS[:-1], "2025-01-16 18:00:00")
         _populate(client)
         assert _stale(client) == {}
-        yield client
+    return "built"
+
+
+@pytest.fixture
+def db(copy_of, built):
+    """A copy of ``built``."""
+    return copy_of(built)
 
 
 def _populator(client, views=None):
@@ -141,14 +196,28 @@ def _split_today(client) -> None:
     _insert_prices(client, "SPL", 100, SESSIONS, "2025-01-17 18:00:00")
 
 
-def test_the_recent_run_writes_a_split_tickers_recent_rows_and_leaves_its_history_queued(db, capsys):
-    _split_today(db)
-    assert _stale(db)[("ema_daily", "SPL")] == PIECES
+@pytest.fixture(scope="module")
+def split_and_recent(prepare, built):
+    """``built`` after the split of 17 January and its recent run, and what the run printed."""
+    with prepare("split_and_recent", built) as (client, _, _):
+        _split_today(client)
+        assert _stale(client)[("ema_daily", "SPL")] == PIECES
+        with redirect_stdout(io.StringIO()) as out:
+            _populate(client, recent=True)
+    return "split_and_recent", out.getvalue()
 
-    _populate(db, recent=True)
 
+@pytest.fixture
+def split_db(copy_of, split_and_recent):
+    """A copy of ``split_and_recent``."""
+    return copy_of(split_and_recent[0])
+
+
+def test_the_recent_run_writes_a_split_tickers_recent_rows_and_leaves_its_history_queued(
+        split_db, split_and_recent):
+    db, out = split_db, split_and_recent[1]
     # The latest closed week stored was Monday 6 January, so ema_weekly's first incomplete session is the 7th.
-    assert "Recent run: stale pieces from 2025-01-06 on" in capsys.readouterr().out
+    assert "Recent run: stale pieces from 2025-01-06 on" in out
     assert _rows(db, "ema_daily", "AAA", "close, ema21d", TODAY) == [(TODAY, 50.0, pytest.approx(50.0))]
     assert _rows(db, "ema_daily", "SPL", "close, ema21d, ema50d", date(2025, 1, 1)) == [
         (d, 100.0, pytest.approx(100.0), pytest.approx(100.0)) for d in SESSIONS if d.year == 2025]
@@ -159,10 +228,10 @@ def test_the_recent_run_writes_a_split_tickers_recent_rows_and_leaves_its_histor
     assert _stale(db) == QUEUED
 
 
-def test_the_history_run_then_equals_a_full_recompute_and_leaves_other_tickers_alone(db):
-    _split_today(db)
-    _populate(db, recent=True)
+def test_a_history_run_at_the_limit_equals_a_full_recompute_and_leaves_other_tickers_alone(split_db, monkeypatch):
+    db = split_db
     builds = _rows(db, "ema_daily", "AAA", "build_id")
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "27")  # as many as are queued
 
     _populate(db, history=True)
 
@@ -210,9 +279,8 @@ def test_an_empty_table_is_named_and_only_its_recent_pieces_are_built(db, capsys
     assert _stale(db) == {("ema_weekly", "AAA"): OLDER, ("ema_weekly", "SPL"): OLDER}
 
 
-def test_a_history_run_over_the_limit_rebuilds_nothing_without_the_owners_reason(db, monkeypatch, capsys):
-    _split_today(db)
-    _populate(db, recent=True)
+def test_a_history_run_over_the_limit_rebuilds_nothing_without_the_owners_reason(split_db, monkeypatch, capsys):
+    db = split_db
     before = _rows(db, "ema_daily", "SPL", "close, build_id")
     monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "26")
     monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", "  ")
@@ -228,16 +296,6 @@ def test_a_history_run_over_the_limit_rebuilds_nothing_without_the_owners_reason
     monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", "the split of SPL")
     _populate(db, history=True)
     assert "Rebuild approved by the owner: the split of SPL" in capsys.readouterr().out
-    assert _stale(db) == {}
-
-
-def test_a_history_run_at_the_limit_runs(db, monkeypatch):
-    _split_today(db)
-    _populate(db, recent=True)
-    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "27")
-
-    _populate(db, history=True)
-
     assert _stale(db) == {}
 
 
@@ -280,6 +338,11 @@ def test_the_recent_run_passes_with_a_held_out_tickers_older_rows_and_the_histor
     assert _last_day(db, "ema_daily", "SPL") is None
     assert _last_day(db, "ema_weekly", "SPL") is None
 
+    # A history run fails on a row it leaves behind: no state records this one, so nothing is stale.
+    db.command("INSERT INTO ema_daily (ticker, date, close) VALUES ('SPL', '2024-06-03', 200)")
+    with pytest.raises(RuntimeError, match=r"1 derived table holds rows the gate excludes: ema_daily \(1 held-out"):
+        _gated_populate(db, monkeypatch, history=True)
+
 
 @pytest.mark.parametrize("limits, last", [
     ({"start_date": "2025-01-17"}, date(2024, 12, 31)),  # January's whole piece is rebuilt, without SPL
@@ -290,15 +353,6 @@ def test_a_manual_run_limited_by_date_or_ticker_passes_with_a_held_out_tickers_r
     assert _gated_populate(db, monkeypatch, **limits) == [True]
     assert _last_day(db, "ema_daily", "AAA") == TODAY
     assert _last_day(db, "ema_daily", "SPL") == last
-
-
-def test_a_history_run_fails_on_a_held_out_tickers_rows_it_leaves_behind(db, monkeypatch):
-    _hold_out_spl(db)
-    _gated_populate(db, monkeypatch, history=True)
-    # A row no state records: nothing is stale, so the run leaves it.
-    db.command("INSERT INTO ema_daily (ticker, date, close) VALUES ('SPL', '2024-06-03', 200)")
-    with pytest.raises(RuntimeError, match=r"1 derived table holds rows the gate excludes: ema_daily \(1 held-out"):
-        _gated_populate(db, monkeypatch, history=True)
 
 
 # --- the limit while the history run goes on -------------------------------------------------------
@@ -378,14 +432,28 @@ def test_the_recent_run_still_fails_when_the_latest_session_is_not_covered(db, m
         pop.populate_metrics(end_date=str(TODAY), lineage=True, recent=True)
 
 
-@pytest.fixture
-def benchmark_db(db):
+@pytest.fixture(scope="module")
+def benchmark_built(prepare, built):
+    """``built`` with the tables of ``BENCHMARK_VIEWS``, everything current."""
+    with prepare("benchmark_built", built) as (client, _, _):
+        _add_tables(client, BENCHMARK_VIEWS)
+    return "benchmark_built"
+
+
+@pytest.fixture(scope="module")
+def benchmark_restated(prepare, benchmark_built):
     """AAA's closes of November and December 2024 are restated from 50 to 40: 2 stale pieces, which
     stale 4 of ``relative`` (2 months for each of 2 tickers)."""
-    _add_tables(db, BENCHMARK_VIEWS)
-    _restate(db, "AAA", 40, date(2024, 11, 1), date(2024, 12, 31))
-    assert _stale(db, BENCHMARK_VIEWS) == {("copied", "AAA"): ["2024-11", "2024-12"]}
-    return db
+    with prepare("benchmark_restated", benchmark_built) as (client, _, _):
+        _restate(client, "AAA", 40, date(2024, 11, 1), date(2024, 12, 31))
+        assert _stale(client, BENCHMARK_VIEWS) == {("copied", "AAA"): ["2024-11", "2024-12"]}
+    return "benchmark_restated"
+
+
+@pytest.fixture
+def benchmark_db(copy_of, benchmark_restated):
+    """A copy of ``benchmark_restated``."""
+    return copy_of(benchmark_restated)
 
 
 def test_a_small_change_whose_cascade_passes_the_limit_stops_the_run_partway(benchmark_db, monkeypatch, tmp_path,
@@ -441,98 +509,118 @@ def test_a_cascade_within_the_limit_or_approved_runs_to_the_end(benchmark_db, mo
 
 # --- a held rebuild stays held ---------------------------------------------------------------------
 
-@pytest.fixture
-def nightly(benchmark_db, monkeypatch, tmp_path):
-    """``run(*argv, limit=, reason=)``: the real ``main()`` on ``benchmark_db``. Returns its exit code
-    and the pieces it rebuilt. The first run here is held: 2 pieces are stale and its limit is 1."""
-    monkeypatch.setenv("SIGMARAIL_SKIP_SCHEMA", "1")
-    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+def _nightly(client, patch):
+    """``run(*argv, limit=, reason=)``: the real ``main()`` on ``client``, which holds the benchmark
+    tables. Returns its exit code and the pieces it rebuilt."""
+    patch.setenv("SIGMARAIL_SKIP_SCHEMA", "1")
+    patch.setattr(populate, "process_shared_args", lambda args: None)
 
     def run(*argv, limit="", reason=""):
-        pop = _populator(benchmark_db, BENCHMARK_VIEWS)
-        monkeypatch.setattr(populate, "DataPopulator", lambda *args, **kwargs: pop)
-        monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", limit)
-        monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", reason)
-        monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--metrics", "all", "--lineage",
-                                          *(argv or ("--history",))])
+        pop = _populator(client, BENCHMARK_VIEWS)
+        patch.setattr(populate, "DataPopulator", lambda *args, **kwargs: pop)
+        patch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", limit)
+        patch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", reason)
+        patch.setattr(sys, "argv", ["sigmarail-populate", "--metrics", "all", "--lineage",
+                                    *(argv or ("--history",))])
         return populate.main(), _pieces(pop)
 
-    assert run(limit="1") == (76, {})
     return run
+
+
+@pytest.fixture(scope="module")
+def held(prepare, benchmark_restated):
+    """``benchmark_restated`` after a held run, 2 stale pieces against a limit of 1, and the run records."""
+    with prepare("held", benchmark_restated) as (client, folder, patch):
+        assert _nightly(client, patch)(limit="1") == (76, {})
+    return "held", (folder / populate_runs.FILE_NAME).read_text()
+
+
+@pytest.fixture
+def held_db(copy_of, held, tmp_path):
+    """A copy of ``held``, its run records in ``tmp_path``."""
+    source, records = held
+    (tmp_path / populate_runs.FILE_NAME).write_text(records)
+    return copy_of(source)
+
+
+@pytest.fixture
+def nightly(held_db, monkeypatch):
+    """``_nightly`` on ``held_db``: every run here follows a held one."""
+    return _nightly(held_db, monkeypatch)
 
 
 def _outcomes(logs) -> list:
     return [json.loads(line)["outcome"] for line in (logs / "populate-runs.jsonl").read_text().splitlines()]
 
 
-def test_a_held_rebuild_does_not_start_the_next_night_however_small(benchmark_db, nightly, tmp_path, capsys):
+def test_a_held_rebuild_does_not_start_the_next_night_however_small(held_db, nightly, tmp_path, capsys):
     assert nightly() == (76, {})  # 2 stale pieces, against the default limit of 100,000
 
     assert ("The history rebuild is held: an earlier history run was held, and no approved one has completed "
             "since. 2 pieces are stale.") in capsys.readouterr().out
     assert _outcomes(tmp_path) == ["held", "held"]
-    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {50.0}
+    assert _values(held_db, "copied", "AAA", "2024-12") == {50.0}
 
 
-def test_an_approved_run_that_completes_clears_the_hold(benchmark_db, nightly, tmp_path):
+def test_an_approved_run_that_completes_clears_the_hold(held_db, nightly, tmp_path):
     assert nightly(reason="AAA was restated") == (0, {"copied": 2, "relative": 4})
 
-    _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
+    _restate(held_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
     assert nightly() == (0, {"copied": 1, "relative": 2})
     assert _outcomes(tmp_path) == ["held", "started", "completed", "started", "completed"]
 
 
-def test_an_approved_run_that_fails_partway_leaves_the_hold(benchmark_db, nightly, tmp_path):
+def test_an_approved_run_that_fails_partway_leaves_the_hold(held_db, nightly, tmp_path):
     # AAA at 40 makes SPL's ratio 5, which the table refuses: the copy is rebuilt, then the run fails.
-    benchmark_db.command("ALTER TABLE relative ADD CONSTRAINT below CHECK value < 4.5")
+    held_db.command("ALTER TABLE relative ADD CONSTRAINT below CHECK value < 4.5")
     assert nightly(reason="AAA was restated")[0] == 1
-    benchmark_db.command("ALTER TABLE relative DROP CONSTRAINT below")
-    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {40.0}
+    held_db.command("ALTER TABLE relative DROP CONSTRAINT below")
+    assert _values(held_db, "copied", "AAA", "2024-12") == {40.0}
 
     assert nightly() == (76, {})
 
-    assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
+    assert _values(held_db, "relative", "SPL", "2024-12") == {4.0}
     assert _outcomes(tmp_path) == ["held", "started", "failed", "held"]
     assert nightly(reason="AAA was restated") == (0, {"copied": 0, "relative": 4})
 
 
-def test_with_nothing_stale_a_held_run_completes_and_clears_the_hold(benchmark_db, nightly, tmp_path):
+def test_with_nothing_stale_a_held_run_completes_and_clears_the_hold(held_db, nightly, tmp_path):
     # A manual run is not a history run: the hold does not stop it, and it rebuilds what was stale.
     assert nightly("--start-date", "2024-11-01")[0] == 0
-    assert _stale(benchmark_db, BENCHMARK_VIEWS) == {}
+    assert _stale(held_db, BENCHMARK_VIEWS) == {}
 
     assert nightly() == (0, {"copied": 0, "relative": 0})
 
-    _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
+    _restate(held_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
     assert nightly() == (0, {"copied": 1, "relative": 2})
     assert _outcomes(tmp_path) == ["held", "completed", "started", "completed", "started", "completed"]
 
 
-def test_the_recent_run_ignores_the_hold_and_does_not_clear_it(benchmark_db, nightly, tmp_path):
-    _restate(benchmark_db, "AAA", 25, date(2025, 1, 1), YESTERDAY)
+def test_the_recent_run_ignores_the_hold_and_does_not_clear_it(held_db, nightly, tmp_path):
+    _restate(held_db, "AAA", 25, date(2025, 1, 1), YESTERDAY)
 
     assert nightly("--recent") == (0, {"copied": 1, "relative": 2})
     assert nightly() == (76, {})
     assert _outcomes(tmp_path) == ["held", "completed", "held"]
 
 
-def test_a_history_run_is_refused_when_the_records_cannot_be_read(benchmark_db, nightly, tmp_path, capsys):
+def test_a_history_run_is_refused_when_the_records_cannot_be_read(held_db, nightly, tmp_path, capsys):
     (tmp_path / "populate-runs.jsonl").write_text('{"outcome": "comp\n')
 
     assert nightly() == (76, {})
 
     assert ("The history rebuild is held: populate-runs.jsonl, which records whether an earlier run was held, "
             "cannot be used (line 1 is not a record") in capsys.readouterr().out
-    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {50.0}
+    assert _values(held_db, "copied", "AAA", "2024-12") == {50.0}
 
 
-def test_an_approved_run_of_some_tables_leaves_the_hold(benchmark_db, nightly, tmp_path):
+def test_an_approved_run_of_some_tables_leaves_the_hold(held_db, nightly, tmp_path):
     assert nightly("--history", "--metrics", "copied", reason="AAA was restated") == (0, {"copied": 2})
 
     assert nightly() == (76, {})
 
     assert _outcomes(tmp_path) == ["held", "started", "completed", "held"]
-    assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
+    assert _values(held_db, "relative", "SPL", "2024-12") == {4.0}
 
 
 def test_the_hold_is_recorded_under_the_lock_and_before_the_screens(benchmark_db, monkeypatch, tmp_path):
@@ -557,7 +645,7 @@ def test_the_hold_is_recorded_under_the_lock_and_before_the_screens(benchmark_db
     assert seen == ["started", "held", "screens"]
 
 
-def test_a_hold_that_cannot_be_recorded_ends_the_run_as_failed(benchmark_db, nightly, monkeypatch, capsys):
+def test_a_hold_that_cannot_be_recorded_ends_the_run_as_failed(held_db, nightly, monkeypatch, capsys):
     append = populate_runs.append
 
     def no_room_for_a_hold(record, log_dir=None):
@@ -573,7 +661,7 @@ def test_a_hold_that_cannot_be_recorded_ends_the_run_as_failed(benchmark_db, nig
 # --- runs that do not complete count towards the limit ---------------------------------------------
 
 @pytest.fixture
-def unheld(benchmark_db, nightly, tmp_path):
+def unheld(nightly, tmp_path):
     """``nightly`` with the hold of its first run gone from the records."""
     (tmp_path / "populate-runs.jsonl").unlink()
     return nightly
@@ -591,13 +679,13 @@ def _kill_at_relative(monkeypatch) -> None:
     monkeypatch.setattr(lineage.Driver, "_run_node", killed)
 
 
-def test_what_a_killed_run_rebuilt_counts_towards_the_next_runs_limit(benchmark_db, unheld, monkeypatch, tmp_path,
+def test_what_a_killed_run_rebuilt_counts_towards_the_next_runs_limit(held_db, unheld, monkeypatch, tmp_path,
                                                                        capsys):
     with monkeypatch.context() as patch:
         _kill_at_relative(patch)
         with pytest.raises(KeyboardInterrupt):
             unheld(limit="5")
-    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {40.0}
+    assert _values(held_db, "copied", "AAA", "2024-12") == {40.0}
 
     # 2 pieces rebuilt by the killed run and 4 stale now: 6, over 5.
     assert unheld(limit="5") == (76, {})
@@ -605,10 +693,10 @@ def test_what_a_killed_run_rebuilt_counts_towards_the_next_runs_limit(benchmark_
     assert ("The history rebuild was not started: 4 pieces are stale, and history runs without approval have rebuilt "
             "or deleted 2 since the last complete one, over the limit of 5.") in capsys.readouterr().out
     assert _outcomes(tmp_path) == ["started", "held"]
-    assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
+    assert _values(held_db, "relative", "SPL", "2024-12") == {4.0}
 
 
-def test_a_small_night_that_did_not_finish_runs_again_the_next_night(benchmark_db, unheld, monkeypatch, tmp_path):
+def test_a_small_night_that_did_not_finish_runs_again_the_next_night(held_db, unheld, monkeypatch, tmp_path):
     with monkeypatch.context() as patch:
         _kill_at_relative(patch)
         with pytest.raises(KeyboardInterrupt):
@@ -617,21 +705,21 @@ def test_a_small_night_that_did_not_finish_runs_again_the_next_night(benchmark_d
     assert unheld(limit="6") == (0, {"copied": 0, "relative": 4})
 
     # That run completed, so the count starts again: 1 and its 2 readers are within a limit of 3.
-    _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
+    _restate(held_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
     assert unheld(limit="3") == (0, {"copied": 1, "relative": 2})
     assert _outcomes(tmp_path) == ["started", "started", "completed", "started", "completed"]
 
 
-def test_a_history_run_whose_start_cannot_be_recorded_rebuilds_nothing(benchmark_db, unheld, monkeypatch, capsys):
+def test_a_history_run_whose_start_cannot_be_recorded_rebuilds_nothing(held_db, unheld, monkeypatch, capsys):
     monkeypatch.setattr(populate_runs, "append", lambda record, log_dir=None: False)
 
     assert unheld() == (1, {})
     assert "its start could not be recorded in populate-runs.jsonl" in capsys.readouterr().out
-    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {50.0}
+    assert _values(held_db, "copied", "AAA", "2024-12") == {50.0}
 
 
-def test_deleted_pieces_count_towards_the_limit(db, monkeypatch, tmp_path):
-    _add_tables(db, BENCHMARK_VIEWS)
+def test_deleted_pieces_count_towards_the_limit(copy_of, benchmark_built, monkeypatch, tmp_path):
+    db = copy_of(benchmark_built)
     db.command("DELETE FROM sep WHERE ticker = 'SPL' AND date < '2024-01-01'")
     monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "1")
 
