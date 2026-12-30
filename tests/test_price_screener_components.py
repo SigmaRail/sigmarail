@@ -13,7 +13,7 @@ from sigmarail.transform_sql import discover_transform_specs  # noqa: E402
 SCHEMA = ROOT / "src/sigmarail/sql/schema"
 PRESENT = "screener_price_tech_daily"
 CORE, SPLIT = "screener_core_daily", "screener_split_prices_daily"
-KEY = {"ticker", "date"}
+KEY = {"permaticker", "ticker", "date"}
 STAMPS = {"lastupdated", "build_id", "is_deleted"}
 #: What a dividend restates. Neither table holds or reads any of it.
 DIVIDEND = {"openadj", "highadj", "lowadj", "closeadj", "total_return_5d", "total_return_10d",
@@ -36,13 +36,14 @@ def test_the_two_tables_divide_the_present_columns_without_overlap():
     assert (len(set(core) - KEY - STAMPS), len(set(split) - KEY - STAMPS)) == (53, 52)
     assert set(core) & set(split) == KEY | STAMPS
     assert set(present) - set(core) - set(split) == DIVIDEND
-    assert (set(core) | set(split)) - set(present) == {"is_deleted"}
+    assert (set(core) | set(split)) - set(present) == {"permaticker", "is_deleted"}
 
 
 def test_a_column_keeps_its_type_default_and_text():
     present = _columns(PRESENT)
     for table in (CORE, SPLIT):
-        assert {n: d for n, d in _columns(table).items() if n in present and present[n] != d} == {}
+        assert {n: d for n, d in _columns(table).items() if n in present and present[n] != d} == {
+            "ticker": "String COMMENT 'The security''s current ticker, on every date'"}
 
 
 def test_neither_table_reads_what_a_dividend_restates():
@@ -63,4 +64,6 @@ def test_both_are_on_hold_with_yearly_partitions_and_the_marker_engine():
         assert _spec(table).config["on_hold"] is True
         ddl = next(SCHEMA.glob(f"*-schema-{table}.sql")).read_text()
         assert ("ENGINE = ReplacingMergeTree(lastupdated, is_deleted)\nPARTITION BY toYear(date)\n"
-                "ORDER BY (ticker, date)\n") in ddl
+                "ORDER BY (permaticker, date)\n") in ddl
+        # Left out of the view's own column list, the number would be stored empty.
+        assert ddl[ddl.index("CREATE VIEW"):ddl.index("COMMENT '{")].count("    `permaticker`,\n") == 1

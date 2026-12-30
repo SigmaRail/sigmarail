@@ -16468,9 +16468,25 @@
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
         {
+          "name": "permaticker",
+          "type": "String",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_core_daily.permaticker.permaticker",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
           "name": "ticker",
           "type": "String",
-          "comment": "Stock ticker symbol",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_core_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -17368,7 +17384,7 @@
         {
           "name": "is_deleted",
           "type": "UInt8",
-          "comment": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+          "comment": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
           "id": "sigmarail.field.screener_core_daily.is_deleted.is_deleted",
           "classification": "operational_metadata",
           "lineage_roots": [],
@@ -24082,9 +24098,24 @@
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
         {
+          "name": "permaticker",
+          "type": "String",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_split_prices_daily.permaticker.permaticker",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
           "name": "ticker",
           "type": "String",
-          "comment": "Stock ticker symbol",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_split_prices_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -24912,7 +24943,7 @@
         {
           "name": "is_deleted",
           "type": "UInt8",
-          "comment": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+          "comment": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
           "id": "sigmarail.field.screener_split_prices_daily.is_deleted.is_deleted",
           "classification": "operational_metadata",
           "lineage_roots": [],
