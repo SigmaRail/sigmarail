@@ -118,6 +118,20 @@ it("headlines the clicked trade and labels the campaign total as secondary", asy
   expect(within(campaign).getByText(/Whole NVDA campaign/)).toBeInTheDocument();
 });
 
+it("scrolls the chart and the review as one column below 1280 px, and as two columns only from there (#1559)", async () => {
+  renderModal(OPEN_LOT);
+  const body = await screen.findByTestId("trade-window-body");
+  const review = screen.getByRole("complementary", { name: "NVDA historical strategy review" });
+  // Without a breakpoint only the body scrolls; neither part has a height or a scroll of its own.
+  const unprefixed = (el: Element) => el.className.split(/\s+/).filter((c) => !c.includes(":") && /^(overflow|order|h-|max-h|min-h|grid)/.test(c));
+  expect(unprefixed(body)).toEqual(["min-h-0", "overflow-y-auto"]);
+  expect(unprefixed(screen.getByTestId("trade-window-chart"))).toEqual([]);
+  expect(unprefixed(review)).toEqual([]);
+  expect(body.className.split(/\s+/).filter((c) => /^(sm|md|lg):/.test(c))).toEqual([]);
+  expect(body).toHaveClass("xl:grid", "xl:overflow-hidden");
+  expect(body.firstElementChild).toBe(screen.getByTestId("trade-window-chart"));
+});
+
 it("values the open lot and the campaign mark at the same price, and names it", async () => {
   renderModal(OPEN_LOT);
   const campaign = await screen.findByTestId("campaign-details");
