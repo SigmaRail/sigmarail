@@ -146,6 +146,26 @@ def _shares(value: Any) -> int | None:
     return int(number) if number is not None and number == int(number) else None
 
 
+def _order_name(order: Mapping[str, Any], place: int) -> str:
+    """How a refusal names an order: its own id, or its place in the record when it has none."""
+    order_id = order.get("order_id")
+    return f"order {order_id}" if order_id is not None else f"order number {place + 1}"
+
+
+def _known(
+    value: Any, field: str, order: Mapping[str, Any], place: int, at: Any = None
+) -> Any:
+    """The value, or a refusal that names the order: an unknown is never stored as a filled value."""
+    if value is None or value == "":
+        where = (
+            f"{_order_name(order, place)}'s event at {at}"
+            if at is not None
+            else _order_name(order, place)
+        )
+        raise ValueError(f"{where} has no readable {field}")
+    return value
+
+
 def _day(value: Any) -> date:
     return date.fromisoformat(str(value)[:10])
 
@@ -301,7 +321,18 @@ def project(
             order = orders[index]
             seq += 1
             first_seq.setdefault(index, seq)
-            ticker = str(order.get("symbol"))
+            symbol = order.get("symbol")
+            ticker = _known(
+                symbol if isinstance(symbol, str) else None, "symbol", order, index
+            )
+            status = event.get("status")
+            status = _known(
+                status if isinstance(status, str) else None,
+                "status",
+                order,
+                index,
+                moment,
+            )
             # Open across a split: its stored shares are today's, not the shares ordered.
             rescaled = any(
                 first_day[index]
@@ -309,7 +340,13 @@ def project(
                 <= (last_day[index] if not _is_open(order) else "9999")
                 for day in splits.get(ticker, ())
             )
-            filled = _shares(event.get("fill_quantity")) or 0
+            filled = _known(
+                _shares(event.get("fill_quantity")),
+                "fill_quantity",
+                order,
+                index,
+                moment,
+            )
             price = _number(event.get("fill_price")) if filled else None
             costs = event.get("costs") if isinstance(event.get("costs"), dict) else {}
             row = {
@@ -323,10 +360,8 @@ def project(
                 "submitted_for": _day(order.get("submitted_for") or moment),
                 "ticker": ticker,
                 "order_type": order.get("order_type"),
-                "status": str(event.get("status")),
-                "expired": int(
-                    bool(order.get("expired")) and event.get("status") == "canceled"
-                ),
+                "status": status,
+                "expired": int(bool(order.get("expired")) and status == "canceled"),
                 "quantity": None if rescaled else _shares(order.get("quantity")),
                 "fill_quantity": filled,
                 "fill_price": price,
