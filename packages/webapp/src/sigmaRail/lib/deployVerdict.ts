@@ -17,7 +17,7 @@ export type DeployVerdict =
 /** The check itself failed (no login, no access, the server down): not a refusal (#923 review). */
 export const CHECK_FAILED = "Studio couldn't check whether this run can go to paper just now. Try again in a minute.";
 
-const CAN_DEPLOY = "This strategy trades at the open. You can run it on a paper account.";
+const CAN_DEPLOY = "This strategy trades at the open. You can run it on a simulated account.";
 export const AT_CLOSE = "This strategy trades at the close. Paper trading at the close isn't available yet; backtests work.";
 
 /** The refusal's code; null when the gate passed or hasn't answered, "" when the check itself failed. */
@@ -50,7 +50,7 @@ export function deployVerdict({
   if (gateLoading) return { kind: "checking", text: "Checking whether this run can approve a deployment…" };
   const code = gateCode(gate, gateError);
   if (code === null) return { kind: "can_deploy", text: CAN_DEPLOY };
-  // No code: no login, no access or the server down. not_promoted: the sign-off records couldn't
+  // No code: no login, no access or the server down. not_promoted: the approval records couldn't
   // be read (#904). Either way Studio couldn't check; it isn't a refusal (#923 review).
   if (code === "" || code === "not_promoted") return { kind: "check_failed", text: CHECK_FAILED };
   if (code === "live_schedule_not_built") return { kind: "at_close", text: AT_CLOSE };

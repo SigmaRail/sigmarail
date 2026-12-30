@@ -41,6 +41,9 @@ def on(*names: str) -> dict[str, bool]:
     # The unit job checks the staging stack and the frontend container (#1344).
     (["deploy/compose.primary.yml"], on("python")),
     (["deploy/frontend-dev.Dockerfile"], on("python")),
+    (["packages/backtest-worker/entrypoint.sh"], on("python", "e2e", "e2e_lean")),
+    (["deploy/lean/data/symbol-properties/symbol-properties-database.csv"],
+     on("python", "lean", "e2e_lean")),
     (["packages/webapp/package.json"], on("python", "webapp", "e2e")),
     # The unit job regenerates the lineage manifests and checks the extension contracts (#928):
     # their tools, inputs and outputs all run it.
@@ -65,6 +68,10 @@ def on(*names: str) -> dict[str, bool]:
     (["deploy/compose.e2e.yml"], on("e2e", "e2e_lean")),
     # The Docker slot the workstation's LEAN jobs and live backtests share (#197).
     (["scripts/docker-slot.sh"], on("python", "lean", "e2e", "e2e_lean")),
+    (["tests/support/lean_paper_broker.py"], on("python", "lean", "e2e_lean")),
+    (["tests/support/lean_paper_minutes.py"], on("python", "lean", "e2e_lean")),
+    (["tests/support/lean_paper_restart.py"], on("python", "lean", "e2e_lean")),
+    (["tests/support/paper_minutes_feed.py"], on("python", "lean", "e2e_lean")),
     (["packages/backend/apps/sigmarail_bridge/backtest_runs.py"], on("python", "e2e", "e2e_lean")),
     # The agents' hooks and the table of generated files they read: the unit job tests them (#1062).
     ([".claude/hooks/bash_guard.py"], on("python")),

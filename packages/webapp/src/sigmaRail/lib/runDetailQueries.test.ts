@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import * as backtests from "../api/backtests";
-import { prefetchRunDetails, runOrdersQuery } from "./runDetailQueries";
+import { prefetchRunDetails, runOrdersQuery, runTickerOrdersQuery } from "./runDetailQueries";
 
 jest.mock("../api/backtests", () => {
   const answer = () => jest.fn().mockResolvedValue({});
@@ -75,5 +75,19 @@ describe("run detail queries (#604)", () => {
     ]);
     await client.fetchQuery(runOrdersQuery("run-1"));
     expect(mocked.fetchRunOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps each ticker's orders apart from another's and from the whole run's (#1569)", async () => {
+    const client = new QueryClient();
+    mocked.fetchRunOrders.mockImplementation(async (_run, _limit, options) => ({ orders: [options?.symbol ?? "every ticker"], count: 1 }) as never);
+
+    expect(await client.fetchQuery(runOrdersQuery("run-1"))).toEqual({ orders: ["every ticker"], count: 1 });
+    expect(await client.fetchQuery(runTickerOrdersQuery("run-1", "TRGP"))).toEqual({ orders: ["TRGP"], count: 1 });
+    expect(await client.fetchQuery(runTickerOrdersQuery("run-1", "TBBB"))).toEqual({ orders: ["TBBB"], count: 1 });
+    expect(mocked.fetchRunOrders.mock.calls).toEqual([
+      ["run-1", 2000],
+      ["run-1", 2000, { symbol: "TRGP" }],
+      ["run-1", 2000, { symbol: "TBBB" }],
+    ]);
   });
 });

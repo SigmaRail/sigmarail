@@ -19,13 +19,15 @@ Strategies have exactly five fixed slots: universe selection, alpha, portfolio c
 
 ## The work folder and staging
 
-The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-channel.md)):
+The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-channel.md); amended 2026-12-30, [ADR 0163](docs/adr/0163-staging-branch-two-stage.md)):
 
-- "Primary" is the default work folder, whatever issue branch it holds. Branches are named for their issue and each has its own pull request to `main`, the stable branch. One pull request at a time is worked in the work folder, kept close to `main`.
+- "Primary" is the default work folder. It stays on the branch `staging`, which takes merges without CI. Builders work in secondary worktrees on branches cut from `staging` and named for their issue; they run focused tests, commit and report, and open no pull request. The Lead merges each finished branch into `staging` with a merge commit, pushes it, and deploys backend, backtest worker and MCP from `staging` at once.
+- `staging` is promoted to `main`, the stable branch, through one pull request at a time, merged with a merge commit (never a squash, so the two branches share history) once `ci-ok` is green. A failed CI run is fixed by a side track; its fix goes to `staging` and the promotion branch.
 - The work folder is the one channel that writes to staging ClickHouse. The Lead does database work there (schema, loaders, transforms, populate) and validates it directly against staging with `scripts/data-dev.sh`, before CI and before a merge. That runs in the development container, which mounts the work folder's code and has no scheduler.
-- Other branches worked at the same time live in secondary worktrees. They may read staging. Their writes go to a test ClickHouse (a Docker container), never to staging.
+- Branches in secondary worktrees may read staging. Their writes go to a test ClickHouse (a Docker container), never to staging.
 - The nightly load and populate is its own container, always built from `main`; development never runs in it. It is stopped while a staging fix is in development, and started again when the owner agrees the tables are stable.
-- Keep to the current objective. At most two subagents at once, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
+- A full database rebuild or a full populate needs the owner's yes for that run, with the reason. A retry after a failure is a new ask.
+- Keep to the current objective. Three or four subagents at once, no more, each on a bounded piece; say what each is doing. Anything else found becomes an issue, not work.
 
 ## Commands
 
@@ -36,7 +38,8 @@ The owner's rule (2026-12-20, [ADR 0133](docs/adr/0133-work-folder-staging-chann
 
 ## Hard rules
 
-- Change `main` only through a pull request; `main` requires the `ci-ok` check.
+- Change `main` only through a pull request; `main` requires the `ci-ok` check. Only the Lead merges into `staging`.
+- On the workstation, agents reach SigmaRail's GitHub repositories only as the `sigmarail` App, never with a person's login. A Claude session's `gh` and `git` do this by themselves (`.claude/settings.json`, #1590). Any other agent, and any login shell (`zsh -l`), first puts `~/.config/sigmarail-build/bin` at the front of its `PATH`. If the App is refused or missing, stop and tell the Lead. Agents' commits are authored and committed by `sigmarail[bot]`: the session hook sets this in the environment, so never change git config or pass another author ([ADR 0151](docs/adr/0151-agents-author-as-the-app.md)). A cloud session can't use the App yet, so it works as the person who started it (#1600).
 - The work folder is shared. Do not use `git stash`, `git add -A`, `git commit -a`, `git reset` or `git checkout -- .`; commit only your own paths.
 - Preserve existing changes and inspect status before editing or committing.
 - No absolute paths into the work folder are committed.

@@ -19,14 +19,14 @@ next request. An app can never do more than you can: your own role still applies
 back the same permissions as before. If you sign in to SigmaRail from the app again, it may appear as
 a new app, with the permissions a new app starts with. Disconnect that one too if you don't want it.
 
-An app can record a Validator accept, which paper trading needs. Switch off **Record decisions** for
-an app you don't want doing that.
+An app can record the [Validator review](glossary.md#validator_review) that paper trading needs, and
+accept a version in it. Switch off **Record decisions** for an app you don't want doing that.
 
 ## What no app can do
 
 No app can change these permissions, your sign-in or security settings, billing or your
-organization, start paper trading, sell positions, or override a Validator rejection. You do those
-in SigmaRail yourself.
+organization, start paper trading, sell positions, or override a Validator review's rejection. You
+do those in SigmaRail yourself.
 
 ## See what an app changed
 

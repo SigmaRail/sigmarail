@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-05, #355), by the owner
 - **Date:** 2026-12-05
+- **Refined by:** [#1636](https://github.com/SigmaRail/sigmarail/issues/1636) (2026-12-28, the owner): rule 7: open issues, not a Built column, track what is built. The approvals stay.
 - **Context doc:** [principles.md](../architecture/principles.md), [contracts.md](../architecture/contracts.md). Supersedes rule 2's guideline list in [0048](0048-merge-on-green-and-lead-acceptance.md); refines [0063](0063-scope-gate.md) and [0065](0065-two-issue-threads-and-owner-approvals.md) rule 8
 - **Need:** owner request, 2026-12-05: "We need to circle back and look at the architecture rules and improving the overarching architecture guidance", after interfaces were redesigned and stripped down without converging on the product spec; the owner approved this proposal the same day
 - **Cost:** none; documents only

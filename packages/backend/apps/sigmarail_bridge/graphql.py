@@ -11,6 +11,7 @@ from importlib.resources import files
 import graphene
 from graphene.types.generic import GenericScalar
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.utils import timezone
 from graphql import GraphQLError
 from graphql_relay import from_global_id, to_global_id
@@ -19,7 +20,9 @@ from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
-from .backtest_runs import run_schedule
+from .accounts import OWNER_ONLY, READ_FAILED, accounts_client, may_read_accounts, stored_accounts
+from .accounts_graphql import ACCOUNTS_FIELD
+from .backtest_runs import job_fields, run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
@@ -40,8 +43,9 @@ def _runner_fields(row, user, reads=None) -> dict:
 
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
-             "heartbeat_at", "ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell")}
+            ("strategy_title", "strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
+             "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
+             "can_start", "can_sell")}
 
 
 def _first_saved_by_run(tenant, rows) -> dict:
@@ -443,15 +447,21 @@ class Query(graphene.ObjectType):
         content_hash=graphene.String(),
         tenant_id=graphene.ID(required=True),
         description=(
-            "A strategy's Risk sign-offs, Validator decisions and owner overrides (ADR 0036, 0037), newest "
+            "A strategy's Risk sign-offs, Validator review decisions and owner overrides (ADR 0036, 0037), newest "
             "first. versions lists, per content hash, the sign-off that stands (none withdrawn), the Validator "
-            "decision that stands (a rejection no owner override names, else the latest decision) and whether an "
-            "owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
+            "review decision that stands (a rejection no owner override names, else the latest decision) and whether "
+            "an owner override covers a rejection. Each record, withdrawal and override gives recorded_at and "
             "recorded_by (the member's name, else their email) beside its declared label. "
             "contentHash narrows it to one version. A run counts as evidence only if a sign-off stood on its "
             "version when it was admitted; backtest job, run and report reads give each run's evidence. "
             "versions[].saved_at and current_saved_at are when that version was first saved, in UTC (ISO 8601), "
-            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7)."
+            "or null when no save of it is on record; match versions by the hash, never by the time (ADR 0026 rule 7). "
+            "reviews is the Risk review and the Validator review of the version contentHash names, or of the current "
+            "saved version without it: {area, title, passed, code, message, next, actor, recorded}, area being risk "
+            "or validator. code, next and actor are null when it passes. actor is who takes the next step: "
+            "risk_review, validator_review or you. recorded is {at, by} for the sign-off, decision or owner override "
+            "that stands on the version, or null. title, message and next are words to show, never to match. reviews "
+            "is empty when contentHash is not a saved version of the strategy (ADR 0103)."
         ),
     )
     sigmarail_strategy_try_edit = GenericScalar(
@@ -609,10 +619,29 @@ class Query(graphene.ObjectType):
         to=graphene.String(),
         tickers=graphene.List(graphene.NonNull(graphene.String)),
         cursor=graphene.String(),
+        entry_session=graphene.String(),
         description=(
             "Read one view of a version 3 backtest (ADR 0061 rule 4): view is overview, universe, alpha, "
-            "portfolio, risk or execution; at most 260 sessions per read from the session from or the cursor "
-            "through to, optionally only for tickers. Studio and SigmaRail MCP both read runs through it. "
+            "portfolio, risk, execution, series or trade. Every view except series and trade returns at most 260 "
+            "sessions per read from the session from or the cursor through to, optionally only for tickers. "
+            "The series view covers the whole run in one read, without pages. For each session returned it "
+            "gives the strategy's equity in dollars; the total return of the strategy and of the benchmark, "
+            "each as a line starting at 100; the drawdown of each; the share of equity invested; and whether "
+            "the strategy's risk switch (its market regime) was on, as the run recorded it for that session. "
+            "Drawdowns and the share invested are fractions (0.12 = 12%). A run of up to 1,000 sessions "
+            "returns every session. A longer run is shortened to at most 1,000 sessions, which always include "
+            "the first and last sessions and every line's highs, lows and deepest drawdown. The answer says "
+            "how many sessions the run has, how many are drawn, and whether it was shortened. In a shortened "
+            "run, don't count sessions or risk switch changes from the rows, because some sessions are left "
+            "out. A risk switch the run didn't record is unknown, not off, and the answer says so. "
+            "The trade view explains one trade of a backtest: pass one ticker, and the session of the "
+            "trade's first fill as entrySession. It returns what the run recorded, in order: the screen, "
+            "the Alpha rule, the Portfolio target and any limit that cut it, the orders and fills, each "
+            "stop change, and what closed the trade. Weights are fractions of equity (0.12 = 12%); "
+            "slippage is in dollars and in basis points. \"Not recorded\" means the run didn't keep the "
+            "value, \"No value\" means the run recorded it as missing, and \"Not checked\" means the rule was "
+            "skipped, with why. "
+            "Studio and SigmaRail MCP both read runs through it. "
             "A paper deployment's sessions read the same way with run \"paper:<deploymentId>\" (ADR 0099 rule 6), "
             "as each session's record in sigmarailLiveDeployment gives it."
         ),
@@ -627,7 +656,17 @@ class Query(graphene.ObjectType):
         run_id_a=graphene.String(required=True),
         run_id_b=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
-        description="Compare two tenant-owned backtest reports and their principal performance metrics.",
+        description=(
+            "Compare two finished backtests of one workspace. Read differences first: it says in sentences "
+            "which sessions the runs share, and how their strategy, version, period, costs, benchmark and "
+            "starting cash differ. shared_sessions covers only the sessions both runs have: how many, the "
+            "first and last, and for each run its total return, its max drawdown and its line, which starts "
+            "at 100 from the run's equity just before the first shared session. Returns and drawdowns there "
+            "are fractions (0.12 = 12%), and max drawdown is measured from each session's close. run_a, run_b "
+            "and diff cover each whole run: diff gives run A's value, run B's value and B minus A, so when "
+            "the periods differ its figures aren't like for like. When the runs can't be compared, or one "
+            "isn't finished, reason says why and shared_sessions has no figures; go by reason, not by error."
+        ),
     )
     sigmarail_live_deployments = GenericScalar(
         limit=graphene.Int(),
@@ -638,14 +677,15 @@ class Query(graphene.ObjectType):
             "approval run, environment, lifecycle state, and timestamps. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
-            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
-            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
-            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
-            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
-            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
+            "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
+            "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
+            "warehouse (the promotion gate's verdict is apart). Read "
             "them; never rebuild them from runner_status. "
+            "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
+            "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
-            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
             "doesn't). It keeps running until stopped. "
             "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
@@ -657,6 +697,9 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Read one tenant-owned deployment and its latest analytical account snapshot. "
+            "configuration holds what the deployment started with, written once: starting_cash, account_type, "
+            "start_session (the first weekday it can trade on; LEAN passes over a market holiday), benchmark and "
+            "costs (the approval run's), code_revision and lean_image; one nobody recorded is left out. "
             "The snapshot may lag the broker/runtime mark; its timestamp is returned separately. "
             "A paper deployment also returns its newest 50 alerts ({at, source, kind, message, "
             "ticker, session}, from the engine and the paper runner) and skipped sessions "
@@ -664,17 +707,20 @@ class Query(graphene.ObjectType):
             "whether that folder was available, not_started or unavailable. It also returns sessions "
             "({session, skipped, reason, record}; record holds the runFacts run, from and to that open the "
             "session's record), open_positions, "
-            "next_session and clock_skew_seconds (host minus broker), each null when not yet reported. "
+            "next_session, null when not yet reported, and clock_skew_seconds: how many seconds this server's "
+            "clock is ahead of a public time server's (negative when behind), at the runner's last check. It is null "
+            "when there was no check yet or the time server gave no usable answer. "
             "ended, holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, "
             "from the functions that admit requests (ADR 0103): the runner reported the deployment ended (no "
-            "engine runs; a start opens it again); holds a slot; holds its paper account, until the runner "
-            "reports a full sale; a stop_and_liquidate the runner hasn't reported on; and whether a start or a "
-            "stop_and_liquidate by the asking user would pass the checks that read no warehouse (the promotion gate's "
-            "verdict is apart). can_sell stays true while a sale is pending (a new stop_and_liquidate is admitted, "
-            "but the runner carries on with the same sale), so check sale_pending before offering a sale. Read "
+            "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
+            "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
+            "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
+            "warehouse (the promotion gate's verdict is apart). Read "
             "them; never rebuild them from runner_status. "
+            "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
+            "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
             "version_check is null, or {code, message} for a deployment holding a slot whose version a new start "
-            "would now be refused for: risk_sign_off_withdrawn, validator_rejected or validator_accept_missing "
+            "would now be refused for: validator_rejected or validator_accept_missing "
             "(the start gate's version checks, read only; an owner override clears a rejection, a later accept "
             "doesn't). It keeps running until stopped. "
             "strategy_content_saved_at is when the deployment's version was first saved, in UTC (ISO 8601), or "
@@ -729,6 +775,7 @@ class Query(graphene.ObjectType):
     )
 
     sigmarail_stock_summary = STOCK_SUMMARY_FIELD
+    sigmarail_accounts = ACCOUNTS_FIELD
     sigmarail_stock_snapshot = graphene.Field(
         SigmaRailStockSnapshot,
         ticker=graphene.String(required=True),
@@ -1589,26 +1636,14 @@ class Query(graphene.ObjectType):
         if status:
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
-        jobs = []
-        for row in rows[:bounded_limit]:
-            progress = row.progress if isinstance(row.progress, dict) else {}
-            configuration = row.configuration if isinstance(row.configuration, dict) else {}
-            jobs.append({
-                "job_id": row.job_id,
-                "run_id": row.run_id or row.job_id,
-                "ir_id": row.ir_id,
-                "status": row.status,
-                "start_date": configuration.get("start_date"),
-                "end_date": configuration.get("end_date"),
-                "created_at": row.created_at.isoformat() if row.created_at else None,
-                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-                "progress": progress,
-                "error_message": row.error_message,
-                "failure": failure_reason(row.status, row.error_message),
-                "schedule": run_schedule(row.strategy_snapshot),
-                "result_summary": unknown_alpha_beta(row.result_summary),
-                "evidence": run_evidence(row),
-            })
+        from .deployments import Reads
+
+        reads = Reads(tenant, info.context.user)
+        jobs = [{
+            **job_fields(row, reads),
+            "result_summary": unknown_alpha_beta(row.result_summary),
+            "evidence": run_evidence(row),
+        } for row in rows[:bounded_limit]]
         return {"jobs": jobs, "count": len(jobs)}
 
     @staticmethod
@@ -1730,23 +1765,26 @@ class Query(graphene.ObjectType):
         return _clickhouse_client()
 
     @staticmethod
-    def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None):
+    def resolve_run_facts(root, info, tenant_id, run, view, from_=None, to=None, tickers=None, cursor=None,
+                          entry_session=None):
         from sigmarail.features.run_facts import get_run_facts
 
         if str(run).strip().startswith(PAPER_RUN_PREFIX):
-            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor)
+            return Query._paper_run_facts(info, tenant_id, str(run).strip(), view, from_, to, tickers, cursor,
+                                          entry_session)
         row = Query._owned_run(info, tenant_id, run)
         if row is None:
             return {"error": "Backtest run not found.", "code": "not_found"}
         client = _clickhouse_client()
         try:
             return get_run_facts(client, str(run).strip(), view, from_, to, tickers, cursor,
-                                 evidence=run_evidence(row))
+                                 evidence=run_evidence(row), entry_session=entry_session,
+                                 strategy=row.strategy_snapshot)
         finally:
             client.close()
 
     @staticmethod
-    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor):
+    def _paper_run_facts(info, tenant_id, run, view, from_, to, tickers, cursor, entry_session=None):
         """A paper deployment's sessions, read from its monitor folder (ADR 0099 rule 6, 0061 rule 3):
         the tenant's access is the deployment's ownership, and no warehouse is read."""
         tenant = _authorize_tenant(info, tenant_id)
@@ -1760,14 +1798,16 @@ class Query(graphene.ObjectType):
         if deployment is None:
             return {"error": "Paper deployment not found.", "code": "not_found"}
         folder, state = monitor_folder(deployment_id)
-        if folder is None:
+        # The series and trade views give their reason without the record, so a deployment with no folder yet
+        # has it too.
+        if folder is None and str(view).strip() not in ("series", "trade"):
             return {"error": "The deployment's record can't be read.", "code": state}
         # A paper session's evidence is its approval run's, which the promotion gate passed.
         approval = WorkspaceBacktestReference.objects.filter(
             tenant=tenant, run_id=deployment.approval_run_id).first() if deployment.approval_run_id else None
         return get_paper_run_facts(folder, view, from_, to, tickers, cursor,
                                    evidence=run_evidence(approval) if approval else RUN_EVIDENCE_NOT_RECORDED,
-                                   run_id=run)
+                                   run_id=run, entry_session=entry_session)
 
     @staticmethod
     def resolve_sigmarail_backtest_order_events(root, info, run_id, tenant_id, limit=None):
@@ -1787,25 +1827,40 @@ class Query(graphene.ObjectType):
         from django.db.models import Q
         from .models import WorkspaceBacktestReference
         from sigmarail.features.backtest_report import get_backtest_report
+        from sigmarail.features.run_compare import NOT_FOUND, compare_runs, unfinished
 
         run_ids = [str(run_id_a).strip(), str(run_id_b).strip()]
-        if not all(run_ids) or any(
-            not WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(
-                Q(run_id=run_id) | Q(job_id=run_id)
-            ).exists()
+        rows = [
+            WorkspaceBacktestReference.objects.filter(tenant=tenant).filter(Q(run_id=run_id) | Q(job_id=run_id)).first()
+            if run_id else None
             for run_id in run_ids
-        ):
-            return {"error": "One or more backtest runs were not found.", "code": "not_found"}
+        ]
+        if None in rows:  # Neither run's state is told, not even one the workspace owns.
+            return {"error": "One or more backtest runs were not found.", "code": "not_found", "reason": NOT_FOUND}
         client = _clickhouse_client()
         try:
             reports = [get_backtest_report(client, run_id) for run_id in run_ids]
+            if any("error" in report or report.get("status") == "failed" for report in reports):
+                shared = unfinished(
+                    [{"status": row.status, "error_message": row.error_message} for row in rows], reports)
+            else:
+                shared = compare_runs(client, [
+                    {"run_id": run_id, "strategy_id": row.ir_id, "strategy_hash": row.strategy_content_hash,
+                     "strategy": row.strategy_snapshot, "configuration": row.configuration}
+                    for run_id, row in zip(run_ids, rows, strict=True)
+                ])
         finally:
             client.close()
+        shared["run_states"] = {
+            key: "failed" if report.get("status") == "failed" else row.status
+            for key, row, report in zip(("run_a", "run_b"), rows, reports, strict=True)
+        }
         for index, report in enumerate(reports):
             if "error" in report:
-                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code")}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: {report['error']}", "code": report.get("code"), **shared}
             if report.get("status") == "failed":
-                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed"}
+                return {"error": f"run_{'a' if index == 0 else 'b'}: the run failed and has no metrics", "code": "run_failed",
+                        **shared}
         metrics_a = reports[0].get("metrics", {})
         metrics_b = reports[1].get("metrics", {})
         comparable = (
@@ -1826,6 +1881,7 @@ class Query(graphene.ObjectType):
             "run_a": {"run_id": reports[0].get("run_id"), "ir_id": reports[0].get("ir_id"), "period": reports[0].get("period")},
             "run_b": {"run_id": reports[1].get("run_id"), "ir_id": reports[1].get("ir_id"), "period": reports[1].get("period")},
             "diff": diff,
+            **shared,
         }
 
     @staticmethod
@@ -1862,7 +1918,7 @@ class Query(graphene.ObjectType):
     def resolve_sigmarail_live_deployment(root, info, deployment_id, tenant_id):
         tenant = _authorize_tenant(info, tenant_id)
         from .models import WorkspaceDeploymentReference
-        from .deployments import version_check
+        from .deployments import START_KEYS, version_check
 
         deployment_id = str(deployment_id or "").strip()
         if not deployment_id:
@@ -1881,7 +1937,7 @@ class Query(graphene.ObjectType):
             "status": row.status,
             "configuration": {
                 key: config.get(key)
-                for key in ("lean_environment", "environment", "brokerage", "data_provider", "account_profile_id")
+                for key in ("lean_environment", "environment", "brokerage", "data_provider", *START_KEYS)
                 if config.get(key) is not None
             },
             "created_at": row.created_at.isoformat() if row.created_at else None,
@@ -2038,6 +2094,21 @@ class Query(graphene.ObjectType):
             client.close()
 
     @staticmethod
+    def resolve_sigmarail_accounts(root, info, tenant_id):
+        tenant = _authorize_tenant(info, tenant_id)
+        if not may_read_accounts(tenant, info.context.user):
+            return {"refusal": OWNER_ONLY}
+        try:
+            client = accounts_client()
+            try:
+                return stored_accounts(client)
+            finally:
+                client.close()
+        except Exception as exc:
+            logger.exception("The stored accounts couldn't be read")
+            raise GraphQLError(READ_FAILED) from exc
+
+    @staticmethod
     def resolve_sigmarail_stock_summary(root, info, ticker, tenant_id, as_of_date=None):
         _authorize_tenant(info, tenant_id)
 
@@ -2114,11 +2185,14 @@ class Query(graphene.ObjectType):
         )
 
 
-def _workspace_api_call(info, tenant, method, path, payload):
-    """Call an existing tenant-authorized AppTension write API in-process."""
+def _workspace_api_call(info, tenant, method, path, payload, *, job_id=None):
+    """Call an existing tenant-authorized AppTension write API in-process.
+
+    ``job_id`` names a new backtest; the jobs API takes no ID from a request body.
+    """
     from rest_framework.test import APIRequestFactory, force_authenticate
 
-    from .views import DomainAPIRouteView, WorkspaceSavedScreensView
+    from .views import INTERNAL_JOB_ID_ATTRIBUTE, DomainAPIRouteView, WorkspaceSavedScreensView
 
     request = getattr(info.context, "_request", info.context)
     user = getattr(info.context, "user", None)
@@ -2144,6 +2218,8 @@ def _workspace_api_call(info, tenant, method, path, payload):
         force_authenticate(django_request, user=user)
         if hasattr(request, "session"):
             django_request.session = request.session
+        if job_id is not None:
+            setattr(django_request, INTERNAL_JOB_ID_ATTRIBUTE, job_id)
         response = view(django_request)
     except Exception:
         logger.exception("SigmaRail MCP mutation could not reach %s", path)
@@ -2286,37 +2362,38 @@ class Mutation(graphene.ObjectType):
         deployment_id=graphene.String(),
         ir_id=graphene.String(),
         approval_run_id=graphene.String(),
-        account_profile_id=graphene.String(),
+        starting_cash=graphene.String(),
+        account_type=graphene.String(),
         cancel_pending_sale=graphene.Boolean(),
         tenant_id=graphene.ID(required=True),
         description=(
             "Ask for a version 3 paper deployment to start, stop, or stop and liquidate (ADR 0100). action is "
             "start, stop or stop_and_liquidate. This records the request on the deployment; the paper runner "
             "starts or stops its LEAN container, and the deployment's runnerStatus says what it did. To start a "
-            "new deployment pass irId, approvalRunId (a finished backtest of that strategy) and accountProfileId "
-            "(a paper broker account in this workspace); the deployment runs the approval run's stored document. "
-            "To start, stop or liquidate an existing one pass deploymentId. A start passes the promotion gate on "
-            "the approval run first; you must be allowed to run the strategy, and so must stop_and_liquidate; any "
+            "new deployment pass irId, approvalRunId (a finished backtest of that strategy), startingCash (US "
+            "dollars, a number above zero in digits, without commas) and accountType (cash or margin): the simulated "
+            "account it trades (ADR 0150). Neither has a default; a start without one is refused (cash_missing, "
+            "account_type_missing), and so is one that can't be used (cash_not_positive, "
+            "account_type_not_supported). It needs no account at a broker. The deployment runs the approval run's "
+            "stored document. "
+            "To start or stop an existing one pass deploymentId; its starting cash and account type can't be "
+            "changed, so stating others is refused (account_mismatch). A start passes the promotion gate on "
+            "the approval run first; you must be allowed to run the strategy; any "
             "member may stop. At most 2 deployments hold a slot at once: one holds a slot from its start request "
-            "until a stop request, or until the runner reports it stopped, failed or (partially) liquidated; stopping "
-            "one frees "
-            "its slot, and starting an ended one takes a slot again. A deployment registered without an account "
-            "takes accountProfileId on its first start. stop leaves positions and orders at the broker as they are; "
-            "stop_and_liquidate also closes them, even for a deployment that has ended, and a later stop doesn't "
-            "undo it; it is refused for a deployment with no active paper account, or one whose sale the runner "
-            "already reported fully done (after a partial sale, or one the runner gave up on, liquidation_failed, "
-            "another may be asked for). One paper account is "
-            "held by one deployment at a time, from its start until the runner reports a full sale (a plain stop "
-            "doesn't free it, as positions and orders stay at the broker): a start on an account another deployment "
-            "holds is refused (account_in_use), and so is a stop_and_liquidate. A start of a deployment with a "
-            "pending "
-            "stop_and_liquidate cancels that sale, "
+            "until a stop request, or until the runner reports it ended; stopping one frees its slot, and starting "
+            "an ended one takes a slot again. A deployment registered without its starting cash or account type "
+            "takes both on its first start. stop sells nothing, and the cash, positions and open orders are saved. While "
+            "it is stopped nothing fills, so its stops don't sell either; started again, it goes on from the saved "
+            "account, and an open order whose time passed expires. stop_and_liquidate cancels the waiting orders and protective stops, sells every position at the next minute's price of a regular session, and then stops; runner_status says when it is done, and whether everything was sold. "
+            "A start of a deployment with a pending stop_and_liquidate cancels that sale, "
             "so it is refused (sale_pending) unless cancelPendingSale is true; the result's cancelled_sale says "
-            "whether it did. Paper accounts only. A refusal returns ok false, a code, "
+            "whether it did. Paper only: no real money. A refusal returns ok false, a code, "
             "message (the plain sentence to show a person, as Studio does) and detail (the technical reason). "
-            "A start's promotion_gate answer carries checks: once the run's own checks pass, one entry per "
-            "approval area in the order risk, validator, costs, each {area, passed, code, message, next} (code "
-            "and next null when it passes; message and next are sentences to show, never to match). code is the "
+            "A start's promotion_gate answer carries checks: once the run's own checks pass, for a paper start, one "
+            "entry per approval area in the order validator, costs, each {area, title, passed, code, message, next, "
+            "actor, recorded} (code, next and actor null when it passes; title, message and next are words to show, "
+            "never to match). actor is who takes the next step: validator_review or you. recorded is {at, by} for "
+            "the Validator review decision or owner override that stands on the version, or null. code is the "
             "first failing check's; checks is empty when a check on the run itself refused first (ADR 0103)."
         ),
     )
@@ -2342,7 +2419,8 @@ class Mutation(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description=(
             "Withdraw a Risk sign-off with a reason (ADR 0036 rule 2): a new record naming it; nothing is "
-            "edited. Runs admitted under it stay evidence, but none can approve a paper deployment."
+            "edited. Runs admitted under it stay evidence. Paper trading doesn't need a sign-off, so a withdrawal "
+            "neither blocks a paper start nor warns on a running paper deployment."
         ),
     )
     sigmarail_record_validator_decision = GenericScalar(
@@ -2355,10 +2433,11 @@ class Mutation(graphene.ObjectType):
         label=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "Record the Validator's decision on one strategy version (ADR 0037): accept or reject, the runs "
-            "of that version it reproduced or examined (runIds), and, for a rejection, one or more reasons. "
-            "Paper needs the Validator's accept on the version; a rejection blocks paper until the owner "
-            "overrides it, and a later accept doesn't clear it. Records only; it never promotes or trades."
+            "Record a Validator review's decision on one strategy version (ADR 0037): accept or reject, the runs "
+            "of that version the reviewer reproduced or examined (runIds), and, for a rejection, one or more "
+            "reasons. A paper start needs a Validator review that accepted the version or, if any review rejected "
+            "it, the workspace owner's override of each rejection; a later accept doesn't clear a rejection. "
+            "Records only; it never promotes or trades."
         ),
     )
     sigmarail_override_validator_rejection = GenericScalar(
@@ -2366,8 +2445,8 @@ class Mutation(graphene.ObjectType):
         reason=graphene.String(required=True),
         tenant_id=graphene.ID(required=True),
         description=(
-            "The workspace owner overrides one Validator rejection, with a reason (ADR 0037 rule 4). A Studio "
-            "action only: no MCP tool calls it."
+            "The workspace's owner overrides one rejection from a Validator review, with a reason (ADR 0037 rule 4). "
+            "A Studio action only: no MCP tool calls it."
         ),
     )
     sigmarail_record_experiment_decision = GenericScalar(
@@ -2522,13 +2601,13 @@ class Mutation(graphene.ObjectType):
                 "ir_id": strategy_id,
                 "start_date": start.isoformat(),
                 "end_date": end.isoformat(),
-                "job_id": job_id,
                 "idempotency_key": key,
                 "request_hash": request_hash,
                 "cost_assumptions": cost_assumptions or {},
                 "out_of_sample_period": out_of_sample_period or {},
                 **({"extra_env": settings} if settings else {}),
             },
+            job_id=job_id,
         )
         if result.get("ok"):
             result["idempotency_key"] = key
@@ -2591,18 +2670,20 @@ class Mutation(graphene.ObjectType):
 
     @staticmethod
     def resolve_sigmarail_request_deployment(root, info, tenant_id, action, deployment_id=None, ir_id=None,
-                                             approval_run_id=None, account_profile_id=None,
-                                             cancel_pending_sale=False):
+                                             approval_run_id=None, starting_cash=None,
+                                             account_type=None, cancel_pending_sale=False):
         tenant = _authorize_tenant(info, tenant_id)
         from . import promotion_gate
         from .deployments import request_deployment_action
 
-        return request_deployment_action(
+        result = request_deployment_action(
             tenant, info.context.user, action=action, deployment_id=deployment_id, ir_id=ir_id,
-            approval_run_id=approval_run_id, account_profile_id=account_profile_id,
+            approval_run_id=approval_run_id, starting_cash=starting_cash, account_type=account_type,
             cancel_pending_sale=bool(cancel_pending_sale),
             client_factory=promotion_gate._clickhouse_client,
         )
+        # The gate's run summary holds dates, which GraphQL can't write as they are.
+        return json.loads(json.dumps(result, cls=DjangoJSONEncoder))
 
     @staticmethod
     def resolve_sigmarail_record_risk_sign_off(root, info, tenant_id, ir_id, content_hash, limits, rationale, label):

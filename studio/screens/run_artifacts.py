@@ -1420,6 +1420,22 @@ def get_run_drawdown_analytics(client: Any, run_id: str) -> dict[str, Any]:
     }
 
 
+#: The sentence the run's verdict shows for the same gap (``RunVerdict.tsx``).
+NO_TOTAL_RETURN = "The run recorded no total return."
+
+
+def _stored_total_return(client: Any, run_id: str) -> float | None:
+    """The run's stored ``total_return`` (ADR 0089 rule 1), as the run report reads it; None when it has none."""
+    rows = client.query(
+        "SELECT total_return FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1",
+        parameters={"run_id": run_id},
+    )
+    if not rows.result_rows:
+        return None
+    value = _row_dict(rows.column_names, rows.result_rows[0]).get("total_return")
+    return float(value) if value is not None and math.isfinite(value) else None
+
+
 def get_run_benchmark_comparison(
     client: Any, run_id: str, *, benchmark: str = "SPY"
 ) -> dict[str, Any]:
@@ -1544,8 +1560,11 @@ def get_run_benchmark_comparison(
             {row["date"]: strat_map[row["date"]] for row in aligned},
             {row["date"]: level for row, level in zip(aligned, aligned_levels)},
         )
+    # The report's figure, not first to last recorded equity: a run that decides at the close can
+    # trade in its first session, so its first recorded equity needn't be its starting cash (#1546).
+    strategy_return = _stored_total_return(client, run_id)
     metrics: dict[str, Any] = {
-        "strategy_total_return": round((strat_map[sorted_dates[-1]] - strat_start_eq) / strat_start_eq, 4),
+        "strategy_total_return": strategy_return,
         "benchmark_total_return": bench_tot_ret,
         "alpha": statistics["alpha"],
         "beta": statistics["beta"],
@@ -1560,6 +1579,8 @@ def get_run_benchmark_comparison(
         "unknown": reason_text(statistics),
         "definitions": BENCHMARK_STATISTIC_DEFINITIONS,
     }
+    if strategy_return is None:
+        metrics["unknown"]["strategy_total_return"] = NO_TOTAL_RETURN
     if statistics["reasons"].get("beta") in ("too_few_sessions", "no_daily_equity"):
         reason = BENCHMARK_STATISTIC_REASONS[statistics["reasons"]["beta"]]
         metrics["unknown"].update({name: reason for name in (

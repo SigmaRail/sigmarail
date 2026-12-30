@@ -1,5 +1,5 @@
 /** Classify a symbol's filled orders into pyramid adds vs scale-out tranches. */
-import type { CandleBar } from "../types";
+import type { BacktestReport, CandleBar } from "../types";
 
 export type CampaignFillKind =
   | "test"
@@ -78,8 +78,8 @@ export type Campaign = {
    * Whether the fills are on one share basis. False when the run has no record of splits, a
    * split after the first fill has no recorded size (shares open or not: the fills on either
    * side of it can't be added up), the shares the fills make at a split are not the count the
-   * run recorded holding, or a part share was paid at a price the run didn't record. The campaign's share counts, average cost and
-   * gains are then unknown, never a guess.
+   * run recorded holding, or a part share was paid at a price the run didn't record. The campaign's
+   * share counts, average buy price and gains are then unknown, never a guess.
    */
   basisKnown: boolean;
   /** The day whose shares are the campaign's basis: its last fill's, or null for the end of the run. */
@@ -117,7 +117,7 @@ export function partShareAtSplit(restated: number, quantityAfter: number | null)
 }
 
 /**
- * What a part share paid in cash adds to the campaign's cash out, so to its realized gain: its
+ * What a part share paid in cash adds to the campaign's cash out, so to its gain: its
  * shares at the price of one share after the split; null when that price wasn't recorded. The
  * one place that choice is made (#1499). The part share always counts as shares out: the run
  * no longer held it.
@@ -265,6 +265,28 @@ export function barsOnBasis<T extends PriceBar>(
     }),
     onBasis: true,
   };
+}
+
+/**
+ * The run's last session, as its report gives it: the last one in its session record or in the
+ * index of that record. Null when it has neither: the end asked for the run can be after its last
+ * session, so it doesn't stand in for one (#1593).
+ */
+export function runLastSession({ v3_sessions: record }: Pick<BacktestReport, "v3_sessions">): string | null {
+  if (typeof record?.last_session === "string") return record.last_session;
+  const sessions = Array.isArray(record?.sessions) ? (record.sessions as Array<{ session?: string } | null>) : [];
+  const last = sessions.reduce((latest, each) => (each?.session && each.session > latest ? each.session : latest), "");
+  return last || null;
+}
+
+/**
+ * The bars a run can have a gain on: up to its last session. That session's bar takes the close
+ * the run recorded, so its gain is the one the run ends with; null leaves the bar its own (#1593).
+ */
+export function barsInRun<T extends { date: string; close: number }>(bars: T[], lastSession: string, recordedClose: number | null): T[] {
+  return bars
+    .filter((bar) => bar.date <= lastSession)
+    .map((bar) => (bar.date === lastSession && recordedClose != null ? { ...bar, close: recordedClose } : bar));
 }
 
 /**
@@ -450,11 +472,13 @@ export type CampaignPerformance = {
   remaining: number;
   cashIn: number;
   cashOut: number;
+  /** Cash paid for every buy over every share bought, sold shares included: not the cost of those held. */
   avgEntry: number;
-  realizedPnl: number;
-  unrealizedPnl: number;
-  totalPnl: number;
-  returnPct: number;
+  /** What the shares left are worth at the mark: 0 when none are left, null when some are and there is no mark. */
+  held: number | null;
+  /** cashOut + held - cashIn; null, with the return, when `held` is. */
+  totalPnl: number | null;
+  returnPct: number | null;
   firstDate: string | null;
   lastFillDate: string | null;
   /** The price of the campaign's last sell fill, or null if it has sold nothing. */
@@ -479,10 +503,9 @@ export function campaignPerformance(
   for (const part of partShares) cashOut += partShareCash(part) ?? 0;
   const avgEntry = bought > 0 ? cashIn / bought : 0;
   const mark = markPrice != null && markPrice > 0 ? markPrice : null;
-  const realizedPnl = cashOut - avgEntry * sold;
-  const unrealizedPnl = mark != null ? remaining * (mark - avgEntry) : 0;
-  const totalPnl = realizedPnl + unrealizedPnl;
-  const returnPct = cashIn > 0 ? totalPnl / cashIn : 0;
+  const held = remaining === 0 ? 0 : mark != null ? remaining * mark : null;
+  const totalPnl = held == null ? null : cashOut + held - cashIn;
+  const returnPct = totalPnl == null ? null : cashIn > 0 ? totalPnl / cashIn : 0;
   return {
     bought,
     sold,
@@ -490,8 +513,7 @@ export function campaignPerformance(
     cashIn,
     cashOut,
     avgEntry,
-    realizedPnl,
-    unrealizedPnl,
+    held,
     totalPnl,
     returnPct,
     firstDate: fills[0]?.date ?? null,
@@ -508,13 +530,25 @@ export type CampaignMarkPoint = {
   cashIn: number;
   totalPnl: number;
   returnPct: number;
+  /** No shares are held, and the last of them left before this bar's day. */
+  flatSinceEarlierDay: boolean;
 };
 
-/**
- * Mark-to-market of the whole campaign at each bar close (fills dated that day or earlier). The
- * bars are on the campaign's share basis, as its fills' `shares` are: see `barsOnBasis` (#1499).
- */
+/** The campaign's marks while it holds shares, and on the bar it sells the last: the chart's shading. */
 export function campaignMarkSeries(
+  fills: CampaignFill[],
+  bars: Array<{ date: string; close: number }>,
+  partShares: PartShare[] = [],
+): CampaignMarkPoint[] {
+  return campaignGainByBar(fills, bars, partShares).filter((point) => !point.flatSinceEarlierDay);
+}
+
+/**
+ * Mark-to-market of the whole campaign at each bar close from its first buy (fills dated that day
+ * or earlier). A bar with no shares held keeps the gain of the last sale (#1547). The bars are on
+ * the campaign's share basis, as its fills' `shares` are: see `barsOnBasis` (#1499).
+ */
+export function campaignGainByBar(
   fills: CampaignFill[],
   bars: Array<{ date: string; close: number }>,
   partShares: PartShare[] = [],
@@ -547,9 +581,6 @@ export function campaignMarkSeries(
       ei += 1;
     }
     if (bought === 0) continue;
-    if (remaining === 0 && lastFillDate != null && lastFillDate < bar.date) {
-      continue;
-    }
     const totalPnl = cashOut + remaining * bar.close - cashIn;
     const returnPct = cashIn > 0 ? (totalPnl / cashIn) * 100 : 0;
     out.push({
@@ -559,6 +590,7 @@ export function campaignMarkSeries(
       cashIn,
       totalPnl,
       returnPct,
+      flatSinceEarlierDay: remaining === 0 && lastFillDate != null && lastFillDate < bar.date,
     });
   }
   return out;

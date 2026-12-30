@@ -57,4 +57,22 @@ export const WORDS = {
     refused: "The app refused the message. What the app answered:",
     failed: (reason: string) => `The request ended in an error, so it is not known whether the message was posted: ${reason}`,
   },
+  /** The charts, drawn from lines the panel makes up itself. */
+  charts: {
+    title: "Two charts",
+    madeUp: "These lines are made up. They are not a backtest, and SigmaRail was not asked for them.",
+    hint: "Touch or point at a chart to see one session's date and values.",
+    sessions: (count: number) => `${count.toLocaleString("en-US")} sessions`,
+    strategy: "Made-up strategy",
+    benchmark: "Made-up benchmark",
+  },
+  /** Whether the app hands a panel data that it keeps out of the conversation. */
+  panelOnly: {
+    title: "Data for the panel only",
+    hint: "The answer that opened this panel has one part marked for the panel and not for the conversation. It holds no market or strategy data.",
+    waiting: "Waiting for the app to give this panel the answer that opened it.",
+    received: "This panel received the marked part, and it was not in the rest of the answer.",
+    notReceived: "This panel did not receive the marked part.",
+    alsoOpen: "The marked part was in the rest of the answer, which the conversation can hold.",
+  },
 };

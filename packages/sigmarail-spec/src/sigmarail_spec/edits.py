@@ -37,6 +37,7 @@ from .lang.query import Query
 from .requirements import REQUIREMENTS, WrittenParts, has_order_key, written_rule
 from .rules import Rule
 from .rules.slots import SLOTS
+from .run_costs import FILL_FIELD_TITLES, FILL_NAMESPACE
 
 RULE_ID = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 TOP_LEVEL = ("kind", "version", "name", "params", "defs", "schedule",
@@ -416,11 +417,12 @@ def _diagnose(document: Any) -> list[Diagnostic]:
 @contextmanager
 def plain_field_titles() -> Iterator[None]:
     """Describe field references by their served titles, exactly as Studio's Universe labels them
-    (#671). A field the catalog doesn't title, such as a parameter or a name the query defines,
-    keeps its name."""
+    (#671), and a run cost's ``fill`` fields by theirs. A field with no title,
+    such as a parameter or a name the query defines, keeps its name."""
     from .authoring_v3 import authoring_fields
 
     titles = {(f.ns, f.name): f.title for f in authoring_fields() if f.title}
+    titles |= {(FILL_NAMESPACE, name): title for name, title in FILL_FIELD_TITLES.items()}
     token = FIELD_TITLES.set(titles)
     try:
         yield

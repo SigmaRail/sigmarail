@@ -8,8 +8,8 @@ import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse } from "./httpErrors";
 
-export const RUN_FACTS_QUERY = `query GetSigmaRailRunFacts($tenantId: ID!, $run: String!, $view: String!, $from: String, $to: String, $tickers: [String!], $cursor: String) {
-  runFacts(tenantId: $tenantId, run: $run, view: $view, from: $from, to: $to, tickers: $tickers, cursor: $cursor)
+export const RUN_FACTS_QUERY = `query GetSigmaRailRunFacts($tenantId: ID!, $run: String!, $view: String!, $from: String, $to: String, $tickers: [String!], $cursor: String, $entrySession: String) {
+  runFacts(tenantId: $tenantId, run: $run, view: $view, from: $from, to: $to, tickers: $tickers, cursor: $cursor, entrySession: $entrySession)
 }`;
 
 export const RUN_FACTS_VIEWS = ["overview", "universe", "alpha", "portfolio", "risk", "execution"] as const;

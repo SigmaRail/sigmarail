@@ -1,9 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { PaperDeployment } from "../../api/paperDeployments";
+import runnerAlerts from "../../api/runnerAlerts.fixture.json";
 import "../../index.css";
-import type { BacktestRunSummary } from "../../types";
-import { MonitorView } from "../MonitorView";
+import { LearnProvider } from "../../learn/LearnProvider";
+import { LearnSurface } from "../../learn/LearnSurface";
+import type { BacktestRunSummary, PromotionGateResult } from "../../types";
+import { DashboardView } from "../DashboardView";
 import { PromotePanel } from "../PromotePanel";
 import { StageBar } from "../StageBar";
 
@@ -40,18 +43,23 @@ const base: PaperDeployment = {
   created_at: ago(60 * 24),
   stopped_at: null,
   strategy_content_hash: "24258416aa00bb11cc22dd33ee44ff55",
-  configuration: { account_profile_id: "acct-paper-1" },
+  starting_cash: 100000,
+  account_type: "cash",
   holds_slot: true,
   ended: false,
-  holds_account: true,
+  holds_account: false,
   sale_pending: false,
   can_start: true,
-  can_sell: true,
+  can_sell: false,
 };
 
 const RUNNING_FAILS_CHECK: PaperDeployment = {
   ...base,
-  version_check: { code: "risk_sign_off_withdrawn", message: "Not approved for paper: Risk withdrew its sign-off on this run's limits." },
+  version_check: {
+    code: "validator_rejected",
+    message:
+      "Not approved for paper: the Validator review rejected this version. Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+  },
 };
 
 const SALE_GAVE_UP: PaperDeployment = {
@@ -86,33 +94,54 @@ const SALE_RETRY_WAITING: PaperDeployment = {
   skipped_sessions: [],
 };
 
-/** The gate's served answer for a run Risk signed off after it was made (ADR 0103 rules 3, 4; 3279b19f). */
-const GATE_REFUSAL = {
+/** The gate's served answer for a run whose version has no accept: Risk isn't one of paper's areas (ADR 0149). */
+const NO_ACCEPT: PromotionGateResult = {
   ok: false,
-  code: "risk_sign_off_missing",
-  message: "Not approved for paper: this run started before Risk signed off on this version.",
+  code: "validator_accept_missing",
+  message: "Not approved for paper yet: this version has no Validator review. Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.",
   checks: [
-    { area: "risk", passed: false, code: "risk_sign_off_missing", message: "This run started before Risk signed off on this version.",
-      next: "Run a new backtest of this version. Made under Risk's sign-off, it can approve a deployment." },
-    { area: "validator", passed: false, code: "validator_accept_missing", message: "The Validator hasn't accepted this version of the strategy yet.",
-      next: "Ask the Validator to review this version." },
-    { area: "costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null },
+    { area: "validator", title: "Validator review", passed: false, code: "validator_accept_missing", message: "This version has no Validator review yet.",
+      next: "Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.", actor: "validator_review", recorded: null },
+    { area: "costs", title: "Trading costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null, actor: null, recorded: null },
   ],
 };
 
-/** The runner's exact give-up alert (paper_runner._sale_failed, after MAX_SALE_TRIES = 3) for a missing key. */
-const GAVE_UP_ALERT =
-  "stop and sell: nothing was sold and the runner stopped trying after 3 failed tries: the keys file has no keys for paper account 'acct-paper-1'. The account still holds its positions and open orders. Add the account's keys to the runner's keys file, then ask for another stop and sell.";
+/** Both areas missing: a standing rejection, and a run whose costs aren't on record. */
+const REJECTED_NO_COSTS: PromotionGateResult = {
+  ok: false,
+  code: "validator_rejected",
+  message: RUNNING_FAILS_CHECK.version_check!.message,
+  checks: [
+    { area: "validator", title: "Validator review", passed: false, code: "validator_rejected", message: "The Validator review rejected this version.",
+      next: "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+      actor: "you", recorded: { at: "2026-12-10T15:30:00Z", by: "Validator" } },
+    { area: "costs", title: "Trading costs", passed: false, code: "costs_not_stated", message: "This run's trading costs haven't been stated.",
+      next: "Run a new backtest of this version; every new run states its trading costs.", actor: "you", recorded: null },
+  ],
+};
 
-function client(deployments: PaperDeployment[]): QueryClient {
+/** The approval records couldn't be read: nothing was checked, and Deploy says so first. */
+const UNREAD: PromotionGateResult = {
+  ok: false,
+  code: "not_promoted",
+  message: "Not approved for paper: this run's approval records couldn't be read. Try again in a minute.",
+  checks: [
+    { area: "validator", title: "Validator review", passed: false, code: "not_promoted", message: "This run's approval records couldn't be read.", next: "Try again in a minute.", actor: "you", recorded: null },
+    { area: "costs", title: "Trading costs", passed: false, code: "not_promoted", message: "Not checked, because this run's approval records couldn't be read.", next: "Try again in a minute.", actor: "you", recorded: null },
+  ],
+};
+
+const APPROVED: PromotionGateResult = { ok: true };
+
+/** The runner's exact give-up alert (paper_runner.SALE_FAILED). */
+const GAVE_UP_ALERT = runnerAlerts.liquidation_failed;
+
+function client(deployments: PaperDeployment[], gate: PromotionGateResult): QueryClient {
   const c = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchInterval: false } } });
   c.setQueryData(["paper-deployments"], deployments);
   c.setQueryData(["backtest-runs", "deploy"], [RUN]);
   c.setQueryData(["backtest-runs", "stages", IR], [RUN]);
-  c.setQueryData(["promotion-gate", RUN.run_id, IR], GATE_REFUSAL);
-  c.setQueryData(["live-account-profiles"], [
-    { id: "acct-paper-1", provider: "alpaca", data_provider: "alpaca", environment: "paper", display_name: "Alpaca paper", account_identifier: "", active: true },
-  ]);
+  c.setQueryData(["promotion-gate", RUN.run_id, IR], gate);
   c.setQueryData(["paper-deployment", SALE_RETRY_WAITING.deployment_id], SALE_RETRY_WAITING);
   c.setQueryData(["paper-deployment", SALE_GAVE_UP.deployment_id], {
     ...SALE_GAVE_UP,
@@ -121,9 +150,9 @@ function client(deployments: PaperDeployment[]): QueryClient {
   return c;
 }
 
-function Frame({ deployments, children }: { deployments: PaperDeployment[]; children: ReactNode }) {
+function Frame({ deployments, gate = NO_ACCEPT, children }: { deployments: PaperDeployment[]; gate?: PromotionGateResult; children: ReactNode }) {
   return (
-    <QueryClientProvider client={client(deployments)}>
+    <QueryClientProvider client={client(deployments, gate)}>
       <div className="flex h-[640px] max-w-4xl flex-col bg-background text-ink">{children}</div>
     </QueryClientProvider>
   );
@@ -133,10 +162,10 @@ export default { title: "SigmaRail/Paper deployments (#942)" };
 
 export const MonitorRows = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK, SALE_GAVE_UP]}>
-    <MonitorView onModeChange={() => undefined} />
+    <DashboardView asOf="" onModeChange={() => undefined} />
   </Frame>
 );
-MonitorRows.storyName = "Monitor: a failing version check, and a sale that gave up";
+MonitorRows.storyName = "Dashboard: a failing version check, and a sale that gave up";
 
 export const StageBarFailingCheck = () => (
   <Frame deployments={[RUNNING_FAILS_CHECK]}>
@@ -145,7 +174,7 @@ export const StageBarFailingCheck = () => (
     </div>
   </Frame>
 );
-StageBarFailingCheck.storyName = "Stage bar: running, sign-off withdrawn";
+StageBarFailingCheck.storyName = "Stage bar: running, its version rejected in Validator review";
 
 export const DeployRetryWaiting = () => (
   <Frame deployments={[SALE_RETRY_WAITING]}>
@@ -153,3 +182,46 @@ export const DeployRetryWaiting = () => (
   </Frame>
 );
 DeployRetryWaiting.storyName = "Deploy: a refused sale waiting to be tried again, and the gate's checks";
+
+/** The chosen run in each state of paper's approval: exactly two lines, never Risk's (#1574). */
+export const DeployNoAccept = () => (
+  <Frame deployments={[]}>
+    <PromotePanel />
+  </Frame>
+);
+DeployNoAccept.storyName = "Deploy: no Validator review yet";
+
+export const DeployRejectedNoCosts = () => (
+  <Frame deployments={[RUNNING_FAILS_CHECK]} gate={REJECTED_NO_COSTS}>
+    <PromotePanel />
+  </Frame>
+);
+DeployRejectedNoCosts.storyName = "Deploy: rejected and costs not stated, with the lapse warning on a running deployment";
+
+export const DeployRecordsUnread = () => (
+  <Frame deployments={[]} gate={UNREAD}>
+    <PromotePanel />
+  </Frame>
+);
+DeployRecordsUnread.storyName = "Deploy: the approval records couldn't be read";
+
+export const DeployApproved = () => (
+  <Frame deployments={[]} gate={APPROVED}>
+    <PromotePanel />
+  </Frame>
+);
+DeployApproved.storyName = "Deploy: approved (Deploy to paper opens the review dialog)";
+
+/** The page beside the open Learn panel, at the window's own size: check it at 1024×768 (#1574). */
+export const DeployLearnOpen = () => (
+  <QueryClientProvider client={client([RUNNING_FAILS_CHECK], REJECTED_NO_COSTS)}>
+    <LearnProvider content={{ topics: {} }} tours={[]} userId="deploy-learn-story" route="deploy" navigate={() => undefined} initialEnabled>
+      <div className="flex h-screen flex-col bg-background text-ink">
+        <LearnSurface>
+          <PromotePanel />
+        </LearnSurface>
+      </div>
+    </LearnProvider>
+  </QueryClientProvider>
+);
+DeployLearnOpen.storyName = "Deploy: beside the open Learn panel, with the lapse warning";

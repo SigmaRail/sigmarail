@@ -52,6 +52,8 @@ services:
       PYTHONPATH: /workspace:/workspace/src:/pkgs/.venv/lib/python3.11/site-packages
       DB_CONNECTION: '{"dbname":"backend","username":"backend","password":"backend","host":"db","port":5432}'
       REDIS_CONNECTION: redis://redis:6379
+      # The image the paper-runner starts, so a paper start records it (ADR 0150 rule 10).
+      LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb}
       MCP_SERVER_URL: http://mcp-server:4000
       # #604: DJANGO_DEBUG=on drops gunicorn to 2 workers. A page fires about 20 requests at
       # once and each worker runs Python one request at a time (one GIL), so CPU-heavy ones
@@ -213,7 +215,7 @@ services:
         - action: rebuild
           path: ../trading_lab
         - action: rebuild
-          path: ../deploy/lean/lean.json
+          path: ../deploy/lean
     labels:
       org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
@@ -221,15 +223,32 @@ services:
   # ADR 0100: launches and supervises paper deployments, one LEAN live container each
   # (sigmarail-live-<8>, labelled org.sigmarail.purpose=live), and writes each session's capture
   # file after the daily load (ADR 0099). Only with the paper profile:
-  #   docker compose -p sigmarail -f deploy/compose.primary.yml --profile paper up -d paper-runner
+  #   scripts/paper-runner.sh up
   # Its folders live outside the repository (SIGMARAIL_PAPER_ROOT): deployments/ and tmp/
-  # (mode 700), mounted at the same path so Docker can mount them into the LEAN containers, and
-  # keys/alpaca-paper.json (mode 600), which a person creates and agents never read.
+  # (mode 700), mounted at the same path so Docker can mount them into the LEAN containers.
+  # It needs no broker account. Its one key is the data updater's Alpaca key, for prices (ADR 0150):
+  # the script reads it from the Keychain into SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS and
+  # recreates the container, which a changed key needs.
   paper-runner:
     image: sigmarail/backtest-worker:main
     profiles: ["paper"]
     # Its own entrypoint: the image's starts the backtest worker with any command as arguments.
-    entrypoint: ["python", "-m", "sigmarail_lab.live.paper_runner"]
+    # backend.env names the warehouse SIGMARAIL_CLICKHOUSE_*; the runner and the LEAN containers
+    # it starts read the worker's names, so they are set here as the worker's entrypoint sets them.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        : "$${SIGMARAIL_CLICKHOUSE_USER:?SIGMARAIL_CLICKHOUSE_USER is required}"
+        : "$${SIGMARAIL_CLICKHOUSE_PASSWORD:?SIGMARAIL_CLICKHOUSE_PASSWORD is required}"
+        export CLICKHOUSE_USER="$$SIGMARAIL_CLICKHOUSE_USER"
+        export CLICKHOUSE_PASSWORD="$$SIGMARAIL_CLICKHOUSE_PASSWORD"
+        export CLICKHOUSE_DATABASE="$${SIGMARAIL_CLICKHOUSE_DATABASE:-sigmarail}"
+        export CLICKHOUSE_HTTP_PORT="$${SIGMARAIL_CLICKHOUSE_HTTP_PORT:-8123}"
+        export CLICKHOUSE_PORT="$$CLICKHOUSE_HTTP_PORT"
+        exec python -m sigmarail_lab.live.paper_runner "$$@"
+      - paper-runner
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
     environment:
@@ -241,7 +260,11 @@ services:
       SIGMARAIL_CLICKHOUSE_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       LEAN_IMAGE: ${SIGMARAIL_LEAN_IMAGE:-ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb}
       SIGMARAIL_PAPER_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
-      SIGMARAIL_PAPER_BROKER_KEYS: /run/secrets/paper_broker_keys
+      SIGMARAIL_ALPACA_CREDENTIALS_FILE: /run/secrets/alpaca_credentials
+      # Where a paper run's prices come from (ADR 0150 rule 3).
+      SIGMARAIL_PAPER_PRICE_SOURCE: alpaca_iex
+      # The clock check's time server, which needs no account (ADR 0100 rule 4, as 0150 changes it).
+      SIGMARAIL_PAPER_TIME_SERVER: time.nist.gov
       # ADR 0100 (amended in #898): the runner starts the engine itself, with backtests' engine
       # settings, data folder, network, ClickHouse address and oom_score_adj (#447).
       SIGMARAIL_PAPER_LEAN_CONFIG: /workspace/trading_lab/lean_config_template.json
@@ -249,7 +272,7 @@ services:
       SIGMARAIL_PAPER_DOCKER_NETWORK: sigmarail_default
       CLICKHOUSE_DOCKER_HOST: ${SIGMARAIL_CLICKHOUSE_ADDR:-10.77.0.2}
       SIGMARAIL_LEAN_OOM_SCORE_ADJ: "-500"
-      # Each deployment's engine config, keys included: mode 600 in a mode-700 folder, a host path.
+      # Each deployment's engine config and data key: mode 600 in a mode-700 folder, a host path.
       SIGMARAIL_PAPER_CONFIG_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/tmp
       # #883: what Studio's monitor reads, one folder per deployment, nothing else; a host path.
       SIGMARAIL_PAPER_MONITOR_ROOT: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/monitor
@@ -258,7 +281,7 @@ services:
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
       SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
     secrets:
-      - paper_broker_keys
+      - alpaca_credentials
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments:${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/deployments
@@ -473,9 +496,6 @@ volumes:
   sigmarail_data_updater:
 
 secrets:
-  # ADR 0100 rule 5: the paper accounts' keys, a file outside the repository; paper-runner only.
-  paper_broker_keys:
-    file: ${SIGMARAIL_PAPER_ROOT:-${HOME}/.sigmarail-paper}/keys/alpaca-paper.json
   clickhouse_password:
     environment: SIGMARAIL_DATA_UPDATER_CLICKHOUSE_PASSWORD
   sharadar_api_key:

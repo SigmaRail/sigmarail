@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (2026-12-09), by the Lead (ADR 0065 rule 8). Amended before acceptance on the owner's answer of 2026-12-09 (rule 3): the backtest keeps D's close as its model of the 15:45 price, and live reads its stand-in prices from Alpaca's free real-time feed (IEX) for now.
 - **Date:** 2026-12-09
+- **Refined by:** [0150](0150-always-on-paper-container.md) (2026-12-27, #1543, the owner): on paper, a market-on-close order fills at the day's last live price, and the measurements on an Alpaca paper account move to before real money.
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Timing, price basis, stops and order types" and "Run settings, costs and input capture"; `src/sigmarail_lab/v3/lean_algorithm.py` (`_decision_time_rule`, `_decide_session`, `_place`, `_sync_after_placement`, `OnOrderEvent`), `src/sigmarail_lab/v3/runtime.py` (`Capture`), `src/sigmarail/v3_capture.py`, `packages/backend/apps/sigmarail_bridge/promotion_gate.py` (`LIVE_DECIDE`). Decides [0096](0096-decide-and-trade-at-the-close.md) rule 7. Refines, for live `at_close` only:
   - [0014](0014-run-input-capture.md): the appended session may hold stand-in rows;
   - [0028](0028-resting-session-orders.md) rule 6: when live orders are sent;

@@ -86,7 +86,7 @@ refuse_if_busy() {
 import os
 import sys
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue
@@ -140,7 +140,10 @@ case "${1:-}" in
     id="$(container)"
     refuse_if_busy data-dev data-updater
     echo "Running the work folder's code as $(revision)." >&2
-    exec docker exec -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
+    # An argument that is just "-" means the module reads standard input.
+    stdin=""
+    for argument in "$@"; do [[ "$argument" != "-" ]] || stdin=1; done
+    exec docker exec ${stdin:+-i} -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
     ;;
   status)
     id="$(service_container data-dev)"

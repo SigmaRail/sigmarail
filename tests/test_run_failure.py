@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from sigmarail_lab.run_failure import (
     build_failure_record,
     failure_message,
@@ -229,6 +231,34 @@ def test_a_strategy_runtime_error_is_not_retried_and_a_data_error_is():
         assert failure_reason("failed", f"lean exited rc=1: {cause}")["code"] == "strategy_error"
 
 
+def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
+    """#1642: the errors a decision raises for its date's file, as LEAN's engine log records them."""
+    from datetime import date
+
+    from sigmarail_lab.v3.runtime import Capture, CaptureFileError
+
+    path = tmp_path / "capture" / "2024-01-03.json"
+    with pytest.raises(FileNotFoundError) as missing:
+        path.read_bytes()
+    capture = Capture.from_json({"kind": "sigmarail.universe_capture", "version": 2, "fields": [], "members": {}})
+    with pytest.raises(CaptureFileError) as changed:
+        capture.add_date_file(b"{}", data_date=date(2024, 1, 3), sha256="sha256:aa")
+
+    for error in (missing.value, changed.value):
+        log = ("2026-12-28T10:00:00Z ERROR:: Extensions.SetRuntimeError(): Extensions.SetRuntimeError(): RuntimeError "
+               "at 01/04/2024 14:00:00 UTC. Context: Scheduled event: 'SPY: EveryDay: SPY: 30 min before MarketOpen' "
+               f"at 1/4/2024 2:00:00 PM Python.Runtime.PythonException: {error}")
+        record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=log)
+        reason = failure_reason("failed", failure_message(record))
+        assert (reason["code"], reason["sentence"], reason["next_step"], reason["retry_may_help"]) == (
+            "worker_error",
+            "The backtest stopped because its data files were missing or did not match what was prepared.",
+            "Run it again.", True), error
+    # Another missing file stays the strategy's error.
+    other = "lean exited rc=1: [Errno 2] No such file or directory: '/LeanCLI/other.json'"
+    assert failure_reason("failed", other)["code"] == "strategy_error"
+
+
 def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():
     assert failure_reason("failed", "lean exited rc=3")["sentence"] == (
         "The backtest engine stopped with an error (exit code 3).")
@@ -265,6 +295,20 @@ def test_a_full_disk_is_named_wherever_the_run_met_it():
     assert (service["code"], service["retry_may_help"]) == ("data_service_error", True)
     other = failure_reason("failed", "Backtest worker failed: OSError: [Errno 5] Input/output error")
     assert (other["code"], other["retry_may_help"]) == ("worker_error", True)
+
+
+def test_a_run_refused_for_a_missing_lean_file_says_so_and_what_to_do():
+    """#1541: the refusal's own words, split into what happened and what to do."""
+    refusal = ("This backtest didn't start because LEAN's market hours file or symbol file is missing. "
+               "Restart the backtest worker, then run the backtest again.")
+    assert failure_reason("failed", refusal) == {
+        "code": "worker_error",
+        "label": "Worker error",
+        "sentence": "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+        "next_step": "Restart the backtest worker, then run the backtest again.",
+        "retry_may_help": False,  # not until the worker is restarted
+        "details": refusal,
+    }
 
 
 def test_only_failed_jobs_have_a_reason_and_an_empty_error_says_so():

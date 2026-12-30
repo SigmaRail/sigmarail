@@ -26,11 +26,11 @@ export function partShareWords(n: number): string {
 
 /** Beneath the campaign box when the run has no record of splits. */
 export const NO_SPLIT_RECORD_BOX =
-  "This run has no record of splits, so this box doesn't show the campaign's shares left, average cost, gains or total.";
+  "This run has no record of splits, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.";
 
 /** Beneath the campaign box when the symbol's shares can't be matched to the run's record. */
 export const SHARES_NOT_MATCHED_BOX =
-  "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average cost, gains or total.";
+  "The shares in this run's orders can't be matched to the shares it recorded holding, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.";
 
 /** Shares of a lot still held, with the verb for the count: "1 share of this lot is", "0.5 of a share of this lot is", "4.5 shares of this lot are". */
 function stillHeldWords(n: number): string {
@@ -39,11 +39,11 @@ function stillHeldWords(n: number): string {
 
 /** Beneath the campaign box, beside the button that asks again, when the run's open lots and splits failed to load. */
 export const LOTS_NOT_LOADED_BOX =
-  "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average cost, gains or total.";
+  "This run's open lots and splits couldn't be loaded, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.";
 
 /** Beneath the campaign box when a split's shares match but its part share has no recorded price. */
 export function partShareNoPriceBox(part: Pick<PartShare, "date" | "qty">): string {
-  return `The split on ${formatDate(part.date)} paid out ${partShareWords(part.qty)} in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average cost, gains or total.`;
+  return `The split on ${formatDate(part.date)} paid out ${partShareWords(part.qty)} in cash and this run has no record of its price, so this box doesn't show the campaign's shares left, average buy price, sales, gains or total.`;
 }
 
 /** A part share a split paid out in cash: beneath the priced campaign box, and the hover on the split's row. */

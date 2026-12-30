@@ -23,6 +23,6 @@ SESSION_RECORD_MAX_JSON_BYTES = REPORT_MEMORY_BUDGET_BYTES // REPORT_MEMORY_PER_
 #: in the run (holdings building up, turnover rising) is caught as it does.
 SESSION_RECORD_PROJECTION_AFTER = 20
 
-#: Most sessions one ``runFacts`` read returns (ADR 0061 rule 4). Each read decodes the whole
-#: record, so the page bounds the response, not the memory (ADR 0064).
+#: Most sessions one ``runFacts`` read returns (ADR 0061 rule 4). A run's first read decodes the whole
+#: record; the page bounds the reads after it, and every response (ADR 0064, #1594).
 RUN_FACTS_PAGE = 260

@@ -1,6 +1,6 @@
 import type { RunCosts } from "./lib/runCosts";
 export type StudioMode = "screen" | "research" | "deploy" | "monitor";
-export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "market";
+export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "accounts" | "market";
 export type BacktestSubTab = "compose" | "runs" | "optimize" | "paper";
 
 export type ScreenSource = "preset" | "ir";
@@ -390,6 +390,8 @@ export type BacktestReport = {
   summary_statistics_keys?: string[];
   highlights?: string[];
   warnings?: string[];
+  /** The same warnings in the same order, each with its code, meaning and what to change. */
+  warning_details?: Array<{ code: string; message: string; meaning?: string | null; change?: string | null }>;
   artifact_refs?: Array<{ artifact_type?: string; json_bytes?: number | null }>;
   provenance?: {
     git_commit?: string | null;
@@ -697,6 +699,8 @@ export type ExecutionProjectsResponse = {
 
 export type BacktestJobListItem = {
   job_id: string;
+  /** The saved strategy's title; null or absent when the strategy is gone or untitled. */
+  strategy_title?: string | null;
   phase?: RunPhase | null;
   sessions?: RunSessions | null;
   is_shared?: boolean;
@@ -928,21 +932,27 @@ export type LocalRuntimeActionResponse = { deployment: LocalRuntimeDeployment };
 
 /**
  * One approval area's check, as the gate serves it (ADR 0103 rule 3): code and next are null when
- * it passes; message and next are sentences to show, never to match.
+ * it passes; title, message and next are words to show, never to match. A version's reviews have the
+ * same shape (rule 7).
  */
 export type PromotionCheck = {
   area: "risk" | "validator" | "costs";
+  title: string;
   passed: boolean;
   code: string | null;
   message: string;
   next: string | null;
+  /** Who takes the next step; null when it passes. */
+  actor: "risk_review" | "validator_review" | "you" | null;
+  /** The sign-off, decision or override that stands on the version, or null. */
+  recorded: { at: string; by: string } | null;
 };
 
 export type PromotionGateResult = {
   ok: boolean;
   /**
-   * Every approval area in the order risk, validator, costs, once the run's own checks pass; empty
-   * when one of those refused first (ADR 0103 rule 3).
+   * Every approval area a paper start needs, in the order validator, costs, once the run's own checks
+   * pass; empty when one of those refused first (ADR 0103 rule 3). Risk is for live only (ADR 0149).
    */
   checks?: PromotionCheck[];
   run_id?: string;
@@ -1646,7 +1656,8 @@ export interface BenchmarkDataPoint {
  * the sentence that says why; it is never a stand-in number.
  */
 export interface ActiveRiskMetrics {
-  strategy_total_return: number;
+  /** The run's stored total return, the run report's figure; null when it has none. */
+  strategy_total_return: number | null;
   benchmark_total_return: number;
   /** Yearly return left after beta and the risk-free rate are taken out. */
   alpha: number | null;

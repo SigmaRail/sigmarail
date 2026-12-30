@@ -6,6 +6,7 @@ import { fetchExecutionHealth } from "../api/backtests";
 import { TAB_PATHS } from "../routes";
 
 export const WORKBENCH_TABS: { id: WorkbenchTab; label: string; icon: string }[] = [
+  { id: "monitor", label: "Dashboard", icon: "🛡️" },
   { id: "screens", label: "Screens", icon: "🔍" },
   { id: "charts", label: "Charts", icon: "📈" },
   { id: "watchlists", label: "Watchlists", icon: "📑" },
@@ -14,7 +15,6 @@ export const WORKBENCH_TABS: { id: WorkbenchTab; label: string; icon: string }[]
   { id: "runs", label: "Backtests", icon: "📊" },
   { id: "optimize", label: "Optimize", icon: "⚡" },
   { id: "deploy", label: "Deploy", icon: "🚀" },
-  { id: "monitor", label: "Monitor", icon: "🛡️" },
 ];
 
 export function TopBar({

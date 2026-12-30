@@ -1,4 +1,5 @@
 # List backtest jobs owned by the selected tenant, including status, stored progress and each document's schedule.
+# strategy_title is the saved strategy's title, or null when the strategy is gone or has no title.
 query ListSigmaRailBacktestJobs($tenantId: ID!, $limit: Int, $status: String) {
   sigmarailBacktestJobs(tenantId: $tenantId, limit: $limit, status: $status)
 }

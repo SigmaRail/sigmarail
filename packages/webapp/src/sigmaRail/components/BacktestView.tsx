@@ -11,6 +11,7 @@ import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSectio
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { runLastSession } from "../lib/campaignFills";
 import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
@@ -64,7 +65,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
+import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS, splitWarnings } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -76,7 +77,7 @@ import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -107,6 +108,7 @@ import {
   runTradeAnalyticsQuery,
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
+import { SECTION_NAMES as TAB_NAMES } from "../tabs/tabModel";
 
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
@@ -401,8 +403,7 @@ function ReportPanel({
   });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
-  const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
-  const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
+  const { reader: readerWarnings, developer: developerNotes } = splitWarnings(report);
 
   const artifactsQuery = useQuery({
     ...runArtifactsQuery(report.run_id),
@@ -1027,6 +1028,7 @@ function ReportPanel({
           <TradeCandlestickModal
             trade={selectedTradeModal}
             runId={report.run_id}
+            runLastSession={runLastSession(report)}
             decisionEvents={snapshotsQuery.data?.decision_events ?? []}
             strategyHash={report.provenance?.ir_content_hash}
             v3={isV3}
@@ -1321,13 +1323,9 @@ function RunsTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeadline
-            header="Backtest runs"
-            subheader="Review results, compare runs, and continue a strategy into deployment."
-            className="space-y-1"
-          />
+      <header className={`space-y-2 border-b bg-background px-3 py-1.5 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <About what="Backtests">Review results, compare runs, and continue a strategy into deployment.</About>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" onClick={() => setNewBacktestOpen(true)}>
@@ -1857,6 +1855,8 @@ export function BacktestView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {draftQuestion}
+      {/* An open strategy has no first heading of its own, and the landing has one (#1654). */}
+      {activeTab === "compose" && !showLanding ? <h1 className="sr-only">{TAB_NAMES.compose}</h1> : null}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}

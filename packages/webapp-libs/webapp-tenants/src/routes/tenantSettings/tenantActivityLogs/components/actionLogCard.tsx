@@ -108,7 +108,7 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   screen: 'Screen',
   backtest: 'Backtest',
   risk_sign_off: 'Risk sign-off',
-  validator_decision: 'Validator decision',
+  validator_decision: 'Validator review',
   research_decision: 'Research decision',
   paper_deployment: 'Paper trading',
 };

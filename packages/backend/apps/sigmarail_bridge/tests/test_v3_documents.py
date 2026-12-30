@@ -1,6 +1,7 @@
 """Saving and submitting version 3 strategy documents (ADR 0007, ADR 0009; issue #33 M1)."""
 
 import copy
+import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -255,6 +256,32 @@ def test_submit_mutation_forwards_run_settings(user, tenant):
     with_settings, without = (call.args[4] for call in api_call.call_args_list)
     assert with_settings["extra_env"] == {"initial-cash": 100000.0, "benchmark": "SPY"}
     assert "extra_env" not in without
+
+
+def test_a_repeated_idempotency_key_replays_the_submitted_job(user, tenant, tenant_membership_factory):
+    """The mutation's ID comes from the key and reaches the jobs API through the in-process call."""
+    tenant_membership_factory(user=user, tenant=tenant)
+    _saved_v3(user, tenant)
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+
+    def submit(end_date):
+        return Mutation.resolve_sigmarail_submit_backtest(
+            None, info, "tenant-relay-id", "spy-v3", "2024-12-02", end_date, "v3-submit-key-1",
+            cost_assumptions=STATED_COSTS, initial_cash=100000.0, benchmark="spy",
+        )
+
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        first = submit("2024-12-05")
+        again = submit("2024-12-05")
+        different = submit("2024-12-06")
+
+    job_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"sigmarail:{tenant.pk}:v3-submit-key-1"))
+    assert first["ok"] is True, first
+    assert first["result"]["job_id"] == job_id
+    assert again["replayed"] is True
+    assert again["result"]["job_id"] == job_id
+    assert (different["code"], different["job_id"]) == ("IDEMPOTENCY_CONFLICT", job_id)
+    assert WorkspaceBacktestReference.objects.get().job_id == job_id
 
 
 # --- authoring endpoints for Studio (ADR 0004, 0025) ---------------------------------------

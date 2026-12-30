@@ -38,6 +38,9 @@ class DjangoStore:
             out.append(Deployment(
                 deployment_id=row.deployment_id, requested_action=row.requested_action,
                 runner_status=row.runner_status, account_profile_id=str(config.get("account_profile_id") or ""),
+                # As stated at the start; None when the record has none, which refuses the start.
+                starting_cash=config.get("starting_cash"), account_type=config.get("account_type"),
+                requested_at=row.requested_at,
                 # The approval run ran the document's declared parameter values, as every v3 backtest does.
                 document=row.strategy_snapshot or {}, params={},
                 approval_spec=run_config.get("v3_run_spec") or {}))

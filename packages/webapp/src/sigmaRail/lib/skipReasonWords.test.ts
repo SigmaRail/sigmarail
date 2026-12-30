@@ -23,6 +23,25 @@ describe("a paper session's skip reason in plain words (#883)", () => {
     expect(skipReasonWords("capture file /data/2026-12-10.csv missing", "paper")).toBe("that day's members file was missing");
     expect(skipReasonWords("sha256 mismatch for /data/2026-12-10.csv", "paper")).toBe("that day's members file didn't match its checksum");
     expect(skipReasonWords("unreadable /data/2026-12-10.csv", "paper")).toBe("that day's members file couldn't be used");
+    expect(skipReasonWords("that morning's list of stock splits couldn't be read", "paper")).toBe("that morning's list of stock splits couldn't be read");
     expect(skipReasonWords(null, "paper")).toBe("no reason was recorded");
+  });
+  it("says a decision started too late, and never blames the members file (#1579)", () => {
+    expect(skipReasonWords("the decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open", "paper")).toBe(
+      "the decision didn't start before 09:25 ET, the limit for trading at the open",
+    );
+  });
+  it("says the engine stopped while the strategy was deciding (#1580)", () => {
+    expect(skipReasonWords("the engine stopped while the strategy was deciding, and an unfinished decision isn't made again", "paper")).toBe(
+      "the engine stopped while the strategy was deciding",
+    );
+  });
+  it("says a decision was missed, or came before the deployment's first start (#1580)", () => {
+    expect(skipReasonWords("the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision, and a missed decision isn't made later", "paper")).toBe(
+      "the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision",
+    );
+    expect(skipReasonWords("The deployment started after 09:00 ET, when the decision is made", "paper")).toBe(
+      "the strategy was deployed after 09:00 ET, when the day's decision is made",
+    );
   });
 });

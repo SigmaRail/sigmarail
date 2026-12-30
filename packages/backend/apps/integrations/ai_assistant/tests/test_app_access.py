@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from django.conf import settings
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from graphql import get_named_type, is_abstract_type, is_object_type
@@ -15,6 +16,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.integrations.ai_assistant import app_access
 from apps.integrations.ai_assistant.models import ConnectedApp
+from apps.multitenancy.constants import TenantUserRole
 from apps.multitenancy.models import ActionLog
 from apps.sigmarail_bridge.tests.v3_examples import example
 from apps.users.authentication import JSONWebTokenChannelsAuthentication
@@ -113,7 +115,8 @@ SAVE = """mutation($t: ID!) {
 }"""
 
 
-DEPLOYMENT = {"deployment_id": "d1", "requested_action": "stop", "ir_id": "s1", "account_profile_id": "a1"}
+DEPLOYMENT = {"deployment_id": "d1", "requested_action": "stop", "ir_id": "s1",
+              "starting_cash": 100000.0, "account_type": "cash"}
 STOP = 'mutation($t: ID!) { sigmarailRequestDeployment(tenantId: $t, action: "stop", deploymentId: "d1") }'
 
 
@@ -256,6 +259,16 @@ class TestWhatAnAppMayDo:
         query = 'mutation($t: ID!) { sigmarailOverrideValidatorRejection(tenantId: $t, rejectionId: "r", reason: "x") }'
         assert messages(send(person, app, query, {"t": person.tenant_gid})) == [app_access.CLOSED_MESSAGE]
         assert writes == []
+
+    def test_no_permission_lets_an_app_read_the_stored_accounts(self, person, app):
+        """Closed even when the person owns the workspace that the accounts belong to (issue 1659)."""
+        ConnectedApp.objects.update(permissions=EVERY_CODE)
+        person.tenant_memberships.update(role=TenantUserRole.OWNER)
+        query = "query($t: ID!) { sigmarailAccounts(tenantId: $t) { refusal snapshotAt accounts { name } } }"
+        with override_settings(SIGMARAIL_ACCOUNTS_TENANT_ID=str(person.first_tenant.pk)):
+            body = send(person, app, query, {"t": person.tenant_gid})
+        assert messages(body) == [app_access.CLOSED_MESSAGE]
+        assert not (body.get("data") or {}).get("sigmarailAccounts")
 
     def test_an_app_cannot_read_or_change_what_apps_may_do(self, person, app):
         ConnectedApp.objects.update(permissions=EVERY_CODE)

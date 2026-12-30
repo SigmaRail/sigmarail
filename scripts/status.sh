@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Where things stand, in one read-only report: the work folder's branch and pull request, the
-# staging containers and the revision each runs, any running data job, and the updater hold.
+# Where things stand, in one read-only report: the work folder's branch, the promotion pull request,
+# the staging containers and the revision each runs, any running data job, and the updater hold.
 # It changes nothing: it only reads git, `docker ps`, the containers' process lists and GitHub.
 #
 #   scripts/status.sh
@@ -18,10 +18,12 @@ if git -C "$REPO_ROOT" rev-parse --quiet --verify origin/main >/dev/null; then
 fi
 changed="$(git -C "$REPO_ROOT" status --porcelain | wc -l | tr -d ' ')"
 echo "  uncommitted or untracked paths: $changed"
-if [[ -n "$branch" ]] && command -v gh >/dev/null; then
-  pr="$(cd "$REPO_ROOT" && gh pr list --head "$branch" --state all --limit 1 \
+# The work folder stays on `staging`, which has no pull request of its own; what matters is the
+# open promotion pull request, `staging` to `main` (ADR 0163).
+if command -v gh >/dev/null; then
+  pr="$(cd "$REPO_ROOT" && gh pr list --head staging --base main --state open --limit 1 \
         --json number,state,url --template '{{range .}}#{{.number}} {{.state}} {{.url}}{{end}}' 2>/dev/null)"
-  echo "  pull request: ${pr:-none}"
+  echo "  promotion pull request (staging to main): ${pr:-none open}"
 fi
 
 echo "Staging containers (name, service, state, revision)"
@@ -41,7 +43,7 @@ else
 import os
 import sys
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue

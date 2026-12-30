@@ -1,3 +1,4 @@
+import { SECTION_NAMES } from "./tabs/tabModel";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrentTenant } from "@sb/webapp-tenants/providers/currentTenantProvider/currentTenantProvider.hook";
@@ -35,7 +36,7 @@ import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { EXAMPLE_WALK_STRATEGY, deployTours, exampleWalkTours } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
-import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, tabForPath, TAB_PATHS } from "./routes";
+import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, movedPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { isScreenQuery } from "./components/strategyV3/screenDocument";
 import { useUnsavedDraftQuestion, type DraftAnswer } from "./components/strategyV3/useUnsavedDraftQuestion";
@@ -75,10 +76,10 @@ const BacktestView = lazy(() => loadBacktestView().then(({ BacktestView }) => ({
 /** Views that share one lazy component; switching between them keeps its state. */
 const BACKTEST_VIEW_TABS = new Set<WorkbenchTab>(["compose", "runs", "optimize", "deploy"]);
 // Tabs that open on a market date: with none in the address, the latest loaded session.
-const DATED_TABS = new Set<WorkbenchTab>(["screens", "market"]);
+const DATED_TABS = new Set<WorkbenchTab>(["screens", "market", "monitor"]);
 
 const MarketView = lazy(() => import("./components/workbench/MarketView").then(({ MarketView }) => ({ default: MarketView })));
-const MonitorView = lazy(() => import("./components/MonitorView").then(({ MonitorView }) => ({ default: MonitorView })));
+const DashboardView = lazy(() => import("./components/DashboardView").then(({ DashboardView }) => ({ default: DashboardView })));
 const ScreenerStudioModal = lazy(() => import("./components/workbench/ScreenerStudioModal").then(({ ScreenerStudioModal }) => ({ default: ScreenerStudioModal })));
 const ScreensView = lazy(() => import("./components/workbench/ScreensView").then(({ ScreensView }) => ({ default: ScreensView })));
 const StockPage = lazy(() => import("./components/stockSnapshot/StockPage").then(({ StockPage }) => ({ default: StockPage })));
@@ -384,6 +385,12 @@ function SigmaRailAppContent() {
     if (location.pathname === "/") {
       navigate(withLocalePath(generateLocalePath, TAB_PATHS.screens), { replace: true });
     }
+  }, [location.pathname, navigate, generateLocalePath]);
+
+  // An address that has moved (Monitor became Dashboard) opens its new one.
+  useEffect(() => {
+    const moved = movedPath(location.pathname);
+    if (moved) navigate(withLocalePath(generateLocalePath, moved), { replace: true });
   }, [location.pathname, navigate, generateLocalePath]);
 
   // History entries written by the older build can carry a query as the pathname
@@ -1147,7 +1154,8 @@ function SigmaRailAppContent() {
   return (
     <div className={activeTab === "charts" ? "flex min-h-full flex-col" : "flex h-full min-h-0 flex-col"}>
       <LearnSurface>
-      <HistoryNavigation />
+      {/* The selected tab's name is the page's first heading, unless the page has one of its own. */}
+      <HistoryNavigation current={SECTION_NAMES[activeTab]} heading={activeTab !== "charts" && activeTab !== "compose"} />
       {draftQuestion}
       <NameDialog
         open={nameDialog != null}
@@ -1232,16 +1240,12 @@ function SigmaRailAppContent() {
         />
       ) : activeTab === "market" ? (
         <MarketView
-          initialAsOfDate={asOf}
+          asOf={asOf}
+          availableDates={datesDesc}
           onSelectDate={(d) => setAsOf(d)}
         />
-      ) : activeTab === "monitor" ? (
-        <MonitorView
-          onModeChange={(m) => handleTabChange(m as WorkbenchTab)}
-          onOpenDeployment={(id) =>
-            navigate(`${withLocalePath(generateLocalePath, TAB_PATHS.deploy)}?deployment=${encodeURIComponent(id)}`)
-          }
-        />
+      ) : activeTab === "monitor" || activeTab === "accounts" ? (
+        <DashboardView page={activeTab === "accounts" ? "accounts" : "dashboard"} asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />
       ) : (
         <BacktestView
           activeTab={activeTab}

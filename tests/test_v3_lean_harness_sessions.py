@@ -65,7 +65,7 @@ def test_the_artifact_is_streamed_as_compact_json(harness, tmp_path, monkeypatch
     algorithm = harness.SigmaRailV3Algorithm()
     algorithm._package = types.SimpleNamespace(
         hashes={"package": "sha256:x"}, run_spec=types.SimpleNamespace(to_dict=lambda: {"benchmark": "SPY"}))
-    algorithm._runtime = types.SimpleNamespace(records=[{"session": "2025-06-03"}])
+    algorithm._runtime = types.SimpleNamespace(records=[{"session": "2025-06-03"}], params={})
     algorithm._decisions, algorithm._sessions, algorithm._corporate_actions = [], [{"session": "2025-06-03"}], []
     algorithm._benchmark = {"symbol": "SPY", "price_basis": "raw", "closes": [], "corporate_actions": []}
     algorithm._orders = {}

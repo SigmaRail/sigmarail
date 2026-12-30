@@ -62,14 +62,14 @@ from datetime import date
 from decimal import ROUND_FLOOR, Decimal
 from typing import Any, Iterable, Mapping, Sequence
 
-from sigmarail_spec.document import StrategyDocument, load_document, param_values, reads_market
+from sigmarail_spec.document import MARKET_FIELDS, StrategyDocument, load_document, param_values, reads_market
 from sigmarail_spec.lang import Ref, is_unknown
 from sigmarail_spec.rules import OnceState, RuleContext, RuleSet, RuleTrace
 from sigmarail_spec.rules import effects as fx
 
 from . import universe_step
 from .allocation import AllocationConfig, AllocationResult, Desired, allocate, reduced_shares
-from .decision import DecisionContext, Fill, OrderIntent, split_shares, whole_shares
+from .decision import Bar, DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
 from .session_rows import SessionRows
@@ -89,6 +89,14 @@ def _by_date(section: Mapping[str, Any], rows_as: type) -> Mapping[str, Any]:
     return section if isinstance(section, SessionRows) else {d: rows_as(rows) for d, rows in section.items()}
 
 
+def _bar_values(bar: Mapping[str, Any] | None) -> dict[str, float | None] | None:
+    """A file's bar with its numbers read; an unknown value, or no bar, stays ``None``."""
+    if bar is None:
+        return None
+    return {name: None if bar[name] is None else float(bar[name])
+            for name in ("open", "high", "low", "closeunadj", "volume")}
+
+
 @dataclass(frozen=True)
 class Capture:
     """Universe query results captured for a run (ADR 0014).
@@ -97,10 +105,11 @@ class Capture:
     the query returned it). ``others[as_of][symbol]`` is the query's fields for a symbol
     the filter or limit dropped that day.
 
-    A backtest's capture is fixed. A paper deployment's starts with no dates and gains one
-    per session from its capture file (ADR 0099 rule 2, :meth:`add_date_file`); a date, once
-    added, never changes. A backtest's rows may stay in its package file, read one date at a
-    time (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
+    It starts with no dates and gains one per session from its capture file (ADR 0099 rule 2,
+    :meth:`add_date_file`). Paper keeps every date; a backtest keeps the latest
+    (:meth:`forget_dates`, ADR 0159). A date's rows never change. A package from before ADR 0159
+    holds a backtest's rows itself, read one date at a time
+    (:class:`~sigmarail_lab.v3.session_rows.SessionRows`).
     """
 
     fields: tuple[str, ...]
@@ -117,6 +126,11 @@ class Capture:
     #: ADR 0099 (amended): the hash of the query's compiled statement; each session's file
     #: must carry the same one. Extra keys a file carries (``loaded``) aren't read here.
     query_sql_hash: str | None = None
+    #: ADR 0150 rule 3, a paper deployment's only: ``bars[as_of][symbol]`` is the as-traded bar
+    #: of every ticker in the date's file, ``None`` for one without a bar that day.
+    bars: Mapping[str, Mapping[str, Mapping[str, Any] | None]] = field(default_factory=dict)
+    #: ADR 0150 rule 8: ``benchmark[as_of]`` is ``{ticker, closeunadj, actions}``.
+    benchmark: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     @staticmethod
     def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -143,6 +157,8 @@ class Capture:
             "cost_rows": _by_date(data.get("cost_rows") or {}, dict),
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
             "query_sql_hash": data.get("query_sql_hash"),
+            "bars": {d: {t: _bar_values(bar) for t, bar in bars.items()} for d, bars in (data.get("bars") or {}).items()},
+            "benchmark": _by_date(data.get("benchmark") or {}, dict),
         }
 
     @classmethod
@@ -150,7 +166,7 @@ class Capture:
         return cls(**cls._parse(data))
 
     def add_date_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
-        """Add one data date from a paper deployment's capture file (ADR 0099 rules 2 and 3).
+        """Add one data date from its capture file (ADR 0099 rules 2 and 3, ADR 0159).
 
         ``raw`` is the file's bytes and ``sha256`` its line in ``capture/index.jsonl``. The file
         is one date of the capture format, for this capture's fields. Returns the hash computed
@@ -176,12 +192,13 @@ class Capture:
         if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
             raise CaptureFileError(f"capture/{as_of}.json was queried with {parsed['query_sql_hash']}, "
                                    f"not the run's {self.query_sql_hash}")
-        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"]]
+        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"],
+                 *parsed["bars"], *parsed["benchmark"]]
         if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
             raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")
         # The frozen fields keep their mappings; a date is added once and never changes.
         self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
-        for name in ("others", "cost_rows", "classification"):
+        for name in ("others", "cost_rows", "classification", "bars", "benchmark"):
             if as_of in parsed[name]:
                 getattr(self, name)[as_of] = parsed[name][as_of]
         # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
@@ -189,12 +206,28 @@ class Capture:
             self.market[as_of] = parsed["market"][as_of]  # type: ignore[index]
         return computed
 
+    def forget_dates(self) -> None:
+        """Drop every date. A backtest holds one at a time: its files stay on disk (ADR 0159)."""
+        for section in (self.members, self.others, self.cost_rows, self.classification, self.market):
+            if section is not None:
+                section.clear()  # type: ignore[attr-defined]
+
     def rows(self, as_of: date) -> tuple[Mapping[str, Any], ...] | None:
         rows = self.members.get(as_of.isoformat())
         return None if rows is None else tuple(rows)
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
         return self.others.get(as_of.isoformat(), {}).get(symbol)
+
+    def bar(self, as_of: date, symbol: str) -> Bar | None:
+        """The symbol's bar in the date's file, as it traded: it already includes every split up
+        to that date. ``None`` without one, or without a close: the symbol has no price that day
+        (ADR 0042). An unknown open, high or low stays ``None``."""
+        row = self.bars.get(as_of.isoformat(), {}).get(symbol)
+        if row is None or row["closeunadj"] is None:
+            return None
+        return Bar(session=as_of, open=row["open"], high=row["high"], low=row["low"],
+                   close=row["closeunadj"], volume=row["volume"])
 
     def tickers(self) -> set[str]:
         """Every ticker captured on any date, in the Universe or dropped from it."""
@@ -233,6 +266,10 @@ class StrategyRuntime:
         self.doc: StrategyDocument = load_document(dict(document))
         self.params = param_values(self.doc, dict(params))
         self.capture = capture
+        #: On paper, each symbol's split ratio after the data date, which the harness sets before
+        #: each decision. ``None`` in a backtest: under before_open every split since the last
+        #: decision is, under at_close none.
+        self.splits_after_data: Mapping[str, float] | None = None
         #: The run's data dates in order: its trading sessions, for counting sessions (ADR 0096).
         self._data_dates = sorted(capture.members)
         missing = set(self.doc.universe.query.fields) - set(capture.fields)
@@ -240,6 +277,8 @@ class StrategyRuntime:
             raise ValueError(f"capture lacks query fields {sorted(missing)}")
         if reads_market(dict(document)) and capture.market is None:
             raise ValueError("the strategy reads mkt or regime, but the capture has no market rows")
+        #: The market signals the strategy names, kept with each session (ADR 0147 rule 14).
+        self._market_fields = _market_fields(document)
         self.regime = RegimeState(self.doc.regime) if self.doc.regime is not None else None
         self.book = StateBook(cash=float(initial_cash))
         self.allocation = AllocationConfig.from_json(self.doc.portfolio.allocation.limits_json())
@@ -333,7 +372,7 @@ class StrategyRuntime:
         self._seen_orders = set()
         self._verify_after_restore = True
 
-    # ----- a paper deployment's capture, one date per session (ADR 0099) --------------------
+    # ----- the capture files, one data date per session (ADR 0099, ADR 0159) ----------------
 
     def add_capture_file(self, raw: bytes, *, data_date: date, sha256: str) -> str:
         """Add the data date's capture file; return the hash the decision records (rule 2).
@@ -342,6 +381,10 @@ class StrategyRuntime:
         computed = self.capture.add_date_file(raw, data_date=data_date, sha256=sha256)
         self._note_data_date(data_date.isoformat())
         return computed
+
+    def note_data_dates(self, data_dates: Iterable[str]) -> None:
+        """A backtest's data dates are all known when it starts (ADR 0159)."""
+        self._data_dates = sorted({*self._data_dates, *data_dates})
 
     def note_skipped_data_date(self, data_date: date) -> None:
         """A paper session skipped without its file is still a session (ADR 0096 rule 3)."""
@@ -428,6 +471,9 @@ class StrategyRuntime:
             regime = score, on = self.regime.update(market)
             record["regime"] = {"score": score, "on": on, "market_row": market is not None}
         common = universe_step.common_values(self.params, market, regime)
+        if self._market_fields:
+            # ADR 0147 rule 14: once per session, null where a signal is missing.
+            record["market"] = {name: _json_value(common[("mkt", name)]) for name in self._market_fields}
         rows = self.capture.rows(context.data_through)
         if rows is None:
             record["skipped"] = f"no captured universe for {context.data_through.isoformat()}"
@@ -656,6 +702,12 @@ class StrategyRuntime:
         if side_changed:
             record["side_changed"] = side_changed
         record["orders"] = [i.to_dict() for i in intents]
+        if intents:
+            # ADR 0147 rule 14: the screen row of each ticker ordered.
+            returned = {outcome.symbol for outcome in outcomes}
+            record["order_rows"] = _order_rows(intents, {
+                s: values for s, values in row_values.items()
+                if s in returned or self.capture.other(context.data_through, s) is not None})
         # ADR 0061 rule 1: each open position's stop in force after this decision, and the rule
         # that set it. A buy's attached stop joins when the buy fills.
         record["stops"] = [{"symbol": s, "stop": p.stop, "rule": p.stop_rule}
@@ -776,7 +828,9 @@ class StrategyRuntime:
         and each ``row`` field that a rule's condition references to the value it saw; ``null``
         is unknown. Only the fields a condition names are copied, never the whole row; with
         ``rows`` false (a Universe row the record doesn't keep) none are. Skipped rules
-        evaluated nothing and carry none. Market, regime and parameter values are not copied.
+        evaluated nothing and carry none. Market, regime and parameter values are not copied
+        here: the session's record holds ``market`` and ``regime`` once, and a backtest's file
+        holds ``params`` once (ADR 0147 rule 14).
         """
         out = _trace_json(trace, **extra)
         for rule in out["rules"]:
@@ -891,13 +945,22 @@ class StrategyRuntime:
         Under before_open a split LEAN applied at this session's open falls after the data date
         D-1, so its prices are divided by the ratio (ADR 0015, 0043). Under at_close the split
         reached this decision before the data date's own bar, which is already in the new
-        share terms (ADR 0096 rule 4)."""
+        share terms (ADR 0096 rule 4). On paper a split up to the data date is already in the
+        file's close, also when the last decision was before it (ADR 0150 rule 3)."""
         decide = self.doc.schedule.decide
+        if decide == "before_open" and self.splits_after_data is not None:
+            return float(self.splits_after_data.get(symbol, 1.0))
         if decide == "before_open":
             return float(context.splits.get(symbol, 1.0))
         if decide == "at_close":
             return 1.0
         raise NotRunnable(f"schedule.decide {decide!r} is not run by this runtime (ADR 0096)")
+
+    def _split_in_close(self, context: DecisionContext, symbol: str) -> bool:
+        """Whether the data date's close already includes a split the book hasn't applied yet.
+        Under at_close every split since the last decision is in it (ADR 0096 rule 4); under
+        before_open only paper's file can hold one (ADR 0150 rule 3), never a backtest's bar."""
+        return float(context.splits.get(symbol, 1.0)) != self._split_after_data(context, symbol)
 
     def _price(self, symbol: str) -> float:
         price = self.book.last_prices.get(symbol)
@@ -915,7 +978,10 @@ class StrategyRuntime:
         self.book.begin_session(context.data_through, sessions=1 if previous is None
                                 else self._sessions_between(previous, context.data_through))
         for symbol, bar in context.bars.items():
-            self.book.mark(symbol, bar.close)
+            # A close already in new shares can't mark a position still in old ones: ``split``
+            # below marks it once the book has every split, exactly as it is (#1607).
+            if not self._split_in_close(context, symbol):
+                self.book.mark(symbol, bar.close)
         # ADR 0091 rule 3: closed trades from the fills, before a split rescales the book
         # (the fills since the last decision precede it).
         fills, self._held_fills = [*self._held_fills, *context.fills], []
@@ -1103,6 +1169,37 @@ def _state_refs(expr, *, also: tuple[str, ...] = ()) -> tuple[tuple[str, str], .
 
     walk(expr)
     return tuple(found)
+
+
+def _market_fields(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """The market signals a document names: its ``mkt`` references and its regime block's weights.
+
+    A definition no rule uses may name a signal that doesn't exist. No rule reads it, so it is left out.
+    """
+    found = set((document.get("regime") or {}).get("weights") or ())
+
+    def walk(node: Any) -> None:
+        if isinstance(node, Mapping):
+            if node.get("type") == "ref" and node.get("ns") == "mkt":
+                found.add(node["field"])
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, (list, tuple)):
+            for child in node:
+                walk(child)
+
+    walk(document)
+    return tuple(sorted(found & {f.name for f in MARKET_FIELDS}))
+
+
+def _order_rows(intents: Iterable[OrderIntent],
+                rows: Mapping[str, Mapping[tuple[str, str], Any]]) -> dict[str, dict[str, Any] | None]:
+    """Each ordered ticker's ``row`` fields as its rules read them, once per ticker.
+
+    ``rows`` holds the tickers the capture has a row for; an ordered ticker without one is null.
+    """
+    return {symbol: {name: _json_value(value) for (_, name), value in rows[symbol].items()} if symbol in rows else None
+            for symbol in sorted({i.symbol for i in intents})}
 
 
 def _json_value(value: Any) -> Any:

@@ -12,10 +12,11 @@ import {
 import { runTimeLabel } from "../lib/runListWords";
 import { versionName } from "../lib/versionWords";
 import { useIsWorkspaceOwner } from "../lib/workspaceOwner";
+import { ReviewCheck } from "./ReviewCheck";
 import { TryAgainButton } from "./TryAgainButton";
 
 const OVERRIDE_ASK =
-  "Override the Validator's rejection of this version? Paper can then start on it, once Risk's sign-off on it stands, although the Validator rejected it. The override is recorded with your reason and stays on the record.";
+  "Override this rejection from the Validator review? It then no longer stops a finished run of this version, with its trading costs stated, from starting on paper. Any other rejection of this version needs its own override. The override is recorded with your reason and stays on the record.";
 
 type Entry =
   | { kind: "sign_off"; at: string; record: EvidenceSignOff }
@@ -28,25 +29,6 @@ export function versionEntries(evidence: StrategyEvidence, contentHash: string):
     ...evidence.decisions.filter((d) => d.content_hash === contentHash).map((record) => ({ kind: "decision" as const, at: record.recorded_at ?? "", record })),
   ];
   return entries.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-}
-
-/** Where the version stands, in one line. */
-export function standingWords(evidence: StrategyEvidence, contentHash: string): string {
-  const version = evidence.versions.find((v) => v.content_hash === contentHash);
-  const risk = version?.standing_sign_off_id
-    ? "Risk has signed off"
-    : evidence.sign_offs.some((s) => s.content_hash === contentHash)
-      ? "Risk's sign-off was withdrawn"
-      : "No Risk sign-off";
-  const validator =
-    version?.standing_decision === "accept"
-      ? "the Validator accepted it"
-      : version?.standing_decision === "reject"
-        ? version.rejection_overridden
-          ? "the Validator rejected it and the owner overrode that"
-          : "the Validator rejected it"
-        : "no Validator decision";
-  return `${risk}; ${validator}.`;
 }
 
 function when(at: string | undefined): string {
@@ -66,7 +48,7 @@ function SignOffItem({ record }: { record: EvidenceSignOff }) {
   return (
     <li data-testid="record-sign-off" className="space-y-0.5 border-b border-line py-2 last:border-b-0">
       <p className="text-ink">
-        <span className="font-medium">Risk signed off</span>{" "}
+        <span className="font-medium">Risk review: signed off</span>{" "}
         <span className="text-ink-muted">· {when(record.recorded_at)} · by {by(record)}</span>
         {record.withdrawn ? <span className="ml-1 font-medium text-warn">· withdrawn</span> : null}
       </p>
@@ -104,7 +86,7 @@ function DecisionItem({
   return (
     <li data-testid="record-decision" className="space-y-0.5 border-b border-line py-2 last:border-b-0">
       <p className="text-ink">
-        <span className="font-medium">{rejected ? "Validator rejected" : "Validator accepted"}</span>{" "}
+        <span className="font-medium">{rejected ? "Validator review: rejected" : "Validator review: accepted"}</span>{" "}
         <span className="text-ink-muted">
           · {when(record.recorded_at)} · by {by(record)}
           {runs ? ` · ${runs} run${runs === 1 ? "" : "s"} examined` : ""}
@@ -121,7 +103,7 @@ function DecisionItem({
       {record.rationale ? <p className="text-ink-muted">{record.rationale}</p> : null}
       {(record.overrides ?? []).map((override) => (
         <p key={override.override_id} data-testid="record-override" className="text-ink">
-          <span className="font-medium">Owner overrode it</span>{" "}
+          <span className="font-medium">Overridden by the workspace's owner</span>{" "}
           <span className="text-ink-muted">
             · {when(override.recorded_at)}
             {override.recorded_by ? ` · by ${override.recorded_by}` : ""}:
@@ -243,7 +225,7 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
             on {versionName(savedAt(evidence, contentHash), contentHash) ?? "this version"}:{" "}
           </span>
           <span data-testid="version-standing">
-            {query.isLoading ? "Checking…" : query.isError ? "Couldn't read them just now." : evidence ? standingWords(evidence, contentHash) : null}
+            {query.isLoading ? "Checking…" : query.isError ? "Couldn't read them just now." : null}
           </span>
         </p>
         {query.isError ? (
@@ -254,9 +236,18 @@ export function VersionRecords({ irId, contentHash }: { irId: string; contentHas
           </Button>
         ) : null}
       </div>
+      {evidence?.reviews.length ? (
+        <ul data-testid="version-reviews" aria-label="Reviews of this version" className="mt-1 space-y-1">
+          {evidence.reviews.map((review) => (
+            <li key={review.area} data-testid={`review-${review.area}`}>
+              <ReviewCheck check={review} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {recorded ? (
         <p role="status" data-testid="override-recorded" className="mt-1 text-accent">
-          Override recorded. Paper's check now lets this version through, if Risk's sign-off on it stands.
+          Override recorded. That rejection no longer stops this version from starting on paper.
         </p>
       ) : null}
       {expanded && entries.length ? (

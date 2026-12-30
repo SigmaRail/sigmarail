@@ -102,7 +102,8 @@ class DecisionContext:
     open_orders: tuple[OrderState, ...]
     last_orders: Mapping[str, OrderState]
     #: Splits LEAN applied since the previous decision: new shares per old share
-    #: (2.0 for a 2-for-1 split). Bars in ``bars`` are still on the pre-split basis.
+    #: (2.0 for a 2-for-1 split). In a backtest, bars in ``bars`` are still on the pre-split
+    #: basis under before_open, and already on the post-split basis under at_close (ADR 0096).
     splits: Mapping[str, float] = field(default_factory=dict)
     #: Each split in ``splits``, in order: how many of the symbol's fills (the runtime's held
     #: fills of skipped decisions first, then ``fills``) came before it, and its ratio; their

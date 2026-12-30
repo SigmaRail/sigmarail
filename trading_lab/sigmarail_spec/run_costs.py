@@ -159,6 +159,18 @@ _FILL_ADDED = {
 _RESULT_BASES = {"max_fill_quantity": {"none"}, "slippage_bps": {"none"}, "commission": {"none", "raw"},
                  "fees": {"none", "raw"}}
 FILL_NAMESPACE = "fill"
+#: Each ``fill`` field's title, for a cost written out for a person (#1557).
+FILL_FIELD_TITLES = {
+    "side": "Order side",
+    "opens": "Opens or adds to a position",
+    "order_type": "Order type",
+    "session": "Order session",
+    "ordered_quantity": "Shares to fill",
+    "quantity": "Shares filled",
+    "price": "Price before slippage",
+    "notional": "Dollar value before slippage",
+    "fill_price": "Price after slippage",
+}
 
 
 def fill_fields(term: str) -> tuple[tuple[str, str, str], ...]:

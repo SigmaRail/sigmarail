@@ -28,7 +28,6 @@ from apps.sigmarail_bridge.models import (
     ValidatorDecision,
     ValidatorOverride,
     WorkspaceBacktestReference,
-    WorkspaceBrokerAccountReference,
     WorkspaceDeploymentReference,
     WorkspaceStrategyReference,
 )
@@ -45,7 +44,7 @@ MCP = Path(__file__).resolve().parents[4] / "mcp-server"
 
 @pytest.fixture
 def setup(user, tenant, tenant_membership_factory):
-    """A saved version 3 strategy (its owner is the workspace owner) and a paper account."""
+    """A saved version 3 strategy (its owner is the workspace owner)."""
     tenant_membership_factory(user=user, tenant=tenant, role=TenantUserRole.OWNER)
     api = APIClient()
     api.force_authenticate(user=user)
@@ -54,8 +53,6 @@ def setup(user, tenant, tenant_membership_factory):
     created = api.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": document},
                        format="json")
     assert created.status_code == 201, created.json()
-    WorkspaceBrokerAccountReference.objects.create(
-        tenant=tenant, created_by=user, profile_id="paper-1", provider="alpaca", environment="paper")
     return SimpleNamespace(user=user, tenant=tenant, api=api, document=document,
                            hash=created.json()["ir_content_hash"])
 
@@ -85,7 +82,7 @@ def _start(setup, run_id):
     fake = FakeClickHouse({run_id: _run_row(run_id, setup.hash)})
     with patch("apps.sigmarail_bridge.promotion_gate._backtest_report", return_value={"metrics": {}}):
         return request_deployment_action(setup.tenant, setup.user, action="start", ir_id="leaders",
-                                         approval_run_id=run_id, account_profile_id="paper-1",
+                                         approval_run_id=run_id, starting_cash="100000", account_type="cash",
                                          client_factory=lambda: fake)
 
 
@@ -248,6 +245,39 @@ def test_only_the_owner_overrides_a_rejection(setup, user_factory, tenant_member
 
 # --- ADR 0037 rule 3: the gate reads the stores -----------------------------------------------
 
+def test_paper_starts_from_an_exploratory_run_with_an_accept(setup):
+    """ADR 0149 rule 1: no Risk sign-off is on record at all."""
+    run = _admit(setup, "approval")
+    assert (run.evidence_status, run.sign_off_id) == ("exploratory", None)
+    _decide(setup, "accept", ["approval"])
+
+    started = _start(setup, "approval")
+
+    assert started["ok"], started
+    assert [check["area"] for check in started["promotion_gate"]["checks"]] == ["validator", "costs"]
+    assert WorkspaceDeploymentReference.objects.get().approval_run_id == "approval"
+    # Real money keeps the whole gate (rule 2).
+    assert _gate(run) is None and _gate(run, "live") == "risk_sign_off_missing"
+
+
+def test_a_withdrawn_sign_off_doesnt_stop_a_paper_start(setup):
+    sign_off_id = _sign_off(setup)["sign_off"]["sign_off_id"]
+    run = _admit(setup, "approval")
+    _decide(setup, "accept", ["approval"])
+    evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=sign_off_id, reason="r", label="risk")
+
+    assert _start(setup, "approval")["ok"] is True
+    assert _gate(run, "live") == "risk_sign_off_withdrawn"
+
+
+def test_an_owner_override_starts_paper_from_an_exploratory_run(setup):
+    _admit(setup, "approval")
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
+    assert _start(setup, "approval")["code"] == "validator_rejected"
+    evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="Owner's call.")
+    assert _start(setup, "approval")["ok"] is True
+
+
 def test_a_signed_off_accepted_run_with_stated_costs_starts(setup):
     _sign_off(setup)
     _admit(setup, "approval")
@@ -260,23 +290,17 @@ def test_a_signed_off_accepted_run_with_stated_costs_starts(setup):
 
 
 @pytest.mark.parametrize("case, code", [
-    ("no_sign_off", "risk_sign_off_missing"),
-    ("withdrawn", "risk_sign_off_withdrawn"),
     ("rejected", "validator_rejected"),
     ("no_accept", "validator_accept_missing"),
     ("no_costs", "costs_not_stated"),
     ("bad_costs", "costs_not_stated"),
 ])
 def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
-    if case != "no_sign_off":
-        sign_off_id = _sign_off(setup)["sign_off"]["sign_off_id"]
     costs = {"no_costs": None, "bad_costs": {"slippage_bps": "lots"}}.get(case, STATED_COSTS)
     _admit(setup, "approval", costs=costs)
-    if case == "withdrawn":
-        evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=sign_off_id, reason="r", label="risk")
     if case == "rejected":
         _decide(setup, "reject", ["approval"], ["Not reproduced."])
-    elif case not in ("no_sign_off", "no_accept"):
+    elif case != "no_accept":
         _decide(setup, "accept", ["approval"])
 
     refused = _start(setup, "approval")
@@ -286,8 +310,8 @@ def test_anything_else_is_refused_with_its_plain_reason(setup, case, code):
     assert not WorkspaceDeploymentReference.objects.exists()
 
 
-def _gate(run):
-    refused = promotion_records.refusal(promotion_records.load(run))
+def _gate(run, mode="paper"):
+    refused = promotion_records.refusal(promotion_records.load(run), mode)
     return refused[0] if refused else None
 
 
@@ -369,6 +393,89 @@ def test_the_mutations_record_and_the_read_shows_what_stands(setup):
     assert [s["sign_off_id"] for s in read["sign_offs"]] == [signed["sign_off"]["sign_off_id"]]
 
 
+def _reviews(setup, content_hash=None):
+    return evidence.version_records(setup.tenant, setup.user, ir_id="leaders", content_hash=content_hash)["reviews"]
+
+
+RISK_NEXT = ("Paper trading doesn't need one. A sign-off is recorded outside Studio, through an AI assistant connected "
+             "to SigmaRail MCP.")
+
+
+def test_a_version_with_no_records_serves_both_reviews_as_missing(setup):
+    """ADR 0103 rule 7, with #999's agreed words. No run is chosen, so none has to exist."""
+    assert _reviews(setup) == [
+        {"area": "risk", "title": "Risk review", "passed": False, "code": "risk_sign_off_missing",
+         "message": "None recorded.", "next": RISK_NEXT, "actor": "risk_review", "recorded": None},
+        {"area": "validator", "title": "Validator review", "passed": False, "code": "validator_accept_missing",
+         "message": "This version has no Validator review yet.",
+         "next": "Run a backtest of this version if it has none. Have someone try to prove this version's backtest "
+                 "wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside "
+                 "Studio, through an AI assistant connected to SigmaRail MCP.",
+         "actor": "validator_review", "recorded": None},
+    ]
+
+
+def test_the_risk_review_follows_the_sign_off_that_stands(setup):
+    first = _sign_off(setup, label="desk risk")["sign_off"]
+    assert _reviews(setup)[0] == {
+        "area": "risk", "title": "Risk review", "passed": True, "code": None, "message": "Signed off.", "next": None,
+        "actor": None, "recorded": {"at": first["recorded_at"], "by": "desk risk"}}
+
+    evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=first["sign_off_id"], reason="r", label="risk")
+    assert _reviews(setup)[0] == {
+        "area": "risk", "title": "Risk review", "passed": False, "code": "risk_sign_off_withdrawn",
+        "message": "The sign-off was withdrawn.", "next": RISK_NEXT, "actor": "risk_review", "recorded": None}
+
+    second = _sign_off(setup)["sign_off"]  # one withdrawn, a newer one stands
+    assert _reviews(setup)[0]["recorded"] == {"at": second["recorded_at"], "by": "risk"}
+
+
+def test_the_validator_review_follows_the_decision_or_override_that_stands(setup):
+    run = _admit(setup, "approval")
+
+    def served():
+        """The review's entry; the gate serves the same record for a run of the version."""
+        review = _reviews(setup)[1]
+        gate = promotion_records.checks(promotion_records.load(run), "paper")[0]
+        assert gate == review
+        return review["code"], review["message"], review["actor"], review["recorded"]
+
+    accepted = _decide(setup, "accept", ["approval"])["decision"]
+    assert served() == (None, "The Validator review accepted this version.", None,
+                        {"at": accepted["recorded_at"], "by": "validator"})
+
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]
+    _decide(setup, "accept", ["approval"])  # a later accept doesn't clear the rejection (#936)
+    assert served() == ("validator_rejected", "The Validator review rejected this version.", "you",
+                        {"at": rejected["recorded_at"], "by": "validator"})
+
+
+def test_an_override_is_on_record_as_the_workspace_owners(setup):
+    run = _admit(setup, "approval")
+    rejected = _decide(setup, "reject", ["approval"], ["Overfit."])["decision"]["decision_id"]
+    override = evidence.override_rejection(setup.tenant, setup.user, rejection_id=rejected, reason="r")["override"]
+    review = _reviews(setup)[1]
+    assert review == {
+        "area": "validator", "title": "Validator review", "passed": True, "code": None,
+        "message": "The workspace's owner overrode the Validator review's rejection of this version.", "next": None,
+        "actor": None, "recorded": {"at": override["recorded_at"], "by": "workspace owner"}}
+    assert promotion_records.checks(promotion_records.load(run), "paper")[0] == review
+
+
+def test_reviews_are_of_the_named_version_and_empty_for_one_never_saved(setup):
+    _sign_off(setup)
+    changed = {**setup.document, "name": "Another version"}
+    saved = setup.api.post("/api/backtests/specs", {"ir_id": "leaders", "title": "Leaders", "spec": changed,
+                                                    "expected_hash": setup.hash}, format="json")
+    assert saved.status_code in (200, 201), saved.json()
+    assert saved.json()["ir_content_hash"] != setup.hash
+
+    assert _reviews(setup)[0]["code"] == "risk_sign_off_missing"  # the current version, not signed off
+    assert _reviews(setup, setup.hash)[0]["code"] is None  # the earlier one, by its hash
+    assert _reviews(setup, f" {setup.hash} ")[0]["code"] is None  # stray spaces are not another version
+    assert _reviews(setup, "f" * 64) == []
+
+
 def test_the_mcp_records_sign_offs_and_decisions_but_cant_override_or_promote():
     if not MCP.is_dir():
         pytest.skip("the MCP server package is not in this checkout")
@@ -411,7 +518,7 @@ def test_a_sign_off_on_another_version_never_approves_a_run(setup, field, value)
     WorkspaceBacktestReference.objects.filter(pk=run.pk).update(sign_off=crossed)
     run.refresh_from_db()
 
-    refused = promotion_records.refusal(promotion_records.load(run))
+    refused = promotion_records.refusal(promotion_records.load(run), promotion_records.LIVE)
 
     assert refused and refused[0] == "risk_sign_off_missing"
 
@@ -438,18 +545,18 @@ def _running(setup):
     return started["deployment"]["deployment_id"]
 
 
-def test_a_running_deployment_says_when_risk_withdraws_its_sign_off(setup):
-    """The Architect's #942 reading: the start gate's version checks, read-only, on the approval
-    run. Nothing has changed at first; a withdrawal after the start shows with its code."""
+def test_a_withdrawn_sign_off_raises_no_warning_and_a_lapsed_approval_still_does(setup):
+    """ADR 0149: paper doesn't need Risk's sign-off, so its withdrawal changes nothing for a running
+    paper deployment. The Validator's rejection still shows, with its code."""
     deployment_id = _running(setup)
-    assert _version_check(setup, deployment_id) is None
-
     signed = RiskSignOff.objects.get(withdraws__isnull=True).id
     assert evidence.withdraw_sign_off(setup.tenant, setup.user, sign_off_id=str(signed),
                                       reason="Limits too loose.", label="risk")["ok"]
+    assert _version_check(setup, deployment_id) is None
 
-    check = _version_check(setup, deployment_id)
-    assert check == {"code": "risk_sign_off_withdrawn", "message": REFUSAL_WORDS["risk_sign_off_withdrawn"]}
+    _decide(setup, "reject", ["approval"], ["Not reproduced."])
+    assert _version_check(setup, deployment_id) == {
+        "code": "validator_rejected", "message": REFUSAL_WORDS["validator_rejected"]}
 
 
 def test_a_rejection_shows_until_the_owner_overrides_it_and_a_later_accept_doesnt_clear_it(setup):

@@ -8,6 +8,7 @@ from datetime import date
 
 import pytest
 
+from sigmarail_lab.v3.decision import Bar
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -49,7 +50,25 @@ def test_market_and_cost_rows_are_read_per_date():
     assert capture.cost_row("2026-12-11", "QQQ") == {"adv20": None}
 
 
+def test_a_files_bars_are_read_as_traded_and_unknown_values_stay_unknown():
+    day, known = date(2026, 12, 11), {"open": 599, "high": 603.5, "low": 598, "closeunadj": 601, "volume": 7e6}
+    raw = _file(bars={"2026-12-11": {"SPY": known, "QQQ": {**known, "open": None, "high": None, "low": None},
+                                     "IWM": None, "DIA": {**known, "closeunadj": None}}},
+                actions={"2026-12-11": {"SPY": [{"action": "split", "value": 2.0}]}},
+                benchmark={"2026-12-11": {"ticker": "SPY", "closeunadj": 601.0, "actions": []}})
+    capture = _empty()
+    capture.add_date_file(raw, data_date=day, sha256=_sha(raw))
+    assert capture.bar(day, "SPY") == Bar(day, 599.0, 603.5, 598.0, 601.0, 7e6)  # its split is in it already
+    assert capture.bar(day, "QQQ") == Bar(day, None, None, None, 601.0, 7e6)
+    assert [capture.bar(day, t) for t in ("IWM", "DIA", "XYZ")] == [None, None, None]
+    assert capture.bar(date(2026, 12, 10), "SPY") is None
+    assert capture.benchmark == {"2026-12-11": {"ticker": "SPY", "closeunadj": 601.0, "actions": []}}
+
+
 @pytest.mark.parametrize("change, problem", [
+    ({"raw": _file(bars={"2026-12-10": {}})}, "the one date 2026-12-11"),
+    ({"raw": _file(benchmark={"2026-12-10": {}})}, "the one date 2026-12-11"),
+    ({"raw": _file(bars={"2026-12-11": {"SPY": {"closeunadj": 601.0}}})}, "is not a capture"),
     ({"sha256": "sha256:" + "0" * 64}, "but the index says"),
     ({"raw": _file(fields=["ticker"])}, "not the run's"),
     ({"raw": _file(cost_fields=["adv20"])}, "cost fields"),

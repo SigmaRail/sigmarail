@@ -25,6 +25,11 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     sentence: "The run was queued without its strategy, date range or run settings.",
     next: "Submit it again from the strategy.",
   },
+  {
+    test: /^This backtest didn't start because LEAN's market hours file or symbol file is missing\./,
+    sentence: "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+    next: "Restart the backtest worker, then run the backtest again.",
+  },
   { test: /killed for memory \(OOMKilled|reported an out-of-memory kill/i, ...OUT_OF_MEMORY },
   {
     test: /^(?![\s\S]*(?:Received ClickHouse|ClickHouse(?:DataProvider|Error|Exception)|clickhouse_connect))[\s\S]*No space left on device/i,
@@ -37,6 +42,12 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     next: "Run it again. If it fails the same way, open the execution log and keep the run ID from Details: they say where saving stopped.",
   },
   { test: /OOMKilled|out of memory|rc=137\b/i, ...OUT_OF_MEMORY },
+  {
+    // A data file or the list of them, missing or changed when the run read it (ADR 0159).
+    test: /^lean exited rc=-?\d+: (?:[\s\S]*No such file or directory: '[^']*\/capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json)'|capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json) )/i,
+    sentence: "The backtest stopped because its data files were missing or did not match what was prepared.",
+    next: "Run it again.",
+  },
   {
     test: /Traceback \(most recent call last\)|\bRuntime Error\b|Exception:/,
     sentence: "The strategy stopped with an error while the backtest ran.",

@@ -80,11 +80,19 @@ def harness(monkeypatch):
     sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
 
 
+def _runtime_with(cost_rows):
+    from sigmarail_lab.v3.runtime import Capture
+
+    return types.SimpleNamespace(capture=Capture.from_json({
+        "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {},
+        "cost_fields": ["avg_vol_20d"], "cost_rows": cost_rows}))
+
+
 def _algorithm(harness, costs):
     algorithm = harness.SigmaRailV3Algorithm()
     algorithm._package = types.SimpleNamespace(
-        run_spec=types.SimpleNamespace(costs=parse_run_costs(costs)),
-        capture={"cost_fields": ["avg_vol_20d"], "cost_rows": {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}}})
+        run_spec=types.SimpleNamespace(costs=parse_run_costs(costs)))
+    algorithm._runtime = _runtime_with({"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}})
     algorithm._last_data_through = "2025-06-02"
     algorithm._orders = {5: {"order_type": "moo"}}
     algorithm._ticker_of = lambda symbol: "AAA"
@@ -276,16 +284,12 @@ def test_a_limit_that_allows_no_shares_fills_nothing(harness):
     assert _fill(algorithm, 1000).FillQuantity == 0
 
 
-def test_a_paper_deployment_reads_its_cost_rows_from_the_date_files(harness):
-    """ADR 0099 rule 2: live, the cost rows come from each session's capture file, not the package."""
-    from sigmarail_lab.v3.runtime import Capture
-
+@pytest.mark.parametrize("paper", [False, True])
+def test_the_cost_rows_come_from_the_date_files(harness, paper):
+    """ADR 0099 rule 2 and ADR 0159: from each session's capture file, not the package."""
     algorithm = _algorithm(harness, V2)
-    algorithm._paper = True
-    algorithm._package.capture = {}  # a paper package's capture holds no dates
-    algorithm._runtime = types.SimpleNamespace(capture=Capture.from_json({
-        "kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"], "members": {},
-        "cost_fields": ["avg_vol_20d"], "cost_rows": {"2025-06-02": {"AAA": {"avg_vol_20d": 50_000.0}}}}))
+    algorithm._paper = paper
+    algorithm._package.capture = {}  # the package's capture holds no dates
     buy = _fill(algorithm, 1000)
     assert buy.FillQuantity == 500  # 1% of the file's 50,000 shares
 
@@ -297,7 +301,7 @@ def test_a_backtest_fills_the_same_from_cost_rows_kept_on_disk(harness):
     [cost_rows] = SessionRows.spool(1)
     cost_rows.add("2025-06-02", {"AAA": {"avg_vol_20d": 50_000.0}})
     algorithm = _algorithm(harness, V2)
-    algorithm._package.capture["cost_rows"] = cost_rows
+    algorithm._runtime = _runtime_with(cost_rows)
     buy = _fill(algorithm, 1000)
     assert (buy.FillQuantity, buy.Status, buy.FillPrice) == (500, 4, pytest.approx(100.1))
     assert algorithm._fee_for(5) == pytest.approx(1.0)
