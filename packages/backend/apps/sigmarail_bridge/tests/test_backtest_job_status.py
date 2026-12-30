@@ -193,3 +193,40 @@ def test_job_and_run_views_serve_a_stored_alpha_and_beta_as_unknown(user, tenant
     headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
     assert client.get("/api/backtests/jobs", **headers).json()["jobs"][0]["result_summary"] == served
     assert client.get("/api/backtests/jobs/job-old", **headers).json()["result_summary"] == served
+
+
+def test_the_job_lists_serve_each_jobs_strategy_title_in_one_read(user, tenant, tenant_membership_factory):
+    """Issue 1654: the Dashboard names a running backtest's strategy from the job list. A strategy
+    that is gone or untitled reads ``None``, never its identifier; the titles cost one read."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    from apps.sigmarail_bridge.backtest_runs import strategy_titles
+    from apps.sigmarail_bridge.models import WorkspaceStrategyReference
+
+    for ir_id, title in (("leaders", "RS leaders"), ("untitled", "")):
+        WorkspaceStrategyReference.objects.create(
+            tenant=tenant, owner_user=user, ir_id=ir_id, title=title, spec={}, spec_schema_version=3)
+    for n, ir_id in enumerate(("leaders", "untitled", "gone", "leaders")):
+        WorkspaceBacktestReference.objects.create(
+            tenant=tenant, created_by=user, ir_id=ir_id, job_id=f"job-{n}", run_id=f"job-{n}",
+            status="pending", configuration={})
+    expected = {"job-0": "RS leaders", "job-1": None, "job-2": None, "job-3": "RS leaders"}
+
+    with CaptureQueriesContext(connection) as queries:
+        assert strategy_titles(tenant, ["leaders", "untitled", "gone", "leaders"]) == {"leaders": "RS leaders"}
+    assert len(queries) == 1
+
+    info = SimpleNamespace(context=SimpleNamespace(user=user))
+    with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+        listed = Query.resolve_sigmarail_backtest_jobs(None, info, "tenant")
+    assert {job["job_id"]: job["strategy_title"] for job in listed["jobs"]} == expected
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    rest = client.get("/api/backtests/jobs", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+    assert rest.status_code == 200, rest.content
+    assert {job["job_id"]: job["strategy_title"] for job in rest.json()["jobs"]} == expected

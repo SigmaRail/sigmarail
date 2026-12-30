@@ -37,7 +37,7 @@ from .models import (
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import evidence, promotion_gate, stored_screens, strategy_store
-from .backtest_runs import run_phase, run_schedule, run_sessions
+from .backtest_runs import run_phase, run_schedule, run_sessions, strategy_titles
 from .deployments import START_KEYS, refusal_message, starting_account
 
 logger = logging.getLogger(__name__)
@@ -690,12 +690,15 @@ class DomainAPIRouteView(APIView):
             if status_filter:
                 jobs = jobs.filter(status=status_filter)
             records = []
-            for job in jobs[:limit]:
+            jobs = list(jobs[:limit])
+            titles = strategy_titles(workspace, (job.ir_id for job in jobs))
+            for job in jobs:
                 progress = job.progress if isinstance(job.progress, dict) else {}
                 records.append({
                     "job_id": job.job_id,
                     "run_id": job.run_id or job.job_id,
                     "ir_id": job.ir_id,
+                    "strategy_title": titles.get(job.ir_id),
                     "status": job.status,
                     "start_date": job.configuration.get("start_date", ""),
                     "end_date": job.configuration.get("end_date", ""),

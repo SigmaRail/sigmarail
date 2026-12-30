@@ -94,6 +94,13 @@ def run_sessions(progress: object) -> dict[str, Any] | None:
     return {"done": done, "total": total, "date": str(date)[:10] if date else None}
 
 
+def strategy_titles(workspace, ir_ids) -> dict[str, str]:
+    """The title of each of the workspace's saved strategies that has one, by its name, in one
+    read. A strategy that is gone or untitled has no entry: its title is not known."""
+    rows = WorkspaceStrategyReference.objects.filter(tenant=workspace, ir_id__in=set(ir_ids)).exclude(title="")
+    return dict(rows.values_list("ir_id", "title"))
+
+
 def _job_row(reference: WorkspaceBacktestReference) -> dict[str, Any]:
     configuration = reference.configuration if isinstance(reference.configuration, dict) else {}
     progress = reference.progress if isinstance(reference.progress, dict) else {}

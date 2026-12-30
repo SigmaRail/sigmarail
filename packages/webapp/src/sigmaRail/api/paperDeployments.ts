@@ -83,6 +83,8 @@ export function versionCheckChip(check: VersionCheck): string {
 export type PaperDeployment = {
   deployment_id: string;
   ir_id: string | null;
+  /** The saved strategy's title; null or absent when it has none or the person may not use it. */
+  strategy_title?: string | null;
   approval_run_id: string | null;
   status: string | null;
   requested_action: DeploymentAction | null;

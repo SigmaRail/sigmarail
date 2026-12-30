@@ -22,7 +22,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .accounts import OWNER_ONLY, READ_FAILED, accounts_client, may_read_accounts, stored_accounts
 from .accounts_graphql import ACCOUNTS_FIELD
-from .backtest_runs import run_schedule
+from .backtest_runs import run_schedule, strategy_titles
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
@@ -43,7 +43,7 @@ def _runner_fields(row, user, reads=None) -> dict:
 
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
+            ("strategy_title", "strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
              "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
              "can_start", "can_sell")}
 
@@ -1637,13 +1637,16 @@ class Query(graphene.ObjectType):
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
         jobs = []
-        for row in rows[:bounded_limit]:
+        rows = list(rows[:bounded_limit])
+        titles = strategy_titles(tenant, (row.ir_id for row in rows))
+        for row in rows:
             progress = row.progress if isinstance(row.progress, dict) else {}
             configuration = row.configuration if isinstance(row.configuration, dict) else {}
             jobs.append({
                 "job_id": row.job_id,
                 "run_id": row.run_id or row.job_id,
                 "ir_id": row.ir_id,
+                "strategy_title": titles.get(row.ir_id),
                 "status": row.status,
                 "start_date": configuration.get("start_date"),
                 "end_date": configuration.get("end_date"),

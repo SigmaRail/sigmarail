@@ -109,7 +109,7 @@ export function BacktestsPart({ names, width }: { names: Record<string, string>;
   const status = panelStatus(query, { what: "your backtests" });
   const jobs = useMemo(() => query.data ?? [], [query.data]);
   const rows = useMemo<Row[]>(
-    () => runningAndWaiting(jobs).map((job) => ({ job, name: (typeof job.strategy_title === "string" && job.strategy_title) || (job.ir_id && names[job.ir_id]) || NOT_RECORDED, href: href(backtestRunPath(runIdOf(job))) })),
+    () => runningAndWaiting(jobs).map((job) => ({ job, name: job.strategy_title || (job.ir_id && names[job.ir_id]) || NOT_RECORDED, href: href(backtestRunPath(runIdOf(job))) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- href is made anew each render and reads only the locale
     [jobs, names],
   );

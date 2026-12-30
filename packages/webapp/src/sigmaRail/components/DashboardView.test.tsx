@@ -296,6 +296,13 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     expect(name.className).toMatch(/\btruncate\b/);
   });
 
+  it("names a strategy by the title its deployment serves, with no finished run to match it through", async () => {
+    renderMonitor([{ ...running, ir_id: "no-finished-run", strategy_title: "Quality at a discount" }, { ...running, deployment_id: "dep-untitled", ir_id: "no-finished-run", strategy_title: null }]);
+    const list = await screen.findByTestId("dashboard-deployments");
+    expect(within(list).getByText("Quality at a discount")).toHaveAttribute("title", "Quality at a discount");
+    expect(within(list).getAllByText("Strategy not recorded")).toHaveLength(1);
+  });
+
   it("has nothing of Market: no session strip, no market reading and no way to Market", async () => {
     renderMonitor([running]);
     await openRow();
@@ -429,6 +436,13 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     expect(within(part).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/en/backtests");
     fireEvent.click(within(part).getByRole("link", { name: "Runs" }));
     expect(address).toBe("/en/backtests");
+  });
+
+  it("names a backtest's strategy by the title its job serves, before the one matched through finished runs", async () => {
+    jobs = [{ ...SIMULATING, strategy_title: "Quality at a discount" }, job("waiting", { status: "pending", submitted_at: at(9), ir_id: "no-finished-run", strategy_title: "Low volatility" })];
+    renderMonitor([]);
+    const part = await backtestsTable();
+    expect(within(part).getAllByRole("link").map((link) => link.textContent)).toEqual(["Quality at a discount", "Low volatility"]);
   });
 
   it("asks for the jobs again every 2.5 seconds while one is live, so its row moves and leaves when it finishes", async () => {

@@ -212,6 +212,7 @@ def deployment_fields(row: WorkspaceDeploymentReference, user, reads: Reads | No
     return {
         "deployment_id": row.deployment_id,
         "ir_id": row.ir_id,
+        "strategy_title": reads.strategy_title(row.ir_id),
         "strategy_content_hash": row.strategy_content_hash,
         "strategy_content_saved_at": reads.saved_at(row),
         "approval_run_id": row.approval_run_id or None,
@@ -385,6 +386,12 @@ class Reads:
         if ir_id not in self._strategies:
             self._strategies[ir_id] = _accessible_strategy(self.tenant, self.user, ir_id)
         return self._strategies[ir_id]
+
+    def strategy_title(self, ir_id: str) -> str | None:
+        """The saved strategy's title, or ``None`` when this user can't use the strategy or it
+        has no title: a client says so; the identifier is never served in its place."""
+        strategy = self.strategy(ir_id)
+        return (strategy.title or None) if strategy is not None else None
 
     def approval_run(self, ir_id: str, run_id: str) -> WorkspaceBacktestReference | None:
         if (ir_id, run_id) not in self._runs:
