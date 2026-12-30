@@ -53,7 +53,7 @@ def test_a_started_deployment_holds_a_slot_and_no_account_at_a_broker(setup):
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, runner_status=statuses.RUNNING)
     assert _agrees(setup, deployment_id) == {"ended": False, "holds_slot": True, "holds_account": False,
-                                             "sale_pending": False, "can_start": True, "can_sell": False}
+                                             "sale_pending": False, "can_start": True, "can_sell": True}
 
 
 @pytest.mark.parametrize(("runner_status", "ended", "pending"), [
@@ -68,7 +68,9 @@ def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, 
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _runner(deployment_id, requested_action="stop_and_liquidate", runner_status=runner_status)
     assert _agrees(setup, deployment_id) == {"ended": ended, "holds_slot": False, "holds_account": False,
-                                             "sale_pending": pending, "can_start": True, "can_sell": False}
+                                             "sale_pending": pending, "can_start": True,
+                                             # A sale that is done can't be asked for again; any other can.
+                                             "can_sell": runner_status != statuses.LIQUIDATED}
 
 
 @pytest.mark.parametrize("runner_status", sorted(statuses.STATUSES | {""}))
@@ -113,7 +115,7 @@ def test_a_deployment_with_no_cash_and_type_on_record_cant_start_as_it_is(setup)
         approval_run_id="approval")
     states = _agrees(setup, "bare")
     assert states == {"ended": False, "holds_slot": False, "holds_account": False, "sale_pending": False,
-                      "can_start": False, "can_sell": False}
+                      "can_start": False, "can_sell": True}
 
 
 def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membership_factory):

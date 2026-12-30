@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.test_v3_lean_paper_minutes import LIMIT, MINUTE, RUN
+from tests.test_v3_lean_paper_minutes import LIMIT, MINUTE, RESTART_LIMIT, RUN
 
 ROOT = Path(__file__).resolve().parents[1]
 JOB = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]["lean-paper-minutes"]
@@ -32,8 +32,8 @@ def test_the_step_fails_when_a_test_is_skipped_or_fails(tmp_path: Path, body: st
     assert ran.returncode == code, ran.stdout + ran.stderr
 
 
-def test_the_time_limit_covers_two_runs_and_a_wait_for_midnight() -> None:
-    runs = 2 * (LIMIT + 60)  # run_lean allows a minute over the container's own limit
+def test_the_time_limit_covers_every_run_and_a_wait_for_midnight() -> None:
+    runs = 2 * (LIMIT + 60) + 2 * (RESTART_LIMIT + 60)  # run_lean allows a minute over the container's own limit
     wait = (RUN + MINUTE).total_seconds()  # only one run can need it
     setup = 10 * 60
     assert JOB["timeout-minutes"] * 60 >= runs + wait + setup

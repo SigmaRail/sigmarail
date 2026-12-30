@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import io
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -116,6 +119,14 @@ def test_run_executes_the_module_in_the_development_container_only(work: Path, t
     assert not any(call.startswith("cp ") for call in calls)
 
 
+def test_run_passes_standard_input_only_to_a_module_told_to_read_it(work: Path, tmp_path: Path):
+    _, calls = _run(work, tmp_path, "run", "sigmarail.broker_sync", "load", "--from", "-")
+
+    (module_run,) = [call for call in calls if " python -m " in call]
+    assert module_run.startswith("exec -i -e SIGMARAIL_BUILD_REVISION=dev-")
+    assert module_run.endswith(" id-data-dev python -m sigmarail.broker_sync load --from -")
+
+
 @pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater"])
 def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: Path, busy):
     result, calls = _run(work, tmp_path, "run", "sigmarail.populate", **{busy: "sigmarail-populate --rebuild"})
@@ -124,6 +135,25 @@ def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: 
     assert "one writer at a time" in result.stderr
     assert "sigmarail-populate --rebuild" in result.stderr
     assert not any(" python -m " in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "command, busy",
+    [
+        ("python -m sigmarail.broker_sync load --from -", True),
+        ("python -m sigmarail.populate --mode prod", True),
+        ("sleep infinity", False),
+    ],
+)
+def test_the_probe_sees_a_broker_load_and_a_populate(monkeypatch, capsys, command, busy):
+    script = (SCRIPTS / "data-dev.sh").read_text()
+    probe = re.search(r"python -c '\n(.*?)\n' \"\$service\"", script, re.DOTALL)[1]
+    monkeypatch.setattr(os, "listdir", lambda path: ["7", "uptime"])
+    monkeypatch.setattr(sys, "argv", ["-c", "data-dev"])
+
+    exec(probe, {"open": lambda path, mode: io.BytesIO(command.replace(" ", "\0").encode())})
+
+    assert capsys.readouterr().out == (f"data-dev 7 {command}\n" if busy else "")
 
 
 def test_run_needs_the_development_container(work: Path, tmp_path: Path):

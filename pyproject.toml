@@ -36,6 +36,8 @@ dev = [
   "docker>=7.0",
   "pytest-cov>=4.0",
 ]
+# Only `python -m sigmarail.broker_sync fetch` uses it.
+broker-sync = ["snaptrade-python-sdk==13.5.12"]
 
 [project.scripts]
 sigmarail-load = "sigmarail.load:main"

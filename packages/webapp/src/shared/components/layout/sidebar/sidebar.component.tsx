@@ -23,6 +23,7 @@ import {
   Search,
   Sliders,
   User,
+  Wallet,
   ChevronLeft,
   ChevronRight,
   Shield,
@@ -172,6 +173,29 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
 
   const menuSections: MenuSection[] = [
     {
+      // First, above the Screener, alone and with no section name (issue 1654).
+      id: 'dashboard',
+      label: '',
+      items: [
+        {
+          path: 'dashboard',
+          label: 'Dashboard',
+          icon: Activity,
+          roles: [],
+          tenantRoles: [],
+          generatePath: () => generateLocalePath('dashboard'),
+        },
+        {
+          path: 'accounts',
+          label: 'Accounts',
+          icon: Wallet,
+          roles: [],
+          tenantRoles: [],
+          generatePath: () => generateLocalePath('accounts'),
+        },
+      ],
+    },
+    {
       id: 'research',
       label: 'Research',
       items: [
@@ -250,14 +274,6 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
           roles: [],
           tenantRoles: [],
           generatePath: () => generateLocalePath('deploy'),
-        },
-        {
-          path: 'monitor',
-          label: 'Monitor',
-          icon: Activity,
-          roles: [],
-          tenantRoles: [],
-          generatePath: () => generateLocalePath('monitor'),
         },
       ],
     },
@@ -437,7 +453,7 @@ export const Sidebar = (props: HTMLAttributes<HTMLDivElement>) => {
     return (
       <div key={section.id} className="flex flex-col gap-1">
         {visibleIndex > 0 && <Separator className="my-2" />}
-        {(!isSidebarCollapsed || !isWideViewport) && (
+        {section.label && (!isSidebarCollapsed || !isWideViewport) && (
           <span className="px-3 py-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
             {section.label}
           </span>

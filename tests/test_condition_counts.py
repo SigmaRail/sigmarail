@@ -21,7 +21,7 @@ import subprocess
 from datetime import date, timedelta
 
 import pytest
-from sigmarail_spec.lang import parse_query, unsupported_look_back_reads
+from sigmarail_spec.lang import NODE_TYPES, parse_query, unsupported_look_back_reads
 
 from sigmarail.condition_counts import (
     Prepared,
@@ -32,11 +32,14 @@ from sigmarail.condition_counts import (
     stats,
 )
 from sigmarail.lang.query_range_sql import (
+    STRICT_TYPES,
     has_history,
+    held_rows_range_to_sql,
     query_range_columns_sql,
     query_range_to_sql,
+    why_range_can_differ,
 )
-from sigmarail.lang.query_sql import query_to_sql
+from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 from sigmarail.universe_funnel import count_funnel, funnel_sql
 from sigmarail.universe_v3 import UniverseQueryError
 
@@ -136,7 +139,8 @@ def _set(values: dict) -> str:
     out = []
     for name, value in values.items():
         if isinstance(value, list):
-            value = "[" + ",".join("'" + str(v).replace("'", "\\'") + "'" for v in value) + "]"
+            value = "[" + ",".join(
+                str(v) if isinstance(v, int | float) else "'" + str(v).replace("'", "\\'") + "'" for v in value) + "]"
         value = str(value).replace("\\", "\\\\").replace("'", "\\'")
         out.append(f"SET param_{name} = '{value}';")
     return " ".join(out)
@@ -221,6 +225,118 @@ def test_a_ticker_back_from_a_halt_is_unknown_until_its_warm_up_window_holds_the
     assert sorted(rows) == [d.isoformat() for d in SESSIONS[59:66]]
     assert [rows[d.isoformat()] for d in SESSIONS[59:63]] == ["\\N"] * 4
     assert all(rows[d.isoformat()] != "\\N" for d in SESSIONS[63:66])
+
+
+#: History fields whose values over a range are the per-date ones to the last digit (ADR 0158).
+EXACT_FIELDS = {
+    **{name: node for name, node in HISTORY_FIELDS.items() if name not in ("raw_mean", "std")},
+    "lowest": window("min", ref("close"), 8), "before": lag(ref("close"), 1), "up_days": UP_DAYS["left"],
+    "high_pct": {"type": "rank", "of": window("max", ref("close"), 6), "direction": "desc", "within": ref("sector")},
+}
+BACK = lag(ref("close"), 20)
+
+
+def _two(kind: str) -> dict:
+    return {"type": kind, "left": BACK, "right": ref("highadj")}
+
+
+#: Each node that may sit between two history nodes, around a look-back of 20 sessions (ADR 0158).
+STRICT_NODES = {
+    **{kind: {"type": "count", "when": _two(kind), "sessions": lit(3)}
+       for kind in ("gt", "gte", "lt", "lte", "eq", "neq")},
+    **{kind: window("max", _two(kind), 3) for kind in ("add", "sub", "mul", "div")},
+    **{kind: window("min", {"type": kind, "args": [BACK, ref("highadj")]}, 3) for kind in ("min", "max")},
+    "in": {"type": "count", "when": {"type": "in", "value": BACK, "items": [30, 31.5]}, "sessions": lit(3)},
+    "not": {"type": "count", "when": {"type": "not", "item": _two("gt")}, "sessions": lit(3)},
+    "abs": window("max", {"type": "abs", "arg": BACK}, 3),
+    "pow": window("max", {"type": "pow", "base": BACK, "exponent": lit(2)}, 3),
+    "as_raw": {"type": "count", "when": gt({"type": "as_raw", "of": BACK}, ref("closeunadj")), "sessions": lit(3)},
+}
+#: A look-back inside each other history node: like the nodes above, unknown until it has every session.
+NESTED_HISTORY = {
+    "lag_x": lag(window("max", ref("close"), 20), 3),
+    "since_x": {"type": "since", "when": gt(ref("close"), BACK), "sessions": lit(3)},
+    "value_at_x": {"type": "value_at", "when": gt(ref("close"), BACK),
+                   "of": lag(ref("highadj"), 4), "sessions": lit(3)},
+}
+#: Nodes that can be known when an input isn't, in a count that is then known in fewer sessions.
+HIDING_NODES = {
+    "any": {"type": "any", "items": [gt(ref("close"), lit(5)), gt(ref("close"), BACK)]},
+    "all": {"type": "all", "items": [gt(ref("close"), lit(500)), gt(ref("close"), BACK)]},
+    "if": {"type": "if", "when": gt(ref("close"), lit(5)), "then": STOCK, "otherwise": gt(ref("close"), BACK)},
+    "coalesce": gt(ref("close"), {"type": "coalesce", "args": [BACK, lit(5)]}),
+    "is_known": {"type": "is_known", "arg": BACK},
+}
+#: DDD and ETF1 are left out and have rows; ETF1 fails the filter. NEW and HALT have short histories.
+LISTED = ["AAA", "BBB", "CCC", "GAP", "HALT", "NEW", "NUL"]
+
+
+@_needs_local
+@pytest.mark.parametrize("start", [START, SESSIONS[0]], ids=["mid_history", "from_the_first_session"])
+def test_listed_tickers_history_rows_over_a_range_equal_the_per_date_rows_on_every_date(start):
+    query = parse_query(_query(fields={"ticker": ref("ticker"), **EXACT_FIELDS},
+                               where={"type": "all", "items": [RISING, STOCK]}))
+    assert why_range_can_differ(query) is None
+    sql, values = held_rows_range_to_sql(query, start=start, end=END, tickers=LISTED)
+    got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
+    batch = []
+    for day in SESSIONS[SESSIONS.index(start):]:
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
+    assert got == _tsv(_ch(" ".join(batch)))
+    # Seven tickers on each session but NO_ROWS, less the sessions HALT, NEW and GAP miss.
+    assert len(got) == {START: 343, SESSIONS[0]: 552}[start]
+
+
+@_needs_local
+def test_a_look_back_inside_each_strict_node_over_a_range_equals_the_per_date_rows():
+    """HALT and NEW have too few sessions for part of the range, and NUL has unknown closes."""
+    query = parse_query(_query(fields={"ticker": ref("ticker"), **STRICT_NODES, **NESTED_HISTORY}))
+    assert why_range_can_differ(query) is None
+    sql, values = held_rows_range_to_sql(query, start=START, end=END, tickers=LISTED)
+    got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
+    batch = []
+    for day in SESSIONS[SESSIONS.index(START):]:
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
+    assert got == _tsv(_ch(" ".join(batch)))
+    # A count over 3 sessions that each look back 20 needs 23 sessions, and NEW lists at SESSIONS[49].
+    new = {row[0]: row[3] for row in got if row[1] == "NEW"}
+    assert [new[d.isoformat()] == "\\N" for d in (SESSIONS[69], SESSIONS[71], SESSIONS[72])] == [True, True, False]
+
+
+def test_every_node_of_the_language_is_proven_or_read_per_date():
+    inner = {"lit", "ref"}  # leaves: nothing can sit inside them
+    history = {"lag", "window", "count", "since", "value_at"}  # EXACT_FIELDS
+    assert {cls.model_fields["type"].default for cls in STRICT_TYPES} == set(STRICT_NODES) | inner
+    # A rank can't sit inside a history node: Check refuses it.
+    assert {cls.model_fields["type"].default for cls in NODE_TYPES} == (
+        set(STRICT_NODES) | set(HIDING_NODES) | inner | history | {"rank"})
+
+
+@pytest.mark.parametrize("node, reason", [
+    *((window(fn, ref("close"), 5),
+        f"it reads the {word} of close over the last 5 sessions, which can differ in the last digit")
+      for fn, word in (("mean", "average"), ("sum", "total"), ("std", "standard deviation"))),
+    (lag(window("mean", ref("close"), 5), 2),
+     "it reads the average of close over the last 5 sessions, which can differ in the last digit"),
+    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"},
+     "it reads the total of close over the last 5 sessions, which can differ in the last digit"),
+    *(({"type": "count", "when": HIDING_NODES[kind], "sessions": lit(3)},
+       f"it looks back over sessions at “{title}”, which can be known before the stock has every session "
+       "looked back at inside it")
+      for kind, title in (("any", "Any of"), ("all", "All of"), ("if", "If, then, otherwise"),
+                          ("coalesce", "First known"), ("is_known", "Is known"))),
+    (window("max", ref("close"), 5), None),
+    (UP_DAYS["left"], None),
+    # Without history inside it, or with none around it, such a node changes nothing.
+    (window("max", {"type": "coalesce", "args": [ref("close"), lit(0)]}, 5), None),
+    ({"type": "coalesce", "args": [BACK, lit(0)]}, None),
+])
+def test_only_history_proven_identical_is_read_over_a_range(node, reason):
+    for query in (_query(fields={"ticker": ref("ticker"), "x": node}), _query(where=gt(node, lit(1))),
+                  _query(order_by=[{"expr": node, "direction": "asc"}])):
+        assert why_range_can_differ(parse_query(query)) == reason
 
 
 def test_a_history_query_reading_a_sibling_field_is_refused_over_a_range():

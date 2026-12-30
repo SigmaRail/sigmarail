@@ -107,7 +107,8 @@ describe("Strategies landing (#715 C1)", () => {
     writeLastStrategy("strat-1");
     const { onOpen, container } = renderLanding();
     expect(onOpen).toHaveBeenCalledWith("strat-1", { replace: true });
-    expect(container.textContent).toBe("");
+    // Nothing to see while it reopens: only the page's first heading, kept for a screen reader.
+    expect(container.innerHTML).toBe('<h1 class="sr-only">Strategies</h1>');
     expect(examples).not.toHaveBeenCalled();
   });
 

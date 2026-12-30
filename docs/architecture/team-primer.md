@@ -34,7 +34,7 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 1. **Author and save** in Studio or the MCP → GraphQL → `strategy_store` in the backend, which checks the document with the Spec and stores a revision ([system-architecture.md](system-architecture.md) §3).
 2. **Check and compile.** The Spec validates the document and refuses what the runtime can't run ([0080](../adr/0080-validate-refuses-what-the-runtime-cannot-run.md)).
-3. **Capture.** The backtest worker builds the run's inputs from ClickHouse (`sigmarail.v3_capture`) and a hashed run package ([0014](../adr/0014-run-input-capture.md)) with explicit run settings and costs ([0007](../adr/0007-explicit-run-settings.md), [0046](../adr/0046-cost-expressions.md)).
+3. **Capture.** The backtest worker builds the run's inputs from ClickHouse (`sigmarail.v3_capture`) as one file per date ([0159](../adr/0159-a-backtest-reads-one-file-per-date.md)), and a hashed run package ([0014](../adr/0014-run-input-capture.md)) with explicit run settings and costs ([0007](../adr/0007-explicit-run-settings.md), [0046](../adr/0046-cost-expressions.md)).
 4. **Run on LEAN.** The worker starts the LEAN container. Inside it, the Python v3 runtime (`src/sigmarail_lab/v3`: `lean_algorithm.py`, `runtime.py`, `state.py`) runs the five slots at each decision and places orders through LEAN; SigmaRail's own fill model fills them on daily bars.
 5. **Run record.** The runtime writes one session record per run (`v3_sessions`, the file `sigmarail-v3-sessions.json`): per decision, slot and ticker, the rule trace, the state values read, allocation statuses, orders and fills ([0061](../adr/0061-run-facts-and-tab-readers.md), [0084](../adr/0084-orders-name-their-rules.md)). Total return, max drawdown and win rate are LEAN's statistics ([0089](../adr/0089-report-metrics.md)); assumed-fill counts and setup-trade win rates are SigmaRail's own.
 6. **Readers.** The backend projects the record into run facts, and one GraphQL reader (`runFacts`) is meant to serve Studio and the MCP alike, so both show the same numbers (0061 rule 4). It is partly built: Studio's view doesn't use it yet (#330, #331).
@@ -129,7 +129,7 @@ The served glossary is `packages/sigmarail-spec/glossary.json` ([0083](../adr/00
 | Decision session (D) | The session a decision's orders are for. |
 | Data date | The last completed session a decision reads. Trade at the open: D−1. Trade at the close: D. Every `row`, `mkt` and `regime` value is as of it. |
 | Revision | One saved state of a document, named by its content hash; a run keeps its own copy. |
-| Run package / capture | The hashed inputs of one run: document, settings, captured rows ([0014](../adr/0014-run-input-capture.md)). |
+| Run package / capture | The hashed inputs of one run: document and settings in the package, captured rows in one file per date ([0014](../adr/0014-run-input-capture.md), [0159](../adr/0159-a-backtest-reads-one-file-per-date.md)). |
 | Run record | The runtime's per-run session record (`v3_sessions`); the source for run facts and every reader. |
 | Trace | Per decision, slot and ticker: which rules matched, `stopped_by`, `also_true`, unknown paths, values read, effects. |
 | Insight | Alpha's note that a stock shows a named setup, with a life in sessions. |

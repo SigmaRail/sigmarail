@@ -10,8 +10,9 @@ canonical record (``WorkspaceDeploymentReference``) and:
   A running container is reported with a heartbeat. One that stopped unexpectedly has its exit
   and log kept in the output folder, is removed, and is started again, up to
   :data:`MAX_RESTARTS` a day; after a host restart every deployment whose request is ``start``
-  is started again. The strategy's state is restored (ADR 0012); the account isn't until #1580:
-  each start gives the engine the stated cash and no holdings.
+  is started again. Every restart nobody asked for is an alert. The first start gives the engine
+  the stated cash; each later one gives it the account the engine saved (ADR 0150 rule 4,
+  :mod:`sigmarail_lab.v3.account_file`). A saved account that can't be used stops the start.
 * **stop** / **stop_and_liquidate**: stops the container (60 seconds, then killed), keeps its
   exit and log, removes it, closes the positions and orders only when asked, deletes the
   deployment's engine config and data key, and reports ``stopped``; a stop and sell reports
@@ -40,14 +41,17 @@ import os
 import re
 import time
 import urllib.error
+import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+from zoneinfo import ZoneInfo
 
 from sigmarail_lab.live import engine, project
 from sigmarail_lab.live.alpaca import KEYS_FILE_ENV, AlpacaPaper, BrokerKeysError, Keys, load_keys
+from sigmarail_lab.live.corporate_actions import SplitsUnreadable, splits_between
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.network_time import network_time
 from sigmarail_lab.live.statuses import (
@@ -67,6 +71,12 @@ from sigmarail_lab.live.statuses import (
     STOPPED,
     WAITING_SLOT,
 )
+from sigmarail_lab.v3 import account_file, morning_splits, paper_actions, paper_sale
+from sigmarail_lab.v3.durable_files import append_line, replace_file, sync_folder
+from sigmarail_lab.v3.order_records import is_open, is_stop
+
+if TYPE_CHECKING:
+    from sigmarail.v3_session_capture import LateAction
 
 logger = logging.getLogger("sigmarail.paper_runner")
 
@@ -103,6 +113,9 @@ def listed(requested_action: str, runner_status: str) -> bool:
 #: The runner's alerts, one JSON line each, in the deployment's monitor folder; the backend
 #: serves them with the engine's ``alerts.jsonl`` (#883). One writer per file.
 RUNNER_ALERTS_FILE = "runner-alerts.jsonl"
+#: A dividend or split that arrived after its session's file: the alert's kind and words.
+LATE_ACTIONS = {"dividend": (paper_actions.LATE_DIVIDEND, paper_actions.late_dividend_words),
+                "split": (paper_actions.LATE_SPLIT, paper_actions.late_split_words)}
 #: The runner's status for the monitor (#883): the last clock check's signed skew, host minus
 #: time server, or null when the time server couldn't be read. Replaced whole.
 RUNNER_STATUS_FILE = "runner-status.json"
@@ -122,6 +135,16 @@ CLOCK_UNREAD = (
 SETUP_FAILED = (
     "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper trading. "
     "Run a new backtest and deploy that run.")
+RESTARTED = (
+    "SigmaRail's engine for this deployment stopped unexpectedly. The runner will start it again from its saved "
+    "account, with its cash, positions, orders and stops. Nothing fills until it is running again, so its stops don't "
+    "sell either. An open order whose time passes in the meantime expires, with its own alert. If this keeps "
+    "happening, tell whoever runs the server.")
+ACCOUNT_UNUSABLE = (
+    "This deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
+    "empty account, and nothing was sold or changed. Until this is fixed, nothing fills and its stops don't sell. Ask "
+    "whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new "
+    "deployment, which begins with its own starting cash and no positions.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
     "file for {day} wasn't written, so the strategy skips the session after it and every later one. Any protective "
@@ -140,6 +163,49 @@ SALE_UNKNOWN = (
 SALE_UNANSWERED = (
     "The runner asked the broker to sell everything but got no clear answer, so the sale may have gone through. "
     "The runner asks again in {minutes} minutes.")
+
+
+#: Stop and sell inside the deployment's own account (ADR 0150 rule 4, #1582). The words are the
+#: issue's.
+SELL_REQUESTED = (
+    "Stop and sell was asked for. SigmaRail cancels this strategy's waiting orders and protective stops, then sells "
+    "every position at the next minute's price of a regular session. Until that is done the strategy makes no new "
+    "decisions. You don't need to do anything.")
+SELL_DONE = (
+    "Stop and sell is done: the waiting orders and protective stops were cancelled, every position was sold, and "
+    "the strategy is stopped. You don't need to do anything.")
+SELL_NOTHING = (
+    "Stop and sell is done: the account held no positions and had no waiting orders, so nothing was sold. The "
+    "strategy is stopped.")
+SELL_PARTLY = (
+    "Stop and sell sold only part of the account, and the strategy is stopped. Still held: {held}. A holding is left "
+    "when no price came for it before the close, when its sale was refused or filled only in part, or when its "
+    "protective stop couldn't be cancelled that day. Nothing fills while the strategy is stopped, so a protective "
+    "stop that is still in place doesn't sell either. Press Stop and sell again to try in the next regular session.")
+SELL_UNKNOWN = (
+    "The strategy is stopped, but SigmaRail can't tell whether everything was sold: the saved account doesn't "
+    "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then press "
+    "Stop and sell again.")
+SELL_ACCOUNT_UNUSABLE = (
+    "Stop and sell failed and nothing was sold, because this deployment's saved account can't be used: {why}. Ask "
+    "whoever runs the server to restore the file, then press Stop and sell again.")
+#: The engine didn't stay up for the sale: what the saved account shows, with nothing sold and with some.
+SELL_ENGINE_FAILED = (
+    "Stop and sell failed and nothing was sold: SigmaRail couldn't keep this deployment's engine running in {tries} "
+    "tries. {left} Nothing fills while the strategy is stopped, so a protective stop that is still in place doesn't "
+    "sell either. Tell whoever runs the server, then press Stop and sell again.")
+SELL_ENGINE_PARTLY = (
+    "Stop and sell sold only part of the account, and the strategy is stopped: SigmaRail couldn't keep this "
+    "deployment's engine running in {tries} tries. Sold: {sold}. {left} Nothing fills while the strategy is stopped, "
+    "so a protective stop that is still in place doesn't sell either. Tell whoever runs the server, then press Stop "
+    "and sell again.")
+SELL_WAITS = (
+    "Stop and sell is waiting to begin, and nothing has been sold yet. SigmaRail's engine for this deployment has to "
+    "be started for the sale, and the one extra engine a stop and sell may use is busy with another deployment's "
+    "stop and sell. This one begins when that sale ends. You don't need to do anything.")
+#: The file, in the output folder, that says a try of a sale at a broker may have been taken.
+SALE_UNKNOWN_FILE = "sale-unknown"
+_NEW_YORK = ZoneInfo("America/New_York")
 
 
 def round_up(seconds: float, digits: int) -> float:
@@ -233,8 +299,12 @@ class PaperRunner:
     produce: Callable[[project.DeploymentFolder, Mapping[str, Any]], Produced]
     #: The time now, from a source that needs no account (ADR 0150). Raises when it can't be read.
     time_source: Callable[[], datetime]
+    #: Every stock split from one day through another, or :class:`SplitsUnreadable` (ADR 0150 rule 3).
+    splits: Callable[[date, date], morning_splits.MorningList]
     #: ``find_corrections`` for a deployment: one message per table loaded again after its file.
     corrections: Callable[[project.DeploymentFolder], list[str]] | None = None
+    #: The dividends and splits that arrived after their session's file, for the tickers held then.
+    late_actions: Callable[[project.DeploymentFolder, Mapping[str, Any]], Iterable[LateAction]] | None = None
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
     restarts: dict[str, tuple[date, int]] = field(default_factory=dict)
     clock_checked: dict[str, date] = field(default_factory=dict)
@@ -256,8 +326,17 @@ class PaperRunner:
     #: memory, as ``restarts``: a runner restart clears them, so a failing sale gets its tries
     #: again, which is acceptable; every failure is still an alert.
     sale_failures: dict[str, tuple[int, datetime]] = field(default_factory=dict)
+    #: The starts of the engine tried for a deployment's stop and sell, with its request (#1582).
+    sale_starts: dict[str, tuple[str, int]] = field(default_factory=dict)
+    #: The request each deployment's "the sale waits for the extra engine" alert was said for.
+    sale_waits_said: dict[str, str] = field(default_factory=dict)
+    #: The engines of this pass's stop and sells: one of them may run above :data:`MAX_LIVE`.
+    selling: set[str] = field(default_factory=set)
     #: The pending sales with a try the broker may have taken (:func:`may_have_sold`).
     sale_unknown: set[str] = field(default_factory=set)
+    #: Whether the deployments' accounts are at a broker, which then does the selling. They aren't:
+    #: a paper deployment's account is in its own engine (ADR 0150), and it is sold there (#1582).
+    account_at_broker: bool = False
     swept: bool = False
 
     # ----- one pass ------------------------------------------------------------------------
@@ -267,7 +346,10 @@ class PaperRunner:
             self._sweep()
             self.swept = True
         self.clock_in_pass = False
-        for deployment in self.store.deployments():
+        deployments = self.store.deployments()
+        self.selling = set() if self.account_at_broker else {
+            engine.container_name(d.deployment_id) for d in deployments if d.requested_action == "stop_and_liquidate"}
+        for deployment in deployments:
             try:
                 if deployment.requested_action == "start":
                     self._run(deployment)
@@ -281,8 +363,10 @@ class PaperRunner:
             # A person's start, a new one or of an ended deployment (#896): not a restart.
             self.restarts.pop(deployment.deployment_id, None)
             self.sale_failures.pop(deployment.deployment_id, None)
-            self.sale_unknown.discard(deployment.deployment_id)
+            self._forget_unknown(deployment)
             self.clock_alerted.pop(deployment.deployment_id, None)
+        # A start takes a stop and sell back: the engine cancels the sales that haven't filled.
+        paper_sale.clear(project.deployment_folder(self.settings.root, deployment.deployment_id).output)
         name = engine.container_name(deployment.deployment_id)
         state = self.docker.state(name)
         if state == "running":
@@ -290,6 +374,7 @@ class PaperRunner:
                 self._report(deployment, CLOCK_ALERT, name)
             else:
                 self._report(deployment, RUNNING, name)
+            self._morning_splits(deployment)
             self._capture(deployment)
             return
         if state is not None:
@@ -297,7 +382,13 @@ class PaperRunner:
             self._retire(deployment, name)
             if self._gave_up(deployment, name, "stopped"):
                 return
-        if len(self.docker.running_live() - {name}) >= MAX_LIVE:
+        started = deployment.runner_status in (STARTING, RUNNING, CLOCK_ALERT)
+        if started or (state is not None and deployment.runner_status):
+            # It had started, and nobody asked for a stop: always an alert (#1578).
+            self._alert(deployment, "restarted", RESTARTED)
+        others = self.docker.running_live() - {name}
+        # One stop and sell's engine runs above the limit, so it takes no start's slot (#1582).
+        if len(others) - min(1, len(others & self.selling)) >= MAX_LIVE:
             self._report(deployment, WAITING_SLOT)
             return
         if not self._clock_ok(deployment, daily=False):
@@ -305,7 +396,9 @@ class PaperRunner:
             return
         self._start(deployment, name)
 
-    def _start(self, deployment: Deployment, name: str) -> None:
+    def _start(self, deployment: Deployment, name: str, *, sale: bool = False) -> None:
+        """``sale``: started for a stop and sell, whose own tries and end are counted and reported
+        by :meth:`_sell_in_engine`; what can't be used is raised to it."""
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         try:
             package = folder.package()
@@ -316,6 +409,8 @@ class PaperRunner:
                 project.stage(folder, repo_root=self.settings.repo_root, package=package,
                               deployment_id=deployment.deployment_id)
         except project.DeploymentSetupError as exc:
+            if sale:
+                raise
             # A retry can't change it: it can't start as recorded, so it ends, and its slot frees (ENDED).
             if isinstance(exc, AccountNotStated):
                 message = str(exc)
@@ -326,19 +421,30 @@ class PaperRunner:
             self._alert(deployment, "setup_failed", message)
             self._report(deployment, FAILED, name)
             return
+        try:
+            account = saved_account(folder, package, deployment.deployment_id)
+        except account_file.AccountFileError as exc:
+            if sale:
+                raise
+            # Never an empty account instead. A retry can't change it either: it ends, as above.
+            self._alert(deployment, "account_unusable", ACCOUNT_UNUSABLE.format(why=exc))
+            self._report(deployment, FAILED, name)
+            return
         self._report(deployment, STARTING, name)
         # The session before the first decision, if it's loaded. A failed capture doesn't hold
         # the launch: the engine waits for its file until 09:25 (ADR 0099 rule 3), and the
         # capture is tried again at every pass while it runs (#896 round 3, finding 6).
         self._capture(deployment, force=True)
+        # After 09:00 the engine needs the day's splits as soon as it is up.
+        self._morning_splits(deployment)
         try:
-            self.docker.run(self._launch(deployment, folder, package))
+            self.docker.run(self._launch(deployment, folder, package, account))
         except Exception as exc:  # noqa: BLE001 - the config is never in the message: it holds only paths
             self._alert(deployment, "start_failed", f"the engine container didn't start: {exc}")
         if self.docker.state(name) != "running":
             if self.docker.state(name) is None:
                 engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)  # no container, no keys
-                if self._gave_up(deployment, name, "failed to start"):
+                if not sale and self._gave_up(deployment, name, "failed to start"):
                     return
             # A container that exited is kept, counted and removed when the next pass finds it.
             self._report(deployment, START_FAILED, name)
@@ -346,14 +452,17 @@ class PaperRunner:
         self._report(deployment, RUNNING, name)
 
     def _launch(self, deployment: Deployment, folder: project.DeploymentFolder,
-                package: Mapping[str, Any]) -> engine.EngineLaunch:
+                package: Mapping[str, Any], account: Mapping[str, Any] | None) -> engine.EngineLaunch:
         """The engine's config and the data key, written afresh at every start, and the container."""
         staged = json.loads((folder.project / "config.json").read_text(encoding="utf-8"))
         template = json.loads(self.settings.lean_config.read_text(encoding="utf-8"))
         tmp = engine.deployment_tmp(self.settings.tmp_root, deployment.deployment_id)
         config = engine.write_config(tmp, engine.engine_config(
-            template, cash=package["run_spec"]["cash"], clickhouse=self.settings.clickhouse,
-            deployment_id=deployment.deployment_id, parameters=staged["parameters"],
+            template,
+            cash=(account_file.lean_cash(account) if account is not None
+                  else [{"Amount": package["run_spec"]["cash"], "Currency": "USD"}]),
+            holdings=account_file.lean_holdings(account) if account is not None else [],
+            clickhouse=self.settings.clickhouse, deployment_id=deployment.deployment_id, parameters=staged["parameters"],
             algorithm_type=staged["algorithm-type-name"]))
         data_key = engine.write_data_key(tmp, self.settings.data_keys)
         folder.storage.mkdir(parents=True, exist_ok=True)
@@ -426,12 +535,18 @@ class PaperRunner:
         if not listed(deployment.requested_action, deployment.runner_status):
             return
         name = engine.container_name(deployment.deployment_id)
+        if deployment.requested_action == "stop_and_liquidate" and not self.account_at_broker:
+            self._sell_in_engine(deployment, name)
+            return
         if self.docker.state(name) is not None:
             self.docker.stop(name)
             self._retire(deployment, name)
         # ADR 0100 rule 5 (amended): the engine config with the keys goes when the container stops.
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
         self.restarts.pop(deployment.deployment_id, None)
+        if deployment.requested_action == "stop":
+            # A plain stop after a stop and sell takes the request back: a later one is a new request.
+            paper_sale.clear(project.deployment_folder(self.settings.root, deployment.deployment_id).output)
         if deployment.requested_action == "stop_and_liquidate":
             # At the broker, with or without an engine: an ended deployment's positions too (#896).
             failed, next_try = self.sale_failures.get(deployment.deployment_id, (0, None))
@@ -450,11 +565,11 @@ class PaperRunner:
             except (BrokerKeysError, OSError, ValueError, KeyError, http.client.HTTPException) as exc:
                 unanswered = asked and may_have_sold(exc)
                 if unanswered:
-                    self.sale_unknown.add(deployment.deployment_id)
+                    self._remember_unknown(deployment)
                 self._sale_failed(deployment, name, failed + 1, exc, unanswered=unanswered)
                 return
             self.sale_failures.pop(deployment.deployment_id, None)
-            self.sale_unknown.discard(deployment.deployment_id)
+            self._forget_unknown(deployment)
             if sold.held:
                 still = ", ".join(f"{symbol} ({reason})" for symbol, reason in sold.held.items())
                 self._alert(deployment, "partially_liquidated", (
@@ -489,8 +604,8 @@ class PaperRunner:
             self._report(deployment, STOPPED, name)
             return
         self.sale_failures.pop(deployment.deployment_id, None)
-        unknown = deployment.deployment_id in self.sale_unknown
-        self.sale_unknown.discard(deployment.deployment_id)
+        unknown = self._unknown_file(deployment).exists() or deployment.deployment_id in self.sale_unknown
+        self._forget_unknown(deployment)
         logger.warning("paper deployment %s: the sale failed (tries: %d) and isn't tried again: %s",
                        deployment.deployment_id, count, engine.redact(str(exc), self._secrets(deployment)))
         if unknown:
@@ -499,6 +614,160 @@ class PaperRunner:
             return
         self._alert(deployment, "liquidation_failed", SALE_FAILED)
         self._report(deployment, LIQUIDATION_FAILED, name)
+
+    def _unknown_file(self, deployment: Deployment) -> Path:
+        return project.deployment_folder(self.settings.root, deployment.deployment_id).output / SALE_UNKNOWN_FILE
+
+    def _remember_unknown(self, deployment: Deployment) -> None:
+        """A try the broker may have taken, kept on disk: a runner that restarts between the tries
+        still ends ``liquidation_unknown``, never ``liquidation_failed`` (#1582)."""
+        self.sale_unknown.add(deployment.deployment_id)
+        path = self._unknown_file(deployment)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        replace_file(path, _json_bytes({"at": self.now().isoformat()}))
+
+    def _forget_unknown(self, deployment: Deployment) -> None:
+        self.sale_unknown.discard(deployment.deployment_id)
+        path = self._unknown_file(deployment)
+        if path.exists():
+            path.unlink()
+            sync_folder(path.parent)
+
+    # ----- stop and sell in the deployment's own account (ADR 0150 rule 4, #1582) -----------
+
+    def _sell_in_engine(self, deployment: Deployment, name: str) -> None:
+        """One pass of a stop and sell. Only the engine can trade in its simulated account, so the
+        runner asks it with a file, keeps it running until it answers, and reports the sale only
+        from the answer to that request and the saved account. Everything it knows is on disk: a
+        runner or an engine that restarts continues the same request."""
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        try:
+            request = paper_sale.read_request(folder.output)
+        except paper_sale.SaleFileError:
+            request = None  # written again below
+        result = paper_sale.read_answer(folder.output, request)
+        if result is not None:
+            self._sale_answered(deployment, name, folder, request, result)
+            return
+        state, account = self.docker.state(name), None
+        if state != "running":
+            # No engine, so nothing changes under this read: the saved account is what there is.
+            try:
+                account = self._account_to_sell(deployment, folder)
+            except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
+                self._sale_ended(deployment, name, folder, "liquidation_failed",
+                                 SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+                return
+            if account is None or not (account["holdings"] or any(is_open(o) for o in account["orders"])):
+                # An engine that stopped after it sold and before it answered has sold all the same.
+                done = SELL_DONE if account is not None and _sold(account, request) else SELL_NOTHING
+                self._sale_ended(deployment, name, folder, "liquidated", done, LIQUIDATED)
+                return
+        if request is None:
+            paper_sale.clear(folder.output)  # an earlier request's answer is never this one's
+            folder.output.mkdir(parents=True, exist_ok=True)
+            request = uuid.uuid4().hex
+            paper_sale.write_request(folder.output, request, self.now().astimezone(timezone.utc).isoformat())
+            self._alert(deployment, "sale_requested", SELL_REQUESTED)
+        if state == "running":
+            if self._clock_ok(deployment, daily=True):
+                self._report(deployment, RUNNING, name)
+            else:
+                self._report(deployment, CLOCK_ALERT, name)
+            self._morning_splits(deployment)
+            self._capture(deployment)
+            return
+        # The engine is down: it is started, so the sale happens in the account the run used.
+        if state is not None:
+            self._retire(deployment, name)
+        # A person's exit doesn't wait for a slot: one sale's engine may run above the limit. A
+        # second waits for the first.
+        if len(self.docker.running_live() - {name}) > MAX_LIVE:
+            if self.sale_waits_said.get(deployment.deployment_id) != request:
+                self.sale_waits_said[deployment.deployment_id] = request
+                self._alert(deployment, "sale_waiting", SELL_WAITS)
+            self._report(deployment, WAITING_SLOT)
+            return
+        if not self._clock_ok(deployment, daily=False):
+            self._report(deployment, CLOCK_SKEW)
+            return
+        asked, tries = self.sale_starts.get(deployment.deployment_id, (request, 0))
+        tries = tries + 1 if asked == request else 1
+        if tries > MAX_RESTARTS:
+            self._sale_engine_failed(deployment, name, folder, request, account)
+            return
+        self.sale_starts[deployment.deployment_id] = (request, tries)
+        try:
+            self._start(deployment, name, sale=True)
+        except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
+            self._sale_ended(deployment, name, folder, "liquidation_failed",
+                             SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+
+    def _account_to_sell(self, deployment: Deployment, folder: project.DeploymentFolder) -> dict[str, Any] | None:
+        """The saved account, or None for a deployment that never ran. Raises when it can't be used."""
+        package = folder.package()
+        return None if package is None else saved_account(folder, package, deployment.deployment_id)
+
+    def _sale_engine_failed(self, deployment: Deployment, name: str, folder: project.DeploymentFolder, request: str,
+                            account: Mapping[str, Any]) -> None:
+        """The engine couldn't be started for the sale, or kept stopping before it answered. The
+        sale ends once, and says what the saved account shows: what was sold and what is still there."""
+        stops = {o["symbol"] for o in account["orders"] if is_open(o) and is_stop(o)}
+        waiting = sum(1 for o in account["orders"] if is_open(o) and not is_stop(o))
+        holdings = {h["ticker"]: h["quantity"] for h in account["holdings"]}
+        left = f"The account still holds {_held_words(holdings, stops)}." if holdings else "The account holds no positions."
+        if waiting:
+            left += f" {waiting} {'order is' if waiting == 1 else 'orders are'} still waiting."
+        sold = _sold(account, request)
+        if sold:
+            self._sale_ended(deployment, name, folder, "partially_liquidated", SELL_ENGINE_PARTLY.format(
+                tries=MAX_RESTARTS, sold=_shares_words(sold), left=left), PARTIALLY_LIQUIDATED)
+        else:
+            self._sale_ended(deployment, name, folder, "liquidation_failed", SELL_ENGINE_FAILED.format(
+                tries=MAX_RESTARTS, left=left), LIQUIDATION_FAILED)
+
+    def _sale_answered(self, deployment: Deployment, name: str, folder: project.DeploymentFolder, request: str,
+                       result: Mapping[str, Any]) -> None:
+        """The engine answered. It is stopped first, so nothing changes under the check; the sale
+        is reported sold only if the saved account agrees: what the engine left unsold and nothing
+        else held, and no order waiting but the protective stops it says it left in place."""
+        if self.docker.state(name) is not None:
+            self.docker.stop(name)
+            self._retire(deployment, name)
+        unsold, stops = result["unsold"], set(result["stops"])
+        try:
+            account = self._account_to_sell(deployment, folder)
+            waiting = [] if account is None else [o for o in account["orders"] if is_open(o)]
+            agrees = account is not None and {h["ticker"]: h["quantity"] for h in account["holdings"]} == unsold \
+                and stops <= set(unsold) and all(is_stop(o) for o in waiting) \
+                and {o["symbol"] for o in waiting} == stops
+        except (account_file.AccountFileError, project.DeploymentSetupError):
+            agrees = False
+        if not agrees:
+            self._sale_ended(deployment, name, folder, "liquidation_unknown", SELL_UNKNOWN, LIQUIDATION_UNKNOWN)
+        elif unsold:
+            self._sale_ended(deployment, name, folder, "partially_liquidated",
+                             SELL_PARTLY.format(held=_held_words(unsold, stops)), PARTIALLY_LIQUIDATED)
+        elif result["sold"]:
+            self._sale_ended(deployment, name, folder, "liquidated", SELL_DONE, LIQUIDATED)
+        else:
+            self._sale_ended(deployment, name, folder, "liquidated", SELL_NOTHING, LIQUIDATED)
+
+    def _sale_ended(self, deployment: Deployment, name: str, folder: project.DeploymentFolder, kind: str,
+                    message: str, status: str) -> None:
+        """A stop and sell's end: the engine stopped, then the alert and the report. The request
+        and its answer go last, so a runner that stops before its report finds them and reports
+        the same end again, and a later stop and sell is a new request with no answer waiting."""
+        if self.docker.state(name) is not None:
+            self.docker.stop(name)
+            self._retire(deployment, name)
+        engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
+        self.restarts.pop(deployment.deployment_id, None)
+        self.sale_starts.pop(deployment.deployment_id, None)
+        self.sale_waits_said.pop(deployment.deployment_id, None)
+        self._alert(deployment, kind, message)
+        self._report(deployment, status, name)
+        paper_sale.clear(folder.output)
 
     # ----- the clock (rule 4) --------------------------------------------------------------
 
@@ -544,6 +813,36 @@ class PaperRunner:
             alerted.add(cause)
             self._alert(deployment, "clock", message)
 
+    # ----- the morning's splits (ADR 0150 rule 3) -------------------------------------------
+
+    def _morning_splits(self, deployment: Deployment) -> None:
+        """From 09:00 New York, write the day's list of splits for the engine, once. It covers every
+        day since the last list the account applied, and since any split it couldn't read. While it can't be read no file is written, and
+        the next pass asks again; the engine says so to the person, when it has waited long enough.
+        A failure here never stops a start or a heartbeat."""
+        local = self.now().astimezone(_NEW_YORK)
+        today = local.date()
+        folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
+        if local.time() < morning_splits.ASK_FROM or today.weekday() >= 5 or \
+                morning_splits.list_path(folder.project, today).exists():
+            return
+        try:
+            package = folder.package()
+            if package is None:
+                return
+            account = saved_account(folder, package, deployment.deployment_id)
+            since = (paper_actions.CorporateActions.from_json(account["corporate_actions"]).ask_from()
+                     if account is not None
+                     else date.fromisoformat(str(package["run_spec"]["start"])) - timedelta(days=SESSION_BEFORE_START_DAYS))
+            if since <= today:
+                morning_splits.write_list(folder.project, today, since, self.splits(since, today))
+        except SplitsUnreadable as exc:
+            logger.warning("paper deployment %s: the day's splits couldn't be read; asked again at the next pass: %s",
+                           deployment.deployment_id, exc)
+        except Exception as exc:  # noqa: BLE001 - tried again at the next pass
+            logger.error("paper deployment %s: the day's splits couldn't be written: %s", deployment.deployment_id,
+                         engine.redact(str(exc), self._secrets(deployment)))
+
     # ----- the capture job (ADR 0099 rule 1) -------------------------------------------------
 
     def _capture(self, deployment: Deployment, *, force: bool = False) -> None:
@@ -577,6 +876,7 @@ class PaperRunner:
             # alert; the file stays, and a correction needs a new deployment.
             try:
                 messages = self.corrections(folder)
+                late = list(self.late_actions(folder, package)) if self.late_actions is not None else []
             except Exception as exc:  # noqa: BLE001 - tried again at the next pass
                 self._alert(deployment, "capture_failed", f"the corrections check failed; tried again: {exc}")
                 return
@@ -584,6 +884,10 @@ class PaperRunner:
             self.corrections_checked[deployment.deployment_id] = now.date()
             for message in messages:
                 self._alert(deployment, "correction", message)
+            for found in late:
+                kind, words = LATE_ACTIONS[found.action]
+                self._alert_once(deployment, kind, words(found.ticker, found.data_date), ticker=found.ticker,
+                                 session=found.data_date)
 
     # ----- the record (ADR 0100 rule 1) --------------------------------------------------------
 
@@ -610,11 +914,26 @@ class PaperRunner:
             return
         at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         try:
-            _replace_json(monitor / RUNNER_STATUS_FILE, {"at": at, "clock_skew_seconds": skew})
+            replace_file(monitor / RUNNER_STATUS_FILE, _json_bytes({"at": at, "clock_skew_seconds": skew}))
         except OSError:
             logger.exception("paper deployment %s: the runner's status can't be written", deployment.deployment_id)
 
-    def _alert(self, deployment: Deployment, kind: str, message: str) -> None:
+    def _alert_once(self, deployment: Deployment, kind: str, message: str, *, ticker: str, session: str) -> None:
+        """An alert said once for its kind, ticker and session, also after the runner restarts: its line in
+        ``runner-alerts.jsonl`` is the record."""
+        monitor = self._monitor(deployment)
+        path = None if monitor is None else monitor / RUNNER_ALERTS_FILE
+        if path is not None and path.exists():
+            for line in path.read_text(encoding="utf-8").splitlines():
+                try:
+                    said = json.loads(line)
+                except ValueError:  # a line a crash cut short
+                    continue
+                if (said.get("kind"), said.get("ticker"), said.get("session")) == (kind, ticker, session):
+                    return
+        self._alert(deployment, kind, message, ticker=ticker, session=session)
+
+    def _alert(self, deployment: Deployment, kind: str, message: str, **about: str) -> None:
         """An alert: the runner's log and a line of ``runner-alerts.jsonl`` in the deployment's
         monitor folder, appended and fsynced, with the keys and the warehouse password redacted.
         Never fails the pass."""
@@ -625,8 +944,8 @@ class PaperRunner:
             if monitor is None:
                 return
             at = self.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            _append_line(monitor / RUNNER_ALERTS_FILE,
-                         {"at": at, "source": "runner", "kind": kind, "message": message})
+            append_line(monitor / RUNNER_ALERTS_FILE,
+                        _json_bytes({"at": at, "source": "runner", "kind": kind, "message": message, **about}))
         except (OSError, project.DeploymentSetupError):
             logger.exception("paper deployment %s: the alert can't be written", deployment.deployment_id)
 
@@ -651,38 +970,50 @@ def _stated_account(deployment: Deployment) -> tuple[float, str]:
     return cash, account_type
 
 
-def _replace_json(path: Path, document: Mapping[str, Any]) -> None:
-    """Replace ``path`` whole: a temp file in its folder, synced, then renamed over it, so a
-    reader sees the old document or the new one, never half of one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(path.name + ".tmp")
-    with partial.open("wb") as handle:
-        handle.write(json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(partial, path)
-
-
-def _append_line(path: Path, line: Mapping[str, Any]) -> None:
-    """Append one JSON line and fsync it. A last line a crash cut short is cut off first, so
-    the new line starts a line of its own."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = (json.dumps(line, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
-    with path.open("a+b") as handle:
-        size = handle.seek(0, os.SEEK_END)
-        if size:
-            handle.seek(size - 1)
-            if handle.read(1) != b"\n":
-                handle.seek(0)
-                kept = handle.read().rfind(b"\n") + 1
-                handle.truncate(kept)
-                handle.seek(kept)
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
+def _json_bytes(document: Mapping[str, Any]) -> bytes:
+    return json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
 # ----- the production collaborators --------------------------------------------------------------
+
+
+def saved_account(folder: project.DeploymentFolder, package: Mapping[str, Any],
+                  deployment_id: str) -> dict[str, Any] | None:
+    """What the engine saved of the account, or None for a deployment that never ran. Raises
+    :class:`~sigmarail_lab.v3.account_file.AccountFileError` when there is one that can't be used."""
+    return account_file.read_account(folder.output, deployment=deployment_id,
+                                     run_package=package["hashes"]["package"])
+
+
+def _sold(account: Mapping[str, Any], request: str | None) -> dict[str, int]:
+    """The shares the saved account shows sold for ``request``: its sales carry it in their tag."""
+    sold: dict[str, int] = {}
+    for order in account["orders"]:
+        if request is not None and order.get("tag") == f"{paper_sale.SALE_TAG}#{request}" and order.get("fill_quantity"):
+            sold[order["symbol"]] = sold.get(order["symbol"], 0) + abs(int(order["fill_quantity"]))
+    return sold
+
+
+def _shares_words(shares: Mapping[str, int]) -> str:
+    return ", ".join(f"{ticker} ({count} {'share' if abs(count) == 1 else 'shares'})"
+                     for ticker, count in sorted(shares.items()))
+
+
+def _held_words(held: Mapping[str, int], stops: set[str]) -> str:
+    """Each holding left, with whether its protective stop is still in place."""
+    return ", ".join(
+        f"{ticker} ({count} {'share' if abs(count) == 1 else 'shares'}, "
+        f"{'protective stop still in place' if ticker in stops else 'no protective stop'})"
+        for ticker, count in sorted(held.items()))
+
+
+def held_now(folder: project.DeploymentFolder, package: Mapping[str, Any]) -> set[str] | None:
+    """The tickers the saved account needs in a session's file, or None when it can't be read."""
+    try:
+        return account_file.held_tickers(saved_account(folder, package, folder.root.name))
+    except account_file.AccountFileError as exc:
+        logger.error("paper deployment %s: the saved account can't be used: %s", folder.root.name, exc)
+        return None
 
 
 def produce_due(folder: project.DeploymentFolder, package: Mapping[str, Any], held: set[str] | None, *,
@@ -758,6 +1089,28 @@ def check_corrections(folder: project.DeploymentFolder, *, client_factory: Calla
     client = client_factory()
     try:
         return [c.message() for c in find_corrections(folder.project, client)]
+    finally:
+        close = getattr(client, "close", None)
+        if close is not None:
+            close()
+
+
+def check_late_actions(folder: project.DeploymentFolder, package: Mapping[str, Any], *,
+                       client_factory: Callable[[], Any]) -> list[LateAction]:
+    """The data area's ``find_late_actions`` for the tickers the account held before each session's open."""
+    from sigmarail.v3_session_capture import find_late_actions
+
+    try:
+        account = saved_account(folder, package, folder.root.name)
+    except account_file.AccountFileError as exc:  # the next start says so in its own alert
+        logger.error("paper deployment %s: the saved account can't be used: %s", folder.root.name, exc)
+        return []
+    if account is None:
+        return []
+    client = client_factory()
+    try:
+        held = paper_actions.CorporateActions.from_json(account["corporate_actions"]).held_on()
+        return find_late_actions(folder.project, held, client)
     finally:
         close = getattr(client, "close", None)
         if close is not None:
@@ -908,10 +1261,12 @@ def main() -> int:  # pragma: no cover - the service's entry point
     runner = PaperRunner(
         store=DjangoStore(), docker=DockerSdk(), settings=settings,
         broker_for=lambda profile: AlpacaPaper(load_keys(profile, settings.keys_file)),
-        # Nothing here knows what the account holds until LEAN's saved account is read (ADR 0150 rule 4).
-        produce=lambda folder, package: produce_due(folder, package, None, client_factory=client_factory),
+        produce=lambda folder, package: produce_due(folder, package, held_now(folder, package),
+                                                    client_factory=client_factory),
         time_source=lambda: network_time(time_server),
-        corrections=lambda folder: check_corrections(folder, client_factory=client_factory))
+        splits=lambda since, through: splits_between(since, through, settings.data_keys),
+        corrections=lambda folder: check_corrections(folder, client_factory=client_factory),
+        late_actions=lambda folder, package: check_late_actions(folder, package, client_factory=client_factory))
     interval = float(os.environ.get("SIGMARAIL_PAPER_RUNNER_INTERVAL", "60"))
     while True:
         runner.tick()

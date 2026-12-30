@@ -12,6 +12,7 @@ from datetime import date
 
 import pytest
 
+from sigmarail_lab.v3.account_file import ACCOUNT_FILE, lean_holdings, read_account, write_account
 from sigmarail_lab.v3.decision import Bar, DecisionContext, OrderState, Position
 from sigmarail_lab.v3.runtime import Capture, StrategyRuntime
 from sigmarail_lab.v3.state_store import ReconciliationError, book_from_json, book_to_json
@@ -29,12 +30,13 @@ def _capture():
     })
 
 
-def _run(doc, *, restart_after=None, fill_before_restart=True, broker_edit=None):
+def _run(doc, *, restart_after=None, fill_before_restart=True, broker_edit=None, saved=None):
     """Run the sessions like LEAN; optionally save and restore the runtime after a session.
 
     ``restart_after=k`` restarts after session k's decision: with ``fill_before_restart``
     the session's orders fill first, otherwise they fill while the deployment is down.
-    ``broker_edit(qty) -> qty`` changes the broker's position during the restart.
+    ``broker_edit(qty) -> qty`` changes the broker's position during the restart. ``saved`` is a
+    folder: the state and the position go through the paper account's file there (#1580).
     """
     rt = StrategyRuntime(doc, {}, _capture(), initial_cash=100_000.0)
     cash, qty, avg, last, next_id = 100_000.0, 0, 0.0, {}, 1
@@ -69,6 +71,16 @@ def _run(doc, *, restart_after=None, fill_before_restart=True, broker_edit=None)
             if fill_before_restart:
                 fill_all()
             stored = json.loads(json.dumps(rt.snapshot()))  # what the store keeps, as JSON
+            if saved is not None:
+                write_account(saved / ACCOUNT_FILE, {
+                    "deployment": "d1", "run_package": "sha256:p", "saved_at": "", "last_session": None, "cash": cash,
+                    "unsettled": [], "prices": {}, "orders": [], "fills": {}, "state": stored, "protection": None,
+                    "corporate_actions": {},
+                    "holdings": [{"ticker": "SPY", "lean_id": "SPY R735QTDVITNP", "quantity": qty,
+                                  "average_price": avg, "price": close}]})
+                account = read_account(saved, deployment="d1", run_package="sha256:p")
+                stored, (held,) = account["state"], lean_holdings(account)
+                cash, qty, avg = account["cash"], held["q"], held["a"]
             rt = StrategyRuntime(doc, {}, _capture(), initial_cash=100_000.0)
             rt.restore(stored)
             if not fill_before_restart:
@@ -117,6 +129,16 @@ def test_a_position_changed_outside_the_strategy_halts_after_a_restart():
     doc = _pyramid_doc(max_entries=3, max_exposure=0.95)
     with pytest.raises(ReconciliationError, match="SPY: the broker holds .* and no pending order"):
         _run(doc, restart_after=2, broker_edit=lambda qty: qty + 10)
+
+
+def test_a_paper_account_from_its_file_goes_on_the_same_and_halts_when_its_shares_disagree(tmp_path):
+    doc = _pyramid_doc(max_entries=3, max_exposure=0.95)
+    straight, straight_fills, straight_reads = _run(doc)
+    restarted, fills, reads = _run(doc, restart_after=2, saved=tmp_path)
+    assert fills == straight_fills and reads == straight_reads
+    assert restarted.book.positions["SPY"].entry_count == 3
+    with pytest.raises(ReconciliationError, match="SPY: the broker holds .* and no pending order"):
+        _run(doc, restart_after=2, saved=tmp_path, broker_edit=lambda qty: qty + 10)
 
 
 def test_stored_state_of_another_strategy_is_refused():

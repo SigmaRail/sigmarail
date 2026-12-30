@@ -43,6 +43,12 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
   },
   { test: /OOMKilled|out of memory|rc=137\b/i, ...OUT_OF_MEMORY },
   {
+    // A data file or the list of them, missing or changed when the run read it (ADR 0159).
+    test: /^lean exited rc=-?\d+: (?:[\s\S]*No such file or directory: '[^']*\/capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json)'|capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json) )/i,
+    sentence: "The backtest stopped because its data files were missing or did not match what was prepared.",
+    next: "Run it again.",
+  },
+  {
     test: /Traceback \(most recent call last\)|\bRuntime Error\b|Exception:/,
     sentence: "The strategy stopped with an error while the backtest ran.",
     next: "Open the execution log to see where, fix the strategy, and run it again.",

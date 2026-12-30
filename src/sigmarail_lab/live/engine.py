@@ -29,7 +29,7 @@ import json
 import os
 import shutil
 import socket
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,9 +54,14 @@ DATA_KEY_IN_CONTAINER = "/Lean/Launcher/alpaca-data-key.json"
 DATA_KEY_ENV = "SIGMARAIL_ALPACA_CREDENTIALS_FILE"
 PRICE_SOURCE_ENV = "SIGMARAIL_PAPER_PRICE_SOURCE"
 
+#: LEAN's files on disk alone, not the backtests' provider, which makes LEAN's split and dividend
+#: files from the warehouse. LEAN applies what those files list by itself, so a split or dividend
+#: would count twice: on paper only the harness applies them (ADR 0150 rules 3 and 8, #1581).
+#: Prices come from the session's file and the price source, so nothing else needs the warehouse here.
+DATA_PROVIDER = "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
 #: The engine settings backtests use, without secrets (as the backtest worker copies them).
 ENGINE_KEYS = (
-    "data-provider", "composite-data-providers", "data-channel-provider", "data-aggregator",
+    "data-channel-provider", "data-aggregator",
     "factor-file-provider", "map-file-provider", "cache-timeout-seconds", "initialization-timeout",
     "clickhouse-timeout-seconds", "clickhouse-data-mode", "clickhouse-materialize", "clickhouse-trace",
     "clickhouse-history-pad-days",
@@ -116,15 +121,17 @@ class ClickHouse:
                    password=(environ.get("CLICKHOUSE_PASSWORD") or "").strip())
 
 
-def engine_config(template: Mapping[str, Any], *, cash: float, clickhouse: ClickHouse, deployment_id: str,
+def engine_config(template: Mapping[str, Any], *, cash: Sequence[Mapping[str, Any]],
+                  holdings: Sequence[Mapping[str, Any]], clickhouse: ClickHouse, deployment_id: str,
                   parameters: Mapping[str, str], algorithm_type: str) -> dict[str, Any]:
-    """The engine's whole config: nothing is merged in later."""
+    """The engine's whole config: nothing is merged in later. ``cash`` and ``holdings`` are the
+    account LEAN starts with, in LEAN's own shape."""
     config: dict[str, Any] = {k: template[k] for k in ENGINE_KEYS if k in template}
-    live = {**LIVE_HANDLERS, "live-mode-brokerage": BROKERAGE, "data-queue-handler": []}
-    for key in ("data-provider", "composite-data-providers"):
-        if key in config:
-            live[key] = config[key]  # the active environment's providers, as backtests set them
+    # In the environment too, where backtests set it.
+    live = {**LIVE_HANDLERS, "live-mode-brokerage": BROKERAGE, "data-queue-handler": [],
+            "data-provider": DATA_PROVIDER}
     config.update({
+        "data-provider": DATA_PROVIDER,
         "environment": ENVIRONMENT,
         "environments": {ENVIRONMENT: live},
         "algorithm-id": f"L-{deployment_id[:8]}",
@@ -146,9 +153,9 @@ def engine_config(template: Mapping[str, Any], *, cash: float, clickhouse: Click
         "clickhouse-database": clickhouse.database,
         "clickhouse-user": clickhouse.user,
         "clickhouse-password": clickhouse.password,
-        # LEAN reads both as JSON text. The account starts with its stated cash and no shares.
-        "live-cash-balance": json.dumps([{"Amount": cash, "Currency": "USD"}]),
-        "live-holdings": json.dumps([]),
+        # LEAN reads both as JSON text.
+        "live-cash-balance": json.dumps(list(cash)),
+        "live-holdings": json.dumps(list(holdings)),
     })
     return config
 

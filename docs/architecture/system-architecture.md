@@ -49,7 +49,7 @@ The rule that keeps people and agents in step ([0026](../adr/0026-shared-strateg
 **Backtest.**
 
 1. Submit → admission refuses a strategy with diagnostics ([0027](../adr/0027-save-incomplete-run-valid.md)) and records a job with the strategy snapshot.
-2. The worker claims the job and builds the capture from ClickHouse (`sigmarail.v3_capture`) and the run package (`sigmarail_lab.v3.run_package`, [0014](../adr/0014-run-input-capture.md)).
+2. The worker claims the job and builds the capture from ClickHouse (`sigmarail.v3_capture`) and the run package (`sigmarail_lab.v3.run_package`, [0014](../adr/0014-run-input-capture.md)), and writes the captured rows as one file per date ([0159](../adr/0159-a-backtest-reads-one-file-per-date.md)).
 3. The worker stages a LEAN project with the package and starts the LEAN container. The algorithm verifies the package hashes, reads members from the capture and prices from ClickHouse, and writes results.
 4. The worker stores results and artifacts in ClickHouse; the backend serves them to MCP and the UI.
 

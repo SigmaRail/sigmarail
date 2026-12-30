@@ -22,6 +22,7 @@ from sigmarail_lab.live.alpaca import (
     Liquidation,
     load_keys,
 )
+from sigmarail_lab.live.corporate_actions import SplitsUnreadable
 from sigmarail_lab.live.minute_prices import SOURCES
 from sigmarail_lab.live.paper_runner import (
     Deployment,
@@ -29,10 +30,12 @@ from sigmarail_lab.live.paper_runner import (
     Produced,
     SettingError,
     Settings,
+    held_now,
     listed,
     produce_due,
     settings_from_env,
 )
+from sigmarail_lab.v3 import account_file, morning_splits, paper_actions, paper_sale
 from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
 
@@ -164,16 +167,23 @@ def _deployment(action="start", status=""):
                       params={}, approval_spec=APPROVAL, starting_cash=25000.0, account_type="margin")
 
 
-def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, time=None):
+def _no_splits(since, through):
+    return morning_splits.MorningList()
+
+
+def _runner(settings, deployment, docker, broker, *, on_launch="running", corrections=None, late=None, time=None,
+            splits=_no_splits, now=lambda: NOW):
     docker.on_run = on_launch
     captured = []
     store = FakeStore([deployment])
     runner = PaperRunner(store=store, docker=docker, settings=settings,
                          broker_for=lambda profile: broker,
                          produce=lambda folder, package: captured.append(package["run_spec"]["start"]) or Produced(),
-                         time_source=time or FakeTime(),
-                         now=lambda: NOW, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
-                         corrections=corrections)
+                         time_source=time or FakeTime(), splits=splits,
+                         now=now, monotonic=lambda: 60.0 * store.passes,  # a pass a minute
+                         corrections=corrections, late_actions=late,
+                         # A test that hands in a broker is of the sale at a broker, which is kept (#1582).
+                         account_at_broker=broker is not None)
     return runner, docker.launches, captured
 
 
@@ -515,7 +525,10 @@ def test_the_engine_config_is_the_whole_live_config_with_no_quantconnect_account
     assert live["transaction-handler"] == (
         "QuantConnect.Lean.Engine.TransactionHandlers.BacktestingTransactionHandler")
     assert live["data-queue-handler"] == []  # the strategy asks for its own prices (ADR 0156)
-    assert live["data-provider"].endswith("CompositeDataProvider")  # the active environment's, as backtests
+    # From disk alone: LEAN never sees the warehouse's splits and dividends, so it can't apply one the
+    # strategy applies itself (#1581).
+    assert live["data-provider"] == config["data-provider"] == "QuantConnect.Lean.Engine.DataFeeds.DefaultDataProvider"
+    assert "composite-data-providers" not in config and "composite-data-providers" not in live
     assert config["live-cash-balance"] == '[{"Amount": 25000.0, "Currency": "USD"}]'
     assert config["live-holdings"] == "[]"
     assert "alpaca" not in json.dumps(config).lower()  # no broker key or setting
@@ -924,6 +937,34 @@ def test_a_correction_is_an_alert_line(setup):
         ("correction", "2025-06-03: daily_prices loaded again after its file")]
 
 
+def test_a_late_dividend_or_split_is_said_once_also_after_the_runner_restarts(setup):
+    """Text 5 of #1581, word for word; one alert per ticker, date and action."""
+    from sigmarail.v3_session_capture import LateAction
+
+    found = [LateAction("2025-06-03", "AAA", "dividend"), LateAction("2025-06-03", "AAA", "split")]
+    project.stage(project.deployment_folder(setup.root, DEPLOYMENT), repo_root=setup.repo_root,
+                  package=project.build_package(_pyramid_doc(max_entries=1, max_exposure=0.95), {}, APPROVAL,
+                                                cash=25000.0, account_type="cash", today=NOW.date()),
+                  deployment_id=DEPLOYMENT)
+    for _ in range(2):  # the second is a new runner on the same folders
+        runner, _, _ = _runner(setup, _deployment(status="running"), FakeDocker({NAME: "running"}), FakeBroker(),
+                               corrections=lambda folder: [], late=lambda folder, package: found)
+        runner.tick()
+    found.append(LateAction("2025-06-04", "AAA", "dividend"))
+    runner, _, _ = _runner(setup, _deployment(status="running"), FakeDocker({NAME: "running"}), FakeBroker(),
+                           corrections=lambda folder: [], late=lambda folder, package: found)
+    runner.tick()
+
+    dividend = ("AAA: a dividend for {} arrived after that day's data file was written. The file isn't changed, so the "
+                "dividend isn't added to this strategy's cash. Using the corrected data means starting a new paper run.")
+    assert [(a["kind"], a["ticker"], a["session"], a["message"]) for a in _runner_alerts(setup)] == [
+        ("late_dividend", "AAA", "2025-06-03", dividend.format("2025-06-03")),
+        ("late_split", "AAA", "2025-06-03",
+         "AAA: a split for 2025-06-03 arrived after that day's data file was written. The file isn't changed. Using "
+         "the corrected data means starting a new paper run."),
+        ("late_dividend", "AAA", "2025-06-04", dividend.format("2025-06-04"))]
+
+
 def test_a_failed_capture_is_an_alert_line_with_no_keys(setup):
     docker = FakeDocker({NAME: "running"})
     runner, _, _ = _runner(setup, _deployment(status="running"), docker, FakeBroker())
@@ -1005,6 +1046,23 @@ def test_each_clock_check_writes_the_signed_skew(setup, skew):
 
     assert _runner_status(setup) == {"at": "2026-12-11T23:00:00Z", "clock_skew_seconds": -skew}
     assert not list((setup.monitor_root / DEPLOYMENT).glob("*.tmp"))
+
+
+def test_the_runners_status_and_first_alert_sync_their_folder(setup, monkeypatch):
+    """#1651: without it a hard crash of the machine can lose the file's name."""
+    from tests.test_v3_durable_files import record_syncs
+
+    folder = setup.monitor_root / DEPLOYMENT
+    folder.mkdir(parents=True)
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, time=FakeTime(3.0))
+    syncs = record_syncs(monkeypatch, folder)
+
+    runner._write_status(runner.store.rows[0], -3.0)
+    assert syncs == [55, ["runner-status.json"]]
+    runner._write_status(runner.store.rows[0], None)
+    assert syncs[2:] == [55, ["runner-status.json"]]
+    runner._alert(runner.store.rows[0], "clock", "slow")
+    assert syncs[4:] == [80, ["runner-alerts.jsonl", "runner-status.json"]]
 
 
 def test_a_time_server_that_cant_be_read_blocks_the_start_with_a_null_skew(setup, caplog):
@@ -1185,7 +1243,7 @@ def _sale_runner(settings, broker_for):
     clock = [NOW]
     runner = PaperRunner(store=FakeStore([_deployment("stop_and_liquidate", "stopped")]), docker=FakeDocker(),
                          settings=settings, broker_for=broker_for, produce=lambda *a: Produced(),
-                         time_source=FakeTime(), now=lambda: clock[0])
+                         time_source=FakeTime(), splits=_no_splits, now=lambda: clock[0], account_at_broker=True)
     return runner, clock
 
 
@@ -1372,3 +1430,571 @@ def test_a_start_on_a_deployment_that_gave_up_today_starts_it_again(setup):
     runner.tick()  # it fails to start once more: the first failure of a new start, not a sixth
 
     assert len(launched) == started + 1 and deployment.runner_status == "start_failed"
+
+
+# ----- the saved account (#1580) -----------------------------------------------------------------
+
+
+def _save_account(settings, **fields):
+    """What the engine leaves: 1,204.5 settled, 312 not, 10 AAA at 48 last at 51, and a buy of 3 BBB."""
+    folder = project.deployment_folder(settings.root, DEPLOYMENT)
+    account_file.write_account(folder.output / account_file.ACCOUNT_FILE, {
+        "deployment": DEPLOYMENT, "run_package": folder.package()["hashes"]["package"],
+        "saved_at": "2026-12-14T15:00:00+00:00", "last_session": "2026-12-14", "cash": 1204.5,
+        "unsettled": [{"amount": 312.0, "settles_at": "2026-12-15T11:00:00+00:00"}],
+        "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
+                      "price": 51.0}],
+        "prices": {}, "fills": {}, "state": None, "protection": None,
+        "corporate_actions": {"through": "2026-12-14", "sessions": {}, "settled": {}, "stopped": [],
+                              "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
+                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []},
+        "orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"},
+                   {"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}], **fields})
+    return folder
+
+
+def _started_once(setup, **runner):
+    docker = FakeDocker()
+    made, launched, _ = _runner(setup, _deployment(), docker, None, **runner)
+    made.tick()
+    return made, docker, launched
+
+
+def test_a_restart_gives_lean_the_saved_cash_and_holdings_and_is_always_an_alert(setup):
+    runner, docker, launched = _started_once(setup)
+    config = json.loads(launched[0].config.read_text())
+    assert (config["live-cash-balance"], config["live-holdings"]) == (
+        '[{"Amount": 25000.0, "Currency": "USD"}]', "[]")
+    assert _runner_alerts(setup) == []  # a person started it
+    _save_account(setup)
+    docker.states[NAME] = "exited"
+
+    runner.tick()
+
+    config = json.loads(launched[1].config.read_text())
+    assert json.loads(config["live-cash-balance"]) == [{"Amount": 1204.5, "Currency": "USD"}]
+    assert json.loads(config["live-holdings"]) == [
+        {"symbol": {"value": "AAA", "id": "AAA R735QTJ8XC9X"}, "a": 48.0, "q": 10, "p": 51.0}]
+    assert [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+    assert _runner_alerts(setup)[0]["message"] == ALERTS["restarted"]
+
+
+def test_a_host_restart_is_an_alert_and_a_persons_stop_and_start_is_not(setup):
+    runner, docker, launched = _started_once(setup)
+    docker.states.clear()  # the host restarted: no containers
+    runner.tick()
+    runner.tick()  # it runs: no second alert
+    assert [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+
+    runner.store.rows[0].requested_action = "stop"
+    runner.tick()
+    runner.store.rows[0].requested_action, runner.store.rows[0].runner_status = "start", ""
+    runner.tick()
+    assert len(launched) == 3 and [line["kind"] for line in _runner_alerts(setup)] == ["restarted"]
+
+
+def _tear(folder):
+    path = folder.output / account_file.ACCOUNT_FILE
+    path.write_bytes(path.read_bytes()[:200])
+
+
+def _remove(folder):
+    (folder.output / account_file.ACCOUNT_FILE).unlink()
+    (folder.output / "sessions").mkdir()
+    (folder.output / "sessions" / "2026-12-14.json").write_text("{}")
+
+
+@pytest.mark.parametrize("damage, why", [
+    (_tear, "the file is incomplete or damaged"), (_remove, "the file is missing, although the deployment has run before")])
+def test_an_account_that_cannot_be_used_ends_the_deployment_and_starts_nothing(setup, damage, why):
+    runner, docker, launched = _started_once(setup)
+    damage(_save_account(setup))
+    docker.states[NAME] = "exited"
+
+    runner.tick()
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports[-1] == ("failed", NAME)
+    assert [(line["kind"], line["message"]) for line in _runner_alerts(setup)] == [
+        ("restarted", ALERTS["restarted"]),
+        ("account_unusable", ALERTS["account_unusable"].replace("{why}", why))]
+
+
+def test_the_session_files_tickers_come_from_the_saved_account(setup):
+    _started_once(setup)
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    assert held_now(folder, folder.package()) == set()  # it never ran: it holds nothing
+    _save_account(setup)
+    assert held_now(folder, folder.package()) == {"AAA", "BBB"}
+    _tear(folder)
+    assert held_now(folder, folder.package()) is None
+
+
+# ----- the morning's splits (ADR 0150 rule 3, #1581) ----------------------------------------------
+
+
+class Splits:
+    """Answers with ``splits``, or raises it; keeps each range asked for."""
+
+    def __init__(self, *splits, error=None):
+        self.listed, self.error, self.asked = morning_splits.MorningList(splits), error, []
+
+    def __call__(self, since, through):
+        self.asked.append((since.isoformat(), through.isoformat()))
+        if self.error is not None:
+            raise self.error
+        return self.listed
+
+
+def _new_york(day, clock):
+    hour, minute = map(int, clock.split(":"))
+    return datetime(2026, 12, day, hour + 5, minute, tzinfo=timezone.utc)
+
+
+def test_the_days_splits_are_asked_for_once_from_nine_since_the_last_day_the_account_has(setup):
+    split = morning_splits.ListedSplit(date(2026, 12, 16), "AAA", 2.0, 1.0)
+    clock, splits = [_new_york(14, "08:00")], Splits(split)
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    runner.tick()
+    folder = _save_account(setup)  # its splits are applied through Monday the 14th
+    for day, at in ((16, "08:59"), (16, "09:00"), (16, "09:01")):
+        clock[0] = _new_york(day, at)
+        runner.tick()
+        assert splits.asked == ([] if at == "08:59" else [("2026-12-15", "2026-12-16")])
+
+    written = morning_splits.read_list(folder.project, date(2026, 12, 16), date(2026, 12, 15))
+    assert written == morning_splits.MorningList((split,))
+    clock[0] = _new_york(19, "10:00")  # a Saturday
+    runner.tick()
+    assert len(splits.asked) == 1
+
+
+def test_the_list_goes_on_covering_the_day_of_a_split_that_couldnt_be_read(setup):
+    clock, splits = [_new_york(14, "08:00")], Splits()
+    runner, _, _ = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    runner.tick()
+    unread = paper_actions.UnreadSplit(date(2026, 12, 14), date(2026, 12, 14), morning_splits.BAD_FIGURES)
+    _save_account(setup, corporate_actions=paper_actions.CorporateActions(
+        through=date(2026, 12, 16), unreadable={"AAA": unread}).to_json())
+    clock[0] = _new_york(17, "09:00")
+    runner.tick()
+    assert splits.asked == [("2026-12-14", "2026-12-17")]
+
+
+def test_splits_that_cant_be_read_leave_no_file_and_are_asked_for_again_next_minute(setup):
+    clock, splits = [_new_york(14, "09:00")], Splits(error=SplitsUnreadable("no answer"))
+    runner, _, launched = _runner(setup, _deployment(), FakeDocker(), None, splits=splits, now=lambda: clock[0],
+                           time=FakeTime(at=lambda: clock[0]))
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    runner.tick()  # a start: the engine is launched all the same, and says it itself at 09:25
+
+    assert len(launched) == 1 and not morning_splits.list_path(folder.project, date(2026, 12, 14)).exists()
+    splits.error = None
+    clock[0] = _new_york(14, "09:01")
+    runner.tick()
+    # A new deployment has no account yet: from ten days before its first session, the 15th.
+    assert splits.asked == [("2026-12-05", "2026-12-14")] * 2
+    assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == morning_splits.MorningList()
+
+
+def test_late_dividends_are_looked_for_by_what_the_account_held_before_each_open(setup, monkeypatch):
+    from sigmarail.v3_session_capture import LateAction
+    from sigmarail_lab.live.paper_runner import check_late_actions
+    from tests.test_v3_session_capture import DATES, FAKE_ACTIONS, FAKE_ROWS, _Warehouse, produce
+
+    folder = project.deployment_folder(setup.root, DEPLOYMENT)
+    package = project.build_package(_deployment().document, {}, APPROVAL, cash=1.0, account_type="cash",
+                                    today=NOW.date())
+    project.stage(folder, repo_root=setup.repo_root, package=package, deployment_id=DEPLOYMENT)
+    client = _Warehouse(FAKE_ROWS)
+    for day in DATES[:2]:
+        produce(folder.project, client, day)
+    assert check_late_actions(folder, package, client_factory=lambda: client) == []  # a new account
+
+    _save_account(setup, corporate_actions={
+        "through": "2032-03-02", "sessions": {"2032-03-02": {"held": {"A": 5}, "splits": {}}},
+        "settled": {"2032-03-01": ["B"]}, "stopped": [], "far_session": None, "far": [], "opened": [], "unpriced": [],
+        "unread": None, "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []})
+    for day in DATES[:2]:
+        monkeypatch.setitem(FAKE_ACTIONS, day, {t: ([("dividend", 0.5)], []) for t in ("A", "B")})
+    assert check_late_actions(folder, package, client_factory=lambda: client) == [
+        LateAction("2032-03-01", "B", "dividend"), LateAction("2032-03-02", "A", "dividend")]
+
+    (folder.output / account_file.ACCOUNT_FILE).write_text("{")  # a start on it has its own alert
+    assert check_late_actions(folder, package, client_factory=lambda: client) == []
+
+
+# ----- stop and sell in the deployment's own account (ADR 0150 rule 4, #1582) ------------------
+
+
+def _selling(setup, status="running", *, others=()):
+    """A started deployment with the saved account of ``_save_account`` (10 AAA and a buy that
+    waits), and a stop and sell asked for. No broker: the account is in the engine."""
+    runner, docker, launched = _started_once(setup)
+    folder = _save_account(setup)
+    docker.others = set(others)
+    row = runner.store.rows[0]
+    row.requested_action, row.runner_status = "stop_and_liquidate", status
+    runner.store.reports.clear()
+    return runner, docker, launched, folder.output
+
+
+def _sold_account(setup, request, sold, *, holdings=(), orders=()):
+    """The account the engine saved after its sales for ``request`` filled."""
+    sales = [{"order_id": 10 + i, "symbol": t, "quantity": -q, "status": "filled", "fill_quantity": -q,
+              "tag": f"{paper_sale.SALE_TAG}#{request}"} for i, (t, q) in enumerate(sorted(sold.items()))]
+    _save_account(setup, holdings=[{"ticker": t, "lean_id": t, "quantity": q, "average_price": 48.0, "price": 51.0}
+                                   for t, q in holdings], orders=[*sales, *orders])
+
+
+def _answer(setup, output, sold, unsold, *, holdings=(), orders=(), stops=(), request=None):
+    """What the engine leaves when it is done: its answer, and the account it saved."""
+    request = request or paper_sale.read_request(output)
+    _sold_account(setup, request, sold, holdings=holdings, orders=orders)
+    (output / paper_sale.RESULT_FILE).write_text(json.dumps(
+        {"request": request, "finished_at": "2026-12-14T15:01:00+00:00", "sold": sold, "unsold": unsold,
+         "stops": list(stops)}))
+
+
+def _kinds(setup):
+    return [(a["kind"], a["message"]) for a in _runner_alerts(setup)]
+
+
+def test_a_stop_and_sell_asks_the_running_engine_once_and_reports_nothing_sold_until_it_answers(setup):
+    runner, docker, launched, output = _selling(setup)
+
+    runner.tick()
+    request = paper_sale.read_request(output)
+    runner.tick()
+    runner.tick()
+
+    assert len(request) == 32 and paper_sale.read_request(output) == request  # asked once
+    assert docker.states[NAME] == "running" and ("stop", NAME) not in docker.calls
+    assert runner.store.reports == [("running", NAME)] * 3
+    assert _kinds(setup) == [("sale_requested", ALERTS["sell_requested"])]
+    assert len(launched) == 1
+
+
+def test_the_engines_answer_that_the_saved_account_agrees_with_is_reported_sold(setup):
+    runner, docker, _, output = _selling(setup)
+    runner.tick()
+    _answer(setup, output, {"AAA": 10}, {})
+
+    runner.tick()
+
+    assert runner.store.reports[-1] == ("liquidated", NAME)
+    assert _kinds(setup)[-1] == ("liquidated", ALERTS["sell_done"])
+    assert NAME not in docker.states and docker.calls[-3:] == [("stop", NAME), ("logs", NAME), ("remove", NAME)]
+    assert not (output / paper_sale.REQUEST_FILE).exists() and not (output / paper_sale.RESULT_FILE).exists()
+    runner.tick()  # and it is no longer acted on
+    assert len(runner.store.reports) == 2
+
+
+def test_shares_the_engine_could_not_sell_read_partly_sold_and_are_named(setup):
+    runner, _, _, output = _selling(setup)
+    runner.tick()
+    # ZZZ's protective stop couldn't be cancelled, so it is still in place.
+    _answer(setup, output, {"AAA": 4, "SATS": 4}, {"AAA": 6, "ZZZ": 1}, holdings=[("AAA", 6), ("ZZZ", 1)], stops=["ZZZ"],
+            orders=[{"order_id": 7, "symbol": "ZZZ", "quantity": -1, "status": "pending",
+                     "order_type": "protective_stop"}])
+
+    runner.tick()
+
+    assert runner.store.reports[-1] == ("partially_liquidated", NAME)
+    assert _kinds(setup)[-1] == ("partially_liquidated", ALERTS["sell_partly"])
+    assert "Still held: AAA (6 shares, no protective stop), ZZZ (1 share, protective stop still in place)." \
+        in ALERTS["sell_partly"]
+
+
+@pytest.mark.parametrize("stops, orders", [
+    (["AAA"], []),  # the answer says a stop is in place; the account has none
+    ([], [{"order_id": 7, "symbol": "AAA", "quantity": -6, "status": "pending", "order_type": "protective_stop"}]),
+    (["SATS"], []),  # a stop for a ticker that isn't held
+], ids=["no such stop", "a stop the answer doesn't name", "not a holding"])
+def test_an_answer_whose_stops_the_saved_account_does_not_show_is_never_reported_sold(setup, stops, orders):
+    runner, _, _, output = _selling(setup)
+    runner.tick()
+    _answer(setup, output, {"AAA": 4}, {"AAA": 6}, holdings=[("AAA", 6)], stops=stops, orders=orders)
+
+    runner.tick()
+
+    assert runner.store.reports[-1] == ("liquidation_unknown", NAME)
+
+
+@pytest.mark.parametrize("left", [
+    {"holdings": [("AAA", 10)]},  # the answer says all was sold; the account still holds it
+    {"orders": [{"order_id": 1, "symbol": "BBB", "quantity": 3, "status": "pending"}]},
+], ids=["still held", "an order still waits"])
+def test_an_answer_the_saved_account_does_not_agree_with_is_never_reported_sold(setup, left):
+    runner, _, _, output = _selling(setup)
+    runner.tick()
+    _answer(setup, output, {"AAA": 10}, {}, **left)
+
+    runner.tick()
+
+    assert runner.store.reports[-1] == ("liquidation_unknown", NAME)
+    assert _kinds(setup)[-1] == ("liquidation_unknown", ALERTS["sell_unknown"])
+
+
+def test_a_runner_that_restarts_during_the_sale_keeps_the_same_request(setup):
+    runner, docker, _, output = _selling(setup)
+    runner.tick()
+    request = paper_sale.read_request(output)
+
+    again, _, _ = _runner(setup, _deployment("stop_and_liquidate", "running"), docker, None)
+    again.tick()
+    assert paper_sale.read_request(output) == request
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested"]
+    _answer(setup, output, {"AAA": 10}, {})
+    again.tick()
+    assert again.store.reports == [("running", NAME), ("liquidated", NAME)]
+
+
+def test_a_runner_that_stopped_before_its_report_reports_the_same_end_and_asks_for_no_second_sale(setup):
+    runner, docker, _, output = _selling(setup)
+    runner.tick()
+    _answer(setup, output, {"AAA": 4}, {"AAA": 6}, holdings=[("AAA", 6)])
+    runner.store.report = lambda *a, **k: pytest.fail("the runner stopped here")
+    with pytest.raises(BaseException, match="the runner stopped here"):
+        runner._stop(replace(runner.store.rows[0]))
+    # The request stays with its answer until the report is made: no answer is ever read without it.
+    assert (output / paper_sale.REQUEST_FILE).exists() and (output / paper_sale.RESULT_FILE).exists()
+
+    again, launched, _ = _runner(setup, _deployment("stop_and_liquidate", "running"), docker, None)
+    again.tick()
+
+    assert again.store.reports == [("partially_liquidated", NAME)] and len(launched) == 1  # never started again
+    assert not (output / paper_sale.REQUEST_FILE).exists() and not (output / paper_sale.RESULT_FILE).exists()
+
+
+def test_asked_while_the_engine_is_down_it_is_started_so_the_sale_is_in_that_account(setup):
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+
+    runner.tick()
+
+    assert len(launched) == 2 and docker.states[NAME] == "running"
+    assert json.loads(json.loads(launched[1].config.read_text())["live-holdings"])[0]["q"] == 10
+    assert paper_sale.read_request(output) is not None
+    assert runner.store.reports == [("starting", NAME), ("running", NAME)]
+    runner.tick()
+    assert runner.store.reports[-1] == ("running", NAME) and len(launched) == 2
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested"]
+
+
+def test_asked_while_the_engine_is_down_the_sale_does_not_wait_for_a_free_slot(setup):
+    # Two other deployments run, which is the limit for starts. A person's exit starts above it.
+    runner, docker, launched, output = _selling(setup, "stopped", others={"sigmarail-live-a", "sigmarail-live-b"})
+    docker.states.pop(NAME)
+
+    runner.tick()
+
+    assert len(launched) == 2 and docker.states[NAME] == "running"
+    assert runner.store.reports == [("starting", NAME), ("running", NAME)]
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested"]
+
+
+def test_a_second_sale_that_needs_an_engine_waits_for_the_first_and_says_so_once(setup):
+    # Three others run: the two the limit allows and another deployment's stop and sell.
+    others = {"sigmarail-live-a", "sigmarail-live-b", "sigmarail-live-c"}
+    runner, docker, launched, output = _selling(setup, "stopped", others=others)
+    docker.states.pop(NAME)
+
+    runner.tick()
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("waiting_slot", None)] * 2
+    assert _kinds(setup) == [("sale_requested", ALERTS["sell_requested"]), ("sale_waiting", ALERTS["sell_waits"])]
+
+    docker.others = others - {"sigmarail-live-c"}  # the first sale ended
+    runner.tick()
+    assert len(launched) == 2 and runner.store.reports[-1] == ("running", NAME)
+
+
+OTHER = "7c1d0e52-1a2b-4c3d-8e9f-a0b1c2d3e4f5"
+
+
+@pytest.mark.parametrize("selling, reports", [
+    (True, [("starting", NAME), ("running", NAME)]),  # the sale's engine is the one above the limit
+    (False, [("waiting_slot", None)]),
+], ids=["beside a stop and sell's engine", "beside two that run"])
+def test_a_start_counts_one_stop_and_sells_engine_as_taking_no_slot(setup, selling, reports):
+    from sigmarail_lab.live import engine
+
+    other = engine.container_name(OTHER)
+    docker = FakeDocker(states={other: "running"}, others={"sigmarail-live-a"})
+    runner, launched, _ = _runner(setup, _deployment(), docker, None)
+    runner.store.rows.append(replace(_deployment("stop_and_liquidate" if selling else "start", "running"),
+                                     deployment_id=OTHER))
+
+    runner.tick()
+
+    assert [r for r in runner.store.reports if r[1] in (NAME, None)][:len(reports)] == reports
+    assert len([launch for launch in launched if launch.deployment_id == DEPLOYMENT]) == (1 if selling else 0)
+
+
+def test_an_engine_that_cannot_be_started_ends_the_sale_once_as_failed_with_what_is_still_held(setup):
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+    docker.on_run = None  # the container never appears
+
+    for _ in range(6):
+        runner.tick()
+
+    assert len(launched) == 1 + 3  # the first start, then three tries for the sale
+    assert runner.store.reports == [("starting", NAME), ("start_failed", NAME)] * 3 + [("liquidation_failed", NAME)]
+    assert _kinds(setup) == [("sale_requested", ALERTS["sell_requested"]),
+                             ("liquidation_failed", ALERTS["sell_engine_failed"])]
+    assert ALERTS["sell_engine_failed"].startswith(
+        "Stop and sell failed and nothing was sold: SigmaRail couldn't keep this deployment's engine running in 3 "
+        "tries. The account still holds AAA (10 shares, no protective stop). 1 order is still waiting. ")
+    assert not (output / paper_sale.REQUEST_FILE).exists() and runner.store.rows[0].runner_status == "liquidation_failed"
+
+
+def test_an_engine_that_stopped_after_it_sold_and_before_it_answered_is_reported_sold(setup):
+    runner, docker, launched, output = _selling(setup)
+    runner.tick()
+    _sold_account(setup, paper_sale.read_request(output), {"AAA": 10})
+    docker.states[NAME] = "exited"  # no answer was written
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports[-1] == ("liquidated", NAME)
+    assert _kinds(setup)[-1] == ("liquidated", ALERTS["sell_done"])
+    assert NAME not in docker.states and not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_an_engine_that_sold_part_and_then_kept_stopping_says_what_sold_and_what_is_left(setup):
+    runner, docker, launched, output = _selling(setup)
+    runner.tick()
+    _sold_account(setup, paper_sale.read_request(output), {"SATS": 4}, holdings=[("AAA", 10)], orders=[
+        {"order_id": 7, "symbol": "AAA", "quantity": -10, "status": "pending", "order_type": "protective_stop"}])
+    for _ in range(4):
+        docker.states[NAME] = "exited"
+        runner.tick()
+
+    assert len(launched) == 4 and runner.store.reports[-1] == ("partially_liquidated", NAME)
+    assert _kinds(setup)[-1] == ("partially_liquidated", ALERTS["sell_engine_partly"])
+    assert ("Sold: SATS (4 shares). The account still holds AAA (10 shares, protective stop still in place). Nothing "
+            "fills while") in ALERTS["sell_engine_partly"]
+
+
+@pytest.mark.parametrize("left", [
+    "{not json",
+    json.dumps({"request": "0" * 32, "finished_at": "2026-12-01T15:01:00+00:00", "sold": {"AAA": 10}, "unsold": {},
+                "stops": []}),
+], ids=["can't be read", "a withdrawn sale's"])
+def test_an_answer_that_is_not_this_requests_is_never_read_as_the_sales_end(setup, left):
+    runner, docker, launched, output = _selling(setup)
+    (output / paper_sale.RESULT_FILE).write_text(left)  # left in the folder before this request
+
+    runner.tick()
+    request = paper_sale.read_request(output)
+    assert len(request) == 32 and request != "0" * 32
+    assert not (output / paper_sale.RESULT_FILE).exists()  # gone before the request is written
+    (output / paper_sale.RESULT_FILE).write_text(left)  # and one that appears beside the request
+    runner.tick()
+
+    assert runner.store.reports == [("running", NAME)] * 2 and docker.states[NAME] == "running"
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested"]
+
+
+def test_a_plain_stop_after_a_sale_was_asked_takes_the_request_back(setup):
+    runner, docker, _, output = _selling(setup)
+    runner.tick()
+    first = paper_sale.read_request(output)
+    row = runner.store.rows[0]
+
+    row.requested_action = "stop"
+    runner.tick()
+    assert runner.store.reports[-1] == ("stopped", NAME)
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+    row.requested_action, docker.states[NAME] = "stop_and_liquidate", "running"
+    runner.tick()
+    assert paper_sale.read_request(output) not in (None, first)  # a new request, so its sales are placed
+
+
+@pytest.mark.parametrize("ran", [True, False], ids=["an empty saved account", "never ran"])
+def test_an_account_with_nothing_to_sell_is_done_without_starting_the_engine(setup, ran):
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+    if ran:
+        _save_account(setup, holdings=[], orders=[{"order_id": 2, "symbol": "CCC", "quantity": 3, "status": "filled"}])
+    else:
+        (output / account_file.ACCOUNT_FILE).unlink()
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("liquidated", NAME)]
+    assert _kinds(setup) == [("liquidated", ALERTS["sell_nothing"])]
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_a_saved_account_that_cannot_be_used_fails_the_sale_and_sells_nothing(setup):
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+    (output / account_file.ACCOUNT_FILE).write_text("{not json")
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("liquidation_failed", NAME)]
+    ((kind, message),) = _kinds(setup)
+    assert kind == "liquidation_failed"
+    assert message.startswith("Stop and sell failed and nothing was sold, because this deployment's saved account "
+                              "can't be used: ")
+    assert message.endswith(". Ask whoever runs the server to restore the file, then press Stop and sell again.")
+
+
+def test_an_engine_that_keeps_stopping_before_it_answers_fails_the_sale(setup):
+    runner, docker, launched, output = _selling(setup)
+    runner.tick()
+    for _ in range(4):  # it exits, and is started again three times
+        docker.states[NAME] = "exited"
+        runner.tick()
+
+    assert len(launched) == 4
+    assert runner.store.reports[-1] == ("liquidation_failed", NAME)
+    assert _kinds(setup)[-1] == ("liquidation_failed", ALERTS["sell_engine_failed"])
+    assert [kind for kind, _ in _kinds(setup)].count("liquidation_failed") == 1
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_a_start_takes_the_request_back_and_a_plain_stop_leaves_the_saved_account_as_it_was(setup):
+    runner, docker, _, output = _selling(setup)
+    runner.tick()
+    saved = (output / account_file.ACCOUNT_FILE).read_bytes()
+    row = runner.store.rows[0]
+
+    row.requested_action = "start"
+    runner.tick()
+    assert not (output / paper_sale.REQUEST_FILE).exists() and docker.states[NAME] == "running"
+
+    row.requested_action = "stop"
+    runner.tick()
+    assert runner.store.reports[-1] == ("stopped", NAME) and NAME not in docker.states
+    assert (output / account_file.ACCOUNT_FILE).read_bytes() == saved
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_a_try_the_broker_may_have_taken_is_remembered_by_a_runner_that_restarts(setup):
+    # The broker's sale, which is kept: the first try got no answer, then the runner restarted.
+    # The new runner has its three tries again, and the broker refuses each: without the note on
+    # disk it would say nothing was sold.
+    left, broker = [TimeoutError("timed out"), REFUSED, REFUSED, REFUSED], FakeBroker()
+
+    def fail():
+        raise left.pop(0)
+
+    broker.liquidate = fail
+    first, clock = _sale_runner(setup, lambda profile: broker)
+    _walk(first, clock, 1, [])
+    assert left == [REFUSED, REFUSED, REFUSED]
+
+    again, clock = _sale_runner(setup, lambda profile: broker)
+    _walk(again, clock, 40, [])
+
+    assert left == [] and again.store.reports[-1] == ("liquidation_unknown", NAME)
+    assert _kinds(setup)[-1] == ("liquidation_unknown", ALERTS["liquidation_unknown"])

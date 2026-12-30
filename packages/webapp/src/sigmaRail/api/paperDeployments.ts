@@ -12,8 +12,9 @@ import { fetchRunFacts, type RunFactsUnreadable } from "./runFacts";
 import { getActiveTenantId } from "../lib/tenantRequest";
 import { authenticatedFetch } from "./authenticatedFetch";
 import { failedResponse, REFUSAL_FALLBACK } from "./httpErrors";
-import { skipReasonWords, startedTooLate } from "../lib/skipReasonWords";
+import { engineWasDown, firstStartedAfter, saleWasWaiting, skipReasonWords, startedTooLate, stoppedWhileDeciding } from "../lib/skipReasonWords";
 import { formatDate, formatMoney, formatNumber } from "../lib/format";
+import { isPrivate, ownMoney, ownShares, ownText } from "../lib/privacy";
 
 /** At most this many deployments hold a slot at once on this host (ADR 0100 rule 2). */
 export const MAX_RUNNING = 2;
@@ -272,13 +273,13 @@ export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
   const filled = order.fill_quantity
-    ? `filled ${formatNumber(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
+    ? `filled ${ownShares(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status === "pending"
       ? "placed" // the record is written at the decision, before anything can fill
       : order.status
         ? plainCode(String(order.status))
         : null;
-  return [`${side} ${formatNumber(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side} ${ownShares(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -339,13 +340,17 @@ export const ACCOUNT_TYPES = [
 
 const NOT_RECORDED = "Not recorded";
 
-/** The stated starting cash in US dollars: whole dollars unless it has cents. */
-export function startingCashWords(cash: number | string | null | undefined): string {
+/**
+ * The stated starting cash in US dollars: whole dollars unless it has cents. `typed` is the amount
+ * in the form a person is filling in: Private leaves it readable, because they are confirming it.
+ */
+export function startingCashWords(cash: number | string | null | undefined, typed = false): string {
   if (cash == null || cash === "") return NOT_RECORDED;
   const amount = Number(cash);
   // What isn't a number is shown as entered: the backend says what is wrong with it.
   if (!Number.isFinite(amount)) return String(cash);
-  return formatMoney(amount, { digits: Number.isInteger(amount) ? 0 : 2 });
+  const options = { digits: Number.isInteger(amount) ? 0 : 2 };
+  return typed ? formatMoney(amount, options) : ownMoney(amount, options);
 }
 
 export function accountTypeWords(type: string | null | undefined): string {
@@ -424,12 +429,12 @@ export function runnerWords(deployment: PaperDeployment, now: Date = new Date())
   if (status === "liquidation_failed" && answered) {
     return {
       tone: "warn",
-      text: "Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.",
+      text: "Stopped, but the sale failed and nothing was sold. Its alert says what to do.",
     };
   }
   // The broker may have taken the sale, so this claims neither (#1578).
   if (status === "liquidation_unknown" && answered) {
-    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything." };
+    return { tone: "warn", text: "Stopped, but the sale isn't confirmed. Its alert says what to check first." };
   }
   if (asked && asked !== "start") {
     // A stop and sell shows "stopped" until the broker takes the sale; "liquidated" says it did.
@@ -501,21 +506,49 @@ function shortDate(session: string | null | undefined): string | null {
   return session && /^\d{4}-\d{2}-\d{2}$/.test(session) ? formatDate(session) : null;
 }
 
+/** A share count the engine wrote, e.g. "5 shares": with Private on, the number is left out. */
+function sharesSaid(count: string): string {
+  return isPrivate() ? "a hidden number of shares" : count;
+}
+
+/** The side and size an engine's message gives for an order, e.g. " to sell 5 shares" (#1580). */
+function orderIn(message: string): { order: string; sale: boolean } {
+  const found = /the order to (buy|sell) (\d+ shares?) for /.exec(message);
+  return { order: found ? ` to ${found[1]} ${sharesSaid(found[2])}` : "", sale: found?.[1] === "sell" };
+}
+
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
+  // With Private on, each sentence leaves out the person's amounts and share counts where it is
+  // built, because only there is it known which number is whose. A stock's price is public and stays.
+
   const on = shortDate(alert.session);
   const ticker = alert.ticker ? `${alert.ticker}: ` : "";
   const message = alert.message ?? "";
+  const day = on ?? "a session";
+  const notHeld = /You don't need to do anything\.$/.test(message);
   switch (alert.kind) {
     case "session_skipped": {
       const late = startedTooLate(message);
+      const down = engineWasDown(message);
+      const startedAfter = firstStartedAfter(message);
+      const unfinished = stoppedWhileDeciding(message);
+      const selling = saleWasWaiting(message);
       const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
-        what: `Skipped ${on ?? "a session"}: ${skipReasonWords(reason ?? message, "paper")}`,
-        did: late
+        what: `Skipped ${on ?? "a session"}: ${ownText(skipReasonWords(reason ?? message, "paper"))}`,
+        did: selling
+          ? "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold."
+          : startedAfter
+          ? "No orders were placed. The strategy makes its first decision before the next session."
+          : unfinished
+          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
+          : down
+          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
+          : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
-        act: late,
+        act: down || late || unfinished,
       };
     }
     case "correction":
@@ -574,6 +607,50 @@ export function alertWords(alert: PaperAlert): AlertWords {
         did: "No live price came for it that session, and the price source was failing for at least part of it, so it expired at the close. If it was a sale, the shares are still held, and a protective stop cancelled or reduced for it is placed again. The strategy's next decision decides whether to place a new order. Check that live prices are working before the next session.",
         act: true,
       };
+    case "restarted":
+      return {
+        what: "The engine stopped unexpectedly",
+        did: "The runner starts it again from the saved account. Nothing fills until it is running, so its stops don't sell either. An open order whose time passes expires. If this keeps happening, tell whoever runs the server.",
+        act: false,
+      };
+    case "account_unusable":
+      return {
+        what: "It wasn't started, because its saved account can't be used",
+        did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+        act: true,
+      };
+    case "expired_while_down": {
+      const { order, sale } = orderIn(message);
+      return {
+        what: `${ticker}the order${order}${on ? ` for ${on}` : ""} expired`,
+        did: `Its time passed while the engine wasn't running, and it won't be filled later.${sale ? " The shares it didn't sell are still held." : ""} The strategy's next decision decides whether to place a new one.`,
+        act: false,
+      };
+    }
+    case "not_placed_again": {
+      const stop = /a protective stop had sold (\d+ shares?) before a restart.* for the other (\d+)\./.exec(message);
+      if (stop) {
+        return {
+          what: `${ticker}a protective stop couldn't be placed again after a restart`,
+          did: `It had sold ${sharesSaid(stop[1])}. SigmaRail places a new stop for ${isPrivate() ? "the rest" : `the other ${stop[2]}`}, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.`,
+          act: false,
+        };
+      }
+      const { order, sale } = orderIn(message);
+      return {
+        what: `${ticker}the order${order}${on ? ` for ${on}` : ""} couldn't be placed again after a restart`,
+        did: `It won't be filled.${sale ? " The shares are still held." : ""} The strategy's next decision decides whether to place a new one. Tell whoever runs the server: this shouldn't happen.`,
+        act: true,
+      };
+    }
+    case "late_stop": {
+      const sold = /sold (\d+ shares?) late, at (\$[\d.]+\d)\. Its stop price is (\$[\d.]+\d)\./.exec(message);
+      return {
+        what: `${ticker}a protective stop sold ${sold ? `${sharesSaid(sold[1])} late, at ${sold[2]} (stop ${sold[3]})` : "late"}`,
+        did: "The market was open while the engine wasn't running, and the first price after the restart was already at or below the stop. Count this against the engine being down, not the strategy.",
+        act: false,
+      };
+    }
     case "order":
       return {
         what: `${ticker}an open order at the broker isn't one of this deployment's`,
@@ -588,30 +665,28 @@ export function alertWords(alert: PaperAlert): AlertWords {
       };
     case "start_failed":
       return { what: "Its engine didn't start", did: "The runner tries again, a few times a day.", act: false };
+    case "sale_waiting":
+      return {
+        what: "The stop and sell is waiting to begin, and nothing has been sold yet",
+        did: "Its engine has to be started for the sale, and the one extra engine a stop and sell may use is busy with another deployment's stop and sell. This one begins when that sale ends.",
+        act: false,
+      };
     case "liquidated":
       return {
         what: "The stop and sell is done",
-        did: "The broker canceled the account's open orders and closed every position. The deployment has ended.",
+        did: "Its waiting orders and protective stops were cancelled and everything it held was sold. The strategy is stopped.",
         act: false,
       };
-    case "partially_liquidated": {
-      const held = /still held: (.*?)\. Ask for another/.exec(message)?.[1];
-      return {
-        what: `The stop and sell finished only in part${held ? `: still held ${held}` : ""}`,
-        did: "The broker canceled the open orders and sold the rest. Ask for another stop and sell to try again.",
-        act: true,
-      };
-    }
+    case "partially_liquidated":
     case "liquidation_failed":
-      return {
-        what: "The stop and sell failed, so nothing was sold",
-        did: "SigmaRail can't sell from this account. It may still hold its positions and open orders: sign in to the paper account at the broker, cancel any open orders and sell the positions there.",
-        act: true,
-      };
     case "liquidation_unknown":
+      // The alert says what happened, what is still held and what to do: Studio adds no second
+      // wording that could drift from it (#1582). One without its text reads as any other alert.
+      // The sentences name what is still held, so its share counts are the person's own (#1654).
+      if (message.trim()) return { what: ownText(message.trim()), did: "", act: true };
       return {
-        what: "The stop and sell isn't confirmed: the positions may or may not be sold",
-        did: "The broker may have sold them, or may still be selling them. Sign in to the paper account at the broker and look at its positions and open orders first. Leave any position that is already being sold; a stop order that is only waiting doesn't count. Then cancel the other open orders and sell what is left.",
+        what: `${ticker}the ${alert.source === "runner" ? "paper runner" : "engine"} raised an alert`,
+        did: "Its full text is kept in the deployment's record.",
         act: true,
       };
     case "liquidate_failed":
@@ -633,9 +708,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
         act: false,
       };
     case "session_record":
+      if (/stopped after the strategy decided/.test(message)) {
+        return {
+          what: `${on ? `${on}: ` : ""}the engine stopped after the strategy decided, before the decision was fully recorded`,
+          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+          act: true,
+        };
+      }
       return {
         what: `${on ? `${on}: ` : ""}a session's record was found incomplete after a restart`,
-        did: "What was already sent stands and isn't sent again.",
+        did: "The first record is kept, and the session isn't decided again.",
         act: false,
       };
     case "capture_gap": {
@@ -668,6 +750,90 @@ export function alertWords(alert: PaperAlert): AlertWords {
       return {
         what: `${ticker}the split history couldn't be read`,
         did: "The engine keeps the shares it holds as recorded.",
+        act: true,
+      };
+    // Splits and dividends (#1581). The engine's sentence says whether the strategy holds the ticker
+    // and gives the figures: runnerAlerts.fixture.json holds each one, and the engine's tests read it too.
+    case "splits_unread":
+      return {
+        what: `Nothing trades on ${day}: that morning's list of stock splits couldn't be read`,
+        did: "No order fills that day, and no protective stop sells, even if its price is reached. The cash and positions are kept. SigmaRail asks again before the next session, for every day it still needs. If this happens again, tell whoever runs the server.",
+        act: true,
+      };
+    case "far_open":
+      return {
+        what: `${ticker}doesn't trade on ${day}, because it opened far from its last close with no split listed`,
+        did: notHeld
+          ? "The strategy holds none of it. You don't need to do anything."
+          : "If it has a protective stop, the stop doesn't act that day. Check whether the stock split. If it did, tell whoever runs the server before the next session. If it didn't, you don't need to do anything.",
+        act: !notHeld,
+      };
+    case "split_applied": {
+      const split = /: a (\S+-for-\S+) split took effect/.exec(message)?.[1];
+      const what = `${ticker}a ${split ? `${split} ` : ""}split was applied on ${day}`;
+      const gone = /The strategy's (\d+ shares?) came to less than one new share, so it now holds none\. (.*?) This isn't a trade/.exec(message);
+      if (gone) {
+        return {
+          what: `${what}, and no shares are left`,
+          did: isPrivate()
+            ? `The strategy's shares came to less than one new share. ${/^\$/.test(gone[2]) ? "An amount was added to its cash instead." : gone[2]} No order was placed.`
+            : `The strategy's ${gone[1]} came to less than one new share. ${gone[2]} No order was placed.`,
+          act: false,
+        };
+      }
+      const counts = /The strategy now holds \d+ shares? instead of \d+\./.exec(message)?.[0];
+      const held = counts && isPrivate() ? "The strategy now holds a different number of shares." : counts;
+      const stop = /Its protective stop is now \$[\d.]+ instead of \$[\d.]+\./.exec(message)?.[0];
+      return { what, did: [held, stop, "Nothing was bought or sold."].filter(Boolean).join(" "), act: false };
+    }
+    case "split_not_applied":
+      return {
+        what: `${ticker}trading stopped, because a split listed for ${day} hasn't been applied`,
+        did: "The strategy's share count for it may be wrong. For the rest of this run, no order in it fills, and any protective stop no longer sells, even if its price is reached. Tell whoever runs the server.",
+        act: true,
+      };
+    case "split_unreadable": {
+      const noDate = message.includes(" with a date that can't be read");
+      return {
+        what: `${ticker}doesn't trade on ${day}, because ${noDate ? "a split or stock dividend is listed for it with a date that can't be read" : "its split couldn't be read"}`,
+        did: notHeld
+          ? "The strategy holds none of it, and its order doesn't fill that day. Other stocks aren't affected. You don't need to do anything."
+          : `Its share count doesn't include ${noDate ? "it" : "the split"}. No order in it fills that day, and any protective stop doesn't sell, even if its price is reached. Other stocks aren't affected. Tell whoever runs the server before the next session.`,
+        act: !notHeld,
+      };
+    }
+    case "action_not_applied": {
+      const action = /: a (stock dividend|unit split) is listed/.exec(message)?.[1] ?? "stock dividend or unit split";
+      return {
+        what: `${ticker}trading stopped for the rest of this run, because of a ${action} listed for ${day}`,
+        did: notHeld
+          ? "A paper run doesn't apply one. The strategy holds none of it, and its order doesn't fill. You don't need to do anything."
+          : "A paper run doesn't apply one, so the share count may be wrong. No order in it fills, and any protective stop no longer sells, even if its price is reached. The shares stay in the account. To trade it again, start a new paper run.",
+        act: !notHeld,
+      };
+    }
+    case "dividend_no_amount":
+      return {
+        what: `${ticker}a dividend for ${day} has no amount, so no cash was added`,
+        did: "If the amount arrives later, another alert says so, but it isn't added to this run's cash. You don't need to do anything now.",
+        act: false,
+      };
+    case "late_dividend":
+      return {
+        what: `${ticker}a dividend for ${day} arrived too late to be counted`,
+        did: "That day's data file isn't changed, so the dividend isn't added to the strategy's cash. Using the corrected data means starting a new paper run.",
+        act: true,
+      };
+    case "late_split":
+      return {
+        what: `${ticker}a split for ${day} arrived after that day's data file was written`,
+        did: "The file isn't changed. Using the corrected data means starting a new paper run.",
+        act: true,
+      };
+    case "no_price":
+      return {
+        what: `${ticker}the strategy holds it, but there is no price for ${day}`,
+        did: "It is valued at its last close, so the account's value may be out of date. Check whether the stock was renamed or stopped trading. If it was, tell whoever runs the server.",
         act: true,
       };
     default:

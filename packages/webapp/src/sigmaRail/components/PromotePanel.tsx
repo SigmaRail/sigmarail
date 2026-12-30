@@ -46,11 +46,12 @@ import { skipReasonWords } from "../lib/skipReasonWords";
 import { formatMeasure } from "../lib/measures";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { ownText, usePrivate } from "../lib/privacy";
 import { PanelState, panelStatus } from "./PanelState";
 
 /**
@@ -135,9 +136,9 @@ export function DeploymentRow({
     queryFn: () => fetchPaperDeployment(deployment.deployment_id),
     enabled: saleFailed,
   });
-  const failure = saleFailed
-    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message
-    : null;
+  const said = saleFailed ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message : null;
+  // The runner's own sentence, without any amount in it while Private is on.
+  const failure = said ? ownText(said) : said;
   return (
     <Button
       type="button"
@@ -198,7 +199,7 @@ type Choice = "stop" | "stop_and_liquidate" | "start";
 
 const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
-    ask: "Stop this deployment? Nothing is sold, but its simulated account isn't saved: its positions and open orders are lost.",
+    ask: "Stop this deployment? Nothing is sold, and its cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either.",
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
@@ -206,7 +207,7 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
     confirm: "Yes, stop and sell everything",
   },
   start: {
-    ask: "Start this deployment again, with the same strategy and run? Its simulated account wasn't saved, so it can't go on from its earlier positions. It takes one of the 2 slots for deployments running at once.",
+    ask: "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
     confirm: "Yes, start it again",
   },
 };
@@ -258,7 +259,7 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
           <span className="font-medium">{sessionDay(line.session)}</span>
-          {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
+          {line.skipped ? `: skipped, ${ownText(skipReasonWords(line.reason, "paper"))}` : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -322,7 +323,7 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
   );
 }
 
-function DeploymentMonitor({
+export function DeploymentMonitor({
   deploymentId,
   summary,
   name,
@@ -574,6 +575,8 @@ export function PromotePanel({
     () => new URLSearchParams(window.location.search).get("deployment"),
   );
   // Neither has a default: the person who starts it states both (ADR 0150 rule 2).
+  // Private draws the page again and leaves the form alone: what a person typed stays, and stays readable.
+  usePrivate();
   const [startingCash, setStartingCash] = useState("");
   const [accountType, setAccountType] = useState("");
   const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -713,20 +716,16 @@ export function PromotePanel({
     // Below lg the page scrolls as one: no detail squeezed into a nested box under the runs (#948).
     <div data-testid="deploy-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:overflow-hidden">
       <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
-        <header className="shrink-0 border-b px-3 py-3 sm:px-4">
-          <PageHeadline
-            header="Deploy"
-            subheader="Runs a finished backtest's strategy on paper, and watches and stops it here."
-            className="space-y-1"
-          />
+        <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-1">
+          <About what="Deploy">Runs a finished backtest's strategy on paper, and watches and stops it here.</About>
           {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
           {(readiness.kind === "closed" && readiness.text !== verdict?.text) ||
           (readiness.kind === "unknown" && verdict?.kind !== "check_failed") ? (
-            <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
+            <p data-testid="paper-closed" role="status" className="rounded border border-warn bg-surface-sunk px-3 py-1 text-[12px] font-medium text-ink">
               {readiness.text}
             </p>
           ) : readiness.kind === "checking" ? (
-            <p data-testid="paper-checking" role="status" className="mt-2 text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
+            <p data-testid="paper-checking" role="status" className="text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
           ) : null}
         </header>
       </Learnable>
@@ -939,7 +938,7 @@ export function PromotePanel({
                     <dt className="text-ink-muted">Backtest</dt>
                     <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the run of ${runTimeLabel(selectedRun.run_timestamp)}` : "this run"}</dd>
                     <dt className="text-ink-muted">Starting cash</dt>
-                    <dd>{startingCashWords(startingCash.trim())}</dd>
+                    <dd>{startingCashWords(startingCash.trim(), true)}</dd>
                     <dt className="text-ink-muted">Account type</dt>
                     <dd>{accountTypeWords(accountType)}</dd>
                     <dt className="text-ink-muted">Trades</dt>

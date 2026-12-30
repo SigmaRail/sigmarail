@@ -20,7 +20,7 @@ it today.
 | `lean-smoke-local.sh` | Runs CI's lean-smoke tests on this checkout against a local LEAN image. | A developer, only when the Lead asks | live |
 | `ci_changed_areas.py` | Decides which CI jobs a pull request needs from its changed paths. | CI (`changes` job) | live |
 | `check_hook_citations.py` | Checks that each rule a hook cites is a real heading in the file it names. | CI | live |
-| `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits, and refuses one opened through the Claude app. | CI (`authorship` job) | live |
+| `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits. One a person or a cloud session opened passes. | CI (`authorship` job) | live |
 | `sdlc-measures.py` | Rework and CI measures for merged goal pull requests. | The Lead, weekly | live |
 | `deploy-on-merge.sh` | Rebuilds the services whose source changed on `main` and fast-forwards the work folder. | Nobody: the Lead rebuilds staging by hand | paused; it moves the work folder to `main`, which ADR 0133 no longer allows |
 | `install-operator-agent.sh` | Installs the launchd agent that would run `deploy-on-merge.sh` every two minutes. | Nobody | paused; the agent is not installed |
@@ -108,6 +108,41 @@ rebuilt. `up` starts only this container. `run` refuses from a secondary worktre
 container. Both containers share the `sigmarail_data_updater` volume, and so the populate
 lock and the logs. The image holds the installed dependencies: after a dependency change on
 `main`, run `data-updater.sh build` and `data-dev.sh up` again.
+
+A module that reads standard input is told so with `-`, and `run` passes the input on. The
+container sees no other host folder.
+
+### Broker accounts
+
+`python -m sigmarail.broker_sync` brings the `broker_*` tables, except `broker_trades`, up to date in
+two steps:
+
+- `fetch --out DIR` reads the linked accounts from SnapTrade and saves them in one owner-only file,
+  `DIR/broker-sync.json`. It needs SnapTrade's key and no ClickHouse, so it runs on the machine that
+  holds the key.
+- `load --from DIR [--write] [--new-accounts N]` adds a saved fetch to the tables. Without `--write`
+  it only prints the counts. The Lead runs it, through `data-dev.sh run`.
+
+`DIR` must be a new folder outside any git checkout. From the work folder:
+
+```bash
+PYTHONPATH=src uv run --no-project --with snaptrade-python-sdk==13.5.12 \
+  python -m sigmarail.broker_sync fetch --out DIR
+SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh run sigmarail.broker_sync load --from - < DIR/broker-sync.json
+```
+
+Both exit with 1 when any request failed; `load` then leaves out that account's rows for that
+table and adds the rest. Loading one file twice adds nothing the second time. SnapTrade gives at
+most 90 days of orders, so a longer gap between fetches loses orders.
+
+An account whose connection is disabled, or whose holdings SnapTrade last read before the last
+completed weekday, has its positions, its balances and the day's own equity value left out. Its
+activities, orders and past equity values still load. Its stored account row stays as it is, and a
+new account is stored without a balance.
+
+A write is refused when the fetch holds accounts that are not stored yet, unless `--new-accounts`
+gives their exact number. An account that was connected again has a new id, and its history would
+be stored twice.
 
 While a staging fix is in development the nightly run is suspended: `data-updater.sh stop`.
 It is started again with `data-updater.sh up` when the owner and the Lead agree the tables

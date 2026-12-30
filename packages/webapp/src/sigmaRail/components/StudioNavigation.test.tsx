@@ -16,6 +16,7 @@ jest.mock('@sb/webapp-core/hooks', () => {
 // Studio navigation (#456): the pages every signed-in person reaches from the sidebar. Organization settings and
 // Admin panel depend on permissions and roles, so they are checked by the other sidebar tests.
 const PAGE_NAMES = [
+  'Dashboard',
   'Screener',
   'Charts',
   'Watchlists',
@@ -24,7 +25,6 @@ const PAGE_NAMES = [
   'Runs',
   'Optimize',
   'Deploy',
-  'Monitor',
   'Profile',
 ];
 
@@ -69,6 +69,15 @@ describe('Sidebar: navigation names', () => {
       // The name is also visible: next to the icon when expanded, as a caption on the rail.
       expect(link).toHaveTextContent(name);
     });
+  });
+
+  it('puts Dashboard first and Accounts beside it, above Screener (issue 1654)', async () => {
+    const { waitForApolloMocks } = renderSidebar({ collapsed: false });
+    await waitForApolloMocks();
+    const nav = await mainNavigation();
+    await nav.findByRole('link', { name: 'Dashboard' });
+    const names = nav.getAllByRole('link').map((link) => link.textContent);
+    expect(names.slice(0, 3)).toEqual(['Dashboard', 'Accounts', 'Screener']);
   });
 
   it('shows a short caption on the rail inside the full accessible name', async () => {

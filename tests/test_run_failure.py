@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from sigmarail_lab.run_failure import (
     build_failure_record,
     failure_message,
@@ -227,6 +229,34 @@ def test_a_strategy_runtime_error_is_not_retried_and_a_data_error_is():
     # A strategy's own exception that mentions a timeout stays the strategy's.
     for cause in ("Python.Runtime.PythonException: Timeout waiting for fill", "KeyError: 'timed out'"):
         assert failure_reason("failed", f"lean exited rc=1: {cause}")["code"] == "strategy_error"
+
+
+def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
+    """#1642: the errors a decision raises for its date's file, as LEAN's engine log records them."""
+    from datetime import date
+
+    from sigmarail_lab.v3.runtime import Capture, CaptureFileError
+
+    path = tmp_path / "capture" / "2024-01-03.json"
+    with pytest.raises(FileNotFoundError) as missing:
+        path.read_bytes()
+    capture = Capture.from_json({"kind": "sigmarail.universe_capture", "version": 2, "fields": [], "members": {}})
+    with pytest.raises(CaptureFileError) as changed:
+        capture.add_date_file(b"{}", data_date=date(2024, 1, 3), sha256="sha256:aa")
+
+    for error in (missing.value, changed.value):
+        log = ("2026-12-28T10:00:00Z ERROR:: Extensions.SetRuntimeError(): Extensions.SetRuntimeError(): RuntimeError "
+               "at 01/04/2024 14:00:00 UTC. Context: Scheduled event: 'SPY: EveryDay: SPY: 30 min before MarketOpen' "
+               f"at 1/4/2024 2:00:00 PM Python.Runtime.PythonException: {error}")
+        record = build_failure_record(returncode=1, error_message="lean exited rc=1", engine_log=log)
+        reason = failure_reason("failed", failure_message(record))
+        assert (reason["code"], reason["sentence"], reason["next_step"], reason["retry_may_help"]) == (
+            "worker_error",
+            "The backtest stopped because its data files were missing or did not match what was prepared.",
+            "Run it again.", True), error
+    # Another missing file stays the strategy's error.
+    other = "lean exited rc=1: [Errno 2] No such file or directory: '/LeanCLI/other.json'"
+    assert failure_reason("failed", other)["code"] == "strategy_error"
 
 
 def test_bare_exits_saving_failures_and_submissions_have_their_own_reasons():

@@ -68,7 +68,7 @@ type CoreQueryResult = { rows?: Array<Record<string, unknown>>; error?: string; 
 type GraphQLResponse = { data?: { sigmarailCoreQuery?: CoreQueryResult | null } | null; errors?: Array<{ message?: string }> };
 
 /** One span's rows; a refused or failed query throws, so it never reads as "no stored averages". */
-async function coreQueryRows(tenantId: string, query: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
+export async function coreQueryRows(tenantId: string, query: Record<string, unknown>): Promise<Array<Record<string, unknown>>> {
   const response = await authenticatedFetch("/api/graphql/", {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
