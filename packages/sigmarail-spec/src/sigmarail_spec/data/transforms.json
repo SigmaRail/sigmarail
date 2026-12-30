@@ -406,6 +406,62 @@
       "view": "xform_ema_daily"
     },
     {
+      "chunk_size": "12m",
+      "id": "sigmarail.transform.daily_total_return",
+      "inputs": [
+        "checked_action_steps",
+        "daily_prices"
+      ],
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 2,
+      "outputs": [
+        "ticker",
+        "date",
+        "total_return",
+        "openadj",
+        "highadj",
+        "lowadj",
+        "closeadj",
+        "total_return_5d",
+        "total_return_10d",
+        "total_return_1m",
+        "total_return_3m",
+        "total_return_6m",
+        "total_return_1y",
+        "lastupdated"
+      ],
+      "reads": {
+        "checked_action_steps": [
+          "cash",
+          "date",
+          "is_known",
+          "price_factor",
+          "split_ratio",
+          "ticker"
+        ],
+        "daily_prices": [
+          "close",
+          "closeunadj",
+          "high",
+          "low",
+          "open"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
+      "sql_sha256": "292562f726a31d4a822ae6d915d3afdc6749976f3020b6dd308378fc130050e6",
+      "target": "daily_total_return",
+      "view": "xform_daily_total_return"
+    },
+    {
       "chunk_size": "1m",
       "id": "sigmarail.transform.ticker_classification_daily",
       "inputs": [

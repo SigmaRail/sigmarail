@@ -4621,6 +4621,173 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "action",
+      "description": "split, dividend or spinoff",
+      "id": "sigmarail.field.checked_actions.action.action",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "action",
+      "sql": "checked_actions.action",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "closeunadj",
+      "description": "daily_prices.closeunadj on trade_date",
+      "id": "sigmarail.field.checked_actions.closeunadj.closeunadj",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "closeunadj",
+      "sql": "checked_actions.closeunadj",
+      "table": "checked_actions",
+      "type": "Float64"
+    },
+    {
+      "column": "date",
+      "description": "Event date from actions.date: the ex-date of a dividend or spinoff, the first day at the new share count for a split. For a split found only in the prices, the first trading day after it",
+      "id": "sigmarail.field.checked_actions.date.date",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "checked_actions.date",
+      "table": "checked_actions",
+      "type": "Date"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.checked_actions.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "checked_actions.lastupdated",
+      "table": "checked_actions",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "previous_value",
+      "description": "The value before the last correction; NULL when never corrected",
+      "id": "sigmarail.field.checked_actions.previous_value.previous_value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "previous_value",
+      "sql": "checked_actions.previous_value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "reason",
+      "description": "Why the row has its value and status",
+      "id": "sigmarail.field.checked_actions.reason.reason",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "reason",
+      "sql": "checked_actions.reason",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "split_factor",
+      "description": "What vendor_value was multiplied by to get the amount as paid: the product of the splits after the event, up to vendor_sent. 1 for a split",
+      "id": "sigmarail.field.checked_actions.split_factor.split_factor",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "split_factor",
+      "sql": "checked_actions.split_factor",
+      "table": "checked_actions",
+      "type": "Float64"
+    },
+    {
+      "column": "status",
+      "description": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
+      "id": "sigmarail.field.checked_actions.status.status",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "status",
+      "sql": "checked_actions.status",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "ticker",
+      "description": "Ticker symbol",
+      "id": "sigmarail.field.checked_actions.ticker.ticker",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "checked_actions.ticker",
+      "table": "checked_actions",
+      "type": "String"
+    },
+    {
+      "column": "trade_date",
+      "description": "The first trading day of the ticker on or after date: the day whose return holds the event",
+      "id": "sigmarail.field.checked_actions.trade_date.trade_date",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "trade_date",
+      "sql": "checked_actions.trade_date",
+      "table": "checked_actions",
+      "type": "Date"
+    },
+    {
+      "column": "value",
+      "description": "As paid. split: new shares per old share. dividend, spinoff: dollars per share held on that date, after a split of the same date. A spinoff is the sum over the companies spun off. NULL when unknown",
+      "id": "sigmarail.field.checked_actions.value.value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "value",
+      "sql": "checked_actions.value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vendor_sent",
+      "description": "The day of actions.lastupdated for vendor_value; NULL for a split found only in the prices",
+      "id": "sigmarail.field.checked_actions.vendor_sent.vendor_sent",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "vendor_sent",
+      "sql": "checked_actions.vendor_sent",
+      "table": "checked_actions",
+      "type": "Nullable(Date)"
+    },
+    {
+      "column": "vendor_value",
+      "description": "The value actions held when the row was last written",
+      "id": "sigmarail.field.checked_actions.vendor_value.vendor_value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "vendor_value",
+      "sql": "checked_actions.vendor_value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "date",
       "description": "Price Date: The trade date of the price observations used in determining [MarketCap], [PE], [PS] etc.",
       "id": "sigmarail.field.daily.date.date",
@@ -11704,6 +11871,273 @@
       "name": "volume",
       "sql": "daily_prices.volume",
       "table": "daily_prices",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_total_return.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_total_return.build_id",
+      "table": "daily_total_return",
+      "type": "UInt64"
+    },
+    {
+      "column": "closeadj",
+      "description": "closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too",
+      "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "closeadj",
+      "sql": "daily_total_return.closeadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "date",
+      "description": "Trading date: a row of daily_prices",
+      "id": "sigmarail.field.daily_total_return.date.date",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "daily_total_return.date",
+      "table": "daily_total_return",
+      "type": "Date"
+    },
+    {
+      "column": "highadj",
+      "description": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.highadj.highadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "highadj",
+      "sql": "daily_total_return.highadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 marks a key the ticker no longer has: FINAL leaves the row out",
+      "id": "sigmarail.field.daily_total_return.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "daily_total_return.is_deleted",
+      "table": "daily_total_return",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.daily_total_return.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "daily_total_return.lastupdated",
+      "table": "daily_total_return",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "lowadj",
+      "description": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "lowadj",
+      "sql": "daily_total_return.lowadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "openadj",
+      "description": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.openadj.openadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "openadj",
+      "sql": "daily_total_return.openadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ticker",
+      "description": "Ticker symbol",
+      "id": "sigmarail.field.daily_total_return.ticker.ticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "daily_total_return.ticker",
+      "table": "daily_total_return",
+      "type": "String"
+    },
+    {
+      "column": "total_return",
+      "description": "Total return from the previous trading day's close, as a fraction: (split ratio x closeunadj + cash per share) / previous closeunadj - 1. NULL on the first day, after a gap of more than 400 days, and when an event of the day has no known value",
+      "id": "sigmarail.field.daily_total_return.total_return.total_return",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return",
+      "sql": "daily_total_return.total_return",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_10d",
+      "description": "10-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_10d.total_return_10d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_10d",
+      "sql": "daily_total_return.total_return_10d",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_1m",
+      "description": "21-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_1m.total_return_1m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_1m",
+      "sql": "daily_total_return.total_return_1m",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_1y",
+      "description": "252-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_1y.total_return_1y",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_1y",
+      "sql": "daily_total_return.total_return_1y",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_3m",
+      "description": "63-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_3m.total_return_3m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_3m",
+      "sql": "daily_total_return.total_return_3m",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_5d",
+      "description": "5-session total return, as a fraction. NULL when the earlier row is missing or more than 400 days back, or an event between has no known value",
+      "id": "sigmarail.field.daily_total_return.total_return_5d.total_return_5d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_5d",
+      "sql": "daily_total_return.total_return_5d",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_6m",
+      "description": "126-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_6m.total_return_6m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_6m",
+      "sql": "daily_total_return.total_return_6m",
+      "table": "daily_total_return",
       "type": "Nullable(Float64)"
     },
     {

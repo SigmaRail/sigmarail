@@ -30,8 +30,10 @@ def test_all_included_tables_and_columns_resolve_only_to_sharadar_roots():
         "sf3a", "sf3b", "sfp", "sp500", "tickers",
     }
     # The security-type mapping is the one source beside the provider tables (ADR 0135 rule 1).
+    # checked_actions is recorded from `actions` and keeps amounts the vendor no longer sends, so
+    # it is where a total return's lineage ends.
     reference = set(LINEAGE["reference_tables"])
-    assert reference == {"security_type_map"}
+    assert reference == {"security_type_map", "checked_actions"}
     for table in LINEAGE["tables"]:
         roots = set(table["sharadar_roots"])
         assert roots and roots <= raw | reference, table["name"]

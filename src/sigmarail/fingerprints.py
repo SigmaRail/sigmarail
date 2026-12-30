@@ -376,7 +376,11 @@ def table_columns(client, table: str, database: Optional[str] = None) -> list[Co
 
 
 def table_shape(client, table: str, database: Optional[str] = None) -> tuple[list[str], bool]:
-    """``table``'s key columns (its sorting key) and whether reading it needs ``FINAL``."""
+    """``table``'s key columns (its sorting key) and whether reading it needs ``FINAL``.
+
+    A view has no sorting key: its key is ``ticker``, so it is one piece per ticker and every
+    other column a reader declares, dates included, counts as a value.
+    """
     database_expr = "currentDatabase()" if database is None else quote_string(database)
     rows = client.query(
         "SELECT sorting_key, engine FROM system.tables "
@@ -385,6 +389,8 @@ def table_shape(client, table: str, database: Optional[str] = None) -> tuple[lis
     if not rows:
         raise ValueError(f"table {table!r} does not exist")
     sorting_key, engine = rows[0]
+    if engine == "View":
+        return ["ticker"], False
     sorting_key = sorting_key.strip()
     if sorting_key.startswith("(") and sorting_key.endswith(")"):
         sorting_key = sorting_key[1:-1]
