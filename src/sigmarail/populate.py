@@ -2877,8 +2877,9 @@ EXIT_LOCK_HELD = 75
 EXIT_HISTORY_HELD = 76
 
 #: The most pieces history runs rebuild without the owner's approval between two that complete,
-#: counted before a run starts and again as it goes: a rebuilt piece stales its readers, and one that every ticker reads (a
-#: benchmark's) can stale most of history, so the count before the run bounds nothing.
+#: counted before a run starts and again as it goes: a rebuilt piece stales its readers, and one
+#: that every ticker reads (a benchmark's) can stale most of history, so the count before the run
+#: bounds nothing.
 #: At the 14,000 pieces an hour measured on staging, 100,000 is about 7 hours: the run ends before
 #: the next night's update, which a longer one would block by holding the populate lock.
 HISTORY_PIECE_LIMIT = 100_000
