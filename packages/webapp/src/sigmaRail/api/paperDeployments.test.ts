@@ -560,6 +560,15 @@ describe("Private in an alert's sentence (#1654)", () => {
     expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 })).toBe("Sell MSFT, protective stop, submitted");
   });
 
+  it("says what a part sale sold and what is still held with no share count", () => {
+    const { what } = alertWords({ at: "", source: "runner", kind: "partially_liquidated", ticker: null, session: null, message: runnerAlerts.sell_engine_partly });
+    expect(runnerAlerts.sell_engine_partly).toContain("Sold: SATS (4 shares). The account still holds AAA (10 shares, protective stop still in place).");
+    expect(what).toContain("Sold: SATS (a hidden number of shares). The account still holds AAA (a hidden number of shares, protective stop still in place).");
+    expect(what).not.toMatch(/\d shares?/);
+    // The number of tries is the runner's own, not the person's, so it stays.
+    expect(what).toContain("in 3 tries.");
+  });
+
   it("says a failed sale in a fixed sentence, never the broker's own words, which can carry an amount", () => {
     const words = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: buying power is $1,250.00 short for 300 shares. The runner tries again in 15 minutes." });
     expect(words).toEqual({ what: "The sale failed. The reason is hidden while Private is on.", did: "If it keeps failing, the runner stops trying and says so here.", act: true });
