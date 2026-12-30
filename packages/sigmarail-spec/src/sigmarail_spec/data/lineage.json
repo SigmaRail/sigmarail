@@ -3661,7 +3661,7 @@
         },
         {
           "classification": "reference_source",
-          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL. not_applied: the traded prices contradict it, so it is left out",
+          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
           "id": "sigmarail.field.checked_actions.status.status",
           "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
           "lineage_roots": [
@@ -8672,7 +8672,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close",
+          "comment": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.openadj.openadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8688,7 +8688,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close",
+          "comment": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.highadj.highadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8704,7 +8704,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close",
+          "comment": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -8720,7 +8720,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "closeunadj times the price_factor of every later event. NULL before an event with no known value",
+          "comment": "closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too",
           "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [

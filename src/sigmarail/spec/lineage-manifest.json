@@ -3482,7 +3482,7 @@
         {
           "name": "status",
           "type": "LowCardinality(String)",
-          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL. not_applied: the traded prices contradict it, so it is left out",
+          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
           "id": "sigmarail.field.checked_actions.status.status",
           "classification": "reference_source",
           "lineage_roots": [
@@ -8495,7 +8495,7 @@
         {
           "name": "openadj",
           "type": "Nullable(Float64)",
-          "comment": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close",
+          "comment": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.openadj.openadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -8511,7 +8511,7 @@
         {
           "name": "highadj",
           "type": "Nullable(Float64)",
-          "comment": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close",
+          "comment": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.highadj.highadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -8527,7 +8527,7 @@
         {
           "name": "lowadj",
           "type": "Nullable(Float64)",
-          "comment": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close",
+          "comment": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out",
           "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -8543,7 +8543,7 @@
         {
           "name": "closeadj",
           "type": "Nullable(Float64)",
-          "comment": "closeunadj times the price_factor of every later event. NULL before an event with no known value",
+          "comment": "closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too",
           "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
           "classification": "sharadar_derived",
           "lineage_roots": [

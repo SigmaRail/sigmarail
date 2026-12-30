@@ -4711,7 +4711,7 @@
     },
     {
       "column": "status",
-      "description": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL. not_applied: the traded prices contradict it, so it is left out",
+      "description": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
       "id": "sigmarail.field.checked_actions.status.status",
       "lineage_roots": [
         "checked_actions"
@@ -11886,7 +11886,7 @@
     },
     {
       "column": "closeadj",
-      "description": "closeunadj times the price_factor of every later event. NULL before an event with no known value",
+      "description": "closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too",
       "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
       "lineage_roots": [
         "actions",
@@ -11922,7 +11922,7 @@
     },
     {
       "column": "highadj",
-      "description": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close",
+      "description": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out",
       "id": "sigmarail.field.daily_total_return.highadj.highadj",
       "lineage_roots": [
         "actions",
@@ -11969,7 +11969,7 @@
     },
     {
       "column": "lowadj",
-      "description": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close",
+      "description": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out",
       "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
       "lineage_roots": [
         "actions",
@@ -11987,7 +11987,7 @@
     },
     {
       "column": "openadj",
-      "description": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close",
+      "description": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out",
       "id": "sigmarail.field.daily_total_return.openadj.openadj",
       "lineage_roots": [
         "actions",

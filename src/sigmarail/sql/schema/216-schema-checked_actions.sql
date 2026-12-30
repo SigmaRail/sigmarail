@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS checked_actions
     `date` Date COMMENT 'Event date from actions.date: the ex-date of a dividend or spinoff, the first day at the new share count for a split. For a split found only in the prices, the first trading day after it',
     `action` LowCardinality(String) COMMENT 'split, dividend or spinoff',
     `value` Nullable(Float64) COMMENT 'As paid. split: new shares per old share. dividend, spinoff: dollars per share held on that date, after a split of the same date. A spinoff is the sum over the companies spun off. NULL when unknown',
-    `status` LowCardinality(String) COMMENT 'applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL. not_applied: the traded prices contradict it, so it is left out',
+    `status` LowCardinality(String) COMMENT 'applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out',
     `reason` LowCardinality(String) COMMENT 'Why the row has its value and status',
     `vendor_value` Nullable(Float64) COMMENT 'The value actions held when the row was last written',
     `vendor_sent` Nullable(Date) COMMENT 'The day of actions.lastupdated for vendor_value; NULL for a split found only in the prices',
@@ -39,7 +39,7 @@ CREATE VIEW IF NOT EXISTS checked_action_steps
     `is_known` UInt8,
     `price_factor` Float64
 )
-COMMENT 'Per ticker and trading day with events, from checked_actions: split_ratio, shares after per share held before; cash, dollars received per share held before; is_known, 0 when an event has no known value; price_factor, what an earlier traded price is multiplied by to be dividend- and split-adjusted across the day'
+COMMENT 'Per ticker and trading day with events, from checked_actions: split_ratio, shares after per share held before; cash, dollars received per share held before; is_known, 0 when an event has no known value; price_factor, what an earlier traded price is multiplied by to be dividend- and split-adjusted across the day. split_ratio, cash and price_factor leave out an event with no known value'
 AS
 -- arrayProduct of an empty array is 0, so every product starts from 1.
 WITH arrayFilter(e -> e.2 = 'split', events) AS splits
@@ -58,7 +58,7 @@ FROM
     SELECT
         ticker,
         trade_date,
-        arraySort(groupArray((date, toString(action), ifNull(value, 0)))) AS events,
+        arraySort(groupArrayIf((date, toString(action), assumeNotNull(value)), isNotNull(value))) AS events,
         groupUniqArray(toString(status)) AS statuses,
         any(closeunadj) AS price
     FROM checked_actions FINAL

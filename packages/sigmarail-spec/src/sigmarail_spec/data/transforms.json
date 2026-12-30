@@ -457,7 +457,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
-      "sql_sha256": "b8a0082423502cfb9ad7c96645bb7bfd90206ba0b0b454d92f712a495e2ad390",
+      "sql_sha256": "292562f726a31d4a822ae6d915d3afdc6749976f3020b6dd308378fc130050e6",
       "target": "daily_total_return",
       "view": "xform_daily_total_return"
     },

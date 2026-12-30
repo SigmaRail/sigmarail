@@ -3,16 +3,17 @@
 -- A return uses closeunadj on its own days and the events between them, so a later dividend or
 -- split changes no stored return. The adjusted prices do change with a later event: they are the
 -- traded price times the price_factor of every later event, so they equal the traded price on the
--- ticker's latest day.
+-- ticker's latest day. An event with no known value makes the returns across it NULL, while the
+-- adjusted prices leave it out and keep their values.
 CREATE TABLE IF NOT EXISTS daily_total_return
 (
     `ticker` String COMMENT 'Ticker symbol',
     `date` Date COMMENT 'Trading date: a row of daily_prices',
     `total_return` Nullable(Float64) COMMENT 'Total return from the previous trading day''s close, as a fraction: (split ratio x closeunadj + cash per share) / previous closeunadj - 1. NULL on the first day, after a gap of more than 400 days, and when an event of the day has no known value',
-    `openadj` Nullable(Float64) COMMENT 'Open, adjusted for splits, dividends and spinoffs: open x closeadj / close',
-    `highadj` Nullable(Float64) COMMENT 'High, adjusted for splits, dividends and spinoffs: high x closeadj / close',
-    `lowadj` Nullable(Float64) COMMENT 'Low, adjusted for splits, dividends and spinoffs: low x closeadj / close',
-    `closeadj` Nullable(Float64) COMMENT 'closeunadj times the price_factor of every later event. NULL before an event with no known value',
+    `openadj` Nullable(Float64) COMMENT 'Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out',
+    `highadj` Nullable(Float64) COMMENT 'High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out',
+    `lowadj` Nullable(Float64) COMMENT 'Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out',
+    `closeadj` Nullable(Float64) COMMENT 'closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too',
     `total_return_5d` Nullable(Float64) COMMENT '5-session total return, as a fraction. NULL when the earlier row is missing or more than 400 days back, or an event between has no known value',
     `total_return_10d` Nullable(Float64) COMMENT '10-session total return; NULL as for total_return_5d',
     `total_return_1m` Nullable(Float64) COMMENT '21-session total return; NULL as for total_return_5d',
@@ -58,7 +59,7 @@ chunk_tickers AS (
 ),
 -- nan stands for "not known" inside this query: it carries through every product. The output has NULL.
 steps AS (
-    SELECT ticker, date, split_ratio, cash, if(is_known, price_factor, nan) AS price_factor, is_known
+    SELECT ticker, date, split_ratio, cash, price_factor, is_known
     FROM checked_action_steps
     WHERE ticker IN (SELECT ticker FROM chunk_tickers)
 ),
