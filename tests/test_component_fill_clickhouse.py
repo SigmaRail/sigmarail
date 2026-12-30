@@ -300,9 +300,8 @@ def _admit(client, ticker: str, number: str) -> None:
 
 
 @pytest.mark.parametrize("number, said", [
-    ("2",
-     "DIV (permaticker 2): 4 dates from 2024-12-30 to 2025-01-03; SPL (permaticker 2): 4 dates from 2024-12-30 to 2025-01-03"),
-    ("", "SPL (permaticker missing): 4 dates from 2024-12-30 to 2025-01-03"),
+    ("2", "DIV (permaticker 2); SPL (permaticker 2)"),
+    ("", "SPL (permaticker missing)"),
 ])
 def test_repeated_or_missing_permatickers_stop_the_fill_before_it_writes(db, capsys, number, said):
     _admit(db, "SPL", number)
@@ -311,31 +310,84 @@ def test_repeated_or_missing_permatickers_stop_the_fill_before_it_writes(db, cap
 
     assert capsys.readouterr().err == (
         f"{CORE} holds one row for each permaticker and date, and nothing was written, because these "
-        f"stocks have no permaticker or have the same rows twice: {said}\n")
+        f"admitted tickers have no permaticker or share one, or have two: {said}\n")
     assert [_count(db, t) for t in (*cf.COMPONENTS, "lineage_work")] == [0, 0, 0]
 
 
 def test_a_ticker_with_two_permatickers_stops_the_fill(db):
     db.command("INSERT INTO admitted_tickers SELECT * REPLACE ('8' AS permaticker) FROM admitted_tickers WHERE ticker = 'AAA'")
 
-    with pytest.raises(stock_key.RepeatedRowError, match=re.escape(
-            "AAA (permaticker 1): 4 dates from 2024-12-30 to 2025-01-03; "
-            "AAA (permaticker 8): 4 dates from 2024-12-30 to 2025-01-03")):
+    with pytest.raises(stock_key.RepeatedRowError, match=re.escape("have two: AAA (permaticker 1); AAA (permaticker 8)")):
         _fill(db, "--tickers", "DIV")
 
     assert _count(db, CORE) == 0
 
 
-def test_two_tickers_of_one_permaticker_on_different_dates_are_filled(db):
-    _rename(db, DAYS[2:])
-    _sessions(db, "AAA", 50.0, DAYS[:2])
-    _list(db, ("9", "AAA"), ("1", "NEW"), ("2", "DIV"), ("3", "SPL"))
-    _admit(db, "AAA", "1")
+def _two_tickers_with_no_date_in_common(client) -> None:
+    """AAA has the 2024 dates and NEW those of 2025, both admitted under permaticker 1."""
+    _rename(client, DAYS[2:])
+    _sessions(client, "AAA", 50.0, DAYS[:2])
+    _list(client, ("9", "AAA"), ("1", "NEW"), ("2", "DIV"), ("3", "SPL"))
+    _admit(client, "AAA", "1")
 
-    _fill(db, "--tickers", "AAA,NEW", "--table", CORE)
 
-    assert _keys(db, CORE, "permaticker = '1'") == [
-        ("1", "AAA", DAYS[0]), ("1", "AAA", DAYS[1]), ("1", "NEW", DAYS[2]), ("1", "NEW", DAYS[3])]
+@pytest.mark.parametrize("tickers", ["AAA,NEW", "NEW"])
+def test_two_tickers_of_one_permaticker_are_refused_whatever_their_dates(db, monkeypatch, tickers):
+    # One ticker a batch: the second one's batch would mark the first one's rows deleted.
+    monkeypatch.setattr(cf, "BATCH_TICKERS", 1)
+    _fill(db, "--tickers", "AAA")
+    before = [_keys(db, table) for table in cf.COMPONENTS]
+    _two_tickers_with_no_date_in_common(db)
+
+    with pytest.raises(stock_key.RepeatedRowError, match=re.escape("AAA (permaticker 1); NEW (permaticker 1)")):
+        _fill(db, "--tickers", tickers)
+
+    assert before == [[("1", "AAA", d) for d in DAYS]] * 2
+    assert [_keys(db, table) for table in cf.COMPONENTS] == before
+
+
+def _keyed_by_ticker(client, table: str) -> None:
+    """The table as it is when it was made with the former key and the schema was loaded again."""
+    ddl = client.query(f"SHOW CREATE TABLE {table}").result_rows[0][0]
+    client.command(f"DROP TABLE {table}")
+    assert "ORDER BY (permaticker, date)" in ddl
+    client.command(ddl.replace("ORDER BY (permaticker, date)", "ORDER BY (ticker, date)"))
+
+
+def test_a_table_with_the_former_key_is_neither_filled_nor_compared(db, capsys):
+    run = _fill(db, "--tickers", "AAA")
+    _keyed_by_ticker(db, SPLIT)
+    planned = _count(db, "lineage_work")
+    capsys.readouterr()
+
+    assert (cf.main(["--tickers", "AAA"]), cf.main(["--resume", str(run)]), cc.main(["--run", str(run)])) == (2, 2, 2)
+
+    assert capsys.readouterr().err == (
+        f"{SPLIT} is keyed by (ticker, date) and its schema file by (permaticker, date): "
+        "drop the table, load the schema and start a new fill\n") * 3
+    assert (_count(db, SPLIT), _count(db, CORE), _count(db, "lineage_work")) == (0, 4, planned)
+
+
+@pytest.mark.parametrize("change", ["renamed", "new permaticker", "not recorded"])
+def test_a_stopped_run_is_refused_when_the_admitted_tickers_changed(db, capsys, change):
+    with pytest.raises(ConnectionError):
+        _fill(Fails(db, CORE, 1, ConnectionError("gone")), "--tickers", "AAA,SPL")
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    if change == "renamed":
+        _rename(db)
+    elif change == "new permaticker":
+        _admit(db, "AAA", "8")
+    else:  # a run from before the tickers were recorded
+        db.command("ALTER TABLE lineage_work UPDATE cause = 'planned' WHERE round = 0 SETTINGS mutations_sync = 2")
+    capsys.readouterr()
+
+    assert cf.main(["--resume", run]) == 2
+
+    assert capsys.readouterr().err == (
+        f"the admitted tickers are not known to be those run {run} was planned from, so a renamed stock "
+        "could be left out: start a new run\n")
+    assert [_count(db, table) for table in cf.COMPONENTS] == [0, 0]
+    assert len(cf.batches(db, run, CORE, done=False)) == 2
 
 
 def test_the_sample_takes_each_kind_of_stock(db):
@@ -826,10 +878,41 @@ def test_a_populate_refuses_two_tickers_of_one_permaticker_before_it_writes(curr
     written = [_count(current, table) for table in cf.COMPONENTS]
     _admit(current, "SPL", "2")
 
-    with pytest.raises(stock_key.RepeatedRowError, match=re.escape("DIV (permaticker 2): 4 dates")):
+    with pytest.raises(stock_key.RepeatedRowError, match=re.escape("DIV (permaticker 2); SPL (permaticker 2)")):
         _driver(*_populator(current)).run()
 
     assert [_count(current, table) for table in cf.COMPONENTS] == written
+
+
+@pytest.mark.parametrize("admitted", [["NEW"], ["NEW", "OLD"]])
+def test_a_table_keyed_by_permaticker_without_markers_is_updated_as_before(db, admitted):
+    # sp500_membership_periods has no lastupdated or is_deleted, so a marker cannot be written to it.
+    # Its ticker for a company may differ from the admitted one, and that is not a former ticker's row.
+    target = "sp500_membership_periods"
+    db.command(raw_table_ddl("sp500").strip().rstrip(";"))
+    for statement in split_sql_statements(next(SCHEMA.glob(f"*-schema-{target}.sql")).read_text()):
+        db.command(statement)
+    db.command("INSERT INTO sp500 (date, action, ticker, name, lastupdated) VALUES "
+               + ", ".join(f"('{d}', 'current', 'AAA', 'Alpha Co', now())" for d in DAYS))
+    db.command("ALTER TABLE tickers UPDATE firstpricedate = '2020-01-02', lastpricedate = '2025-01-03' "
+               "WHERE 1 SETTINGS mutations_sync = 2")
+    ticker_gate.write_gate(db)
+    specs = [s for s in discover_transform_specs() if s.target == target]
+    pop = populate.DataPopulator()
+    pop.client = db
+    pop.allowed_transform_targets = {target}
+    pop._get_transform_specs = lambda *args, **kwargs: specs
+    pop.fingerprint_sources(today=NEW_DAY)
+
+    _driver(pop, specs).run()
+    db.command("ALTER TABLE admitted_tickers DELETE WHERE ticker = 'AAA' SETTINGS mutations_sync = 2")
+    for ticker in admitted:
+        db.command(f"INSERT INTO admitted_tickers (ticker, permaticker) VALUES ('{ticker}', '1')")
+
+    _driver(pop, specs).run()
+
+    assert db.query(f"SELECT permaticker, ticker, member_start_date, member_end_date FROM {target} FINAL"
+                    ).result_rows == [("1", "AAA", DAYS[0], None)]
 
 
 def test_a_marker_table_whose_view_cannot_take_a_part_is_refused(current):

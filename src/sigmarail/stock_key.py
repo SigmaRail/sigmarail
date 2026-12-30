@@ -12,10 +12,11 @@ from __future__ import annotations
 
 from typing import Any, List, Mapping, Optional, Sequence
 
-from .fingerprints import quote_identifier
+from .database import declared_key
+from .fingerprints import quote_identifier, table_shape
 
 STOCK_KEY = "permaticker"
-#: How many repeated rows a refusal names.
+#: How many tickers a refusal names.
 NAMED = 5
 
 _ADMITTED = f"{STOCK_KEY} IN (SELECT {STOCK_KEY} FROM admitted_tickers)"
@@ -23,17 +24,13 @@ _ADMITTED = f"{STOCK_KEY} IN (SELECT {STOCK_KEY} FROM admitted_tickers)"
 OLD_TICKER = (f"ticker != '' AND {_ADMITTED} "
               f"AND (toString(ticker), {STOCK_KEY}) NOT IN (SELECT toString(ticker), {STOCK_KEY} FROM admitted_tickers)")
 
-#: The admitted rows that share a ticker or a permaticker, or have none.
-_SUSPECTS = f"""(
-                SELECT toString(ticker) AS ticker, {STOCK_KEY} FROM (
-                    SELECT ticker, {STOCK_KEY}, count() OVER (PARTITION BY {STOCK_KEY}) AS tickers,
-                           count() OVER (PARTITION BY ticker) AS numbers
-                    FROM admitted_tickers)
-                WHERE tickers > 1 OR numbers > 1 OR {STOCK_KEY} = '')"""
-
 
 class RepeatedRowError(RuntimeError):
-    """Two source rows would have one key; the text names them."""
+    """Two source rows could have one key; the text names their tickers."""
+
+
+class OtherKeyError(RuntimeError):
+    """A stored table has another sort key than its schema file."""
 
 
 def rows_of(table: str, key: Sequence[str], stocks: str, days: str) -> str:
@@ -59,37 +56,41 @@ def old_ticker_rows(table: str, days: str = "1") -> str:
 
 def refuse_repeated_rows(client: Any, table: str, key: Sequence[str],
                          settings: Optional[Mapping[str, Any]] = None) -> None:
-    """Raise if ``daily_metrics`` would give ``table`` a ``(permaticker, date)`` or ``(ticker, date)`` twice.
+    """Raise if ``admitted_tickers`` could give ``table`` a ``(permaticker, date)`` or ``(ticker, date)`` twice.
 
-    One of the rows would overwrite the other. A ticker without a ``permaticker`` is refused too. Two
-    tickers of one security with no date in common don't repeat a row. Nothing is read for a table
-    with another key.
+    That is a security with two admitted tickers, a ticker with two securities, or a ticker with none.
+    Dates don't matter: a run replaces all rows of the securities it is given, so with only one of two
+    tickers in a batch the other's rows would be marked deleted. Nothing is read for a table with
+    another key.
     """
     if STOCK_KEY not in key:
         return
     rows: List[Any] = client.query(
         f"""
-        SELECT ticker, {STOCK_KEY}, count(), min(date), max(date)
-        FROM (
-            SELECT dm.ticker AS ticker, dm.date AS date, t.{STOCK_KEY} AS {STOCK_KEY},
-                   count() OVER (PARTITION BY {STOCK_KEY}, date) AS of_key,
-                   count() OVER (PARTITION BY ticker, date) AS of_ticker
-            FROM (
-                SELECT DISTINCT toString(ticker) AS ticker, date FROM daily_metrics
-                WHERE ticker IN (SELECT ticker FROM {_SUSPECTS})
-            ) AS dm
-            INNER JOIN {_SUSPECTS} AS t ON t.ticker = dm.ticker
-        )
-        WHERE of_key > 1 OR of_ticker > 1 OR {STOCK_KEY} = ''
-        GROUP BY ticker, {STOCK_KEY} ORDER BY {STOCK_KEY}, ticker""",
+        SELECT toString(ticker), {STOCK_KEY} FROM (
+            SELECT ticker, {STOCK_KEY}, count() OVER (PARTITION BY {STOCK_KEY}) AS tickers,
+                   count() OVER (PARTITION BY ticker) AS numbers
+            FROM admitted_tickers)
+        WHERE tickers > 1 OR numbers > 1 OR {STOCK_KEY} = ''
+        ORDER BY {STOCK_KEY}, ticker""",
         settings=dict(settings or {}),
     ).result_rows
     if not rows:
         return
-    said = [f"{ticker} ({STOCK_KEY} {number or 'missing'}): {days:,} dates from {first} to {last}"
-            for ticker, number, days, first, last in rows[:NAMED]]
+    said = [f"{ticker} ({STOCK_KEY} {number or 'missing'})" for ticker, number in rows[:NAMED]]
     more = f"; and {len(rows) - NAMED} more" if len(rows) > NAMED else ""
     raise RepeatedRowError(
         f"{table} holds one row for each {STOCK_KEY} and date, and nothing was written, because these "
-        f"stocks have no {STOCK_KEY} or have the same rows twice: {'; '.join(said)}{more}")
+        f"admitted tickers have no {STOCK_KEY} or share one, or have two: {'; '.join(said)}{more}")
 
+
+def refuse_other_key(client: Any, table: str) -> None:
+    """Raise if the stored ``table`` has another sort key than its schema file declares.
+
+    Loading the schema adds a column to an existing table but cannot change its key. Such a table would
+    be filled and read by the key it was created with."""
+    stored, declared = table_shape(client, table)[0], declared_key(table)
+    if stored != declared:
+        raise OtherKeyError(
+            f"{table} is keyed by ({', '.join(stored)}) and its schema file by ({', '.join(declared)}): "
+            "drop the table, load the schema and start a new fill")

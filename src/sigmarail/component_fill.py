@@ -9,7 +9,9 @@ A run cuts its work into batches of at most 250 stocks and one calendar year, ne
 and stores them in ``lineage_work`` before it writes anything. Each batch replaces its stocks' rows
 of that year by inserts (:mod:`sigmarail.replace_rows`) and is recorded as done after its deletion
 markers are in. A run that stopped is finished with ``--resume`` and its number: only batches not
-recorded are built, each from its start. A run that stopped while it was planned is refused.
+recorded are built, each from its start. A run that stopped while it was planned is refused, and so is
+one planned before ``admitted_tickers`` changed: its batches name tickers, and a stock renamed since
+would be left out.
 
 No statement may use more than ``--max-memory-gb``. A batch that would is run again with its stocks
 in twice as many parts. Each batch prints its rows, seconds and peak memory, and each table its
@@ -37,7 +39,7 @@ from .build_id import build_id_text
 from .config import create_shared_parser, process_shared_args
 from .fingerprints import quote_string
 from .replace_rows import replace_rows
-from .stock_key import STOCK_KEY, RepeatedRowError, refuse_repeated_rows, rows_of
+from .stock_key import STOCK_KEY, OtherKeyError, RepeatedRowError, refuse_other_key, refuse_repeated_rows, rows_of
 from .transform_sql import TransformSpec, discover_transform_specs, output_columns, register_transform_view, view_call
 
 COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
@@ -52,7 +54,8 @@ MAX_TYPED = 1000
 UNAPPROVED_DAYS = 366
 ROUND = 1
 CAUSE = "manual"
-#: The cause and round of the row for each table that says all of the run's work is planned.
+#: The cause and round of the row for each table that says all of the run's work is planned. The cause
+#: ends in the fingerprint of the tickers it was planned from; a run from before that was kept has none.
 PLANNED = "planned"
 PLANNED_ROUND = 0
 
@@ -190,14 +193,31 @@ def plan(client: Any, build: str, target: str, pieces: str, settings: Dict[str, 
         settings=settings)
 
 
-def record_planned(client: Any, build: str, targets: Sequence[str]) -> None:
+def admitted_fingerprint(client: Any) -> str:
+    """A number that changes with any admitted ticker or its ``permaticker``."""
+    return str(client.query(
+        f"SELECT sum(cityHash64(toString(ticker), {STOCK_KEY})) FROM admitted_tickers").result_rows[0][0])
+
+
+def refuse_changed_tickers(client: Any, build: str) -> None:
+    """Raise unless ``admitted_tickers`` is what the run was planned from."""
+    planned = {row[0] for row in client.query(
+        f"SELECT DISTINCT cause FROM lineage_work WHERE build_id = {quote_string(build)} "
+        f"AND round = {PLANNED_ROUND}").result_rows}
+    if planned != {f"{PLANNED} {admitted_fingerprint(client)}"}:
+        raise FillError(f"the admitted tickers are not known to be those run {build} was planned from, so a "
+                        "renamed stock could be left out: start a new run")
+
+
+def record_planned(client: Any, build: str, targets: Sequence[str], admitted: str) -> None:
     """Record in one insert that every table's work is planned. Until then the run is refused: it
-    could lack a table it was asked for, and nothing else would show that."""
+    could lack a table it was asked for, and nothing else would show that. ``admitted`` is
+    :func:`admitted_fingerprint` from before the planning."""
     names = ", ".join(quote_string(t) for t in targets)
     client.command(
         f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) "
         f"SELECT {quote_string(build)}, arrayJoin([{names}]), {PLANNED_ROUND}, 0, '', "
-        f"toDate(0), toDate(0), {quote_string(PLANNED)}, toDate(0), toDate(0)")
+        f"toDate(0), toDate(0), {quote_string(f'{PLANNED} {admitted}')}, toDate(0), toDate(0)")
 
 
 def stored_targets(client: Any, build: str) -> List[str]:
@@ -211,7 +231,7 @@ def stored_targets(client: Any, build: str) -> List[str]:
     # A run from before the record existed built its first batch only after planning every table.
     if not client.query(
             f"SELECT count() FROM lineage_work WHERE build_id = {quote_string(build)} "
-            f"AND (cause = {quote_string(PLANNED)} OR done_at > toDateTime64(0, 3, 'UTC'))").result_rows[0][0]:
+            f"AND (round = {PLANNED_ROUND} OR done_at > toDateTime64(0, 3, 'UTC'))").result_rows[0][0]:
         raise FillError(f"run {build} stopped before all its work was planned: start a new run")
     return [target for target in COMPONENTS if target in found]
 
@@ -399,7 +419,9 @@ def memory_settings(gigabytes: float) -> Dict[str, Any]:
 
 
 def _checked_keys(client: Any, targets: Sequence[str], settings: Dict[str, Any]) -> Dict[str, Sequence[str]]:
-    """Each table's sort key, after checking that no two source rows share it."""
+    """Each table's sort key, after checking that it is the declared one and no two source rows share it."""
+    for target in targets:
+        refuse_other_key(client, target)
     keys = {target: fingerprints.table_shape(client, target)[0] for target in targets}
     for target, key in keys.items():
         refuse_repeated_rows(client, target, key, settings)
@@ -415,6 +437,7 @@ def run(args: argparse.Namespace, pop: Any) -> int:
             raise FillError("--resume takes the run's own tables and dates")
         build_id = args.resume
         _checked_keys(client, stored_targets(client, build_id_text(build_id)), settings)
+        refuse_changed_tickers(client, build_id_text(build_id))
     else:
         tickers = _selection(args)
         targets = [t for t in COMPONENTS if not args.table or t in args.table]
@@ -427,6 +450,7 @@ def run(args: argparse.Namespace, pop: Any) -> int:
                 print(f"{target}: {count:,} batches, {stocks:,} stocks")
             return 0
         build_id = pop.build_id
+        admitted = admitted_fingerprint(client)
         for target, sql in pieces.items():
             plan(client, build_id_text(build_id), target, sql, settings)
         planned = f"SELECT ticker FROM lineage_work WHERE build_id = {quote_string(build_id_text(build_id))}"
@@ -436,7 +460,7 @@ def run(args: argparse.Namespace, pop: Any) -> int:
             absent = client.query(f"SELECT ticker FROM ({tickers}) WHERE ticker NOT IN ({planned}) ORDER BY ticker")
             if absent.result_rows:
                 print(f"No rows for {', '.join(row[0] for row in absent.result_rows)}", flush=True)
-        record_planned(client, build_id_text(build_id), targets)
+        record_planned(client, build_id_text(build_id), targets, admitted)
     print(f"Run {build_id}, at most {args.max_memory_gb:g} GB a statement. If it stops, finish it with "
           f"--resume {build_id}", flush=True)
     recorder = Recorder(pop, stored_targets(client, build_id_text(build_id)), build_id) if args.record else None
@@ -459,7 +483,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except lineage.PopulateLockHeld as error:
         print(error, file=sys.stderr)
         return EXIT_LOCK_HELD
-    except (FillError, RepeatedRowError) as error:
+    except (FillError, OtherKeyError, RepeatedRowError) as error:
         print(error, file=sys.stderr)
         return 2
     return 0

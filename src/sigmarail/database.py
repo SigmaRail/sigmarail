@@ -1050,6 +1050,16 @@ def declared_create_table(table: str, modules: Optional[List[str]] = None) -> Op
     return None
 
 
+def declared_key(table: str, modules: Optional[List[str]] = None) -> List[str]:
+    """The columns of the sort key in the schema's ``CREATE TABLE`` for ``table``."""
+    # Comments and quoted text go first: a column's comment may hold the words ORDER BY.
+    text = re.sub(r"--[^\n]*|'(?:''|\\.|[^'\\])*'", " ", declared_create_table(table, modules) or "")
+    found = re.findall(r"(?i)\bORDER\s+BY\s*(\([^()]*\)|[A-Za-z0-9_`]+)", text)
+    if len(found) != 1:
+        raise ValueError(f"{table}: expected one CREATE TABLE in the schema with one ORDER BY of plain columns")
+    return [name.strip().strip("`") for name in found[0].strip("()").split(",")]
+
+
 def load_schema(
     drop_extra_columns: bool = False,
     apply: bool = True,
