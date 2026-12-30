@@ -18,6 +18,14 @@ if git -C "$REPO_ROOT" rev-parse --quiet --verify origin/main >/dev/null; then
 fi
 changed="$(git -C "$REPO_ROOT" status --porcelain | wc -l | tr -d ' ')"
 echo "  uncommitted or untracked paths: $changed"
+# A branch is merged or closed within two days (ADR 0163 rule 8).
+if git -C "$REPO_ROOT" rev-parse --quiet --verify refs/heads/staging >/dev/null; then
+  cutoff=$(( $(date +%s) - 2 * 86400 ))
+  old="$(git -C "$REPO_ROOT" for-each-ref --no-merged=refs/heads/staging \
+         --format='%(committerdate:unix) %(refname:short)' refs/heads \
+         | awk -v cutoff="$cutoff" '$1 < cutoff && $2 != "main"' | wc -l | tr -d ' ')"
+  echo "  unmerged branches with no commit for two days: $old"
+fi
 # The work folder stays on `staging`, which has no pull request of its own; what matters is the
 # open promotion pull request, `staging` to `main` (ADR 0163).
 if command -v gh >/dev/null; then

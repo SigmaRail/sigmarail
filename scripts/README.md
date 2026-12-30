@@ -6,7 +6,8 @@ it today.
 
 | Script | What it does | Who runs it | State |
 | --- | --- | --- | --- |
-| `status.sh` | One read-only report: the work folder's branch and the promotion pull request (`staging` to `main`), the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
+| `status.sh` | One read-only report: the work folder's branch and the promotion pull request (`staging` to `main`), the count of unmerged branches past two days, the staging containers and their revisions, running data jobs, the updater hold. | Anyone, first thing in a session | live |
+| `merge-to-staging.sh` | Merges finished branches into `staging`, pushes it, and removes each branch and its worktree (ADR 0163 rule 8). | The Lead, from the work folder | live |
 | `agent-board.py` | Shows work in flight and claims an issue by creating its branch, cut from `staging`. | The Lead | live |
 | `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
 | `data-rebuild.sh` | Runs a long staging rebuild (a full populate) in its own container, from a checkout of its own beside the work folder (ADR 0163). | The Lead, with the owner's yes and reason for that run | live |
