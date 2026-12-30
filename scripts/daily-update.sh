@@ -80,7 +80,7 @@ cd "$PROJECT_ROOT" || {
 
 # sigmarail-populate exits 75 when another populate holds its lock: a skip, not a failure.
 POPULATE_LOCK_HELD=75
-# It exits 76 when the history run is too large to start without the owner's approval.
+# It exits 76 when the history run needs the owner's approval: it was too large to start, or stopped at its limit.
 HISTORY_HELD=76
 
 # run_step [--lock-held-skips] LABEL COMMAND...: with --lock-held-skips (the populate steps only),

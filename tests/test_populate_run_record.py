@@ -151,7 +151,8 @@ def test_the_history_limit_is_100_000_pieces_unless_set(monkeypatch, text, limit
         monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", text)
 
     def check(pieces):
-        populate._check_history_size([lineage.NodeResult("daily_metrics", counts={"new": pieces})], lambda line: None)
+        populate._HistoryLimit(lambda line: None).check_start(
+            [lineage.NodeResult("daily_metrics", counts={"new": pieces})])
 
     check(limit)
     with pytest.raises(populate.HistoryNeedsApproval):

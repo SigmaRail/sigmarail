@@ -2,8 +2,9 @@
 
 Each populate run (``--metrics``, with or without ``--rebuild``) appends one JSON object: when
 it started and ended, its outcome (``completed``, ``failed``, ``lock_held``, or ``held`` for a
-history run over its limit without the owner's approval), the error that ended it, and per transform the pieces it rebuilt, why they were stale, its chunks, its retries
-on memory errors, its seconds and whether it failed. Pieces and causes are ``null`` where the
+history run that did not start, or stopped partway, at its limit without the owner's approval),
+the error that ended it, and per transform the pieces it rebuilt, why they were stale, its
+chunks, its retries on memory errors, its seconds and whether it failed. Pieces and causes are ``null`` where the
 run cannot know them (the refresh-plan path has no pieces). ``--plan``, ``--register-views``,
 ``--audit``, ``--fingerprint-sources`` and argument errors write nothing.
 

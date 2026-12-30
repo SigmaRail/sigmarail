@@ -13,7 +13,9 @@ December for every ticker: that piece is older than the recent run's start and w
 """
 from __future__ import annotations
 
+import json
 import shutil
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -85,33 +87,35 @@ def db(port, tmp_path, monkeypatch):
         yield client
 
 
-def _populator(client):
+def _populator(client, views=None):
+    """A populator whose schedule is ``views`` ({table: CREATE VIEW}), or the two EMA tables."""
     specs = {}
     for target, path in EMA_FILES.items():
         statement = next(s for s in split_sql_statements(path.read_text()) if "CREATE VIEW" in s)
         specs[target] = parse_transform(statement, path=path)
+    if views:
+        specs = {target: specs[target] if ddl is None else parse_transform(ddl) for target, ddl in views.items()}
     pop = populate.DataPopulator()
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None
     pop._check_ticker_gate = lambda: None
     pop._lineage_today = TODAY
-    # The schedule is these two tables alone.
-    pop.allowed_transform_targets = set(EMA_FILES)
+    pop.allowed_transform_targets = set(specs)
     pop._view_bodies = lambda: {f"xform_{target}": spec.body for target, spec in specs.items()}
     pop._register_scheduled_views = lambda specs: None
     return pop
 
 
-def _populate(client, **options) -> populate.DataPopulator:
-    pop = _populator(client)
+def _populate(client, views=None, **options) -> populate.DataPopulator:
+    pop = _populator(client, views)
     pop.populate_metrics(end_date=str(TODAY), lineage=True, **options)
     return pop
 
 
-def _stale(client) -> dict:
+def _stale(client, views=None) -> dict:
     """{(table, ticker): the first months of its stale pieces}."""
-    pop = _populator(client)
+    pop = _populator(client, views)
     pop.fingerprint_sources(today=TODAY)
     specs = pop._get_transform_specs(None)
     driver = lineage.Driver(pop, specs, specs, TODAY, TODAY, bodies=pop._view_bodies(), log=lambda line: None)
@@ -233,6 +237,167 @@ def test_a_history_run_at_the_limit_runs(db, monkeypatch):
     _populate(db, history=True)
 
     assert _stale(db) == {}
+
+
+# --- the limit while the history run goes on -------------------------------------------------------
+
+def _view(target: str, order: int, source: str, column: str, select: str, **config) -> str:
+    comment = json.dumps({"order": order, "target": target, "sources": [source], "chunk_size": "12m", "grain": "ticker",
+                          "lookback": 0, "lookahead_sessions": 0, "benchmarks": [], "reads": {source: [column]},
+                          **config})
+    return (f"CREATE VIEW xform_{target} COMMENT '{comment}' AS {select} "
+            "BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})")
+
+
+#: Made-up tables: a copy of the closes, then each close over AAA's on the date, so one rebuilt AAA
+#: piece of the copy stales that month for every ticker.
+BENCHMARK_VIEWS = {
+    "copied": _view("copied", 1, "sep", "close",
+                    "SELECT ticker, date, toFloat64(assumeNotNull(close)) AS value, now() AS lastupdated "
+                    "FROM sep FINAL WHERE date"),
+    "relative": _view("relative", 2, "copied", "value",
+                      "SELECT c.ticker AS ticker, c.date AS date, c.value / b.value AS value, "
+                      "now() AS lastupdated FROM copied AS c FINAL "
+                      "INNER JOIN (SELECT date, value FROM copied FINAL WHERE ticker = 'AAA') AS b "
+                      "ON b.date = c.date WHERE c.date", benchmarks=["AAA"]),
+}
+#: The real ema_daily, and a made-up table with one piece a date that reads it.
+CARRIED_VIEWS = {
+    "ema_daily": None,
+    "ema_dates": _view("ema_dates", 2, "ema_daily", "close",
+                       "SELECT date, sum(close) AS value, now() AS lastupdated "
+                       "FROM ema_daily FINAL GROUP BY date HAVING date", grain="date"),
+}
+
+
+def _add_tables(client, views) -> None:
+    """Create the made-up tables and views of ``views`` and build them."""
+    for target, ddl in views.items():
+        if ddl:
+            ticker = "" if '"grain": "date"' in ddl else "ticker String, "
+            client.command(f"CREATE TABLE {target} ({ticker}date Date, value Float64, "
+                           "lastupdated DateTime DEFAULT now(), build_id UInt64 DEFAULT 0) "
+                           f"ENGINE = ReplacingMergeTree(lastupdated) ORDER BY ({'ticker, ' if ticker else ''}date)")
+            client.command(ddl)
+    _populate(client, views)
+    assert _stale(client, views) == {}
+
+
+def _restate(client, ticker: str, close: float, start: date, end: date) -> None:
+    _insert_prices(client, ticker, close, [d for d in SESSIONS if start <= d <= end], "2025-01-17 18:00:00")
+
+
+def _pieces(pop) -> dict:
+    return {record["target"]: record["pieces"] for record in pop.run_transforms}
+
+
+def _values(client, table: str, ticker: str, month: str) -> set:
+    return {row[0] for row in client.query(
+        f"SELECT value FROM {table} FINAL WHERE ticker = '{ticker}' AND formatDateTime(date, '%Y-%m') = '{month}'"
+    ).result_rows}
+
+
+@pytest.fixture
+def benchmark_db(db):
+    """AAA's closes of November and December 2024 are restated from 50 to 40: 2 stale pieces, which
+    stale 4 of ``relative`` (2 months for each of 2 tickers)."""
+    _add_tables(db, BENCHMARK_VIEWS)
+    _restate(db, "AAA", 40, date(2024, 11, 1), date(2024, 12, 31))
+    assert _stale(db, BENCHMARK_VIEWS) == {("copied", "AAA"): ["2024-11", "2024-12"]}
+    return db
+
+
+def test_a_small_change_whose_cascade_passes_the_limit_stops_the_run_partway(benchmark_db, monkeypatch, tmp_path,
+                                                                             capsys):
+    db = benchmark_db
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "5")
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("SIGMARAIL_SKIP_SCHEMA", "1")
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+    pop = _populator(db, BENCHMARK_VIEWS)
+    refreshed = []
+    pop._refresh_screens = lambda: refreshed.append(True)
+    monkeypatch.setattr(populate, "DataPopulator", lambda *args, **kwargs: pop)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--metrics", "all", "--history", "--lineage"])
+
+    assert populate.main() == 76
+
+    held = ("The history rebuild stopped at relative: it has rebuilt or deleted 2 pieces, and the 4 pieces now "
+            "stale there would take it over the limit of 5.")
+    out = capsys.readouterr().out
+    assert "History run: 2 stale: input 2 (sep 2) (limit 5 pieces)" in out
+    assert held in out
+    [line] = [json.loads(text) for text in (tmp_path / "populate-runs.jsonl").read_text().splitlines()]
+    assert (line["outcome"], line["exit_code"]) == ("held", 76)
+    assert line["error"].startswith(held)
+    assert [(t["target"], t["pieces"], t["failed"]) for t in line["transforms"]] == [
+        ("copied", 2, False), ("relative", 0, False)]
+    assert refreshed == [True]
+    # The copy is finished and current; the table after it is untouched and waits.
+    assert _values(db, "copied", "AAA", "2024-12") == {40.0}
+    assert _values(db, "relative", "SPL", "2024-12") == {4.0}
+    waiting = ["2024-11", "2024-12"]
+    assert _stale(db, BENCHMARK_VIEWS) == {("relative", "AAA"): waiting, ("relative", "SPL"): waiting}
+
+    monkeypatch.undo()  # the next run has the default limit
+    monkeypatch.setattr(populate, "get_client", lambda: db)
+    monkeypatch.setattr(populate.DataPopulator, "_lineage_lock_path", lambda self: tmp_path / "populate.lock")
+    assert _pieces(_populate(db, BENCHMARK_VIEWS, history=True)) == {"copied": 0, "relative": 4}
+    assert _values(db, "relative", "SPL", "2024-12") == {5.0}
+    assert _stale(db, BENCHMARK_VIEWS) == {}
+
+
+@pytest.mark.parametrize("limit, reason, approvals", [("6", "", 0), ("1", "AAA was restated", 1)])
+def test_a_cascade_within_the_limit_or_approved_runs_to_the_end(benchmark_db, monkeypatch, capsys, limit, reason,
+                                                                approvals):
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", limit)
+    monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", reason)
+
+    assert _pieces(_populate(benchmark_db, BENCHMARK_VIEWS, history=True)) == {"copied": 2, "relative": 4}
+
+    assert capsys.readouterr().out.count("Rebuild approved by the owner: AAA was restated") == approvals
+    assert _stale(benchmark_db, BENCHMARK_VIEWS) == {}
+
+
+def test_deleted_pieces_count_towards_the_limit(db, monkeypatch):
+    _add_tables(db, BENCHMARK_VIEWS)
+    db.command("DELETE FROM sep WHERE ticker = 'SPL' AND date < '2024-01-01'")
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "1")
+
+    with pytest.raises(populate.HistoryNeedsApproval, match="stopped at relative: it has rebuilt or deleted 1 pieces"):
+        _populate(db, BENCHMARK_VIEWS, history=True)
+
+    assert _values(db, "copied", "SPL", "2023-12") == set()
+    assert _values(db, "relative", "SPL", "2023-12") == {4.0}
+    assert _stale(db, BENCHMARK_VIEWS) == {("relative", "SPL"): ["2023-01"]}
+
+
+def test_a_cascade_through_a_tables_own_rows_stops_before_the_round_that_passes_the_limit(db, monkeypatch):
+    """SPL's closes of 2023 are restated from 200 to 100. ema_daily reads 60 sessions back (94 days),
+    so the pieces of 2023 and January to April 2024 are stale; then each later month in turn."""
+    _add_tables(db, CARRIED_VIEWS)
+    _restate(db, "SPL", 100, date(2023, 10, 2), date(2023, 12, 31))
+    assert _stale(db, CARRIED_VIEWS) == {("ema_daily", "SPL"): PIECES[:5]}
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "7")
+
+    with pytest.raises(populate.HistoryNeedsApproval,
+                       match="stopped at ema_daily: it has rebuilt or deleted 7 pieces, and the 1 pieces now stale"):
+        _populate(db, CARRIED_VIEWS, history=True)
+
+    # May and June were carried forward; July waits, and no later month is reached yet.
+    stale = _stale(db, CARRIED_VIEWS)
+    assert stale[("ema_daily", "SPL")] == ["2024-07"]
+    # Every date of the finished rows has its state, so the table that reads by date sees them.
+    dates = db.query("SELECT period_start FROM build_state FINAL WHERE `table` = 'ema_daily' AND kind = 'date' "
+                     "ORDER BY period_start").result_rows
+    assert [row[0] for row in dates] == SESSIONS[:-1]
+    # ema_dates sums the closes, which changed in 2023 alone.
+    assert set(stale) == {("ema_daily", "SPL"), ("ema_dates", "")}
+    assert {month[:4] for month in stale[("ema_dates", "")]} == {"2023"}
+
+    monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", "SPL was restated")
+    _populate(db, CARRIED_VIEWS, history=True)
+    assert _stale(db, CARRIED_VIEWS) == {}
 
 
 # --- where a recent run starts --------------------------------------------------------------------

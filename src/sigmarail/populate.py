@@ -1945,8 +1945,9 @@ class DataPopulator:
         when nothing is stale. ``plan_only`` prints the stale counts by cause and writes nothing.
 
         ``recent`` rebuilds only the stale pieces from :func:`lineage.recent_start` on. ``history``
-        is an ordinary run that first counts what is stale, and stops with
-        :class:`HistoryNeedsApproval` when that is over the limit and the owner has not approved it.
+        is an ordinary run that counts what is stale before it starts, and what it has rebuilt as it
+        goes. It stops with :class:`HistoryNeedsApproval` before it would pass the limit, unless
+        the owner approved it; the pieces it finished stay, and the rest stay stale.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
             raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
@@ -1962,6 +1963,7 @@ class DataPopulator:
             effective = lineage.effective_today(self.client, today)
             lineage.Driver(self, specs, all_specs, effective, today, bodies=bodies, log=log).plan()
             return True
+        held: Optional[HistoryNeedsApproval] = None
         with lineage.populate_lock(self._lineage_lock_path()):
             effective = lineage.effective_today(self.client, today)
             self.fingerprint_sources(today=effective, write_gate=True)
@@ -1979,13 +1981,21 @@ class DataPopulator:
                     log(f"🧭 Recent run: stale pieces from {since} on; older ones wait for the history run")
                     driver.run(since=since)
                 else:
-                    if history:
-                        _check_history_size(driver.plan(), log)
-                    driver.run()
+                    limit = _HistoryLimit(log) if history else None
+                    if limit:
+                        limit.check_start(driver.plan())
+                    driver.run(admit=limit.admit if limit else None)
                     if {s.target for s in specs} >= {s.target for s in all_specs}:
                         driver.rollover()
+            except HistoryNeedsApproval as stop:
+                if not driver.results:
+                    raise  # it did not start
+                held = stop
             finally:
                 self.run_transforms = [_transform_record(result) for result in driver.results]
+        if held:
+            self._refresh_screens()  # they follow the pieces this run finished
+            raise held
         self._warn_on_empty_targets(specs)
         self._report_unmapped_sp500(spec.target for spec in specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
@@ -2844,36 +2854,60 @@ EXIT_LOCK_HELD = 75
 #: Exit code when a history run is over the limit without the owner's approval: held, not failed.
 EXIT_HISTORY_HELD = 76
 
-#: The most stale pieces a history run rebuilds without the owner's approval. The count is what is
-#: stale before the run; rebuilding roughly doubles it, because a rebuilt piece stales its readers.
-#: At the 14,000 pieces an hour measured on staging, 100,000 is about 15 hours: it ends before the
-#: next night's update, which a longer run would block by holding the populate lock.
+#: The most pieces one history run rebuilds without the owner's approval, counted before it starts
+#: and again as it goes: a rebuilt piece stales its readers, and one that every ticker reads (a
+#: benchmark's) can stale most of history, so the count before the run bounds nothing.
+#: At the 14,000 pieces an hour measured on staging, 100,000 is about 7 hours: the run ends before
+#: the next night's update, which a longer one would block by holding the populate lock.
 HISTORY_PIECE_LIMIT = 100_000
 
 
-class HistoryNeedsApproval(RuntimeError):
-    """The history run is over its limit and was not started; nothing was rebuilt."""
+class HistoryNeedsApproval(lineage.RunHeld):
+    """The history run is over its limit without the owner's approval. It did not start, or it
+    stopped before the work that would pass the limit; what it rebuilt until then is complete."""
 
 
-def _check_history_size(planned: List[lineage.NodeResult], log) -> None:
-    """Stop a history run that is over ``SIGMARAIL_HISTORY_PIECE_LIMIT``, unless the owner approved it."""
-    counts: Dict[str, int] = {}
-    for result in planned:
-        for cause, n in result.counts.items():
-            counts[cause] = counts.get(cause, 0) + n
-    total = sum(counts.values())
-    limit = int(_env_number("SIGMARAIL_HISTORY_PIECE_LIMIT", HISTORY_PIECE_LIMIT))
-    log(f"🧭 History run: {lineage.summarise(counts)} (limit {limit:,} pieces)")
-    if total <= limit:
-        return
-    reason = os.environ.get("SIGMARAIL_OWNER_APPROVED_REBUILD", "").strip()
-    if not reason:
-        raise HistoryNeedsApproval(
-            f"The history rebuild was not started: {total:,} pieces are stale, over the limit of {limit:,}. "
-            "It needs the owner's approval, with the reason. Once the owner agrees, set "
-            "SIGMARAIL_OWNER_APPROVED_REBUILD to that reason and start the history run again."
-        )
-    log(f"Rebuild approved by the owner: {reason}")
+class _HistoryLimit:
+    """Keeps one history run within ``SIGMARAIL_HISTORY_PIECE_LIMIT`` unless the owner approved it."""
+
+    HOW_TO_APPROVE = ("Once the owner agrees, set SIGMARAIL_OWNER_APPROVED_REBUILD to that reason and start "
+                      "the history run again.")
+
+    def __init__(self, log) -> None:
+        self.log = log
+        self.limit = int(_env_number("SIGMARAIL_HISTORY_PIECE_LIMIT", HISTORY_PIECE_LIMIT))
+        self.reason = os.environ.get("SIGMARAIL_OWNER_APPROVED_REBUILD", "").strip()
+        self._said = False
+
+    def check_start(self, planned: List[lineage.NodeResult]) -> None:
+        """Before the run: what is stale now."""
+        counts: Dict[str, int] = {}
+        for result in planned:
+            for cause, n in result.counts.items():
+                counts[cause] = counts.get(cause, 0) + n
+        total = sum(counts.values())
+        self.log(f"🧭 History run: {lineage.summarise(counts)} (limit {self.limit:,} pieces)")
+        self._need_approval_over(
+            total, f"The history rebuild was not started: {total:,} pieces are stale, over the limit of "
+                   f"{self.limit:,}. It needs the owner's approval, with the reason. {self.HOW_TO_APPROVE}")
+
+    def admit(self, target: str, done: int, about: int) -> None:
+        """During the run (``Driver.run``'s ``admit``): ``done`` pieces so far and ``about`` next."""
+        self._need_approval_over(
+            done + about,
+            f"The history rebuild stopped at {target}: it has rebuilt or deleted {done:,} pieces, and the "
+            f"{about:,} pieces now stale there would take it over the limit of {self.limit:,}. What it rebuilt is "
+            "complete; the rest stays stale for the next run. Going on needs the owner's approval, with the "
+            f"reason. {self.HOW_TO_APPROVE}")
+
+    def _need_approval_over(self, total: int, held: str) -> None:
+        if total <= self.limit:
+            return
+        if not self.reason:
+            raise HistoryNeedsApproval(held)
+        if not self._said:
+            self.log(f"Rebuild approved by the owner: {self.reason}")
+            self._said = True
 
 
 def _lock_held_line(held: lineage.PopulateLockHeld) -> str:
@@ -2971,9 +3005,10 @@ def _main(run: Dict[str, Any]) -> int:
         '--history',
         action='store_true',
         help=(
-            'With lineage: count the stale pieces, then rebuild them if there are at most '
-            f'SIGMARAIL_HISTORY_PIECE_LIMIT ({HISTORY_PIECE_LIMIT:,} by default). Above that it needs the '
-            "owner's reason in SIGMARAIL_OWNER_APPROVED_REBUILD, and otherwise exits 76 without rebuilding."
+            'With lineage: rebuild the stale pieces and those the rebuild makes stale, up to '
+            f'SIGMARAIL_HISTORY_PIECE_LIMIT ({HISTORY_PIECE_LIMIT:,} by default). Beyond that it needs the '
+            "owner's reason in SIGMARAIL_OWNER_APPROVED_REBUILD. Without it, the run does not start, or stops "
+            'before it would pass the limit, and exits 76.'
         ),
     )
     parser.add_argument(
