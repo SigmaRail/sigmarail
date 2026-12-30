@@ -19,7 +19,7 @@ from sigmarail_lab.live.alpaca import Keys
 from sigmarail_lab.live.minute_prices import MinutePriceSource
 from sigmarail_lab.v3 import account_file, morning_splits, paper_account
 from sigmarail_lab.v3.decision import OrderIntent
-from sigmarail_lab.v3.morning_splits import ListedSplit, MorningList
+from sigmarail_lab.v3.morning_splits import ListedSplit, MorningList, UnreadableSplit
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_paper_account import (  # noqa: F401
     PACKAGE,
@@ -222,6 +222,22 @@ def test_a_day_whose_list_of_splits_never_came_has_no_priced_close(paper):  # no
     assert _index(again, "close") == []
 
 
+def test_a_held_ticker_whose_split_cannot_be_applied_leaves_the_close_unknown(paper):  # noqa: F811
+    first = _held_into_thursday(paper)
+    morning_splits.write_list(first.project, THU, WED - timedelta(days=30),
+                              MorningList((), (UnreadableSplit("AAA", THU, "figures"),), ()))
+    again = paper(THU, "16:00", first.trades)
+    again.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=THU)
+    _restarted(again, THU, "16:00", 20)
+    _seconds(again, THU, "16:10")
+
+    account = again.algorithm._account
+    assert account.close_priced is None and _index(again, "close") == []  # 10 shares or 20: unknown
+    # no number was taken for a close line, and nothing stops the saves
+    assert (account.results_seq, account.unwritten, again.saved()["results_seq"]) == (0, set(), 0)
+    assert again.saved()["saved_at"] >= "2025-06-05T20:02"  # saved after the close's wait, in UTC
+
+
 def test_a_close_line_that_cannot_be_written_is_tried_again_before_anything_expires(paper, monkeypatch):  # noqa: F811
     first = _decided(paper, cash=1000.0)
     order_id = _limit(first)
@@ -301,6 +317,22 @@ def test_nothing_is_saved_after_a_result_line_fails_in_any_way(paper, monkeypatc
     saved = first.saved()
     assert (saved["cash"], saved["holdings"], saved["results_seq"]) == (100.0, [], 0)
     assert first.algorithm._account.unwritten == {1}
+
+
+def test_an_order_line_that_fails_while_it_is_built_stops_the_saves_as_a_failed_write_does(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    first.broker.acks = True
+    order_id = _limit(first)
+
+    def no_line(record, **more):
+        raise RuntimeError("no line")
+    monkeypatch.setattr(first.harness, "order_line", no_line)
+    with pytest.raises(RuntimeError, match="no line"):
+        first.broker.ack(order_id)
+    first.algorithm._account.save()
+
+    assert (first.algorithm._account.unwritten, first.saved()["results_seq"]) == ({1}, 0)
+    assert "order_ref" not in first.algorithm._orders[order_id]
 
 
 def test_an_order_line_that_fails_before_it_has_a_number_takes_none(paper, monkeypatch):  # noqa: F811

@@ -1152,9 +1152,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """An order's line for its last event. The order's first line gives it its ``order_ref``."""
         broker_ids = self._broker_ids(record["order_id"])  # before the number: it reads LEAN and can fail
         seq = self._take_seq()
-        line = (expired_line if kind == "expired" else order_line)(
-            {**record, "order_ref": record.get("order_ref", seq)}, **({} if kind == "expired" else {"kind": kind}),
-            broker_ids=broker_ids)
+        try:
+            line = (expired_line if kind == "expired" else order_line)(
+                {**record, "order_ref": record.get("order_ref", seq)},
+                **({} if kind == "expired" else {"kind": kind}), broker_ids=broker_ids)
+        except Exception:  # ADR 0161 rule 4: the number is taken, so this is a line that wasn't written
+            if getattr(self, "_account", None) is not None:
+                self._account.unwritten.add(seq)
+            raise
         self._emit(line, seq=seq, save=False)
         record.setdefault("order_ref", seq)  # only a line that was written is named
         if save and getattr(self, "_account", None) is not None:
