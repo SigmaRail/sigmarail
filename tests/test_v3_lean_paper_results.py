@@ -335,19 +335,38 @@ def test_an_order_line_that_fails_while_it_is_built_stops_the_saves_as_a_failed_
     assert "order_ref" not in first.algorithm._orders[order_id]
 
 
-def test_an_order_line_that_fails_before_it_has_a_number_takes_none(paper, monkeypatch):  # noqa: F811
+def test_a_fill_whose_brokerage_ids_cannot_be_read_takes_a_number_and_stops_the_saves(paper, monkeypatch):  # noqa: F811
     first = _decided(paper, cash=100.0)
-    first.broker.acks = True
-    order_id = _limit(first)
+    order_id = first.place("moo", 5, "BBB")
+    first.algorithm._save_state()
 
     def no_ids(order_id):
         raise RuntimeError("no order")
     monkeypatch.setattr(first.algorithm, "_broker_ids", no_ids)
+    first.at(WED, "09:31")
     with pytest.raises(RuntimeError, match="no order"):
-        first.broker.ack(order_id)
+        first.broker.fill(order_id, 5, 20.0)
     first.algorithm._account.save()
 
-    assert (first.algorithm._account.results_seq, first.saved()["results_seq"]) == (0, 0)
+    saved = first.saved()  # LEAN has the fill's cash and shares; the account on disk must not
+    assert (saved["cash"], saved["holdings"], saved["results_seq"]) == (100.0, [], 0)
+    assert (first.algorithm._account.results_seq, first.algorithm._account.unwritten) == (1, {1})
+    assert _index(first) == []
+
+
+def test_an_expired_line_that_fails_while_it_is_built_stops_the_saves(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    _limit(first)
+
+    def no_line(record, **more):
+        raise RuntimeError("no line")
+    monkeypatch.setattr(first.harness, "expired_line", no_line)
+    with pytest.raises(RuntimeError, match="no line"):
+        first.run(WED, "15:58", "16:10")
+    first.algorithm._account.save()
+
+    assert [(line["kind"], line["seq"]) for line in _index(first)] == [("close", 1)]
+    assert (first.algorithm._account.unwritten, first.saved()["results_seq"]) == ({2}, 1)
 
 
 def test_an_order_line_that_cannot_be_written_raises_and_the_account_is_not_saved_for_it(paper, monkeypatch):  # noqa: F811
