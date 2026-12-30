@@ -37,12 +37,14 @@ def test_every_transform_target_has_build_id_last():
     assert len(targets) >= 58
     missing = [t for t in targets if t not in tables]
     assert not missing, f"targets not in the schema contract: {missing}"
-    wrong = {
-        target: [column["name"] for column in tables[target]["columns"]][-1]
-        for target in targets
-        if tables[target]["columns"][-1]["name"] != BUILD_ID_COLUMN
-        or tables[target]["columns"][-1]["type"] != "UInt64"
-    }
+    wrong = {}
+    for target in targets:
+        columns = [(column["name"], column["type"]) for column in tables[target]["columns"]]
+        # A table replaced by inserts ends with its marker; its inserts name their columns.
+        if columns[-1] == ("is_deleted", "UInt8"):
+            columns.pop()
+        if columns[-1] != (BUILD_ID_COLUMN, "UInt64"):
+            wrong[target] = columns[-1][0]
     # Last, so that a view inserted without a column list still lines up by position.
     assert not wrong, f"targets whose last column is not build_id UInt64: {wrong}"
 
