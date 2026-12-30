@@ -14,7 +14,7 @@ it today.
 | `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
 | `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-rebuild.sh`, `data-updater.sh` and `paper-runner.sh` | live |
 | `paper-runner.sh` | Starts or replaces the paper runner's container with its price key from the Keychain, and shows it and the paper deployments' containers. It never stops a paper deployment. | The Lead | live |
-| `daily-update.sh` | The nightly job itself: the Sharadar load, then the derived-table populate. | The updater container's scheduler | live |
+| `daily-update.sh` | The nightly job itself: the Sharadar load, a populate of the recent dates, the audit, rates and minute bars, then a populate of the stale history. Over `SIGMARAIL_HISTORY_PIECE_LIMIT` stale pieces (100,000 unless set) the history populate is held for the owner's approval; the night still counts as updated. | The updater container's scheduler | live |
 | `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
 | `measure-minute-bars.py` | Measures how soon a finished minute's bar appears at Alpaca, through one live regular session; read-only, no orders (#1577). | The Lead, once, in a session | live |
 | `docker-slot.sh` | The one Docker slot that LEAN backtests and LEAN or end-to-end test runs share. | The backtest worker and the local test scripts | live |
@@ -34,8 +34,10 @@ Three containers share one image, `sigmarail/data-updater:main`, and one volume 
 files and the populate lock:
 
 - `data-updater` is the nightly run. It is built only from `origin/main`, mounts no source, and
-  runs its own schedule: weekdays at 20:00 `America/New_York`, the Sharadar load and then the
-  derived-table populate. A failed load stops the populate.
+  runs its own schedule: weekdays at 20:00 `America/New_York`, the Sharadar load, a
+  populate of the recent dates, then a populate of the stale history. A failed load stops both,
+  and a failed recent populate stops the history one. History over the limit waits for the
+  owner's yes: run it with `data-rebuild.sh start -- --mode prod --history --metrics all`.
 - `data-dev` is for development. It has no schedule and mounts the work folder's code
   read-only, so a job there runs exactly what the work folder holds.
 - `data-rebuild` is for a long rebuild (a full populate). One container is one populate. Its
