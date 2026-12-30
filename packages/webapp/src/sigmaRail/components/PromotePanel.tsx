@@ -208,7 +208,7 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   },
   stop_and_liquidate: {
     ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? This can't be undone.",
-    confirm: "Yes, stop and sell everything",
+    confirm: "Yes, stop and sell",
   },
   start: {
     ask: "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
@@ -470,11 +470,11 @@ export function DeploymentMonitor({
             </Button>
           ) : null}
         </div>
-        {deployment.sale_pending || !deployment.can_sell ? (
+        {deployment.sale_pending || deployment.sell_refused ? (
           <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
             {deployment.sale_pending
               ? "It no longer runs. The sale you asked for is with the runner; Start again cancels the sale."
-              : "Stop sells nothing. Selling everything from here isn't available yet."}
+              : deployment.sell_refused?.message}
           </p>
         ) : null}
         {asking ? (

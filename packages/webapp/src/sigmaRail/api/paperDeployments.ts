@@ -107,6 +107,8 @@ export type PaperDeployment = {
   sale_pending: boolean;
   can_start: boolean;
   can_sell: boolean;
+  /** Why can_sell is false, with the sentence Studio shows as served; null while can_sell is true. */
+  sell_refused: { code: string; message: string } | null;
   /** On the list and the single deployment: the strategy version it runs. */
   strategy_content_hash?: string | null;
   /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
