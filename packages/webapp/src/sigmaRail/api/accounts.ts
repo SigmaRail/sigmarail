@@ -1,5 +1,5 @@
 /**
- * The stored brokerage accounts (issue 1659), in the shape the Dashboard reads. Nothing here is
+ * The stored brokerage accounts (issue 1659), in the shape the Accounts page reads. Nothing here is
  * worked out in the browser: a figure the server does not give stays null.
  */
 import type { Account } from "../dashboard/accountBook";
@@ -28,7 +28,7 @@ const ACCOUNTS_QUERY = `
         paper
         cash
         sessions { date value netDeposits spyClose supported }
-        holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends deploymentId }
+        holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }
       }
     }
   }
@@ -53,7 +53,6 @@ type Served = {
       boughtOn: string | null;
       spyCloseAtBuy: number | null;
       yearlyDividends: number | null;
-      deploymentId: string | null;
     }>;
   }> | null;
 };
@@ -72,8 +71,6 @@ export async function fetchAccounts(): Promise<StoredAccounts> {
       paper: account.paper,
       cash: account.cash ?? null,
       sessions: account.sessions.map((point) => ({ date: point.date, value: point.value, net_deposits: point.netDeposits ?? null, spy_close: point.spyClose ?? null, supported: point.supported })),
-      // No stored account is linked to a deployment, so none has a part of its own.
-      parts: [],
       holdings: account.holdings.map((holding) => ({
         symbol: holding.symbol ?? null,
         value: holding.value ?? null,
@@ -82,7 +79,6 @@ export async function fetchAccounts(): Promise<StoredAccounts> {
         bought_on: holding.boughtOn ?? null,
         spy_close_at_buy: holding.spyCloseAtBuy ?? null,
         yearly_dividends: holding.yearlyDividends ?? null,
-        deployment_id: holding.deploymentId ?? null,
       })),
     })),
   };

@@ -64,11 +64,9 @@ describe("reading the stored accounts (issue 1659)", () => {
           { date: "2026-12-24", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
           { date: "2026-12-28", value: 1210, net_deposits: null, spy_close: null, supported: false },
         ],
-        // No stored account is linked to a deployment.
-        parts: [],
         holdings: [
-          { symbol: "AAA", value: 600, today: 0.01, cost: 500, bought_on: null, spy_close_at_buy: null, yearly_dividends: null, deployment_id: null },
-          { symbol: null, value: null, today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null, deployment_id: null },
+          { symbol: "AAA", value: 600, today: 0.01, cost: 500, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
+          { symbol: null, value: null, today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
         ],
       },
     ]);
@@ -84,6 +82,8 @@ describe("reading the stored accounts (issue 1659)", () => {
     const body = JSON.parse(String(request!.body));
     expect(body.variables).toEqual({ tenantId: "tenant-1" });
     expect(body.query).toContain("sigmarailAccounts(tenantId: $tenantId)");
+    // An account's holdings are asked for with nothing of a deployment.
+    expect(body.query).toContain("holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }");
   });
 
   it("none stored is ready with no account, and is not a failure", async () => {

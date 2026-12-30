@@ -1,26 +1,12 @@
 /**
- * What the Dashboard needs for the accounts (issue 1654), as the server's stored accounts fill it
- * (issue 1659). A figure the account's source does not give is null, never 0.
- *
- * An account's value counts once. A part's value is a share of its account's, never added to it.
+ * What the Accounts page needs (issue 1654), as the server's stored accounts fill it (issue 1659).
+ * A figure the account's source does not give is null, never 0. Nothing here knows of a deployment:
+ * a deployed strategy's figures come from its own records, on the Dashboard.
  */
 
 import { performanceOf, type ValuePoint } from "./performance";
 
-/** One share of an account: what one deployment bought, or everything no deployment bought. */
-export type AccountPart = {
-  kind: "deployment" | "by_hand";
-  /** Null for the part held by hand. */
-  deployment_id: string | null;
-  strategy: string | null;
-  /** The deployment's state in served words; null for the part held by hand. */
-  state: string | null;
-  alerts_needing_person: number | null;
-  /** The part's value per session; deposits and withdrawals that reached this part. */
-  sessions: ValuePoint[];
-};
-
-/** One holding of an account. The same symbol held by a deployment and by hand is two holdings. */
+/** One holding of an account. Two holdings may have the same symbol. */
 export type AccountHolding = {
   /** Null when the account's source names none. */
   symbol: string | null;
@@ -34,8 +20,6 @@ export type AccountHolding = {
   cost: number | null;
   /** SPY's close on the session it was bought; null without that session. */
   spy_close_at_buy: number | null;
-  /** The deployment that bought it; null when it is held by hand. */
-  deployment_id: string | null;
   /** A year of dividends at its current rate, in the account's money; null when it is not known. */
   yearly_dividends: number | null;
 };
@@ -55,11 +39,9 @@ export type Account = {
   paper: boolean;
   /** The whole account's value per session, with its deposits minus withdrawals. */
   sessions: AccountSession[];
-  /** Its running deployments, and one part for what no deployment bought; empty while no deployment runs in it. They add up to the account. */
-  parts: AccountPart[];
   /** Cash not in any holding; null when it is not known. */
   cash: number | null;
-  /** Every holding, with or without a deployment on it. With the cash they add up to the account. */
+  /** Every holding. With the cash they add up to the account. */
   holdings: AccountHolding[];
 };
 
@@ -77,61 +59,24 @@ export type HoldingFacts = {
   gain: number | null;
   /** SPY since the session it was bought. */
   spy: number | null;
-  /** The deployment's strategy; null when it is held by hand. */
-  held_by: string | null;
-  /** The deployment that holds it; null when it is held by hand. */
-  deployment_id: string | null;
 };
 
-export function holdingFacts(account: Account, byHandOnly = false): HoldingFacts[] {
+export function holdingFacts(account: Account): HoldingFacts[] {
   const last = account.sessions[account.sessions.length - 1];
-  return account.holdings
-    .map((holding, index) => ({ holding, key: String(index) }))
-    .filter(({ holding }) => !byHandOnly || holding.deployment_id === null)
-    .map(({ holding, key }) => ({
-      key,
-      symbol: holding.symbol,
-      value: holding.value,
-      share: holding.value !== null && last && last.value > 0 ? holding.value / last.value : null,
-      today: holding.today,
-      bought_on: holding.bought_on,
-      // Over what was paid or, for a short position, received: a short that fell in value is a gain.
-      gain: holding.value !== null && holding.cost !== null && holding.cost !== 0 ? (holding.value - holding.cost) / Math.abs(holding.cost) : null,
-      spy:
-        holding.bought_on !== null && holding.spy_close_at_buy !== null && holding.spy_close_at_buy > 0 && last && last.spy_close !== null
-          ? last.spy_close / holding.spy_close_at_buy - 1
-          : null,
-      held_by: holding.deployment_id === null ? null : account.parts.find((part) => part.deployment_id === holding.deployment_id)?.strategy ?? null,
-      deployment_id: holding.deployment_id,
-    }));
-}
-
-/**
- * The accounts' value and deposits added, on every session any of them has. An account counts
- * from its first session: its value on that day is money coming in, never a gain. On a later
- * session it has no value for, it counts at its latest stored value, with no change and no
- * deposit of its own; `olderValuesIn` says how old such values are, and the page shows it.
- * Deposits that are not known for one account are not known for the total. An account with no
- * session is in no total; `notCountedIn` counts those, and the page says how many.
- */
-export function totalOf(accounts: Account[]): ValuePoint[] {
-  const byDate = accounts.map((account) => new Map(account.sessions.map((point) => [point.date, point])));
-  const dates = [...new Set(accounts.flatMap((account) => account.sessions.map((point) => point.date)))].sort();
-  const latest: Array<number | null> = accounts.map(() => null);
-  return dates.map((date) => {
-    let flows: number | null = 0;
-    let spy: number | null = null;
-    byDate.forEach((sessions, index) => {
-      const point = sessions.get(date);
-      if (!point) return;
-      // Joining: the whole value arrives; the deposits stored for a first session are not needed.
-      const added = latest[index] === null ? point.value : point.net_deposits;
-      flows = flows === null || added === null ? null : flows + added;
-      latest[index] = point.value;
-      spy = spy ?? point.spy_close;
-    });
-    return { date, value: latest.reduce<number>((sum, value) => sum + (value ?? 0), 0), net_deposits: flows, spy_close: spy };
-  });
+  return account.holdings.map((holding, index) => ({
+    key: String(index),
+    symbol: holding.symbol,
+    value: holding.value,
+    share: holding.value !== null && last && last.value > 0 ? holding.value / last.value : null,
+    today: holding.today,
+    bought_on: holding.bought_on,
+    // Over what was paid or, for a short position, received: a short that fell in value is a gain.
+    gain: holding.value !== null && holding.cost !== null && holding.cost !== 0 ? (holding.value - holding.cost) / Math.abs(holding.cost) : null,
+    spy:
+      holding.bought_on !== null && holding.spy_close_at_buy !== null && holding.spy_close_at_buy > 0 && last && last.spy_close !== null
+        ? last.spy_close / holding.spy_close_at_buy - 1
+        : null,
+  }));
 }
 
 /**
@@ -144,49 +89,7 @@ export function supportedRun(sessions: AccountSession[]): AccountSession[] {
   return sessions.slice(start);
 }
 
-/** Whether the account's return starts after its first session: its latest session is supported and an earlier one is not. */
-export function leavesOutValues(account: Account): boolean {
-  const run = supportedRun(account.sessions);
-  return run.length > 0 && run.length < account.sessions.length;
-}
-
-/** Whether the account's latest session is not supported, so that it has no return at all. */
-export const latestUnconfirmed = (account: Account): boolean => account.sessions.length > 0 && !account.sessions[account.sessions.length - 1].supported;
-
-/**
- * The first session from which every account with a value is supported up to its latest session,
- * so a return of the total never crosses an unsupported value and no account joins inside it.
- * Null when an account's latest session is not supported, or none has a session. An account that
- * has never held anything adds nothing on any session, so it does not move the date.
- */
-export function totalReturnFrom(accounts: Account[]): string | null {
-  let from: string | null = null;
-  for (const account of accounts) {
-    if (account.sessions.length === 0) continue;
-    const run = supportedRun(account.sessions);
-    if (run.length === 0) return null;
-    if (account.sessions.every((point) => point.value === 0)) continue;
-    if (from === null || run[0].date > from) from = run[0].date;
-  }
-  return from ?? accounts.flatMap((account) => account.sessions.slice(0, 1).map((point) => point.date)).sort()[0] ?? null;
-}
-
-/** The accounts counted in a total at a value older than the total's latest session, out of all of them. */
-export type OlderValues = { accounts: number; of: number; oldest: string };
-
-/** How many of the accounts have no session, so no value a total could count. */
-export const notCountedIn = (accounts: Account[]): number => accounts.filter((account) => account.sessions.length === 0).length;
-
-/** Null when every account with a session has one on the latest session of them all. */
-export function olderValuesIn(accounts: Account[]): OlderValues | null {
-  const newest = accounts.flatMap((account) => (account.sessions.length > 0 ? [account.sessions[account.sessions.length - 1].date] : []));
-  if (newest.length === 0) return null;
-  const last = newest.reduce((a, b) => (a > b ? a : b));
-  const older = newest.filter((date) => date < last);
-  return older.length === 0 ? null : { accounts: older.length, of: accounts.length, oldest: older.reduce((a, b) => (a < b ? a : b)) };
-}
-
-/** The accounts whose money is real: the only ones a total may add. */
+/** The accounts whose money is real: the only ones a share is of. */
 export const realAccounts = (accounts: Account[]): Account[] => accounts.filter((account) => !account.paper);
 
 /** One row's figures in the accounts table. A figure that depends on a missing fact is null, never 0. */
@@ -208,12 +111,11 @@ export type AccountFigures = {
   return_from: string | null;
 };
 
-/** The figures of an account, or of one part of it when `part` is given. */
-export function accountFigures(account: Account, part?: AccountPart): AccountFigures {
-  const sessions = part ? part.sessions : account.sessions;
-  const held = part ? account.holdings.filter((holding) => holding.deployment_id === part.deployment_id) : account.holdings;
-  // A part's values are the runner's own. An account's returns keep to the sessions its records support.
-  const run = part ? part.sessions : supportedRun(account.sessions);
+/** The figures of an account. */
+export function accountFigures(account: Account): AccountFigures {
+  const { sessions, holdings: held } = account;
+  // Returns keep to the sessions the account's records support.
+  const run = supportedRun(sessions);
   const performance = performanceOf(run);
   const total = sessions.length > 0 ? sessions[sessions.length - 1].value : null;
   const whole = total !== null && total > 0 ? total : null;
@@ -234,10 +136,7 @@ export function accountFigures(account: Account, part?: AccountPart): AccountFig
   };
 }
 
-/** How many deployments are running in the account. */
-export const deploymentsIn = (account: Account): number => account.parts.filter((part) => part.kind === "deployment").length;
-
-export const ACCOUNT_SORTS = ["name", "total", "holdings", "invested", "today", "yield", "since_start", "spy", "deployments"] as const;
+export const ACCOUNT_SORTS = ["name", "total", "holdings", "invested", "today", "yield", "since_start", "spy"] as const;
 export type AccountSortField = (typeof ACCOUNT_SORTS)[number];
 export type AccountSort = { field: AccountSortField; direction: "asc" | "desc" };
 /** The table opens with the largest account first. */
@@ -245,7 +144,6 @@ export const FIRST_SORT: AccountSort = { field: "total", direction: "desc" };
 
 function sortValue(account: Account, field: AccountSortField): number | string | null {
   if (field === "name") return account.name.toLowerCase();
-  if (field === "deployments") return deploymentsIn(account);
   return accountFigures(account)[field];
 }
 

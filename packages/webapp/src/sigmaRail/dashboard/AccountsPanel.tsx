@@ -1,9 +1,7 @@
 /**
- * The accounts on the Dashboard and the Accounts page (issue 1654): one table for both. The
- * Dashboard shows every account under a heading that opens the Accounts page; the page adds a
- * search, a broker filter and each account's count of deployments.
+ * The Accounts page's list (issue 1654): the stored accounts in one table, with a search, a broker
+ * filter and when they were last synced. Nothing of a deployed strategy is here.
  */
-import { Link } from "react-router-dom";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Input } from "@sb/webapp-core/components/ui/input";
@@ -13,10 +11,9 @@ import { TryAgainButton } from "../components/TryAgainButton";
 import { formatDate, formatDateTime } from "../lib/format";
 import { accountMatches, brokersOf } from "./accountBook";
 import { AccountsTable } from "./AccountsTable";
-import { setAccountsView, useAccountsView, type Opened } from "./accountsView";
+import { setAccountsView, useAccountsView } from "./accountsView";
 import { useAccounts } from "./useAccounts";
 
-export const PAPER_NOT_IN_TOTALS = "Paper accounts are not in the totals.";
 export const ACCOUNTS_ADDED = "Accounts are added at your brokerage connection, outside Studio, and appear here after the next sync.";
 export const NO_ACCOUNT = `No account is connected yet. ${ACCOUNTS_ADDED}`;
 export const ACCOUNTS_FAILED = "Your accounts couldn't be loaded.";
@@ -35,10 +32,10 @@ const Quiet = ({ children, testId }: { children: string; testId?: string }) => (
   </p>
 );
 
-export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"; onOpen: (opened: Opened) => void }) {
+export function AccountsPanel({ onOpen }: { onOpen: (accountId: string) => void }) {
   const { state, accounts, refusal, synced_at, priced_on, retry } = useAccounts();
   const { search, broker } = useAccountsView();
-  const foot = <Quiet testId="accounts-synced">{`${PAPER_NOT_IN_TOTALS} ${syncWords(synced_at, priced_on)}`}</Quiet>;
+  const foot = <Quiet testId="accounts-synced">{syncWords(synced_at, priced_on)}</Quiet>;
 
   if (state === "loading") return <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: retry }} />;
   if (state === "failed") {
@@ -61,22 +58,6 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
       <p data-testid="accounts-none" className="px-1 text-[12px] text-ink">
         {NO_ACCOUNT}
       </p>
-    );
-  }
-
-  if (page === "dashboard") {
-    return (
-      <Card data-testid="accounts" className="overflow-hidden p-0 shadow-none">
-        <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
-          <h3 className="text-[13px] font-semibold">
-            <Link to="../accounts" relative="path" className="inline-flex min-h-10 items-center underline-offset-2 hover:underline sm:min-h-0">
-              Accounts ({accounts.length})
-            </Link>
-          </h3>
-        </div>
-        <AccountsTable accounts={accounts} all={accounts} onOpen={onOpen} />
-        {foot}
-      </Card>
     );
   }
 
@@ -115,7 +96,7 @@ export function AccountsPanel({ page, onOpen }: { page: "dashboard" | "accounts"
           </span>
         </div>
         {shown.length > 0 ? (
-          <AccountsTable accounts={shown} all={accounts} withDeployments onOpen={onOpen} />
+          <AccountsTable accounts={shown} all={accounts} onOpen={onOpen} />
         ) : (
           <div data-testid="accounts-no-match" className="flex flex-wrap items-center gap-2 px-3 py-2 text-[12px]">
             <span>{broker ? `No ${broker} account matches “${words}”.` : `No account matches “${words}”.`}</span>

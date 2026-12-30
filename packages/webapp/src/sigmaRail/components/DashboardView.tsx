@@ -5,10 +5,10 @@ import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
-import { accountFigures, holdingFacts, latestUnconfirmed, leavesOutValues, notCountedIn, olderValuesIn, realAccounts, totalOf, totalReturnFrom, type Account, type HoldingFacts, type OlderValues } from "../dashboard/accountBook";
+import { accountFigures, holdingFacts, type Account, type HoldingFacts } from "../dashboard/accountBook";
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
-import { keyOf, type Opened } from "../dashboard/accountsView";
+import { keyOf } from "../dashboard/accountsView";
 import { holdingGain, returnsSinceStart, stopDistance, type AccountPoint, type Holding, type MarketRuleResult, type PendingOrder } from "../dashboard/deploymentBook";
 import { EXAMPLE_PAPER, exampleAlertWords, exampleDetail, type ExampleDeployment } from "../dashboard/exampleDeployment";
 import { useAccounts } from "../dashboard/useAccounts";
@@ -16,7 +16,7 @@ import { alertsNeedingWords, performanceOf, type Performance, type ValuePoint } 
 import { useDeployments, useRulesRead, type RulesRead } from "../dashboard/useDeployments";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatPercent } from "../lib/format";
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
-import { isPrivate, ownMoney, ownShares, usePrivate } from "../lib/privacy";
+import { HIDDEN, isPrivate, ownMoney, ownShares, usePrivate } from "../lib/privacy";
 import { MEASURES } from "../market/measures";
 import { Sparkline } from "../market/Sparkline";
 import type { StudioMode } from "../types";
@@ -141,7 +141,7 @@ const percentCell = (value: number | null) => (value === null ? UNKNOWN_CELL : f
 const lastOf = (points: ValuePoint[]) => points[points.length - 1]?.value ?? null;
 const shareOf = (part: number | null, whole: number | null) => (part !== null && whole !== null && whole > 0 ? part / whole : null);
 
-/** One row of a performance table: an account, a part of one, or a paper deployment. */
+/** One row of a performance table: a paper deployment. */
 type PerformanceRow = {
   id: string;
   name: ReactNode;
@@ -193,22 +193,62 @@ const NameButton = ({ children, onClick, openKey, indent = false, strong = false
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 
-/** The opened view is in the address, so Back and a reload keep it. It carries names of things only, never an amount. */
-function openedIn(params: URLSearchParams): Opened | null {
-  const account = params.get("account");
-  if (account) return { kind: "account", id: account, byHand: params.get("held") === "by-hand" };
-  const deployment = params.get("deployment");
-  return deployment ? { kind: "deployment", id: deployment } : null;
+/**
+ * The row a page has open is in the address, so Back and a reload keep it. It is the name of a
+ * thing, never an amount. Each page reads its own kind only: the Dashboard opens no account and
+ * the Accounts page no deployment.
+ */
+function useOpened(kind: "account" | "deployment") {
+  const [params, setParams] = useSearchParams();
+  // A new entry in the browser's history, so Back returns to what was open before.
+  const setOpened = (id: string | null) =>
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete(kind);
+      if (id) next.set(kind, id);
+      return next;
+    });
+  return [params.get(kind), setOpened] as const;
 }
 
-function withOpened(params: URLSearchParams, opened: Opened | null): URLSearchParams {
-  const next = new URLSearchParams(params);
-  for (const key of ["account", "held", "deployment"]) next.delete(key);
-  if (opened?.kind === "account") {
-    next.set("account", opened.id);
-    if (opened.byHand) next.set("held", "by-hand");
-  } else if (opened) next.set("deployment", opened.id);
-  return next;
+/**
+ * Focus follows the view: to the opened view's heading, and back to the row that opened it.
+ * `viewKey` is the opened view's name, null for the page's list and undefined while it loads.
+ */
+function useViewFocus(viewKey: string | null | undefined) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const navigation = useNavigationType();
+  const lastKey = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (viewKey === undefined) return;
+    const last = lastKey.current;
+    lastKey.current = viewKey;
+    if (last === viewKey || (last === undefined && viewKey === null)) return;
+    const from = last ? content.current?.querySelector<HTMLElement>(`[data-open-key="${last}"]`) : null;
+    const row = from?.matches("button, a") ? from : from?.querySelector<HTMLElement>("button, a");
+    if (row && (viewKey === null || navigation === "POP")) row.focus();
+    else if (viewKey !== null) heading.current?.focus();
+  }, [viewKey, navigation]);
+  return { heading, content };
+}
+
+/** A page's frame: its list, or the opened view under a button that goes back to the list. */
+function Page({ content, back, onBack, children }: { content: RefObject<HTMLDivElement | null>; back: string | null; onBack: () => void; children: ReactNode }) {
+  const hidden = usePrivate();
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+      {/* Remounted when Private changes, so no cell keeps an amount it drew before. */}
+      <div ref={content} key={hidden ? "private" : "open"} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
+        {back ? (
+          <Button type="button" onClick={onBack} variant="outline" size="sm" className="h-10 sm:h-7">
+            {back}
+          </Button>
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
 }
 
 const detailOptions = (deploymentId: string) => ({
@@ -281,7 +321,7 @@ function realRows(deployments: PaperDeployment[], nameOf: (d: PaperDeployment) =
   return deployments.map((d) => ({
     id: d.deployment_id,
     name: (
-      <div className="min-w-56 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3" data-open-key={keyOf({ kind: "deployment", id: d.deployment_id })}>
+      <div className="min-w-56 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3" data-open-key={keyOf("deployment", d.deployment_id)}>
         <DeploymentRow deployment={d} name={nameOf(d)} selected={false} onSelect={() => onOpen(d.deployment_id)} />
         <RowFacts deployment={d} />
       </div>
@@ -296,7 +336,7 @@ function exampleRows(deployments: ExampleDeployment[], onOpen: (id: string) => v
   return deployments.map((d) => ({
     id: d.deployment_id,
     name: (
-      <NameButton openKey={keyOf({ kind: "deployment", id: d.deployment_id })} onClick={() => onOpen(d.deployment_id)}>
+      <NameButton openKey={keyOf("deployment", d.deployment_id)} onClick={() => onOpen(d.deployment_id)}>
         {d.strategy}
       </NameButton>
     ),
@@ -313,83 +353,7 @@ const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
   </div>
 );
 
-/** The accounts together. Returns have deposits and withdrawals taken out. */
-/** How old the values are that a total counts for accounts with no value on its latest session. */
-export const olderValuesWords = (older: OlderValues): string =>
-  older.accounts === 1 ? `1 account is counted at an older value, from ${formatDate(older.oldest)}.` : `${older.accounts} accounts are counted at older values; each row shows its date.`;
-
-export function notCountedWords(missing: number, of: number): string {
-  // Nothing can be counted: there is no total to be left out of.
-  if (missing === of) return of === 1 ? "This account has no value yet." : "No account has a value yet.";
-  return missing === 1 ? "1 account has no value yet and is left out." : `${missing} accounts have no value yet and are left out.`;
-}
-
-/** Said under the total when a counted account has a daily value its return can't include. */
-export const UNCONFIRMED_WORDS = "A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.";
-export const LEFT_OUT_WORDS = "Returns leave out earlier days whose daily value doesn't match the account's own records.";
-
-function Total({ accounts }: { accounts: Account[] }) {
-  const all = totalOf(accounts);
-  // The value is the latest of every session; a return keeps to the sessions every account's records support.
-  const from = totalReturnFrom(accounts);
-  const points = from === null ? [] : all.filter((point) => point.date >= from);
-  const leftOut = accounts.some(leavesOutValues);
-  const unconfirmed = accounts.some(latestUnconfirmed);
-  const older = olderValuesIn(accounts);
-  // An account with no stored value adds nothing, so the total is named as the part it is.
-  const missing = notCountedIn(accounts);
-  const totalLabel = missing > 0 && missing < accounts.length ? `Total value, ${accounts.length - missing} of ${accounts.length} accounts` : "Total value";
-  const performance = performanceOf(points);
-  const value = all.length > 0 ? all[all.length - 1].value : null;
-  const last = all[all.length - 1];
-  const before = points.length > 1 ? points[points.length - 2] : undefined;
-  const change = last && before && last.net_deposits !== null ? last.value - before.value - last.net_deposits : null;
-  const changeNote = change === null || isPrivate() ? undefined : `${ownMoney(change, { digits: 0, sign: "always" })}, not counting deposits and withdrawals.`;
-  // The session's date is in the label, so an older day is never read as today.
-  const sessionLabel = last ? `${LAST_SESSION}, ${formatDate(last.date)}` : LAST_SESSION;
-  return (
-    <Part
-      title="All accounts"
-      description={
-        <>
-          Paper deployments are not part of this total.
-          {changeNote ? ` ${LAST_SESSION}: ${changeNote}` : ""} SPY returned {percentCell(performance.spy_since_start)} over the same dates. Returns leave out deposits and
-          withdrawals.
-        </>
-      }
-      testId="total"
-    >
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-1 px-3 py-1.5 sm:flex sm:flex-wrap sm:gap-x-10">
-        <Figure label={totalLabel} value={value === null ? UNKNOWN_CELL : ownMoney(value, { digits: 0 })} />
-        <Figure label={sessionLabel} value={percentCell(performance.today)} />
-        <Figure label={points[0] ? `Return since ${formatDate(points[0].date)}` : "Return"} value={percentCell(performance.since_start)} />
-        <Figure label="SPY, same dates" value={percentCell(performance.spy_since_start)} />
-      </dl>
-      {older ? (
-        <p data-testid="total-older" className="px-3 pb-1.5 text-[11px] text-ink-muted">
-          {olderValuesWords(older)}
-        </p>
-      ) : null}
-      {unconfirmed ? (
-        <p data-testid="total-unconfirmed" className="px-3 pb-1.5 text-[11px] text-ink-muted">
-          {UNCONFIRMED_WORDS}
-        </p>
-      ) : null}
-      {leftOut ? (
-        <p data-testid="total-left-out" className="px-3 pb-1.5 text-[11px] text-ink-muted">
-          {LEFT_OUT_WORDS}
-        </p>
-      ) : null}
-      {missing > 0 ? (
-        <p data-testid="total-missing" className="px-3 pb-1.5 text-[11px] text-ink-muted">
-          {notCountedWords(missing, accounts.length)}
-        </p>
-      ) : null}
-    </Part>
-  );
-}
-
-function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: string) => void, onOpenDeployment: (deploymentId: string) => void): GridColumn<HoldingFacts>[] {
+function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: string) => void): GridColumn<HoldingFacts>[] {
   const columns: GridColumn<HoldingFacts>[] = [
     {
       id: "symbol",
@@ -397,19 +361,6 @@ function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: 
       accessor: (row) => row.symbol,
       always: true,
       cell: (row) => (row.symbol === null ? UNKNOWN_CELL : <TickerLink ticker={row.symbol} asOf={asOf} onOpen={onOpen} className="inline-flex min-h-10 items-center sm:min-h-0" />),
-    },
-    {
-      id: "held",
-      label: "Held by",
-      accessor: (row) => row.held_by,
-      cell: (row) =>
-        row.deployment_id === null ? (
-          "By hand"
-        ) : (
-          <NameButton openKey={keyOf({ kind: "deployment", id: row.deployment_id })} onClick={() => onOpenDeployment(row.deployment_id!)}>
-            {row.held_by ?? "Strategy not recorded"}
-          </NameButton>
-        ),
     },
     { id: "value", label: "Value", accessor: (row) => row.value, align: "right", cell: (row) => (row.value === null ? UNKNOWN_CELL : ownMoney(row.value, { digits: 0 })) },
     { id: "share", label: "Share of the account", accessor: (row) => row.share, align: "right", cell: (row) => (row.share === null ? UNKNOWN_CELL : formatPercent(row.share, { digits: 1 })) },
@@ -422,38 +373,29 @@ function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: 
   return isPrivate() ? columns.filter((column) => column.id !== "value") : columns;
 }
 
-/** Every holding of one account, with or without a deployment on it; or only those held by hand. */
-function AccountHoldings({ account, synced, pricedOn, byHand, asOf, heading, onOpenDeployment }: { account: Account; synced: string; pricedOn: string | null; byHand: boolean; asOf: string; heading: Heading; onOpenDeployment: (deploymentId: string) => void }) {
+/** Every holding of one account, its cash and when it was last synced. */
+function AccountHoldings({ account, synced, pricedOn, asOf, heading }: { account: Account; synced: string; pricedOn: string | null; asOf: string; heading: Heading }) {
   const [look, setLook] = useState<string | null>(null);
-  const rows = holdingFacts(account, byHand);
-  const open = useRef(onOpenDeployment);
-  open.current = onOpenDeployment;
-  const columns = useMemo(() => holdingColumns(asOf, pricedOn, setLook, (id) => open.current(id)), [asOf, pricedOn]);
-  const value = lastOf(account.sessions);
-  const cashShare = shareOf(account.cash, value);
+  const rows = holdingFacts(account);
+  const columns = useMemo(() => holdingColumns(asOf, pricedOn, setLook), [asOf, pricedOn]);
+  const cashShare = shareOf(account.cash, lastOf(account.sessions));
+  // With Private on the share stands for the amount; cash that has no share to show is hidden, not unknown.
   const cash =
-    account.cash === null || (isPrivate() && cashShare === null)
+    account.cash === null
       ? "Cash is unknown."
       : isPrivate()
-        ? `Cash is ${formatPercent(cashShare!, { digits: 1 })} of the account.`
+        ? `Cash is ${cashShare === null ? HIDDEN.toLowerCase() : `${formatPercent(cashShare, { digits: 1 })} of the account`}.`
         : `Cash is ${ownMoney(account.cash, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
   return (
     <>
-      <Part
-        heading={heading}
-        title={byHand ? `${account.name}: held by hand` : account.name}
-        description={byHand ? "Holdings that no deployment bought." : "Every holding, whether a deployment bought it or you did."}
-        testId="account-holdings"
-      >
-        {byHand ? null : (
-          <dl data-testid="account-figures" className="grid grid-cols-3 gap-x-4 gap-y-1 border-b px-3 py-1.5 sm:hidden">
-            {ACCOUNT_FIGURES.filter((column) => !column.phone).map((column) => (
-              <Figure key={column.label} label={column.label} value={column.cell(accountFigures(account), null, null)} />
-            ))}
-          </dl>
-        )}
+      <Part heading={heading} title={account.name} testId="account-holdings">
+        <dl data-testid="account-figures" className="grid grid-cols-3 gap-x-4 gap-y-1 border-b px-3 py-1.5 sm:hidden">
+          {ACCOUNT_FIGURES.filter((column) => !column.phone).map((column) => (
+            <Figure key={column.label} label={column.label} value={column.cell(accountFigures(account), null, null)} />
+          ))}
+        </dl>
         <DataTable rows={rows} columns={columns} viewId="dashboard-account-holdings" getRowId={(row) => row.key} {...TABLE} />
-        {byHand ? null : <p className="border-t px-3 py-1 text-[12px] text-ink-muted">{cash}</p>}
+        <p data-testid="account-cash" className="border-t px-3 py-1 text-[12px] text-ink-muted">{cash}</p>
         <p data-testid="account-synced" className="border-t px-3 py-1 text-[11px] text-ink-muted">{synced}</p>
       </Part>
       {look ? (
@@ -576,152 +518,132 @@ function ExampleDetail({ deploymentId, heading }: { deploymentId: string; headin
   );
 }
 
-export function DashboardView({
-  page = "dashboard",
-  asOf,
-  onModeChange,
-}: {
-  /** The Accounts page is the accounts table alone, with its search; an opened row is the same view on both. */
-  page?: "dashboard" | "accounts";
-  /** The latest stored session: the date a symbol's stock view opens on. */
-  asOf: string;
-  onModeChange: (mode: StudioMode) => void;
-}) {
+/** The Accounts page: the stored accounts, and one account's holdings when its row is opened. Nothing of a deployment. */
+function AccountsPage({ asOf }: { asOf: string }) {
+  const read = useAccounts();
+  const [opened, setOpened] = useOpened("account");
+  const account = opened ? read.accounts.find((a) => a.account_id === opened) : undefined;
+  // An account named in the address before the accounts have loaded.
+  const waiting = opened !== null && read.state === "loading";
+  const { heading, content } = useViewFocus(waiting ? undefined : account ? keyOf("account", account.account_id) : null);
+  return (
+    <Page content={content} back={account || waiting ? "All accounts" : null} onBack={() => setOpened(null)}>
+      {waiting ? (
+        <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: read.retry }} />
+      ) : account ? (
+        <AccountHoldings account={account} synced={syncWords(read.synced_at, read.priced_on)} pricedOn={read.priced_on} asOf={asOf} heading={heading} />
+      ) : (
+        <AccountsPanel onOpen={setOpened} />
+      )}
+    </Page>
+  );
+}
+
+/** The Dashboard: the deployed strategies, and one deployment's detail when its row is opened. No account is here. */
+function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) => void }) {
   // The same paper deployments, read the same way, as Deploy's monitor (#896): one status for both.
   const { query: deploymentsQuery, runsQuery, deployments, nameOf } = useDeployments();
   const readiness = usePaperReadiness(runsQuery.data);
-  const hidden = usePrivate();
-  const accountsRead = useAccounts();
-  const { accounts } = accountsRead;
-  const [params, setParams] = useSearchParams();
-  const opened = openedIn(params);
-  // A new entry in the browser's history, so Back returns to what was open before.
-  const setOpened = (next: Opened | null) => setParams((current) => withOpened(current, next));
+  const [opened, openDeployment] = useOpened("deployment");
   // The list's first-load state (#1000); a failed refetch keeps the rows on screen.
   const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your paper deployments" });
   const none = deploymentsStatus.kind === "ready" && deployments.length === 0;
   const running = deployments.filter((d) => d.holds_slot);
   const stopped = deployments.filter((d) => !d.holds_slot);
-  const openDeployment = (id: string) => setOpened({ kind: "deployment", id });
-  const real = opened?.kind === "deployment" ? deployments.find((d) => d.deployment_id === opened.id) : undefined;
+  const real = opened ? deployments.find((d) => d.deployment_id === opened) : undefined;
   // The example paper rows open only while no deployment exists.
-  const example = opened?.kind === "deployment" && !real && none && exampleDetail(opened.id) ? opened.id : null;
-  const account = opened?.kind === "account" ? accounts.find((a) => a.account_id === opened.id) : undefined;
+  const example = opened && !real && none && exampleDetail(opened) ? opened : null;
   // A deployment named in the address before the list has loaded.
-  const waitingDeployment = opened?.kind === "deployment" && !real && !example && deploymentsStatus.kind !== "ready";
-  // The same for an account named in the address before the accounts have loaded.
-  const waitingAccount = opened?.kind === "account" && accountsRead.state === "loading";
-  const waiting = waitingDeployment || waitingAccount;
-  const shown = real || example || account || waiting ? opened : null;
-
-  // Focus follows the view: to the opened view's heading, and back to the row that opened it.
-  const heading = useRef<HTMLHeadingElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const navigation = useNavigationType();
-  const viewKey = waiting ? undefined : shown ? keyOf(shown) : null;
-  const lastKey = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    if (viewKey === undefined) return;
-    const last = lastKey.current;
-    lastKey.current = viewKey;
-    if (last === viewKey || (last === undefined && viewKey === null)) return;
-    const from = last ? content.current?.querySelector<HTMLElement>(`[data-open-key="${last}"]`) : null;
-    const row = from?.matches("button, a") ? from : from?.querySelector<HTMLElement>("button, a");
-    if (row && (viewKey === null || navigation === "POP")) row.focus();
-    else if (viewKey !== null) heading.current?.focus();
-  }, [viewKey, navigation]);
-
+  const waiting = opened !== null && !real && !example && deploymentsStatus.kind !== "ready";
+  const shown = real || example || waiting ? opened : null;
+  const { heading, content } = useViewFocus(waiting ? undefined : shown ? keyOf("deployment", shown) : null);
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      {/* Remounted when Private changes, so no cell keeps an amount it drew before. */}
-      <div ref={content} key={hidden ? "private" : "open"} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
-        {shown ? (
-          <Button type="button" onClick={() => setOpened(null)} variant="outline" size="sm" className="h-10 sm:h-7">
-            All accounts and deployments
-          </Button>
-        ) : null}
-        {waitingAccount ? (
-          <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: accountsRead.retry }} />
-        ) : waitingDeployment ? (
-          <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
-        ) : real ? (
-          <RealDetail deployment={real} name={nameOf(real)} heading={heading} />
-        ) : example ? (
-          <ExampleDetail deploymentId={example} heading={heading} />
-        ) : account && opened?.kind === "account" ? (
-          <AccountHoldings account={account} synced={syncWords(accountsRead.synced_at, accountsRead.priced_on)} pricedOn={accountsRead.priced_on} byHand={opened.byHand} asOf={asOf} heading={heading} onOpenDeployment={openDeployment} />
-        ) : page === "accounts" ? (
-          <AccountsPanel page="accounts" onOpen={setOpened} />
-        ) : (
-          <>
-            {/* Real alerts only: with no deployment there is nothing it could list. */}
-            {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
+    <Page content={content} back={shown ? "All deployments" : null} onBack={() => openDeployment(null)}>
+      {waiting ? (
+        <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
+      ) : real ? (
+        <RealDetail deployment={real} name={nameOf(real)} heading={heading} />
+      ) : example ? (
+        <ExampleDetail deploymentId={example} heading={heading} />
+      ) : (
+        <>
+      {/* Real alerts only: with no deployment there is nothing it could list. */}
+      {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
 
-            {/* Real money only: a paper account is never in a total. No total without a real account: the accounts part says why. */}
-            {realAccounts(accounts).length > 0 ? <Total accounts={realAccounts(accounts)} /> : null}
-            <AccountsPanel page="dashboard" onOpen={setOpened} />
+      {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}
+      {deploymentsStatus.kind === "ready" && running.length > 0 ? (
+        <Part title="Paper deployments" description="Paper deployments trade no real money." testId="dashboard-deployments-part">
+          <div data-testid="dashboard-deployments">
+            <PerformanceTable rows={realRows(running, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper" withState={false} />
+          </div>
+        </Part>
+      ) : (
+        <PartLine title="Paper deployments" testId="dashboard-deployments-part">
+          <About what="Paper deployments">Paper deployments trade no real money.</About>
+          {deploymentsStatus.kind !== "ready" ? (
+            <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
+          ) : deployments.length > 0 ? (
+            <Said>No paper deployment is running.</Said>
+          ) : (
+            <>
+              <Said>No paper deployment yet.</Said>
+              {readiness.kind === "closed" ? (
+                // The runs and what each still needs are on Deploy (#949 point 2).
+                <>
+                  <span data-testid="paper-closed" className="text-ink">
+                    {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
+                  </span>
+                  <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm" className="h-10 sm:h-7">
+                    Choose a run on Deploy
+                  </Button>
+                </>
+              ) : readiness.kind === "unknown" ? (
+                <span data-testid="paper-closed" className="text-ink">{readiness.text}</span>
+              ) : readiness.kind === "checking" ? (
+                <span data-testid="paper-checking" className="text-ink-muted">{READINESS_CHECKING}</span>
+              ) : (
+                <Button type="button" onClick={() => onModeChange("deploy")} size="sm" className="h-10 sm:h-7">
+                  Go to Deploy
+                </Button>
+              )}
+            </>
+          )}
+        </PartLine>
+      )}
+      {stopped.length > 0 ? (
+        <Part quiet title="Stopped paper deployments" testId="dashboard-stopped">
+          <PerformanceTable rows={realRows(stopped, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper-stopped" withState={false} />
+        </Part>
+      ) : null}
 
-            {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}
-            {deploymentsStatus.kind === "ready" && running.length > 0 ? (
-              <Part title="Paper deployments" description="Paper deployments trade no real money, so they are never in the total or in an account's value." testId="dashboard-deployments-part">
-                <div data-testid="dashboard-deployments">
-                  <PerformanceTable rows={realRows(running, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper" withState={false} />
-                </div>
-              </Part>
-            ) : (
-              <PartLine title="Paper deployments" testId="dashboard-deployments-part">
-                <About what="Paper deployments">Paper deployments trade no real money, so they are never in the total or in an account's value.</About>
-                {deploymentsStatus.kind !== "ready" ? (
-                  <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
-                ) : deployments.length > 0 ? (
-                  <Said>No paper deployment is running.</Said>
-                ) : (
-                  <>
-                    <Said>No paper deployment yet.</Said>
-                    {readiness.kind === "closed" ? (
-                      // The runs and what each still needs are on Deploy (#949 point 2).
-                      <>
-                        <span data-testid="paper-closed" className="text-ink">
-                          {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
-                        </span>
-                        <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm" className="h-10 sm:h-7">
-                          Choose a run on Deploy
-                        </Button>
-                      </>
-                    ) : readiness.kind === "unknown" ? (
-                      <span data-testid="paper-closed" className="text-ink">{readiness.text}</span>
-                    ) : readiness.kind === "checking" ? (
-                      <span data-testid="paper-checking" className="text-ink-muted">{READINESS_CHECKING}</span>
-                    ) : (
-                      <Button type="button" onClick={() => onModeChange("deploy")} size="sm" className="h-10 sm:h-7">
-                        Go to Deploy
-                      </Button>
-                    )}
-                  </>
-                )}
-              </PartLine>
-            )}
-            {stopped.length > 0 ? (
-              <Part quiet title="Stopped paper deployments" testId="dashboard-stopped">
-                <PerformanceTable rows={realRows(stopped, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper-stopped" withState={false} />
-              </Part>
-            ) : null}
-
-            {none ? (
-              // Example rows only while no deployment exists: once one does, its row says what is not available.
-              <>
-                <p data-testid="paper-example-lead" className="px-1 text-[11px] text-ink">{PAPER_EXAMPLE_LEAD}</p>
-                <Part example title="Example paper deployments" testId="example-paper">
-                  <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => d.running), openDeployment)} first="Deployment" viewId="dashboard-example-paper" />
-                </Part>
-                <Part example quiet title="Example stopped paper deployments" testId="example-stopped">
-                  <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => !d.running), openDeployment)} first="Deployment" viewId="dashboard-example-stopped" />
-                </Part>
-              </>
-            ) : null}
-          </>
-        )}
-      </div>
-    </div>
+      {none ? (
+        // Example rows only while no deployment exists: once one does, its row says what is not available.
+        <>
+          <p data-testid="paper-example-lead" className="px-1 text-[11px] text-ink">{PAPER_EXAMPLE_LEAD}</p>
+          <Part example title="Example paper deployments" testId="example-paper">
+            <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => d.running), openDeployment)} first="Deployment" viewId="dashboard-example-paper" />
+          </Part>
+          <Part example quiet title="Example stopped paper deployments" testId="example-stopped">
+            <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => !d.running), openDeployment)} first="Deployment" viewId="dashboard-example-stopped" />
+          </Part>
+        </>
+      ) : null}
+        </>
+      )}
+    </Page>
   );
+}
+
+export function DashboardView({
+  page = "dashboard",
+  asOf,
+  onModeChange,
+}: {
+  /** Two pages that share nothing but their frame: the Dashboard is the deployed strategies, Accounts the stored accounts. */
+  page?: "dashboard" | "accounts";
+  /** The latest stored session: the date a symbol's stock view opens on. */
+  asOf: string;
+  onModeChange: (mode: StudioMode) => void;
+}) {
+  return page === "accounts" ? <AccountsPage asOf={asOf} /> : <DeploymentsPage onModeChange={onModeChange} />;
 }

@@ -12,7 +12,7 @@ import { ApiError } from "../api/httpErrors";
 import { setAccountsView } from "../dashboard/accountsView";
 import { setPrivate } from "../lib/privacy";
 import { EXAMPLE_BOOK } from "../dashboard/exampleDeployment";
-import { DashboardView, notCountedWords, PAPER_EXAMPLE_LEAD } from "./DashboardView";
+import { DashboardView, PAPER_EXAMPLE_LEAD } from "./DashboardView";
 
 jest.mock("../api/live");
 jest.mock("../api/backtests");
@@ -24,17 +24,15 @@ jest.mock("../api/paperDeployments", () => ({
 
 jest.mock("../api/accounts");
 
-// Stored accounts are linked to no deployment: no part under an account, every holding by hand.
-const byHand = (account: Account): Account => ({ ...account, parts: [], holdings: account.holdings.map((holding) => ({ ...holding, deployment_id: null })) });
 const STORED: accountsApi.StoredAccounts = {
   refusal: null,
   synced_at: "2026-12-29T19:45:02",
   priced_on: "2026-12-28",
   // Beta's one holding was bought for 1,000 and rose 2.0% on its last session.
-  accounts: [byHand(ALPHA), byHand({ ...BETA, holdings: [{ ...BETA.holdings[0], cost: 1000, today: 0.02 }] }), byHand(GAMMA)],
+  accounts: [ALPHA, { ...BETA, holdings: [{ ...BETA.holdings[0], cost: 1000, today: 0.02 }] }, GAMMA],
 };
-const SYNCED = "Paper accounts are not in the totals. Last synced 29 Dec 2026, 19:45. Holdings are valued at the close on 28 Dec 2026.";
-const unknownHolding = { today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null, deployment_id: null };
+const SYNCED = "Last synced 29 Dec 2026, 19:45. Holdings are valued at the close on 28 Dec 2026.";
+const unknownHolding = { today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
 /** 1,100 after 1,000, with the last session's deposits not known; one holding has no symbol and two have no value. */
 const EPSILON: Account = {
   account_id: "e",
@@ -46,7 +44,6 @@ const EPSILON: Account = {
     { date: "2026-12-01", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
     { date: "2026-12-02", value: 1100, net_deposits: null, spy_close: 110, supported: true },
   ],
-  parts: [],
   holdings: [
     { ...unknownHolding, symbol: "DDD", value: 500, cost: 400, today: 0.02 },
     { ...unknownHolding, symbol: null, value: null },
@@ -54,7 +51,10 @@ const EPSILON: Account = {
   ],
 };
 const serveAccounts = (stored: accountsApi.StoredAccounts) => jest.mocked(accountsApi.fetchAccounts).mockImplementation(async () => stored);
-beforeEach(() => serveAccounts(STORED));
+beforeEach(() => {
+  jest.mocked(accountsApi.fetchAccounts).mockClear();
+  serveAccounts(STORED);
+});
 
 let lastClient: QueryClient;
 // Where the page is, and the router's own navigate for Back.
@@ -102,6 +102,21 @@ const RUNNING = {
 
 const running = RUNNING;
 afterEach(() => setPrivate(false));
+
+/** The Accounts page, which reads no deployment. */
+function renderAccounts(at = "/accounts") {
+  jest.mocked(paper.fetchPaperDeployments).mockReset();
+  jest.mocked(paper.fetchPaperDeployment).mockReset();
+  render(
+    <MemoryRouter initialEntries={[at]}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Where />
+        <DashboardView asOf="2026-12-23" onModeChange={jest.fn()} page="accounts" />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+const cellsOf = (row: Element) => [...row.querySelectorAll("td")].map((cell) => cell.textContent);
 
 describe("Dashboard with nothing deployed (#869)", () => {
   it("while the gate is checked, says so and doesn't send the person to Deploy (#923 review)", async () => {
@@ -179,7 +194,7 @@ describe("Dashboard: paper deployments, one row each (issue 1654)", () => {
     expect(await screen.findByTestId("dashboard-selected")).toHaveTextContent("RS leaders");
     for (const part of ["dashboard-account", "dashboard-holdings", "dashboard-orders", "dashboard-rules"]) expect(screen.getByTestId(part)).toBeInTheDocument();
     expect(screen.queryByTestId("dashboard-deployments")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "All accounts and deployments" }));
+    fireEvent.click(screen.getByRole("button", { name: "All deployments" }));
     expect(await screen.findByTestId("dashboard-deployments")).toBeInTheDocument();
     expect(screen.queryByTestId("dashboard-selected")).toBeNull();
   });
@@ -231,8 +246,10 @@ describe("Dashboard: needs you (issue 1654)", () => {
   });
 });
 
-describe("Dashboard: accounts are the stored ones, never examples (issue 1659)", () => {
-  it("with no deployment, only the paper rows are labelled examples; the total and the accounts are the stored figures", async () => {
+describe("Dashboard: the deployed strategies and no account (issue 1659)", () => {
+  const ACCOUNT_PARTS = ["accounts", "total", "accounts-table", "account-row", "accounts-synced", "accounts-added", "accounts-loading", "accounts-none", "account-holdings"];
+
+  it("with no deployment, the paper rows are labelled examples and no account, total or sync line is on the page", async () => {
     renderMonitor([]);
     expect(await screen.findByTestId("paper-example-lead")).toHaveTextContent(PAPER_EXAMPLE_LEAD);
     for (const part of ["example-paper", "example-stopped"]) {
@@ -241,156 +258,35 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
     // Two running example rows and one stopped.
     expect(within(screen.getByTestId("example-paper")).getAllByRole("button")).toHaveLength(2);
     expect(within(screen.getByTestId("example-stopped")).getAllByRole("button")).toHaveLength(1);
-    const accounts = await screen.findByTestId("accounts");
-    for (const part of [accounts, screen.getByTestId("total"), screen.getByTestId("dashboard-deployments-part")]) {
-      expect(within(part).queryByTestId("example-label")).toBeNull();
-    }
-    expect(screen.queryByTestId("accounts-example-lead")).toBeNull();
-    expect(accounts.textContent).not.toMatch(/Example/);
+    for (const part of ACCOUNT_PARTS) expect(screen.queryByTestId(part)).toBeNull();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Alpha|Beta|Gamma|All accounts|Last synced/);
   });
 
-  it("the total's return starts after a daily value the account's records don't support, and says so", async () => {
-    // Alpha's 800 on 1 Dec is not supported: the return is 3,100 over the 3,000 of 2 Dec, not over 2,800.
-    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i > 0 })) };
-    serveAccounts({ ...STORED, accounts: [alpha, BETA] });
-    renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 2 Dec 2026", "+3.3%"]]);
-    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns leave out earlier days whose daily value doesn't match the account's own records.");
-    // Every latest session is supported, so no return reads Unknown for that reason.
-    expect(within(total).queryByTestId("total-unconfirmed")).toBeNull();
-    // Alpha's own row starts on 2 Dec too: 1,000 over 900.
-    // The figure and its date stay on one line.
-    expect(within(screen.getByTestId("accounts")).getByText("+11.1% · since 2 Dec").closest("td")!.className).toContain("whitespace-nowrap");
+  it("with a deployment running it lists the deployments only, and never reads the accounts", async () => {
+    renderMonitor([running, SECOND]);
+    await screen.findByTestId("dashboard-deployments");
+    await screen.findByTestId("dashboard-stopped");
+    // What needs a person, the running deployments, then the stopped ones: the whole page, in that order.
+    expect([...document.querySelectorAll("h2, h3")].map((heading) => heading.textContent)).toEqual(["Needs you", "Paper deployments", "Stopped paper deployments"]);
+    for (const part of ACCOUNT_PARTS) expect(screen.queryByTestId(part)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Alpha|Beta|Gamma|All accounts|Last synced|\$\d/);
+    expect(accountsApi.fetchAccounts).toHaveBeenCalledTimes(0);
   });
 
-  it("the total has no return when an account's latest daily value is not supported, and still has its value", async () => {
-    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i < 2 })) };
-    serveAccounts({ ...STORED, accounts: [alpha, BETA] });
-    renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "Unknown"], ["Return", "Unknown"]]);
-    expect(within(total).getByTestId("total-unconfirmed").textContent).toBe("A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.");
-    // Alpha has no return at all, so nothing of it was left out.
-    expect(within(total).queryByTestId("total-left-out")).toBeNull();
+  it("an account named in the address opens nothing on the Dashboard", async () => {
+    renderMonitor([running], jest.fn(), undefined, "/dashboard?account=b");
+    expect(await screen.findByTestId("dashboard-deployments")).toBeInTheDocument();
+    expect(screen.queryByTestId("account-holdings")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Beta" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^All / })).toBeNull();
+    expect(accountsApi.fetchAccounts).toHaveBeenCalledTimes(0);
   });
 
-  it("both sentences show when one account's return starts later and another's latest daily value is not supported", async () => {
-    const alpha = { ...ALPHA, sessions: ALPHA.sessions.map((point, i) => ({ ...point, supported: i > 0 })) };
-    const beta = { ...BETA, sessions: BETA.sessions.map((point, i) => ({ ...point, supported: i < BETA.sessions.length - 1 })) };
-    serveAccounts({ ...STORED, accounts: [alpha, beta] });
+  it("says what a paper deployment is, with nothing of a total", async () => {
     renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    expect([...total.querySelectorAll("p[data-testid]")].map((line) => line.getAttribute("data-testid"))).toEqual(expect.arrayContaining(["total-unconfirmed", "total-left-out"]));
-    expect(within(total).getByTestId("total-unconfirmed").textContent).toBe("A return reads Unknown while the latest daily value can't be confirmed from the account's records and closing prices.");
-    expect(within(total).getByTestId("total-left-out").textContent).toBe("Returns leave out earlier days whose daily value doesn't match the account's own records.");
-  });
-
-  it("the total is the real accounts on every session any of them has, says how old an older value is, and names its latest session by its date, never today", async () => {
-    renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    // 800 + 2,000 = 2,800, then 900 + 2,100 = 3,000, then 1,000 with Beta still at its 2,100 of 2 Dec: +3.3% on the day and +10.7% in all.
-    // The paper account is in no total.
-    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures.slice(0, 3)).toEqual([["Total value", "$3,100"], ["Last session, 3 Dec 2026", "+3.3%"], ["Return since 1 Dec 2026", "+10.7%"]]);
-    expect(within(total).getByTestId("total-older").textContent).toBe("1 account is counted at an older value, from 2 Dec 2026.");
-    // Every real account has a value, so nothing is said to be left out.
-    expect(within(total).queryByTestId("total-missing")).toBeNull();
-    expect(within(total).queryByTestId("total-left-out")).toBeNull();
-    expect(within(total).queryByTestId("total-unconfirmed")).toBeNull();
-    fireEvent.click(within(total).getByRole("button", { name: "About All accounts" }));
-    expect(screen.getByTestId("about-text").textContent).toBe(
-      "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",
-    );
-    for (const part of [total, screen.getByTestId("accounts")]) expect(part.textContent).not.toMatch(/Today/);
-  });
-
-  it("says how many real accounts have no stored value and names the total as the part it is", async () => {
-    const empty: Account = { ...EPSILON, account_id: "z", name: "Zeta", sessions: [], holdings: [] };
-    serveAccounts({ ...STORED, accounts: [...STORED.accounts, empty] });
-    renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    // Alpha's 1,000 and Beta's 2,100; Zeta has no value to add. The paper account is not one of the three.
-    expect(figures[0]).toEqual(["Total value, 2 of 3 accounts", "$3,100"]);
-    expect(within(total).getByTestId("total-missing").textContent).toBe("1 account has no value yet and is left out.");
-    expect(within(total).getByTestId("total-older").textContent).toBe("1 account is counted at an older value, from 2 Dec 2026.");
-    expect(notCountedWords(2, 5)).toBe("2 accounts have no value yet and are left out.");
-    expect(notCountedWords(3, 3)).toBe("No account has a value yet.");
-  });
-
-  it("with one account and no value the total reads Unknown and says so, with no count of accounts", async () => {
-    const empty: Account = { ...EPSILON, account_id: "z", name: "Zeta", sessions: [], holdings: [] };
-    serveAccounts({ ...STORED, accounts: [empty] });
-    renderMonitor([running]);
-    const total = await screen.findByTestId("total");
-    const figures = [...total.querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures[0]).toEqual(["Total value", "Unknown"]);
-    expect(within(total).getByTestId("total-missing").textContent).toBe("This account has no value yet.");
-    expect(within(total).queryByTestId("total-older")).toBeNull();
-    expect(total.textContent).not.toMatch(/1 of 1/);
-  });
-
-  it("an account whose deposits are not known on a session makes its returns, and the total's since the start, Unknown, never 0", async () => {
-    serveAccounts({ ...STORED, accounts: [...STORED.accounts, EPSILON] });
-    renderMonitor([running]);
-    const accounts = await screen.findByTestId("accounts");
-    // 1,100 after 1,000 with the deposits of the last session not known. Three holdings, two of them with no value.
-    const row = within(accounts).getByRole("button", { name: "Epsilon" }).closest("tr")!;
-    expect([...row.querySelectorAll("td")].map((cell) => cell.textContent)).toEqual(["EpsilonSouth", "$1,100", "3", "Unknown", "Unknown · 2 Dec", "Unknown", "Unknown", "+10.0%"]);
-    // 2,800 + 1,000 = 3,800, then 3,000 + 1,100 = 4,100 with deposits not known, then 4,200 with only Alpha moving: +2.4% on the day.
-    const figures = [...screen.getByTestId("total").querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures.slice(0, 3)).toEqual([["Total value", "$4,200"], ["Last session, 3 Dec 2026", "+2.4%"], ["Return since 1 Dec 2026", "Unknown"]]);
-    expect(screen.getByTestId("total-older").textContent).toBe("2 accounts are counted at older values; each row shows its date.");
-    fireEvent.click(within(screen.getByTestId("total")).getByRole("button", { name: "About All accounts" }));
-    expect(screen.getByTestId("about-text").textContent).toBe(
-      "Paper deployments are not part of this total. Last session: +$100, not counting deposits and withdrawals. SPY returned +10.0% over the same dates. Returns leave out deposits and withdrawals.",
-    );
-  });
-
-  it("no stored account has a row under it, and the list says when it was synced", async () => {
-    renderMonitor([running]);
-    const accounts = await screen.findByTestId("accounts");
-    expect(within(accounts).getAllByTestId("account-row").map((row) => row.querySelector("td")!.textContent)).toEqual(["BetaSouth", "AlphaNorth", "GammaPaper"]);
-    expect(within(accounts).queryByTestId("account-part-row")).toBeNull();
-    expect(within(accounts).getByRole("link", { name: "Accounts (3)" })).toHaveAttribute("href", "/accounts");
-    expect(within(accounts).getByTestId("accounts-synced").textContent).toBe(SYNCED);
-  });
-
-  it("while the accounts load there is no total; a failed read says so and a retry reads them", async () => {
-    let fail = true;
-    jest.mocked(accountsApi.fetchAccounts).mockImplementation(async () => {
-      if (fail) throw new Error("no answer");
-      return STORED;
-    });
-    renderMonitor([running]);
-    expect(screen.getByTestId("accounts-loading")).toHaveTextContent("Loading your accounts");
-    expect(screen.queryByTestId("total")).toBeNull();
-    expect(await screen.findByTestId("accounts-failed")).toHaveTextContent("Your accounts couldn't be loaded.");
-    expect(screen.queryByTestId("total")).toBeNull();
-    expect(screen.queryByTestId("accounts-none")).toBeNull();
-    fail = false;
-    fireEvent.click(within(screen.getByTestId("accounts-failed")).getByRole("button", { name: "Try again" }));
-    expect(await screen.findByTestId("accounts")).toBeInTheDocument();
-    expect(screen.getByTestId("total")).toBeInTheDocument();
-  });
-
-  it("with no account stored it says so, with no total and no example account", async () => {
-    serveAccounts({ ...STORED, accounts: [] });
-    renderMonitor([running]);
-    expect(await screen.findByTestId("accounts-none")).toHaveTextContent("No account is connected yet.");
-    expect(screen.queryByTestId("total")).toBeNull();
-    expect(document.body.textContent).not.toMatch(/Example/);
-  });
-
-  it("a refusal shows the server's sentence, with no total, no count and no account", async () => {
-    serveAccounts({ refusal: "Only the owner of the workspace that these accounts belong to can see them.", synced_at: null, priced_on: null, accounts: [] });
-    renderMonitor([running]);
-    expect((await screen.findByTestId("accounts-refused")).textContent).toBe("Only the owner of the workspace that these accounts belong to can see them.");
-    expect(screen.queryByTestId("total")).toBeNull();
-    expect(screen.queryByTestId("accounts")).toBeNull();
+    fireEvent.click(within(await screen.findByTestId("dashboard-deployments-part")).getByRole("button", { name: "About Paper deployments" }));
+    expect(screen.getByTestId("about-text").textContent).toBe("Paper deployments trade no real money.");
   });
 
   it("an example deployment opens its labelled example detail", async () => {
@@ -404,29 +300,24 @@ describe("Dashboard: accounts are the stored ones, never examples (issue 1659)",
   });
 });
 
-describe("the Accounts page (issue 1654)", () => {
-  const renderAccounts = () => {
-    jest.mocked(paper.fetchPaperDeployments).mockResolvedValue([] as never);
-    render(
-      <MemoryRouter initialEntries={["/accounts"]}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <Where />
-          <DashboardView asOf="2026-12-23" onModeChange={jest.fn()} page="accounts" />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-  };
+describe("the Accounts page: the stored accounts and their holdings, and no deployment (issue 1659)", () => {
   afterEach(() => act(() => setAccountsView({ search: "", sort: { field: "total", direction: "desc" } })));
 
-  it("lists the stored accounts with their deployments counted, and no total, alerts or paper rows", async () => {
+  it("lists the stored accounts and when they were synced, with no deployment, alert, total or example", async () => {
     renderAccounts();
     const accounts = await screen.findByTestId("accounts");
-    expect(within(accounts).queryByTestId("example-label")).toBeNull();
     expect(within(accounts).getByTestId("accounts-count").textContent).toBe("");
-    // No stored account is linked to a deployment.
-    expect(within(accounts).getAllByTestId("account-row").map((row) => row.querySelector("td:last-child")!.textContent)).toEqual(["0", "0", "0"]);
+    // 2,100, then 1,000, then the paper account's 450.
+    expect(within(accounts).getAllByTestId("account-row").map((row) => cellsOf(row).slice(0, 2))).toEqual([["BetaSouth", "$2,100"], ["AlphaNorth", "$1,000"], ["GammaPaper", "$450"]]);
+    expect(within(accounts).getAllByRole("button", { name: /^Sort by / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Account", "Total", "Holdings", "Invested", "Last session", "Yield", "Return", "SPY"].map((label) => `Sort by ${label}`));
     expect(within(accounts).getByTestId("accounts-synced").textContent).toBe(SYNCED);
-    for (const part of ["total", "example-paper", "example-stopped"]) expect(screen.queryByTestId(part)).toBeNull();
+    for (const part of ["total", "account-part-row", "example-paper", "example-stopped", "example-label", "paper-example-lead", "dashboard-deployments-part", "dashboard-deployments", "dashboard-stopped", "dashboard-needs-you", "paper-closed", "paper-checking"]) {
+      expect(screen.queryByTestId(part)).toBeNull();
+    }
+    expect(document.body.textContent).not.toMatch(/deployment|strateg|Example|Held by|Needs you/i);
+    // The page reads the accounts and nothing of a deployment.
+    expect(paper.fetchPaperDeployments).toHaveBeenCalledTimes(0);
+    expect(paper.fetchPaperDeployment).toHaveBeenCalledTimes(0);
   });
 
   it("a row opens the account's view, and Back returns to the page with the search and the sort as they were", async () => {
@@ -443,56 +334,107 @@ describe("the Accounts page (issue 1654)", () => {
     expect(screen.getByTestId("accounts-count").textContent).toBe("1 of 3 accounts");
     expect(screen.getByRole("button", { name: "Sort by Last session" }).closest("th")).toHaveAttribute("aria-sort", "descending");
   });
-});
 
-describe("Dashboard: every holding in an account (issue 1654)", () => {
-  const cellsOf = (row: Element) => [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+  it("the way back is named for the accounts, and returns to them", async () => {
+    renderAccounts();
+    fireEvent.click(await screen.findByRole("button", { name: "Beta" }));
+    await screen.findByTestId("account-holdings");
+    expect(screen.queryByTestId("accounts")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "All accounts" }));
+    expect(await screen.findByTestId("accounts")).toBeInTheDocument();
+    expect(address).toBe("/accounts");
+  });
 
-  it("an account opens all its holdings, each held by hand, with the figures that are stored", async () => {
-    renderMonitor([running]);
-    fireEvent.click(within(await screen.findByTestId("accounts")).getByRole("button", { name: "Beta" }));
+  it("an account opens all its holdings with the figures that are stored, and nothing of who holds them", async () => {
+    renderAccounts();
+    fireEvent.click(await screen.findByRole("button", { name: "Beta" }));
     const holdings = await screen.findByTestId("account-holdings");
     expect(within(holdings).queryByTestId("example-label")).toBeNull();
-    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Held by", "Value", "Share of the account", "Last session, 28 Dec 2026", "Gain since bought", "SPY since the same date"]);
+    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Value", "Share of the account", "Last session, 28 Dec 2026", "Gain since bought", "SPY since the same date"]);
     const link = within(holdings).getByRole("link", { name: "CCC" });
     expect(link.getAttribute("href")).toMatch(/CCC/);
     // 1,050 of 2,100; bought for 1,000, so +5.0%; no purchase date is stored, so no SPY comparison.
-    expect(cellsOf(link.closest("tr")!)).toEqual(["CCC", "By hand", "$1,050", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
-    expect(holdings).toHaveTextContent("Cash is $1,050, 50.0% of the account.");
-    expect(within(holdings).getByTestId("account-synced").textContent).toBe(SYNCED.replace("Paper accounts are not in the totals. ", ""));
-    expect(link.closest("tr")!.textContent).not.toMatch(/buy|sell/i);
+    expect(cellsOf(link.closest("tr")!)).toEqual(["CCC", "$1,050", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
+    expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is $1,050, 50.0% of the account.");
+    expect(within(holdings).getByTestId("account-synced").textContent).toBe(SYNCED);
+    expect(holdings.textContent).not.toMatch(/buy|sell|deployment|held by|by hand/i);
   });
 
   it("a holding with no symbol or no value reads Unknown, with no link and no 0", async () => {
     serveAccounts({ ...STORED, accounts: [EPSILON] });
-    renderMonitor([running]);
-    fireEvent.click(within(await screen.findByTestId("accounts")).getByRole("button", { name: "Epsilon" }));
+    renderAccounts();
+    fireEvent.click(await screen.findByRole("button", { name: "Epsilon" }));
     const holdings = await screen.findByTestId("account-holdings");
     const rows = [...holdings.querySelectorAll("tbody tr")].map(cellsOf);
     // 500 of 1,100 is 45.5%; bought for 400, so +25.0%.
     expect(rows).toEqual([
-      ["DDD", "By hand", "$500", "45.5%", "+2.0%", "+25.0%", "Unknown"],
-      ["Unknown", "By hand", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
-      ["OPT", "By hand", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["DDD", "$500", "45.5%", "+2.0%", "+25.0%", "Unknown"],
+      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
     ]);
     expect(within(holdings).getAllByRole("link").map((link) => link.textContent)).toEqual(["DDD", "OPT"]);
-    expect(holdings).toHaveTextContent("Cash is unknown.");
+    expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is unknown.");
   });
 
-  it("an account named in the address waits for the accounts, then opens; a name not stored opens nothing", async () => {
-    renderMonitor([running], jest.fn(), undefined, "/dashboard?account=b");
+  it("an account named in the address waits for the accounts, then opens; a name not stored, or a deployment, opens nothing", async () => {
+    renderAccounts("/accounts?account=b");
     expect(screen.getByTestId("accounts-loading")).toHaveTextContent("Loading your accounts");
     expect(await screen.findByRole("heading", { name: "Beta" })).toBeInTheDocument();
-    cleanup();
-    renderMonitor([running], jest.fn(), undefined, "/dashboard?account=example-brokerage");
-    expect(await screen.findByTestId("accounts")).toBeInTheDocument();
-    expect(screen.queryByTestId("account-holdings")).toBeNull();
+    for (const at of ["/accounts?account=example-brokerage", "/accounts?deployment=dep-1", "/accounts?deployment=example-breakout"]) {
+      cleanup();
+      renderAccounts(at);
+      expect(await screen.findByTestId("accounts")).toBeInTheDocument();
+      expect(screen.queryByTestId("account-holdings")).toBeNull();
+      expect(screen.queryByTestId("dashboard-selected")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^All / })).toBeNull();
+    }
+  });
+
+  it("the opened account is in the address: Back returns to the list, with the focus on the heading and then on the row", async () => {
+    renderAccounts();
+    await screen.findByTestId("accounts");
+    expect(address).toBe("/accounts");
+    fireEvent.click(screen.getByRole("button", { name: "Beta" }));
+    expect(address).toBe("/accounts?account=b");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Beta" })).toHaveFocus());
+    act(() => void go(-1));
+    const accounts = await screen.findByTestId("accounts");
+    expect(address).toBe("/accounts");
+    await waitFor(() => expect(within(accounts).getByRole("button", { name: "Beta" })).toHaveFocus());
+  });
+
+  it("while the accounts load it says so; a failed read says so and a retry reads them", async () => {
+    let fail = true;
+    jest.mocked(accountsApi.fetchAccounts).mockImplementation(async () => {
+      if (fail) throw new Error("no answer");
+      return STORED;
+    });
+    renderAccounts();
+    expect(screen.getByTestId("accounts-loading")).toHaveTextContent("Loading your accounts");
+    expect(await screen.findByTestId("accounts-failed")).toHaveTextContent("Your accounts couldn't be loaded.");
+    expect(screen.queryByTestId("accounts-none")).toBeNull();
+    fail = false;
+    fireEvent.click(within(screen.getByTestId("accounts-failed")).getByRole("button", { name: "Try again" }));
+    expect(within(await screen.findByTestId("accounts")).getAllByTestId("account-row")).toHaveLength(3);
+  });
+
+  it("with no account stored it says so, with no example account", async () => {
+    serveAccounts({ ...STORED, accounts: [] });
+    renderAccounts();
+    expect(await screen.findByTestId("accounts-none")).toHaveTextContent("No account is connected yet.");
+    expect(screen.queryByTestId("accounts")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Example/);
+  });
+
+  it("a refusal shows the server's sentence and no account", async () => {
+    serveAccounts({ refusal: "Only the owner of the workspace that these accounts belong to can see them.", synced_at: null, priced_on: null, accounts: [] });
+    renderAccounts();
+    expect((await screen.findByTestId("accounts-refused")).textContent).toBe("Only the owner of the workspace that these accounts belong to can see them.");
+    expect(screen.queryByTestId("accounts")).toBeNull();
   });
 });
 
 describe("Dashboard: the designer's findings (issue 1654)", () => {
-  const openAccount = async () => fireEvent.click(within(await screen.findByTestId("accounts")).getByRole("button", { name: "Beta" }));
-
   it("Needs you is not shown while no deployment exists, and example rows say their alerts are examples", async () => {
     renderMonitor([]);
     const paperRows = await screen.findByTestId("example-paper");
@@ -521,17 +463,17 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
     expect(within(heading).queryByRole("button")).toBeNull();
   });
 
-  it("the opened view is in the address: Back returns to the list, with the focus on the heading and then on the row", async () => {
+  it("the opened deployment is in the address: Back returns to the list, with the focus on the heading and then on the row", async () => {
     renderMonitor([running]);
-    await screen.findByTestId("accounts");
+    await screen.findByTestId("dashboard-deployments");
     expect(address).toBe("/dashboard");
-    await openAccount();
-    expect(address).toBe("/dashboard?account=b");
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Beta" })).toHaveFocus());
+    await openRow();
+    expect(address).toBe("/dashboard?deployment=dep-1");
+    await waitFor(() => expect(screen.getByTestId("opened-heading")).toHaveFocus());
     act(() => void go(-1));
-    const accounts = await screen.findByTestId("accounts");
+    const list = await screen.findByTestId("dashboard-deployments");
     expect(address).toBe("/dashboard");
-    await waitFor(() => expect(within(accounts).getByRole("button", { name: "Beta" })).toHaveFocus());
+    await waitFor(() => expect(within(list).getAllByRole("button", { name: /RS leaders/ })[0]).toHaveFocus());
   });
 
   it("a reload keeps what was open: a real deployment, and nothing for a name it doesn't know", async () => {
@@ -543,11 +485,11 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
     cleanup();
     renderMonitor([running], jest.fn(), undefined, "/dashboard?deployment=gone");
     expect(await screen.findByTestId("dashboard-deployments")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "All accounts and deployments" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "All deployments" })).toBeNull();
   });
 });
 
-describe("Dashboard: Private (issue 1654)", () => {
+describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
   // No dollar amount and no share count of the person's own: a stock's price may stay.
   // `prices` are the stock prices the page may show: they are taken out before the check, so any
   // other dollar figure, of any size and with or without cents, fails it.
@@ -575,42 +517,58 @@ describe("Dashboard: Private (issue 1654)", () => {
     noAmounts(document.body.innerHTML);
   });
 
-  it("the setting hides every stored amount on the list, in the page and in its names", async () => {
-    renderMonitor([]);
+  it("on Accounts the setting hides every stored amount on the list, in the page and in its names", async () => {
+    renderAccounts();
     await screen.findByTestId("accounts");
-    expect(document.body.innerHTML).toMatch(/\$3,100/);
     expect(document.body.innerHTML).toMatch(/\$2,100/);
-    // The control is in Studio's top bar now; the page follows the one setting.
+    expect(document.body.innerHTML).toMatch(/\$1,000/);
+    // The control is in Studio's top bar; the page follows the one setting.
     expect(screen.queryByRole("button", { name: /^Private/ })).toBeNull();
     act(() => setPrivate(true));
     noAmounts(document.body.innerHTML);
-    expect(document.body.innerHTML).not.toMatch(/3,100|3,000|2,100|1,050|1,000|\b[12]00\b/);
-    // The total has no percentage to stand for it; an account shows its share of the total.
-    const figures = [...screen.getByTestId("total").querySelectorAll("dt")].map((label) => [label.textContent, label.nextElementSibling!.textContent]);
-    expect(figures.slice(0, 2)).toEqual([["Total value", "Hidden"], ["Last session, 3 Dec 2026", "+3.3%"]]);
-    // 2,100 and 1,000 of 3,100; the paper account is in no total.
-    expect(screen.getAllByTestId("account-row").map((row) => [...row.querySelectorAll("td")].slice(0, 2).map((cell) => cell.textContent))).toEqual([["BetaSouth", "67.7%"], ["AlphaNorth", "32.3%"], ["GammaPaper", "Paper"]]);
+    expect(document.body.innerHTML).not.toMatch(/3,100|2,100|1,050|1,000|\b450\b|\b[12]00\b/);
+    // 2,100 and 1,000 of 3,100; the paper account is no share of the real ones.
+    expect(screen.getAllByTestId("account-row").map((row) => cellsOf(row).slice(0, 2))).toEqual([["BetaSouth", "67.7%"], ["AlphaNorth", "32.3%"], ["GammaPaper", "Paper"]]);
+    expect(screen.getByRole("button", { name: "Sort by Share" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sort by Total" })).toBeNull();
     // The sync line has a time and a date, never an amount.
     expect(screen.getByTestId("accounts-synced").textContent).toBe(SYNCED);
   });
 
-  it("hides the amounts of a stored account's holdings and of a deployment's detail", async () => {
+  it("on Accounts it hides the amounts of an account's holdings and its cash", async () => {
     setPrivate(true);
-    renderMonitor([]);
-    fireEvent.click(within(await screen.findByTestId("accounts")).getByRole("button", { name: "Beta" }));
+    renderAccounts();
+    fireEvent.click(await screen.findByRole("button", { name: "Beta" }));
     const holdings = await screen.findByTestId("account-holdings");
     noAmounts(document.body.innerHTML);
     expect(document.body.innerHTML).not.toMatch(/1,050|2,100|1,000/);
     expect(within(holdings).queryByRole("columnheader", { name: "Value" })).toBeNull();
     expect(within(holdings).getByRole("columnheader", { name: "Share of the account" })).toBeInTheDocument();
-    expect([...holdings.querySelectorAll("tbody tr td")].map((cell) => cell.textContent)).toEqual(["CCC", "By hand", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
-    expect(holdings).toHaveTextContent("Cash is 50.0% of the account.");
-    fireEvent.click(screen.getByRole("button", { name: "All accounts and deployments" }));
+    expect([...holdings.querySelectorAll("tbody tr td")].map((cell) => cell.textContent)).toEqual(["CCC", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
+    expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is 50.0% of the account.");
+  });
+
+  it("on Accounts, cash with no account value to be a share of reads hidden, never its amount, 0 or Unknown", async () => {
+    // 750 in cash and no daily value stored: there is no share to stand for the amount.
+    const zeta: Account = { ...EPSILON, account_id: "z", name: "Zeta", cash: 750, sessions: [], holdings: [] };
+    serveAccounts({ ...STORED, accounts: [zeta] });
+    renderAccounts("/accounts?account=z");
+    expect((await screen.findByTestId("account-cash")).textContent).toBe("Cash is $750.");
+    act(() => setPrivate(true));
+    expect((await screen.findByTestId("account-cash")).textContent).toBe("Cash is hidden.");
+    noAmounts(document.body.innerHTML);
+    expect(document.body.innerHTML).not.toMatch(/750/);
+  });
+
+  it("on the Dashboard it hides the amounts of a deployment's detail and keeps the market's prices", async () => {
+    setPrivate(true);
+    renderMonitor([]);
     fireEvent.click(within(await screen.findByTestId("example-paper")).getByRole("button", { name: /Example breakout strategy/ }));
     await screen.findByTestId("example-orders");
     // The example holdings' entry, last and stop prices are stock prices, and stay.
     const prices = EXAMPLE_BOOK.holdings.flatMap((h) => [h.entry_price, h.last_price, h.stop_price]).filter((p) => p !== null).map((p) => `>$${p!.toFixed(2)}<`);
     expect(prices).toHaveLength(11);
+    for (const price of prices) expect(document.body.innerHTML).toContain(price);
     noAmounts(document.body.innerHTML, prices);
     // 40 shares of the first example holding, and an order for 25: neither count is in the page.
     expect(within(screen.getByTestId("example-holdings")).queryByRole("columnheader", { name: "Shares" })).toBeNull();
@@ -618,6 +576,9 @@ describe("Dashboard: Private (issue 1654)", () => {
     expect(screen.getByTestId("example-holdings").innerHTML).not.toMatch(/>40</);
     expect(within(screen.getByTestId("example-orders")).getAllByText(/^(Buy|Sell)$/).length).toBeGreaterThan(0);
     expect(screen.getByTestId("example-orders").textContent).not.toMatch(/shares|Hidden/);
+    fireEvent.click(screen.getByRole("button", { name: "All deployments" }));
+    await screen.findByTestId("example-paper");
+    noAmounts(document.body.innerHTML);
   });
 
   it("hides a real deployment's stated starting cash, and the choice is still on when the page is opened again", async () => {

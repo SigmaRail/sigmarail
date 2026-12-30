@@ -59,8 +59,5 @@ export function nextSort(current: AccountSort, field: AccountSort["field"]): Acc
   return { field, direction: field === "name" ? "asc" : "desc" };
 }
 
-/** What a row opens: an account's holdings, the ones held by hand, or a deployment. */
-export type Opened = { kind: "deployment"; id: string } | { kind: "account"; id: string; byHand: boolean };
-
-/** One name per opened view, so the page can put the focus back on the row that opened it. */
-export const keyOf = (opened: Opened) => (opened.kind === "account" ? `account:${opened.id}${opened.byHand ? ":by-hand" : ""}` : `deployment:${opened.id}`);
+/** One name per opened view, so its page can put the focus back on the row that opened it. */
+export const keyOf = (kind: "account" | "deployment", id: string) => `${kind}:${id}`;
