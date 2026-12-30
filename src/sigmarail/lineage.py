@@ -827,6 +827,14 @@ def recent_start(client, nodes: Sequence[Node], log: Callable[[str], None], sett
     row. A table that has not completed even the oldest of them is far behind (or empty): it is
     named in the log and does not set the start, so it cannot widen the run to its whole history.
     The start is moved back to its week's Monday, where a weekly table dates its row.
+
+    A per-ticker table is judged by its latest row of any ticker, so a session that only some
+    tickers lack does not move the start. Their piece is stale: this run rebuilds it when it
+    reaches the start, and otherwise (the session is in a month before the start's) it waits for
+    the history run. Comparing each ticker's rows with its ``sep`` bars would be cheap, but it
+    cannot tell a missing row from one the view rightly leaves out (a ticker the gate excludes,
+    a week dated on its Monday or not yet closed, a row written on a condition), and no
+    transform declares which bars it writes rows for.
     """
     sessions = ("(SELECT DISTINCT date FROM sep WHERE date > (SELECT max(date) FROM sep) - 60 "
                 f"ORDER BY date DESC LIMIT {RECENT_SESSIONS})")
@@ -1129,12 +1137,23 @@ def next_round(client, build: str, target: str) -> int:
     ).result_rows[0][0]) + 1
 
 
-def mark_done(client, work: Work) -> None:
-    """Re-insert a chunk's rows with ``done_at``: the populate never deletes them (rule 1)."""
+def mark_done(client, where: str) -> None:
+    """Re-insert the work rows of ``where``, a finished chunk's or deleted orphans', with ``done_at``:
+    the populate never deletes them (rule 1)."""
     client.command(
         f"INSERT INTO lineage_work ({WORK_COLUMNS}, planned_at, done_at) "
-        f"SELECT {WORK_COLUMNS}, planned_at, now64(3) FROM lineage_work WHERE {work.where()}"
+        f"SELECT {WORK_COLUMNS}, planned_at, now64(3) FROM lineage_work WHERE {where}"
     )
+
+
+def done_count(client, builds: Sequence[int]) -> int:
+    """How many pieces the runs ``builds`` rebuilt or deleted, whether or not each run ended."""
+    if not builds:
+        return 0
+    ids = ", ".join(quote_string(build_id_text(build)) for build in builds)
+    return int(client.query(
+        f"SELECT count() FROM lineage_work FINAL WHERE build_id IN ({ids}) AND done_at > toDateTime64(0, 3, 'UTC')"
+    ).result_rows[0][0])
 
 
 # --- writing state ---------------------------------------------------------------------------
@@ -1161,6 +1180,14 @@ def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], Non
         log(f"🧹 Lineage: deleted the build_state rows of {len(gone)} table(s) no longer in the schedule: "
             f"{', '.join(gone)}")
     return gone
+
+
+class RunHeld(RuntimeError):
+    """Raised by the ``admit`` callback of :meth:`Driver.run` to stop the run before more work.
+
+    The transform it stops is held, not failed: what the run rebuilt is complete, with its state,
+    and the rest stays stale for the next run.
+    """
 
 
 class PopulateLockHeld(RuntimeError):
@@ -1209,6 +1236,8 @@ class NodeResult:
     counts: Dict[str, int]
     chunks: int = 0
     pieces: int = 0
+    #: Orphan pieces deleted.
+    orphans: int = 0
     seconds: float = 0.0
     #: Statements run again after a memory failure, in the driver's own statements.
     retries: int = 0
@@ -1228,6 +1257,8 @@ class Driver:
     record_only: bool = False
     #: Slices of each transform's check, counted once a run for its unscoped chunks.
     _parts: Optional[Dict[str, int]] = None
+    #: ``run``'s ``admit`` callback, while it has one.
+    _admit: Optional[Callable[[str, int, int], None]] = None
 
     def __init__(self, populator, specs, all_specs, effective: date, today: date, *, bodies=None, log=None,
                  record_only: bool = False):
@@ -1298,16 +1329,23 @@ class Driver:
     # -- run --
 
     def run(self, manual: Optional[Tuple[date, date, Optional[Sequence[str]]]] = None,
-            since: Optional[date] = None) -> List[NodeResult]:
+            since: Optional[date] = None,
+            admit: Optional[Callable[[str, int, int], None]] = None) -> List[NodeResult]:
         """Rebuild what is stale, or with ``manual`` (start, end, tickers) the pieces that range
-        overlaps, widened to whole pieces, whether stale or not.
+        overlaps, widened to whole pieces, whether stale or not. A cascade through a table's own
+        rows keeps to the range as well: a piece outside it stays stale for a later run.
 
         With ``since``, only the stale pieces that reach that date or a later one: older stale
         pieces and orphans keep their state, so the next run without ``since`` finds them.
 
+        ``admit(target, done, about)`` is called before each transform with stale pieces, and
+        before each round of a self-reach cascade: ``done`` pieces are rebuilt or deleted so far
+        in the run and ``about`` are next. It raises :class:`RunHeld` to stop the run there.
+
         ``self.results`` keeps what each transform did; when one stops on an error, it keeps what
         that transform did so far, marked failed, and the error goes on to the caller."""
         results = self.results = []
+        self._admit = admit
         for node in self.nodes:
             started = time.monotonic()
             retries_before = self.pop.retries
@@ -1315,6 +1353,9 @@ class Driver:
             results.append(result)
             try:
                 self._run_node(node, manual, result, since)
+            except RunHeld:
+                result.failed = False
+                raise
             finally:
                 result.seconds = time.monotonic() - started
                 result.retries = self.pop.retries - retries_before
@@ -1339,25 +1380,44 @@ class Driver:
         if manual is None:
             self._survey_stale(node, inputs, survey, restrict=restrict)
             counts = {c: n for c, n in work_counts(self.client, self.build_text, node.target, survey).items() if c}
-            if counts.get("orphan"):
-                date_ranges += self._delete_orphans(node, survey, counts["orphan"])
-                survey += 1
-                self._survey_stale(node, inputs, survey, orphans=False)
         else:
             start, end, tickers = manual
-            where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
+            where = dates = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
             if tickers:
                 # A few tickers the person typed on the command line.
                 where += f" AND ticker IN ({_in_list(tickers)})"
             self._survey(node, manual_pieces_sql(node, inputs, where), survey)
+            # The self-reach rounds keep to the dates too; they follow only the tickers rebuilt.
+            restrict = dates
             counts = work_counts(self.client, self.build_text, node.target, survey)
         result.counts = counts
         self.log(f"🧱 {node.target}: {summarise(counts)}")
-        planned = self._run_round(node, inputs, survey, result, date_ranges)
-        if node.lineage.self_reach and node.per_ticker and planned:
-            self._follow_self_reach(node, inputs, planned, result, date_ranges, restrict)
+        self._ask_to_go_on(node, sum(counts.values()))
+        try:
+            if manual is None and counts.get("orphan"):
+                date_ranges += self._delete_orphans(node, survey, counts["orphan"])
+                result.orphans = counts["orphan"]
+                survey += 1
+                self._survey_stale(node, inputs, survey, orphans=False)
+                # Deleting an orphan can stale a piece that was current: count again.
+                left = work_counts(self.client, self.build_text, node.target, survey)
+                self._ask_to_go_on(node, sum(left.values()))
+            planned = self._run_round(node, inputs, survey, result, date_ranges)
+            if node.lineage.self_reach and node.per_ticker and planned:
+                self._follow_self_reach(node, inputs, planned, result, date_ranges, restrict)
+        except RunHeld:
+            # The chunks took the date pieces of what they rebuilt out of build_state: put them
+            # back, so the readers of this table see finished pieces.
+            if node.date_pieces:
+                self._refresh_date_pieces(node, date_ranges)
+            raise
         if node.date_pieces:
             self._refresh_date_pieces(node, date_ranges)
+
+    def _ask_to_go_on(self, node: Node, about: int) -> None:
+        """Call ``run``'s ``admit`` before ``about`` more pieces of ``node``; it may raise RunHeld."""
+        if self._admit and about:
+            self._admit(node.target, sum(r.pieces + r.orphans for r in self.results), about)
 
     def _survey(self, node: Node, source_sql: str, round_: int, cause: Optional[str] = None) -> None:
         self.client.command(
@@ -1415,7 +1475,7 @@ class Driver:
             return None
         for chunk, count in chunks:
             written = self._build_chunk(node, inputs, chunk)
-            mark_done(self.client, chunk.work)
+            mark_done(self.client, chunk.work.where())
             result.chunks += 1
             result.pieces += count
             ranges.append((written.start, written.end))
@@ -1446,6 +1506,7 @@ class Driver:
             ).result_rows[0][0]
             self.log(f"🧱 {node.target}: {sum(found.values()):,} piece(s) of {tickers:,} "
                      f"ticker(s) carried forward ({carried})")
+            self._ask_to_go_on(node, sum(found.values()))
             planned = self._run_round(node, inputs, survey, result, ranges)
             if planned is None:
                 return
@@ -1702,8 +1763,8 @@ class Driver:
         the same ticker that overlaps one.
 
         The orphans are rows of ``lineage_work``: the deletes read them by subquery."""
-        orphans = (f"FROM lineage_work WHERE {work_where(self.build_text, node.target, survey)} "
-                   "AND cause = 'orphan'")
+        where = f"{work_where(self.build_text, node.target, survey)} AND cause = 'orphan'"
+        orphans = f"FROM lineage_work WHERE {where}"
         if not node.snapshot:  # a snapshot's rows outlive their pieces (SNAPSHOT_TABLES)
             if node.kind == "table":
                 cond = "1"
@@ -1727,6 +1788,7 @@ class Driver:
         self.client.command(
             f"DELETE FROM build_state WHERE {state} AND (ticker, period_start, period_end) IN ({overlapping})"
         )
+        mark_done(self.client, where)
         if node.snapshot:
             self.log(f"🧹 {node.target}: deleted the build state of {count:,} orphan piece(s); "
                      "its rows are kept (snapshot)")

@@ -218,8 +218,8 @@ def test_a_history_run_held_for_approval_does_not_fail_the_night(tmp_path):
     assert "Failed:" not in result.stderr
     assert "completed successfully" in result.stdout
     assert (tmp_path / "notifications.log").read_text(encoding="utf-8").splitlines() == [
-        'display notification "Recent dates are updated. The history rebuild is over its limit and needs the owner\'s '
-        'approval; the log has the counts." with title "SigmaRail history rebuild needs approval"',
+        'display notification "Recent dates are updated. The history rebuild is held and needs the owner\'s '
+        'approval; the log gives the reason." with title "SigmaRail history rebuild needs approval"',
     ]
 
 
