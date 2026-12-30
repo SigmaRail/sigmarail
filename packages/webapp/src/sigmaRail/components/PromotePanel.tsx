@@ -121,12 +121,15 @@ export function DeploymentRow({
   name,
   selected,
   onSelect,
+  wrapName = false,
 }: {
   deployment: PaperDeployment;
   /** The strategy's name, when the runs list knows it (#869). */
   name?: string;
   selected: boolean;
   onSelect: () => void;
+  /** The whole name, on a second line when the row has no room for it; otherwise it is cut short. */
+  wrapName?: boolean;
 }) {
   const heard = ageWords(deployment.heartbeat_at);
   const lapse = failingVersionCheck(deployment);
@@ -147,7 +150,7 @@ export function DeploymentRow({
       variant={selected ? "secondary" : "ghost"}
       className="h-auto w-full flex-col items-start justify-start rounded-none border-b px-3 py-2.5 text-left"
     >
-      <div title={name ?? undefined} className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
+      <div title={name ?? undefined} className={`w-full text-[12px] font-medium text-ink ${wrapName ? "whitespace-normal break-words" : "truncate"}`}>{name ?? "Strategy not recorded"}</div>
       <div className="mt-0.5 text-[10px] text-ink-faint">
         {[versionWords(deployment), "paper", heard ? `last heard from ${heard}` : null]
           .filter(Boolean)
@@ -450,7 +453,7 @@ export function DeploymentMonitor({
                 disabled={stopMutation.isPending}
                 onClick={() => setAsking("stop_and_liquidate")}
               >
-                {running ? "Stop and sell everything" : "Sell its positions"}
+                {running ? "Stop and sell" : "Sell its positions"}
               </Button>
             </Learnable>
           ) : null}

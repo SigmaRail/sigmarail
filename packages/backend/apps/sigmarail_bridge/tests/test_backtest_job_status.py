@@ -265,3 +265,50 @@ def test_every_job_list_serves_a_title_only_to_a_user_who_may_use_the_strategy(
     with CaptureQueriesContext(connection) as queries:
         assert [backtest_runs.job_fields(r, reads)["strategy_title"] for r in references] == ["RS leaders"] * 2
     assert len(queries) == 1
+
+
+def test_the_job_list_counts_what_finished_since_a_time_over_every_job_not_one_page(user, tenant, tenant_membership_factory):
+    """Issue 1654: the Dashboard's "finished today" is counted by the server over all of a
+    workspace's jobs, so an account with more jobs than one page still gets the right number."""
+    from datetime import datetime, timezone
+
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    def make(job_id, status, completed_at=None):
+        progress = {"completed_at": completed_at} if completed_at else {}
+        WorkspaceBacktestReference.objects.create(
+            tenant=tenant, created_by=user, ir_id="spy-v3", job_id=job_id, run_id=job_id, status=status,
+            progress=progress, configuration={})
+
+    # Two finished in the day asked about, written as the worker writes them: UTC with no zone.
+    make("today-a", "done", "2026-12-30T05:00:00")
+    make("today-b", "done", "2026-12-30 18:30:00.250000")
+    # Not counted: finished a second before the day began, failed in the day, done with no time.
+    make("yesterday", "done", "2026-12-30T04:59:59")
+    make("failed", "failed", "2026-12-30T12:00:00")
+    make("untimed", "done")
+    # 51 newer jobs, so the two that count are past the first page of 50.
+    for n in range(51):
+        make(f"waiting-{n}", "pending")
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    # A viewer five hours behind UTC: their 30 Dec begins at 05:00 UTC.
+    answer = client.get("/api/backtests/jobs", {"limit": 50, "finished_since": "2026-12-30T05:00:00.000Z"}, **headers)
+    assert answer.status_code == 200, answer.content
+    body = answer.json()
+    assert len(body["jobs"]) == 50
+    assert {job["status"] for job in body["jobs"]} == {"pending"}
+    assert body["finished_since"] == 2
+    # The same day begins five hours earlier for a viewer on UTC, which takes in "yesterday".
+    assert client.get("/api/backtests/jobs", {"finished_since": "2026-12-30T00:00:00+00:00"}, **headers).json()["finished_since"] == 3
+    # A job last written before the time asked about isn't read at all.
+    WorkspaceBacktestReference.objects.filter(job_id="today-a").update(updated_at=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert client.get("/api/backtests/jobs", {"finished_since": "2026-12-30T05:00:00Z"}, **headers).json()["finished_since"] == 1
+    # Not asked for, not served; a time that can't be read is refused.
+    assert "finished_since" not in client.get("/api/backtests/jobs", **headers).json()
+    refused = client.get("/api/backtests/jobs", {"finished_since": "today"}, **headers)
+    assert (refused.status_code, refused.json()) == (400, {"detail": "finished_since must be an ISO 8601 time"})

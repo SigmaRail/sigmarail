@@ -389,7 +389,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(monitor).queryByText("No alerts.")).toBeNull();
   });
 
-  it("Stop and Stop and sell everything each ask on their own before the request", async () => {
+  it("Stop and Stop and sell each ask on their own before the request", async () => {
     const running = deployment({ open_positions: 3, can_sell: true });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...running, requested_action: "stop" } });
     renderPanel({ deployments: [running] });
@@ -403,7 +403,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop", deploymentId: running.deployment_id }),
     );
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Stop requested. The runner stops it, and nothing is sold.");
-    fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop and sell" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
     // The backend refuses a second deployment on one account (#917 review 2), so none is named.
     expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("any other deployment");
@@ -484,7 +484,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
 
   it("with no positions of its own, the sale confirm still says it sells every position in the account (#909)", async () => {
     renderPanel({ deployments: [deployment({ open_positions: 0, can_sell: true })] });
-    fireEvent.click(await screen.findByRole("button", { name: "Stop and sell everything" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop and sell" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
       "This deployment last reported no positions of its own. The sale still sells every position in the account.",
     );

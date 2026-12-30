@@ -12,7 +12,7 @@ import { DeploymentRow } from "../components/PromotePanel";
 import { formatDate } from "../lib/format";
 import { usePrivate } from "../lib/privacy";
 import { keyOf } from "./accountsView";
-import { columnsThatFit, type Drop } from "./columnsByWidth";
+import { columnsThatFit, roomAt, type Drop, type Room } from "./columnsByWidth";
 import { Part, Said, TABLE, UNKNOWN_CELL } from "./parts";
 import { alertsWords } from "./performance";
 
@@ -64,6 +64,15 @@ export const STRATEGY_DROPS: Drop[] = [
   { id: "positions", below: 620 },
 ];
 
+/**
+ * The room the strategy's name has. The name is never cut short: in a narrow table its column
+ * keeps a fixed width and the name wraps, so the other columns keep theirs; from 1100 pixels the
+ * column has a least width only, and the table gives the name what the other columns leave, so
+ * it stays on one line.
+ */
+export const NAME_NARROW = "w-36 min-w-0 font-sans sm:w-64";
+export const NAME_ROOM: Room[] = [{ from: 1100, className: "min-w-64 font-sans" }];
+
 /** A time as its day in the viewer's zone, or a session's own day. */
 const dayOf = (value: string | null | undefined) => {
   if (!value) return UNKNOWN_CELL;
@@ -74,7 +83,7 @@ const dayOf = (value: string | null | undefined) => {
 const fact = (row: StrategyRow, words: (facts: Extract<StrategyFacts, { kind: "known" }>) => string) =>
   row.facts.kind === "known" ? words(row.facts) : row.facts.kind === "failed" ? UNKNOWN_CELL : "";
 
-function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbout: GridColumn<StrategyRow>["icon"]): GridColumn<StrategyRow>[] {
+function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbout: GridColumn<StrategyRow>["icon"], nameRoom: string): GridColumn<StrategyRow>[] {
   return [
     {
       id: "strategy",
@@ -83,10 +92,10 @@ function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbo
       always: true,
       cell: (row) => (
         // The button opens the row itself, so its press is not also the row's.
-        <div data-open-key={keyOf("deployment", row.deployment.deployment_id)} className="w-36 min-w-0 font-sans sm:w-64" onClick={(event) => event.stopPropagation()}>
-          <DeploymentRow deployment={row.deployment} name={row.name} selected={false} onSelect={() => onOpen(row.deployment.deployment_id)} />
+        <div data-open-key={keyOf("deployment", row.deployment.deployment_id)} className={nameRoom} onClick={(event) => event.stopPropagation()}>
+          <DeploymentRow deployment={row.deployment} name={row.name} selected={false} wrapName onSelect={() => onOpen(row.deployment.deployment_id)} />
           {row.facts.kind === "known" ? null : (
-            <p data-testid="deployment-facts" className="whitespace-normal px-3 pb-2 text-[10px] text-ink-muted">
+            <p data-testid="deployment-facts" className="max-w-64 whitespace-normal px-3 pb-2 text-[10px] text-ink-muted">
               {row.facts.kind === "failed" ? FACTS_FAILED : FACTS_CHECKING}
             </p>
           )}
@@ -138,7 +147,7 @@ export function StrategyTable({ rows, stopped = false, width, onOpen, viewId }: 
   // The same columns from one render to the next, so the table keeps its cells and what is in them.
   const columns = useMemo(() => {
     const cashAbout = <AboutButton what="Starting cash" open={about} controls={aboutId} onToggle={() => setAbout((was) => !was)} />;
-    const all = strategyColumns(stopped, (id) => open.current(id), cashAbout);
+    const all = strategyColumns(stopped, (id) => open.current(id), cashAbout, roomAt(width, NAME_ROOM, NAME_NARROW));
     return columnsThatFit(all, width, STRATEGY_DROPS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopped, width, hidden, about, aboutId]);

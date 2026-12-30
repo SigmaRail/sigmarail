@@ -60,8 +60,11 @@ let lastClient: QueryClient;
 // The name the finished run gives the strategy.
 let title = "RS leaders";
 let jobs: unknown[] | (() => Promise<never>) = [];
+// How many of all the account's jobs the server says finished today; null when it gives no count.
+let finished: number | null = 0;
 afterEach(() => {
   jobs = [];
+  finished = 0;
   title = "RS leaders";
 });
 // Where the page is, and the router's own navigate for Back.
@@ -85,7 +88,7 @@ function renderMonitor(
   // The single deployment's record: the one given, else the list's own row.
   jest.mocked(paper.fetchPaperDeployment).mockImplementation((async (id: string) =>
     (typeof detail === "function" ? (detail as () => unknown)() : detail) ?? (Array.isArray(deployments) ? deployments : []).find((d) => (d as { deployment_id: string }).deployment_id === id) ?? RUNNING) as never);
-  jest.mocked(backtests.fetchBacktestJobs).mockImplementation((async () => (typeof jobs === "function" ? jobs() : jobs)) as never);
+  jest.mocked(backtests.fetchBacktestJobsAndFinished).mockImplementation((async () => (typeof jobs === "function" ? jobs() : { jobs, finishedSince: finished })) as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: title, status: "done" } as never]);
   if (!jest.mocked(backtests.fetchBacktestSpecDetail).getMockImplementation()) jest.mocked(backtests.fetchBacktestSpecDetail).mockResolvedValue({ spec: {}, title: "RS leaders", ir_content_hash: "another" } as never);
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
@@ -305,14 +308,17 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "Unknown", "Unknown", "Unknown"]);
   });
 
-  it("a long name is cut short on the row, with the whole name on hover", async () => {
+  it("a long name is shown whole on the row: it wraps in its column, and is never cut short", async () => {
     const long = "A strategy whose name runs to sixty characters, written out.";
     expect(long).toHaveLength(60);
     title = long;
     renderMonitor([running]);
     const name = await screen.findByText(long);
     expect(name).toHaveAttribute("title", long);
-    expect(name.className).toMatch(/\btruncate\b/);
+    expect(name.className.split(" ")).toEqual(expect.arrayContaining(["whitespace-normal", "break-words"]));
+    expect(name.className.split(" ")).not.toContain("truncate");
+    // No width is measured here, so the column keeps its fixed width and the name wraps in it.
+    expect(name.closest("[data-open-key]")!.className).toBe("w-36 min-w-0 font-sans sm:w-64");
   });
 
   it("names a strategy by the title its deployment serves, with no finished run to match it through", async () => {
@@ -429,6 +435,7 @@ const SIMULATING = job("a", { status: "running", started_at: at(10, 5), submitte
 describe("Dashboard: backtests that are running or waiting (issue 1654)", () => {
   it("lists the running run, then the waiting ones oldest first, with where each is; a finished run is one line", async () => {
     jobs = [job("late", { status: "pending", submitted_at: at(11), ir_id: "unsaved", strategy_title: null }), SIMULATING, job("early", { status: "pending", submitted_at: at(9, 30) }), job("done", { status: "done", completed_at: new Date().toISOString() }), job("old", { status: "done", completed_at: "2026-11-02T10:00:00Z" }), job("bad", { status: "failed", completed_at: new Date().toISOString() })];
+    finished = 1;
     renderMonitor([]);
     const part = await backtestsTable();
     expect(headersIn("dashboard-backtests")).toEqual(["Strategy", "Status", "Progress", "Period", "Started", "Time left"]);
@@ -461,6 +468,7 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
 
   it("with none running or waiting it says so, with the way to Runs and what finished today", async () => {
     jobs = [job("done", { status: "done", completed_at: new Date().toISOString() }), job("done2", { status: "done", completed_at: new Date().toISOString() })];
+    finished = 2;
     renderMonitor([]);
     const part = await screen.findByTestId("dashboard-backtests");
     await waitFor(() => expect(part.textContent).toBe("BacktestsNo backtest is running or waiting.Runs2 finished today"));
@@ -469,18 +477,29 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     expect(address).toBe("/en/backtests");
   });
 
-  it("counts what finished today only when the server gave every job it has", async () => {
-    const done = (n: number) => Array.from({ length: n }, (_, i) => job(`done-${i}`, { status: "done", completed_at: new Date().toISOString() }));
-    // 50 were asked for and 50 came: older ones may be missing, so no count is said.
-    jobs = done(50);
+  it("says the server's count of what finished today, for an account with more jobs than the page lists", async () => {
+    // A full page of 50 newer jobs, none of them today's two finished runs: the count is the server's, over every job.
+    jobs = Array.from({ length: 50 }, (_, i) => job(`failed-${i}`, { status: "failed", completed_at: new Date().toISOString() }));
+    finished = 2;
+    renderMonitor([]);
+    expect(await screen.findByTestId("backtests-finished-today")).toHaveTextContent(/^2 finished today$/);
+    expect(screen.getByTestId("dashboard-backtests").textContent).toBe("BacktestsNo backtest is running or waiting.Runs2 finished today");
+    // Asked for from the start of the viewer's day, so the server counts the day the person is in.
+    const now = new Date();
+    expect(jest.mocked(backtests.fetchBacktestJobsAndFinished)).toHaveBeenLastCalledWith(50, new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+  });
+
+  it("says no count when the server gives none, and none when nothing finished today", async () => {
+    jobs = [job("done", { status: "done", completed_at: new Date().toISOString() })];
+    finished = null;
     renderMonitor([]);
     await screen.findByText("No backtest is running or waiting.");
     expect(screen.getByTestId("dashboard-backtests").textContent).toBe("BacktestsNo backtest is running or waiting.Runs");
-    expect(screen.queryByTestId("backtests-finished-today")).toBeNull();
     cleanup();
-    jobs = done(49);
+    finished = 0;
     renderMonitor([]);
-    expect(await screen.findByTestId("backtests-finished-today")).toHaveTextContent(/^49 finished today$/);
+    await screen.findByText("No backtest is running or waiting.");
+    expect(screen.queryByTestId("backtests-finished-today")).toBeNull();
   });
 
   it("names a backtest's strategy by the title its job serves alone: a strategy the person can't use has no name here", async () => {
@@ -500,6 +519,7 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     await within(part).findByText("Simulating 2026-09-01, session 210 of 280", undefined, { timeout: 4000 });
     expect(within(part).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "75");
     jobs = [{ ...SIMULATING, status: "done", completed_at: new Date().toISOString() }];
+    finished = 1;
     await screen.findByText("No backtest is running or waiting.", undefined, { timeout: 4000 });
     expect(screen.getByTestId("dashboard-backtests").textContent).toBe("BacktestsNo backtest is running or waiting.Runs1 finished today");
     expect(screen.queryByRole("table")).toBeNull();
@@ -507,7 +527,7 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
 
   it("when the backtests can't be loaded it says so with Try again, and the deployed strategies stay", async () => {
     let calls = 0;
-    jobs = () => (++calls === 1 ? Promise.reject(new ApiError("Gateway Timeout", 504, null)) : (Promise.resolve([SIMULATING]) as Promise<never>));
+    jobs = () => (++calls === 1 ? Promise.reject(new ApiError("Gateway Timeout", 504, null)) : (Promise.resolve({ jobs: [SIMULATING], finishedSince: 0 }) as Promise<never>));
     renderMonitor([running]);
     await screen.findByText(/^Couldn't load your backtests\./);
     const failed = screen.getByTestId("dashboard-backtests-state");

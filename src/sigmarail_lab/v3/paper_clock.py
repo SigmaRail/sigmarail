@@ -118,6 +118,11 @@ def _named(tickers: list[str]) -> str:
     return ", ".join(tickers[:NAMED_TICKERS]) + (f" and {more} more" if more > 0 else "")
 
 
+def _day(day: date) -> str:
+    """A date as Studio writes one: 4 Jun 2025."""
+    return f"{day.day} {day:%b %Y}"
+
+
 def price_source_words(tickers: list[str]) -> str:
     return (f"SigmaRail has had no answer from its live price source for five minutes for: {_named(tickers)}. Until "
             "prices come back, orders and protective stops for these stocks can't fill, and a stop price reached in "
@@ -128,25 +133,25 @@ def price_source_words(tickers: list[str]) -> str:
 
 def results_not_saved_words(ticker: str, since: datetime) -> str:
     """The first order or fill line the sessions index didn't take (ADR 0161 rule 4); ``since`` is New York's time."""
-    return (f"{ticker}: SigmaRail couldn't write an order or fill of {ticker} to the strategy's record of results, and "
-            f"since {since:%H:%M} ET on {since.date().isoformat()} it saves nothing more of the strategy's account. "
-            "The strategy is still running: it goes on placing orders and taking fills, and its protective stops "
-            "still work, but none of that is recorded. If the engine is started again, it goes back to the account as "
-            "it was last saved, without the orders and fills since then. Saving starts again only when the engine is "
-            "started again. Check that the server's disk isn't full and that the deployment's results folder can be "
-            "written, then start the deployment again. If you don't run the server, tell whoever does.")
+    return (f"{ticker}: SigmaRail couldn't save an order or fill to this strategy's record, and since "
+            f"{since:%H:%M} ET on {_day(since.date())} nothing more of its account is saved. The strategy is still "
+            "running: it places orders and takes fills, and its protective stops still work, but none of that is "
+            "recorded. Saving starts again only when the deployment is started again, and it then starts from the "
+            "account as it was last saved, without the orders and fills since. Check that the server's disk isn't "
+            "full and that the deployment's results folder can be written, then start the deployment again. If you "
+            "don't run the server, tell whoever does.")
 
 
 def close_unpriced_words(session: date, reason: str | None, tickers: list[str]) -> str:
     """A session that ended with its close unpriced (ADR 0161 rule 1). ``reason`` is ``splits_unread``,
     ``share_count`` or ``no_bar``, with the held tickers it is about; None when no price ask at or after
     the close was answered in full, and why isn't known here."""
-    words = (f"The strategy's account has no closing value for {session.isoformat()}, so that session is missing from "
+    words = (f"The strategy's account has no closing value for {_day(session)}, so that session is missing from "
              "its record of equity and cash. ")
     named, verb = _named(tickers), "is" if len(tickers) == 1 else "are"
     if reason == "splits_unread":
-        words += ("The list of that day's splits never came, so SigmaRail can't tell whether a closing price is in "
-                  "shares from before a split or after it. ")
+        words += ("SigmaRail couldn't get that day's list of splits, so it can't tell whether a closing price is for "
+                  "shares as they were before a split or after it. ")
         act = "If this happens again, tell whoever runs the server."
     elif reason == "share_count":
         words += (f"{named} {verb} held and {'has' if len(tickers) == 1 else 'have'} a split or stock dividend that "
@@ -154,17 +159,17 @@ def close_unpriced_words(session: date, reason: str | None, tickers: list[str]) 
         act = (f"Every later session is missing too while {named} {verb} held. The alert about the split or stock "
                "dividend says what to check.")
     elif reason == "no_bar":
-        words += f"{named} {verb} held, and SigmaRail's live price source had no trade of that session for {named}. "
+        words += f"{named} {verb} held, and SigmaRail's live price source had no trade in {named} that session. "
         act = (f"If the next session is missing too, check whether {named} {'was' if len(tickers) == 1 else 'were'} "
                "renamed or stopped trading, and tell whoever runs the server.")
     else:
-        words += ("SigmaRail had no full set of prices from after the close: its engine wasn't running then, or its "
-                  "live price source didn't answer for every stock held. ")
+        words += ("SigmaRail had no full set of prices from after the close: the deployment wasn't running then, or "
+                  "the live price source didn't answer for every stock held. ")
         act = ("Check that the server was running at the close and that live prices are working. If you don't run the "
                "server, tell whoever does.")
-    return (words + "A closing value is recorded only when every stock held has a price from that session, in the "
-            "shares held that day, and one that wasn't recorded can't be added later. Orders and protective stops go "
-            "on as before. " + act)
+    return (words + "A closing value is recorded only when every stock held has a price from that session and the "
+            "number of shares held is known. A session that was missed can't be added later. Orders and protective "
+            "stops go on as before. " + act)
 
 
 def never_filled_words(ticker: str, quantity: int, session: str, *, failing: bool) -> str:

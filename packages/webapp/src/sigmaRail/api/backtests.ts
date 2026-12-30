@@ -338,6 +338,25 @@ export async function fetchBacktestJobs(
   return Array.isArray(data?.jobs) ? data.jobs : [];
 }
 
+/**
+ * One page of jobs, newest first, with how many of all the workspace's jobs finished at or after
+ * `since`. The server counts, so the number is right however many jobs there are; it is null
+ * when the server gave no count.
+ */
+export async function fetchBacktestJobsAndFinished(
+  limit: number,
+  since: Date,
+): Promise<{ jobs: BacktestJobListItem[]; finishedSince: number | null }> {
+  const params = new URLSearchParams({ limit: String(limit), finished_since: since.toISOString() });
+  const data = await request<{ jobs: BacktestJobListItem[]; finished_since?: number | null }>(
+    `/api/backtests/jobs?${params.toString()}`,
+  );
+  return {
+    jobs: Array.isArray(data?.jobs) ? data.jobs : [],
+    finishedSince: typeof data?.finished_since === "number" ? data.finished_since : null,
+  };
+}
+
 export async function fetchBacktestJobLog(
   jobId: string,
   tail = 200,

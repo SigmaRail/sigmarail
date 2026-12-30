@@ -19,11 +19,8 @@ export function timeLeftWords(seconds: number | null | undefined): string {
   return `about ${Math.max(1, Math.round(seconds / 60))} min`;
 }
 
-/** How many jobs finished on the viewer's day `now` is in. */
-export function finishedToday(jobs: BacktestJobListItem[], now: Date = new Date()): number {
-  const day = now.toDateString();
-  return jobs.filter((job) => job.status === "done" && runTime(job.completed_at)?.toDateString() === day).length;
-}
+/** When the viewer's day `now` is in began: "finished today" is counted from here. */
+export const startOfDay = (now: Date = new Date()): Date => new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
 /** The run a job's row opens on Runs. */
 export const runIdOf = (job: BacktestJobListItem): string => (typeof job.run_id === "string" && job.run_id ? job.run_id : job.job_id);

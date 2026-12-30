@@ -529,7 +529,7 @@ def sell_refusal(row: WorkspaceDeploymentReference, reads: Reads) -> Refusal | N
     if reads.strategy(row.ir_id) is None:
         return ("not_allowed", "Only a user who may run the strategy can stop and sell its deployment.")
     if row.requested_action == "stop_and_liquidate" and row.runner_status in SALE_DONE:
-        return ("already_sold", "The runner already reported this deployment liquidated.")
+        return ("already_sold", "This deployment's positions were already sold.")
     return None
 
 

@@ -497,7 +497,7 @@ describe("paper deployments client (#883)", () => {
     });
     expect(afterRestart("account_unusable", runnerAlerts.account_unusable, null)).toEqual({
       what: "It wasn't started, because its saved account can't be used",
-      did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+      did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then start the deployment again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
       act: true,
     });
   });

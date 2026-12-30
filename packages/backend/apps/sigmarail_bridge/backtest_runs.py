@@ -124,6 +124,25 @@ def job_fields(reference: WorkspaceBacktestReference, reads: Reads) -> dict[str,
     }
 
 
+def instant(text: Any) -> datetime | None:
+    """A timestamp as an instant. One written without a zone is UTC, as the worker writes them."""
+    try:
+        value = datetime.fromisoformat(str(text or "").strip().replace(" ", "T").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def finished_since(jobs, since: datetime) -> int:
+    """How many of ``jobs`` are done and completed at or after ``since``, over every job and not
+    one page of them. A job's completion time is the worker's ``completed_at``; a done job that
+    recorded none is not counted. A job is last written when it completes or later, so only the
+    jobs written since then are read."""
+    done = jobs.filter(status="done", updated_at__gte=since).values_list("progress", flat=True)
+    completed = (instant(progress.get("completed_at")) for progress in done if isinstance(progress, dict))
+    return sum(1 for at in completed if at is not None and at >= since)
+
+
 def _job_row(reference: WorkspaceBacktestReference, reads: Reads) -> dict[str, Any]:
     """A job as a row of the run list: its fields under the names a completed run uses."""
     job = job_fields(reference, reads)

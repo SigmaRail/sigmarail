@@ -6,7 +6,7 @@
 import { useMemo, useRef, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { fetchBacktestJobs } from "../api/backtests";
+import { fetchBacktestJobsAndFinished } from "../api/backtests";
 import { DataTable, type GridColumn } from "../components/DataTable";
 import { PanelState, panelStatus } from "../components/PanelState";
 import { isNewTabClick, useLocaleHref } from "../components/TickerLink";
@@ -14,7 +14,7 @@ import { formatDateRange } from "../lib/format";
 import { runProgressFraction, runProgressLine, runStatusWord, runTimeLabel } from "../lib/runListWords";
 import { backtestRunPath, TAB_PATHS } from "../routes";
 import type { BacktestJobListItem } from "../types";
-import { finishedToday, runIdOf, runningAndWaiting, timeLeftWords, UNKNOWN } from "./backtestRows";
+import { runIdOf, runningAndWaiting, startOfDay, timeLeftWords, UNKNOWN } from "./backtestRows";
 import { columnsThatFit, type Drop } from "./columnsByWidth";
 import { NOT_RECORDED } from "./DeployedStrategies";
 import { Part, PartLine, Said, TABLE } from "./parts";
@@ -103,12 +103,13 @@ export function BacktestsPart({ width }: { width: number | null }) {
   const href = useLocaleHref();
   const query = useQuery({
     queryKey: ["backtest-jobs", "dashboard"],
-    queryFn: () => fetchBacktestJobs(JOBS_ASKED),
+    // The day is read at each ask, so the count starts again at the viewer's midnight.
+    queryFn: () => fetchBacktestJobsAndFinished(JOBS_ASKED, startOfDay()),
     // Often while a run is live, so its row moves; otherwise often enough that a new run shows within 5 seconds.
-    refetchInterval: (q) => ((q.state.data ?? []).some((job) => job.status === "pending" || job.status === "running") ? LIVE_MS : IDLE_MS),
+    refetchInterval: (q) => ((q.state.data?.jobs ?? []).some((job) => job.status === "pending" || job.status === "running") ? LIVE_MS : IDLE_MS),
   });
   const status = panelStatus(query, { what: "your backtests" });
-  const jobs = useMemo(() => query.data ?? [], [query.data]);
+  const jobs = useMemo(() => query.data?.jobs ?? [], [query.data]);
   const rows = useMemo<Row[]>(
     () => runningAndWaiting(jobs).map((job) => ({ job, name: job.strategy_title || NOT_RECORDED, href: href(backtestRunPath(runIdOf(job))) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- href is made anew each render and reads only the locale
@@ -138,8 +139,8 @@ export function BacktestsPart({ width }: { width: number | null }) {
     event.preventDefault();
     navigate(runsHref);
   };
-  // Counted only when the server gave every job it has: a full answer may leave some out.
-  const finished = jobs.length < JOBS_ASKED ? finishedToday(jobs) : 0;
+  // The server counts over every job, not the page listed here. No count served, none said.
+  const finished = query.data?.finishedSince ?? 0;
   const link = "inline-flex min-h-10 items-center text-accent-ink underline sm:min-h-0";
   const finishedLink =
     finished > 0 ? (

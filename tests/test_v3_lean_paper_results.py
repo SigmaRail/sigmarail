@@ -408,13 +408,12 @@ def _status(world):
 
 
 SAVING_STOPPED = (
-    "BBB: SigmaRail couldn't write an order or fill of BBB to the strategy's record of results, and since 09:31 ET "
-    "on 2025-06-04 it saves nothing more of the strategy's account. The strategy is still running: it goes on placing "
-    "orders and taking fills, and its protective stops still work, but none of that is recorded. If the engine is "
-    "started again, it goes back to the account as it was last saved, without the orders and fills since then. Saving "
-    "starts again only when the engine is started again. Check that the server's disk isn't full and that the "
-    "deployment's results folder can be written, then start the deployment again. If you don't run the server, tell "
-    "whoever does.")
+    "BBB: SigmaRail couldn't save an order or fill to this strategy's record, and since 09:31 ET on 4 Jun 2025 "
+    "nothing more of its account is saved. The strategy is still running: it places orders and takes fills, and its "
+    "protective stops still work, but none of that is recorded. Saving starts again only when the deployment is "
+    "started again, and it then starts from the account as it was last saved, without the orders and fills since. "
+    "Check that the server's disk isn't full and that the deployment's results folder can be written, then start "
+    "the deployment again. If you don't run the server, tell whoever does.")
 
 
 def test_the_first_order_line_that_is_not_written_raises_one_alert_and_marks_the_status(paper, monkeypatch):  # noqa: F811
@@ -468,8 +467,8 @@ def test_a_close_line_being_tried_again_raises_no_alert_that_saving_has_stopped(
 def _unpriced(session, reason, act):
     return (f"The strategy's account has no closing value for {session}, so that session is missing from its record "
             f"of equity and cash. {reason} A closing value is recorded only when every stock held has a price from "
-            "that session, in the shares held that day, and one that wasn't recorded can't be added later. Orders and "
-            f"protective stops go on as before. {act}")
+            "that session and the number of shares held is known. A session that was missed can't be added later. "
+            f"Orders and protective stops go on as before. {act}")
 
 
 SHARE_COUNT = ("AAA is held and has a split or stock dividend that SigmaRail couldn't apply, so the number of shares "
@@ -488,7 +487,7 @@ def test_a_held_ticker_with_an_unapplied_split_is_named_once_for_each_session_wi
     _seconds(again, THU, "16:30")  # two answered asks and 340 price passes after the session's end
 
     thursday = {"at": "2025-06-05T20:02:05Z", "source": "engine", "kind": "close_unpriced", "ticker": "AAA",
-                "session": "2025-06-05", "message": _unpriced("2025-06-05", *SHARE_COUNT)}
+                "session": "2025-06-05", "message": _unpriced("5 Jun 2025", *SHARE_COUNT)}
     assert _said(again, "close_unpriced") == [thursday]
 
     third = paper(THU, "16:40", first.trades)  # a restart the same evening doesn't say it again
@@ -501,8 +500,8 @@ def test_a_held_ticker_with_an_unapplied_split_is_named_once_for_each_session_wi
     fourth.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=FRI)
     fourth.run(FRI, "15:57", "16:30")
     assert [(line["session"], line["ticker"], line["message"]) for line in _said(fourth, "close_unpriced")] == [
-        ("2025-06-05", "AAA", _unpriced("2025-06-05", *SHARE_COUNT)),
-        ("2025-06-06", "AAA", _unpriced("2025-06-06", *SHARE_COUNT))]
+        ("2025-06-05", "AAA", _unpriced("5 Jun 2025", *SHARE_COUNT)),
+        ("2025-06-06", "AAA", _unpriced("6 Jun 2025", *SHARE_COUNT))]
     assert _index(fourth, "close") == []
 
 
@@ -513,8 +512,8 @@ def test_a_ticker_with_no_bar_of_the_session_is_named_as_the_reason_for_no_close
 
     assert [(line["ticker"], line["session"], line["message"]) for line in _said(first, "close_unpriced")] == [
         ("AAA", "2025-06-04", _unpriced(
-            "2025-06-04",
-            "AAA is held, and SigmaRail's live price source had no trade of that session for AAA.",
+            "4 Jun 2025",
+            "AAA is held, and SigmaRail's live price source had no trade in AAA that session.",
             "If the next session is missing too, check whether AAA was renamed or stopped trading, and tell whoever "
             "runs the server."))]
 
@@ -531,9 +530,9 @@ def test_a_day_whose_list_of_splits_never_came_is_named_as_the_reason_for_no_clo
 
     (alert,) = _said(again, "close_unpriced")
     assert "ticker" not in alert and alert["message"] == _unpriced(
-        "2025-06-05",
-        "The list of that day's splits never came, so SigmaRail can't tell whether a closing price is in shares from "
-        "before a split or after it.",
+        "5 Jun 2025",
+        "SigmaRail couldn't get that day's list of splits, so it can't tell whether a closing price is for shares as "
+        "they were before a split or after it.",
         "If this happens again, tell whoever runs the server.")
 
 
@@ -545,9 +544,9 @@ def test_a_close_no_ask_was_answered_for_says_that_the_reason_is_not_known(paper
 
     (alert,) = _said(first, "close_unpriced")
     assert "ticker" not in alert and alert["message"] == _unpriced(
-        "2025-06-04",
-        "SigmaRail had no full set of prices from after the close: its engine wasn't running then, or its live price "
-        "source didn't answer for every stock held.",
+        "4 Jun 2025",
+        "SigmaRail had no full set of prices from after the close: the deployment wasn't running then, or the live "
+        "price source didn't answer for every stock held.",
         "Check that the server was running at the close and that live prices are working. If you don't run the "
         "server, tell whoever does.")
 
