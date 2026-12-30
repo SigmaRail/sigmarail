@@ -41,7 +41,7 @@ describe("a paper session's skip reason in plain words (#883)", () => {
       "the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision",
     );
     expect(skipReasonWords("The deployment started after 09:00 ET, when the decision is made", "paper")).toBe(
-      "the deployment started after 09:00 ET, when the decision is made",
+      "the strategy was deployed after 09:00 ET, when the day's decision is made",
     );
   });
 });

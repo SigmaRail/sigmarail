@@ -1,4 +1,4 @@
-import { alertsNeedingWords, performanceOf, type ValuePoint } from "./performance";
+import { alertsWords, performanceOf, type ValuePoint } from "./performance";
 
 const point = (date: string, value: number, net_deposits: number | null = 0, spy_close: number | null = null): ValuePoint => ({ date, value, net_deposits, spy_close });
 
@@ -57,11 +57,14 @@ describe("performance across a value of 0 or below (issue 1659)", () => {
   });
 });
 
-describe("how many alerts need a person", () => {
-  it("says the number, none, or unknown", () => {
-    expect(alertsNeedingWords(null)).toBe("unknown");
-    expect(alertsNeedingWords(0)).toBe("None");
-    expect(alertsNeedingWords(1)).toBe("1 needs you");
-    expect(alertsNeedingWords(3)).toBe("3 need you");
+describe("a deployment's alerts in its row", () => {
+  it("says how many alerts the opened view lists, and how many of them need a person", () => {
+    expect(alertsWords(0, 0)).toBe("None");
+    expect(alertsWords(1, 0)).toBe("1, nothing to do");
+    expect(alertsWords(4, 0)).toBe("4, nothing to do");
+    expect(alertsWords(1, 1)).toBe("1 needs you");
+    expect(alertsWords(3, 3)).toBe("3 need you");
+    expect(alertsWords(3, 1)).toBe("3, 1 needs you");
+    expect(alertsWords(5, 2)).toBe("5, 2 need you");
   });
 });

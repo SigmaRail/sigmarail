@@ -183,7 +183,7 @@ describe("Dashboard agrees with Deploy's paper deployments (#896)", () => {
     const list = await screen.findByTestId("dashboard-deployments");
     expect(list).toHaveTextContent("RS leaders");
     expect(list).toHaveTextContent("Running");
-    expect(list).toHaveTextContent("heard from just now");
+    expect(list).toHaveTextContent("· last heard from just now");
     expect(list.textContent).not.toMatch(/sigmarail-live|registered/);
   });
 });
@@ -201,7 +201,7 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     // A data correction needs a person; an order that never filled does not.
     renderMonitor([STARTED], jest.fn(), { ...STARTED, alerts: [alert("correction"), alert("never_filled")], sessions: [{ session: "2026-12-22" }, { session: "2026-12-21" }], open_positions: 3, next_session: "2026-12-23" });
     await screen.findByTestId("dashboard-deployments");
-    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "22 Dec 2026", "3", "1 needs you"]));
+    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "22 Dec 2026", "3", "2, 1 needs you"]));
     // "Starting cash" carries its "?" before its name.
     expect(headersIn("dashboard-deployments")).toEqual(["Strategy", "Started", "?Starting cash", "Last session", "Positions", "Alerts"]);
     expect(screen.queryByTestId("dashboard-selected")).toBeNull();
@@ -209,7 +209,23 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     expect(document.body.textContent).not.toMatch(/Not available yet|Example|%/);
   });
 
-  it("what is not stored reads Unknown, and a record with no session reads None", async () => {
+  it("the Alerts cell counts the alerts the opened view lists, and a skipped last session says so", async () => {
+    // The session was skipped and its alert asks nothing of the person: the list still counts it.
+    const skipped = { ...alert("session_skipped", "session 2026-12-22 skipped, capture/2026-12-21.json is missing; not tried again today"), session: "2026-12-22" };
+    renderMonitor([STARTED], jest.fn(), { ...STARTED, paper_record: "available", alerts: [skipped], sessions: [{ session: "2026-12-22", skipped: true, reason: "capture/2026-12-21.json is missing", record: null }], open_positions: 0 });
+    await screen.findByTestId("dashboard-deployments");
+    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "22 Dec 2026, skipped", "0", "1, nothing to do"]));
+    expect(screen.queryByTestId("dashboard-needs-you")).toBeNull();
+    await openRow();
+    await waitFor(() => expect(screen.getAllByTestId("deployment-alert")).toHaveLength(1));
+    // The alert and the session's line say the same sentence.
+    expect(screen.getByTestId("deployment-alert")).toHaveTextContent("22 Dec 2026 was skipped: that day's members file was missing.");
+    expect(screen.getByTestId("session-line").textContent).toBe("22 Dec 2026 was skipped: that day's members file was missing.");
+    // It holds no position, so its holdings are known.
+    expect(screen.getByTestId("dashboard-holdings").textContent).toBe("HoldingsThis strategy holds nothing.");
+  });
+
+  it("what is not stored reads Unknown, and a record with no session says there is none yet", async () => {
     // Nothing stated at the start, and a record that couldn't be read.
     renderMonitor([running], jest.fn(), { ...running, paper_record: "unavailable", alerts: [], sessions: [], open_positions: null });
     await screen.findByTestId("dashboard-deployments");
@@ -218,13 +234,16 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     // A record that was read: no session yet, no position and no alert.
     renderMonitor([running], jest.fn(), { ...running, paper_record: "available", alerts: [], sessions: [], open_positions: 0 });
     await screen.findByTestId("dashboard-deployments");
-    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["Unknown", "Unknown", "None", "0", "None"]));
+    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["Unknown", "Unknown", "No session yet", "0", "None"]));
   });
 
   it("a row opens that deployment's detail, which says what is not available, and the way back returns to the list", async () => {
     renderMonitor([running]);
     await openRow();
-    expect(await screen.findByTestId("dashboard-selected")).toHaveTextContent("RS leaders");
+    // The page's heading names the strategy; the card under it has no heading of its own.
+    const card = await screen.findByTestId("dashboard-selected");
+    expect(screen.getByTestId("opened-heading").textContent).toBe("RS leaders");
+    expect(card.textContent).not.toMatch(/RS leaders/);
     expect(screen.getByTestId("dashboard-account").textContent).toBe("Return against SPYThis strategy's value over time is not available yet.");
     expect(screen.getByTestId("dashboard-holdings").textContent).toBe("HoldingsThis strategy's holdings are not available yet.");
     expect(screen.getByTestId("dashboard-orders").textContent).toBe("Orders for the next sessionThe next session's orders are not available yet.");
@@ -259,7 +278,7 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     expect(within(stopped).getAllByRole("button", { name: /RS leaders/ })).toHaveLength(1);
     expect(within(stopped).getByRole("heading").textContent).toBe("Stopped");
     expect(headersIn("dashboard-stopped")).toEqual(["Strategy", "Stopped", "?Starting cash", "Last session", "Positions", "Alerts"]);
-    await waitFor(() => expect(cellsIn("dashboard-stopped")).toEqual(["20 Dec 2026", "Unknown", "None", "Unknown", "None"]));
+    await waitFor(() => expect(cellsIn("dashboard-stopped")).toEqual(["20 Dec 2026", "Unknown", "No session yet", "Unknown", "None"]));
     expect(stopped.className).toMatch(/opacity-70/);
     expect(screen.getByTestId("dashboard-deployments-part").className).not.toMatch(/opacity/);
     // Running first, whatever order the server lists them in.
@@ -344,7 +363,7 @@ describe("Dashboard: needs you (issue 1654)", () => {
   it("is not drawn when no alert needs the person", async () => {
     renderMonitor([running], jest.fn(), { ...running, alerts: [alert("never_filled")] });
     await screen.findByTestId("dashboard-deployments");
-    await waitFor(() => expect(cellsIn("dashboard-deployments")[4]).toBe("None"));
+    await waitFor(() => expect(cellsIn("dashboard-deployments")[4]).toBe("1, nothing to do"));
     expect(screen.queryByTestId("dashboard-needs-you")).toBeNull();
     expect(document.body.textContent).not.toMatch(/Needs you|No alert needs you|Checking your deployments/);
   });
@@ -402,14 +421,14 @@ describe("Dashboard: the deployed strategies and no account (issue 1659)", () =>
 });
 
 const at = (hour: number, minute = 0) => new Date(2026, 11, 29, hour, minute).toISOString();
-const job = (id: string, more: Record<string, unknown>) => ({ job_id: id, run_id: `run-${id}`, ir_id: "s1", start_date: "2025-12-04", end_date: "2026-12-04", submitted_at: at(9), started_at: null, completed_at: null, progress_pct: null, estimated_remaining_seconds: null, ...more });
+const job = (id: string, more: Record<string, unknown>) => ({ job_id: id, run_id: `run-${id}`, ir_id: "s1", strategy_title: "RS leaders", start_date: "2025-12-04", end_date: "2026-12-04", submitted_at: at(9), started_at: null, completed_at: null, progress_pct: null, estimated_remaining_seconds: null, ...more });
 // The part is a line until a run is listed, then a card: read it once its table is drawn.
 const backtestsTable = async () => (await screen.findByText("Time left")).closest<HTMLElement>('[data-testid="dashboard-backtests"]')!;
 const SIMULATING = job("a", { status: "running", started_at: at(10, 5), submitted_at: at(10), phase: { code: "simulating", title: "Simulating" }, sessions: { date: "2026-03-14", done: 70, total: 280 }, estimated_remaining_seconds: 230 });
 
 describe("Dashboard: backtests that are running or waiting (issue 1654)", () => {
   it("lists the running run, then the waiting ones oldest first, with where each is; a finished run is one line", async () => {
-    jobs = [job("late", { status: "pending", submitted_at: at(11), ir_id: "unsaved" }), SIMULATING, job("early", { status: "pending", submitted_at: at(9, 30) }), job("done", { status: "done", completed_at: new Date().toISOString() }), job("old", { status: "done", completed_at: "2026-11-02T10:00:00Z" }), job("bad", { status: "failed", completed_at: new Date().toISOString() })];
+    jobs = [job("late", { status: "pending", submitted_at: at(11), ir_id: "unsaved", strategy_title: null }), SIMULATING, job("early", { status: "pending", submitted_at: at(9, 30) }), job("done", { status: "done", completed_at: new Date().toISOString() }), job("old", { status: "done", completed_at: "2026-11-02T10:00:00Z" }), job("bad", { status: "failed", completed_at: new Date().toISOString() })];
     renderMonitor([]);
     const part = await backtestsTable();
     expect(headersIn("dashboard-backtests")).toEqual(["Strategy", "Status", "Progress", "Period", "Started", "Time left"]);
@@ -417,8 +436,9 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     expect(rows).toEqual([
       // 230 seconds is 3.8 minutes.
       ["RS leaders", "Running", "Simulating 2026-03-14, session 70 of 280", "4 Dec 2025 → 4 Dec 2026", "29 Dec 2026, 10:05", "about 4 min"],
-      ["RS leaders", "Queued", "Queued", "4 Dec 2025 → 4 Dec 2026", "Queued29 Dec 2026, 09:30", "Unknown"],
-      ["Strategy not recorded", "Queued", "Queued", "4 Dec 2025 → 4 Dec 2026", "Queued29 Dec 2026, 11:00", "Unknown"],
+      // A queued run has not started: no time and no estimate is given for it.
+      ["RS leaders", "Queued", "Waiting to start", "4 Dec 2025 → 4 Dec 2026", "Not started", "Not started"],
+      ["Strategy not recorded", "Queued", "Waiting to start", "4 Dec 2025 → 4 Dec 2026", "Not started", "Not started"],
     ]);
     // 70 of 280 sessions: a quarter of the bar. A waiting run has no bar.
     const bars = within(part).getAllByRole("progressbar");
@@ -463,11 +483,12 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     expect(await screen.findByTestId("backtests-finished-today")).toHaveTextContent(/^49 finished today$/);
   });
 
-  it("names a backtest's strategy by the title its job serves, before the one matched through finished runs", async () => {
-    jobs = [{ ...SIMULATING, strategy_title: "Quality at a discount" }, job("waiting", { status: "pending", submitted_at: at(9), ir_id: "no-finished-run", strategy_title: "Low volatility" })];
+  it("names a backtest's strategy by the title its job serves alone: a strategy the person can't use has no name here", async () => {
+    // "s1" has a finished run titled "RS leaders" in the runs list; a job served no title is not named through it.
+    jobs = [{ ...SIMULATING, strategy_title: "Quality at a discount" }, job("waiting", { status: "pending", submitted_at: at(9), ir_id: "no-finished-run", strategy_title: "Low volatility" }), job("not-mine", { status: "pending", submitted_at: at(9, 30), ir_id: "s1", strategy_title: null })];
     renderMonitor([]);
     const part = await backtestsTable();
-    expect(within(part).getAllByRole("link").map((link) => link.textContent)).toEqual(["Quality at a discount", "Low volatility"]);
+    expect(within(part).getAllByRole("link").map((link) => link.textContent)).toEqual(["Quality at a discount", "Low volatility", "Strategy not recorded"]);
   });
 
   it("asks for the jobs again every 2.5 seconds while one is live, so its row moves and leaves when it finishes", async () => {
@@ -671,7 +692,8 @@ describe("Dashboard: the designer's findings (issue 1654)", () => {
 
   it("a reload keeps what was open: a real deployment, and nothing for a name it doesn't know", async () => {
     renderMonitor([running], jest.fn(), undefined, "/dashboard?deployment=dep-1");
-    expect(await screen.findByTestId("dashboard-selected")).toHaveTextContent("RS leaders");
+    await screen.findByTestId("dashboard-selected");
+    expect(screen.getByTestId("opened-heading").textContent).toBe("RS leaders");
     expect(screen.queryByTestId("dashboard-deployments")).toBeNull();
     await waitFor(() => expect(screen.getByTestId("opened-heading")).toHaveFocus());
     expect(screen.getByTestId("opened-heading")).toHaveTextContent(/^RS leaders$/);
@@ -777,17 +799,17 @@ describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
     expect(document.body.innerHTML).not.toMatch(/500|400/);
   });
 
-  it("on the Dashboard it leaves the starting cash out of the table, and keeps the positions", async () => {
+  it("on the Dashboard the starting cash reads Hidden in its column, and the positions stay", async () => {
     const detail = { ...STARTED, alerts: [], sessions: [{ session: "2026-12-22" }], open_positions: 3 };
     renderMonitor([STARTED], jest.fn(), detail);
     await screen.findByTestId("dashboard-deployments");
     await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "22 Dec 2026", "3", "None"]));
     act(() => setPrivate(true));
     await screen.findByTestId("dashboard-deployments");
-    // No column of hidden cells: the column is gone, and what is not money stays.
-    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "22 Dec 2026", "3", "None"]));
-    expect(headersIn("dashboard-deployments")).toEqual(["Strategy", "Started", "Last session", "Positions", "Alerts"]);
-    expect(document.body.innerHTML).not.toMatch(/25,000|25000|Hidden/);
+    // The column stays, as the opened view's line does, and what is not money stays.
+    await waitFor(() => expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "Hidden", "22 Dec 2026", "3", "None"]));
+    expect(headersIn("dashboard-deployments")).toEqual(["Strategy", "Started", "?Starting cash", "Last session", "Positions", "Alerts"]);
+    expect(document.body.innerHTML).not.toMatch(/25,000|25000/);
     noAmounts(document.body.innerHTML);
   });
 

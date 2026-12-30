@@ -262,7 +262,7 @@ export function sessionMembers(rows: Array<Record<string, unknown>>): string[] {
 }
 
 /** A failed sale under Private, in place of the broker's own words. */
-export const SALE_FAILED_PRIVATE = "The sale failed. Why is hidden while Private is on.";
+export const SALE_FAILED_PRIVATE = "The sale failed. The reason is hidden while Private is on.";
 
 const ORDER_KIND: Record<string, string> = {
   moo: "at the open",
@@ -526,6 +526,23 @@ function orderIn(message: string): { order: string; sale: boolean } {
   return { order: found ? ` to ${found[1]} ${sharesSaid(found[2])}` : "", sale: found?.[1] === "sell" };
 }
 
+/** What a skipped session's alert says of why, without the runner's words around it. */
+const alertSkipReason = (message: string) => /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1] ?? message;
+
+/**
+ * Why a session was skipped, as recorded. Its alert is read first: the engine writes one reason on
+ * the session for every missed decision, and only the alert says the deployment had just started.
+ */
+export function skipReasonOf(session: string, recorded: string | null | undefined, alerts: PaperAlert[] | null | undefined): string | null | undefined {
+  const alert = (alerts ?? []).find((one) => one.kind === "session_skipped" && one.session === session && (one.message ?? "").trim());
+  return alert ? alertSkipReason(alert.message ?? "") : recorded;
+}
+
+/** A skipped session in one sentence; its alert and its line in the sessions list both say this. */
+export function skippedWords(day: string | null | undefined, reason: string | null | undefined): string {
+  return `${day ? `${day} was` : "A session was"} skipped: ${ownText(skipReasonWords(reason, "paper"))}.`;
+}
+
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
   // With Private on, each sentence leaves out the person's amounts and share counts where it is
@@ -543,9 +560,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
       const startedAfter = firstStartedAfter(message);
       const unfinished = stoppedWhileDeciding(message);
       const selling = saleWasWaiting(message);
-      const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
-        what: `Skipped ${on ?? "a session"}: ${ownText(skipReasonWords(reason ?? message, "paper"))}`,
+        what: skippedWords(on, alertSkipReason(message)),
         did: selling
           ? "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold."
           : startedAfter

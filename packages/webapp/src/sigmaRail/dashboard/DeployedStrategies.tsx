@@ -14,7 +14,7 @@ import { usePrivate } from "../lib/privacy";
 import { keyOf } from "./accountsView";
 import { columnsThatFit, type Drop } from "./columnsByWidth";
 import { Part, Said, TABLE, UNKNOWN_CELL } from "./parts";
-import { alertsNeedingWords } from "./performance";
+import { alertsWords } from "./performance";
 
 export const STARTING_CASH_ABOUT = "The cash stated when the strategy was deployed, not what it holds now.";
 export const FACTS_CHECKING = "Checking its sessions and alerts…";
@@ -30,24 +30,28 @@ export type StrategyFacts =
       kind: "known";
       /** The newest session it decided or skipped; null when it has none. */
       last_session: string | null;
+      /** Whether that session was skipped. */
+      last_skipped: boolean;
       /** False when the record couldn't be read, so no session or alert in it is known. */
       record_read: boolean;
       /** Null when the engine has not reported. */
       open_positions: number | null;
-      /** How many alerts need the person; null when the record couldn't be read. */
-      alerts_needing: number | null;
+      /** How many alerts the opened view lists, and how many of them need the person; null when the record couldn't be read. */
+      alerts: { count: number; needing: number } | null;
     };
 
 /** The facts in a deployment's record as it was read. */
 export function factsOf(record: PaperDeployment | undefined, failed: boolean): StrategyFacts {
   if (!record) return failed ? { kind: "failed" } : { kind: "checking" };
   const read = record.paper_record !== "unavailable";
+  const alerts = record.alerts ?? [];
   return {
     kind: "known",
     last_session: record.sessions?.[0]?.session ?? null,
+    last_skipped: Boolean(record.sessions?.[0]?.skipped),
     record_read: read,
     open_positions: record.open_positions ?? null,
-    alerts_needing: read ? (record.alerts ?? []).filter((alert) => alertWords(alert).act).length : null,
+    alerts: read ? { count: alerts.length, needing: alerts.filter((alert) => alertWords(alert).act).length } : null,
   };
 }
 
@@ -105,7 +109,7 @@ function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbo
       label: "Last session",
       accessor: (row) => (row.facts.kind === "known" ? row.facts.last_session : null),
       // A record that was read and holds no session has none; one that couldn't be read is unknown.
-      cell: (row) => fact(row, (facts) => (facts.last_session ? dayOf(facts.last_session) : facts.record_read ? "None" : UNKNOWN_CELL)),
+      cell: (row) => fact(row, (facts) => (facts.last_session ? `${dayOf(facts.last_session)}${facts.last_skipped ? ", skipped" : ""}` : facts.record_read ? "No session yet" : UNKNOWN_CELL)),
     },
     {
       id: "positions",
@@ -117,8 +121,8 @@ function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbo
     {
       id: "alerts",
       label: "Alerts",
-      accessor: (row) => (row.facts.kind === "known" ? row.facts.alerts_needing : null),
-      cell: (row) => fact(row, (facts) => (facts.alerts_needing === null ? UNKNOWN_CELL : alertsNeedingWords(facts.alerts_needing))),
+      accessor: (row) => (row.facts.kind === "known" ? (row.facts.alerts?.count ?? null) : null),
+      cell: (row) => fact(row, (facts) => (facts.alerts === null ? UNKNOWN_CELL : alertsWords(facts.alerts.count, facts.alerts.needing))),
     },
   ];
 }
@@ -127,15 +131,16 @@ function strategyColumns(stopped: boolean, onOpen: (id: string) => void, cashAbo
 export function StrategyTable({ rows, stopped = false, width, onOpen, viewId }: { rows: StrategyRow[]; stopped?: boolean; width: number | null; onOpen: (deploymentId: string) => void; viewId: string }) {
   const [about, setAbout] = useState(false);
   const aboutId = useId();
-  const hidden = usePrivate();
   const open = useRef(onOpen);
   open.current = onOpen;
+  // Private changes what the Starting cash cells read, so the columns are made again when it changes.
+  const hidden = usePrivate();
   // The same columns from one render to the next, so the table keeps its cells and what is in them.
   const columns = useMemo(() => {
     const cashAbout = <AboutButton what="Starting cash" open={about} controls={aboutId} onToggle={() => setAbout((was) => !was)} />;
     const all = strategyColumns(stopped, (id) => open.current(id), cashAbout);
-    // With Private on there is no Starting cash column, in place of a column of hidden cells.
-    return columnsThatFit(all, width, STRATEGY_DROPS).filter((column) => !(hidden && column.id === "cash"));
+    return columnsThatFit(all, width, STRATEGY_DROPS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopped, width, hidden, about, aboutId]);
   const cashShown = columns.some((column) => column.id === "cash");
   return (
