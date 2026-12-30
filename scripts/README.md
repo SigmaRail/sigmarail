@@ -23,7 +23,7 @@ it today.
 | `check_hook_citations.py` | Checks that each rule a hook cites is a real heading in the file it names. | CI | live |
 | `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits. One a person or a cloud session opened passes. | CI (`authorship` job) | live |
 | `sdlc-measures.py` | Rework and CI measures for merged goal pull requests. | The Lead, weekly | live |
-| `deploy-on-merge.sh` | Rebuilds the services whose source changed on `main` and fast-forwards the work folder. | Nobody: the Lead rebuilds staging by hand | paused; it moves the work folder to `main`, which ADR 0133 no longer allows |
+| `deploy-on-merge.sh` | Rebuilds the services whose source changed on `main` and fast-forwards the work folder. | Nobody: the Lead rebuilds staging by hand | paused; it moves the work folder to `main`, but the work folder stays on `staging` (ADR 0163) |
 | `install-operator-agent.sh` | Installs the launchd agent that would run `deploy-on-merge.sh` every two minutes. | Nobody | paused; the agent is not installed |
 
 ## The data containers
