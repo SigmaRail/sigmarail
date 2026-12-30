@@ -664,3 +664,61 @@ def test_the_command_builds_a_list_of_tickers_and_prints_the_comparison(world, t
         "No return of ours, not a mismatch:",
         f"MISS\t{d[1]}\tvendor -20.00000%\tspinoff unknown (the vendor gives no amount)",
     ]
+
+
+def test_an_event_a_full_reload_leaves_out_is_withdrawn_or_listed_unless_the_prices_show_it(world, capsys):
+    d = DAYS
+    # $1 on 99: (99 + 1) / 100 - 1 = 0. TINY's $0.001 on a $1 price is no more than the prices' rounding.
+    for ticker in ("GONE", "KEPT"):
+        world.prices(ticker, [(d[0], 100, 100, 99), (d[1], 99, 99, 99)])
+        world.event(ticker, d[1], "dividend", 1, sent="2024-02-01")
+    world.prices("TINY", [(d[0], 1, 1, 1), (d[1], 1, 1, 1)])
+    world.event("TINY", d[1], "dividend", 0.001, sent="2024-02-01")
+    world.build("GONE", "KEPT", "TINY")
+    assert [row[3] for ticker in ("GONE", "KEPT", "TINY") for row in world.events(ticker)] == ["applied"] * 3
+
+    # The table is loaded afresh and has none of the three. GONE's adjusted prices come without the dividend.
+    world.client.command("TRUNCATE TABLE actions")
+    for day in (d[0], d[2]):
+        world.event("OTHR", day, "dividend", 1, sent="2024-02-08")
+    world.prices("GONE", [(d[0], 100, 100, 100), (d[1], 99, 99, 99)], sent="2024-02-08")
+    capsys.readouterr()
+    world.build("GONE", "KEPT", "TINY")
+    lines = capsys.readouterr().out.splitlines()
+
+    assert world.events("GONE") == [(d[1], "dividend", 1.0, "withdrawn", d[1], 1.0, None)]
+    assert world.column("GONE") == close_to(None, -0.01)
+    assert world.events("KEPT") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None)]
+    assert world.events("TINY") == [(d[1], "dividend", 0.001, "applied", d[1], 1.0, None)]
+    assert f"TINY\t{d[1]}\tdividend 0.001" in lines
+    assert not [line for line in lines if line.startswith(("GONE\t", "KEPT\t"))]
+    assert exact_returns.record(world.client, ["GONE", "KEPT", "TINY"]) == 0
+
+
+@pytest.mark.parametrize("ratios", [(2, 3), (0,)])
+def test_a_recorded_split_is_unknown_when_the_vendor_contradicts_itself(world, ratios):
+    d = DAYS
+    # The traded price halves on a 2:1 split, though the vendor didn't adjust its prices.
+    world.prices("ODDS", [(d[0], 100, 100, 100), (d[1], 50, 50, 50)])
+    world.event("ODDS", d[1], "split", 2, sent="2024-02-01")
+    world.build("ODDS")
+    assert world.column("ODDS") == close_to(None, 0.0)
+    world.client.command("TRUNCATE TABLE actions")
+    for n, ratio in enumerate(ratios):
+        world.event("ODDS", d[1], "split", ratio, contra=f"KID{n}", sent="2024-02-08")
+    world.build("ODDS")
+    assert world.events("ODDS") == [(d[1], "split", None, "unknown", d[1], 1.0, 2.0)]
+    assert world.column("ODDS") == close_to(None, None)
+    assert exact_returns.record(world.client, ["ODDS"]) == 0
+
+
+def test_an_unlisted_step_the_traded_price_shows_is_a_split_only_above_the_decidable_size(world):
+    d = DAYS
+    # Adjusted flat at 100; traded 124 to 100 and 126 to 100: steps of 1.24 and 1.26, either side of 1.25.
+    world.prices("UNDR", [(d[0], 124, 100, 100), (d[1], 100, 100, 100)])
+    world.prices("OVER", [(d[0], 126, 100, 100), (d[1], 100, 100, 100)])
+    world.build("UNDR", "OVER")
+    assert world.events("UNDR") == [(d[1], "split", None, "unknown", d[1], 1.0, None)]
+    assert world.column("UNDR") == close_to(None, None)
+    assert world.events("OVER") == [(d[1], "split", pytest.approx(1.26, abs=1e-12), "applied", d[1], 1.0, None)]
+    assert world.column("OVER") == close_to(None, 0.0)

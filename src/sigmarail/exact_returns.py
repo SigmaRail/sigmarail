@@ -12,6 +12,7 @@ when the vendor's new one differs by no more than rounding, and when the vendor 
 An event the vendor no longer lists stays in ``checked_actions`` as ``withdrawn``, and a second row
 for one split as ``superseded``. Neither is applied. The nightly load never asks again for past events,
 so ``build`` lists the applied ones that no adjusted price shows: only a full ACTIONS load settles them.
+An event whose row is gone from ``actions`` after such a load is withdrawn when the prices don't show it either.
 """
 
 from __future__ import annotations
@@ -84,11 +85,21 @@ sent_rows AS (
     FROM actions FINAL
     WHERE ticker IN {{tickers:Array(String)}} AND action IN ('split', 'dividend', 'spinoff', 'spinoffdividend')
 ),
+-- The recorded events that `actions` has no row for any more, as after a full load without them.
+missing AS (
+    SELECT ticker, date, toString(action) AS event, vendor_value AS value,
+        toDateTime(vendor_sent, 'America/New_York') + 86399 AS lastupdated  -- the end of that day: only a later day's delivery counts
+    FROM stored
+    WHERE isNotNull(vendor_sent) AND status NOT IN ('withdrawn', 'superseded')
+        AND (ticker, date, toString(action)) NOT IN (
+            SELECT ticker, date, if(event = 'spinoffdividend', 'spinoff', event) FROM sent_rows)
+),
 covers AS (
     SELECT r.ticker AS ticker, r.date AS date, r.lastupdated AS lastupdated,
         max((r.ticker, d.sent_at) IN (
             SELECT ticker, lastupdated FROM actions FINAL WHERE ticker IN {{tickers:Array(String)}})) AS has_ticker
-    FROM (SELECT DISTINCT ticker, date, lastupdated FROM sent_rows) AS r CROSS JOIN deliveries AS d
+    FROM (SELECT ticker, date, lastupdated FROM sent_rows
+        UNION DISTINCT SELECT ticker, date, lastupdated FROM missing) AS r CROSS JOIN deliveries AS d
     WHERE d.sent_at > r.lastupdated AND r.date BETWEEN d.from_date AND d.to_date
     GROUP BY ticker, date, lastupdated
 ),
@@ -109,6 +120,8 @@ seen AS (
         SELECT ticker, date, if(s.event = 'spinoffdividend', 'spinoff', s.event) AS event, min(value) AS amount,
             max(lastupdated) AS sent_at
         FROM sent_rows AS s WHERE s.event != 'spinoff' GROUP BY ticker, date, event
+        UNION ALL
+        SELECT ticker, date, event, value, lastupdated FROM missing
     ) AS e
     ASOF INNER JOIN px AS p ON p.ticker = e.ticker AND p.date >= e.date
     WHERE p.prev_date IS NOT NULL
@@ -131,6 +144,14 @@ listed AS (
             IN (SELECT ticker, date, event FROM seen WHERE is_absent))
         AND NOT (r.event = 'dividend' AND (r.ticker, r.date) IN (SELECT ticker, date FROM pairs WHERE is_moved))
 ),
+-- A missing event the vendor took back: a later delivery covers its date, or lists it on a nearby one, and
+-- the adjusted prices don't show it.
+dropped AS (
+    SELECT ticker, date, event FROM missing
+    WHERE ((ticker, date, lastupdated) IN (SELECT ticker, date, lastupdated FROM covers)
+            AND (ticker, date, event) IN (SELECT ticker, date, event FROM seen WHERE is_absent))
+        OR (event = 'dividend' AND (ticker, date) IN (SELECT ticker, date FROM pairs WHERE is_moved))
+),
 first_rows AS (SELECT ticker, min(date) AS first_date FROM px GROUP BY ticker)"""
 
 # The vendor's own split of a day shows in its prices: close is split-adjusted and closeunadj is
@@ -146,12 +167,13 @@ steps AS (
 ),
 vendor AS (
     SELECT ticker, date, if(uniqExact(value) = 1 AND min(value) > 0, min(value), NULL) AS ratio,
+        isNull(ratio) AND count(value) > 0 AS is_unclear,  -- several ratios, or one that can't be
         toDate(max(lastupdated)) AS sent_day
     FROM listed WHERE action = 'split'
     GROUP BY ticker, date
 ),
 placed AS (
-    SELECT v.ticker AS ticker, v.date AS date, v.ratio AS ratio, v.sent_day AS sent_day, p.date AS trade_date
+    SELECT v.ticker AS ticker, v.date AS date, v.ratio AS ratio, v.is_unclear AS is_unclear, v.sent_day AS sent_day, p.date AS trade_date
     FROM (SELECT vendor.* FROM vendor INNER JOIN first_rows USING (ticker) WHERE vendor.date > first_date) AS v
     ASOF INNER JOIN px AS p ON p.ticker = v.ticker AND p.date >= v.date
 )"""
@@ -167,7 +189,8 @@ judged AS (
         s.action = 'split' AND (s.ticker, s.date) IN (SELECT ticker, date FROM steps WHERE is_step) AS is_in_prices,
         (s.ticker, s.date) IN (SELECT ticker, date FROM steps) AS has_prices,
         (s.ticker, s.date, toString(s.action)) IN (
-            SELECT ticker, date, if(event = 'spinoffdividend', 'spinoff', event) FROM sent_rows) AS is_dropped
+            SELECT ticker, date, if(event = 'spinoffdividend', 'spinoff', event) FROM sent_rows
+            UNION ALL SELECT ticker, date, event FROM dropped) AS is_dropped
     FROM stored AS s
     WHERE s.status NOT IN ('withdrawn', 'superseded')
         AND (s.ticker, s.date, toString(s.action)) NOT IN (
@@ -212,20 +235,21 @@ moves AS (
     WINDOW w AS (PARTITION BY ticker ORDER BY date ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
 ),
 candidates AS (
-    SELECT p.ticker AS ticker, p.date AS date, ifNull(p.ratio, s.value) AS ratio, p.ratio AS vendor_ratio,
+    SELECT p.ticker AS ticker, p.date AS date, ifNull(p.ratio, if(p.is_unclear, NULL, s.value)) AS ratio, p.ratio AS vendor_ratio,
+        p.is_unclear AS is_unclear,
         p.sent_day AS sent_day, p.trade_date AS trade_date, 1 AS is_recorded,
         count() OVER (PARTITION BY p.ticker, p.trade_date) AS on_day
     FROM placed AS p
     -- Listed again without a ratio, a split keeps the one it had.
     LEFT JOIN stored AS s ON s.ticker = p.ticker AND s.date = p.date AND s.action = 'split'
     UNION ALL
-    SELECT ticker, date, NULL, NULL, NULL, date, 0, 1
+    SELECT ticker, date, NULL, NULL, 0, NULL, date, 0, 1
     FROM moves
     WHERE is_step AND (ticker, date) NOT IN (SELECT ticker, trade_date FROM placed)
 ),
 judged AS (
     SELECT x.ticker AS ticker, x.date AS date, x.ratio AS ratio, x.vendor_ratio AS vendor_ratio,
-        x.sent_day AS sent_day,
+        x.is_unclear AS is_unclear, x.sent_day AS sent_day,
         x.trade_date AS trade_date, x.is_recorded AS is_recorded, m.tolerance AS tolerance, m.cu AS closeunadj, m.step AS step,
         a.sent_at = b.sent_at AS one_delivery,
         NOT m.is_step AS no_step,
@@ -234,6 +258,7 @@ judged AS (
         NOT one_delivery OR abs(log(m.jump)) < abs(log(m.jump * m.step)) / 2 AS price_contradicts,
         multiIf(
             x.is_recorded AND x.on_day > 1, 'recorded',
+            isNull(x.ratio) AND x.is_unclear AND no_step, 'the vendor gives several ratios, or none above 0',
             isNull(x.ratio) AND x.is_recorded AND no_step, 'the vendor gives no ratio',
             isNull(x.ratio) AND m.is_undone AND m.is_traded_near,
                 'a step in the adjusted prices that the next day undoes and the traded price shows',
@@ -260,7 +285,7 @@ fresh AS (
         -- vendor gives no ratio for, until the prices show another.
         ifNull(s.status = 'applied' AND multiIf(
             isNotNull(j.vendor_ratio), abs(j.vendor_ratio / s.vendor_value - 1) <= {RATIO_TOLERANCE},
-            j.is_recorded, isNotNull(s.value),
+            j.is_recorded AND NOT j.is_unclear, isNotNull(s.value),
             j.reason = 'found in the prices' AND abs(j.step / s.value - 1) <= j.tolerance), 0) AS keep,
         multiIf(
             keep, s.value,
@@ -361,13 +386,15 @@ FROM fresh AS n
 """
 
 #: The applied events the vendor may have taken back without the stored data proving it: no adjusted price
-#: shows them, or a dividend of the same amount is listed on a nearby date and not both show.
+#: shows them, or `actions` has no row for one and the prices don't show it for certain, or a dividend of the same amount is listed on a nearby date and not both show.
 UNPROVED_SQL = f"""
 WITH {_PRICES}
 SELECT s.ticker, s.date, toString(s.action), s.value
 FROM stored AS s
 WHERE s.status = 'applied' AND (
     (s.ticker, s.date, toString(s.action)) IN (SELECT ticker, date, event FROM seen WHERE is_absent)
+    OR ((s.ticker, s.date, toString(s.action)) IN (SELECT ticker, date, event FROM missing)
+        AND (s.ticker, s.date, toString(s.action)) NOT IN (SELECT ticker, date, event FROM seen WHERE is_shown))
     OR (s.action = 'dividend' AND (s.ticker, s.date) IN (SELECT ticker, date FROM pairs WHERE is_unproved)))
 ORDER BY s.ticker, s.date, s.action
 """
