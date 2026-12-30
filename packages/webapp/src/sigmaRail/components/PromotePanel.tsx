@@ -146,7 +146,7 @@ export function DeploymentRow({
       variant={selected ? "secondary" : "ghost"}
       className="h-auto w-full flex-col items-start justify-start rounded-none border-b px-3 py-2.5 text-left"
     >
-      <div className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
+      <div title={name ?? undefined} className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
       <div className="mt-0.5 text-[10px] text-ink-faint">
         {[versionWords(deployment), "paper", heard ? `heard from ${heard}` : null]
           .filter(Boolean)

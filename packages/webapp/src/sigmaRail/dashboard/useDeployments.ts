@@ -27,7 +27,7 @@ export function useDeployments() {
   }, [runsQuery.data]);
   const deployments = useMemo(() => query.data ?? [], [query.data]);
   const nameOf = useCallback((d: PaperDeployment | null) => (d?.ir_id ? names[d.ir_id] : undefined), [names]);
-  return { query, runsQuery, deployments, nameOf };
+  return { query, runsQuery, deployments, names, nameOf };
 }
 
 export type RulesRead =
