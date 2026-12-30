@@ -326,7 +326,7 @@ def test_a_dividend_the_vendor_moves_to_another_day_counts_once(world):
 
 def test_an_event_missing_from_a_delivery_that_does_not_cover_it_stays(world):
     d = DAYS
-    world.prices("STAY", [(d[0], 100, 100, 99), (d[1], 99, 99, 99), (d[2], 99, 99, 99), (d[3], 99, 99, 99)])
+    world.prices("STAY", [(d[0], 100, 100, 98), (d[1], 99, 99, 98), (d[2], 98, 98, 98), (d[3], 98, 98, 98)])
     world.event("STAY", d[1], "dividend", 1, sent="2024-02-01")
     world.build("STAY")
     # The daily delivery starts at d2; the full one, which covers d1, holds nothing of STAY.
@@ -371,13 +371,102 @@ def test_a_step_in_one_delivery_that_the_traded_price_does_not_show_or_the_next_
     d = DAYS
     # One day's adjusted price is wrong: 45 for a share that traded flat at 100 and 50 after a 2:1 split since.
     world.prices("ODDS", [(d[0], 100, 50, 50), (d[1], 101, 45.45, 45.45), (d[2], 102.01, 51.005, 51.005)])
-    # As above, but the traded price happens to fall as the wrong step says, 10%, and stays there.
+    # As above, but the traded price falls 10%, as the step says, and stays there: either can be true.
     world.prices("LUCK", [(d[0], 100, 100, 100), (d[1], 90, 99, 99), (d[2], 90, 90, 90)])
     world.build("ODDS", "LUCK")
     assert [row[3] for row in world.events("ODDS")] == ["not_applied", "not_applied"]
     assert world.column("ODDS") == close_to(None, 0.01, 0.01)
-    assert [row[3] for row in world.events("LUCK")] == ["not_applied", "not_applied"]
-    assert world.column("LUCK") == close_to(None, -0.1, 0.0)
+    assert [row[3] for row in world.events("LUCK")] == ["unknown", "unknown"]
+    assert world.column("LUCK") == close_to(None, None, None)
+
+
+def test_a_small_step_in_the_adjusted_prices_the_vendor_does_not_list_gives_an_unknown_return(world):
+    d = DAYS
+    # Each steps by 1.05, as after a 5% stock dividend. Traded: up 3%, flat, down 4.8% as the step says.
+    # An ordinary day moves as much, so none of them shows whether there was one.
+    world.prices("RISE", [(d[0], 100, 100, 100), (d[1], 103, 108.15, 108.15), (d[2], 103, 108.15, 108.15)])
+    world.prices("CALM", [(d[0], 100, 100, 100), (d[1], 100, 105, 105), (d[2], 101, 106.05, 106.05)])
+    world.prices("FALL", [(d[0], 105, 100, 100), (d[1], 100, 100, 100), (d[2], 101, 101, 101)])
+    # Fifteen times the price in the adjusted column only: no split of that size leaves the traded price flat.
+    world.prices("HUGE", [(d[0], 10, 150, 150), (d[1], 10.1, 10.1, 10.1)])
+    world.build("RISE", "CALM", "FALL", "HUGE")
+    for ticker in ("RISE", "CALM", "FALL"):
+        assert world.events(ticker) == [(d[1], "split", None, "unknown", d[1], 1.0, None)], ticker
+    assert world.column("RISE") == close_to(None, None, 0.0)
+    assert world.column("CALM") == close_to(None, None, 0.01)
+    assert world.column("FALL") == close_to(None, None, 0.01)
+    assert [row[3] for row in world.events("HUGE")] == ["not_applied"]
+    assert world.column("HUGE") == close_to(None, 0.01)
+
+
+def test_a_dividend_listed_again_nearby_is_withdrawn_where_only_the_new_day_shows_in_the_prices(world):
+    d = DAYS
+    # $1 on d1 from a first load, then on d2 from a delivery that starts at d2 and so doesn't cover d1.
+    # The adjusted prices step on d2 only: closeadj / close is 0.99, 0.99, 1.
+    world.prices("MOVE", [(d[0], 100, 100, 99), (d[1], 100, 100, 99), (d[2], 99, 99, 99)])
+    # The same two rows, and the prices step on both days: two dividends of $1.
+    world.prices("BOTH", [(d[0], 100, 100, 98), (d[1], 99, 99, 98), (d[2], 98, 98, 98)])
+    for ticker in ("MOVE", "BOTH"):
+        world.event(ticker, d[1], "dividend", 1, sent="2024-02-01")
+        world.event(ticker, d[2], "dividend", 1, sent="2024-02-08")
+    world.event("OTHR", d[3], "dividend", 1, sent="2024-02-08")
+    world.build("MOVE", "BOTH")
+    assert [(row[0], row[3]) for row in world.events("MOVE")] == [(d[2], "applied")]
+    assert world.column("MOVE") == close_to(None, 0.0, 0.0)
+    assert [(row[0], row[3]) for row in world.events("BOTH")] == [(d[1], "applied"), (d[2], "applied")]
+    assert world.column("BOTH") == close_to(None, 0.0, 0.0)
+
+
+def test_an_event_of_a_ticker_a_covering_delivery_lacks_is_withdrawn_when_no_price_shows_it(world):
+    d = DAYS
+    world.prices("GONE", [(d[0], 100, 100, 99), (d[1], 99, 99, 99)])
+    world.prices("KEPT", [(d[0], 100, 100, 99), (d[1], 99, 99, 99)])
+    for ticker in ("GONE", "KEPT"):
+        world.event(ticker, d[1], "dividend", 1, sent="2024-02-01")
+    world.build("GONE", "KEPT")
+    # A delivery over d1 holds neither ticker. GONE's adjusted prices come without the dividend.
+    for day in (d[0], d[2]):
+        world.event("OTHR", day, "dividend", 1, sent="2024-02-08")
+    world.prices("GONE", [(d[0], 100, 100, 100), (d[1], 99, 99, 99)], sent="2024-02-08")
+    world.build("GONE", "KEPT")
+    assert [row[3] for row in world.events("GONE")] == ["withdrawn"]
+    assert world.column("GONE") == close_to(None, -0.01)
+    assert [row[3] for row in world.events("KEPT")] == ["applied"]
+    assert exact_returns.record(world.client, ["GONE", "KEPT"]) == 0
+
+
+def test_the_build_lists_the_applied_events_no_adjusted_price_shows(world, capsys):
+    d = DAYS
+    world.prices("EVIL", [(d[0], 100, 100, 100), (d[1], 99, 99, 99)])
+    world.event("EVIL", d[1], "dividend", 2)
+    world.prices("GOOD", [(d[0], 100, 100, 98.0198), (d[1], 99, 99, 99)])
+    world.event("GOOD", d[1], "dividend", 2)
+    # $0.001 on a $1.00 price is no more than the prices' rounding, so its absence shows nothing.
+    world.prices("TINY", [(d[0], 1, 1, 1), (d[1], 1, 1, 1)])
+    world.event("TINY", d[1], "dividend", 0.001)
+    world.build("EVIL", "GOOD", "TINY")
+    lines = capsys.readouterr().out.splitlines()
+    first = lines.index("1 applied events that the vendor's adjusted prices don't show; they may have been withdrawn:")
+    assert lines[first + 1] == f"EVIL\t{d[1]}\tdividend 2"
+    assert not [line for line in lines if line.startswith(("GOOD\t", "TINY\t"))]
+
+
+def test_a_withdrawn_split_listed_again_without_a_ratio_keeps_its_known_ratio(world):
+    d = DAYS
+    # The traded price halves on a listed 2:1 split, though the vendor didn't adjust its prices. It takes
+    # the split back, then lists it with no ratio.
+    world.prices("BACK", [(d[0], 100, 100, 100), (d[1], 50, 50, 50)])
+    world.event("BACK", d[1], "split", 2, sent="2024-02-01")
+    world.build("BACK")
+    world.event("BACK", d[0], "dividend", 1, sent="2024-02-08")
+    world.event("OTHR", d[2], "dividend", 1, sent="2024-02-08")
+    world.build("BACK")
+    assert [(row[2], row[3]) for row in world.events("BACK")] == [(2.0, "withdrawn")]
+    world.event("BACK", d[1], "split", None, sent="2024-02-15")
+    world.build("BACK")
+    assert world.events("BACK") == [(d[1], "split", 2.0, "applied", d[1], 1.0, None)]
+    assert world.column("BACK") == close_to(None, 0.0)
+    assert exact_returns.record(world.client, ["BACK"]) == 0
 
 
 def test_a_step_the_traded_price_neither_shows_nor_rules_out_gives_an_unknown_return(world):
