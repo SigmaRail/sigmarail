@@ -58,6 +58,13 @@ from sigmarail.populate_retry import RetryingClient, is_memory_error
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
 from sigmarail.sql_script import normalise_sql
 
+# A delete that matches rows in more than one partition is sent once for each partition when
+# the table has more parts than SPLIT_DELETE_PARTS and the rows are in at most
+# SPLIT_DELETE_PARTITIONS partitions (a six-month chunk of a table partitioned by month is in
+# seven); otherwise it is one delete over the table. See ``Driver._delete_in_partitions``.
+SPLIT_DELETE_PARTS = 64
+SPLIT_DELETE_PARTITIONS = 12
+
 logger = logging.getLogger(__name__)
 
 Key = Tuple[str, date, date]
@@ -1550,27 +1557,53 @@ class Driver:
         self._delete_in_partitions(node, where)
 
     def _delete_in_partitions(self, node: Node, where: str) -> None:
-        """``DELETE ... WHERE where`` as one statement, named to its partition when the matching
-        rows are all in one; nothing is sent when no row matches.
+        """``DELETE ... WHERE where``, named to the partitions that hold the matching rows when
+        that is cheaper; nothing is sent when no row matches.
 
         A DELETE without a partition runs over every part of the table, and a subquery in its
         condition is built again for each one: 109 s a delete on daily_metrics_derived's 2,500
         parts, where the same condition counts in 0.18 s (#1308); named to one partition it
-        reads only that partition's parts. Each DELETE is also a mutation of its own that the
-        server waits for, about 2 s even on a small table, so a delete over several partitions
-        is not split into one a partition: 48 of them took 101 s where one took 5 s, and that
-        ran the lineage tests past CI's limit (#1308). An unpartitioned table has the one
-        partition ``all``.
+        builds the subquery only for that partition's parts. Each DELETE is also a mutation of
+        its own that the server waits for, about 2 s even on a small table, so on a table of
+        few parts a delete over several partitions is not split into one a partition: 48 of
+        them took 101 s where one took 5 s, and that ran the lineage tests past CI's limit
+        (#1308).
+
+        On a table of many parts the one delete is what costs: the server builds the subquery
+        for many parts at once, each build holding its own copy. A six-month chunk of
+        sata_score (398 parts) held about 330 MiB a part and stopped the rebuild on the
+        server's memory limit three times; on a copy of three years of that table one delete
+        over the table used 21 GiB across its parts and the same delete named to a partition
+        0.85 GiB (#1531). So a delete over a few partitions of such a table is sent once for
+        each. An unpartitioned table has the one partition ``all``.
         """
         target = quote_identifier(node.target)
-        partitions = self.client.query(
-            f"SELECT DISTINCT _partition_id FROM {target} WHERE {where} LIMIT 2",
-            settings=dict(self.settings),
-        ).result_rows
+        partitions = [
+            str(row[0])
+            for row in self.client.query(
+                f"SELECT DISTINCT _partition_id FROM {target} WHERE {where} LIMIT {SPLIT_DELETE_PARTITIONS + 1}",
+                settings=dict(self.settings),
+            ).result_rows
+        ]
         if not partitions:
             return
-        scope = f" IN PARTITION ID {quote_string(str(partitions[0][0]))}" if len(partitions) == 1 else ""
-        self.client.command(f"DELETE FROM {target}{scope} WHERE {where}")
+        if len(partitions) > 1 and (
+            len(partitions) > SPLIT_DELETE_PARTITIONS or self._active_parts(node) <= SPLIT_DELETE_PARTS
+        ):
+            self.client.command(f"DELETE FROM {target} WHERE {where}")
+            return
+        for partition in sorted(partitions):
+            self.client.command(f"DELETE FROM {target} IN PARTITION ID {quote_string(partition)} WHERE {where}")
+
+    def _active_parts(self, node: Node) -> int:
+        """How many parts the target has now: what a DELETE without a partition runs over."""
+        return int(
+            self.client.query(
+                "SELECT count() FROM system.parts WHERE database = currentDatabase() "
+                f"AND `table` = {quote_string(node.target)} AND active",
+                settings=dict(self.settings),
+            ).result_rows[0][0]
+        )
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""
