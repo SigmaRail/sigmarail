@@ -3,7 +3,7 @@
 - **Status:** Accepted (2026-12-29, #1663)
 - **Date:** 2026-12-29
 - **Context doc:** [contracts.md](../architecture/contracts.md), "GraphQL operations and SigmaRail MCP tools". This is the record [0019](0019-retire-vera-mcp.md) and the proposed [0056](0056-v1-scope-intraday-timing-and-snaptrade.md) ask for before broker data is served.
-- **Need:** the owner, 2026-12-29: "Lets keep the Accounts as a separate page without the strategies deployed, we will maintain the Dashboard as the running strategies" ([#1659](https://github.com/SigmaRail/sigmarail/issues/1659#issuecomment-8202230775), [#1654](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8202231302)). This is not on the path to [#33](https://github.com/SigmaRail/sigmarail/issues/33) M3; the owner asked for the page all the same. Nothing existing is removed, renamed or redefined.
+- **Need:** the owner, 2026-12-29: "Lets keep the Accounts as a separate page without the strategies deployed, we will maintain the Dashboard as the running strategies" ([#1659](https://github.com/SigmaRail/sigmarail/issues/1659#issuecomment-8202230775), [#1654](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8202231302)). This is not on the path to [#33](https://github.com/SigmaRail/sigmarail/issues/33) M3; the owner asked for the page all the same, which is the owner's exception to [ADR 0066](0066-contract-changes-and-principles.md) rule 4. Nothing existing is removed, renamed or redefined.
 - **Cost:** no new table. Each request makes up to seven ClickHouse reads under a 20-second limit. One backend setting, one line in `app_access.py`, and the sync command, which the Lead runs by hand.
 
 ## Decision
