@@ -110,8 +110,27 @@ and best while open, and days held. Filter it to wins or losses, or switch to th
 at the end. Profit on a trade is before commission; slippage is already in its prices.
 
 Click a trade to open it: its price chart with the buys and sells marked, every fill, and what the
-whole position in that stock made. Under **Strategy decisions** it lists the decisions the run
-recorded for those dates, when it recorded any.
+whole position in that stock made. Under **Why this trade**, the window explains the trade from what
+the run recorded, one step at a time:
+
+- **Why it was picked**: whether the stock was in the Universe, and the Alpha rule that matched, with
+  the values it read.
+- **How much to buy**: the size the rule asked for, the target it was given, and any limit that cut
+  it.
+- **Orders and fills**: each order, the rule behind it, and its fills, with fees and slippage.
+- **Stops**: each change to the stop in force, and the rule that made it.
+- **What closed the trade**: the stop or the rule that sold it, or that the trade is still open.
+
+**Not recorded** means the run didn't save that value. It doesn't mean the value was zero, or that
+nothing happened. When more than one rule could have closed the trade, the window says so and doesn't
+pick one. When it can't explain the trade at all, it gives the reason instead of the steps.
+
+If you added to the position later, each purchase has its own row in the table. Opening any of them
+explains the whole trade, from its first buy.
+
+Below the steps is a list headed with the ticker, such as **NVDA, session by session**. Click the
+heading to open it. It shows what each part of the strategy decided about that stock, and can include
+other trades in the same stock. Sessions where nothing changed are left out.
 
 The **Orders** table under the trades lists every order the run placed, its fill price and how it
 ended.
@@ -136,10 +155,10 @@ session of the run. Pick a session to see it stock by stock.
 - **Execution**: each order, what it was for (open, add, trim or close), its type, how it filled,
   its fees and slippage, and the rule that placed it.
 
-To trace one trade, take the session it was bought in and read across the tabs: the Alpha rule
-that picked the stock, the size Portfolio gave it, and the Execution order that bought it. The
-session it was sold in shows which Risk rule ended it. This is [why a trade
-happened](glossary.md#why).
+To trace one trade, open it from the [Trades](#trades) tab and read **Why this trade**. To see what
+else the strategy weighed that day, take the session it was bought in and read across the tabs here:
+the Alpha rule that picked the stock, the size Portfolio gave it, and the Execution order that bought
+it. This is [why a trade happened](glossary.md#why).
 
 When a rule stops the others for a stock, the trace names the rule it was [stopped
 by](glossary.md#stopped_by), and the later rules that were [also true](glossary.md#also_true).

@@ -1,5 +1,5 @@
 import type { SlotRow } from "../runSlots/runSlotModel";
-import { decisionEntries, findEntry, startSession, valueWords, type DecisionRows, type DecisionWords } from "./tradeDecisionEntries";
+import { decisionEntries, valueWords, type DecisionRows, type DecisionWords } from "./tradeDecisionEntries";
 
 // Synthetic rows shaped as runFacts returns them for one ticker (ADR 0061), after the MRNA trade on
 // run 1e7b3765: a breakout signal on 19 Aug, a market-on-close entry on 28 Aug, a stop on 31 Aug.
@@ -62,34 +62,6 @@ const execution: SlotRow[] = [
   empty("2026-08-28", { intents: [openIntent], orders: [filledOrder] }),
   empty("2026-08-31", { intents: [], orders: [] }),
 ];
-
-describe("where a version 3 trade's decisions start (#1212)", () => {
-  it("finds the session whose Execution decision placed the opening order, with its setup", () => {
-    expect(findEntry(execution, "MRNA", "2026-08-28")).toEqual({ session: "2026-08-28", setup: "a1" });
-    expect(findEntry(execution, "MRNA", "2026-08-27")).toBeNull();
-    expect(findEntry(execution, "ACME", "2026-08-31")).toBeNull();
-  });
-
-  it("starts at the latest matched insight on or before the entry whose setup is the order's", () => {
-    const alpha = [signal("2026-08-12"), quiet("2026-08-18"), signal("2026-08-19"), quiet("2026-08-27"), quiet("2026-08-28"), signal("2026-08-31")];
-    expect(startSession(alpha, "MRNA", { session: "2026-08-28", setup: "a1" })).toBe("2026-08-19");
-  });
-
-  it("starts at the session before the entry when the latest insight's setup differs or none is recorded", () => {
-    const alpha = [signal("2026-08-12"), signal("2026-08-19", "a2"), quiet("2026-08-27"), quiet("2026-08-28")];
-    expect(startSession(alpha, "MRNA", { session: "2026-08-28", setup: "a1" })).toBe("2026-08-27");
-    expect(startSession([quiet("2026-08-27"), quiet("2026-08-28")], "MRNA", { session: "2026-08-28", setup: "a1" })).toBe("2026-08-27");
-  });
-
-  it("doesn't count a rule listed only as also true", () => {
-    const alsoTrue: SlotRow = {
-      ...quiet("2026-08-25"),
-      traces: [{ symbol: "MRNA", stopped_by: "a0", also_true: ["a1"], rules: [{ id: "a0", status: "matched", effects: [{ kind: "exclude_from_alpha" }] }] }],
-    };
-    const alpha = [signal("2026-08-19"), alsoTrue, quiet("2026-08-28")];
-    expect(startSession(alpha, "MRNA", { session: "2026-08-28", setup: "a1" })).toBe("2026-08-19");
-  });
-});
 
 const noRows: DecisionRows = { universe: [], alpha: [], portfolio: [], risk: [], execution: [] };
 const window = { ticker: "MRNA", start: "2026-08-19", end: "2026-09-02", entry: "2026-08-28" };
