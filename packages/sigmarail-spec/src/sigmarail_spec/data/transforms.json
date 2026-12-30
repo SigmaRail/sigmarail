@@ -409,8 +409,11 @@
       "chunk_size": "12m",
       "id": "sigmarail.transform.daily_total_return",
       "inputs": [
+        "actions",
         "checked_action_steps",
-        "daily_prices"
+        "daily_prices",
+        "security_type_map",
+        "tickers"
       ],
       "lineage_roots": [
         "actions",
@@ -423,6 +426,7 @@
       "lookahead_sessions": 0,
       "order": 2,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "total_return",
@@ -439,13 +443,14 @@
         "lastupdated"
       ],
       "reads": {
+        "actions": [],
         "checked_action_steps": [
           "cash",
           "date",
           "is_known",
+          "permaticker",
           "price_factor",
-          "split_ratio",
-          "ticker"
+          "split_ratio"
         ],
         "daily_prices": [
           "close",
@@ -453,11 +458,21 @@
           "high",
           "low",
           "open"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
         ]
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
-      "sql_sha256": "292562f726a31d4a822ae6d915d3afdc6749976f3020b6dd308378fc130050e6",
+      "sql_sha256": "aa6fd6385dc7c6250cbd600937acef73ae3dfc29f658160d840c9cbcecb2e25f",
       "target": "daily_total_return",
       "view": "xform_daily_total_return"
     },

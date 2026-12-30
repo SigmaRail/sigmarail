@@ -31,6 +31,7 @@ DAYS = [date(2025, 1, 1) + timedelta(days=n) for n in range(23)]
 STAMP = "2025-01-24 18:00:00"
 TABLES = ("daily_total_return", "screener_core_daily", "screener_split_prices_daily", "screener_price_tech_daily",
           FORWARD, "daily_metrics", "stage_analysis")
+KEYED_BY_PERMATICKER = ("daily_total_return", "screener_core_daily", "screener_split_prices_daily")
 
 
 @pytest.fixture(scope="module")
@@ -53,6 +54,8 @@ def db(port, tmp_path, monkeypatch):
 
 def _insert(client, table: str, rows: list[dict], stamp: str = STAMP, build_id: int = 0) -> None:
     rows = [{**row, "lastupdated": stamp, "build_id": build_id} for row in rows]
+    if table in KEYED_BY_PERMATICKER:
+        rows = [{"permaticker": f"P-{row['ticker']}", **row} for row in rows]
     values = ", ".join("(" + ", ".join("NULL" if v is None else repr(str(v)) if isinstance(v, (date, str)) else str(v)
                                        for v in row.values()) + ")" for row in rows)
     client.command(f"INSERT INTO {table} ({', '.join(rows[0])}) VALUES {values}")

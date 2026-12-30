@@ -3440,9 +3440,20 @@
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
         {
+          "name": "permaticker",
+          "type": "String",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.checked_actions.permaticker.permaticker",
+          "classification": "reference_source",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)"
+        },
+        {
           "name": "ticker",
           "type": "String",
-          "comment": "Ticker symbol",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.checked_actions.ticker.ticker",
           "classification": "reference_source",
           "lineage_roots": [
@@ -3552,7 +3563,7 @@
         {
           "name": "trade_date",
           "type": "Date",
-          "comment": "The first trading day of the ticker on or after date: the day whose return holds the event",
+          "comment": "The first trading day of the security on or after date: the day whose return holds the event",
           "id": "sigmarail.field.checked_actions.trade_date.trade_date",
           "classification": "reference_source",
           "lineage_roots": [
@@ -8436,7 +8447,10 @@
       "schema_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
       "direct_inputs": [
         "daily_prices",
-        "checked_actions"
+        "checked_actions",
+        "tickers",
+        "security_type_map",
+        "actions"
       ],
       "sharadar_roots": [
         "actions",
@@ -8449,9 +8463,25 @@
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
         {
+          "name": "permaticker",
+          "type": "String",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.daily_total_return.permaticker.permaticker",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
           "name": "ticker",
           "type": "String",
-          "comment": "Ticker symbol",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.daily_total_return.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -8677,7 +8707,7 @@
         {
           "name": "is_deleted",
           "type": "UInt8",
-          "comment": "1 marks a key the ticker no longer has: FINAL leaves the row out",
+          "comment": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
           "id": "sigmarail.field.daily_total_return.is_deleted.is_deleted",
           "classification": "operational_metadata",
           "lineage_roots": [],

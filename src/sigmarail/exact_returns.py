@@ -13,6 +13,10 @@ An event the vendor no longer lists stays in ``checked_actions`` as ``withdrawn`
 for one split as ``superseded``. Neither is applied. The nightly load never asks again for past events,
 so ``build`` lists the applied ones that no adjusted price shows: only a full ACTIONS load settles them.
 An event whose row is gone from ``actions`` after such a load is withdrawn when the prices don't show it either.
+
+Both tables are keyed by ``permaticker``, which ``admitted_tickers`` alone gives, and hold the current
+ticker on every row. A renamed stock's recorded events are found by it and take the new ticker, with
+the amounts they have.
 """
 
 from __future__ import annotations
@@ -20,11 +24,13 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from collections import Counter
 from datetime import date
 from typing import Any, Dict, List, Optional, Sequence
 
 from sigmarail import component_fill, lineage
 from sigmarail.build_id import build_id_text
+from sigmarail.fingerprints import table_shape
 from sigmarail.transform_sql import register_transform_view
 
 TARGET = "daily_total_return"
@@ -47,13 +53,29 @@ LIST_OVER = 0.001
 #: Building more stocks than this, counting those already built, needs the owner's reason (--approved).
 UNAPPROVED_TICKERS = component_fill.MAX_TYPED
 
-COLUMNS = ("ticker, date, action, value, status, reason, vendor_value, vendor_sent, split_factor, "
+COLUMNS = ("permaticker, ticker, date, action, value, status, reason, vendor_value, vendor_sent, split_factor, "
            "previous_value, trade_date, closeunadj")
 
 #: ClickHouse settings of the recorder and the comparison: a missing row of a LEFT JOIN reads as NULL.
 SETTINGS = {"join_use_nulls": 1, "max_memory_usage": int(MAX_MEMORY_GB * 1e9)}
 
-_PRICES = f"""
+_STOCKS = """
+stocks AS (
+    SELECT permaticker, ticker FROM admitted_tickers WHERE ticker IN {tickers:Array(String)}
+)"""
+
+# Runs first: from here on every recorded event of a stock has its current ticker.
+RENAME_SQL = f"""
+INSERT INTO checked_actions ({COLUMNS})
+WITH {_STOCKS}
+SELECT c.permaticker, i.ticker, c.date, c.action, c.value, c.status, c.reason, c.vendor_value, c.vendor_sent,
+    c.split_factor, c.previous_value, c.trade_date, c.closeunadj
+FROM (SELECT * FROM checked_actions FINAL WHERE permaticker IN (SELECT permaticker FROM stocks)) AS c
+INNER JOIN stocks AS i ON i.permaticker = c.permaticker
+WHERE c.ticker != i.ticker
+"""
+
+_PRICES = f"""{_STOCKS},
 px AS (
     SELECT ticker, date, cu, c, ca,
         lagInFrame(toNullable(date)) OVER w AS prev_date,
@@ -69,7 +91,7 @@ px AS (
     WINDOW w AS (PARTITION BY ticker ORDER BY date ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)
 ),
 stored AS (
-    SELECT *, 1 AS found FROM checked_actions FINAL WHERE ticker IN {{tickers:Array(String)}}
+    SELECT *, 1 AS found FROM checked_actions FINAL WHERE permaticker IN (SELECT permaticker FROM stocks)
 ),
 -- The loader only adds rows to `actions`, so an event the vendor took back is still there. `listed`
 -- leaves such a row out when the stored data proves it: a later delivery covers its date and has other
@@ -178,7 +200,7 @@ placed AS (
     ASOF INNER JOIN px AS p ON p.ticker = v.ticker AND p.date >= v.date
 )"""
 
-# Runs before the other two: a retired split must not count in an amount as paid.
+# Runs before the next two: a retired split must not count in an amount as paid.
 RETIRE_SQL = f"""
 INSERT INTO checked_actions ({COLUMNS})
 WITH {_PRICES},
@@ -196,7 +218,7 @@ judged AS (
         AND (s.ticker, s.date, toString(s.action)) NOT IN (
             SELECT ticker, date, if(action = 'spinoffdividend', 'spinoff', action) FROM listed)
 )
-SELECT ticker, date, action, value, if(is_replaced, 'superseded', 'withdrawn'),
+SELECT permaticker, ticker, date, action, value, if(is_replaced, 'superseded', 'withdrawn'),
     multiIf(is_replaced, 'the vendor lists the split of this trading day under another date',
             isNull(vendor_sent), 'the prices no longer show it', 'the vendor no longer lists it'),
     vendor_value, vendor_sent, split_factor, previous_value, trade_date, closeunadj
@@ -301,9 +323,10 @@ fresh AS (
     FROM judged AS j
     LEFT JOIN stored AS s ON s.ticker = j.ticker AND s.date = j.date AND s.action = 'split'
 )
-SELECT ticker, date, 'split', value, status, reason, vendor_ratio, sent_day, 1,
+SELECT i.permaticker, n.ticker, n.date, 'split', value, status, reason, vendor_ratio, sent_day, 1,
     if(keep OR isNull(s_found) OR (value <=> s_value), s_previous, s_value), trade_date, closeunadj
 FROM (SELECT * EXCEPT (reason, new_reason), new_reason AS reason FROM fresh) AS n
+INNER JOIN stocks AS i ON i.ticker = n.ticker
 {_CHANGED}
 """
 
@@ -379,9 +402,10 @@ fresh AS (
     LEFT JOIN splits AS r ON r.ticker = p.ticker
     LEFT JOIN stored AS s ON s.ticker = p.ticker AND s.date = p.date AND s.action = p.action
 )
-SELECT ticker, date, action, value, status, reason, amount, sent_day, split_factor,
+SELECT i.permaticker, n.ticker, n.date, n.action, value, status, reason, amount, sent_day, split_factor,
     if(isNull(s_found) OR (value <=> s_value), s_previous, s_value), trade_date, closeunadj
 FROM fresh AS n
+INNER JOIN stocks AS i ON i.ticker = n.ticker
 {_CHANGED}
 """
 
@@ -428,6 +452,25 @@ WHERE v.prev_date IS NOT NULL AND v.ca > 0 AND v.prev_ca > 0
 """
 
 
+def require_identities(client, tickers: Sequence[str]) -> None:
+    """Stop unless ``admitted_tickers`` gives each ticker one ``permaticker`` that no other ticker has.
+
+    Otherwise two stocks' rows would have the same ``(permaticker, date)`` or ``(ticker, date)``."""
+    params = {"tickers": list(tickers)}
+    rows = client.query(
+        "SELECT ticker, permaticker FROM admitted_tickers WHERE ticker IN {tickers:Array(String)} OR permaticker IN "
+        "(SELECT permaticker FROM admitted_tickers WHERE ticker IN {tickers:Array(String)}) ORDER BY ticker, permaticker",
+        parameters=params).result_rows
+    held = Counter(ticker for ticker, _ in rows)
+    ids = Counter(permaticker for _, permaticker in rows)
+    wrong = [f"{ticker} is not in admitted_tickers" for ticker in tickers if ticker not in held]
+    wrong += [f"{ticker} has permaticker {permaticker or '(none)'}" for ticker, permaticker in rows
+              if not permaticker or held[ticker] > 1 or ids[permaticker] > 1]
+    if wrong:
+        raise SystemExit("Nothing was written: each ticker needs one permaticker of its own in admitted_tickers. "
+                         + "; ".join(wrong))
+
+
 def record(client, tickers: Sequence[str]) -> int:
     """Record the events of ``tickers`` in ``checked_actions``; the number of rows written.
 
@@ -437,7 +480,7 @@ def record(client, tickers: Sequence[str]) -> int:
     written = 0
     size = component_fill.BATCH_TICKERS
     for first in range(0, len(tickers), size):
-        for sql in (RETIRE_SQL, SPLITS_SQL, AMOUNTS_SQL):
+        for sql in (RENAME_SQL, RETIRE_SQL, SPLITS_SQL, AMOUNTS_SQL):
             done = client.command(sql, parameters={"tickers": list(tickers[first:first + size])}, settings=SETTINGS)
             written += int(done.summary["written_rows"])
     return written
@@ -458,8 +501,8 @@ def _require_approval(client, tickers: Sequence[str], approved: Optional[str]) -
     if (approved or "").strip():
         return
     stocks = client.query(
-        f"SELECT uniqExact(ticker) FROM (SELECT DISTINCT ticker FROM {TARGET} "
-        "UNION ALL SELECT arrayJoin({tickers:Array(String)}))",
+        f"SELECT uniqExact(permaticker) FROM (SELECT DISTINCT permaticker FROM {TARGET} "
+        "UNION ALL SELECT permaticker FROM admitted_tickers WHERE ticker IN {tickers:Array(String)})",
         parameters={"tickers": list(tickers)}).result_rows[0][0]
     if stocks > UNAPPROVED_TICKERS:
         raise SystemExit(f"{TARGET} would hold {stocks:,} stocks with those already built; more than "
@@ -478,6 +521,7 @@ def build(populator, tickers: Sequence[str], start: date, end: date, approved: O
     build_id = populator.build_id
     run = build_id_text(build_id)
     with lineage.populate_lock(populator._lineage_lock_path()):
+        require_identities(populator.client, tickers)
         _require_approval(populator.client, tickers, approved)
         began = time.monotonic()
         events = record(client, tickers)
@@ -492,7 +536,8 @@ def build(populator, tickers: Sequence[str], start: date, end: date, approved: O
             print(f"{ticker}\t{day}\t{action} {value:g}", flush=True)
         spec = component_fill.specs_of([TARGET])[TARGET]
         register_transform_view(populator.client, spec)
-        pieces = component_fill.pieces_sql(TARGET, component_fill.typed_sql(tickers), start, end, ("daily_prices",))
+        pieces = component_fill.pieces_sql(TARGET, component_fill.typed_sql(tickers), start, end, ("daily_prices",),
+                                           key=table_shape(populator.client, TARGET)[0])
         component_fill.plan(populator.client, run, TARGET, pieces, settings)
         rows = markers = 0
         parts = 1

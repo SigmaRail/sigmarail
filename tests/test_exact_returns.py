@@ -22,7 +22,8 @@ pytestmark = pytest.mark.integration
 DB = "t1682_exact_returns"
 TODAY = date(2024, 12, 31)
 SCHEMAS = ("000-schema-lineage_work.sql", "06-schema-daily_price-sequence.sql", "007-schema-daily_prices.sql",
-           "211-schema-build_state.sql", "216-schema-checked_actions.sql", "217-schema-daily_total_return.sql")
+           "02-schema-daily_metrics.sql", "211-schema-build_state.sql", "216-schema-checked_actions.sql",
+           "217-schema-daily_total_return.sql")
 
 #: Tuesday 2024-01-02 and the weekdays after it.
 DAYS = [d for d in (date(2024, 1, 2) + timedelta(days=n) for n in range(362)) if d.weekday() < 5]
@@ -42,14 +43,14 @@ class World:
     def __init__(self, client, populator):
         self.client, self.populator = client, populator
 
-    def prices(self, ticker, rows, sent="2024-01-31"):
+    def prices(self, ticker, rows, sent="2024-01-31", permaticker=None):
         """``rows``: (day, closeunadj, close, closeadj); open, high and low are close - 1, + 1 and - 2."""
         self.client.insert("sep", [
             [ticker, d, c - 1, c + 1, c - 2, c, 1000.0, ca, cu, _at(sent)] for d, cu, c, ca in rows
         ], column_names=["ticker", "date", "open", "high", "low", "close", "volume", "closeadj", "closeunadj",
                          "lastupdated"])
         self.client.command(f"INSERT INTO tickers (`table`, permaticker, ticker, lastupdated) VALUES "
-                            f"('SEP', '{ticker}', '{ticker}', now())")
+                            f"('SEP', '{permaticker or 'P-' + ticker}', '{ticker}', now())")
 
     def event(self, ticker, day, action, value, contra="", sent="2024-01-31"):
         self.client.insert("actions", [[day, action, ticker, ticker, value, contra, "", _at(sent)]],
@@ -548,7 +549,7 @@ def test_events_are_recorded_in_batches_of_stocks(world, monkeypatch):
     world.nightly()
     meter = exact_returns.component_fill.Meter(world.client)
     assert exact_returns.record(meter, ["AAA", "BBB", "CCC"]) == 3
-    assert len(meter.commands) == 6  # two batches of three statements
+    assert len(meter.commands) == 8  # two batches of four statements
 
 
 def test_a_fill_past_the_ticker_limit_needs_the_approved_reason_even_in_several_runs(world, monkeypatch):
@@ -722,3 +723,57 @@ def test_an_unlisted_step_the_traded_price_shows_is_a_split_only_above_the_decid
     assert world.column("UNDR") == close_to(None, None)
     assert world.events("OVER") == [(d[1], "split", pytest.approx(1.26, abs=1e-12), "applied", d[1], 1.0, None)]
     assert world.column("OVER") == close_to(None, 0.0)
+
+
+def test_a_renamed_stock_keeps_its_events_and_all_its_rows_move_to_the_new_ticker(world):
+    d = DAYS
+    past = date(2023, 12, 29)
+    # $1 on d1 and $2 on d2: (99 + 1) / 100 - 1 = 0 and (97 + 2) / 99 - 1 = 0.
+    rows = [(d[0], 100, 100, 97), (d[1], 99, 99, 97), (d[2], 97, 97, 97)]
+    world.prices("OLDT", [(past, 100, 100, 97), *rows], permaticker="77")
+    world.event("OLDT", d[1], "dividend", 1, sent="2024-02-01")
+    world.event("OLDT", d[2], "dividend", 2, sent="2024-02-01")
+    world.prices("SAME", [(d[0], 10, 10, 10), (d[1], 11, 11, 11)])
+    world.build("OLDT", "SAME")
+    assert world.column("OLDT") == close_to(None, 0.0, 0.0, 0.0)
+
+    # The vendor sends the stock as NEWT: without the row of 2023, and with the second dividend only.
+    world.client.command("TRUNCATE TABLE sep")
+    world.client.command("TRUNCATE TABLE actions")
+    world.prices("NEWT", [*rows, (d[3], 98.94, 98.94, 98.94)], sent="2024-02-08", permaticker="77")
+    world.prices("SAME", [(d[0], 10, 10, 10), (d[1], 11, 11, 11)], sent="2024-02-08")
+    world.event("NEWT", d[2], "dividend", 2, sent="2024-02-08")
+    world.build("NEWT")
+
+    assert world.events("NEWT") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None),
+                                    (d[2], "dividend", 2.0, "applied", d[2], 1.0, None)]
+    assert world.column("NEWT") == close_to(None, 0.0, 0.0, 0.02)
+    assert world.column("NEWT", "date") == d[:4]
+    for table in ("checked_actions", "daily_total_return"):
+        assert world.events("OLDT") == [] and world.column("OLDT") == []
+        assert world.one(f"SELECT groupUniqArray(ticker) FROM {table} FINAL WHERE permaticker = '77'") == ["NEWT"]
+    assert world.client.query("SELECT permaticker, date FROM daily_total_return WHERE is_deleted = 1").result_rows == [
+        ("77", past)]
+    assert world.column("SAME") == close_to(None, 0.1), "no other stock's rows change"
+    assert exact_returns.record(world.client, ["NEWT"]) == 0
+
+
+@pytest.mark.parametrize("identity, said", [
+    ("INSERT INTO admitted_tickers SELECT * REPLACE ('TWIN' AS ticker) FROM admitted_tickers",
+     "ONES has permaticker 77; TWIN has permaticker 77"),
+    ("INSERT INTO admitted_tickers SELECT * REPLACE ('78' AS permaticker) FROM admitted_tickers WHERE ticker = 'ONES'",
+     "ONES has permaticker 77; ONES has permaticker 78"),
+    ("ALTER TABLE admitted_tickers UPDATE permaticker = '' WHERE ticker = 'ONES' SETTINGS mutations_sync = 1",
+     "ONES has permaticker (none)"),
+    ("TRUNCATE TABLE admitted_tickers", "ONES is not in admitted_tickers"),
+])
+def test_a_ticker_without_a_permaticker_of_its_own_stops_the_build_before_it_writes(world, identity, said):
+    world.prices("ONES", [(DAYS[0], 100, 100, 99), (DAYS[1], 99, 99, 99)], permaticker="77")
+    world.event("ONES", DAYS[1], "dividend", 1)
+    world.nightly()
+    world.client.command(identity)
+    with pytest.raises(SystemExit) as refusal:
+        world.fill("ONES")
+    assert str(refusal.value).endswith("admitted_tickers. " + said)
+    assert world.one("SELECT count() FROM checked_actions") == 0
+    assert world.one("SELECT count() FROM daily_total_return") == 0
