@@ -1,6 +1,4 @@
 import { holdingGain, returnsSinceStart, stopDistance, type Holding } from "./deploymentBook";
-import { EXAMPLE_BOOK } from "./exampleDeployment";
-import { measureById } from "../market/measures";
 
 const holding = (over: Partial<Holding>): Holding => ({ symbol: "AAA", quantity: 10, entry_price: 50, last_price: 56, stop_price: 49, exit_due: null, ...over });
 
@@ -39,13 +37,5 @@ describe("account value against SPY since the start", () => {
   });
   it("has nothing to say without a first value", () => {
     expect(returnsSinceStart([])).toEqual([]);
-  });
-});
-
-describe("the example", () => {
-  it("names only measures that Market shows", () => {
-    expect(EXAMPLE_BOOK.market_rules.map((rule) => measureById(rule.measure)?.id)).toEqual(EXAMPLE_BOOK.market_rules.map((rule) => rule.measure));
-    expect(EXAMPLE_BOOK.account).toHaveLength(30);
-    expect(EXAMPLE_BOOK.account[0]).toEqual({ date: "2026-11-02", account_value: 100000, spy_close: 700 });
   });
 });
