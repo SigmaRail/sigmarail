@@ -261,6 +261,9 @@ export function sessionMembers(rows: Array<Record<string, unknown>>): string[] {
   );
 }
 
+/** A failed sale under Private, in place of the broker's own words. */
+export const SALE_FAILED_PRIVATE = "The sale failed. Why is hidden while Private is on.";
+
 const ORDER_KIND: Record<string, string> = {
   moo: "at the open",
   moc: "at the close",
@@ -270,18 +273,22 @@ const ORDER_KIND: Record<string, string> = {
   protective_stop: "protective stop",
 };
 
-/** An order in words: "Buy 120 AAPL, at the open, filled 120 at 101.25". */
+/**
+ * An order in words: "Buy 120 AAPL, at the open, filled 120 at $101.25". Under Private the sentence
+ * has no size at all, "Buy AAPL, at the open, filled at $101.25"; a market price is not the person's own.
+ */
 export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
+  const size = (shares: number) => (isPrivate() ? "" : ` ${formatNumber(Math.abs(shares))}`);
   const filled = order.fill_quantity
-    ? `filled ${ownShares(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
+    ? `filled${size(order.fill_quantity)}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status === "pending"
       ? "placed" // the record is written at the decision, before anything can fill
       : order.status
         ? plainCode(String(order.status))
         : null;
-  return [`${side} ${ownShares(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side}${size(order.quantity)} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -694,6 +701,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "liquidate_failed":
       // The runner's message is the whole sentence, cause and retry time (64f9f7fb): said as it is,
       // not under a heading that repeats it.
+      // The broker's own words can carry an amount, so under Private they are not shown.
+      if (message.trim() && isPrivate()) return { what: SALE_FAILED_PRIVATE, did: "If it keeps failing, the runner stops trying and says so here.", act: true };
       return message.trim()
         ? { what: message.trim(), did: "If it keeps failing, the runner stops trying and says so here.", act: true }
         : { what: "The sale failed", did: "The runner tries it again after a wait, and stops trying if it keeps failing.", act: true };

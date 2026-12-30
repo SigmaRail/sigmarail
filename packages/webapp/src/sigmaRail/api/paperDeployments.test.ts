@@ -537,6 +537,19 @@ describe("Private in an alert's sentence (#1654)", () => {
   beforeEach(() => setPrivate(true));
   afterEach(() => setPrivate(false));
 
+  it("says an order with no size at all, and keeps the market's fill price", () => {
+    expect(orderWords({ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 120, fill_price: 101.25 })).toBe("Buy AAPL, at the open, filled at $101.25");
+    expect(orderWords({ symbol: "AAPL", quantity: -1500, order_type: "moc", fill_quantity: -1500 })).toBe("Sell AAPL, at the close, filled");
+    expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 })).toBe("Sell MSFT, protective stop, submitted");
+  });
+
+  it("says a failed sale in a fixed sentence, never the broker's own words, which can carry an amount", () => {
+    const words = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: buying power is $1,250.00 short for 300 shares. The runner tries again in 15 minutes." });
+    expect(words).toEqual({ what: "The sale failed. Why is hidden while Private is on.", did: "If it keeps failing, the runner stops trying and says so here.", act: true });
+    // With no message there is nothing of the broker's to hide.
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).what).toBe("The sale failed");
+  });
+
   it("leaves out every share count, also one written without the word shares", () => {
     expect(said("not_placed_again", runnerAlerts.stop_not_placed_again)).toBe(
       "AAA: a protective stop couldn't be placed again after a restart | It had sold a hidden number of shares. SigmaRail places a new stop for the rest, usually within a minute, and the new stop can sell in the same session. If it can't be placed either, another alert says what happened.",

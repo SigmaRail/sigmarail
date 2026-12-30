@@ -96,15 +96,21 @@ function backtestColumns(onOpen: (event: MouseEvent, row: Row) => void, phone: b
   ];
 }
 
+/** How many jobs the page asks for, newest first. */
+export const JOBS_ASKED = 50;
+/** How often the page asks again: while something is live, and otherwise. */
+export const LIVE_MS = 2500;
+export const IDLE_MS = 5000;
+
 /** `names` is each strategy's name by its id, from the finished runs; `width` the room the table has. */
 export function BacktestsPart({ names, width }: { names: Record<string, string>; width: number | null }) {
   const navigate = useNavigate();
   const href = useLocaleHref();
   const query = useQuery({
     queryKey: ["backtest-jobs", "dashboard"],
-    queryFn: () => fetchBacktestJobs(50),
+    queryFn: () => fetchBacktestJobs(JOBS_ASKED),
     // Often while a run is live, so its row moves; otherwise often enough that a new run shows within 5 seconds.
-    refetchInterval: (q) => ((q.state.data ?? []).some((job) => job.status === "pending" || job.status === "running") ? 2500 : 5000),
+    refetchInterval: (q) => ((q.state.data ?? []).some((job) => job.status === "pending" || job.status === "running") ? LIVE_MS : IDLE_MS),
   });
   const status = panelStatus(query, { what: "your backtests" });
   const jobs = useMemo(() => query.data ?? [], [query.data]);
@@ -137,7 +143,8 @@ export function BacktestsPart({ names, width }: { names: Record<string, string>;
     event.preventDefault();
     navigate(runsHref);
   };
-  const finished = finishedToday(jobs);
+  // Counted only when the server gave every job it has: a full answer may leave some out.
+  const finished = jobs.length < JOBS_ASKED ? finishedToday(jobs) : 0;
   const link = "inline-flex min-h-10 items-center text-accent-ink underline sm:min-h-0";
   const finishedLink =
     finished > 0 ? (

@@ -8,7 +8,7 @@ import { accountFigures, holdingFacts, type Account, type HoldingFacts } from ".
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf } from "../dashboard/accountsView";
-import { BacktestsPart } from "../dashboard/BacktestsPart";
+import { BacktestsPart, IDLE_MS, LIVE_MS } from "../dashboard/BacktestsPart";
 import { useWidth } from "../dashboard/columnsByWidth";
 import { factsOf, NeedsYou, NOT_RECORDED, StrategyTable, type RecordRead, type StrategyRow } from "../dashboard/DeployedStrategies";
 import { Part, PartLine, Said, TABLE, UNKNOWN_CELL, type Heading } from "../dashboard/parts";
@@ -102,10 +102,12 @@ function Page({ content, back, onBack, children }: { content: RefObject<HTMLDivE
   );
 }
 
-const detailOptions = (deploymentId: string) => ({
+// Asked for again as often as the backtest rows, so an alert or a session shows on an open page.
+const detailOptions = (deploymentId: string, live: boolean) => ({
   queryKey: ["paper-deployment", deploymentId],
   queryFn: () => fetchPaperDeployment(deploymentId),
   staleTime: 10_000,
+  refetchInterval: live ? LIVE_MS : IDLE_MS,
 });
 
 const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
@@ -287,7 +289,7 @@ function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) =>
   // The list's first-load state; a failed refetch keeps the rows on screen.
   const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your deployed strategies" });
   // Each deployment's own record: its sessions, its positions and its alerts.
-  const read = useQueries({ queries: deployments.map((d) => detailOptions(d.deployment_id)) });
+  const read = useQueries({ queries: deployments.map((d) => detailOptions(d.deployment_id, Boolean(d.holds_slot))) });
   const records: RecordRead[] = deployments.map((deployment, i) => ({ deployment, name: nameOf(deployment), record: read[i]?.data, failed: Boolean(read[i]?.isError) }));
   const rowOf = ({ deployment, name, record, failed }: RecordRead): StrategyRow => ({ deployment, name, facts: factsOf(record, failed) });
   const running = records.filter((r) => r.deployment.holds_slot).map(rowOf);

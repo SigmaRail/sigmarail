@@ -16,7 +16,7 @@ import { columnsThatFit, type Drop } from "./columnsByWidth";
 import { Part, Said, TABLE, UNKNOWN_CELL } from "./parts";
 import { alertsNeedingWords } from "./performance";
 
-export const STARTING_CASH_ABOUT = "The cash stated when the strategy was started, not what it holds now.";
+export const STARTING_CASH_ABOUT = "The cash stated when the strategy was deployed, not what it holds now.";
 export const FACTS_CHECKING = "Checking its sessions and alerts…";
 export const FACTS_FAILED = "Its sessions and alerts couldn't be loaded. Reload the page to try again.";
 export const ALERTS_INCOMPLETE = "Alerts couldn't be loaded for every deployment, so this list may be incomplete. Reload the page to try again.";

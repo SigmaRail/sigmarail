@@ -195,9 +195,9 @@ def test_job_and_run_views_serve_a_stored_alpha_and_beta_as_unknown(user, tenant
     assert client.get("/api/backtests/jobs/job-old", **headers).json()["result_summary"] == served
 
 
-def test_the_job_lists_serve_each_jobs_strategy_title_in_one_read(user, tenant, tenant_membership_factory):
+def test_the_job_lists_serve_each_jobs_strategy_title_and_null_for_a_gone_or_untitled_strategy(user, tenant, tenant_membership_factory):
     """Issue 1654: the Dashboard names a running backtest's strategy from the job list. A strategy
-    that is gone or untitled reads ``None``, never its identifier; the titles cost one read."""
+    that is gone or untitled reads ``None``, never its identifier. The title lookup is one query for any number of jobs."""
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
     from graphql_relay import to_global_id

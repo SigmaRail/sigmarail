@@ -320,6 +320,17 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
 });
 
 describe("Dashboard: needs you (issue 1654)", () => {
+  it("reads a running strategy's record again every 2.5 seconds, so a new alert shows on an open page", async () => {
+    let alerts: unknown[] = [];
+    renderMonitor([running], jest.fn(), () => ({ ...running, alerts }));
+    await screen.findByTestId("dashboard-deployments");
+    await waitFor(() => expect(cellsIn("dashboard-deployments").at(-1)).toBe("None"));
+    expect(screen.queryByTestId("dashboard-needs-you")).toBeNull();
+    alerts = [alert("gave_up")];
+    await screen.findByTestId("dashboard-needs-you", undefined, { timeout: 4000 });
+    expect(cellsIn("dashboard-deployments").at(-1)).toBe("1 needs you");
+  });
+
   it("lists the alerts that need a person across the deployments, and opens the deployment", async () => {
     renderMonitor([running], jest.fn(), { ...running, alerts: [alert("correction"), alert("never_filled")] });
     // The line that says it is checking becomes the list once the alerts are read.
@@ -384,7 +395,7 @@ describe("Dashboard: the deployed strategies and no account (issue 1659)", () =>
     expect(screen.getByTestId("about-text").textContent).toBe("Every deployed strategy trades on paper, with no real money.");
     fireEvent.click(within(part).getByRole("button", { name: "About Deployed strategies" }));
     fireEvent.click(within(part).getByRole("button", { name: "About Starting cash" }));
-    expect(screen.getByTestId("about-text").textContent).toBe("The cash stated when the strategy was started, not what it holds now.");
+    expect(screen.getByTestId("about-text").textContent).toBe("The cash stated when the strategy was deployed, not what it holds now.");
     // The "?" is not the row: nothing opened.
     expect(screen.queryByTestId("dashboard-selected")).toBeNull();
   });
@@ -436,6 +447,20 @@ describe("Dashboard: backtests that are running or waiting (issue 1654)", () => 
     expect(within(part).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/en/backtests");
     fireEvent.click(within(part).getByRole("link", { name: "Runs" }));
     expect(address).toBe("/en/backtests");
+  });
+
+  it("counts what finished today only when the server gave every job it has", async () => {
+    const done = (n: number) => Array.from({ length: n }, (_, i) => job(`done-${i}`, { status: "done", completed_at: new Date().toISOString() }));
+    // 50 were asked for and 50 came: older ones may be missing, so no count is said.
+    jobs = done(50);
+    renderMonitor([]);
+    await screen.findByText("No backtest is running or waiting.");
+    expect(screen.getByTestId("dashboard-backtests").textContent).toBe("BacktestsNo backtest is running or waiting.Runs");
+    expect(screen.queryByTestId("backtests-finished-today")).toBeNull();
+    cleanup();
+    jobs = done(49);
+    renderMonitor([]);
+    expect(await screen.findByTestId("backtests-finished-today")).toHaveTextContent(/^49 finished today$/);
   });
 
   it("names a backtest's strategy by the title its job serves, before the one matched through finished runs", async () => {
