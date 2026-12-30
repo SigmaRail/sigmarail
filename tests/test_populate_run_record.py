@@ -14,6 +14,7 @@ import pytest
 
 from sigmarail import lineage, populate, populate_runs
 
+MODE = populate.app_config.mode
 TRANSFORM = {
     "target": "daily_metrics", "pieces": 12, "stale": {"new": 12}, "chunks": 2,
     "retries": 1, "seconds": 3.5, "failed": False,
@@ -85,6 +86,7 @@ def test_a_completed_run_appends_one_line_with_its_transforms(run_main):
     assert _lines(logs) == [{
         "build_id": 7, "started": "2026-12-15T01:00:00+00:00", "ended": "2026-12-15T02:30:00+00:00",
         "outcome": "completed", "exit_code": 0, "error": None, "lineage": True, "manual": False,
+        "mode": MODE, "history": False, "approved": False, "whole_schedule": True,
         "transforms": [TRANSFORM],
     }]
 
@@ -97,7 +99,9 @@ def test_a_failed_run_keeps_the_cause_and_the_counts_so_far(run_main):
         "build_id": 7, "started": "2026-12-15T01:00:00+00:00", "ended": "2026-12-15T02:30:00+00:00",
         "outcome": "failed", "exit_code": 1,
         "error": "daily_metrics: chunk 2020-05-15 to 2020-05-21 failed",
-        "lineage": True, "manual": False, "transforms": [dict(TRANSFORM, failed=True)],
+        "lineage": True, "manual": False,
+        "mode": MODE, "history": False, "approved": False, "whole_schedule": True,
+        "transforms": [dict(TRANSFORM, failed=True)],
     }]
 
 
@@ -119,6 +123,43 @@ def test_a_history_run_held_for_approval_exits_76_and_is_recorded_as_held(run_ma
     [line] = _lines(logs)
     assert (line["outcome"], line["exit_code"], line["error"]) == (
         "held", 76, "The history rebuild was not started: 7 pieces are stale.")
+
+
+def test_a_history_run_records_its_approval_and_its_scope(run_main, monkeypatch):
+    run, logs = run_main
+    monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", " ")
+    run("--metrics", "daily_metrics", "--history")
+    monkeypatch.setenv("SIGMARAIL_OWNER_APPROVED_REBUILD", "a restated price file")
+    run("--metrics", "all", "--history")
+    run("--metrics", "all", "--recent")
+
+    assert [(line["mode"], line["history"], line["approved"], line["whole_schedule"]) for line in _lines(logs)] == [
+        (MODE, True, False, False), (MODE, True, True, True), (MODE, False, False, True)]
+
+
+def _record(outcome, mode="prod", history=True, approved=False, whole=True):
+    return {"outcome": outcome, "mode": mode, "history": history, "approved": approved, "whole_schedule": whole}
+
+
+@pytest.mark.parametrize("records, stands", [
+    ([], False),
+    ([_record("held")], True),
+    ([_record("held"), _record("completed")], False),
+    ([_record("held"), _record("completed", approved=True, whole=False)], False),
+    ([_record("held"), _record("completed", whole=False)], True),     # some tables had nothing stale
+    ([_record("held"), _record("completed", history=False)], True),   # a recent or manual run
+    ([_record("held"), _record("failed", approved=True)], True),
+    ([_record("held"), _record("lock_held", approved=True)], True),
+    ([_record("held", mode="dev")], False),
+    ([_record("held"), _record("completed", mode="dev")], True),
+    ([{"outcome": "held"}, {"outcome": "completed"}], True),          # lines from before these fields
+    ([_record("completed"), _record("failed")], False),
+])
+def test_the_hold_is_set_and_cleared_by_history_runs_of_the_mode(tmp_path, monkeypatch, records, stands):
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    (tmp_path / "populate-runs.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    assert populate_runs.history_hold_stands("prod") is stands
 
 
 def test_without_lineage_the_history_run_has_nothing_to_do(run_main, monkeypatch, capsys):
@@ -143,7 +184,8 @@ def test_recent_and_history_choose_their_own_dates_and_pieces(run_main, capsys, 
 
 
 @pytest.mark.parametrize("text, limit", [(None, 100_000), ("", 100_000), ("250", 250)])
-def test_the_history_limit_is_100_000_pieces_unless_set(monkeypatch, text, limit):
+def test_the_history_limit_is_100_000_pieces_unless_set(monkeypatch, tmp_path, text, limit):
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
     monkeypatch.delenv("SIGMARAIL_OWNER_APPROVED_REBUILD", raising=False)
     if text is None:
         monkeypatch.delenv("SIGMARAIL_HISTORY_PIECE_LIMIT", raising=False)

@@ -8,6 +8,9 @@ chunks, its retries on memory errors, its seconds and whether it failed. Pieces 
 run cannot know them (the refresh-plan path has no pieces). ``--plan``, ``--register-views``,
 ``--audit``, ``--fingerprint-sources`` and argument errors write nothing.
 
+A line also says whether it was a history run, in which mode, whether the owner's reason was given
+and whether it covered the whole schedule: :func:`history_hold_stands` reads a hold from these.
+
 Each line is written with one append to a file opened in append mode, so a run that finds the
 lock held cannot interleave its line with the holder's. A failure to write is reported in one
 line and never changes the run's exit code.
@@ -39,6 +42,40 @@ def runs_path(log_dir: Optional[str] = None) -> Path:
 
         log_dir = os.environ.get("SIGMARAIL_LOG_DIR") or str(get_project_root() / "logs")
     return Path(log_dir) / FILE_NAME
+
+
+def history_hold_stands(mode: str) -> bool:
+    """Whether a held history rebuild in ``mode`` still waits for the owner's approval.
+
+    The latest history run that decides it is read from the records. ``held`` sets the hold. A
+    completed run clears it if it had the owner's reason, or covered the whole schedule (without
+    the reason it then found nothing stale). A failed run, or one that found the lock held, changes
+    nothing. Only history runs end ``held``, so a line from before these fields were recorded can
+    set the hold and not clear it.
+
+    Raises ``OSError`` or ``ValueError`` when the records cannot be read, or this run's line could
+    not be added to them. No file yet means no hold.
+    """
+    with open(runs_path(), "a+", encoding="utf-8") as file:
+        file.seek(0)
+        lines = file.read().splitlines()
+    for number in range(len(lines), 0, -1):
+        if not lines[number - 1].strip():
+            continue
+        try:
+            record = json.loads(lines[number - 1])
+        except ValueError as error:
+            raise ValueError(f"line {number} is not a record: {error}") from error
+        if not isinstance(record, dict):
+            raise ValueError(f"line {number} is not a record")
+        if record.get("mode", mode) != mode:
+            continue
+        if record.get("outcome") == "held":
+            return True
+        if (record.get("history") and record.get("outcome") == "completed"
+                and (record.get("approved") or record.get("whole_schedule"))):
+            return False
+    return False
 
 
 def append(

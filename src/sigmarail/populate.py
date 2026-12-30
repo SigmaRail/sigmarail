@@ -1947,7 +1947,8 @@ class DataPopulator:
         ``recent`` rebuilds only the stale pieces from :func:`lineage.recent_start` on. ``history``
         is an ordinary run that counts what is stale before it starts, and what it has rebuilt as it
         goes. It stops with :class:`HistoryNeedsApproval` before it would pass the limit, unless
-        the owner approved it; the pieces it finished stay, and the rest stay stale.
+        the owner approved it; the pieces it finished stay, and the rest stay stale. A held rebuild
+        stays held on later runs until one with the owner's approval completes, or nothing is stale.
         """
         if not fingerprints.table_exists(self.client, "build_state"):
             raise RuntimeError("build_state does not exist: load the schema before populating (ADR 0068)")
@@ -2867,8 +2868,14 @@ class HistoryNeedsApproval(lineage.RunHeld):
     stopped before the work that would pass the limit; what it rebuilt until then is complete."""
 
 
+def _owner_reason() -> str:
+    return os.environ.get("SIGMARAIL_OWNER_APPROVED_REBUILD", "").strip()
+
+
 class _HistoryLimit:
-    """Keeps one history run within ``SIGMARAIL_HISTORY_PIECE_LIMIT`` unless the owner approved it."""
+    """Keeps one history run within ``SIGMARAIL_HISTORY_PIECE_LIMIT`` unless the owner approved it.
+
+    While an earlier run's hold stands, or the run records cannot say, it may rebuild nothing."""
 
     HOW_TO_APPROVE = ("Once the owner agrees, set SIGMARAIL_OWNER_APPROVED_REBUILD to that reason and start "
                       "the history run again.")
@@ -2876,8 +2883,19 @@ class _HistoryLimit:
     def __init__(self, log) -> None:
         self.log = log
         self.limit = int(_env_number("SIGMARAIL_HISTORY_PIECE_LIMIT", HISTORY_PIECE_LIMIT))
-        self.reason = os.environ.get("SIGMARAIL_OWNER_APPROVED_REBUILD", "").strip()
+        self.reason = _owner_reason()
         self._said = False
+        self.hold = "" if self.reason else self._standing_hold()
+
+    @staticmethod
+    def _standing_hold() -> str:
+        """Why this run may rebuild nothing without the owner's reason, or an empty string."""
+        try:
+            if populate_runs.history_hold_stands(app_config.mode):
+                return "an earlier history run was held, and no approved one has completed since"
+        except (OSError, ValueError) as error:
+            return f"{populate_runs.FILE_NAME}, which records whether an earlier run was held, cannot be used ({error})"
+        return ""
 
     def check_start(self, planned: List[lineage.NodeResult]) -> None:
         """Before the run: what is stale now."""
@@ -2897,10 +2915,14 @@ class _HistoryLimit:
             done + about,
             f"The history rebuild stopped at {target}: it has rebuilt or deleted {done:,} pieces, and the "
             f"{about:,} pieces now stale there would take it over the limit of {self.limit:,}. What it rebuilt is "
-            "complete; the rest stays stale for the next run. Going on needs the owner's approval, with the "
+            "complete; the rest stays stale and held. Going on needs the owner's approval, with the "
             f"reason. {self.HOW_TO_APPROVE}")
 
     def _need_approval_over(self, total: int, held: str) -> None:
+        if self.hold and total:
+            raise HistoryNeedsApproval(
+                f"The history rebuild is held: {self.hold}. {total:,} pieces are stale. It needs the owner's "
+                f"approval, with the reason. {self.HOW_TO_APPROVE}")
         if total <= self.limit:
             return
         if not self.reason:
@@ -2949,6 +2971,10 @@ def _append_run_record(run: Dict[str, Any], code: int) -> None:
             "error": run["error"],
             "lineage": populator._lineage_enabled(True if args.lineage else None),
             "manual": bool(args.start_date or args.force_refresh or args.rebuild),
+            "mode": app_config.mode,
+            "history": bool(args.history),
+            "approved": bool(args.history and _owner_reason()),
+            "whole_schedule": not args.metrics or "all" in args.metrics,
             "transforms": list(populator.run_transforms),
         }
 
@@ -3008,7 +3034,8 @@ def _main(run: Dict[str, Any]) -> int:
             'With lineage: rebuild the stale pieces and those the rebuild makes stale, up to '
             f'SIGMARAIL_HISTORY_PIECE_LIMIT ({HISTORY_PIECE_LIMIT:,} by default). Beyond that it needs the '
             "owner's reason in SIGMARAIL_OWNER_APPROVED_REBUILD. Without it, the run does not start, or stops "
-            'before it would pass the limit, and exits 76.'
+            'before it would pass the limit, and exits 76. The rebuild is then held on every later run '
+            'until one with the reason completes, or nothing is stale.'
         ),
     )
     parser.add_argument(
