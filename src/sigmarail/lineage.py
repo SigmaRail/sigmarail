@@ -58,6 +58,7 @@ from sigmarail.populate_retry import RETRY_DELAYS, RetryingClient, first_line, i
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
 from sigmarail.replace_rows import replace_rows
 from sigmarail.sql_script import normalise_sql
+from sigmarail.stock_key import OLD_TICKER, STOCK_KEY, old_ticker_rows, refuse_repeated_rows, rows_of
 from sigmarail.transform_sql import output_columns, view_call
 
 # A delete that matches rows in more than one partition is sent once for each partition when
@@ -1013,6 +1014,8 @@ def chunk_rows(node: Node, chunk: Chunk) -> str:
         f"{quote_identifier(node.date_column)} BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
     )
     if chunk.scoped and chunk.work is not None:
+        if STOCK_KEY in node.keys:
+            return rows_of(node.target, node.keys, f"ticker IN ({chunk.work.tickers()})", where)
         where += f" AND toString(`ticker`) IN ({chunk.work.tickers()})"
     return where
 
@@ -1411,6 +1414,7 @@ class Driver:
         what the staleness query found, the round after it the planned chunks. Python reads
         only one summary row per chunk.
         """
+        refuse_repeated_rows(self.client, node.target, node.keys, self.settings)
         inputs = self._inputs(node)
         date_ranges: List[Tuple[date, date]] = []
         survey = next_round(self.client, self.build_text, node.target)
@@ -1443,6 +1447,8 @@ class Driver:
             planned = self._run_round(node, inputs, survey, result, date_ranges)
             if node.lineage.self_reach and node.per_ticker and planned:
                 self._follow_self_reach(node, inputs, planned, result, date_ranges, restrict)
+            if manual is None and not self.record_only and STOCK_KEY in node.keys:
+                date_ranges += self._drop_old_ticker_rows(node, since)
         except RunHeld:
             # The chunks took the date pieces of what they rebuilt out of build_state: put them
             # back, so the readers of this table see finished pieces.
@@ -1665,7 +1671,11 @@ class Driver:
     def _replace_chunk(self, node: Node, chunk: Chunk) -> None:
         """Replace the chunk's rows by inserts only (#1682). When it returns, the markers are in.
 
-        A failure starts the whole chunk again, so no marker is written before all of its rows are."""
+        A failure starts the whole chunk again, so no marker is written before all of its rows are.
+        The view must read the chunk's part of the stocks: another would return them all for each part."""
+        if chunk.work is None or not {"work_chunk", "work_part"} <= set(node.spec.param_names or ()):
+            raise ValueError(f"{node.target} is replaced with deletion markers, so its view must limit its stocks "
+                             "to the parameters work_chunk and work_part")
         def attempt(parts: int) -> None:
             replace_rows(
                 self.pop.client, node.target, scope=chunk_rows(node, chunk), key=node.keys,
@@ -1844,8 +1854,12 @@ class Driver:
                 else:
                     cond = f"{day} IN (SELECT period_start {orphans})"
             if node.markers:
-                if node.per_ticker:  # the first key column, so that only the orphans' tickers are read
-                    cond = f"ticker IN (SELECT ticker {orphans}) AND {cond}"
+                if node.per_ticker:  # through the sort key, so that only the orphans' stocks are read
+                    stocks = f"ticker IN (SELECT ticker {orphans})"
+                    if STOCK_KEY in node.keys:  # a former ticker's rows stay until _drop_old_ticker_rows
+                        stocks = (f"{STOCK_KEY} IN (SELECT {STOCK_KEY} FROM {quote_identifier(node.target)} "
+                                  f"WHERE {stocks}) AND NOT ({OLD_TICKER})")
+                    cond = f"{stocks} AND {cond}"
                 replace_rows(self.client, node.target, scope=cond, selects=[], columns=[], key=node.keys,
                              build_id=self.build_id, settings=self.settings)
             else:
@@ -1871,6 +1885,23 @@ class Driver:
         return [tuple(row) for row in self.client.query(
             f"SELECT DISTINCT period_start, period_end {orphans} ORDER BY period_start"
         ).result_rows]
+
+    def _drop_old_ticker_rows(self, node: Node, since: Optional[date]) -> List[Tuple[date, date]]:
+        """Mark the rows still under a renamed stock's former ticker; returns the dates they span.
+
+        It runs after the pieces of the current ticker are built. Those replaced every row that is
+        still calculated, so what is left is on dates the calculation no longer returns."""
+        days = f"{quote_identifier(node.date_column)} >= {date_literal(since)}" if since else "1"
+        scope = old_ticker_rows(node.target, days)
+        rows, first, last = self.client.query(
+            f"SELECT count(), min({quote_identifier(node.date_column)}), max({quote_identifier(node.date_column)}) "
+            f"FROM {quote_identifier(node.target)} FINAL WHERE {scope}", settings=dict(self.settings)).result_rows[0]
+        if not rows:
+            return []
+        replace_rows(self.client, node.target, scope=scope, selects=[], columns=[], key=node.keys,
+                     build_id=self.build_id, settings=self.settings)
+        self.log(f"🧹 {node.target}: marked {rows:,} row(s) under a former ticker, {first} to {last}")
+        return [(first, last)]
 
     def _check_snapshot(self, node: Node, chunk: Chunk) -> None:
         """Fail when the newest data date's snapshot, if in this chunk, misses many tickers (#996).

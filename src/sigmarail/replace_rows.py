@@ -9,7 +9,8 @@ its marker.
 **The version.** ClickHouse keeps the row with the highest ``lastupdated``, and ``now()`` counts whole
 seconds, so two writes can tie, and a stored row can be dated later than the clock. Every row and
 marker of one write therefore carries one version, read before the write: the server's clock, or one
-second after the newest row stored in the scope, whichever is later. It outranks all of them.
+second after the newest row stored in the table, whichever is later. It outranks all of them. The whole
+table counts, not the scope: a renamed stock's older row has the same key and lies in another scope.
 
 **A write that stops.** Nothing records it here. The caller records a scope as current only after
 :func:`replace_rows` returns. A rerun takes a newer version, writes the rows again and marks every key
@@ -30,14 +31,14 @@ VERSION_COLUMN = "lastupdated"
 VERSION_ZONE = "America/New_York"
 
 
-def next_version(client: Any, table: str, scope: str, *, settings: Optional[Mapping[str, Any]] = None) -> int:
-    """The version of one write, in seconds since 1970: later than every row stored in ``scope``.
+def next_version(client: Any, table: str, *, settings: Optional[Mapping[str, Any]] = None) -> int:
+    """The version of one write, in seconds since 1970: later than every row stored in the table.
 
     Read without ``FINAL``, so rows and markers waiting for a merge count too.
     """
     rows = client.query(
         f"SELECT toInt64(greatest(toUInt32(now()), max(toUInt32({VERSION_COLUMN})) + 1)) "
-        f"FROM {quote_identifier(table)} WHERE {scope}",
+        f"FROM {quote_identifier(table)}",
         settings=dict(settings or {}),
     ).result_rows
     return int(rows[0][0])
@@ -82,14 +83,14 @@ def replace_rows(
 ) -> int:
     """Make ``scope`` of ``table`` hold exactly the rows of ``selects``; returns the write's version.
 
-    ``scope`` is a condition on the table's key columns, such as a list of tickers and a range of
-    dates. ``selects`` are the queries that together return every row the scope should hold, and
+    ``scope`` is a condition on columns that every row of a write carries, such as a list of tickers and
+    a range of dates. ``selects`` are the queries that together return every row the scope should hold, and
     none outside it: more than one when one query would need too much memory. ``columns`` are the
     ones they return, without ``lastupdated``, ``build_id`` and ``is_deleted``. If this raises, the
     scope is not current: call it again for the whole scope.
     """
     options: Dict[str, Any] = dict(settings or {})
-    version = next_version(client, table, scope, settings=options)
+    version = next_version(client, table, settings=options)
     for select in selects:
         client.command(rows_sql(table, columns, select, version, build_id), settings=options)
     client.command(markers_sql(table, key, scope, version, build_id), settings=options)

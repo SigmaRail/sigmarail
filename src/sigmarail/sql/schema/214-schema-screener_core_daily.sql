@@ -12,13 +12,17 @@
 -- ENGINE: ReplacingMergeTree(lastupdated, is_deleted), one partition a year. A stock's rows are
 --          replaced by inserts: the new rows, then a marker for each key that no longer exists
 --          (sigmarail.replace_rows). Read it with FINAL, which leaves out the marked keys.
+-- KEY: (permaticker, date), so a renamed stock's rows are replaced under the key they had. Two
+--          tickers of one permaticker on one date are refused before a write (sigmarail.stock_key).
+--          For one ticker, look its permaticker up first: a condition on ticker reads every row.
 -- Populated by: the transform view below. It is on hold: no populate writes the table until the
 --          price screener reads it. `python -m sigmarail.component_fill` fills it.
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS screener_core_daily
 (
-    `ticker` String COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` String COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `company_name` String COMMENT 'Company name (from tickers)',
@@ -75,18 +79,19 @@ CREATE TABLE IF NOT EXISTS screener_core_daily
     `industry_group_rank` Nullable(Float64) COMMENT 'From industry_group_strength, for the ticker\'s industry label in the latest classification snapshot on or before the session. Past sessions use, in effect, today\'s industry labels; classification_pit is the guard (ADR 0047 rule 4, 0106 rule 3)',
     `closeunadj` Nullable(Float64) COMMENT 'Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate',
-    `is_deleted` UInt8 DEFAULT 0 COMMENT '1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out'
+    `is_deleted` UInt8 DEFAULT 0 COMMENT '1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out'
 )
 ENGINE = ReplacingMergeTree(lastupdated, is_deleted)
 PARTITION BY toYear(date)
-ORDER BY (ticker, date)
+ORDER BY (permaticker, date)
 SETTINGS index_granularity = 8192
-COMMENT 'L7 delivery_projection: labels, market value, returns, stage and ranks of the daily price screener, one row per ticker and date';
+COMMENT 'L7 delivery_projection: labels, market value, returns, stage and ranks of the daily price screener, one row per permaticker and date';
 
 -- Managed transform view for target: screener_core_daily
 DROP VIEW IF EXISTS xform_screener_core_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_core_daily (
+    `permaticker`,
     `ticker`,
     `date`,
     `lastupdated`,
@@ -144,9 +149,10 @@ CREATE VIEW IF NOT EXISTS xform_screener_core_daily (
     `industry_group_rank`,
     `closeunadj`
 )
-COMMENT '{"order":126,"target":"screener_core_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","security_type_map","actions","ticker_classification_daily","relative_strength","industry_group_strength","stage_analysis"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"on_hold":true,"reads":{"daily_metrics":[],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_sma20","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["ticker","name","currency","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"stage_analysis":["stage_code","stage_duration"]}}'
+COMMENT '{"order":126,"target":"screener_core_daily","sources":["daily_metrics","daily_metrics_derived","daily_prices","daily","tickers","security_type_map","actions","ticker_classification_daily","relative_strength","industry_group_strength","stage_analysis"],"chunk_size":"1w","grain":"ticker","scoped_chunk_size":"12m","lookback":"all","lookahead_sessions":0,"benchmarks":[],"on_hold":true,"reads":{"daily_metrics":[],"daily_metrics_derived":["sma10d_trend","sma20d_trend","sma50d_trend","sma150d_trend","sma200d_trend","sma50d_slope_20d","sma200d_slope_20d","perf_5d","perf_10d","perf_1m","perf_3m","perf_6m","perf_1y","price_vs_sma50","price_vs_sma150","price_vs_sma200","price_vs_sma20","sma200d_rising_30d","sma200d_rising_150d","sma20d_crossover_up","price_above_sma20d","price_above_sma50d","price_above_sma150d","price_above_sma200d","sma50d_above_sma150d","sma50d_above_sma200d","sma150d_above_sma200d"],"daily_prices":["closeunadj"],"daily":["marketcap"],"tickers":["permaticker","ticker","name","currency","category","siccode"],"security_type_map":["security_type","admitted"],"actions":[],"ticker_classification_daily":["sector","industry","famaindustry","sicsector","sicindustry","exchange","category","observed_on","lastupdated"],"relative_strength":["rs_rating","rs_rating_12m","rs_rating_6m","rs_rating_3m","rs_rating_1m","sma10d_rs_rating","sma21d_rs_rating","sma50d_rs_rating","sma200d_rs_rating"],"industry_group_strength":["avg_rs_rating","industry_group_rank"],"stage_analysis":["stage_code","stage_duration"]}}'
 AS
 SELECT
+    t.permaticker AS permaticker,
     dm.ticker AS ticker,
     dm.date AS date,
     now() AS lastupdated,

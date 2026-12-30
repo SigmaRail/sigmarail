@@ -37,6 +37,7 @@ from .build_id import build_id_text
 from .config import create_shared_parser, process_shared_args
 from .fingerprints import quote_string
 from .replace_rows import replace_rows
+from .stock_key import STOCK_KEY, RepeatedRowError, refuse_repeated_rows, rows_of
 from .transform_sql import TransformSpec, discover_transform_specs, output_columns, register_transform_view, view_call
 
 COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
@@ -69,10 +70,17 @@ class Batch:
     end: date
     tickers: int
 
-    def scope(self, parts: int = 1, part: int = 0) -> str:
-        """The batch's rows in its table, stored or not, or those of one part of its stocks."""
+    def scope(self, parts: int = 1, part: int = 0, key: Sequence[str] = ()) -> str:
+        """The batch's rows, or those of one part of its stocks, in a table with the sort ``key``."""
+        return rows_of(self.work.target, key, self.stocks(parts, part), self.days())
+
+    def stocks(self, parts: int = 1, part: int = 0) -> str:
+        """The condition that ``ticker`` is one of the batch's, or of one part of them."""
         one = f" AND cityHash64(ticker) % {parts} = {part}" if parts > 1 else ""
-        return f"ticker IN ({self.work.tickers()}){one} AND date BETWEEN {_day(self.start)} AND {_day(self.end)}"
+        return f"ticker IN ({self.work.tickers()}){one}"
+
+    def days(self) -> str:
+        return f"date BETWEEN {_day(self.start)} AND {_day(self.end)}"
 
     def params(self, parts: int = 1, part: int = 0) -> Dict[str, Any]:
         """The parameters with which a transform view returns the batch, or one part of its stocks."""
@@ -140,21 +148,26 @@ def sample_sql(count: int) -> str:
 
 
 def pieces_sql(target: str, tickers: Optional[str], start: Optional[date], end: Optional[date],
-               row_tables: Sequence[str] = ("daily_metrics", PRESENT)) -> str:
+               row_tables: Sequence[str] = ("daily_metrics", PRESENT), key: Sequence[str] = ()) -> str:
     """The batch, stock and dates of each piece of work.
 
     A stock has a piece for each year in which the table itself or one of ``row_tables`` holds it. For
     a component of the screener these are three tables: ``daily_metrics``, which
     decides the rows; the table itself, so that a stored row whose source row is gone gets its
-    marker; and the present table, so that the comparison sees a row only that one holds."""
+    marker; and the present table, so that the comparison sees a row only that one holds. In a table
+    whose ``key`` has ``permaticker``, a stored row counts for its security's current ticker."""
     where = " AND ".join([
         *([f"ticker IN ({tickers})"] if tickers else []),
         *([f"date >= {_day(start)}"] if start else []),
         *([f"date <= {_day(end)}"] if end else []),
     ]) or "1"
+    current = f"""(
+                    SELECT c.date AS date, ifNull(nullIf(toString(t.ticker), ''), c.ticker) AS ticker
+                    FROM {target} AS c LEFT ANY JOIN admitted_tickers AS t ON t.{STOCK_KEY} = c.{STOCK_KEY}
+                    WHERE c.ticker != '')"""
     held = " UNION DISTINCT ".join(
         f"SELECT DISTINCT toYear(date) AS year, ticker FROM {table} WHERE {where}"
-        for table in dict.fromkeys((target, *row_tables)))
+        for table in (current if STOCK_KEY in key else target, *(t for t in row_tables if t != target)))
     first = f"greatest(makeDate(year, 1, 1), {_day(start)})" if start else "makeDate(year, 1, 1)"
     last = f"least(makeDate(year, 12, 31), {_day(end)})" if end else "makeDate(year, 12, 31)"
     return f"""
@@ -283,13 +296,14 @@ def fill_batch(client: Any, spec: TransformSpec, batch: Batch, build_id: int, se
     markers are only ever written after all of its rows. The state the pieces had goes first, and
     ``recorder`` writes the new one before the batch counts as done."""
     columns = output_columns(spec)
+    key = fingerprints.table_shape(client, spec.target)[0]
     forget_state(client, batch)
     started = time.monotonic()
 
     def attempt(parts: int) -> Meter:
         meter = Meter(client)
         replace_rows(
-            meter, spec.target, scope=batch.scope(), columns=columns, build_id=build_id, settings=settings,
+            meter, spec.target, scope=batch.scope(key=key), key=key, columns=columns, build_id=build_id, settings=settings,
             selects=[f"SELECT * FROM {view_call(spec, batch.params(parts, part))}" for part in range(parts)])
         return meter
 
@@ -384,6 +398,14 @@ def memory_settings(gigabytes: float) -> Dict[str, Any]:
             "max_bytes_before_external_group_by": spill, "max_bytes_before_external_sort": spill}
 
 
+def _checked_keys(client: Any, targets: Sequence[str], settings: Dict[str, Any]) -> Dict[str, Sequence[str]]:
+    """Each table's sort key, after checking that no two source rows share it."""
+    keys = {target: fingerprints.table_shape(client, target)[0] for target in targets}
+    for target, key in keys.items():
+        refuse_repeated_rows(client, target, key, settings)
+    return keys
+
+
 def run(args: argparse.Namespace, pop: Any) -> int:
     """Plan and fill, or finish ``--resume``'s run; returns the run's number, 0 for ``--plan``."""
     client = pop.client
@@ -392,11 +414,12 @@ def run(args: argparse.Namespace, pop: Any) -> int:
         if args.plan or args.table or args.start or args.end:
             raise FillError("--resume takes the run's own tables and dates")
         build_id = args.resume
-        stored_targets(client, build_id_text(build_id))
+        _checked_keys(client, stored_targets(client, build_id_text(build_id)), settings)
     else:
         tickers = _selection(args)
         targets = [t for t in COMPONENTS if not args.table or t in args.table]
-        pieces = {t: pieces_sql(t, tickers, args.start, args.end) for t in targets}
+        keys = _checked_keys(client, targets, settings)
+        pieces = {t: pieces_sql(t, tickers, args.start, args.end, key=keys[t]) for t in targets}
         if args.plan:
             for target, sql in pieces.items():
                 count, stocks = client.query(
@@ -436,7 +459,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except lineage.PopulateLockHeld as error:
         print(error, file=sys.stderr)
         return EXIT_LOCK_HELD
-    except FillError as error:
+    except (FillError, RepeatedRowError) as error:
         print(error, file=sys.stderr)
         return 2
     return 0

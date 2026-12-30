@@ -15,7 +15,7 @@ import pytest
 
 from sigmarail import component_compare as cc
 from sigmarail import component_fill as cf
-from sigmarail import fingerprints, lineage, populate, ticker_gate
+from sigmarail import fingerprints, lineage, populate, stock_key, ticker_gate
 from sigmarail.replace_rows import replace_rows
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import discover_transform_specs, view_call
@@ -28,7 +28,10 @@ SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "sc
 CORE, SPLIT = cf.COMPONENTS
 DAYS = [date(2024, 12, 30), date(2024, 12, 31), date(2025, 1, 2), date(2025, 1, 3)]
 NEW_DAY = date(2025, 1, 6)
-CLOSES = {"AAA": 50.0, "DIV": 80.0, "SPL": 200.0}
+CLOSES = {"AAA": 50.0, "DIV": 80.0, "SPL": 200.0, "NEW": 50.0}
+STOCKS = ("AAA", "DIV", "SPL")
+#: Each stock's permaticker. NEW is the ticker AAA changes to.
+NUMBERS = {"AAA": "1", "DIV": "2", "SPL": "3", "NEW": "1"}
 STAMP = "2025-01-03 18:00:00"
 SOURCES = ("daily_metrics", "daily_metrics_derived", "daily_prices", "ema_daily", "relative_strength",
            "industry_group_strength", "stage_analysis", "ticker_classification_daily", "minervini_trend_template")
@@ -78,8 +81,8 @@ def sources(port):
         client.command("INSERT INTO tickers (`table`,permaticker,ticker,name,lastupdated) VALUES "
                        "('SEP','1','AAA','Alpha Co',now()),('SEP','2','DIV','Dividend Co',now()),"
                        "('SEP','3','SPL','Split Co',now())")
-        for ticker, close in CLOSES.items():
-            _sessions(client, ticker, close, DAYS)
+        for ticker in STOCKS:
+            _sessions(client, ticker, CLOSES[ticker], DAYS)
         _insert(client, "relative_strength", [{"ticker": "AAA", "date": DAYS[-1], "rs_rating": 88}])
         ticker_gate.write_gate(client)
         yield "component_sources"
@@ -240,6 +243,101 @@ def test_a_withdrawn_session_is_marked_and_no_longer_read(db):
         assert _count(db, table, "is_deleted = 1") == 2
 
 
+def _drop_ticker(client, ticker: str) -> None:
+    """Take the ticker's rows out of every source of the two tables."""
+    for table in ("daily_metrics", "daily_metrics_derived", "daily_prices", "ema_daily"):
+        client.command(f"ALTER TABLE {table} DELETE WHERE ticker = '{ticker}' SETTINGS mutations_sync = 2")
+
+
+def _list(client, *rows: tuple[str, str]) -> None:
+    """Make (permaticker, ticker) rows the whole ticker list, and store the gate from it."""
+    client.command("TRUNCATE TABLE tickers")
+    client.command("INSERT INTO tickers (`table`,permaticker,ticker,name,lastupdated) VALUES "
+                   + ", ".join(f"('SEP','{number}','{ticker}','{ticker} Co',now())" for number, ticker in rows))
+    ticker_gate.write_gate(client)
+
+
+def _rename(client, days=DAYS) -> None:
+    """AAA becomes NEW, whose sources have ``days``."""
+    _drop_ticker(client, "AAA")
+    _sessions(client, "NEW", 50.0, days, "2025-01-04 18:00:00")
+    _list(client, ("1", "NEW"), ("2", "DIV"), ("3", "SPL"))
+
+
+def _keys(client, table: str, where: str = "1") -> list:
+    return client.query(f"SELECT permaticker, ticker, date FROM {table} FINAL WHERE {where} "
+                        "ORDER BY permaticker, date").result_rows
+
+
+@pytest.mark.parametrize("days", [DAYS, DAYS[1:], DAYS[2:]])  # DAYS[2:]: 2024 is held only under the old ticker
+def test_a_renamed_stock_replaces_its_own_rows(db, days):
+    _fill(db, "--tickers", "AAA")
+    _rename(db, days)
+
+    _fill(db, "--tickers", "NEW")
+
+    for table in cf.COMPONENTS:
+        assert _keys(db, table) == [("1", "NEW", d) for d in days]
+        assert _count(db, table, "is_deleted = 1") == 4 - len(days)
+
+
+def test_a_ticker_taken_over_by_another_company_leaves_the_first_one_s_rows(db):
+    _fill(db, "--tickers", "AAA")
+    _rename(db)
+    _sessions(db, "AAA", 7.0, DAYS[2:])
+    _list(db, ("1", "NEW"), ("2", "DIV"), ("3", "SPL"), ("4", "AAA"))
+
+    _fill(db, "--tickers", "AAA")
+
+    # Company 1 is not filled again yet, so its rows still have the ticker it had.
+    assert _keys(db, CORE) == [("1", "AAA", d) for d in DAYS] + [("4", "AAA", d) for d in DAYS[2:]]
+
+
+def _admit(client, ticker: str, number: str) -> None:
+    """Give an admitted ticker another permaticker, which the vendor's list itself cannot repeat."""
+    client.command(f"ALTER TABLE admitted_tickers UPDATE permaticker = '{number}' WHERE ticker = '{ticker}' "
+                   "SETTINGS mutations_sync = 2")
+
+
+@pytest.mark.parametrize("number, said", [
+    ("2",
+     "DIV (permaticker 2): 4 dates from 2024-12-30 to 2025-01-03; SPL (permaticker 2): 4 dates from 2024-12-30 to 2025-01-03"),
+    ("", "SPL (permaticker missing): 4 dates from 2024-12-30 to 2025-01-03"),
+])
+def test_repeated_or_missing_permatickers_stop_the_fill_before_it_writes(db, capsys, number, said):
+    _admit(db, "SPL", number)
+
+    assert cf.main(["--tickers", "AAA"]) == 2
+
+    assert capsys.readouterr().err == (
+        f"{CORE} holds one row for each permaticker and date, and nothing was written, because these "
+        f"stocks have no permaticker or have the same rows twice: {said}\n")
+    assert [_count(db, t) for t in (*cf.COMPONENTS, "lineage_work")] == [0, 0, 0]
+
+
+def test_a_ticker_with_two_permatickers_stops_the_fill(db):
+    db.command("INSERT INTO admitted_tickers SELECT * REPLACE ('8' AS permaticker) FROM admitted_tickers WHERE ticker = 'AAA'")
+
+    with pytest.raises(stock_key.RepeatedRowError, match=re.escape(
+            "AAA (permaticker 1): 4 dates from 2024-12-30 to 2025-01-03; "
+            "AAA (permaticker 8): 4 dates from 2024-12-30 to 2025-01-03")):
+        _fill(db, "--tickers", "DIV")
+
+    assert _count(db, CORE) == 0
+
+
+def test_two_tickers_of_one_permaticker_on_different_dates_are_filled(db):
+    _rename(db, DAYS[2:])
+    _sessions(db, "AAA", 50.0, DAYS[:2])
+    _list(db, ("9", "AAA"), ("1", "NEW"), ("2", "DIV"), ("3", "SPL"))
+    _admit(db, "AAA", "1")
+
+    _fill(db, "--tickers", "AAA,NEW", "--table", CORE)
+
+    assert _keys(db, CORE, "permaticker = '1'") == [
+        ("1", "AAA", DAYS[0]), ("1", "AAA", DAYS[1]), ("1", "NEW", DAYS[2]), ("1", "NEW", DAYS[3])]
+
+
 def test_the_sample_takes_each_kind_of_stock(db):
     kinds = {"SPN": ("spinoff", 1), "REV": ("split", 0.1), "SPL": ("split", 2), "DIV": ("dividend", 0.5)}
     db.command("INSERT INTO tickers (`table`,permaticker,ticker,name,lastupdated) VALUES "
@@ -306,8 +404,8 @@ def test_wrong_missing_and_extra_rows_fail_with_the_largest_difference(db):
                f"lastupdated + 10 AS lastupdated) FROM {SPLIT} FINAL WHERE date = '{DAYS[3]}'")
     db.command(f"INSERT INTO {SPLIT} SELECT * REPLACE (7 AS avg_vol_5d, lastupdated + 10 AS lastupdated) "
                f"FROM {SPLIT} FINAL WHERE date = '{DAYS[2]}' AND ticker = 'AAA'")
-    db.command(f"INSERT INTO {SPLIT} (ticker, date, is_deleted, lastupdated) VALUES ('SPL', '{DAYS[0]}', 1, now() + 10)")
-    db.command(f"INSERT INTO {SPLIT} (ticker, date) VALUES ('SPL', '2024-12-28')")
+    db.command(f"INSERT INTO {SPLIT} (permaticker, ticker, date, is_deleted, lastupdated) VALUES ('3', 'SPL', '{DAYS[0]}', 1, now() + 10)")
+    db.command(f"INSERT INTO {SPLIT} (permaticker, ticker, date) VALUES ('3', 'SPL', '2024-12-28')")
 
     reports = _reports(db, run)
 
@@ -582,7 +680,7 @@ def _withdraw(client, ticker: str, where: str = "1", tables=("daily_metrics",)) 
 
 def _rows(client, table: str, ticker: str) -> list:
     """(date, marker) of every stored row of the stock, replaced ones left out."""
-    return client.query(f"SELECT date, argMax(is_deleted, lastupdated) FROM {table} WHERE ticker = '{ticker}' "
+    return client.query(f"SELECT date, argMax(is_deleted, lastupdated) FROM {table} WHERE permaticker = '{NUMBERS[ticker]}' "
                         "GROUP BY date ORDER BY date").result_rows
 
 
@@ -654,10 +752,10 @@ def test_a_stock_gone_from_every_source_is_marked_without_a_delete(current):
 
 
 def test_the_ticker_gate_check_does_not_count_marked_rows(current):
-    current.command(f"INSERT INTO {CORE} (ticker, date, lastupdated) VALUES ('HELD', '{DAYS[3]}', '{STAMP}')")
+    current.command(f"INSERT INTO {CORE} (permaticker, ticker, date, lastupdated) VALUES ('9', 'HELD', '{DAYS[3]}', '{STAMP}')")
     assert ticker_gate.guard_counts(current, [(CORE, True)]) == [ticker_gate.GuardCount(CORE, 1, 1, 0)]
 
-    replace_rows(current, CORE, scope="ticker = 'HELD'", selects=[], columns=[], build_id=9)
+    replace_rows(current, CORE, scope="permaticker = '9'", selects=[], columns=[], build_id=9, key=("permaticker", "date"))
 
     assert ticker_gate.guard_counts(current, [(CORE, True)]) == [ticker_gate.GuardCount(CORE, 0, 0, 0)]
 

@@ -9,6 +9,10 @@ number of different values and the largest difference. Values must be equal, not
 the present table holds and its transform no longer gives has a count of its own, repeated beside PASS:
 the source lost it, rightly or not.
 
+Rows are matched by ticker and date, because the present table has no ``permaticker``. A row that only
+the present table holds, under a ticker ``admitted_tickers`` no longer lists, is counted by itself and
+passes: the stock was renamed, and its present rows are not moved yet, or it left the list.
+
 The present table can be behind its own sources. So in a batch with different values the present table's
 transform is run in full: where the component has the value that gives, the present table is behind, and
 the difference is listed and passes. One correction is expected: ``classification_pit`` is false where
@@ -39,14 +43,17 @@ from .component_fill import (
 )
 from .config import create_shared_parser, process_shared_args
 from .database import get_client
-from .fingerprints import quote_string
+from .fingerprints import quote_string, table_shape
+from .stock_key import STOCK_KEY
 from .transform_sql import TransformSpec, view_call
 
 MISSING, EXTRA, TWICE = "missing row", "extra row", "row held twice"
 #: Only the present table holds it and its transform gives it no more; the transform gives it and neither holds it.
 GONE, NEITHER = "row no longer given", "row in neither table"
+#: As GONE, under a ticker that is no longer admitted: a renamed stock's former one, or a dropped stock's.
+UNLISTED = "row under a ticker no longer listed"
 #: The kinds that aren't a field, with '' for the row that counts.
-ROW_KINDS = ("", MISSING, EXTRA, TWICE, GONE, NEITHER)
+ROW_KINDS = ("", MISSING, EXTRA, TWICE, GONE, NEITHER, UNLISTED)
 #: How many tickers a line names.
 NAMED = 5
 #: The field whose value the component corrects, and where: the present transform calls a label from the
@@ -108,30 +115,32 @@ class Report:
         if self.passed and GONE in self.found:
             verdict += (f", but {self.found[GONE].values:,} rows are only in {PRESENT} "
                         "and its transform no longer gives them")
+        if self.passed and UNLISTED in self.found:
+            verdict += (f", but {self.found[UNLISTED].values:,} rows are only in {PRESENT}, "
+                        "under tickers that are no longer listed")
         lines.append(f"{self.target}: {verdict}")
         return lines
 
 
-def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, *, explain: bool = False,
+def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, key: Sequence[str], *, explain: bool = False,
                 parts: int = 1, part: int = 0) -> str:
     """One batch's differences by kind, with a first row of kind '' that counts the rows; or those of
-    one part of its stocks. ``present`` is the present table's transform: it gives the keys that should
+    one part of its stocks. ``key`` is the component table's sort key. ``present`` is the present table's transform: it gives the keys that should
     exist and, with ``explain``, the values. Without ``explain`` no value counts as behind."""
-    fields = [c for c in output_columns(spec) if c not in ("ticker", "date")]
+    fields = [c for c in output_columns(spec) if c not in (STOCK_KEY, "ticker", "date")]
     # Text makes unknown equal to unknown and NaN equal to NaN, and shows every other difference.
     # A flag is false or true in a stored table and 0 or 1 from the view, so it goes by number.
     values = "[" + ", ".join(
         f"transform(ifNull(toString({c}), '\\\\N'), ['false', 'true'], ['0', '1'])" for c in fields) + "]"
     names = "[" + ", ".join(quote_string(c) for c in fields) + "]"
-    scope = batch.scope(parts, part)
     # The view returns some columns under a source's name, so its columns go by position: the
     # empty first part names them.
     fresh = (f"(SELECT {', '.join(present.columns)} FROM {PRESENT} WHERE 0 "
              f"UNION ALL SELECT * FROM {view_call(present, batch.params(parts, part))})")
     rows = " UNION ALL ".join(
         f"SELECT {side} AS side, ticker, date, {held} AS held FROM {source}" for side, held, source in (
-            (0, values, f"{spec.target} FINAL WHERE {scope}"),
-            (1, values, f"{PRESENT} FINAL WHERE {scope}"),
+            (0, values, f"{spec.target} FINAL WHERE {batch.scope(parts, part, key)}"),
+            (1, values, f"{PRESENT} FINAL WHERE {batch.scope(parts, part)}"),
             (2, values if explain else "emptyArrayString()", fresh)))
     corrects = CORRECTED in fields
     # The stocks with a seed, and the date of each one's first label after it (1970-01-01 for none).
@@ -153,7 +162,8 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, *, ex
                    kind = {quote_string(CORRECTED)} AND ({seed_only}) AS from_seed,
                    from_seed AND component[i] = '0' AND present[i] = '1' AS expected,
                    multiIf(kind = '', 0, kind = {quote_string(TWICE)}, 0, from_seed, 0,
-                           i = 0, kind = {quote_string(GONE)} OR (kind = {quote_string(EXTRA)} AND n_fresh > 0),
+                           i = 0, kind IN ({quote_string(GONE)}, {quote_string(UNLISTED)})
+                                  OR (kind = {quote_string(EXTRA)} AND n_fresh > 0),
                            {int(explain)} AND n_fresh > 0 AND component[i] = fresh[i]) AS behind
             FROM (
                 SELECT ticker, date,
@@ -163,6 +173,8 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, *, ex
                        arrayConcat(
                            if(n_component > 1, [{quote_string(TWICE)}], []),
                            multiIf(n_component = 0 AND n_present = 0, [{quote_string(NEITHER)}],
+                                   n_component = 0 AND n_fresh = 0 AND ticker NOT IN (SELECT ticker FROM admitted_tickers),
+                                       [{quote_string(UNLISTED)}],
                                    n_component = 0 AND n_fresh = 0, [{quote_string(GONE)}],
                                    n_component = 0, [{quote_string(MISSING)}],
                                    n_component > 0 AND n_present = 0, [{quote_string(EXTRA)}],
@@ -174,15 +186,16 @@ def compare_sql(spec: TransformSpec, batch: Batch, present: TransformSpec, *, ex
         GROUP BY kind ORDER BY kind"""
 
 
-def _found(client: Any, spec: TransformSpec, present: TransformSpec, batch: Batch, settings: Dict[str, Any],
-           parts: int) -> List[Tuple[Any, ...]]:
+def _found(client: Any, spec: TransformSpec, present: TransformSpec, key: Sequence[str], batch: Batch,
+           settings: Dict[str, Any], parts: int) -> List[Tuple[Any, ...]]:
     """The batch's differences, a row for each kind in each part of its stocks. The present
     transform's values are read only for a part with a value that differs and is not a correction."""
     rows: List[Tuple[Any, ...]] = []
     for part in range(parts):
-        found = client.query(compare_sql(spec, batch, present, parts=parts, part=part), settings=settings).result_rows
+        found = client.query(compare_sql(spec, batch, present, key, parts=parts, part=part),
+                             settings=settings).result_rows
         if any(kind not in ROW_KINDS and values > expected for kind, values, _, expected, *_ in found):
-            found = client.query(compare_sql(spec, batch, present, explain=True, parts=parts, part=part),
+            found = client.query(compare_sql(spec, batch, present, key, explain=True, parts=parts, part=part),
                                  settings=settings).result_rows
         rows += found
     return rows
@@ -196,10 +209,11 @@ def compare(client: Any, build_id: int, settings: Dict[str, Any]) -> List[Report
     reports = []
     for target in targets:
         report = Report(target, unfinished=len(batches(client, build, target, done=False)))
+        key = table_shape(client, target)[0]
         parts = 1  # what one batch needed, the next one likely needs too
         for batch in batches(client, build, target, done=True):
             found, parts = in_parts(
-                batch, partial(_found, client, specs[target], specs[PRESENT], batch, settings), parts)
+                batch, partial(_found, client, specs[target], specs[PRESENT], key, batch, settings), parts)
             for kind, values, behind, expected, largest, where, tickers, rows, present_rows in found:
                 if kind:
                     report.found.setdefault(kind, Difference()).add(

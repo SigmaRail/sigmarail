@@ -16663,7 +16663,23 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "Stock ticker symbol",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_core_daily.permaticker.permaticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "permaticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_core_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -17561,7 +17577,7 @@
         },
         {
           "classification": "operational_metadata",
-          "comment": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+          "comment": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
           "id": "sigmarail.field.screener_core_daily.is_deleted.is_deleted",
           "lineage_method": "1 on the marker that hides a key the transform no longer returns (#1682)",
           "lineage_roots": [],
@@ -24291,7 +24307,22 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "Stock ticker symbol",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_split_prices_daily.permaticker.permaticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "permaticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_split_prices_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -25119,7 +25150,7 @@
         },
         {
           "classification": "operational_metadata",
-          "comment": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+          "comment": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
           "id": "sigmarail.field.screener_split_prices_daily.is_deleted.is_deleted",
           "lineage_method": "1 on the marker that hides a key the transform no longer returns (#1682)",
           "lineage_roots": [],
