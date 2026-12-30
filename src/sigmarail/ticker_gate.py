@@ -26,7 +26,7 @@ from datetime import date
 from pathlib import Path
 from typing import FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from sigmarail.build_id import BUILD_ID_COLUMN
+from sigmarail.build_id import BUILD_ID_COLUMN, MARKER_COLUMN
 from sigmarail.sql_script import normalise_sql
 
 logger = logging.getLogger(__name__)
@@ -253,7 +253,7 @@ class GateRun:
         return self.limited or table in self.snapshots
 
 
-def guard_sql(table: str, has_date: bool, run: Optional[GateRun] = None) -> str:
+def guard_sql(table: str, has_date: bool, run: Optional[GateRun] = None, *, final: bool = False) -> str:
     """Held-out tickers, their rows, and rows dated inside a shell window, in one derived table.
 
     A row of a week-dated table counts when its whole week, Monday to Sunday, is inside the
@@ -261,6 +261,8 @@ def guard_sql(table: str, has_date: bool, run: Optional[GateRun] = None) -> str:
 
     The fourth number is the excluded rows that ``run`` wrote, whatever their date, 0 without a
     ``run``. Rows in a stretch the driver restamped don't count, as they can be an earlier run's.
+
+    ``final`` for a table with deletion markers: without it, a held-out ticker's marked rows count.
     """
     last_day = "toMonday(d.date) + 6" if table in WEEK_DATED_TABLES else "d.date"
     in_window = (
@@ -278,7 +280,7 @@ def guard_sql(table: str, has_date: bool, run: Optional[GateRun] = None) -> str:
     return (
         f"SELECT uniqExactIf(d.ticker, g.gate_ticker = ''), countIf(g.gate_ticker = ''), "
         f"countIf({in_window}), {written} "
-        f"FROM (SELECT {columns} FROM {table}) AS d "
+        f"FROM (SELECT {columns} FROM {table}{' FINAL' if final else ''}) AS d "
         f"LEFT JOIN {_GATE_ROWS} ON g.gate_ticker = d.ticker"
     )
 
@@ -309,18 +311,21 @@ def guard_counts(client, tables: Iterable[Tuple[str, bool]], run: Optional[GateR
     without one.
     """
     tables = list(tables)
-    marked = _tables_with_build_id(client, [table for table, _ in tables]) if run else set()
+    names = [table for table, _ in tables]
+    stamped = _tables_with(client, names, BUILD_ID_COLUMN) if run else set()
+    marked = _tables_with(client, names, MARKER_COLUMN)
     counts = []
     for table, has_date in tables:
-        own = run if run and run.fails_only_for_its_own(table) and table in marked else None
-        counts.append(GuardCount(table, *(int(n) for n in _query(client, guard_sql(table, has_date, own))[0])))
+        own = run if run and run.fails_only_for_its_own(table) and table in stamped else None
+        sql = guard_sql(table, has_date, own, final=table in marked)
+        counts.append(GuardCount(table, *(int(n) for n in _query(client, sql)[0])))
     return counts
 
 
-def _tables_with_build_id(client, tables: Sequence[str]) -> Set[str]:
+def _tables_with(client, tables: Sequence[str], column: str) -> Set[str]:
     return {str(table) for table, in client.query(
         "SELECT table FROM system.columns WHERE database = currentDatabase() "
-        f"AND table IN {{names:Array(String)}} AND name = '{BUILD_ID_COLUMN}'",
+        f"AND table IN {{names:Array(String)}} AND name = '{column}'",
         parameters={"names": list(tables)},
     ).result_rows}
 

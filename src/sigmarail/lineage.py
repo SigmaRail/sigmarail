@@ -47,16 +47,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, TypeVar
 
 from sigmarail import fingerprints as fpm
 from sigmarail import ticker_gate
-from sigmarail.build_id import BUILD_ID_COLUMN, build_id_text
+from sigmarail.build_id import BUILD_ID_COLUMN, MARKER_COLUMN, build_id_text
 from sigmarail.fingerprints import _date_literal as date_literal
 from sigmarail.fingerprints import quote_identifier, quote_string
-from sigmarail.populate_retry import RetryingClient, is_memory_error
+from sigmarail.populate_retry import RETRY_DELAYS, RetryingClient, first_line, is_memory_error, say
 from sigmarail.refresh_scope import TransformLineage, transform_lineage
+from sigmarail.replace_rows import replace_rows
 from sigmarail.sql_script import normalise_sql
+from sigmarail.transform_sql import output_columns, view_call
 
 # A delete that matches rows in more than one partition is sent once for each partition when
 # the table has more parts than SPLIT_DELETE_PARTS and the rows are in at most
@@ -68,6 +70,7 @@ SPLIT_DELETE_PARTITIONS = 12
 logger = logging.getLogger(__name__)
 
 Key = Tuple[str, date, date]
+T = TypeVar("T")
 
 #: Snapshots written once and never rewritten (ADR 0047 rule 3). No source can rebuild their
 #: history, so the driver never deletes their rows: a chunk that writes nothing for a date that
@@ -108,6 +111,10 @@ SLICE_PIECES = 70_000
 #: Times one slice is cut in two after it passed its own memory limit, before the failure stands:
 #: at most 64 queries where there was one.
 SLICE_SPLITS = 6
+#: Parts a statement's tickers are cut into at most, each time it passes its own memory limit.
+MAX_TICKER_PARTS = 64
+#: Times a chunk that replaces its rows runs again after the server went away.
+SERVER_RESTARTS = 3
 #: ClickHouse's words when a query passed its own ``max_memory_usage``, as 26.5 and 26.6 send
 #: them. The server's limit reads "(total) memory limit exceeded" (26.5): that is other queries'
 #: memory, and does not match.
@@ -192,6 +199,9 @@ class Node:
     replacing: bool = False
     #: Its version column, when it names one.
     version: Optional[str] = None
+    #: It has ``is_deleted``: a chunk replaces its rows by inserts, with a marker for each key that is
+    #: gone (:mod:`sigmarail.replace_rows`), and every read of it needs ``FINAL``.
+    markers: bool = False
     #: Its SQL reads the ticker gate, so the gate's shell days are one more input (ADR 0135 rule 11).
     gated: bool = False
 
@@ -260,7 +270,7 @@ def build_nodes(
             date_pieces=by_date and kind == "ticker_period",
             has_build_id=BUILD_ID_COLUMN in names,
             snapshot=spec.target in SNAPSHOT_TABLES,
-            replacing=replacing, version=version,
+            replacing=replacing, version=version, markers=MARKER_COLUMN in names,
             gated=ticker_gate.reads_gate(body),
         ))
     return nodes
@@ -732,6 +742,29 @@ def is_query_memory_limit(error: BaseException) -> bool:
     return bool(QUERY_MEMORY_LIMIT.search(str(error)))
 
 
+def in_parts(name: str, attempt: Callable[[int], T], parts: int = 1, *,
+             on_retry: Callable[[], None] = lambda: None) -> Tuple[T, int]:
+    """``attempt(parts)``, and the parts it needed. ``name`` says in the log what is attempted.
+
+    Over the query memory limit all of it is attempted again with its tickers in twice as many
+    parts; when the server is short of memory, after a wait."""
+    waits = list(RETRY_DELAYS)
+    while True:
+        try:
+            return attempt(parts), parts
+        except Exception as error:  # noqa: BLE001 - re-raised unless memory was short
+            if is_query_memory_limit(error) and parts < MAX_TICKER_PARTS:
+                parts *= 2
+                say(f"  {name} passed the memory limit; running it again in {parts} parts")
+            elif is_memory_error(error) and not is_query_memory_limit(error) and waits:
+                wait = waits.pop(0)
+                say(f"  the server is short of memory; trying {name} again in {wait} s ({first_line(error)})")
+                time.sleep(wait)
+            else:
+                raise
+            on_retry()
+
+
 def each_slice(client, node: Node, inputs: Sequence[SourceInput], run: Callable[[Any, Optional[Tuple[int, int]]], Any],
                settings=None, *, tickers: Optional[str] = None, parts: Optional[int] = None) -> List[Any]:
     """Call ``run(client, part)`` once for each slice of a node's check; the results, in order.
@@ -1168,7 +1201,8 @@ def empty_fingerprint(client) -> int:
 
 
 def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], None]) -> List[str]:
-    """Delete the state rows of tables that are neither a scheduled target nor one of their sources.
+    """Delete the state rows of tables not in ``keep``: the scheduled targets, their sources and the
+    tables on hold, whose rows and state stay as they are.
 
     The ticker gate's shell-day pieces are kept: no transform declares them (ADR 0135 rule 11).
     """
@@ -1532,7 +1566,11 @@ class Driver:
                 f"DELETE FROM build_state WHERE `table` = {quote_string(node.target)} AND kind = 'date' "
                 f"AND period_start BETWEEN {date_literal(early)} AND {date_literal(chunk.end)}"
             )
-        if not self.record_only:  # a record-only run's rows are built (#1309)
+        if node.markers and not self.record_only:
+            # 2 and 3 in one: the rows, then a marker for each key the chunk no longer produces.
+            self._hook("insert", node, chunk)
+            self._replace_chunk(node, chunk)
+        elif not self.record_only:  # a record-only run's rows are built (#1309)
             # 2. The rows, through the view.
             self._hook("insert", node, chunk)
             self.pop._work = chunk.work.params() if chunk.scoped and chunk.work is not None else None
@@ -1595,7 +1633,7 @@ class Driver:
             before = (f"period_end >= {date_literal(written.start)} AND period_start < {date_literal(chunk.start)}")
             unbuilt = {tuple(row[:3]) for row in self._chunk_check(node, inputs, chunk, restrict=before, orphans=False)}
             keys = fpm._piece_keys_sql(node.target, node.kind, self.effective, node.date_column,
-                                       False, chunk_rows(node, written))
+                                       node.markers, chunk_rows(node, written))
             written_pieces = ("SELECT _ticker AS ticker, _period_start AS period_start, "
                               f"_period_end AS period_end FROM ({keys})")
             for row in self._chunk_check(node, inputs, chunk, pieces=written_pieces, all_rows=True):
@@ -1623,6 +1661,31 @@ class Driver:
         if node.lineage.self_reach and node.per_ticker:
             self._record_self_inputs(node, inputs, [row for row in state if tuple(row[2:5]) not in kept], written)
         return written
+
+    def _replace_chunk(self, node: Node, chunk: Chunk) -> None:
+        """Replace the chunk's rows by inserts only (#1682). When it returns, the markers are in.
+
+        A failure starts the whole chunk again, so no marker is written before all of its rows are."""
+        def attempt(parts: int) -> None:
+            replace_rows(
+                self.pop.client, node.target, scope=chunk_rows(node, chunk), key=node.keys,
+                columns=output_columns(node.spec), build_id=self.build_id,
+                settings=self.pop._populate_query_settings(node.spec),
+                selects=[f"SELECT * FROM {view_call(node.spec, {**params, 'work_parts': parts, 'work_part': part})}"
+                         for part in range(parts)])
+
+        params = {"chunk_start_date": chunk.start.isoformat(), "chunk_end_date": chunk.end.isoformat(),
+                  **chunk.work.params()}
+        name = f"{node.target}, {chunk.start} to {chunk.end}"
+        for _ in range(SERVER_RESTARTS):
+            try:
+                in_parts(name, attempt, on_retry=self._count_retry)
+                return
+            except Exception as error:  # noqa: BLE001 - re-raised unless the server went away
+                if not self.pop._is_server_down_error(error) or not self.pop._wait_for_server():
+                    raise
+                self._count_retry()
+        in_parts(name, attempt, on_retry=self._count_retry)
 
     def _recorded(self, node: Node, chunk: Chunk, written: Chunk) -> Dict[Key, Tuple[int, Dict[str, int]]]:
         """The code and input fingerprints recorded for the pieces from ``written`` up to ``chunk``."""
@@ -1747,8 +1810,8 @@ class Driver:
 
     def _written_range(self, node: Node, chunk: Chunk) -> Chunk:
         """The chunk, widened to the whole piece of any row this run wrote before its start."""
-        if not node.ranged or not node.has_build_id:
-            return chunk
+        if not node.ranged or not node.has_build_id or node.markers:
+            return chunk  # a replaced chunk holds only its own dates
         dc = quote_identifier(node.date_column)
         rows = self.client.query(
             f"SELECT min(toDate({dc})), count() FROM {quote_identifier(node.target)} "
@@ -1780,7 +1843,13 @@ class Driver:
                             f"(SELECT ticker, period_start {orphans})")
                 else:
                     cond = f"{day} IN (SELECT period_start {orphans})"
-            self._delete_in_partitions(node, cond)
+            if node.markers:
+                if node.per_ticker:  # the first key column, so that only the orphans' tickers are read
+                    cond = f"ticker IN (SELECT ticker {orphans}) AND {cond}"
+                replace_rows(self.client, node.target, scope=cond, selects=[], columns=[], key=node.keys,
+                             build_id=self.build_id, settings=self.settings)
+            else:
+                self._delete_in_partitions(node, cond)
         state = f"`table` = {quote_string(node.target)} AND kind = {quote_string(node.kind)}"
         # The orphans' state rows and any of the same ticker whose period overlaps one (a month
         # inside a merged year): ClickHouse selects them with a join on the work rows.
@@ -1837,8 +1906,9 @@ class Driver:
     def _refresh_date_pieces(self, node: Node, ranges: Sequence[Tuple[date, date]]) -> None:
         """Fingerprint a per-ticker target's date pieces where they may have changed or are missing."""
         dc = quote_identifier(node.date_column)
+        rows = quote_identifier(node.target) + (" FINAL" if node.markers else "")
         first, last, count = self.client.query(
-            f"SELECT min(toDate({dc})), max(toDate({dc})), count() FROM {quote_identifier(node.target)}",
+            f"SELECT min(toDate({dc})), max(toDate({dc})), count() FROM {rows}",
             settings=dict(self.settings),
         ).result_rows[0]
         if count:
@@ -1846,7 +1916,7 @@ class Driver:
         else:
             ranges = []
         missing = [row[0] for row in self.client.query(
-            f"SELECT DISTINCT toDate({dc}) AS d FROM {quote_identifier(node.target)} "
+            f"SELECT DISTINCT toDate({dc}) AS d FROM {rows} "
             f"WHERE d NOT IN (SELECT period_start {_state(node.target, 'date')})",
             settings=dict(self.settings),
         ).result_rows]
@@ -1866,7 +1936,7 @@ class Driver:
                     )
                 if any(k not in fresh for k in stored):
                     fpm._delete_vanished(
-                        self.client, node.target, "date", self.effective, node.date_column, False,
+                        self.client, node.target, "date", self.effective, node.date_column, node.markers,
                         f"{dc} BETWEEN {date_literal(lo)} AND {date_literal(hi)}",
                         f"period_start BETWEEN {date_literal(lo)} AND {date_literal(hi)}",
                     )
@@ -1908,6 +1978,13 @@ class Driver:
                     self._merge_year(node, first, last)
                 self._hook("rollover_merged", node)
                 self._rewrite_inputs(node)
+            # A table on hold keeps its state but is not merged. Its month pieces would hold every
+            # later run at the old cut (effective_today), so they go, and are built again off hold.
+            self.client.command(
+                f"DELETE FROM build_state WHERE kind = 'ticker_period' AND code_fp != 0 "
+                f"AND `table` NOT IN ({_in_list([node.target for node in self.nodes])}) "
+                f"AND period_start >= {date_literal(first)} AND period_end <= {date_literal(last)} "
+                "AND dateDiff('day', period_start, period_end) < 31")
         return self.effective
 
     def _merge_year(self, node: Node, first: date, last: date) -> None:
