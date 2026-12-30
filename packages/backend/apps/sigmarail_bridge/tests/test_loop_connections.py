@@ -5,6 +5,8 @@ between polls and through a whole LEAN run, and the paper runner kept one betwee
 """
 
 import sys
+import threading
+import time
 from datetime import datetime
 
 import pytest
@@ -36,8 +38,13 @@ def _job(user, tenant, job_id, status):
 def started_worker(monkeypatch):
     """The worker past its start-up checks, stopping at its first wait between polls."""
     held = []
+    test_thread, real_sleep = threading.get_ident(), time.sleep
 
     def wait(seconds):
+        # ``worker.time`` is the shared module: a background thread's retry waits here too.
+        if threading.get_ident() != test_thread:
+            real_sleep(seconds)
+            return
         held.append((seconds, _holds_a_connection()))
         worker._STOP = True
 
