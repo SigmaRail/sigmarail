@@ -16,6 +16,16 @@ export function columnsThatFit<T extends { id: string }>(columns: T[], width: nu
   return columns.filter((column) => !gone.has(column.id));
 }
 
+/** The classes a cell takes while the table is at least `from` pixels wide. */
+export type Room = { from: number; className: string };
+
+/** The classes for the widest room the table reaches; `narrow` below them all, and for a width not measured yet. */
+export function roomAt(width: number | null, rooms: Room[], narrow: string): string {
+  if (width === null) return narrow;
+  const reached = rooms.filter((room) => width >= room.from).sort((a, b) => b.from - a.from)[0];
+  return reached ? reached.className : narrow;
+}
+
 /** The width an element is drawn at, in pixels; null until it is measured. `ref` goes on the element. */
 export function useWidth<T extends HTMLElement = HTMLDivElement>() {
   const [element, setElement] = useState<T | null>(null);

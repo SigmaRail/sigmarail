@@ -308,14 +308,17 @@ describe("Dashboard: deployed strategies, one row each (issue 1654)", () => {
     expect(cellsIn("dashboard-deployments")).toEqual(["1 Dec 2026", "$25,000", "Unknown", "Unknown", "Unknown"]);
   });
 
-  it("a long name is cut short on the row, with the whole name on hover", async () => {
+  it("a long name is shown whole on the row: it wraps in its column, and is never cut short", async () => {
     const long = "A strategy whose name runs to sixty characters, written out.";
     expect(long).toHaveLength(60);
     title = long;
     renderMonitor([running]);
     const name = await screen.findByText(long);
     expect(name).toHaveAttribute("title", long);
-    expect(name.className).toMatch(/\btruncate\b/);
+    expect(name.className.split(" ")).toEqual(expect.arrayContaining(["whitespace-normal", "break-words"]));
+    expect(name.className.split(" ")).not.toContain("truncate");
+    // No width is measured here, so the column keeps its fixed width and the name wraps in it.
+    expect(name.closest("[data-open-key]")!.className).toBe("w-36 min-w-0 font-sans sm:w-64");
   });
 
   it("names a strategy by the title its deployment serves, with no finished run to match it through", async () => {

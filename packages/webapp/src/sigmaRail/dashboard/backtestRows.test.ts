@@ -1,8 +1,8 @@
 import type { BacktestJobListItem } from "../types";
 import { runIdOf, runningAndWaiting, startOfDay, timeLeftWords } from "./backtestRows";
-import { columnsThatFit } from "./columnsByWidth";
+import { columnsThatFit, roomAt } from "./columnsByWidth";
 import { BACKTEST_DROPS } from "./BacktestsPart";
-import { STRATEGY_DROPS } from "./DeployedStrategies";
+import { NAME_NARROW, NAME_ROOM, STRATEGY_DROPS } from "./DeployedStrategies";
 
 const job = (job_id: string, status: string, more: Partial<BacktestJobListItem> = {}) => ({ job_id, status, ...more }) as BacktestJobListItem;
 
@@ -65,5 +65,18 @@ describe("the columns a Dashboard table shows at its width (issue 1654)", () => 
     expect(ids(BACKTEST, 899, BACKTEST_DROPS)).toEqual(["strategy", "status", "progress", "period", "left"]);
     expect(ids(BACKTEST, 759, BACKTEST_DROPS)).toEqual(["strategy", "status", "progress", "left"]);
     expect(ids(BACKTEST, 366, BACKTEST_DROPS)).toEqual(["strategy", "progress"]);
+  });
+
+  it("gives the strategy's name a fixed column to wrap in while the table is narrow, and the free width from 1100 pixels", () => {
+    const fixed = "w-36 min-w-0 font-sans sm:w-64";
+    const free = "min-w-64 font-sans";
+    expect(roomAt(null, NAME_ROOM, NAME_NARROW)).toBe(fixed);
+    expect(roomAt(900, NAME_ROOM, NAME_NARROW)).toBe(fixed);
+    expect(roomAt(1099, NAME_ROOM, NAME_NARROW)).toBe(fixed);
+    expect(roomAt(1100, NAME_ROOM, NAME_NARROW)).toBe(free);
+    expect(roomAt(1440, NAME_ROOM, NAME_NARROW)).toBe(free);
+    // The widest room reached wins, whatever order they are listed in.
+    const rooms = [{ from: 600, className: "b" }, { from: 1000, className: "c" }];
+    expect([500, 600, 999, 1000].map((width) => roomAt(width, rooms, "a"))).toEqual(["a", "b", "b", "c"]);
   });
 });
