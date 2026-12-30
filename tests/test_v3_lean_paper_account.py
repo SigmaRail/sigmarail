@@ -608,6 +608,42 @@ def test_a_decision_the_engine_stopped_in_is_skipped_for_that_reason_and_never_m
     assert _session_files(again) == [f"{s}.json" for s in ["2025-06-04", *missed]]  # the note is gone
 
 
+def test_a_decision_whose_note_couldnt_be_written_is_recorded_with_a_reason_true_of_it(paper, harness, monkeypatch):  # noqa: F811
+    # A full disk: the note that says the decision begins can't be written, so nothing is decided
+    # or sent. A restart finds no note, as if the engine hadn't been running at 09:00.
+    first = _decides(paper(WED, "08:59", cash=1000.0, stops={"AAA": 45.0}, AAA=10))
+    first.algorithm._protection_pass()
+    write = harness.replace_file
+
+    def full_disk(path, data):
+        if path.name.endswith(".deciding"):
+            raise OSError(28, "No space left on device")
+        write(path, data)
+    monkeypatch.setattr(harness, "replace_file", full_disk)
+    with pytest.raises(OSError):
+        first.algorithm._decide_session()
+    assert first.algorithm._runtime.fired == [] and _session_files(first) == []
+    monkeypatch.setattr(harness, "replace_file", write)
+
+    for _ in range(2):
+        again = paper(WED, "09:05")
+        again.algorithm._protection_pass()
+
+    assert _sessions(again) == [("2025-06-04", (
+        "the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision, and a "
+        "missed decision isn't made later"))]
+    assert [line["message"] for line in _lines(again.monitor / "alerts.jsonl")] == [
+        "The strategy made no decision for 2025-06-04. SigmaRail's engine wasn't running at 09:00 ET, when the "
+        "decision is made, or couldn't begin the decision, and a decision missed then isn't made later. No new orders "
+        "were placed for that session. The cash and positions are kept. Protective stops work again now, but none "
+        "could sell while the engine wasn't running. The strategy decides again before the next session. If you "
+        "didn't stop it, check whether the server was off, asleep or paused that morning, or its disk was full. If "
+        "you don't run the server, tell whoever does."]
+    assert again.amounts() == (1000.0, 0.0, {"AAA": 10})
+    assert again.waiting() == [("stop", "AAA", -10, "2025-06-04")]
+    assert again.saved()["state"]["fired"] == [] and _session_files(again) == ["2025-06-04.json"]
+
+
 def test_the_note_that_a_decision_began_is_on_disk_also_while_the_account_cannot_be_saved(paper):
     first = paper(WED, "08:59", cash=1000.0)
     first.algorithm._protection_pass()
@@ -742,7 +778,8 @@ def test_the_alerts_words_are_the_agreed_ones():
     assert paper_clock.stop_not_placed_again_words("AAA", -4, 6) == fixture["stop_not_placed_again"]
     assert paper_clock.interrupted_decision_words(WED) == fixture["interrupted_decision"]
     assert paper_clock.MISSED_DECISION_REASON == (
-        "the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't made later")
+        "the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision, and a "
+        "missed decision isn't made later")
 
 
 def test_the_alerts_words_for_a_buy_and_for_one_share():

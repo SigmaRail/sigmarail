@@ -197,8 +197,10 @@ def late_decision_words(session: date, started: datetime) -> str:
 
 #: The recorded reason of a session no decision ran for. Studio knows it, and the alerts below, by
 #: "wasn't running at 09:00 ET" and "started after 09:00 ET".
-MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't "
-                          "made later")
+#: It is also the reason of a decision that couldn't begin, because its note couldn't be written,
+#: such as on a full disk: a restart can't tell that from an engine that wasn't running.
+MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the "
+                          "decision, and a missed decision isn't made later")
 
 
 def missed_decision_words(session: date, *, first_start: bool = False) -> str:
@@ -208,11 +210,11 @@ def missed_decision_words(session: date, *, first_start: bool = False) -> str:
                 "the decision is made, and a decision missed then isn't made later. No orders were placed. The "
                 "strategy makes its first decision before the next session. You don't need to do anything.")
     return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine wasn't running at 09:00 ET, "
-            "when the decision is made, and a decision missed then isn't made later. No new orders were placed for "
-            "that session. The cash and positions are kept. Protective stops work again now, but none could sell "
+            "when the decision is made, or couldn't begin the decision, and a decision missed then isn't made later. "
+            "No new orders were placed for that session. The cash and positions are kept. Protective stops work again now, but none could sell "
             "while the engine wasn't running. The strategy decides again before the next session. If you didn't stop "
-            "it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
-            "whoever does.")
+            "it, check whether the server was off, asleep or paused that morning, or its disk was full. If you "
+            "don't run the server, tell whoever does.")
 
 
 #: The recorded reason of a session a stop and sell waited through (ADR 0150 rule 4, #1582). Studio
@@ -236,15 +238,17 @@ def unfinished_decision_words(session: date) -> str:
     return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine stopped while the strategy "
             "was deciding, and an unfinished decision isn't made again. No new orders were placed for that session. "
             "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
-            "wasn't running. The strategy decides again before the next session. Tell whoever runs the server, because "
-            "the next decision may stop the same way.")
+            "wasn't running. The strategy decides again before the next session. If someone pressed Stop at that "
+            "time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may "
+            "stop the same way.")
 
 
 def interrupted_decision_words(session: date) -> str:
     """Studio knows it by "stopped after the strategy decided"."""
     return (f"SigmaRail's engine stopped after the strategy decided for {session.isoformat()}, before that decision "
             "was fully recorded. The decision isn't made again, and some or all of its orders may not have been "
-            "placed. An order that was saved is placed again, unless its time has passed; then it has its own alert. "
+            "placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; "
+            "either then has its own alert. "
             "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
             "wasn't running. The strategy decides again before the next session. If this happens again, tell whoever "
             "runs the server.")
