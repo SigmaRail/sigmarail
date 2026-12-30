@@ -1,0 +1,445 @@
+"""Filling the divided price tables and comparing them with the present one, on a real ClickHouse (#1682).
+
+The real views of the three tables run on a private server over made-up source rows: four sessions in
+two calendar years, so a full-history run has two batches, the newest year first. AAA has no event,
+DIV pays a dividend and SPL splits.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from sigmarail import component_compare as cc
+from sigmarail import component_fill as cf
+from sigmarail import lineage, populate, ticker_gate
+from sigmarail.sql_script import split_sql_statements
+from sigmarail.transform_sql import discover_transform_specs, view_call
+from tests.support.clickhouse_server import copy_tables, own_database, private_server
+from tests.support.ticker_gate import gate_statements, raw_table_ddl
+
+pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="needs the clickhouse binary")
+
+SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
+CORE, SPLIT = cf.COMPONENTS
+DAYS = [date(2024, 12, 30), date(2024, 12, 31), date(2025, 1, 2), date(2025, 1, 3)]
+NEW_DAY = date(2025, 1, 6)
+CLOSES = {"AAA": 50.0, "DIV": 80.0, "SPL": 200.0}
+STAMP = "2025-01-03 18:00:00"
+SOURCES = ("daily_metrics", "daily_metrics_derived", "daily_prices", "ema_daily", "relative_strength",
+           "industry_group_strength", "stage_analysis", "ticker_classification_daily", "minervini_trend_template")
+
+
+def _insert(client, table: str, rows: list[dict], stamp: str = STAMP) -> None:
+    columns = [*rows[0], "lastupdated"]
+    values = ", ".join("(" + ", ".join(repr(str(v)) if isinstance(v, (date, str)) else str(v)
+                                       for v in [*row.values(), stamp]) + ")" for row in rows)
+    client.command(f"INSERT INTO {table} ({', '.join(columns)}) VALUES {values}")
+
+
+def _sessions(client, ticker: str, close: float, days, stamp: str = STAMP, closeadj: float | None = None) -> None:
+    """A stock's rows for ``days`` in each table the transforms read by ticker and date."""
+    adjusted = close if closeadj is None else closeadj
+    keys = [{"ticker": ticker, "date": d} for d in days]
+    _insert(client, "daily_metrics", [
+        {**k, "open": close - 1, "high": close + 1, "low": close - 2, "close": close, "volume": 1000,
+         "closeadj": adjusted} for k in keys], stamp)
+    _insert(client, "daily_metrics_derived", [{**k, "perf_5d": 1.5, "price_vs_52w_high": -2.5} for k in keys], stamp)
+    _insert(client, "daily_prices", [{**k, "close": close, "closeadj": adjusted, "closeunadj": CLOSES[ticker]}
+                                     for k in keys], stamp)
+    _insert(client, "ema_daily", [{**k, "close": close, "ema21d": close} for k in keys], stamp)
+
+
+@pytest.fixture(scope="module")
+def port(tmp_path_factory):
+    with private_server(tmp_path_factory.mktemp("clickhouse")) as http_port:
+        yield http_port
+
+
+@pytest.fixture(scope="module")
+def sources(port):
+    """The source tables with their rows, and the three price tables, empty."""
+    with own_database(port, "component_sources") as client:
+        statements = [raw_table_ddl(t).strip().rstrip(";") for t in ("tickers", "daily")]
+        statements += [s.strip().rstrip(";") for s in gate_statements(admit_all=True)]
+        for name in ("000-schema-lineage_work.sql", "211-schema-build_state.sql"):
+            statements += split_sql_statements((SCHEMA / name).read_text())
+        ddl = {m[1]: s for path in SCHEMA.glob("*.sql") for s in split_sql_statements(path.read_text())
+               if (m := re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (\w+)", s))}
+        statements += [ddl[t] for t in (*SOURCES, cf.PRESENT, *cf.COMPONENTS)]
+        present = split_sql_statements((SCHEMA / "176-schema-screener_price_tech_daily.sql").read_text())
+        statements += [s for s in present if "CREATE VIEW" in s]
+        for statement in statements:
+            client.command(statement)
+        client.command("INSERT INTO tickers (`table`,permaticker,ticker,name,lastupdated) VALUES "
+                       "('SEP','1','AAA','Alpha Co',now()),('SEP','2','DIV','Dividend Co',now()),"
+                       "('SEP','3','SPL','Split Co',now())")
+        for ticker, close in CLOSES.items():
+            _sessions(client, ticker, close, DAYS)
+        _insert(client, "relative_strength", [{"ticker": "AAA", "date": DAYS[-1], "rs_rating": 88}])
+        ticker_gate.write_gate(client)
+        yield "component_sources"
+
+
+@pytest.fixture
+def db(port, sources, tmp_path, monkeypatch):
+    name = f"component_{tmp_path.name.replace('-', '_')}"[:60]
+    with own_database(port, name) as client:
+        copy_tables(port, sources, name)
+        for table in cf.COMPONENTS:
+            client.command(f"SYSTEM STOP MERGES {table}")  # so a count without FINAL is what was written
+        monkeypatch.setattr(populate, "get_client", lambda: client)
+        monkeypatch.setattr(cc, "get_client", lambda: client)
+        monkeypatch.setattr(cf, "process_shared_args", lambda args: None)
+        monkeypatch.setattr(cc, "process_shared_args", lambda args: None)
+        monkeypatch.setattr(populate.DataPopulator, "_lineage_lock_path", lambda self: tmp_path / "populate.lock")
+        yield client
+
+
+class Fails:
+    """A client whose nth insert into ``table`` raises ``error`` once, before it reaches the server."""
+
+    def __init__(self, client, table: str, nth: int, error: Exception):
+        self._client, self._table, self._left, self._error = client, table, nth, error
+
+    def command(self, sql, *args, **kwargs):
+        if sql.replace("`", "").startswith(f"INSERT INTO {self._table} "):
+            self._left -= 1
+            if self._left == 0:
+                raise self._error
+        return self._client.command(sql, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._client, name)
+
+
+def _fill(client, *argv: str) -> int:
+    """Run the command's work on ``client``; returns the run's number."""
+    pop = populate.DataPopulator()
+    pop.client = client
+    return cf.run(cf._parser().parse_args(argv), pop)
+
+
+def _present(client, build_id: int) -> None:
+    """Write the present table's rows for the run's batches with its own transform."""
+    spec = cf.specs_of([cf.PRESENT])[cf.PRESENT]
+    for batch in cf.batches(client, str(build_id), CORE, done=True):
+        client.command(f"INSERT INTO {cf.PRESENT} ({', '.join(spec.columns)}) "
+                       f"SELECT * FROM {view_call(spec, batch.params())}")
+
+
+def _count(client, table: str, where: str = "1") -> int:
+    return client.query(f"SELECT count() FROM {table} WHERE {where}").result_rows[0][0]
+
+
+def _reports(client, build_id: int) -> dict:
+    return {r.target: r for r in cc.compare(client, build_id, cf.memory_settings(1))}
+
+
+# --- the fill --------------------------------------------------------------------------------
+
+
+def test_a_list_is_filled_over_its_history_newest_year_first(db, capsys):
+    run = _fill(db, "--tickers", "aaa,SPL,NONE")
+
+    assert db.query(f"SELECT ticker, date, company_name, perf_5d, rs_rating, closeunadj, build_id FROM {CORE} FINAL "
+                    "WHERE ticker = 'AAA' ORDER BY date").result_rows == [
+        ("AAA", DAYS[0], "Alpha Co", 1.5, None, 50.0, run), ("AAA", DAYS[1], "Alpha Co", 1.5, None, 50.0, run),
+        ("AAA", DAYS[2], "Alpha Co", 1.5, None, 50.0, run), ("AAA", DAYS[3], "Alpha Co", 1.5, 88.0, 50.0, run)]
+    assert db.query(f"SELECT ticker, date, open, high, low, close, volume, ema21d, price_vs_52w_high FROM {SPLIT} FINAL "
+                    f"WHERE ticker = 'SPL' AND date = '{DAYS[0]}'").result_rows == [
+        ("SPL", DAYS[0], 199.0, 201.0, 198.0, 200.0, 1000.0, 200.0, -2.5)]
+    assert [(_count(db, t), _count(db, t, "ticker = 'DIV'")) for t in cf.COMPONENTS] == [(8, 0), (8, 0)]
+    assert [(b.work.no, b.start, b.end, b.tickers) for b in cf.batches(db, str(run), CORE, done=True)] == [
+        (1, date(2025, 1, 1), date(2025, 12, 31), 2), (2, date(2024, 1, 1), date(2024, 12, 31), 2)]
+    printed = capsys.readouterr().out
+    assert "No rows for NONE\n" in printed
+    assert f"--resume {run}" in printed
+    assert re.search(rf"^{CORE}: 8 rows, 0 markers, [\d.]+ s, [\d.]+ s a million rows, peak [\d,]+ MB$", printed, re.M)
+
+
+def test_every_stock_is_filled_only_inside_the_dates(db):
+    _fill(db, "--all", "--start", "2024-12-31", "--end", "2025-01-02", "--table", CORE)
+
+    assert db.query(f"SELECT ticker, date FROM {CORE} FINAL ORDER BY ticker, date").result_rows == [
+        (t, d) for t in ("AAA", "DIV", "SPL") for d in DAYS[1:3]]
+    assert _count(db, SPLIT) == 0
+
+
+@pytest.mark.parametrize("table, nth, expected", [
+    (CORE, 2, [1, 2]),            # batch 1's markers
+    ("lineage_work", 2, [1, 2]),  # batch 1's record: the first insert is the plan
+    (CORE, 3, [2]),               # batch 2's rows
+])
+def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
+    with pytest.raises(ConnectionError):
+        _fill(Fails(db, table, nth, ConnectionError("gone")), "--tickers", "AAA,SPL", "--table", CORE)
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    written = _count(db, CORE)
+    assert [b.work.no for b in cf.batches(db, run, CORE, done=False)] == expected
+    assert written == 4
+
+    assert _fill(db, "--resume", run) == int(run)
+
+    assert cf.batches(db, run, CORE, done=False) == []
+    assert _count(db, f"{CORE} FINAL") == 8
+    # Each batch has 4 rows: the resumed run wrote the batches that were left and no other.
+    assert _count(db, CORE) - written == 4 * len(expected)
+
+
+def test_a_batch_over_the_memory_limit_is_built_in_parts(db, capsys):
+    error = RuntimeError("Code: 241. DB::Exception: Query memory limit exceeded: would use 5 GiB")
+    spec = cf.specs_of([CORE])[CORE]
+    cf.register_transform_view(db, spec)
+    settings = cf.memory_settings(1)
+    cf.plan(db, "7", CORE, cf.pieces_sql(CORE, cf.typed_sql(["AAA", "SPL"]), None, None), settings)
+    batch = cf.batches(db, "7", CORE, done=False)[0]
+
+    done = cf.fill_batch(Fails(db, CORE, 1, error), spec, batch, 7, settings)
+
+    assert (done.parts, done.rows, done.markers) == (2, 4, 0)
+    assert db.query(f"SELECT ticker, date FROM {CORE} ORDER BY ticker, date").result_rows == [
+        (t, d) for t in ("AAA", "SPL") for d in DAYS[2:]]
+    assert "batch 1 passed the memory limit; running it again in 2 parts" in capsys.readouterr().out
+
+
+def test_a_withdrawn_session_is_marked_and_no_longer_read(db):
+    _fill(db, "--tickers", "AAA")
+    db.command("ALTER TABLE daily_metrics DELETE WHERE ticker = 'AAA' AND year(date) = 2024 SETTINGS mutations_sync = 2")
+
+    _fill(db, "--tickers", "AAA")
+
+    for table in cf.COMPONENTS:
+        assert db.query(f"SELECT date FROM {table} FINAL ORDER BY date").result_rows == [(d,) for d in DAYS[2:]]
+        assert _count(db, table, "is_deleted = 1") == 2
+
+
+def test_the_sample_takes_each_kind_of_stock(db):
+    kinds = {"SPN": ("spinoff", 1), "REV": ("split", 0.1), "SPL": ("split", 2), "DIV": ("dividend", 0.5)}
+    db.command("INSERT INTO tickers (`table`,permaticker,ticker,name,lastupdated) VALUES "
+               "('SEP','4','SPN','S',now()),('SEP','5','REV','R',now()),('SEP','6','AAB','B',now())")
+    _insert(db, "daily_metrics", [{"ticker": t, "date": DAYS[0], "close": 1} for t in ("SPN", "REV", "AAB")])
+    db.command("INSERT INTO actions (date, action, ticker, value) VALUES "
+               + ", ".join(f"('{DAYS[0]}', '{a}', '{t}', {v})" for t, (a, v) in kinds.items()))
+    # SPN also pays a dividend: the rarer kind counts.
+    db.command(f"INSERT INTO actions (date, action, ticker, value) VALUES ('{DAYS[1]}', 'dividend', 'SPN', 1)")
+    ticker_gate.write_gate(db)
+
+    chosen = [row[0] for row in db.query(cf.sample_sql(5)).result_rows]
+
+    assert len(chosen) == 5
+    assert set(chosen) > {"SPN", "REV", "SPL", "DIV"}
+    assert len(set(chosen) & {"AAA", "AAB"}) == 1
+
+
+def test_plan_prints_the_work_and_writes_nothing(db, capsys):
+    assert cf.main(["--tickers", "AAA,SPL", "--plan"]) == 0
+    assert capsys.readouterr().out == f"{CORE}: 2 batches, 2 stocks\n{SPLIT}: 2 batches, 2 stocks\n"
+    assert [_count(db, t) for t in ("lineage_work", CORE, SPLIT)] == [0, 0, 0]
+
+
+@pytest.mark.parametrize("argv, reason", [
+    (["--all", "--start", "2024-01-01", "--end", "2025-01-01"], "needs the owner's yes"),
+    (["--all", "--start", "2025-01-01"], "--all needs --start"),
+    (["--tickers", "AAA", "--start", "2025-01-01"], "go with --all"),
+    (["--tickers", "NONE"], "no stock has a row to fill"),
+    (["--resume", "12"], "no run 12"),
+])
+def test_a_fill_that_cannot_run_says_why_and_writes_nothing(db, capsys, argv, reason):
+    # 2024 is a leap year, so the first range is 367 days.
+    assert cf.main(argv) == 2
+    assert reason in capsys.readouterr().err
+    assert [_count(db, t) for t in ("lineage_work", CORE, SPLIT)] == [0, 0, 0]
+
+
+def test_a_fill_waits_for_no_populate(db, tmp_path):
+    with lineage.populate_lock(tmp_path / "populate.lock"):
+        assert cf.main(["--tickers", "AAA"]) == populate.EXIT_LOCK_HELD
+    assert _count(db, "lineage_work") == 0
+
+
+# --- the comparison --------------------------------------------------------------------------
+
+
+def test_equal_tables_pass(db, capsys):
+    run = _fill(db, "--tickers", "AAA,SPL")
+    _present(db, run)
+    capsys.readouterr()
+
+    assert cc.main(["--run", str(run)]) == 0
+
+    assert capsys.readouterr().out == "".join(
+        f"{t}: 8 rows, 8 in screener_price_tech_daily\n{t}: PASS\n" for t in cf.COMPONENTS)
+
+
+def test_wrong_missing_and_extra_rows_fail_with_the_largest_difference(db):
+    run = _fill(db, "--tickers", "AAA,SPL")
+    _present(db, run)
+    # Closes off by 3 and 0.5, an unknown average volume that the component now knows, one row gone and one invented.
+    db.command(f"INSERT INTO {SPLIT} SELECT * REPLACE (close + if(ticker = 'AAA', 3, 0.5) AS close, "
+               f"lastupdated + 10 AS lastupdated) FROM {SPLIT} FINAL WHERE date = '{DAYS[3]}'")
+    db.command(f"INSERT INTO {SPLIT} SELECT * REPLACE (7 AS avg_vol_5d, lastupdated + 10 AS lastupdated) "
+               f"FROM {SPLIT} FINAL WHERE date = '{DAYS[2]}' AND ticker = 'AAA'")
+    db.command(f"INSERT INTO {SPLIT} (ticker, date, is_deleted, lastupdated) VALUES ('SPL', '{DAYS[0]}', 1, now() + 10)")
+    db.command(f"INSERT INTO {SPLIT} (ticker, date) VALUES ('SPL', '2024-12-28')")
+
+    reports = _reports(db, run)
+
+    assert reports[CORE].passed
+    report = reports[SPLIT]
+    assert not report.passed
+    assert (report.rows, report.present_rows) == (8, 8)
+    assert {k: (d.values, d.behind, d.largest, d.where, d.tickers) for k, d in report.found.items()} == {
+        "close": (2, 0, 3.0, ("AAA", DAYS[3]), {"AAA", "SPL"}),
+        "avg_vol_5d": (1, 0, None, ("AAA", DAYS[2]), {"AAA"}),
+        "missing row": (1, 0, None, ("SPL", DAYS[0]), {"SPL"}),
+        "extra row": (1, 0, None, ("SPL", date(2024, 12, 28)), {"SPL"}),
+    }
+
+
+def test_a_present_table_behind_its_sources_is_listed_and_passes(db, capsys):
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    # The source had been corrected from 49 to 50 before the fill, which the present table missed.
+    db.command(f"INSERT INTO {cf.PRESENT} SELECT * REPLACE (49 AS close, lastupdated + 10 AS lastupdated) "
+               f"FROM {cf.PRESENT} FINAL WHERE date = '{DAYS[3]}'")
+
+    assert cc.main(["--run", str(run), "--mode", "prod"]) == 0
+
+    assert (f"  close: 1 different, 1 because the present table is behind, largest difference 1 "
+            f"(AAA {DAYS[3]}); 1 stocks: AAA\n{SPLIT}: PASS\n") in capsys.readouterr().out
+
+
+def test_a_flag_the_present_table_is_behind_on_passes(db):
+    # The view gives a flag as 0 or 1 and the stored tables as false or true: the same value.
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+    db.command(f"INSERT INTO {cf.PRESENT} SELECT * REPLACE (true AS classification_pit, "
+               f"lastupdated + 10 AS lastupdated) FROM {cf.PRESENT} FINAL WHERE date = '{DAYS[3]}'")
+
+    report = _reports(db, run)[CORE]
+
+    found = report.found["classification_pit"]
+    assert (found.values, found.behind, found.where) == (1, 1, ("AAA", DAYS[3]))
+    assert report.passed
+
+
+def test_a_component_behind_its_sources_fails(db):
+    run = _fill(db, "--tickers", "AAA")
+    _sessions(db, "AAA", 51.0, DAYS[3:], "2025-01-04 18:00:00")
+    _present(db, run)
+
+    report = _reports(db, run)[SPLIT]
+
+    assert not report.passed
+    assert (report.found["close"].values, report.found["close"].behind, report.found["close"].largest) == (1, 0, 1.0)
+
+
+def test_a_row_only_the_present_table_holds_is_missing(db):
+    db.command(f"INSERT INTO {cf.PRESENT} (ticker, date) VALUES ('AAA', '2023-06-01')")
+    run = _fill(db, "--tickers", "AAA")
+    _present(db, run)
+
+    report = _reports(db, run)[CORE]
+
+    # The present transform gives no such row now, so the present table is behind.
+    found = report.found["missing row"]
+    assert (found.values, found.behind, found.where) == (1, 1, ("AAA", date(2023, 6, 1)))
+
+
+def test_an_unfinished_run_fails(db):
+    with pytest.raises(ConnectionError):
+        _fill(Fails(db, CORE, 3, ConnectionError("gone")), "--tickers", "AAA", "--table", CORE)
+    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    _present(db, int(run))
+
+    report = _reports(db, int(run))[CORE]
+
+    assert (report.passed, report.rows, report.unfinished, report.found) == (False, 2, 1, {})
+    assert "  1 batches of the run are not built and were not compared" in report.lines()
+
+
+# --- which events rewrite which table --------------------------------------------------------
+
+
+def _populator(client, build_id: int | None = None):
+    """A populator that schedules the two tables, as it will once they are off hold."""
+    specs = [s for s in discover_transform_specs() if s.target in cf.COMPONENTS]
+    for spec in specs:
+        spec.config.pop("on_hold")
+    pop = populate.DataPopulator()
+    pop.client = client
+    pop.build_id = build_id or pop.build_id
+    pop.allowed_transform_targets = set(cf.COMPONENTS)
+    pop._get_transform_specs = lambda *args, **kwargs: specs
+    pop.fingerprint_sources(today=NEW_DAY)
+    return pop, specs
+
+
+def _driver(pop, specs, **options):
+    return lineage.Driver(pop, specs, specs, NEW_DAY, NEW_DAY, bodies={f"xform_{s.target}": s.body for s in specs},
+                          log=lambda line: None, **options)
+
+
+def _stale(client) -> set:
+    """(table, ticker, first month) of the pieces a populate would build. On 6 January 2025 the
+    stored pieces are the year 2024, by its months, and January 2025."""
+    driver = _driver(*_populator(client))
+    return {(node.target, row[0], f"{row[1]:%Y-%m}") for node in driver.nodes
+            for row in lineage.query_staleness(client, node, driver._inputs(node))}
+
+
+@pytest.fixture
+def current(db):
+    """Both tables filled and their state recorded from the stored rows: nothing is stale."""
+    run = _fill(db, "--all", "--start", "2024-12-01", "--end", "2025-01-31")
+    _driver(*_populator(db, run), record_only=True).run(manual=(date(2024, 1, 1), NEW_DAY, None))
+    assert _stale(db) == set()
+    return db
+
+
+def _action(client, ticker: str, action: str, value: float) -> None:
+    client.command(f"INSERT INTO actions (date, action, ticker, value) VALUES ('{DAYS[3]}', '{action}', '{ticker}', {value})")
+
+
+def test_the_prices_a_dividend_restates_rewrite_neither_table(current):
+    # closeadj of every earlier session changes; the split-adjusted and traded closes do not.
+    _sessions(current, "DIV", 80.0, DAYS[:3], "2025-01-04 18:00:00", closeadj=79.2)
+
+    assert _stale(current) == set()
+
+
+def test_a_dividend_s_own_entry_rewrites_only_the_month_it_is_dated_in(current):
+    # Every table behind the ticker gate declares ``actions`` (ADR 0135), by ticker and period.
+    _action(current, "DIV", "dividend", 0.8)
+
+    assert _stale(current) == {(CORE, "DIV", "2025-01"), (SPLIT, "DIV", "2025-01")}
+
+
+def test_a_split_rewrites_the_split_price_history_of_its_stock(current):
+    # A 2:1 split halves the split-adjusted history. closeunadj, as traded, stays.
+    _action(current, "SPL", "split", 2)
+    _sessions(current, "SPL", 100.0, DAYS, "2025-01-04 18:00:00")
+
+    assert _stale(current) == {(SPLIT, "SPL", "2024-12"), (SPLIT, "SPL", "2025-01"), (CORE, "SPL", "2025-01")}
+
+
+def test_a_corrected_close_rewrites_its_month_of_split_prices(current):
+    _sessions(current, "AAA", 50.5, DAYS[3:], "2025-01-04 18:00:00")
+
+    assert _stale(current) == {(SPLIT, "AAA", "2025-01")}
+
+
+def test_a_corrected_market_value_rewrites_core_from_its_month_on(current):
+    _insert(current, "daily", [{"ticker": "AAA", "date": DAYS[0], "marketcap": 9.5}], "2025-01-04 18:00:00")
+
+    assert _stale(current) == {(CORE, "AAA", "2024-12"), (CORE, "AAA", "2025-01")}
+
+
+def test_a_new_session_rewrites_the_current_month_of_the_stocks_that_traded(current):
+    _sessions(current, "AAA", 50.0, [NEW_DAY], "2025-01-06 18:00:00")
+
+    assert _stale(current) == {(CORE, "AAA", "2025-01"), (SPLIT, "AAA", "2025-01")}

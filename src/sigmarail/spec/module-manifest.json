@@ -805,6 +805,24 @@
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
     {
+      "dataset_id": "sigmarail.core.screener_core_daily",
+      "table": "screener_core_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
       "dataset_id": "sigmarail.core.screener_factor_daily",
       "table": "screener_factor_daily",
       "frequency": "unspecified",
@@ -960,6 +978,23 @@
         "sf1",
         "sfp",
         "sp500",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.screener_split_prices_daily",
+      "table": "screener_split_prices_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"
