@@ -32,7 +32,7 @@ const STORED: accountsApi.StoredAccounts = {
   accounts: [ALPHA, { ...BETA, holdings: [{ ...BETA.holdings[0], cost: 1000, ret_1d: 0.02 }] }, GAMMA],
 };
 const SYNCED = "Last synced 29 Dec 2026, 19:45. Holdings are valued at the close on 28 Dec 2026.";
-const unknownHolding = { price_source: null, price_date: null, ret_1d: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+const unknownHolding = { price_source: null, price_date: null, ret_1d: null, cost: null };
 /** 1,100 after 1,000, with the last session's deposits not known; one holding has no symbol and two have no value. */
 const EPSILON: Account = {
   account_id: "e",
@@ -315,7 +315,7 @@ describe("the Accounts page: the stored accounts and their holdings, and no depl
     expect(within(accounts).getByTestId("accounts-count").textContent).toBe("");
     // 2,100, then 1,000, then the paper account's 450.
     expect(within(accounts).getAllByTestId("account-row").map((row) => cellsOf(row).slice(0, 2))).toEqual([["BetaSouth", "$2,100"], ["AlphaNorth", "$1,000"], ["GammaPaper", "$450"]]);
-    expect(within(accounts).getAllByRole("button", { name: /^Sort by / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Account", "Total", "Holdings", "Invested", "Last session", "Yield", "Return", "SPY"].map((label) => `Sort by ${label}`));
+    expect(within(accounts).getAllByRole("button", { name: /^Sort by / }).map((button) => button.getAttribute("aria-label"))).toEqual(["Account", "Total", "Holdings", "Invested", "Last session", "Return", "SPY"].map((label) => `Sort by ${label}`));
     expect(within(accounts).getByTestId("accounts-synced").textContent).toBe(SYNCED);
     for (const part of ["total", "account-part-row", "example-paper", "example-stopped", "example-label", "paper-example-lead", "dashboard-deployments-part", "dashboard-deployments", "dashboard-stopped", "dashboard-needs-you", "paper-closed", "paper-checking"]) {
       expect(screen.queryByTestId(part)).toBeNull();
@@ -356,11 +356,11 @@ describe("the Accounts page: the stored accounts and their holdings, and no depl
     fireEvent.click(await screen.findByRole("button", { name: "Beta" }));
     const holdings = await screen.findByTestId("account-holdings");
     expect(within(holdings).queryByTestId("example-label")).toBeNull();
-    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Value", "Share of the account", "Last session, 28 Dec 2026", "Gain since bought", "SPY since the same date"]);
+    expect(within(holdings).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Symbol", "Value", "Share of the account", "Last session, 28 Dec 2026", "Gain since bought"]);
     const link = within(holdings).getByRole("link", { name: "CCC" });
     expect(link.getAttribute("href")).toMatch(/CCC/);
-    // 1,050 of 2,100; bought for 1,000, so +5.0%; no purchase date is stored, so no SPY comparison.
-    expect(cellsOf(link.closest("tr")!)).toEqual(["CCC", "$1,050", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
+    // 1,050 of 2,100; bought for 1,000, so +5.0%.
+    expect(cellsOf(link.closest("tr")!)).toEqual(["CCC", "$1,050", "50.0%", "+2.0%", "+5.0%"]);
     expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is $1,050, 50.0% of the account.");
     expect(within(holdings).getByTestId("account-synced").textContent).toBe(SYNCED);
     expect(holdings.textContent).not.toMatch(/buy|sell|deployment|held by|by hand/i);
@@ -374,9 +374,9 @@ describe("the Accounts page: the stored accounts and their holdings, and no depl
     const rows = [...holdings.querySelectorAll("tbody tr")].map(cellsOf);
     // 500 of 1,100 is 45.5%; bought for 400, so +25.0%.
     expect(rows).toEqual([
-      ["DDD", "$500", "45.5%", "+2.0%", "+25.0%", "Unknown"],
-      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
-      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["DDD", "$500", "45.5%", "+2.0%", "+25.0%"],
+      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown"],
     ]);
     expect(within(holdings).getAllByRole("link").map((link) => link.textContent)).toEqual(["DDD", "OPT"]);
     expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is unknown.");
@@ -550,7 +550,7 @@ describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
     expect(document.body.innerHTML).not.toMatch(/1,050|2,100|1,000/);
     expect(within(holdings).queryByRole("columnheader", { name: "Value" })).toBeNull();
     expect(within(holdings).getByRole("columnheader", { name: "Share of the account" })).toBeInTheDocument();
-    expect([...holdings.querySelectorAll("tbody tr td")].map((cell) => cell.textContent)).toEqual(["CCC", "50.0%", "+2.0%", "+5.0%", "Unknown"]);
+    expect([...holdings.querySelectorAll("tbody tr td")].map((cell) => cell.textContent)).toEqual(["CCC", "50.0%", "+2.0%", "+5.0%"]);
     expect(within(holdings).getByTestId("account-cash").textContent).toBe("Cash is 50.0% of the account.");
   });
 
@@ -575,16 +575,16 @@ describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
     await screen.findByTestId("account-holdings");
     // Bought for 400, so +25.0%.
     expect(rows()).toEqual([
-      ["DDD", "$500", "Unknown", "+2.0%", "+25.0%", "Unknown"],
-      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
-      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["DDD", "$500", "Unknown", "+2.0%", "+25.0%"],
+      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown"],
     ]);
     act(() => setPrivate(true));
     await screen.findByTestId("account-holdings");
     expect(rows()).toEqual([
-      ["DDD", "Hidden", "+2.0%", "+25.0%", "Unknown"],
-      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
-      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["DDD", "Hidden", "+2.0%", "+25.0%"],
+      ["Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown"],
     ]);
     noAmounts(document.body.innerHTML);
     expect(document.body.innerHTML).not.toMatch(/500|400/);

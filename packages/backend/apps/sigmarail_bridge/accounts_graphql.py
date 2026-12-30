@@ -35,9 +35,9 @@ class SigmaRailAccountHolding(graphene.ObjectType):
     symbol = graphene.String(description="The holding's symbol. Null when the brokerage gives none.")
     value = graphene.Float(
         description=(
-            "Its value in US dollars: the shares held at snapshotAt times the price priceSource names. Negative "
-            "for a short position. Null for an option, for a holding in another currency and when no price is "
-            "known."
+            "Its value in US dollars: the shares in the account's newest holdings snapshot times the price "
+            "priceSource names; priceDate is that price's date. Negative for a short position. Null for an "
+            "option, for a holding in another currency and when no price is known."
         )
     )
     price_source = graphene.String(
@@ -48,8 +48,8 @@ class SigmaRailAccountHolding(graphene.ObjectType):
     )
     price_date = graphene.String(
         description=(
-            "The date of that price: the session of the close, or the New York date of the snapshot the "
-            "brokerage's price came with. Null when the holding has no value."
+            "The date of that price: the session of the close, or the New York date of the holdings snapshot "
+            "the brokerage's price came with. Null when the holding has no value."
         )
     )
     ret_1d = graphene.Float(
@@ -66,13 +66,6 @@ class SigmaRailAccountHolding(graphene.ObjectType):
             "Null when the brokerage doesn't say."
         )
     )
-    bought_on = graphene.String(description="The session it was bought. Null: this isn't stored yet.")
-    spy_close_at_buy = graphene.Float(
-        description="SPY's close on the session it was bought. Null without that session."
-    )
-    yearly_dividends = graphene.Float(
-        description="A year of dividends at its current rate, in US dollars. Null: this isn't stored yet."
-    )
 
 
 class SigmaRailAccount(graphene.ObjectType):
@@ -88,8 +81,8 @@ class SigmaRailAccount(graphene.ObjectType):
     )
     snapshot_at = graphene.String(
         description=(
-            "When this account's holdings and cash were last read from the brokerage, in UTC: the newer of the "
-            "two snapshots. Null if never."
+            "When this account was last read from the brokerage, in UTC: the newer of its holdings snapshot and "
+            "its cash snapshot, which can differ. A holding's own date is its priceDate. Null if never."
         )
     )
     sessions = graphene.List(
@@ -102,15 +95,15 @@ class SigmaRailAccount(graphene.ObjectType):
     )
     cash_outside_holdings = graphene.Float(
         description=(
-            "Cash outside every holding at snapshotAt, in US dollars: the brokerage's cash figure minus the value "
-            "of the holdings it marks as cash equivalent, which that figure already contains. Negative when the "
-            "account has borrowed. Null when it isn't known."
+            "Cash outside every holding in the newest cash snapshot, in US dollars: the brokerage's cash figure "
+            "minus the value of the holdings it marks as cash equivalent, which that figure already contains. "
+            "Negative when the account has borrowed. Null when it isn't known."
         )
     )
     holdings = graphene.List(
         graphene.NonNull(SigmaRailAccountHolding),
         required=True,
-        description="Everything the account held at snapshotAt. Empty when it held nothing.",
+        description="Everything in the account's newest holdings snapshot. Empty when it held nothing.",
     )
 
 

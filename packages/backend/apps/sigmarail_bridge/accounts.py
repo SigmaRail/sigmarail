@@ -191,7 +191,8 @@ def stored_accounts(client) -> dict[str, Any]:
     positions, balances, synced, snapshot_day = defaultdict(list), defaultdict(list), {}, {}
     for account_id, at, *position in client.query(_POSITIONS).result_rows:
         positions[account_id].append(position)
-        # The New York date of the snapshot the brokerage's prices came with.
+        # The New York date of the positions snapshot, which the brokerage's prices came with. The balances
+        # snapshot can be newer, so ``snapshot_at`` is not this date's moment.
         snapshot_day[account_id] = datetime.fromtimestamp(at, tz=NEW_YORK).date()
         synced[account_id] = max(at, synced.get(account_id, at))
     for account_id, at, *balance in client.query(_BALANCES).result_rows:
@@ -339,10 +340,6 @@ def _holding(position, prices, priced_on, before, snapshot_day) -> dict[str, Any
         "price_date": priced.isoformat() if priced else None,
         "ret_1d": close / earlier - 1 if source == CLOSEUNADJ and close and earlier else None,
         "cost": units * paid_each if countable and paid_each is not None else None,
-        # Not stored: the account does not say when a holding was bought or what it pays.
-        "bought_on": None,
-        "spy_close_at_buy": None,
-        "yearly_dividends": None,
         "_inside_cash": (
             None
             if not cash_like

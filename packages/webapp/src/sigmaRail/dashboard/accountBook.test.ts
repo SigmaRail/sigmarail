@@ -62,30 +62,28 @@ describe("an account's holdings", () => {
     cash_outside_holdings: 500,
     sessions: SESSIONS,
     holdings: [
-      { symbol: "AAA", value: 300, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, bought_on: "2026-12-01", cost: 250, spy_close_at_buy: 100, yearly_dividends: null },
-      { symbol: "AAA", value: 200, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, bought_on: null, cost: null, spy_close_at_buy: null, yearly_dividends: null },
+      { symbol: "AAA", value: 300, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, cost: 250 },
+      { symbol: "AAA", value: 200, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, cost: null },
     ],
   };
 
-  it("gives each holding its share of the account, its gain since bought and SPY since the same date", () => {
+  it("gives each holding its share of the account and its gain since bought", () => {
     const [first] = holdingFacts(book);
     expect(first.symbol).toBe("AAA");
     expect(first.share).toBeCloseTo(0.3, 10); // 300 of 1,000
     expect(first.gain).toBeCloseTo(0.2, 10); // 300 against 250 paid
-    expect(first.spy).toBeCloseTo(0.1, 10); // 110 against 100
   });
-  it("a symbol held twice is two rows, and a missing buy date or cost is unknown with its SPY comparison", () => {
+  it("a symbol held twice is two rows, and the gain of one with no cost is unknown", () => {
     const facts = holdingFacts(book);
     expect(facts.map((row) => [row.key, row.symbol])).toEqual([["0", "AAA"], ["1", "AAA"]]);
-    expect(facts[1]).toMatchObject({ gain: null, spy: null, bought_on: null });
+    expect(facts[1].gain).toBeNull();
     expect(facts[1].share).toBeCloseTo(0.2, 10);
   });
   it("a holding's row says nothing of a deployment: who bought it is not an account's fact", () => {
-    // 300 of 1,000, bought for 250 on a day SPY closed at 100 and since 110.
-    expect(Object.keys(holdingFacts(book)[0]).sort()).toEqual(["bought_on", "gain", "key", "share", "spy", "symbol", "today", "value"]);
+    expect(Object.keys(holdingFacts(book)[0]).sort()).toEqual(["gain", "key", "share", "symbol", "today", "value"]);
   });
   it("a holding with no symbol, or one that can't be priced, has unknown figures and its own row (issue 1659)", () => {
-    const held = { price_source: null, price_date: null, ret_1d: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+    const held = { price_source: null, price_date: null, ret_1d: null };
     const odd: Account = { ...book, holdings: [{ ...held, symbol: null, value: 100, cost: 80 }, { ...held, symbol: null, value: null, cost: 50 }, { ...held, symbol: "OPT", value: null, cost: null }] };
     const facts = holdingFacts(odd);
     expect(facts.map((row) => [row.key, row.symbol, row.value, row.share, row.gain])).toEqual([
@@ -99,7 +97,7 @@ describe("an account's holdings", () => {
     expect(accountMatches(odd, "null", "")).toBe(false);
   });
   it("a short position that fell in value is a gain, and one that rose is a loss (issue 1659)", () => {
-    const held = { price_source: null, price_date: null, ret_1d: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+    const held = { price_source: null, price_date: null, ret_1d: null };
     // Sold short for 400: worth −300 now is 100 gained on 400, worth −500 is 100 lost.
     const short: Account = { ...book, holdings: [{ ...held, symbol: "SSS", value: -300, cost: -400 }, { ...held, symbol: "TTT", value: -500, cost: -400 }] };
     const [fell, rose] = holdingFacts(short);
@@ -110,11 +108,10 @@ describe("an account's holdings", () => {
 });
 
 describe("an account's row in the accounts table (issue 1654)", () => {
-  it("counts a symbol once, and gives positions and dividends as shares of the total", () => {
+  it("counts a symbol once, and gives positions as a share of the total", () => {
     const beta = accountFigures(BETA);
     expect(beta).toMatchObject({ total: 2100, holdings: 1 });
     expect(beta.invested).toBeCloseTo(0.5, 10); // 1,050 of 2,100
-    expect(beta.yield).toBeCloseTo(0.01, 10); // 21 a year on 2,100
     expect(beta.today).toBeCloseTo(0.05, 10);
     expect(beta.spy).toBeCloseTo(0.1, 10); // 110 against 100
     const alpha = accountFigures(ALPHA);
@@ -123,15 +120,8 @@ describe("an account's row in the accounts table (issue 1654)", () => {
     expect(alpha.today).toBeCloseTo(1000 / 900 - 1, 10);
     expect(alpha.since_start).toBeCloseTo(0.25, 10); // 1,000 against 800
   });
-  it("a yield with one holding's dividends unknown is unknown, never the sum of the rest", () => {
-    // 6 and 4 a year are known, BBB's are not.
-    expect(accountFigures(ALPHA).yield).toBeNull();
-    // With BBB's known to be 0 it is 10 a year on 1,000.
-    const known = { ...ALPHA, holdings: ALPHA.holdings.map((holding) => ({ ...holding, yearly_dividends: holding.yearly_dividends ?? 0 })) };
-    expect(accountFigures(known).yield).toBeCloseTo(0.01, 10);
-  });
   it("an account with no session has unknown figures, not zeros", () => {
-    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, yield: null, since_start: null, spy: null, last_session: null, return_from: null });
+    expect(accountFigures(DELTA)).toEqual({ total: null, holdings: 0, invested: null, today: null, since_start: null, spy: null, last_session: null, return_from: null });
     // Alpha's three sessions end on 3 Dec, Beta's two on 2 Dec.
     expect([accountFigures(ALPHA).last_session, accountFigures(BETA).last_session]).toEqual(["2026-12-03", "2026-12-02"]);
   });
@@ -150,12 +140,12 @@ describe("the order of the accounts", () => {
   it("sorts by a column both ways, with an unknown figure last each way", () => {
     expect(names(sortAccounts(all, { field: "total", direction: "desc" }))).toEqual(["Beta", "Alpha", "Gamma", "Delta"]);
     expect(names(sortAccounts(all, { field: "total", direction: "asc" }))).toEqual(["Gamma", "Alpha", "Beta", "Delta"]);
-    // Alpha's yield is unknown too: the two unknowns keep the order they came in.
-    expect(names(sortAccounts(all, { field: "yield", direction: "desc" }))).toEqual(["Beta", "Gamma", "Alpha", "Delta"]);
+    // Alpha's 60% and Beta's 50% are known, Gamma holds nothing and Delta's is unknown.
+    expect(names(sortAccounts(all, { field: "invested", direction: "desc" }))).toEqual(["Alpha", "Beta", "Gamma", "Delta"]);
     expect(names(sortAccounts(all, { field: "name", direction: "desc" }))).toEqual(["Gamma", "Delta", "Beta", "Alpha"]);
   });
   it("has no sort by deployments: an account's row knows of none", () => {
-    expect(ACCOUNT_SORTS).toEqual(["name", "total", "holdings", "invested", "today", "yield", "since_start", "spy"]);
+    expect(ACCOUNT_SORTS).toEqual(["name", "total", "holdings", "invested", "today", "since_start", "spy"]);
   });
   it("keeps pinned accounts first under every sort", () => {
     expect(names(sortAccounts(all, { field: "total", direction: "desc" }, ["c", "d"]))).toEqual(["Gamma", "Delta", "Beta", "Alpha"]);

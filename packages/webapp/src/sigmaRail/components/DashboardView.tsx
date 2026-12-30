@@ -367,7 +367,6 @@ function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: 
     // The holdings' change is of the session they are priced at, which the label names.
     { id: "today", label: pricedOn ? `${LAST_SESSION}, ${formatDate(pricedOn)}` : LAST_SESSION, accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
     { id: "gain", label: "Gain since bought", accessor: (row) => row.gain, align: "right", cell: (row) => percentCell(row.gain) },
-    { id: "spy", label: "SPY since the same date", accessor: (row) => row.spy, align: "right", cell: (row) => percentCell(row.spy) },
   ];
   // With Private on the amount is not in the page at all; the share of the account stands for it.
   return isPrivate() ? columns.filter((column) => column.id !== "value") : columns;

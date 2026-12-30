@@ -259,9 +259,6 @@ def holding(symbol, value, ret_1d, cost, *, price_source=None, price_date=None):
         "price_date": price_date,
         "ret_1d": ret_1d,
         "cost": cost,
-        "bought_on": None,
-        "spy_close_at_buy": None,
-        "yearly_dividends": None,
     }
 
 
@@ -629,6 +626,18 @@ def test_each_holding_names_the_price_that_valued_it_and_its_date(store):
         "FFF": (21.0, "brokerage", "2026-03-06", None),
         "GGG": (None, None, None, None),
     }
+
+
+def test_a_brokerage_price_is_dated_by_the_positions_snapshot_when_the_cash_snapshot_is_later(store):
+    store.account("acct-a", "Alder Growth")
+    # Positions were read at 14:45 on Friday 6 March in New York; cash at 10:00 on Monday 9 March.
+    store.position("acct-a", "FFF", 3.0, 7.0)
+    store.cash("acct-a", 40.0, at=utc(2026, 3, 9, 14, 0))
+
+    account = one(store)
+
+    assert account["holdings"] == [holding("FFF", 21.0, None, None, price_source="brokerage", price_date="2026-03-06")]
+    assert account["snapshot_at"] == "2026-03-09T14:00:00Z"
 
 
 def test_a_brokerage_price_has_no_one_day_return_though_adjusted_closes_are_stored(store):

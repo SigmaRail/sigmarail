@@ -39,7 +39,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   it("has the agreed columns, each sorting by its name, and opens by Total with the largest first", () => {
     show();
     expect(screen.getAllByRole("columnheader").map((head) => within(head).getAllByRole("button")[0].getAttribute("aria-label"))).toEqual(
-      ["Account", "Total", "Holdings", "Invested", "Last session", "Yield", "Return", "SPY"].map((label) => `Sort by ${label}`),
+      ["Account", "Total", "Holdings", "Invested", "Last session", "Return", "SPY"].map((label) => `Sort by ${label}`),
     );
     expect(header("Total")).toHaveAttribute("aria-sort", "descending");
     expect(header("Last session")).toHaveAttribute("aria-sort", "none");
@@ -53,12 +53,12 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
     show();
     const [beta, alpha, gamma, delta] = [...document.querySelectorAll("tbody tr")];
     // Beta was last valued on 2 Dec, a day before the newest session in the table, so its figure carries that date.
-    expect(cells(beta)).toEqual(["BetaSouth", "$2,100", "1", "50.0%", "+5.0% · 2 Dec", "1.0%", "+5.0%", "+10.0%"]);
-    // 1,000 against 900 is +11.1%; one holding's dividends are not known, so the yield is not either.
-    expect(cells(alpha)).toEqual(["AlphaNorth", "$1,000", "2", "60.0%", "+11.1%", "Unknown", "+25.0%", "+10.0%"]);
+    expect(cells(beta)).toEqual(["BetaSouth", "$2,100", "1", "50.0%", "+5.0% · 2 Dec", "+5.0%", "+10.0%"]);
+    // 1,000 against 900 is +11.1%.
+    expect(cells(alpha)).toEqual(["AlphaNorth", "$1,000", "2", "60.0%", "+11.1%", "+25.0%", "+10.0%"]);
     // The paper account's last session is 2 Dec too.
-    expect(cells(gamma)).toEqual(["GammaPaper", "$450", "0", "0.0%", "−10.0% · 2 Dec", "0.0%", "−10.0%", "+10.0%"]);
-    expect(cells(delta)).toEqual(["DeltaNorth", "Unknown", "0", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"]);
+    expect(cells(gamma)).toEqual(["GammaPaper", "$450", "0", "0.0%", "−10.0% · 2 Dec", "−10.0%", "+10.0%"]);
+    expect(cells(delta)).toEqual(["DeltaNorth", "Unknown", "0", "Unknown", "Unknown", "Unknown", "Unknown"]);
   });
 
   it("a header sorts, a second press reverses it, and Unknown stays last both ways", () => {
@@ -81,7 +81,6 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
       Holdings: "How many stocks and funds the account holds.",
       Invested: "The value of all positions, long plus short, as a share of Total. Above 100% means the account is borrowing.",
       "Last session": "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
-      Yield: "A year of dividends at each holding's current rate, as a share of Total.",
       Return: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted. It reads Unknown while the latest daily value can't be confirmed from the account's records.",
       SPY: "SPY's return over the same dates.",
     };
@@ -221,7 +220,7 @@ describe("the accounts table with Private on", () => {
     const table = [...document.querySelectorAll("tbody tr")].map((row) => cells(row).slice(0, 2));
     expect(table).toEqual([["BetaSouth", "67.7%"], ["AlphaNorth", "32.3%"], ["GammaPaper", "Paper"]]);
     // The other figures stay as they were.
-    expect(cells(document.querySelectorAll("tbody tr")[1]).slice(2)).toEqual(["2", "60.0%", "+11.1%", "Unknown", "+25.0%", "+10.0%"]);
+    expect(cells(document.querySelectorAll("tbody tr")[1]).slice(2)).toEqual(["2", "60.0%", "+11.1%", "+25.0%", "+10.0%"]);
   });
   it("carries no amount in a cell, a title or an accessible name, and a search for an amount finds nothing", () => {
     setPrivate(true);

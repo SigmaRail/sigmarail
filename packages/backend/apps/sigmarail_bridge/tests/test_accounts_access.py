@@ -20,7 +20,7 @@ QUERY = """query($tenantId: ID!) { sigmarailAccounts(tenantId: $tenantId) {
   accounts {
     accountId name institutionName paper snapshotAt cashOutsideHoldings
     sessions { date totalEquity netDeposits spyClose }
-    holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }
+    holdings { symbol value priceSource priceDate ret1d cost }
   }
 } }"""
 REFUSED = {"refusal": OWNER_ONLY, "snapshotAt": None, "pricedOn": None, "accounts": None}
@@ -95,9 +95,6 @@ def test_the_owner_of_the_accounts_workspace_reads_them(stored, user, tenant, te
                         "priceDate": "2026-03-06",
                         "ret1d": None,
                         "cost": 400.0,
-                        "boughtOn": None,
-                        "spyCloseAtBuy": None,
-                        "yearlyDividends": None,
                     }
                 ],
             }

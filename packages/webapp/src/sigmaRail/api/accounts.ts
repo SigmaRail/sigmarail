@@ -28,7 +28,7 @@ const ACCOUNTS_QUERY = `
         paper
         cashOutsideHoldings
         sessions { date totalEquity netDeposits spyClose supported }
-        holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }
+        holdings { symbol value priceSource priceDate ret1d cost }
       }
     }
   }
@@ -52,9 +52,6 @@ type Served = {
       priceDate: string | null;
       ret1d: number | null;
       cost: number | null;
-      boughtOn: string | null;
-      spyCloseAtBuy: number | null;
-      yearlyDividends: number | null;
     }>;
   }> | null;
 };
@@ -80,9 +77,6 @@ export async function fetchAccounts(): Promise<StoredAccounts> {
         price_date: holding.priceDate ?? null,
         ret_1d: holding.ret1d ?? null,
         cost: holding.cost ?? null,
-        bought_on: holding.boughtOn ?? null,
-        spy_close_at_buy: holding.spyCloseAtBuy ?? null,
-        yearly_dividends: holding.yearlyDividends ?? null,
       })),
     })),
   };

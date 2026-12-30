@@ -34,8 +34,8 @@ const ONE = {
         { date: "2026-12-28", totalEquity: 1210, netDeposits: null, spyClose: null, supported: false },
       ],
       holdings: [
-        { symbol: "AAA", value: 600, priceSource: "closeunadj", priceDate: "2026-12-28", ret1d: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
-        { symbol: null, value: null, priceSource: null, priceDate: null, ret1d: null, cost: null, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
+        { symbol: "AAA", value: 600, priceSource: "closeunadj", priceDate: "2026-12-28", ret1d: 0.01, cost: 500 },
+        { symbol: null, value: null, priceSource: null, priceDate: null, ret1d: null, cost: null },
       ],
     },
   ],
@@ -65,8 +65,8 @@ describe("reading the stored accounts (issue 1659)", () => {
           { date: "2026-12-28", total_equity: 1210, net_deposits: null, spy_close: null, supported: false },
         ],
         holdings: [
-          { symbol: "AAA", value: 600, price_source: "closeunadj", price_date: "2026-12-28", ret_1d: 0.01, cost: 500, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
-          { symbol: null, value: null, price_source: null, price_date: null, ret_1d: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
+          { symbol: "AAA", value: 600, price_source: "closeunadj", price_date: "2026-12-28", ret_1d: 0.01, cost: 500 },
+          { symbol: null, value: null, price_source: null, price_date: null, ret_1d: null, cost: null },
         ],
       },
     ]);
@@ -83,7 +83,7 @@ describe("reading the stored accounts (issue 1659)", () => {
     expect(body.variables).toEqual({ tenantId: "tenant-1" });
     expect(body.query).toContain("sigmarailAccounts(tenantId: $tenantId)");
     // An account's holdings are asked for with nothing of a deployment.
-    expect(body.query).toContain("holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }");
+    expect(body.query).toContain("holdings { symbol value priceSource priceDate ret1d cost }");
     expect(body.query).toContain("sessions { date totalEquity netDeposits spyClose supported }");
     expect(body.query.match(/\b(institutionName|cashOutsideHoldings|snapshotAt)\b/g)).toEqual(["snapshotAt", "institutionName", "cashOutsideHoldings"]);
   });

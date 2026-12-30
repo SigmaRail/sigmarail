@@ -18,14 +18,8 @@ export type AccountHolding = {
   price_date: string | null;
   /** The stock's return on `price_date`; null unless `price_source` is `closeunadj`, and when a close is not stored. */
   ret_1d: number | null;
-  /** The session it was bought; null when the account does not say. */
-  bought_on: string | null;
   /** What was paid for it; null when the account does not say. */
   cost: number | null;
-  /** SPY's close on the session it was bought; null without that session. */
-  spy_close_at_buy: number | null;
-  /** A year of dividends at its current rate, in the account's money; null when it is not known. */
-  yearly_dividends: number | null;
 };
 
 /** An account's value on one session, with whether the account's own records support it. */
@@ -69,11 +63,8 @@ export type HoldingFacts = {
   /** Its share of the account's value. */
   share: number | null;
   today: number | null;
-  bought_on: string | null;
   /** Its gain since it was bought. */
   gain: number | null;
-  /** SPY since the session it was bought. */
-  spy: number | null;
 };
 
 export function holdingFacts(account: Account): HoldingFacts[] {
@@ -84,13 +75,8 @@ export function holdingFacts(account: Account): HoldingFacts[] {
     value: holding.value,
     share: holding.value !== null && last && last.total_equity > 0 ? holding.value / last.total_equity : null,
     today: holding.ret_1d,
-    bought_on: holding.bought_on,
     // Over what was paid or, for a short position, received: a short that fell in value is a gain.
     gain: holding.value !== null && holding.cost !== null && holding.cost !== 0 ? (holding.value - holding.cost) / Math.abs(holding.cost) : null,
-    spy:
-      holding.bought_on !== null && holding.spy_close_at_buy !== null && holding.spy_close_at_buy > 0 && last && last.spy_close !== null
-        ? last.spy_close / holding.spy_close_at_buy - 1
-        : null,
   }));
 }
 
@@ -116,8 +102,6 @@ export type AccountFigures = {
   /** The value of all positions, long plus short, as a share of the total; null when any position's value is unknown. */
   invested: number | null;
   today: number | null;
-  /** A year of dividends at each holding's current rate, as a share of the total; null when any holding's is unknown. */
-  yield: number | null;
   since_start: number | null;
   spy: number | null;
   /** The date of the latest session the figures are from; null with no session. */
@@ -134,7 +118,6 @@ export function accountFigures(account: Account): AccountFigures {
   const performance = performanceOf(valuePoints(run));
   const total = sessions.length > 0 ? sessions[sessions.length - 1].total_equity : null;
   const whole = total !== null && total > 0 ? total : null;
-  const dividends = held.reduce<number | null>((sum, holding) => (sum === null || holding.yearly_dividends === null ? null : sum + holding.yearly_dividends), 0);
   const positions = held.reduce<number | null>((sum, holding) => (sum === null || holding.value === null ? null : sum + Math.abs(holding.value)), 0);
   const named = held.filter((holding) => holding.symbol !== null);
   return {
@@ -143,7 +126,6 @@ export function accountFigures(account: Account): AccountFigures {
     holdings: new Set(named.map((holding) => holding.symbol)).size + (held.length - named.length),
     invested: whole === null || positions === null ? null : positions / whole,
     today: performance.today,
-    yield: whole === null || dividends === null ? null : dividends / whole,
     since_start: performance.since_start,
     spy: performance.spy_since_start,
     last_session: sessions.length > 0 ? sessions[sessions.length - 1].date : null,
@@ -151,7 +133,7 @@ export function accountFigures(account: Account): AccountFigures {
   };
 }
 
-export const ACCOUNT_SORTS = ["name", "total", "holdings", "invested", "today", "yield", "since_start", "spy"] as const;
+export const ACCOUNT_SORTS = ["name", "total", "holdings", "invested", "today", "since_start", "spy"] as const;
 export type AccountSortField = (typeof ACCOUNT_SORTS)[number];
 export type AccountSort = { field: AccountSortField; direction: "asc" | "desc" };
 /** The table opens with the largest account first. */

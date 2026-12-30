@@ -4405,9 +4405,9 @@ export type SigmaRailAccount = {
   __typename?: 'SigmaRailAccount';
   /** An ID for this account in Studio. It isn't the brokerage's account number. */
   accountId: Scalars['String']['output'];
-  /** Cash outside every holding at snapshotAt, in US dollars: the brokerage's cash figure minus the value of the holdings it marks as cash equivalent, which that figure already contains. Negative when the account has borrowed. Null when it isn't known. */
+  /** Cash outside every holding in the newest cash snapshot, in US dollars: the brokerage's cash figure minus the value of the holdings it marks as cash equivalent, which that figure already contains. Negative when the account has borrowed. Null when it isn't known. */
   cashOutsideHoldings?: Maybe<Scalars['Float']['output']>;
-  /** Everything the account held at snapshotAt. Empty when it held nothing. */
+  /** Everything in the account's newest holdings snapshot. Empty when it held nothing. */
   holdings: Array<SigmaRailAccountHolding>;
   /** The brokerage's name. Null for a paper account or when it isn't known. */
   institutionName?: Maybe<Scalars['String']['output']>;
@@ -4417,30 +4417,24 @@ export type SigmaRailAccount = {
   paper: Scalars['Boolean']['output'];
   /** The account's value at each market session, oldest first. The newest is the last close the brokerage has reported, which can be older than snapshotAt. Empty when the account isn't in US dollars. */
   sessions: Array<SigmaRailAccountSession>;
-  /** When this account's holdings and cash were last read from the brokerage, in UTC: the newer of the two snapshots. Null if never. */
+  /** When this account was last read from the brokerage, in UTC: the newer of its holdings snapshot and its cash snapshot, which can differ. A holding's own date is its priceDate. Null if never. */
   snapshotAt?: Maybe<Scalars['String']['output']>;
 };
 
 export type SigmaRailAccountHolding = {
   __typename?: 'SigmaRailAccountHolding';
-  /** The session it was bought. Null: this isn't stored yet. */
-  boughtOn?: Maybe<Scalars['String']['output']>;
   /** What was paid for it, in US dollars: the shares held times the brokerage's average purchase price. Null when the brokerage doesn't say. */
   cost?: Maybe<Scalars['Float']['output']>;
-  /** The date of that price: the session of the close, or the New York date of the snapshot the brokerage's price came with. Null when the holding has no value. */
+  /** The date of that price: the session of the close, or the New York date of the holdings snapshot the brokerage's price came with. Null when the holding has no value. */
   priceDate?: Maybe<Scalars['String']['output']>;
   /** Which price valued it. closeunadj: SigmaRail's stored unadjusted close. brokerage: the brokerage's own price, used only when no close is stored. Null when the holding has no value. */
   priceSource?: Maybe<Scalars['String']['output']>;
   /** The symbol's return on priceDate, as a fraction: its adjusted close on priceDate over its adjusted close on the session before, minus 1. Null unless priceSource is closeunadj, and when either close isn't stored. */
   ret1d?: Maybe<Scalars['Float']['output']>;
-  /** SPY's close on the session it was bought. Null without that session. */
-  spyCloseAtBuy?: Maybe<Scalars['Float']['output']>;
   /** The holding's symbol. Null when the brokerage gives none. */
   symbol?: Maybe<Scalars['String']['output']>;
-  /** Its value in US dollars: the shares held at snapshotAt times the price priceSource names. Negative for a short position. Null for an option, for a holding in another currency and when no price is known. */
+  /** Its value in US dollars: the shares in the account's newest holdings snapshot times the price priceSource names; priceDate is that price's date. Negative for a short position. Null for an option, for a holding in another currency and when no price is known. */
   value?: Maybe<Scalars['Float']['output']>;
-  /** A year of dividends at its current rate, in US dollars. Null: this isn't stored yet. */
-  yearlyDividends?: Maybe<Scalars['Float']['output']>;
 };
 
 export type SigmaRailAccountSession = {
