@@ -386,8 +386,8 @@ describe("paper deployments client (#883)", () => {
     // The engine's whole alerts: tests/test_v3_lean_paper_account.py reads the same file.
     const skipped = (message: string) => alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message });
     expect(skipped(runnerAlerts.missed)).toEqual({
-      what: "Skipped 4 Jun 2025: the engine wasn't running at 09:00 ET, when the decision is made",
-      did: "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does.",
+      what: "Skipped 4 Jun 2025: the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision",
+      did: "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning, or its disk was full. If you don't run the server, tell whoever does.",
       act: true,
     });
     expect(skipped(runnerAlerts.missed_first_start)).toEqual({
@@ -435,12 +435,12 @@ describe("paper deployments client (#883)", () => {
   it("says a decision the engine stopped in, and one it hadn't fully recorded, aren't made again (#1580)", () => {
     expect(afterRestart("session_skipped", runnerAlerts.unfinished_decision, null)).toEqual({
       what: "Skipped 4 Jun 2025: the engine stopped while the strategy was deciding",
-      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way.",
+      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If someone pressed Stop at that time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may stop the same way.",
       act: true,
     });
     expect(afterRestart("session_record", runnerAlerts.interrupted_decision, null)).toEqual({
       what: "4 Jun 2025: the engine stopped after the strategy decided, before the decision was fully recorded",
-      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; either then has its own alert. The cash and positions are kept. If this happens again, tell whoever runs the server.",
       act: true,
     });
     expect(afterRestart("session_record", "sessions/2025-06-04.json had no index line; added", null)).toEqual({
