@@ -20,11 +20,11 @@ describe("how the accounts table is arranged (issue 1654)", () => {
     expect(nextSort({ field: "today", direction: "asc" }, "name")).toEqual({ field: "name", direction: "asc" });
   });
   it("keeps the sort and the pins in the browser, and the search and broker only while Studio is open", () => {
-    setAccountsView({ sort: { field: "yield", direction: "asc" }, pinned: ["b"], search: "AAPL", broker: "North" });
-    expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({ sort: { field: "yield", direction: "asc" }, pinned: ["b"] });
+    setAccountsView({ sort: { field: "invested", direction: "asc" }, pinned: ["b"], search: "AAPL", broker: "North" });
+    expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({ sort: { field: "invested", direction: "asc" }, pinned: ["b"] });
     expect(accountsView()).toMatchObject({ search: "AAPL", broker: "North" });
     reloadAccountsView();
-    expect(accountsView()).toEqual({ sort: { field: "yield", direction: "asc" }, pinned: ["b"], search: "", broker: "" });
+    expect(accountsView()).toEqual({ sort: { field: "invested", direction: "asc" }, pinned: ["b"], search: "", broker: "" });
   });
   it("a stored arrangement it can't read opens as the first one", () => {
     window.localStorage.setItem(KEY, JSON.stringify({ sort: { field: "value", direction: "up" }, pinned: "b" }));

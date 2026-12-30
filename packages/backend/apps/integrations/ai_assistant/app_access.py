@@ -121,6 +121,7 @@ CLOSED_QUERY_FIELDS = frozenset("""
     sigmarailStrategyCompilePreset sigmarailStrategyComposeDocument sigmarailStrategyPipelineSchema
     sigmarailStrategyPortfolioSchema sigmarailStrategyPresets sigmarailStrategySetupRecipes
     sigmarailStrategyPositionFields
+    sigmarailAccounts
     backupConfig backupRecords availableBackupModules availableBackupModels restoreRecords backupEligibleRecipients
     availableLocales defaultLocale translationSyncStatus localeProgress
     ssoConnections ssoConnection scimTokens ssoAuditLogs ssoDiscover

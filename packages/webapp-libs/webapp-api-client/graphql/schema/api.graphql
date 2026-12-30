@@ -36,6 +36,11 @@ that will be handled by the multipart request spec
 """
 scalar Upload
 type Query {
+  "The stored brokerage accounts with their value per session, cash and holdings. Only the owner of the workspace the accounts belong to gets them. A null figure is unknown, not zero."
+  sigmarailAccounts(
+    "The tenant to read as."
+    tenantId: ID!
+  ): SigmaRailAccounts
   "One stock's facts, filed periods and price bars for one session. A null value is unknown, not zero. A part that couldn't be loaded is null and has its own error."
   sigmarailStockSummary(
     "The tenant to read as."
@@ -262,6 +267,60 @@ type Query {
     "The ID of the object"
     id: ID!
   ): Node
+}
+type SigmaRailAccounts {
+  "Why the accounts aren't given to you. Null when they are."
+  refusal: String
+  "When any account was last read from the brokerage, in UTC: the newest snapshotAt. Null if never."
+  snapshotAt: String
+  "The latest session with stored prices: the priceDate of every holding valued at a stored close. Null when no price is stored."
+  pricedOn: String
+  "The stored brokerage accounts that are kept up to date. An empty list means none is stored. Null when refused."
+  accounts: [SigmaRailAccount!]
+}
+type SigmaRailAccount {
+  "An ID for this account in Studio. It isn't the brokerage's account number."
+  accountId: String!
+  "The account's name at the brokerage."
+  name: String!
+  "The brokerage's name. Null for a paper account or when it isn't known."
+  institutionName: String
+  "True for a paper account, which holds no real money and belongs in no total."
+  paper: Boolean!
+  "When this account was last read from the brokerage, in UTC: the newer of its holdings snapshot and its cash snapshot, which can differ. A holding's own date is its priceDate. Null if never."
+  snapshotAt: String
+  "The account's value at each market session, oldest first. The newest is the last close the brokerage has reported, which can be older than snapshotAt. Empty when the account isn't in US dollars."
+  sessions: [SigmaRailAccountSession!]!
+  "Cash outside every holding in the newest cash snapshot, in US dollars: the brokerage's cash figure minus the value of the holdings it marks as cash equivalent, which that figure already contains. Negative when the account has borrowed. Null when it isn't known."
+  cashOutsideHoldings: Float
+  "Everything in the account's newest holdings snapshot. Empty when it held nothing."
+  holdings: [SigmaRailAccountHolding!]!
+}
+type SigmaRailAccountSession {
+  "The session's date."
+  date: String!
+  "The account's whole value at the session's close, in US dollars, as the brokerage reports it."
+  totalEquity: Float!
+  "Deposits minus withdrawals since the session before, in US dollars. Null when the account has an activity whose kind or date isn't known, or a transfer with no cash amount, in that time: the session's return is then unknown."
+  netDeposits: Float
+  "SPY's close on the session, adjusted for splits. Null when it isn't stored."
+  spyClose: Float
+  "Whether the account's own records support totalEquity: it is within 1% of the latest holdings walked back through the account's activities and priced at this session's close, plus cash. A return over a session that isn't supported is unknown."
+  supported: Boolean!
+}
+type SigmaRailAccountHolding {
+  "The holding's symbol. Null when the brokerage gives none."
+  symbol: String
+  "Its value in US dollars: the shares in the account's newest holdings snapshot times the price priceSource names; priceDate is that price's date. Negative for a short position. Null for an option, for a holding in another currency and when no price is known."
+  value: Float
+  "Which price valued it. closeunadj: SigmaRail's stored unadjusted close. brokerage: the brokerage's own price, used only when no close is stored. Null when the holding has no value."
+  priceSource: String
+  "The date of that price: the session of the close, or the New York date of the holdings snapshot the brokerage's price came with. Null when the holding has no value."
+  priceDate: String
+  "The symbol's return on priceDate, as a fraction: its adjusted close on priceDate over its adjusted close on the session before, minus 1. Null unless priceSource is closeunadj, and when either close isn't stored."
+  ret1d: Float
+  "What was paid for it, in US dollars: the shares held times the brokerage's average purchase price. Null when the brokerage doesn't say."
+  cost: Float
 }
 type SigmaRailStockSummary {
   "The ticker this answer is for."
