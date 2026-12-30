@@ -1462,6 +1462,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_paper", False) and not self._decision_due(now):
             return None
         if self._selling(read=True):
+            self._sale_held_decision = now.date()  # still true if a start takes the sale back
             self.Log("SigmaRail v3: a stop and sell was asked for, so there is no decision")
             return None
         if getattr(self, "LiveMode", False):
@@ -1523,14 +1524,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         while (day := self._trading_day_after(day)) <= now.date():
             name = day.isoformat()
             decides = self._opening_on(day) - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
-            sale_waited = asked is not None and asked <= decides
+            held = getattr(self, "_sale_held_decision", None) == day  # its own event found the sale waiting
+            sale_waited = held or (asked is not None and asked <= decides)
             if day == now.date():
                 if day in self._decided_sessions or now < decides or not self._morning_splits(now):
                     return  # decided, or not yet its time
                 if self._engine_started < decides and not self._splits_unread(day):
-                    if asked is None:
+                    if asked is None and not held:
                         return  # its own event decides it
-                    sale_waited = True  # its own event found the sale waiting
+                    sale_waited = True
             self._decided_sessions.add(day)
             if (directory / f"{name}.json").exists():
                 self._index_session_file(name)

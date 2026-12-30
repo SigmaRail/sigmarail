@@ -281,6 +281,57 @@ def test_a_stop_that_cannot_be_cancelled_holds_the_answer_only_until_the_close_a
     assert world.stops() == [(10, 45.0)]
 
 
+def test_an_engine_restarted_after_the_close_still_answers_that_evening_a_sale_whose_stop_stayed(paper):  # noqa: F811
+    """#1665: the session the sale ran in outlives the engine; without it the answer waited for the
+    next session's close."""
+    world = _account(paper)
+    world.run(WED, "09:59", "10:00")
+    world.algorithm._protection.cancel_stop = lambda order_id, reason: False
+    _ask(world)
+    world.trade("SATS", "10:02", 25.0, 25.5, 24.5, 25.0)
+    world.run(WED, "10:00", "10:06")
+    assert _result(world) is None
+
+    again = paper(WED, "16:05")
+    again.algorithm._live_protection().cancel_stop = lambda order_id, reason: False
+    again.algorithm._protection_pass()
+
+    # A restart places no stop again while a sale waits, so none is reported in place.
+    assert _result(again) == ("r1", {"SATS": 4}, {"AAA": 10}) and _stops(again) == [] and again.stops() == []
+
+
+@pytest.mark.parametrize("left", [
+    "{not json",
+    json.dumps({"request": "r0", "session": "2025-06-04", "blocked": ["AAA"]}),
+    json.dumps({"request": "r1", "session": "soon", "blocked": ["AAA"]}),
+    json.dumps({"request": "r1", "session": "2025-06-04", "blocked": 3}),
+], ids=["can't be read", "an earlier request's", "no day", "no tickers"])
+def test_a_saved_session_that_is_not_this_sales_is_ignored(paper, left):  # noqa: F811
+    first = _account(paper)
+    _ask(first)
+    (first.results / paper_sale.SESSION_FILE).write_text(left)
+
+    again = paper(WED, "16:05")
+    again.algorithm._live_protection().cancel_stop = lambda order_id, reason: False
+    again.algorithm._protection_pass()
+
+    assert _result(again) is None  # AAA was never asked for in a session: its sale waits for the next one
+    assert _alerts(again) == [("expired_while_down", "BBB", "2025-06-04")]  # its day order; none on the file
+
+
+def test_a_cleared_request_takes_its_saved_session_with_it(paper):  # noqa: F811
+    world = _account(paper)
+    world.run(WED, "09:59", "10:00")
+    _ask(world)
+    world.run(WED, "10:00", "10:02")
+    assert json.loads((world.results / paper_sale.SESSION_FILE).read_text()) == {
+        "request": "r1", "session": "2025-06-04", "blocked": []}
+
+    assert paper_sale.clear(world.results) is True
+
+    assert not (world.results / paper_sale.SESSION_FILE).exists()
+
+
 # ----- the sessions a sale waits through ------------------------------------------------------------
 
 
@@ -310,6 +361,23 @@ def test_a_sale_taken_back_leaves_its_session_recorded_as_waited_and_not_as_an_e
     assert paper_sale.clear(world.results) is True  # a start
 
     world.run(THU, "09:02", "09:05")
+    world.run(FRI, "08:58", "08:59")
+
+    assert _sessions(world) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
+
+
+def test_a_sale_taken_back_in_the_minute_after_nine_is_still_what_held_that_decision(paper):  # noqa: F811
+    """#1665: the 09:00 event found the sale; a start took it back before the minute pass looked."""
+    world = _account(paper)
+    world.run(WED, "15:58", "15:59")
+    _ask(world)
+    world.run(THU, "08:58", "08:59")
+    world.at(THU, "09:00")
+    world.algorithm._decide_session()
+    paper_sale.clear(world.results)
+
+    world.run(THU, "09:01", "09:03")
+    assert _sessions(world) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
     world.run(FRI, "08:58", "08:59")
 
     assert _sessions(world) == [("2025-06-05", paper_clock.SALE_WAITING_REASON)]
