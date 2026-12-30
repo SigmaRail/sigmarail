@@ -7,7 +7,10 @@ then replaces their ``daily_total_return`` rows. The table's view is
 
 An amount as paid is the vendor's amount times every split between the event and the day the
 vendor sent it, because the vendor divides past amounts by later splits. A recorded amount stays
-when the vendor's new one differs by no more than rounding.
+when the vendor's new one differs by no more than rounding, and when the vendor sends none.
+
+An event the vendor no longer lists stays in ``checked_actions`` as ``withdrawn``, and a second row
+for one split as ``superseded``. Neither is applied.
 """
 
 from __future__ import annotations
@@ -29,8 +32,13 @@ MAX_MEMORY_GB = 4.0
 AMOUNT_ROUNDING = 0.5e-5
 #: Two split ratios closer than this, relatively, are the same ratio sent again.
 RATIO_TOLERANCE = 5e-6
+#: The vendor can divide past amounts by a split up to this many days before or after its date.
+SPLIT_LAG_DAYS = 7
 #: A return further than this from the vendor's is listed.
 LIST_OVER = 0.001
+
+#: Building more stocks than this, counting those already built, needs the owner's reason (--approved).
+UNAPPROVED_TICKERS = component_fill.MAX_TYPED
 
 COLUMNS = ("ticker, date, action, value, status, reason, vendor_value, vendor_sent, split_factor, "
            "previous_value, trade_date, closeunadj")
@@ -53,7 +61,75 @@ px AS (
 ),
 stored AS (
     SELECT *, 1 AS found FROM checked_actions FINAL WHERE ticker IN {tickers:Array(String)}
+),
+-- The loader only adds rows to `actions`, so an event the vendor took back is still there. Its row is
+-- out of date when a later delivery covers its date and has rows of its ticker, but not this one. A
+-- delivery covers the dates between its first and last rows; one of a single day covers nothing.
+deliveries AS (
+    SELECT lastupdated AS sent_at, min(date) AS from_date, max(date) AS to_date
+    FROM actions FINAL GROUP BY sent_at HAVING from_date < to_date
+),
+covered AS (
+    SELECT ticker, groupArray((sent_at, from_date, to_date)) AS spans
+    FROM (SELECT DISTINCT ticker, lastupdated AS sent_at FROM actions FINAL WHERE ticker IN {tickers:Array(String)}) AS t
+    INNER JOIN deliveries USING (sent_at)
+    GROUP BY ticker
+),
+listed AS (
+    SELECT a.ticker AS ticker, a.date AS date, toString(a.action) AS action, a.value AS value,
+        a.contraticker AS contraticker, a.lastupdated AS lastupdated
+    FROM actions AS a FINAL LEFT JOIN covered AS c ON c.ticker = a.ticker
+    WHERE a.ticker IN {tickers:Array(String)} AND a.action IN ('split', 'dividend', 'spinoff', 'spinoffdividend')
+        AND NOT arrayExists(x -> x.1 > a.lastupdated AND a.date BETWEEN x.2 AND x.3, c.spans)
+),
+first_rows AS (SELECT ticker, min(date) AS first_date FROM px GROUP BY ticker)"""
+
+# The vendor's own split of a day shows in its prices: close is split-adjusted and closeunadj is
+# not, so close / closeunadj steps by the ratio. The step is only as good as the prices' rounding
+# (three decimals).
+_SPLIT_DAYS = """
+steps AS (
+    SELECT px.*, (c / cu) / (prev_c / prev_cu) AS step,
+        1.2 * 0.0005 * (1 / c + 1 / cu + 1 / prev_c + 1 / prev_cu) + 1e-3 AS tolerance,
+        abs(step - 1) > tolerance AS is_step,
+        cu / prev_cu AS jump
+    FROM px WHERE prev_date IS NOT NULL
+),
+vendor AS (
+    SELECT ticker, date, if(uniqExact(value) = 1 AND min(value) > 0, min(value), NULL) AS ratio,
+        toDate(max(lastupdated)) AS sent_day
+    FROM listed WHERE action = 'split'
+    GROUP BY ticker, date
+),
+placed AS (
+    SELECT v.ticker AS ticker, v.date AS date, v.ratio AS ratio, v.sent_day AS sent_day, p.date AS trade_date
+    FROM (SELECT vendor.* FROM vendor INNER JOIN first_rows USING (ticker) WHERE vendor.date > first_date) AS v
+    ASOF INNER JOIN px AS p ON p.ticker = v.ticker AND p.date >= v.date
 )"""
+
+# Runs before the other two: a retired split must not count in an amount as paid.
+RETIRE_SQL = f"""
+INSERT INTO checked_actions ({COLUMNS})
+WITH {_PRICES},
+{_SPLIT_DAYS},
+judged AS (
+    SELECT s.*,
+        s.action = 'split' AND (s.ticker, s.trade_date) IN (SELECT ticker, trade_date FROM placed) AS is_replaced,
+        s.action = 'split' AND (s.ticker, s.date) IN (SELECT ticker, date FROM steps WHERE is_step) AS is_in_prices,
+        (s.ticker, s.date) IN (SELECT ticker, date FROM steps) AS has_prices,
+        arrayExists(x -> toDate(x.1) >= s.vendor_sent AND s.date BETWEEN x.2 AND x.3, c.spans) AS is_dropped
+    FROM stored AS s LEFT JOIN covered AS c ON c.ticker = s.ticker
+    WHERE s.status NOT IN ('withdrawn', 'superseded')
+        AND (s.ticker, s.date, toString(s.action)) NOT IN (
+            SELECT ticker, date, if(action = 'spinoffdividend', 'spinoff', action) FROM listed)
+)
+SELECT ticker, date, action, value, if(is_replaced, 'superseded', 'withdrawn'),
+    multiIf(is_replaced, 'the vendor lists the split of this trading day under another date',
+            isNull(vendor_sent), 'the prices no longer show it', 'the vendor no longer lists it'),
+    vendor_value, vendor_sent, split_factor, previous_value, trade_date, closeunadj
+FROM judged
+WHERE is_replaced OR (NOT is_in_prices AND if(isNull(vendor_sent), has_prices, ifNull(is_dropped, 0)))
+"""
 
 #: Written only when something other than the version changed, so a second run writes nothing.
 _CHANGED = """
@@ -61,13 +137,13 @@ WHERE isNull(s_found)
    OR NOT (n.value <=> s_value) OR n.status != s_status OR n.reason != s_reason
    OR n.trade_date != s_trade_date OR n.closeunadj != s_closeunadj"""
 
-# The vendor's own split of a day shows in its prices: close is split-adjusted and closeunadj is
-# not, so close / closeunadj steps by the ratio. The step is only as good as the prices' rounding
-# (three decimals). The two rows come from one delivery when their lastupdated is the same; from
-# two, a step can also be an unrepaired restatement, so the traded price has to confirm it.
+# A step the vendor does not list is a split when the traded price moved by it too. It is none when the
+# next day undoes it, when its two days came in different deliveries, or when it makes the day's move
+# more than twice the traded one. Between those nothing decides it, and the event is unknown.
 SPLITS_SQL = f"""
 INSERT INTO checked_actions ({COLUMNS})
 WITH {_PRICES},
+{_SPLIT_DAYS},
 sent AS (
     SELECT ticker, date, max(lastupdated) AS sent_at FROM (
         SELECT ticker, date, lastupdated FROM sep FINAL WHERE ticker IN {{tickers:Array(String)}}
@@ -76,23 +152,11 @@ sent AS (
     ) GROUP BY ticker, date
 ),
 moves AS (
-    SELECT px.*, (c / cu) / (prev_c / prev_cu) AS step,
-        1.2 * 0.0005 * (1 / c + 1 / cu + 1 / prev_c + 1 / prev_cu) + 1e-3 AS tolerance,
-        cu / prev_cu AS jump
-    FROM px WHERE prev_date IS NOT NULL
-),
-vendor AS (
-    SELECT ticker, date, if(uniqExact(value) = 1 AND min(value) > 0, min(value), NULL) AS ratio,
-        toDate(max(lastupdated)) AS sent_day
-    FROM actions FINAL
-    WHERE action = 'split' AND ticker IN {{tickers:Array(String)}}
-    GROUP BY ticker, date
-),
-first_rows AS (SELECT ticker, min(date) AS first_date FROM px GROUP BY ticker),
-placed AS (
-    SELECT v.ticker AS ticker, v.date AS date, v.ratio AS ratio, v.sent_day AS sent_day, p.date AS trade_date
-    FROM (SELECT vendor.* FROM vendor INNER JOIN first_rows USING (ticker) WHERE vendor.date > first_date) AS v
-    ASOF INNER JOIN px AS p ON p.ticker = v.ticker AND p.date >= v.date
+    SELECT *,
+        is_step AND (abs(step * lagInFrame(if(is_step, step, 1.)) OVER w - 1) <= tolerance
+            OR abs(step * leadInFrame(if(is_step, step, 1.)) OVER w - 1) <= tolerance) AS is_undone
+    FROM steps
+    WINDOW w AS (PARTITION BY ticker ORDER BY date ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)
 ),
 candidates AS (
     SELECT ticker, date, ratio, sent_day, trade_date, 1 AS is_recorded,
@@ -101,20 +165,23 @@ candidates AS (
     UNION ALL
     SELECT ticker, date, NULL, NULL, date, 0, 1
     FROM moves
-    WHERE abs(step - 1) > tolerance AND (ticker, date) NOT IN (SELECT ticker, trade_date FROM placed)
+    WHERE is_step AND (ticker, date) NOT IN (SELECT ticker, trade_date FROM placed)
 ),
 judged AS (
     SELECT x.ticker AS ticker, x.date AS date, x.ratio AS ratio, x.sent_day AS sent_day,
-        x.trade_date AS trade_date, m.cu AS closeunadj, m.step AS step,
+        x.trade_date AS trade_date, x.is_recorded AS is_recorded, m.tolerance AS tolerance, m.cu AS closeunadj, m.step AS step,
         a.sent_at = b.sent_at AS one_delivery,
-        abs(m.step - 1) <= m.tolerance AS no_step,
+        NOT m.is_step AS no_step,
         -- The traded price moved by about the ratio: less is left of the move with it than without.
         abs(log(m.jump * ifNull(x.ratio, m.step))) < abs(log(m.jump)) / 2 AS price_confirms,
+        NOT one_delivery OR abs(log(m.jump)) < abs(log(m.jump * m.step)) / 2 AS price_contradicts,
         multiIf(
             x.is_recorded AND x.on_day > 1, 'recorded',
             isNull(x.ratio) AND x.is_recorded AND no_step, 'the vendor gives no ratio',
-            isNull(x.ratio) AND (one_delivery OR price_confirms), 'found in the prices',
-            isNull(x.ratio), 'a step between two deliveries that the traded price does not show',
+            isNull(x.ratio) AND m.is_undone, 'a step in the adjusted prices that the next day undoes',
+            isNull(x.ratio) AND price_confirms, 'found in the prices',
+            isNull(x.ratio) AND price_contradicts, 'a step in the adjusted prices that the traded price does not show',
+            isNull(x.ratio), 'a step in the adjusted prices that the traded price neither shows nor rules out',
             abs(m.step / x.ratio - 1) <= m.tolerance, 'recorded',
             no_step AND price_confirms, 'recorded, the vendor did not adjust its prices',
             no_step, 'recorded, but no price shows it',
@@ -128,9 +195,12 @@ judged AS (
 fresh AS (
     SELECT j.*, s.found AS s_found, s.value AS s_value, s.status AS s_status, s.reason AS s_reason,
         s.previous_value AS s_previous, s.trade_date AS s_trade_date, s.closeunadj AS s_closeunadj,
-        -- Checked once: an applied split stays until the vendor sends another ratio.
-        ifNull(s.status = 'applied' AND if(isNull(j.ratio), isNull(s.vendor_value),
-            abs(j.ratio / s.vendor_value - 1) <= {RATIO_TOLERANCE}), 0) AS keep,
+        -- Checked once: an applied split stays until the vendor sends another ratio, or for one the
+        -- vendor gives no ratio for, until the prices show another.
+        ifNull(s.status = 'applied' AND multiIf(
+            isNotNull(j.ratio), abs(j.ratio / s.vendor_value - 1) <= {RATIO_TOLERANCE},
+            j.is_recorded, isNotNull(s.value),
+            j.reason = 'found in the prices' AND abs(j.step / s.value - 1) <= j.tolerance), 0) AS keep,
         multiIf(
             keep, s.value,
             j.reason IN ('found in the prices', 'the vendor adjusted its prices by another ratio'), j.step,
@@ -139,7 +209,8 @@ fresh AS (
         multiIf(
             keep, 'applied',
             j.reason IN ('recorded, but no price shows it',
-                         'a step between two deliveries that the traded price does not show'), 'not_applied',
+                         'a step in the adjusted prices that the next day undoes',
+                         'a step in the adjusted prices that the traded price does not show'), 'not_applied',
             isNull(value), 'unknown', 'applied') AS status
     FROM judged AS j
     LEFT JOIN stored AS s ON s.ticker = j.ticker AND s.date = j.date AND s.action = 'split'
@@ -154,10 +225,19 @@ FROM (SELECT * EXCEPT (reason, new_reason), new_reason AS reason FROM fresh) AS 
 AMOUNTS_SQL = f"""
 INSERT INTO checked_actions ({COLUMNS})
 WITH {_PRICES},
-first_rows AS (SELECT ticker, min(date) AS first_date FROM px GROUP BY ticker),
 splits AS (
-    SELECT ticker, groupArray((date, assumeNotNull(value))) AS ratios
-    FROM stored WHERE action = 'split' AND status = 'applied' GROUP BY ticker
+    SELECT ticker, groupArray((date, ratio)) AS ratios
+    FROM (
+        SELECT ticker, date, assumeNotNull(value) AS ratio FROM stored WHERE action = 'split' AND status = 'applied'
+        UNION ALL
+        -- Listed, but its price day is not loaded yet: past amounts can be divided by it already.
+        SELECT l.ticker, l.date, assumeNotNull(min(l.value))
+        FROM listed AS l INNER JOIN (SELECT ticker, max(date) AS last_date FROM px GROUP BY ticker) AS p ON p.ticker = l.ticker
+        WHERE l.action = 'split' AND l.date > p.last_date
+        GROUP BY l.ticker, l.date
+        HAVING uniqExact(l.value) = 1 AND min(l.value) > 0
+    )
+    GROUP BY ticker
 ),
 vendor AS (
     -- One dividend can be listed under several company names, with one amount.
@@ -165,8 +245,8 @@ vendor AS (
         multiIf(uniqExact(value) > 1, 'the vendor gives several amounts',
                 NOT ifNull(min(value) > 0, 0), 'the vendor gives no amount', 'recorded') AS reason,
         if(reason = 'recorded', min(value), NULL) AS amount
-    FROM actions AS a FINAL
-    WHERE a.action = 'dividend' AND ticker IN {{tickers:Array(String)}}
+    FROM listed AS a
+    WHERE a.action = 'dividend'
     GROUP BY ticker, date
     UNION ALL
     -- `spinoff` holds the shares received and `spinoffdividend` their dollar value, per company.
@@ -176,8 +256,8 @@ vendor AS (
     FROM (
         SELECT ticker, date, contraticker, max(lastupdated) AS sent,
             maxIf(value, action = 'spinoffdividend') AS dollars
-        FROM actions FINAL
-        WHERE action IN ('spinoff', 'spinoffdividend') AND ticker IN {{tickers:Array(String)}}
+        FROM listed
+        WHERE action IN ('spinoff', 'spinoffdividend')
         GROUP BY ticker, date, contraticker
     )
     GROUP BY ticker, date
@@ -189,16 +269,25 @@ placed AS (
     ASOF INNER JOIN px AS p ON p.ticker = v.ticker AND p.date >= v.date
 ),
 fresh AS (
-    SELECT p.ticker AS ticker, p.date AS date, p.action AS action, p.sent_day AS sent_day, p.reason AS reason,
-        p.amount AS amount, p.trade_date AS trade_date, p.closeunadj AS closeunadj, s.found AS s_found, s.value AS s_value, s.status AS s_status, s.reason AS s_reason,
-        s.previous_value AS s_previous, s.trade_date AS s_trade_date, s.closeunadj AS s_closeunadj,
-        arrayProduct(arrayPushFront(arrayMap(x -> x.2, arrayFilter(
-            x -> x.1 > p.date AND x.1 <= p.sent_day, r.ratios)), 1.)) AS split_factor,
-        p.amount * split_factor AS as_paid,
-        ifNull(abs(as_paid - s.value) <= {AMOUNT_ROUNDING} * (if(split_factor = 1, 0, split_factor)
-            + if(s.split_factor = 1, 0, s.split_factor))
-            + s.value * if(split_factor = s.split_factor, 1e-9, {RATIO_TOLERANCE}), 0) AS keep,
-        if(keep, s.value, as_paid) AS value,
+    SELECT p.ticker AS ticker, p.date AS date, p.action AS action, p.sent_day AS sent_day,
+        p.amount AS amount, p.trade_date AS trade_date, p.closeunadj AS closeunadj, s.found AS s_found,
+        s.value AS s_value, s.status AS s_status, s.reason AS s_reason, s.previous_value AS s_previous,
+        s.trade_date AS s_trade_date, s.closeunadj AS s_closeunadj,
+        -- The splits up to the day the amount was sent; then up to a week later and a week earlier.
+        arrayMap(lag -> arrayProduct(arrayPushFront(arrayMap(x -> x.2, arrayFilter(
+            x -> x.1 > p.date AND x.1 <= p.sent_day + lag, r.ratios)), 1.)),
+            [0, {SPLIT_LAG_DAYS}, -{SPLIT_LAG_DAYS}]) AS factors,
+        -- The recorded amount again, but for rounding; 0 when by none of them. The other two count
+        -- only against an amount sent before that week, which no split of the week can have divided.
+        arrayFirst((f, n) -> ifNull((n = 1 OR s.vendor_sent < p.sent_day - {SPLIT_LAG_DAYS})
+            AND abs(p.amount * f - s.value) <= {AMOUNT_ROUNDING} * (if(f = 1, 0, f)
+                + if(s.split_factor = 1, 0, s.split_factor))
+                + s.value * if(f = s.split_factor, 1e-9, {RATIO_TOLERANCE}), 0),
+            factors, arrayEnumerate(factors)) AS same_factor,
+        if(same_factor > 0, same_factor, factors[1]) AS split_factor,
+        same_factor > 0 OR (isNull(p.amount) AND isNotNull(s.value)) AS keep,
+        if(keep, s.value, p.amount * split_factor) AS value,
+        if(keep, 'recorded', p.reason) AS reason,
         if(isNull(value), 'unknown', 'applied') AS status
     FROM placed AS p
     LEFT JOIN splits AS r ON r.ticker = p.ticker
@@ -242,16 +331,32 @@ WHERE v.prev_date IS NOT NULL AND v.ca > 0 AND v.prev_ca > 0
 def record(client, tickers: Sequence[str]) -> int:
     """Record the events of ``tickers`` in ``checked_actions``; the number of rows written.
 
-    Splits first: an amount as paid needs the splits after it.
+    Splits before amounts: an amount as paid needs the splits after it. At most
+    ``component_fill.BATCH_TICKERS`` stocks go in one statement, which bounds its memory.
     """
     written = 0
-    for sql in (SPLITS_SQL, AMOUNTS_SQL):
-        done = client.command(sql, parameters={"tickers": list(tickers)}, settings=SETTINGS)
-        written += int(done.summary["written_rows"])
+    size = component_fill.BATCH_TICKERS
+    for first in range(0, len(tickers), size):
+        for sql in (RETIRE_SQL, SPLITS_SQL, AMOUNTS_SQL):
+            done = client.command(sql, parameters={"tickers": list(tickers[first:first + size])}, settings=SETTINGS)
+            written += int(done.summary["written_rows"])
     return written
 
 
-def build(populator, tickers: Sequence[str], start: date, end: date) -> Dict[str, int]:
+def _require_approval(client, tickers: Sequence[str], approved: Optional[str]) -> None:
+    """Refuse to take the table past ``UNAPPROVED_TICKERS`` stocks, in one run or several, without a reason."""
+    if (approved or "").strip():
+        return
+    stocks = client.query(
+        f"SELECT uniqExact(ticker) FROM (SELECT DISTINCT ticker FROM {TARGET} "
+        "UNION ALL SELECT arrayJoin({tickers:Array(String)}))",
+        parameters={"tickers": list(tickers)}).result_rows[0][0]
+    if stocks > UNAPPROVED_TICKERS:
+        raise SystemExit(f"{TARGET} would hold {stocks:,} stocks with those already built; more than "
+                         f"{UNAPPROVED_TICKERS:,} needs the owner's yes: give the reason with --approved.")
+
+
+def build(populator, tickers: Sequence[str], start: date, end: date, approved: Optional[str] = None) -> Dict[str, int]:
     """Record the events of ``tickers``, then replace their ``daily_total_return`` rows in the range.
 
     The rows are written as the screener's component tables are (:mod:`sigmarail.component_fill`):
@@ -263,6 +368,7 @@ def build(populator, tickers: Sequence[str], start: date, end: date) -> Dict[str
     build_id = populator.build_id
     run = build_id_text(build_id)
     with lineage.populate_lock(populator._lineage_lock_path()):
+        _require_approval(populator.client, tickers, approved)
         began = time.monotonic()
         events = record(client, tickers)
         memory = [used for _, used in client.commands]
@@ -331,6 +437,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if name == "build":
             command.add_argument("--start-date", type=date.fromisoformat, default=date(1990, 1, 1))
             command.add_argument("--end-date", type=date.fromisoformat, default=date.today())
+            command.add_argument("--approved", metavar="REASON", help="the owner's reason; needed when the table "
+                                 f"would hold more than {UNAPPROVED_TICKERS:,} stocks")
         else:
             command.add_argument("--show", type=int, default=200, help="the most differences to list")
     args = parser.parse_args(argv)
@@ -360,7 +468,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from sigmarail.populate import DataPopulator
 
     began = time.monotonic()
-    done = build(DataPopulator(), tickers, args.start_date, args.end_date)
+    done = build(DataPopulator(), tickers, args.start_date, args.end_date, args.approved)
     seconds = time.monotonic() - began
     rate = f", {seconds / done['rows'] * 1e6:.1f} s a million rows" if done["rows"] else ""
     print(f"{len(tickers):,} tickers: {done['rows']:,} rows, {done['markers']:,} markers, {seconds:.1f} s{rate}; "

@@ -3486,7 +3486,7 @@
         {
           "name": "status",
           "type": "LowCardinality(String)",
-          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
+          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out. withdrawn: the vendor no longer lists it, or its prices no longer show it. superseded: the same split is listed under another date. Neither of the last two is used",
           "id": "sigmarail.field.checked_actions.status.status",
           "classification": "reference_source",
           "lineage_roots": [

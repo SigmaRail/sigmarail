@@ -58,9 +58,12 @@ class World:
 
     def build(self, *tickers):
         """The nightly for daily_prices, then the command."""
+        self.nightly()
+        return self.fill(*tickers)
+
+    def nightly(self):
         self.populator.populate_metrics(metrics_to_process=["daily_price_sequence", "daily_prices"],
                                         end_date=str(TODAY), lineage=True)
-        return self.fill(*tickers)
 
     def fill(self, *tickers):
         """The command alone, as its own run: a run number belongs to one process."""
@@ -295,6 +298,183 @@ def test_a_split_the_prices_contradict_is_left_out_and_one_only_they_show_is_use
     assert world.column("NOSP") == close_to(None, 0.01)
     assert world.events("FIND") == [(d[1], "split", 2.0, "applied", d[1], 1.0, None)]
     assert world.column("FIND") == close_to(None, 0.01)
+
+
+def test_a_dividend_the_vendor_moves_to_another_day_counts_once(world):
+    d = DAYS
+    world.prices("MOVE", [(d[0], 100, 100, 99), (d[1], 100, 100, 99), (d[2], 99, 99, 99)])
+    world.event("MOVE", d[1], "dividend", 1, sent="2024-02-01")
+    world.build("MOVE")
+    assert world.column("MOVE") == close_to(None, 0.01, -0.01)
+
+    # A later delivery that covers d1 (it lists OTHR's dividend of the day before) has MOVE's dividend
+    # on d2 only. ACTIONS keeps the old row: the loader only adds rows.
+    world.event("OTHR", d[0], "dividend", 3, sent="2024-02-08")
+    world.event("MOVE", d[2], "dividend", 1, sent="2024-02-08")
+    world.build("MOVE")
+    assert world.events("MOVE") == [(d[1], "dividend", 1.0, "withdrawn", d[1], 1.0, None),
+                                    (d[2], "dividend", 1.0, "applied", d[2], 1.0, None)]
+    assert world.column("MOVE") == close_to(None, 0.0, 0.0)
+    assert world.column("MOVE", "closeadj") == close_to(99, 99, 99)
+    assert exact_returns.record(world.client, ["MOVE"]) == 0
+
+    # Listed on d1 again, it is applied again.
+    world.event("MOVE", d[1], "dividend", 1, sent="2024-02-15")
+    exact_returns.record(world.client, ["MOVE"])
+    assert [row[3] for row in world.events("MOVE")] == ["applied", "applied"]
+
+
+def test_an_event_missing_from_a_delivery_that_does_not_cover_it_stays(world):
+    d = DAYS
+    world.prices("STAY", [(d[0], 100, 100, 99), (d[1], 99, 99, 99), (d[2], 99, 99, 99), (d[3], 99, 99, 99)])
+    world.event("STAY", d[1], "dividend", 1, sent="2024-02-01")
+    world.build("STAY")
+    # The daily delivery starts at d2; the full one, which covers d1, holds nothing of STAY.
+    world.event("STAY", d[2], "dividend", 1, sent="2024-02-02")
+    world.event("OTHR", d[3], "dividend", 1, sent="2024-02-02")
+    world.event("OTHR", d[0], "dividend", 1, sent="2024-02-03")
+    world.event("OTHR", d[2], "dividend", 1, sent="2024-02-03")
+    exact_returns.record(world.client, ["STAY"])
+    assert [(row[0], row[3]) for row in world.events("STAY")] == [(d[1], "applied"), (d[2], "applied")]
+    # Nor does an ACTIONS table with no rows retire anything.
+    world.client.command("TRUNCATE TABLE actions")
+    assert exact_returns.record(world.client, ["STAY"]) == 0
+
+
+def test_a_split_found_in_the_prices_is_superseded_when_the_vendor_lists_it_under_a_weekend(world):
+    # Friday 2024-01-05, Monday 2024-01-08: 2 x 50.5 / 100 - 1 = 1%, not 4 x 50.5 / 100.
+    friday, monday = DAYS[3], DAYS[4]
+    world.prices("WKND", [(friday, 100, 50, 50), (monday, 50.5, 50.5, 50.5)])
+    world.build("WKND")
+    assert world.events("WKND") == [(monday, "split", 2.0, "applied", monday, 1.0, None)]
+    saturday = friday + timedelta(days=1)
+    world.event("WKND", saturday, "split", 2, sent="2024-02-01")
+    world.build("WKND")
+    assert world.events("WKND") == [(saturday, "split", 2.0, "applied", monday, 1.0, None),
+                                    (monday, "split", 2.0, "superseded", monday, 1.0, None)]
+    assert world.column("WKND") == close_to(None, 0.01)
+
+
+def test_a_split_found_in_the_prices_is_withdrawn_when_the_vendor_repairs_them(world):
+    d = DAYS
+    # The traded price halves and the vendor divides the older price by 2; later it takes that back.
+    world.prices("FIXD", [(d[0], 100, 50, 50), (d[1], 50, 50, 50)])
+    world.build("FIXD")
+    assert world.column("FIXD") == close_to(None, 0.0)
+    world.prices("FIXD", [(d[0], 100, 100, 100), (d[1], 50, 50, 50)], sent="2024-02-01")
+    world.build("FIXD")
+    assert world.events("FIXD") == [(d[1], "split", 2.0, "withdrawn", d[1], 1.0, None)]
+    assert world.column("FIXD") == close_to(None, -0.5)
+
+
+def test_a_step_in_one_delivery_that_the_traded_price_does_not_show_or_the_next_day_undoes_is_left_out(world):
+    d = DAYS
+    # One day's adjusted price is wrong: 45 for a share that traded flat at 100 and 50 after a 2:1 split since.
+    world.prices("ODDS", [(d[0], 100, 50, 50), (d[1], 101, 45.45, 45.45), (d[2], 102.01, 51.005, 51.005)])
+    # As above, but the traded price happens to fall as the wrong step says, 10%, and stays there.
+    world.prices("LUCK", [(d[0], 100, 100, 100), (d[1], 90, 99, 99), (d[2], 90, 90, 90)])
+    world.build("ODDS", "LUCK")
+    assert [row[3] for row in world.events("ODDS")] == ["not_applied", "not_applied"]
+    assert world.column("ODDS") == close_to(None, 0.01, 0.01)
+    assert [row[3] for row in world.events("LUCK")] == ["not_applied", "not_applied"]
+    assert world.column("LUCK") == close_to(None, -0.1, 0.0)
+
+
+def test_a_step_the_traded_price_neither_shows_nor_rules_out_gives_an_unknown_return(world):
+    d = DAYS
+    # Adjusted, 300 to 200; traded, 1 to 2: a 1:3 reverse split on a day of -33%, or none and +100%.
+    world.prices("HALF", [(d[0], 1, 300, 300), (d[1], 2, 200, 200), (d[2], 2.2, 220, 220)])
+    world.build("HALF")
+    assert world.events("HALF") == [(d[1], "split", None, "unknown", d[1], 1.0, None)]
+    assert world.column("HALF") == close_to(None, None, 0.1)
+
+
+def test_a_known_amount_stays_when_the_vendor_sends_the_event_again_without_one(world):
+    d = DAYS
+    # (99 + 1) / 100 - 1 = 0 and (80 + 21) / 100 - 1 = 1%.
+    world.prices("TINY", [(d[0], 100, 100, 99), (d[1], 99, 99, 99)])
+    world.event("TINY", d[1], "dividend", 1)
+    world.prices("SPIN", [(d[0], 100, 100, 79.208), (d[1], 80, 80, 80)])
+    world.event("SPIN", d[1], "spinoff", 0.5, "KIDA")
+    world.event("SPIN", d[1], "spinoffdividend", 21, "KIDA")
+    world.prices("SPLT", [(d[0], 100, 50, 50), (d[1], 50, 50, 50)])
+    world.event("SPLT", d[1], "split", 2)
+    world.build("TINY", "SPIN", "SPLT")
+    world.client.command("TRUNCATE TABLE actions")
+    world.event("TINY", d[1], "dividend", 0.0, sent="2024-02-01")
+    world.event("SPIN", d[1], "spinoff", 0.5, "KIDA", sent="2024-02-01")
+    world.event("SPLT", d[1], "split", None, sent="2024-02-01")
+    assert exact_returns.record(world.client, ["TINY", "SPIN", "SPLT"]) == 0
+    world.fill("TINY", "SPIN", "SPLT")
+    assert world.events("TINY") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None)]
+    assert world.events("SPIN") == [(d[1], "spinoff", 21.0, "applied", d[1], 1.0, None)]
+    assert world.events("SPLT") == [(d[1], "split", 2.0, "applied", d[1], 1.0, None)]
+    assert world.column("TINY") == close_to(None, 0.0)
+    assert world.column("SPIN") == close_to(None, 0.01)
+
+
+def test_dividends_divided_before_the_price_day_of_their_split_are_no_correction(world):
+    d = DAYS
+    world.prices("WAIT", [(d[0], 100, 100, 99), (d[1], 99, 99, 99), (d[2], 99, 99, 99)], sent=str(d[2]))
+    world.event("WAIT", d[1], "dividend", 1, sent=str(d[1]))
+    world.build("WAIT")
+    # The 2:1 split of d3 is listed and the dividend is divided by it, but d3 has no price yet. NEWD's
+    # dividend is first seen like that: $0.50 is $1 as paid.
+    world.event("WAIT", d[3], "split", 2, sent=str(d[3]))
+    world.event("WAIT", d[1], "dividend", 0.5, sent=str(d[3]))
+    world.prices("NEWD", [(d[0], 100, 100, 99), (d[1], 99, 99, 99), (d[2], 99, 99, 99)], sent=str(d[2]))
+    world.event("NEWD", d[3], "split", 2, sent=str(d[3]))
+    world.event("NEWD", d[1], "dividend", 0.5, sent=str(d[3]))
+    world.build("WAIT", "NEWD")
+    assert world.events("WAIT") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None)]
+    assert world.events("NEWD") == [(d[1], "dividend", 1.0, "applied", d[1], 2.0, None)]
+
+    for ticker in ("WAIT", "NEWD"):
+        world.prices(ticker, [(d[0], 100, 50, 49.5), (d[1], 99, 49.5, 49.5), (d[2], 99, 49.5, 49.5),
+                              (d[3], 49.5, 49.5, 49.5)], sent=str(d[4]))
+    world.build("WAIT", "NEWD")
+    assert world.events("WAIT") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None),
+                                    (d[3], "split", 2.0, "applied", d[3], 1.0, None)]
+    assert world.events("NEWD")[0] == (d[1], "dividend", 1.0, "applied", d[1], 2.0, None)
+    assert world.column("WAIT") == close_to(None, 0.0, 0.0, 0.0)
+
+
+def test_dividends_divided_the_day_before_their_split_are_no_correction(world):
+    d = DAYS
+    world.prices("EVES", [(d[0], 100, 100, 99), (d[1], 99, 99, 99), (d[20], 99, 99, 99)], sent=str(d[20]))
+    world.event("EVES", d[1], "dividend", 1, sent=str(d[1]))
+    world.build("EVES")
+    world.event("EVES", d[21], "split", 2, sent=str(d[20]))
+    world.event("EVES", d[1], "dividend", 0.5, sent=str(d[20]))
+    assert exact_returns.record(world.client, ["EVES"]) == 0
+    assert world.events("EVES") == [(d[1], "dividend", 1.0, "applied", d[1], 1.0, None)]
+
+
+def test_events_are_recorded_in_batches_of_stocks(world, monkeypatch):
+    d = DAYS
+    monkeypatch.setattr(exact_returns.component_fill, "BATCH_TICKERS", 2)
+    for ticker in ("AAA", "BBB", "CCC"):
+        world.prices(ticker, [(d[0], 100, 100, 99), (d[1], 99, 99, 99)])
+        world.event(ticker, d[1], "dividend", 1)
+    world.nightly()
+    meter = exact_returns.component_fill.Meter(world.client)
+    assert exact_returns.record(meter, ["AAA", "BBB", "CCC"]) == 3
+    assert len(meter.commands) == 6  # two batches of three statements
+
+
+def test_a_fill_past_the_ticker_limit_needs_the_approved_reason_even_in_several_runs(world, monkeypatch):
+    for ticker in ("AAA", "BBB", "CCC"):
+        world.prices(ticker, [(DAYS[0], 100, 100, 100), (DAYS[1], 101, 101, 101)])
+    monkeypatch.setattr(exact_returns, "UNAPPROVED_TICKERS", 2)
+    world.build("AAA", "BBB")
+    world.fill("BBB")  # built before: no more stocks than already there
+    with pytest.raises(SystemExit, match="3 stocks.*--approved"):
+        world.fill("CCC")
+    assert world.column("CCC") == []
+    monkeypatch.setattr("sigmarail.populate.DataPopulator", lambda: world.populator)
+    world.populator.build_id = new_build_id()
+    assert exact_returns.main(["build", "--tickers", "CCC", "--end-date", str(TODAY), "--approved", "a test"]) == 0
+    assert world.column("CCC") == close_to(None, 0.01)
 
 
 def test_recording_again_writes_nothing_and_a_row_without_a_price_is_replaced_by_a_marker(world):

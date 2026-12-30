@@ -4,6 +4,7 @@
 -- dividend again, divided by the split and rounded. A row here keeps the amount as paid. It is
 -- recorded once and stays when the vendor sends the same event again divided or rounded; a larger
 -- difference is a correction, which replaces the value and keeps the old one in previous_value.
+-- An event the vendor takes back stays as a row that is not used (status withdrawn or superseded).
 -- `sigmarail-exact-returns` fills it (src/sigmarail/exact_returns.py); no transform does. It holds
 -- amounts the vendor no longer sends, so it cannot be rebuilt from `actions`: back it up.
 CREATE TABLE IF NOT EXISTS checked_actions
@@ -12,7 +13,7 @@ CREATE TABLE IF NOT EXISTS checked_actions
     `date` Date COMMENT 'Event date from actions.date: the ex-date of a dividend or spinoff, the first day at the new share count for a split. For a split found only in the prices, the first trading day after it',
     `action` LowCardinality(String) COMMENT 'split, dividend or spinoff',
     `value` Nullable(Float64) COMMENT 'As paid. split: new shares per old share. dividend, spinoff: dollars per share held on that date, after a split of the same date. A spinoff is the sum over the companies spun off. NULL when unknown',
-    `status` LowCardinality(String) COMMENT 'applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out',
+    `status` LowCardinality(String) COMMENT 'applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out. withdrawn: the vendor no longer lists it, or its prices no longer show it. superseded: the same split is listed under another date. Neither of the last two is used',
     `reason` LowCardinality(String) COMMENT 'Why the row has its value and status',
     `vendor_value` Nullable(Float64) COMMENT 'The value actions held when the row was last written',
     `vendor_sent` Nullable(Date) COMMENT 'The day of actions.lastupdated for vendor_value; NULL for a split found only in the prices',
@@ -62,6 +63,6 @@ FROM
         groupUniqArray(toString(status)) AS statuses,
         any(closeunadj) AS price
     FROM checked_actions FINAL
-    WHERE status != 'not_applied'
+    WHERE status IN ('applied', 'unknown')
     GROUP BY ticker, trade_date
 );
