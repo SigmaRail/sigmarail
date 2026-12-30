@@ -130,6 +130,20 @@ def test_a_chunk_delete_is_one_mutation_and_removes_the_same_rows(client, partit
     assert len(sent) == 1 and _mutations(client, "t") == 1
 
 
+def test_a_table_of_many_parts_gets_a_delete_for_each_month_and_keeps_the_same_rows(client, monkeypatch):
+    # With the part limit at zero the table counts as one of many parts (#1531).
+    monkeypatch.setattr(lineage, "SPLIT_DELETE_PARTS", 0)
+    _table(client, "t", True)
+    sent = []
+    driver = _driver(client, sent)
+    node = _node("t")
+    driver._delete_rows(node, driver._not_rewritten(node, "date >= '2024-01-01'"))
+    # The same rows are left as after the one delete over the table.
+    assert _left(client, "t") == A_REWRITTEN + [("C", date(2024, 3, 4), 7)]
+    assert [x[:40] for x in sent] == [f"DELETE FROM `t` IN PARTITION ID '2024{m}'" for m in ("01", "02", "03")]
+    assert _mutations(client, "t") == 3
+
+
 @pytest.mark.parametrize("partitioned, delete", [
     # The orphans' rows are in January and March: one DELETE over the table.
     (True, "DELETE FROM `t` WHERE "),
