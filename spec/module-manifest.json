@@ -371,6 +371,24 @@
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
     {
+      "dataset_id": "sigmarail.core.daily_total_return",
+      "table": "daily_total_return",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
       "dataset_id": "sigmarail.core.daily_valuation",
       "table": "daily_valuation",
       "frequency": "unspecified",

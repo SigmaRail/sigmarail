@@ -4,6 +4,7 @@
     "breadth_mcclellan_daily",
     "ema_daily",
     "ema_weekly",
+    "daily_total_return",
     "daily_valuation",
     "factor_residuals",
     "group_strength_daily",
@@ -194,6 +195,7 @@
     "tickers"
   ],
   "reference_tables": [
+    "checked_actions",
     "security_type_map"
   ],
   "schema_files": [
@@ -266,7 +268,9 @@
     "210-schema-screen_metrics.sql",
     "211-schema-build_state.sql",
     "212-schema-ema_daily.sql",
-    "213-schema-ema_weekly.sql"
+    "213-schema-ema_weekly.sql",
+    "216-schema-checked_actions.sql",
+    "217-schema-daily_total_return.sql"
   ],
   "source_metadata_check": "Every included transform COMMENT source list matches physical SQL table references; unresolved relations block manifest generation.",
   "support_views": [
@@ -3607,6 +3611,159 @@
         "tickers"
       ],
       "transform_id": "sigmarail.transform.broad_market_constituents"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "reference_source",
+          "comment": "Ticker symbol",
+          "id": "sigmarail.field.checked_actions.ticker.ticker",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "Event date from actions.date: the ex-date of a dividend or spinoff, the first day at the new share count for a split. For a split found only in the prices, the first trading day after it",
+          "id": "sigmarail.field.checked_actions.date.date",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "split, dividend or spinoff",
+          "id": "sigmarail.field.checked_actions.action.action",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "action",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "As paid. split: new shares per old share. dividend, spinoff: dollars per share held on that date, after a split of the same date. A spinoff is the sum over the companies spun off. NULL when unknown",
+          "id": "sigmarail.field.checked_actions.value.value",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "value",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL. not_applied: the traded prices contradict it, so it is left out",
+          "id": "sigmarail.field.checked_actions.status.status",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "status",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "Why the row has its value and status",
+          "id": "sigmarail.field.checked_actions.reason.reason",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "reason",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "The value actions held when the row was last written",
+          "id": "sigmarail.field.checked_actions.vendor_value.vendor_value",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "vendor_value",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "The day of actions.lastupdated for vendor_value; NULL for a split found only in the prices",
+          "id": "sigmarail.field.checked_actions.vendor_sent.vendor_sent",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "vendor_sent",
+          "type": "Nullable(Date)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "What vendor_value was multiplied by to get the amount as paid: the product of the splits after the event, up to vendor_sent. 1 for a split",
+          "id": "sigmarail.field.checked_actions.split_factor.split_factor",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "split_factor",
+          "type": "Float64"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "The value before the last correction; NULL when never corrected",
+          "id": "sigmarail.field.checked_actions.previous_value.previous_value",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "previous_value",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "The first trading day of the ticker on or after date: the day whose return holds the event",
+          "id": "sigmarail.field.checked_actions.trade_date.trade_date",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "trade_date",
+          "type": "Date"
+        },
+        {
+          "classification": "reference_source",
+          "comment": "daily_prices.closeunadj on trade_date",
+          "id": "sigmarail.field.checked_actions.closeunadj.closeunadj",
+          "lineage_method": "security-type mapping table, versioned in the schema (ADR 0135)",
+          "lineage_roots": [
+            "checked_actions"
+          ],
+          "name": "closeunadj",
+          "type": "Float64"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "When the row was written; the version of the row",
+          "id": "sigmarail.field.checked_actions.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        }
+      ],
+      "direct_inputs": [],
+      "kind": "reference_source",
+      "name": "checked_actions",
+      "schema_file": "src/sigmarail/sql/schema/216-schema-checked_actions.sql",
+      "sharadar_roots": [
+        "checked_actions"
+      ]
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
@@ -8461,6 +8618,269 @@
         "tickers"
       ],
       "transform_id": "sigmarail.transform.daily_prices"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "Ticker symbol",
+          "id": "sigmarail.field.daily_total_return.ticker.ticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date: a row of daily_prices",
+          "id": "sigmarail.field.daily_total_return.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Total return from the previous trading day's close, as a fraction: (split ratio x closeunadj + cash per share) / previous closeunadj - 1. NULL on the first day, after a gap of more than 400 days, and when an event of the day has no known value",
+          "id": "sigmarail.field.daily_total_return.total_return.total_return",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close",
+          "id": "sigmarail.field.daily_total_return.openadj.openadj",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "openadj",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close",
+          "id": "sigmarail.field.daily_total_return.highadj.highadj",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "highadj",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close",
+          "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "lowadj",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "closeunadj times the price_factor of every later event. NULL before an event with no known value",
+          "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "closeadj",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "5-session total return, as a fraction. NULL when the earlier row is missing or more than 400 days back, or an event between has no known value",
+          "id": "sigmarail.field.daily_total_return.total_return_5d.total_return_5d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_5d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "10-session total return; NULL as for total_return_5d",
+          "id": "sigmarail.field.daily_total_return.total_return_10d.total_return_10d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_10d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "21-session total return; NULL as for total_return_5d",
+          "id": "sigmarail.field.daily_total_return.total_return_1m.total_return_1m",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_1m",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "63-session total return; NULL as for total_return_5d",
+          "id": "sigmarail.field.daily_total_return.total_return_3m.total_return_3m",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_3m",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "126-session total return; NULL as for total_return_5d",
+          "id": "sigmarail.field.daily_total_return.total_return_6m.total_return_6m",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_6m",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "252-session total return; NULL as for total_return_5d",
+          "id": "sigmarail.field.daily_total_return.total_return_1y.total_return_1y",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "total_return_1y",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "When the row was written; the version of the row",
+          "id": "sigmarail.field.daily_total_return.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.daily_total_return.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "1 marks a key the ticker no longer has: FINAL leaves the row out",
+          "id": "sigmarail.field.daily_total_return.is_deleted.is_deleted",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "is_deleted",
+          "type": "UInt8"
+        }
+      ],
+      "direct_inputs": [
+        "daily_prices",
+        "checked_actions"
+      ],
+      "kind": "derived",
+      "name": "daily_total_return",
+      "schema_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
+      "sharadar_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.daily_total_return"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
