@@ -560,6 +560,24 @@ def test_a_rerun_keeps_every_snapshot_row(monkeypatch):
                    or c.startswith("DELETE FROM ticker_classification_daily") for c in table.commands)
 
 
+@pytest.mark.parametrize("snapshot, restamped", [
+    (True, {}),
+    (False, {"ticker_classification_daily": [(date(2026, 12, 1), date(2026, 12, 7))]}),
+])
+def test_a_piece_before_the_chunk_is_restamped_and_recorded_except_in_a_snapshot(monkeypatch, snapshot, restamped):
+    """The ticker gate check reads ``restamped``: there a build_id doesn't show who wrote a row (#1681)."""
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=snapshot)
+    driver.restamped = {}
+    monkeypatch.setattr(lineage.Driver, "_written_range",
+                        lambda self, node, chunk: Chunk(date(2026, 12, 1), chunk.end))
+    monkeypatch.setattr(lineage.Driver, "_recorded", lambda self, *a: {})
+    table.rows = [(date(2026, 12, 10), 1)] * 5
+    driver._build_chunk(node, [], CATCH_UP)
+    assert driver.restamped == restamped
+    assert len([c for c in table.commands if c.startswith("ALTER TABLE")]) == len(restamped)
+
+
 def test_a_short_snapshot_of_the_newest_date_fails_the_run(monkeypatch):
     # 12-07 on staging: 3 rows where about 12,000 tickers were expected.
     table = SnapshotTable([(date(2026, 12, 7), 1)] * 3, newest=date(2026, 12, 7), tickers=12_000)

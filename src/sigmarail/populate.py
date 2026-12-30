@@ -1876,8 +1876,7 @@ class DataPopulator:
                 self._verify_screener_price_tech_coverage(
                     end_date, tickers=getattr(self, '_manual_scope', None)
                 )
-            limited = bool(explicit_start or self._manual_scope)
-            self._check_ticker_gate(_to_date(explicit_start or self.FULL_HISTORY_START) if limited else None)
+            self._check_ticker_gate(limited=bool(explicit_start or self._manual_scope))
             self._refresh_screens()
 
             logger.info("Metrics population process finished.")
@@ -1978,7 +1977,7 @@ class DataPopulator:
                 history=True, whole=whole))
 
         held: Optional[HistoryNeedsApproval] = None
-        limited_from: Optional[date] = None  # the first day of a run limited to some dates or tickers
+        limited = recent  # to some dates or tickers
         recorded = True
         with lineage.populate_lock(self._lineage_lock_path()):
             effective = lineage.effective_today(self.client, today)
@@ -1992,12 +1991,11 @@ class DataPopulator:
                 if manual:
                     start = _to_date(start_date or self.FULL_HISTORY_START)
                     scope = getattr(self, "_manual_scope", None)
-                    limited_from = start if start_date or scope else None
+                    limited = bool(start_date or scope)
                     driver.run(manual=(start, _to_date(end_date), scope))
                 elif recent:
                     since = lineage.recent_start(self.client, driver.nodes, log, self._populate_query_settings())
                     log(f"🧭 Recent run: stale pieces from {since} on; older ones wait for the history run")
-                    limited_from = since
                     driver.run(since=since)
                 else:
                     limit = _HistoryLimit(log, self._retrying_client()) if history else None
@@ -2027,7 +2025,7 @@ class DataPopulator:
         self._report_unmapped_sp500(spec.target for spec in specs)
         if any(spec.target == 'screener_price_tech_daily' for spec in specs):
             self._verify_screener_price_tech_coverage(end_date, tickers=getattr(self, '_manual_scope', None))
-        self._check_ticker_gate(limited_from)
+        self._check_ticker_gate(limited=limited, restamped=driver.restamped)
         self._refresh_screens()
         logger.info("Metrics population process finished (lineage).")
         return True
@@ -2756,7 +2754,7 @@ class DataPopulator:
                 f"missing_tickers={int(missing)}, extra_tickers={int(extra)}"
             )
 
-    def _check_ticker_gate(self, limited_from: Optional[date] = None) -> None:
+    def _check_ticker_gate(self, *, limited: bool = False, restamped=None) -> None:
         """Report the ticker gate and fail the run when a derived table holds what it excludes.
 
         ADR 0135 rules 4, 5 and 8: the report lists tickers with no ticker-list entry, categories
@@ -2765,10 +2763,14 @@ class DataPopulator:
         A table on hold is not checked: no populate writes it, so its rows cannot be put right by
         another run. The log names each one.
 
-        ``limited_from`` is the first day of a run limited to some dates or tickers (``--recent``,
-        ``--start-date``, ``--tickers``). Such a run can't remove every excluded row, so it fails
-        only for those it wrote itself and reports the rest. Otherwise one newly held-out ticker
-        would fail every ``--recent``, and the history run that removes its rows would never start.
+        ``limited`` is a run limited to some dates or tickers (``--recent``, ``--start-date``,
+        ``--tickers``). Such a run can't remove every excluded row, so it fails only for those it
+        wrote itself and reports the rest. Otherwise one newly held-out ticker would fail every
+        ``--recent``, and the history run that removes its rows would never start.
+
+        Every run treats :attr:`SNAPSHOT_TABLES` that way: no run removes their rows, so an old
+        one would fail each full and history run after it had rebuilt everything. ``restamped`` is
+        the lineage driver's, where a ``build_id`` doesn't show who wrote a row.
         """
         specs = [spec for spec in discover_transform_specs(modules=self.modules) if spec.target]
         targets = {spec.target for spec in specs if not self._spec_on_hold(spec)}
@@ -2776,7 +2778,7 @@ class DataPopulator:
             line = f"{table} is on hold, so the ticker gate check leaves it out."
             logger.info(line)
             print(line, flush=True)
-        run = ticker_gate.LimitedRun(self.build_id, limited_from) if limited_from else None
+        run = ticker_gate.GateRun(self.build_id, limited, frozenset(self.SNAPSHOT_TABLES), restamped or {})
         message = ticker_gate.report_and_guard(self.client, targets, write=False, run=run)  # written at the start
         if message:
             raise RuntimeError(message)

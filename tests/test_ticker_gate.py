@@ -8,19 +8,22 @@ tables for the guard. The gate is the schema file as written, with mapping versi
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from sigmarail import database, fingerprints, ticker_gate
+from sigmarail import database, fingerprints, lineage, populate, ticker_gate
 from sigmarail.lineage import code_fingerprint
-from sigmarail.populate import DataPopulator
+from sigmarail.populate import DataPopulator, discover_transform_specs
 from sigmarail.sql_script import split_sql_statements
 from sigmarail_spec.lang.point_in_time import POINT_IN_TIME, shipped_transforms
 from tests.support.ticker_gate import GATE_FILE, gate_sql, gate_statements, gate_write_sql, raw_table_ddl
@@ -420,13 +423,13 @@ def test_the_guard_counts_held_out_tickers_and_window_rows_in_each_derived_table
     # derived_x: WRT and GHOST held out (GHOST's two rows count once); MRG on 14 September and
     # SPL on 2 January are inside their windows. SPL on 1 June is its merger date: admitted.
     assert counts == [
-        ticker_gate.GuardCount("derived_clean", 0, 0),
-        ticker_gate.GuardCount("derived_nodate", 0, 0),
-        ticker_gate.GuardCount("derived_x", 2, 2),
+        ticker_gate.GuardCount("derived_clean", 0, 0, 0),
+        ticker_gate.GuardCount("derived_nodate", 0, 0, 0),
+        ticker_gate.GuardCount("derived_x", 2, 3, 2),
     ]
     assert ticker_gate.guard_message(counts) == (
         "The populate failed the ticker gate check: 1 derived table holds rows the gate excludes: "
-        "derived_x (2 held-out tickers, 2 rows in a shell window). Rebuild each table named, or "
+        "derived_x (2 held-out tickers with 3 rows, 2 rows in a shell window). Rebuild each table named, or "
         "delete its held-out rows, then run the populate again."
     )
     assert ticker_gate.guard_message(counts[:2]) is None
@@ -458,10 +461,10 @@ SHELL_WEEKS = [
 def test_the_guard_counts_a_weekly_row_only_when_its_whole_week_is_in_the_window(table):
     """ADR 0135 rule 8: the merger week's row, dated a Monday inside the window, is kept."""
     kept = LocalClient(_world() + WEEKLY.format(name=table, rows=_values(KEPT_WEEKS)))
-    assert ticker_gate.guard_counts(kept, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 0)]
+    assert ticker_gate.guard_counts(kept, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 0, 0)]
 
     both = LocalClient(_world() + WEEKLY.format(name=table, rows=_values(KEPT_WEEKS + SHELL_WEEKS)))
-    assert ticker_gate.guard_counts(both, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 3)]
+    assert ticker_gate.guard_counts(both, [(table, True)]) == [ticker_gate.GuardCount(table, 0, 0, 3)]
 
 
 @needs_local
@@ -470,7 +473,7 @@ def test_the_guard_counts_a_daily_row_on_the_merger_weeks_monday():
     # counts with the three shell weeks' Mondays.
     daily = LocalClient(_world() + WEEKLY.format(name="derived_daily", rows=_values(KEPT_WEEKS + SHELL_WEEKS)))
     assert ticker_gate.guard_counts(daily, [("derived_daily", True)]) == [
-        ticker_gate.GuardCount("derived_daily", 0, 4)
+        ticker_gate.GuardCount("derived_daily", 0, 0, 4)
     ]
 
 
@@ -497,17 +500,18 @@ def test_the_week_dated_tables_are_the_ticker_tables_whose_date_is_a_weeks_monda
 
 
 def test_the_guard_message_names_every_failing_table():
-    counts = [ticker_gate.GuardCount("a", 1, 0), ticker_gate.GuardCount("b", 0, 3), ticker_gate.GuardCount("c", 0, 0)]
+    counts = [ticker_gate.GuardCount("a", 1, 1, 0), ticker_gate.GuardCount("b", 0, 0, 3),
+              ticker_gate.GuardCount("c", 0, 0, 0)]
     assert ticker_gate.guard_message(counts) == (
         "The populate failed the ticker gate check: 2 derived tables hold rows the gate excludes: "
-        "a (1 held-out ticker, 0 rows in a shell window); b (0 held-out tickers, 3 rows in a shell "
-        "window). Rebuild each table named, or delete its held-out rows, then run the populate again."
+        "a (1 held-out ticker with 1 row, 0 rows in a shell window); b (0 held-out tickers with 0 rows, 3 rows "
+        "in a shell window). Rebuild each table named, or delete its held-out rows, then run the populate again."
     )
 
 
 @needs_local
 def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
-    # daily_metrics is a transform target; a warrant's row in it fails the run.
+    # daily_metrics is a transform target; a warrant's row in it fails the run, whichever run wrote it.
     world = _world() + (
         "CREATE TABLE daily_metrics (ticker String, date Date) ENGINE = MergeTree ORDER BY ticker;\n"
         "INSERT INTO daily_metrics VALUES ('AAA','2021-01-04'),('WRT','2021-01-04');\n"
@@ -515,11 +519,12 @@ def test_the_populate_fails_when_a_transform_target_holds_a_held_out_ticker():
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = LocalClient(world)
     pop.modules = []
+    pop.build_id = 7
     with pytest.raises(RuntimeError) as failed:
         pop._check_ticker_gate()
     assert str(failed.value) == (
         "The populate failed the ticker gate check: 1 derived table holds rows the gate excludes: "
-        "daily_metrics (1 held-out ticker, 0 rows in a shell window). Rebuild each table named, or "
+        "daily_metrics (1 held-out ticker with 1 row, 0 rows in a shell window). Rebuild each table named, or "
         "delete its held-out rows, then run the populate again."
     )
 
@@ -535,6 +540,7 @@ def test_the_populate_leaves_a_table_on_hold_out_of_the_check_and_says_so(capsys
     pop = DataPopulator.__new__(DataPopulator)
     pop.client = LocalClient(_world() + held)
     pop.modules = []
+    pop.build_id = 7
     pop._check_ticker_gate()
     assert "screener_vcp_pivot_daily is on hold, so the ticker gate check leaves it out." in capsys.readouterr().out
 
@@ -546,55 +552,191 @@ def test_the_populate_leaves_a_table_on_hold_out_of_the_check_and_says_so(capsys
         pop._check_ticker_gate()
 
 
-# derived_run on a limited run's build 7 from 4 January 2021: that run wrote two warrant rows and one
-# shell-window row. The rest are build 5's, or are dated before the start.
-LIMITED = """
+# Tables of a run whose build is 7. Build 5 is an earlier run's: it left three excluded rows, a
+# warrant's, an unlisted ticker's and one in MRG's shell window. MRG's merger was on 15 September.
+RUN = 7
+BUILT = """
 CREATE TABLE {name} (ticker String, date Date, build_id UInt64) ENGINE = MergeTree ORDER BY (ticker, date);
-INSERT INTO {name} VALUES ('AAA','2021-01-04',7),('WRT','2021-01-01',7),('WRT','2021-01-04',5),
-  ('GHOST','2021-01-05',5),('MRG','2021-09-13',5){own};
+INSERT INTO {name} VALUES ('AAA','2021-01-04',7),('MRG','2021-09-20',7),('WRT','2021-01-04',5),
+  ('GHOST','2021-01-05',5),('MRG','2021-09-06',5){own};
 """
-OWN_ROWS = ",('WRT','2021-01-05',7),('WRT','2021-01-06',7),('MRG','2021-09-14',7)"
-LIMITED_RUN = (7, date(2021, 1, 4))
+#: Two warrant rows, the first dated the January before the others, and one shell-window row.
+OWN_ROWS = ",('WRT','2020-01-06',7),('WRT','2021-01-11',7),('MRG','2021-08-30',7)"
+UNDATED = """
+CREATE TABLE sp500_membership_periods (ticker String, build_id UInt64) ENGINE = MergeTree ORDER BY ticker;
+INSERT INTO sp500_membership_periods VALUES ('AAA',7),('WRT',5),('GHOST',7);
+"""
+SNAPSHOT = "ticker_classification_daily"
+LEFT_ROWS = "(2 held-out tickers with 2 rows, 1 row in a shell window)"
+SNAPSHOT_KEPT = (
+    f"Ticker gate check: 1 snapshot table holds rows the gate excludes: {SNAPSHOT} {LEFT_ROWS}. A snapshot is "
+    "written once and no run rebuilds or deletes it, so rows from earlier runs do not fail this one. They stay "
+    "until the owner approves removing them."
+)
+WROTE = (
+    "The populate failed the ticker gate check: this run wrote rows the gate excludes: {tables}. The transform of "
+    "each table named does not apply the ticker gate: correct it, then run the populate again."
+)
 
 
-@needs_local
-def test_the_guard_counts_the_excluded_rows_a_limited_run_wrote_from_its_start_on():
-    weekly = sorted(ticker_gate.WEEK_DATED_TABLES)[0]
-    client = LocalClient(_world() + LIMITED.format(name="derived_run", own=OWN_ROWS)
-                         + LIMITED.format(name=weekly, own=OWN_ROWS))
-    tables = [("derived_nodate", False), ("derived_run", True), ("derived_x", True), (weekly, True)]
-    counts = ticker_gate.guard_counts(client, tables, ticker_gate.LimitedRun(*LIMITED_RUN))
-    # derived_nodate has no date, derived_x no build_id, and a weekly row's build can be another run's.
-    assert [(c.table, c.held_out_tickers, c.written_rows) for c in counts] == [
-        ("derived_nodate", 0, 0), ("derived_run", 2, 3), ("derived_x", 2, 0), (weekly, 2, 0)]
+def _built(name: str, own: str = "") -> str:
+    return BUILT.format(name=name, own=own)
 
 
-def _limited_populator(own: str) -> DataPopulator:
+def _gate_populator(*tables: str) -> DataPopulator:
     pop = DataPopulator.__new__(DataPopulator)
-    pop.client = LocalClient(_world() + LIMITED.format(name="daily_metrics", own=own))
+    pop.client = LocalClient(_world() + "".join(tables))
     pop.modules = []
-    pop.build_id = LIMITED_RUN[0]
+    pop.build_id = RUN
     return pop
+
+
+def _failure(pop: DataPopulator, **run) -> str:
+    with pytest.raises(RuntimeError) as failed:
+        pop._check_ticker_gate(**run)
+    return str(failed.value)
 
 
 @needs_local
 def test_a_limited_run_reports_the_excluded_rows_of_earlier_runs_and_passes(capsys):
-    _limited_populator("")._check_ticker_gate(LIMITED_RUN[1])
+    _gate_populator(_built("daily_metrics"))._check_ticker_gate(limited=True)
     assert (
-        "Ticker gate check: 1 derived table holds rows the gate excludes: daily_metrics (2 held-out tickers, "
-        "1 row in a shell window). This run was limited to some dates or tickers, so rows from earlier runs do "
+        f"Ticker gate check: 1 derived table holds rows the gate excludes: daily_metrics {LEFT_ROWS}. "
+        "This run was limited to some dates or tickers, so rows from earlier runs do "
         "not fail it. The next history run or full populate rebuilds what is stale and fails on any that are left."
     ) in capsys.readouterr().out
 
 
 @needs_local
-def test_a_limited_run_fails_for_the_excluded_rows_it_wrote():
-    with pytest.raises(RuntimeError) as failed:
-        _limited_populator(OWN_ROWS)._check_ticker_gate(LIMITED_RUN[1])
-    assert str(failed.value) == (
-        "The populate failed the ticker gate check: this run wrote rows the gate excludes: daily_metrics (3 rows). "
-        "The transform of each table named does not apply the ticker gate: correct it, then run the populate again."
-    )
+@pytest.mark.parametrize("table", ["daily_metrics", "weekly_metrics"])
+def test_a_limited_run_fails_for_every_excluded_row_it_wrote_whatever_its_date(table):
+    """All three of its rows count, in a daily and in a weekly table; the earlier run's three do not."""
+    assert _failure(_gate_populator(_built(table, OWN_ROWS)), limited=True) == WROTE.format(tables=f"{table} (3 rows)")
+
+
+@needs_local
+def test_a_limited_run_fails_for_an_excluded_row_it_wrote_to_a_table_without_a_date():
+    message = _failure(_gate_populator(UNDATED), limited=True)
+    assert message == WROTE.format(tables="sp500_membership_periods (1 row)")
+
+
+@needs_local
+def test_a_weekly_row_a_limited_run_wrote_in_the_mergers_week_is_not_excluded():
+    # Dated Monday 13 September, inside the window, but built from Wednesday's merger on.
+    _gate_populator(_built("weekly_metrics", ",('MRG','2021-09-13',7)"))._check_ticker_gate(limited=True)
+
+
+@needs_local
+def test_rows_the_driver_restamped_are_reported_and_do_not_fail_a_limited_run(capsys):
+    """The driver gave the January 2020 piece of weekly_metrics this run's build_id: its warrant row can
+    be an earlier run's. The other two rows, and the same stretch of another table, still count."""
+    restamped = {"weekly_metrics": [(date(2020, 1, 1), date(2020, 1, 31))]}
+    pop = _gate_populator(_built("weekly_metrics", OWN_ROWS), _built("daily_metrics", OWN_ROWS))
+    assert _failure(pop, limited=True, restamped=restamped) == WROTE.format(
+        tables="daily_metrics (3 rows); weekly_metrics (2 rows)")
+
+    only = _gate_populator(_built("weekly_metrics", ",('WRT','2020-01-06',7)"))
+    capsys.readouterr()
+    only._check_ticker_gate(limited=True, restamped=restamped)
+    assert "weekly_metrics (2 held-out tickers with 3 rows, 1 row in a shell window)" in capsys.readouterr().out
+
+
+def test_every_table_with_a_ticker_that_a_transform_writes_shows_which_run_wrote_a_row():
+    """Without a ``build_id`` a limited run could not be failed for a row it wrote (rule 8)."""
+    targets = {spec.target for spec in discover_transform_specs() if spec.target}
+    tables = {name: columns for name, columns in _schema_tables().items()
+              if name in targets and re.search(r"^\s*`?ticker`?\s", columns, re.M)}
+    assert SNAPSHOT in tables and "sp500_membership_periods" in tables
+    assert [name for name, columns in tables.items() if not re.search(r"\bbuild_id\b", columns)] == []
+
+
+# --- a history run and the snapshot table (#1681) --------------------------------------------------
+
+@pytest.fixture
+def history_run(monkeypatch, tmp_path):
+    """``run(*tables)``: the real ``main()`` of a history run whose transforms wrote ``tables``.
+
+    Returns its exit code, whether it refreshed the screens, and its last line's outcome and error in
+    populate-runs.jsonl. The transforms and the source fingerprints are left out; the gate check is
+    the real one, on ``clickhouse local``."""
+    class Driver:
+        nodes, results = [], []
+
+        def __init__(self, *args, **kwargs):
+            self.restamped = {}
+
+        def plan(self):
+            return []
+
+        def run(self, admit=None):
+            pass
+
+        def rollover(self):
+            pass
+
+    monkeypatch.setenv("SIGMARAIL_SKIP_SCHEMA", "1")
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    monkeypatch.delenv("SIGMARAIL_OWNER_APPROVED_REBUILD", raising=False)
+    monkeypatch.setattr(populate, "process_shared_args", lambda args: None)
+    monkeypatch.setattr(fingerprints, "table_exists", lambda *args: True)
+    monkeypatch.setattr(lineage, "effective_today", lambda client, today: today)
+    monkeypatch.setattr(lineage, "populate_lock", lambda path: nullcontext())
+    monkeypatch.setattr(lineage, "drop_unscheduled_state", lambda *args: None)
+    monkeypatch.setattr(lineage, "Driver", Driver)
+    monkeypatch.setattr(sys, "argv", ["sigmarail-populate", "--metrics", "all", "--lineage", "--history"])
+
+    def run(*tables):
+        pop = _gate_populator(*tables)
+        refreshed = []
+        spec = next(s for s in discover_transform_specs() if s.target == SNAPSHOT)
+        pop.fingerprint_sources = lambda today=None, write_gate=False: []
+        pop._get_transform_specs = lambda metrics=None: [spec]
+        pop._get_all_derived_tables = lambda: [SNAPSHOT]
+        pop._retrying_client = lambda: pop.client
+        pop._lineage_lock_path = lambda: None
+        for name in ("_register_scheduled_views", "_warn_on_empty_targets", "_report_unmapped_sp500"):
+            setattr(pop, name, lambda *args: None)
+        pop._view_bodies = dict
+        pop._refresh_screens = lambda: refreshed.append(True)
+        monkeypatch.setattr(populate, "DataPopulator", lambda *args, **kwargs: pop)
+        code = populate.main()
+        last = json.loads((tmp_path / "populate-runs.jsonl").read_text().splitlines()[-1])
+        return code, refreshed, last["outcome"], last["error"]
+
+    return run
+
+
+@needs_local
+def test_a_history_run_completes_with_the_old_snapshot_rows_of_a_held_out_ticker(history_run, capsys):
+    assert history_run(_built(SNAPSHOT)) == (0, [True], "completed", None)
+    assert SNAPSHOT_KEPT in capsys.readouterr().out
+
+
+@needs_local
+def test_a_history_run_fails_for_an_excluded_snapshot_row_it_wrote(history_run):
+    message = WROTE.format(tables=f"{SNAPSHOT} (3 rows)")
+    assert history_run(_built(SNAPSHOT, OWN_ROWS)) == (1, [], "failed", message)
+
+
+@needs_local
+@pytest.mark.parametrize("own, second", [("", ""), (OWN_ROWS, " " + WROTE.format(tables=f"{SNAPSHOT} (3 rows)"))],
+                         ids=["old snapshot rows", "snapshot rows it wrote"])
+def test_a_history_run_fails_for_any_excluded_row_in_a_table_it_can_rebuild(history_run, own, second):
+    """The snapshot's old rows are left out of the reason; the ones the run wrote are a second reason."""
+    assert history_run(_built("daily_metrics"), _built(SNAPSHOT, own)) == (1, [], "failed", (
+        "The populate failed the ticker gate check: 1 derived table holds rows the gate excludes: "
+        f"daily_metrics {LEFT_ROWS}. Rebuild each table named, or delete its held-out rows, then run "
+        "the populate again.") + second)
+
+
+@needs_local
+def test_a_limited_run_reports_old_snapshot_rows_and_fails_for_the_ones_it_wrote(capsys):
+    _gate_populator(_built(SNAPSHOT))._check_ticker_gate(limited=True)
+    out = capsys.readouterr().out
+    assert SNAPSHOT_KEPT in out
+    assert "The next history run" not in out, "no run removes a snapshot's rows"
+    message = _failure(_gate_populator(_built(SNAPSHOT, OWN_ROWS)), limited=True)
+    assert message == WROTE.format(tables=f"{SNAPSHOT} (3 rows)")
 
 
 # --- every populate runs the report and guard (rules 4, 5 and 8) ----------------------------------
@@ -642,30 +784,34 @@ def run_db(sigmarail_clickhouse_service, tmp_path, monkeypatch):
     admin.close()
 
 
-def _assert_the_populate_fails_the_gate_check(client, *, lineage: bool):
+def _run_populator(client) -> DataPopulator:
     pop = DataPopulator()
     pop.client = client
     pop._refresh_client = lambda: None  # keep this database's client
     pop._lineage_today = date(2024, 12, 31)
+    return pop
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("lineage_run", [False, True], ids=["refresh plan", "lineage"])
+def test_a_populate_judges_old_snapshot_rows_apart_from_a_table_it_can_rebuild(run_db, capsys, lineage_run):
+    options = {"end_date": "2024-12-31", "metrics_to_process": ["daily_prices"], "lineage": lineage_run}
+    assert _run_populator(run_db).populate_metrics(**options)
+    assert (f"1 snapshot table holds rows the gate excludes: {SNAPSHOT} (1 held-out ticker with 1 row, 0 rows in "
+            "a shell window).") in capsys.readouterr().out
+    # The stock's price is built, the warrant's is not, and the warrant's old snapshot row stays.
+    assert run_db.query("SELECT ticker, date, close FROM daily_prices FINAL").result_rows == [("AAA", RUN_DAY, 10.0)]
+    assert run_db.query(f"SELECT ticker FROM {SNAPSHOT} ORDER BY ticker").result_rows == [("AAA",), ("WRT",)]
+
+    # The same row in daily_metrics, which a run can rebuild, fails the run.
+    run_db.command(f"INSERT INTO daily_metrics (ticker, date) VALUES ('WRT','{RUN_DAY}')")
     with pytest.raises(RuntimeError) as failed:
-        pop.populate_metrics(end_date="2024-12-31", metrics_to_process=["daily_prices"], lineage=lineage)
+        _run_populator(run_db).populate_metrics(**options)
     assert str(failed.value) == (
         "The populate failed the ticker gate check: 1 derived table holds rows the gate excludes: "
-        "ticker_classification_daily (1 held-out ticker, 0 rows in a shell window). Rebuild each table "
-        "named, or delete its held-out rows, then run the populate again."
+        "daily_metrics (1 held-out ticker with 1 row, 0 rows in a shell window). Rebuild each table named, or "
+        "delete its held-out rows, then run the populate again."
     )
-    # The run got past its transforms: the stock's price is built, the warrant's is not.
-    assert client.query("SELECT ticker, date, close FROM daily_prices FINAL").result_rows == [("AAA", RUN_DAY, 10.0)]
-
-
-@pytest.mark.integration
-def test_a_refresh_plan_populate_fails_when_a_derived_table_holds_a_held_out_ticker(run_db):
-    _assert_the_populate_fails_the_gate_check(run_db, lineage=False)
-
-
-@pytest.mark.integration
-def test_a_lineage_populate_fails_when_a_derived_table_holds_a_held_out_ticker(run_db):
-    _assert_the_populate_fails_the_gate_check(run_db, lineage=True)
 
 
 _GATE_TEXT = """
