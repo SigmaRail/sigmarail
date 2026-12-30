@@ -80,7 +80,8 @@ cd "$PROJECT_ROOT" || {
 
 # sigmarail-populate exits 75 when another populate holds its lock: a skip, not a failure.
 POPULATE_LOCK_HELD=75
-# It exits 76 when the history run needs the owner's approval: it was too large to start, or stopped at its limit.
+# It exits 76 when the history run needs the owner's approval: it would pass its limit, an earlier hold
+# stands, or the run records cannot be read.
 HISTORY_HELD=76
 
 # run_step [--lock-held-skips] LABEL COMMAND...: with --lock-held-skips (the populate steps only),
@@ -107,7 +108,7 @@ run_step() {
     return "$status"
   fi
   if [[ $skips_on_lock -eq 1 && $status -eq $HISTORY_HELD ]]; then
-    log "Held: $label, because it needs the owner's approval. The counts are above."
+    log "Held: $label, because it needs the owner's approval. The reason and the counts are above."
     return "$status"
   fi
   log_error "Failed: $label (exit $status)"
@@ -174,8 +175,8 @@ if [[ $populate_status -ne 0 ]]; then
   exit 2
 fi
 
-# History last, and only after a recent run that finished, so nothing above waits for it. Too large
-# a rebuild is held for the owner's approval, which does not make the night a failure.
+# History last, and only after a recent run that finished, so nothing above waits for it. A
+# rebuild held for the owner's approval does not make the night a failure.
 log "Recent dates are up to date; starting the history run."
 run_step --lock-held-skips "Derived history rebuild" "${POPULATE_COMMAND[@]}" --history --metrics all --mode prod
 history_status=$?
@@ -192,7 +193,7 @@ fi
 
 log "=== SigmaRail daily update completed successfully ==="
 if [[ $history_status -eq $HISTORY_HELD ]]; then
-  notify "SigmaRail history rebuild needs approval" "Recent dates are updated. The history rebuild is over its limit and needs the owner's approval; the log has the counts."
+  notify "SigmaRail history rebuild needs approval" "Recent dates are updated. The history rebuild is held and needs the owner's approval; the log gives the reason."
 else
   notify "SigmaRail update complete" "Sharadar data and metrics updated"
 fi
