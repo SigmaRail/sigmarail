@@ -8,7 +8,7 @@ from __future__ import annotations
 import shutil
 import threading
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -160,6 +160,18 @@ def test_abandon_puts_the_older_rows_back_and_holds_the_tickers(world, monkeypat
     if not scaled:  # the file never reached the table, so loading it again does all of it
         assert world.load(vendor("OTHR", [TODAY]), insert=database.load_single_csv).adjusted == ["DIVD", "SPLT"]
         assert closes(world) == AFTER
+
+
+def test_a_new_event_after_abandoning_a_half_loaded_file_does_not_scale_the_older_rows(world, monkeypatch):
+    """The file's rows are stored at x2 and the older ones went back to x1, so a later x0.98 is not the whole factor."""
+    run = _stopped(world, scaled=True)
+    monkeypatch.setenv(price_runs.APPROVAL, YES)
+    assert price_runs.main(["--abandon", run, "--apply"]) == 0
+    ex = TODAY + timedelta(days=1)
+    world.pays("SPLT", 0.98, 200, ex)
+    report = world.load(World.csv("SPLT", [*SERVED, ex], lambda d: 100.0, 2, 1.96, 1, "2026-12-19 00:00:00"))
+    assert report.adjusted == [] and closes(world) == BEFORE
+    assert any(x.startswith(f"SPLT before {EDGE}: run {run} was given up") and "closeadj x0.98" in x for x in report.held)
 
 
 def test_abandon_does_not_use_a_damaged_copy(world, monkeypatch, capsys):

@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINEAGE = json.loads((ROOT / "spec/lineage-manifest.json").read_text(encoding="utf-8"))
-ON_HOLD = {"screener_vcp_pivot_daily", "daily_total_return"}
+ON_HOLD = {"screener_vcp_pivot_daily", "screener_core_daily", "screener_split_prices_daily",
+           "daily_total_return"}
 EMPTY_SOURCE_FIXTURES = {"metrics", "sf2"}
 
 

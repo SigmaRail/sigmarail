@@ -48,7 +48,7 @@ from sigmarail.transform_sql import (
     transform_catalog,
     view_name_for,
 )
-from sigmarail_spec.lang.screener import screener_field_tables
+from sigmarail_spec.lang.screener import screener_source_tables
 
 from sigmarail import ch_deletes
 from sigmarail import fingerprints
@@ -78,9 +78,9 @@ from sigmarail.refresh_scope import (
 
 logger = logging.getLogger(__name__)
 
-# Stored screens are masks over the spine (ADR 0051) and every sibling table with a column in
+# Stored screens are masks over the spine (ADR 0051), its component tables (#1682) and every sibling table with a column in
 # the catalog, however few of its columns are admitted (ADR 0071 rules 2 and 5).
-SCREEN_SOURCES = frozenset(screener_field_tables().values())
+SCREEN_SOURCES = screener_source_tables()
 
 
 def _read_tickers(values: Optional[List[str]]) -> Optional[List[str]]:

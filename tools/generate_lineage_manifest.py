@@ -45,9 +45,11 @@ ADDITIONAL_SHARADAR_OUTPUTS = [
     "factor_residuals",
     "group_strength_daily",
     "sata_score",
+    "screener_core_daily",  # price screener component (#1682), on hold
     "screener_factor_daily",
     "screener_forecast_models_daily",
     "screener_forward_returns_daily",
+    "screener_split_prices_daily",  # price screener component (#1682), on hold
     "screener_vcp_pivot_daily",
     "sector_factor_residuals_daily",
     "ticker_rvab_daily",
@@ -538,6 +540,10 @@ def main() -> int:
                 column["classification"] = "operational_metadata"
                 column["lineage_roots"] = []
                 column["lineage_method"] = "written by the populate run that inserted the row (ADR 0068 rule 10)"
+            elif column["name"] == "is_deleted":
+                column["classification"] = "operational_metadata"
+                column["lineage_roots"] = []
+                column["lineage_method"] = "1 on the marker that hides a key the transform no longer returns (#1682)"
             elif entry["kind"] == "sharadar_source":
                 column["classification"] = "sharadar_source"
                 column["lineage_roots"] = [name]

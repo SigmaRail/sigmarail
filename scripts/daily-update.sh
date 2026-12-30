@@ -120,6 +120,18 @@ log "Project root: $PROJECT_ROOT"
 log "Configured environment: $VENV_PATH"
 log "Production database target is resolved from SigmaRail configuration."
 
+# The load goes on when a ticker's prices need a person, and says so in one line. The night's final
+# summary repeats that line, whatever the later steps did; it never changes the exit code.
+log_lines_before_load=$(wc -l < "$RUN_LOG")
+report_price_check() {
+  local found
+  found="$(tail -n "+$((log_lines_before_load + 1))" "$RUN_LOG" | sed -n 's/^PRICE CHECK SUMMARY: //p' | tail -n 1)"
+  if [[ -n "$found" ]]; then
+    log "Price check: $found"
+    notify "SigmaRail price check" "${found%%:*}. The log has the details."
+  fi
+}
+
 # Stop on partial load failure so populate never republishes stale inputs as success.
 if ! run_step "Sharadar download and load" "${LOAD_COMMAND[@]}" --download --backup --mode prod --apply-renames; then
   notify "SigmaRail update failed" "Sharadar load failed; populate was not started"
@@ -165,11 +177,13 @@ if [[ -s "${SIGMARAIL_ALPACA_CREDENTIALS_FILE:-}" ]]; then
 fi
 
 if [[ $populate_status -eq $POPULATE_LOCK_HELD ]]; then
+  report_price_check
   log "=== SigmaRail daily update finished; metrics population was skipped because another populate is running ==="
   notify "SigmaRail update skipped" "Metrics population skipped: another populate is running."
   exit 3
 fi
 if [[ $populate_status -ne 0 ]]; then
+  report_price_check
   log_error "=== SigmaRail daily update finished; metrics population failed (exit $populate_status) ==="
   notify "SigmaRail update failed" "Metrics population failed. Rates and five-minute bars still ran; the log names the cause."
   exit 2
@@ -181,16 +195,19 @@ log "Recent dates are up to date; starting the history run."
 run_step --lock-held-skips "Derived history rebuild" "${POPULATE_COMMAND[@]}" --history --metrics all --mode prod
 history_status=$?
 if [[ $history_status -eq $POPULATE_LOCK_HELD ]]; then
+  report_price_check
   log "=== SigmaRail daily update finished; recent dates are updated and the history rebuild was skipped because another populate is running ==="
   notify "SigmaRail history rebuild skipped" "Recent dates are updated. The history rebuild was skipped: another populate is running."
   exit 3
 fi
 if [[ $history_status -ne 0 && $history_status -ne $HISTORY_HELD ]]; then
+  report_price_check
   log_error "=== SigmaRail daily update finished; recent dates are updated but the history rebuild failed (exit $history_status) ==="
   notify "SigmaRail history rebuild failed" "Recent dates are updated, but the history rebuild failed. The log names the cause."
   exit 2
 fi
 
+report_price_check
 log "=== SigmaRail daily update completed successfully ==="
 if [[ $history_status -eq $HISTORY_HELD ]]; then
   notify "SigmaRail history rebuild needs approval" "Recent dates are updated. The history rebuild is held and needs the owner's approval; the log gives the reason."

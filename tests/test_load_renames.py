@@ -480,9 +480,18 @@ def test_a_price_break_or_a_held_ticker_is_reported_and_does_not_stop_the_other_
     assert "PRICE CHECK: these tickers need a person." in out
     assert "HELD, older rows not changed, 1 ticker(s): XYZ before 2021-12-20: held" in out
     assert "NEW PRICE BREAKS, 1: ABC 2021-12-20" in out
+    assert "PRICE CHECK SUMMARY: 2 ticker(s) need a person: ABC, XYZ" in out.splitlines()  # daily-update.sh reads this line
     # --no-heal skips the check, never the rescaling, which is part of loading a file.
     assert _run_main(monkeypatch, ["--download", "--backup", "--no-heal"], MagicMock(return_value=[]))[0] == 0
     assert "PRICE CHECK" not in capsys.readouterr().out
+
+
+def test_a_price_check_that_fails_is_in_the_summary_line(monkeypatch, capsys):
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", MagicMock(return_value=BUILT))
+    monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
+    monkeypatch.setattr(load, "price_problems", MagicMock(side_effect=RuntimeError("Memory limit exceeded")))
+    assert _run_main(monkeypatch, ["--download", "--backup"], MagicMock(return_value=[]))[0] == 0
+    assert "PRICE CHECK SUMMARY: the check itself failed: see the load's output" in capsys.readouterr().out.splitlines()
 
 
 def test_the_fundamentals_step_follows_the_price_step_under_the_same_switches(monkeypatch, capsys):
