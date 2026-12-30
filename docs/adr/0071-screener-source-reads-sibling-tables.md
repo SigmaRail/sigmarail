@@ -5,6 +5,7 @@
 - **Amended:** 2026-12-11 (#622, #983), rule 5, accepted by the Lead 2026-12-11 (ADR 0065 rule 8): a sibling table's columns join one by one, each when its own input lineage is known by the session's close, instead of the whole table or none. Cost: one lineage function and its package test in the Spec, and a point-in-time list in data-sources.md; no table, populate or backfill. The rest of the record is unchanged.
 - **Refined by:** [0106](0106-fundamental-ratings-read-point-in-time-inputs.md) (accepted 2026-12-11, #1013), rule 5's check: a list entry may name the transforms it holds for, and `ticker_classification_daily` is listed with 0047 as its rule.
 - **Refined by:** [0135](0135-warrants-and-rights-held-out.md) rules 9 and 10 (accepted 2026-12-21, #1327), rule 5's list: an entry with named readers may state data scope, the ticker gate's reads, which decide which rows exist and are not values known by the close.
+- **Amendment proposed:** 2026-12-30 (#1682), rules 1 to 4, **Proposed, not accepted**: the spine is divided into component tables. The text is under "Proposed amendment" below; until it is accepted the rules in "Decision" stand as written, and the code keeps the division switched off (`SCREENER_COMPONENTS_ACTIVE`).
 - **Context doc:** [strategy-expression-architecture.md §4.4 Queries](../architecture/strategy-expression-architecture.md#44-queries); [contracts.md](../architecture/contracts.md), Universe queries and Screener fields. Builds on 0003, 0004, 0014, 0015, 0021, 0039, 0047 and 0051 (rule 1: a screen and a Universe query are one mask). Issue #482.
 - **Need:** #267's Universe is the "Minervini trend template", and the built-in `minervini_trend_template` reads `technical_rating`, `setup_quality_rating` and `high_growth_momentum_rating` from `screener_ratings_daily`, which no version 3 query can read, so the MVP's Universe can't come from its screen (#482). Product spec #266 answer 5(c): ideas → screens → strategies → backtests.
 - **Cost:** no new table, column, backfill or populate step. Queries that read a sibling field add one `LEFT ANY JOIN` on `(ticker, date)` per sibling table read; masks that read them take longer in 0051's nightly refresh, which already logs each mask's time (no estimate yet). The `row` catalog grows from 119 fields to about 350. Three build issues (below), one point-in-time audit per table, and a lock refresh with regenerated Spec documents.
@@ -44,3 +45,27 @@ Rule 5 was first written per table. The #622 audit showed that this kept out cle
 - **Build issues:** (a) Spec catalog over the four tables, `screener_ratings_daily` first (the MVP's need), with types, bases and the column-by-column point-in-time check, and data-sources.md's point-in-time list (rules 1, 3, 5); (b) per-table joins in `query_sql.py` and `query_range_sql.py` for history-free masks, with range-equals-per-date tests, and sibling rewrites in the refresh (rule 2); (c) conversion in the Spec and the per-row result in the template list's GraphQL and MCP (rule 7). #483 (hidden default sort key) stays its own issue.
 - Runs keep their own copy: the capture (0014) holds the sibling fields a query reads.
 - Once built-in screens are saved as version 3 screens they register (0051 rule 5); #509's switch of `universe_members`/`universe_history` to stored membership follows this record.
+
+## Proposed amendment (2026-12-30, #1682): the spine is divided into components
+
+- **Status:** Proposed. The switch waits for its acceptance, with those of [0080](0080-validate-refuses-what-the-runtime-cannot-run.md) rule 5 and [0107](0107-expression-text-form.md) rule 9.
+- **Need:** one dividend, split or changed label rewrites a stock's whole history in a table of 114 columns. The layout and its measurements are on [#1682](https://github.com/SigmaRail/sigmarail/issues/1682#issuecomment-8234854992).
+- **Cost:** three tables to fill beside the present one, each fill with its own yes. A query joins at most two more tables. Every statement over the screener changes its text once, at the switch.
+
+1. **One field list, more than one spine table** (adds to rule 1). The fields of `screener_price_tech_daily` are read from three component tables keyed by `(ticker, date)`: `screener_core_daily`, `screener_split_prices_daily` and `daily_total_return`. The Spec holds the one assignment (`SCREENER_COMPONENTS`), and each field has exactly one component. The `row` catalog doesn't change: no field is added, removed, renamed or given another type, basis or meaning.
+2. **Joins stay the lowering's job** (adds to rule 2). `screener_core_daily` decides which rows exist. A query joins another component only when it reads one of its fields, left on `(ticker, date)`, beside the sibling tables it reads. A component is part of the spine, not a sibling, so a history node reads its past sessions. Every read of a component is `FINAL`, so a row marked deleted isn't read. Documents hold field names only, so document and mask hashes don't change. The compiled statement's hash does. A rewrite of a component counts under 0051 rule 6 for the masks that read it.
+3. **Names** (rule 3 holds). "The spine" in rule 3 means all three components: a name in any of them wins over a sibling's.
+4. **Missing is still a fact** (adds to rule 4). A stock with a core row and no row in another component has that component's fields unknown. A whole session that a needed component doesn't hold yet is different: the data hasn't arrived, so nothing may be recorded from it. A screen's refresh waits, a preview ends at the last session every needed component holds, and a capture is refused.
+
+**Not covered.** A session that a component holds only in part counts as held, so the fill's own checks must catch it. Siblings behave as before: a late one reads as unknown.
+
+**Switching on**, in this order:
+
+1. The three tables are filled for every session, and pass the checks on #1682. `scripts/compare-screener-components.py` gives equal results.
+2. The three amendments are accepted.
+3. Stop the running paper deployment. Its files were captured under the old statement, and a capture under another statement is refused. That refusal stays as it is.
+4. Turn on `SCREENER_COMPONENTS_ACTIVE`, then deploy the backend, backtest worker, MCP and paper runner together. The nightly updater refreshes screens too and is built from `main`: hold it until `main` has the switch, or the two would rebuild each other's results.
+5. Start a new deployment. Restarting the stopped one isn't enough, because it keeps its old files. The approval backtest stays valid: the start checks the strategy's content, not the compiled statement.
+6. Every saved screen's results are rebuilt once, because its statement changed.
+
+Keep `screener_price_tech_daily` filled until the switch has held. It still gives the list of sessions, and screen rollups, sector summaries, Studio's stock pages and the older query tools still read it, so those readers move before it is retired. To go back, stop the deployment, turn the switch off, deploy, and start a new one.

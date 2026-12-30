@@ -9,6 +9,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 from datetime import date
+from itertools import combinations
 
 import pytest
 from sigmarail_spec.lang import parse_query, screener_catalog, screener_field_tables, unsupported_look_back_reads
@@ -25,6 +26,7 @@ from sigmarail.lang.query_range_sql import held_rows_range_to_sql, query_range_c
 from sigmarail.lang.query_sql import held_rows_to_sql, query_tables, query_to_sql
 
 CORE, SPLIT, RETURN = "screener_core_daily", "screener_split_prices_daily", "daily_total_return"
+RATINGS, STAGES = "screener_ratings_daily", "screener_stage_weekly_daily"
 
 #: Weekdays from 2024-01-01: close, high, closeadj and rs_rating of each stock on each session.
 DAYS = [date(2024, 1, d) for d in (1, 2, 3, 4, 5, 8)]
@@ -32,40 +34,59 @@ CLOSE = {"AAA": [10, 11, 12, 11, 13, 14], "BBB": [20, 19, 18, 17, 16, 15], "CCC"
 RATING = {"AAA": [90, 90, 90, 90, 90, 90], "BBB": [80, 80, 80, 80, 80, 80], "CCC": [50, 50, 50, 50, 50, 95]}
 
 
-def _tables(missing: tuple[tuple[str, int], ...] = ()) -> str:
-    """The component tables and today's one table; ``missing`` split-price rows are left out."""
+#: A sibling table's fields on each session: BBB pays no dividend, and CCC has no row at all.
+DIVIDEND = {"AAA": [40, 41, 42, 43, 44, 45], "BBB": [None] * 6}
+STAGE = {"AAA": "2", "BBB": "4"}
+
+
+def _tables(missing: tuple[tuple[str, int], ...] = (), after: str = "") -> str:
+    """The component tables, today's one table and two siblings.
+
+    ``missing`` split-price rows are left out; ``after`` runs once every table is filled.
+    """
     rows = [(t, i) for t in CLOSE for i in range(len(DAYS))]
     spine = ",".join(f"('{t}','{DAYS[i]}',{2 * CLOSE[t][i]},{RATING[t][i]},'{'Energy' if t == 'BBB' else 'Tech'}',now())"
                      for t, i in rows)
     split = ",".join(f"('{t}','{DAYS[i]}',{CLOSE[t][i]},{CLOSE[t][i] + 1},{int(CLOSE[t][i] > 9)},now())"
                      for t, i in rows if (t, i) not in missing)
     dividend = ",".join(f"('{t}','{DAYS[i]}',{CLOSE[t][i] / 2},now())" for t, i in rows)
-    engine = "ENGINE = ReplacingMergeTree(lastupdated) PARTITION BY toYear(date) ORDER BY (ticker, date)"
+    ratings = ",".join(f"('{t}','{DAYS[i]}',{'NULL' if v is None else v},now())"
+                       for t, values in DIVIDEND.items() for i, v in enumerate(values))
+    stages = ",".join(f"('{t}','{d}','{stage}',now())" for t, stage in STAGE.items() for d in DAYS)
+    order = "PARTITION BY toYear(date) ORDER BY (ticker, date)"
+    engine = f"ENGINE = ReplacingMergeTree(lastupdated, is_deleted) {order}"
+    present = f"ENGINE = ReplacingMergeTree(lastupdated) {order}"
     return f"""
 CREATE TABLE {CORE} (ticker String, date Date, closeunadj Nullable(Float64), rs_rating Nullable(Float64),
-  sector String, lastupdated DateTime) {engine};
+  sector String, lastupdated DateTime, is_deleted UInt8 DEFAULT 0) {engine};
 CREATE TABLE {SPLIT} (ticker String, date Date, close Nullable(Float64), high Nullable(Float64),
-  minervini_tt_score_full UInt8 DEFAULT 0, lastupdated DateTime) {engine};
-CREATE TABLE {RETURN} (ticker String, date Date, closeadj Nullable(Float64), lastupdated DateTime) {engine};
-INSERT INTO {CORE} VALUES {spine};
-INSERT INTO {SPLIT} VALUES {split};
-INSERT INTO {RETURN} VALUES {dividend};
-CREATE TABLE {SCREENER_TABLE} {engine} AS
+  minervini_tt_score_full UInt8 DEFAULT 0, lastupdated DateTime, is_deleted UInt8 DEFAULT 0) {engine};
+CREATE TABLE {RETURN} (ticker String, date Date, closeadj Nullable(Float64), lastupdated DateTime,
+  is_deleted UInt8 DEFAULT 0) {engine};
+CREATE TABLE {RATINGS} (ticker String, date Date, dividend_rating Nullable(Float64), lastupdated DateTime) {present};
+CREATE TABLE {STAGES} (ticker String, date Date, stage_primary String, lastupdated DateTime) {present};
+INSERT INTO {CORE} (* EXCEPT is_deleted) VALUES {spine};
+INSERT INTO {SPLIT} (* EXCEPT is_deleted) VALUES {split};
+INSERT INTO {RETURN} (* EXCEPT is_deleted) VALUES {dividend};
+INSERT INTO {RATINGS} VALUES {ratings};
+INSERT INTO {STAGES} VALUES {stages};
+CREATE TABLE {SCREENER_TABLE} {present} AS
   SELECT s.ticker AS ticker, s.date AS date, s.closeunadj AS closeunadj, s.rs_rating AS rs_rating, s.sector AS sector,
     s.lastupdated AS lastupdated, p.close AS close, p.high AS high,
     p.minervini_tt_score_full AS minervini_tt_score_full, d.closeadj AS closeadj FROM {CORE} s
   JOIN {SPLIT} p ON p.ticker = s.ticker AND p.date = s.date JOIN {RETURN} d ON d.ticker = s.ticker AND d.date = s.date;
+{after}
 """
 
 
-def _run(statement: tuple[str, dict], *, missing: tuple = ()) -> list[list[str]]:
+def _run(statement: tuple[str, dict], *, missing: tuple = (), after: str = "") -> list[list[str]]:
     sql, values = statement
     args = ["clickhouse", "local", "--multiquery"]
     for name, value in values.items():
         if isinstance(value, list):
             value = "[" + ",".join(f"'{v}'" for v in value) + "]"
         args.append(f"--param_{name}={value}")
-    out = subprocess.run([*args, "--query", f"{_tables(missing)} {sql} FORMAT TSV;"], capture_output=True,
+    out = subprocess.run([*args, "--query", f"{_tables(missing, after)} {sql} FORMAT TSV;"], capture_output=True,
                          text=True, timeout=120, stdin=subprocess.DEVNULL, check=False)
     assert out.returncode == 0, out.stderr[-2000:] + sql
     return [line.split("\t") for line in out.stdout.strip().splitlines() if line]
@@ -249,3 +270,109 @@ def test_a_missing_component_row_reads_unknown_and_drops_no_stock():
         listed = held_rows_to_sql(parse_query(QUERIES["component_filter"] | {"fields": {
             "ticker": ref("ticker"), "score": ref("minervini_tt_score_full")}}), as_of=DAYS[-1], tickers=["BBB"])
         assert _run(listed, missing=gone) == [["BBB", "\\N"]]
+
+
+# --- beside the tables that were already joined -------------------------------------------------
+
+#: One field of each table a query can read: the main table, its two components and two siblings.
+FIELD = {CORE: "rs_rating", SPLIT: "close", RETURN: "closeadj", RATINGS: "dividend_rating", STAGES: "stage_primary"}
+#: Those fields on Jan 8, by stock. CCC has no row in either sibling.
+JAN_8 = {"AAA": ["90", "14", "7", "45", "2"], "BBB": ["80", "15", "7.5", "\\N", "4"],
+         "CCC": ["95", "8", "4", "\\N", "\\N"]}
+PAIRS = [p for n in (2, 3, 5) for p in combinations(FIELD, n)]
+
+
+def _beside(tables: tuple[str, ...], **parts) -> dict:
+    return _query(fields={"ticker": ref("ticker"), **{f"f{i}": ref(FIELD[t]) for i, t in enumerate(tables)}}, **parts)
+
+
+@_needs_local
+@pytest.mark.parametrize("tables", PAIRS, ids=lambda p: "+".join(FIELD[t] for t in p))
+def test_fields_of_any_tables_are_read_together(tables):
+    query = parse_query(_beside(tables))
+    with use_screener_components(True):
+        assert query_tables(query) == {CORE, *tables}
+        rows = _run(query_to_sql(query, as_of=DAYS[-1]))
+    place = list(FIELD)
+    assert rows == [[t, *(JAN_8[t][place.index(table)] for table in tables)] for t in ("AAA", "BBB", "CCC")]
+
+
+@_needs_local
+@pytest.mark.parametrize("sibling", [RATINGS, STAGES])
+@pytest.mark.parametrize("component", [CORE, SPLIT, RETURN])
+def test_a_sibling_filters_and_orders_beside_a_component_in_every_statement(component, sibling):
+    known = {"type": "is_known", "arg": ref(FIELD[sibling])}
+    query = parse_query(_beside((component, sibling), where=every(known, gt(ref(FIELD[component]), lit(1))),
+                                order_by=[{"expr": ref(FIELD[component]), "direction": "desc"},
+                                          {"expr": ref(FIELD[sibling]), "direction": "asc"}], limit=lit(2)))
+    present = {k: sorted(_run(s)) if "columns" in k else _run(s) for k, s in _statements(query).items()}
+    with use_screener_components(True):
+        divided = {k: sorted(_run(s)) if "columns" in k else _run(s) for k, s in _statements(query).items()}
+    assert divided == present
+    assert "AAA" in {row[0] for row in divided[f"one day {DAYS[-1]}"]}
+
+
+@_needs_local
+@pytest.mark.parametrize("component", [CORE, SPLIT, RETURN])
+@pytest.mark.parametrize("beside", [CORE, SPLIT, RETURN])
+def test_a_look_back_in_one_table_beside_a_field_of_another(component, beside):
+    """The look-back is one session before Jan 8, which is Jan 5."""
+    before = {CORE: ["90", "80", "50"], SPLIT: ["13", "16", "6"], RETURN: ["6.5", "8", "3"]}
+    query = parse_query(_query(fields={"ticker": ref("ticker"), "before": lag(FIELD[component], 1),
+                                       "now": ref(FIELD[beside])}))
+    with use_screener_components(True):
+        rows = _run(query_to_sql(query, as_of=DAYS[-1]))
+    now = list(FIELD).index(beside)
+    assert rows == [[t, before[component][i], JAN_8[t][now]] for i, t in enumerate(("AAA", "BBB", "CCC"))]
+
+
+@pytest.mark.parametrize("sibling", [RATINGS, STAGES])
+@pytest.mark.parametrize("component", [CORE, SPLIT, RETURN])
+def test_a_look_back_beside_a_sibling_is_refused_in_every_table(component, sibling):
+    query = parse_query(_query(fields={"ticker": ref("ticker"), "before": lag(FIELD[component], 1),
+                                       "beside": ref(FIELD[sibling])}))
+    for components in (False, True):
+        with use_screener_components(components), pytest.raises(SqlLoweringError, match=FIELD[sibling]):
+            query_to_sql(query, as_of=DAYS[-1])
+
+
+# --- rows marked deleted ------------------------------------------------------------------------
+
+
+def _delete(table: str, ticker: str, day: date) -> str:
+    """A later version of the row that marks it deleted, in a part of its own."""
+    return (f"SYSTEM STOP MERGES {table}; INSERT INTO {table} (ticker, date, lastupdated, is_deleted) "
+            f"VALUES ('{ticker}', '{day}', now() + 60, 1);")
+
+
+@_needs_local
+def test_a_component_row_marked_deleted_reads_unknown():
+    query = parse_query(_query(fields={"ticker": ref("ticker"), "px": ref("close"), "adj": ref("closeadj")}))
+    with use_screener_components(True):
+        for statement in (query_to_sql(query, as_of=DAYS[-1]),
+                          held_rows_to_sql(query, as_of=DAYS[-1], tickers=["AAA", "BBB", "CCC"])):
+            assert _run(statement, after=_delete(SPLIT, "BBB", DAYS[-1]) + _delete(RETURN, "CCC", DAYS[-1])) == [
+                ["AAA", "14", "7"], ["BBB", "\\N", "7.5"], ["CCC", "8", "\\N"]]
+        back = parse_query(_query(fields={"ticker": ref("ticker"), "before": lag("close", 1)}))
+        assert _run(query_to_sql(back, as_of=DAYS[-1]), after=_delete(SPLIT, "BBB", DAYS[4])) == [
+            ["AAA", "13"], ["BBB", "\\N"], ["CCC", "6"]]
+
+
+@_needs_local
+def test_a_main_table_row_marked_deleted_is_no_row():
+    query = parse_query(QUERIES["component_filter"])
+    gone = _delete(CORE, "BBB", DAYS[-1])
+    with use_screener_components(True):
+        assert _run(query_to_sql(query, as_of=DAYS[-1]), after=gone) == [["AAA"]]
+        assert _run(held_rows_to_sql(query, as_of=DAYS[-1], tickers=["BBB"]), after=gone) == []
+        assert _run(query_range_to_sql(query, start=DAYS[4], end=DAYS[-1]), after=gone) == [
+            ["2024-01-05", "BBB", "1"], ["2024-01-05", "AAA", "2"], ["2024-01-08", "AAA", "1"]]
+
+
+def test_every_read_of_a_component_is_final():
+    with use_screener_components(True):
+        for data in QUERIES.values():
+            for sql, _ in _statements(parse_query(data)).values():
+                for table in SCREENER_COMPONENTS:
+                    assert sql.count(f"FROM {table} ") == (sql.count(f"FROM {table} FINAL")
+                                                           + sql.count(f"FROM {table} AS s FINAL")), table

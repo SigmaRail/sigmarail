@@ -134,10 +134,10 @@ class ProduceResult:
 def marker_tables(document: Mapping[str, Any], cost_fields: Iterable[str] = ()) -> list[str]:
     """The tables a date's capture reads.
 
-    The screener's spine and the components of it that are read (the Universe and held-rows queries, cost rows and classification
-    counts); the price bars' table (ADR 0150 rule 3); each sibling table the Universe query
-    joins, or that owns one of ``cost_fields`` (ADR 0071 rule 2); and the market table when the
-    strategy reads the market (ADR 0033).
+    The screener's spine and the components of it that are read (the Universe and held-rows
+    queries, cost rows and classification counts); the price bars' table (ADR 0150 rule 3); each
+    sibling table the Universe query joins, or that owns one of ``cost_fields`` (ADR 0071 rule
+    2); and the market table when the strategy reads the market (ADR 0033).
     """
     query = parse_query(dump_query(load_document(dict(document)).universe.query))
     owner = screener_field_tables()

@@ -4,6 +4,7 @@
 - **Date:** 2026-12-08
 - **Amended:** 2026-12-22 (#1360), Accepted (2026-12-22) by the Lead under [0065](0065-two-issue-threads-and-owner-approvals.md) rule 8: rule 5, look-back screens. An addition only, so no owner's yes is needed ([0066](0066-contract-changes-and-principles.md)): nothing is removed or redefined, a strategy it refuses already couldn't run, and every reader that answers such a query still does (rule 5, "Where"). Same Need: Check passed a Universe query that both looks back and reads a Ratings field, and the compiler then refused it. Cost: none stored; one Spec function, called by the check and the compiler, with tests.
 - **Refined by:** [0096](0096-decide-and-trade-at-the-close.md) (2026-12-09, #816): rule 1's `RUNTIME_ORDERS` depends on `schedule.decide`: `market` at `close` is allowed under `at_close` only. Rule 2's `minutes` (30) is required under `before_open` and refused under `at_close` (0096 rule 1). Check refuses any `decide` value the runtime doesn't run, never mapping it to one of the two (0096 amendment).
+- **Amendment proposed:** 2026-12-30 (#1682), rule 5, **Proposed, not accepted**; the text is under "Proposed amendment" below, and rule 5 stands as written until then.
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), sections 4.6 and 4.7. Refines 0028 (order types and sessions) and 0015 (decision timing), following 0072's pattern: block at Check, not mid-run. Issues #665 and #666, epic #673.
 - **Need:** #33 M3, the all-slots MVP (#267). A newcomer must never see Check pass and then the run fail. Today an order the runtime doesn't place passes Validate and stops the run with `NotRunnable` (`src/sigmarail_lab/v3/runtime.py`, `_intent_type`). A schedule other than 30 minutes runs silently at 30 (`src/sigmarail_lab/v3/lean_algorithm.py`, `DECISION_MINUTES_BEFORE_OPEN`).
 - **Cost:** none stored; one Spec check in `validate_document`, with tests
@@ -31,3 +32,11 @@ Supporting other order types, sessions or decision times is a separate decision.
 
 - Spec: `runtime_diagnostics` in `document.py`, with synthetic tests for each refused case. The v3 examples all use a market order at the open and 30 minutes, so they still pass.
 - Check (`edits.diagnose`), Validate, Save and admission report the diagnostics unchanged, because they all call `validate_document`.
+
+## Proposed amendment (2026-12-30, #1682): the spine's components don't count as other tables
+
+- **Status:** Proposed, with [0071](0071-screener-source-reads-sibling-tables.md)'s amendment on the component tables.
+- **Need:** once the spine is divided, a look-back on `close` reads a joined table. Rule 5 must not come to refuse it.
+- **Cost:** none. The check, its code and its text don't change.
+
+Rule 5 gains: the refused fields are those of Fundamentals, Ratings, Stage analysis and Ownership, and no others. A field in one of the spine's component tables is allowed beside a look-back and inside one, on its own or with fields of other components. The check refuses the same queries before and after the switch.

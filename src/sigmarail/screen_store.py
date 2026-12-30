@@ -19,7 +19,8 @@
 * :meth:`ScreenStore.refresh` runs after the screener in populate: it drops expired masks
   (ADR 0051 rule 5), backfills queued ones, and rebuilds every other mask from the session
   after its span through the latest session. One mask's failure is logged and reported; the
-  other masks still run.
+  other masks still run. A mask that reads a component table without one of those sessions
+  waits, its rows and span unchanged, for the next refresh (#1682).
 * :func:`bucket_rows` reads a mask's rollup in calendar buckets (ADR 0053).
 
 Masks with history nodes (ADR 0039) are registered but not built: ADR 0114 rule 3 lowers them
@@ -44,6 +45,7 @@ from sigmarail_spec.lang.screen_mask import canonical_mask, mask_query, screen_h
 from sigmarail import ch_deletes
 from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
 from sigmarail.lang.query_sql import query_tables
+from sigmarail.screener_sessions import component_tables, unloaded_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +63,10 @@ MAX_POINTS = 260
 # A sql_hash is computed from the statement of this probe range, so it changes only when
 # lowering changes, not with the range itself.
 _PROBE = (date(2000, 1, 3), date(2000, 1, 7))
+
+
+class SessionNotLoaded(RuntimeError):
+    """A table the mask reads lacks a session of the range: built now, its members would be wrong."""
 
 
 @dataclass(frozen=True)
@@ -356,7 +362,8 @@ class ScreenStore:
 
         A range that would leave a gap next to the valid span is widened to close it. The span
         is shrunk to end before ``start`` before the first delete and advanced after each year,
-        so a stop partway leaves the rest for the next refresh.
+        so a stop partway leaves the rest for the next refresh. Raises :class:`SessionNotLoaded`,
+        having changed nothing, when a table the mask reads lacks a session of the range.
         """
         known = self.get(screen_hash_)
         if known is None:
@@ -371,6 +378,7 @@ class ScreenStore:
         if valid_first is not None and end < valid_first - timedelta(days=1):
             logger.info("Screen %s: rebuild widened to end %s, before the valid span", screen_hash_, valid_first - timedelta(days=1))
             end = valid_first - timedelta(days=1)
+        self._require_loaded(query, start, end)
         # The rollup of the first session after the range reads the range's last membership.
         rollup_end = end
         if valid_last is not None and end < valid_last:
@@ -397,6 +405,15 @@ class ScreenStore:
         logger.info("Screen %s rebuilt %s..%s: %d member row(s) in %.0f s",
                     screen_hash_, start, end, rows, time.monotonic() - started)
         return rows
+
+    def _require_loaded(self, query: Any, start: date, end: date) -> None:
+        if not component_tables(query):
+            return
+        sessions = [_date(d) for (d,) in self._query(
+            f"SELECT DISTINCT date FROM {SCREENER} WHERE date >= {{lo:Date}} AND date <= {{hi:Date}}",
+            {"lo": start, "hi": end})]
+        for table, day in unloaded_sessions(query, sessions, self._query).values():
+            raise SessionNotLoaded(f"{table} has no rows for {day}")
 
     def _delete(self, table: str, span: Dict[str, Any]) -> None:
         ch_deletes.delete_and_wait(self.client, lambda sql, p: self._query(sql, p), table, _RANGE, span)
@@ -425,7 +442,8 @@ class ScreenStore:
         Every built mask is rebuilt from the session after its valid span (which
         :meth:`invalidate_from` shrank to before the screener's rewrite) through the latest
         session; a mask whose ``sql_hash`` changed is rebuilt over its whole span; a queued mask
-        is backfilled. A mask that fails is reported as ``failed: ...`` and the rest still run.
+        is backfilled. A mask that fails is reported as ``failed: ...``, one whose tables lack a
+        session as ``waits: ...``, and the rest still run.
         """
         outcome: Dict[str, str] = {}
         for h in self.expired(now=now):
@@ -437,7 +455,8 @@ class ScreenStore:
             if r.screen_hash not in outcome:
                 outcome[r.screen_hash] = self._guarded(r.screen_hash, lambda r=r: self._refresh_one(r, first, latest))
         for h, what in sorted(outcome.items()):
-            (logger.error if what.startswith("failed") else logger.info)("SCREEN %s: %s", h[:12], what)
+            log = logger.error if what.startswith("failed") else logger.warning if what.startswith("waits") else logger.info
+            log("SCREEN %s: %s", h[:12], what)
         return outcome
 
     def _refresh_one(self, r: Registered, first: Optional[date], latest: date) -> str:
@@ -460,6 +479,8 @@ class ScreenStore:
     def _guarded(screen_hash_: str, step) -> str:
         try:
             return step()
+        except SessionNotLoaded as exc:
+            return f"waits: {exc}"
         except Exception as exc:  # one mask must not stop the others or the nightly
             logger.exception("Screen %s failed", screen_hash_)
             return f"failed: {type(exc).__name__}: {exc}"[:300]

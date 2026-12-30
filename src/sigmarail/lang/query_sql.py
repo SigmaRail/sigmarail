@@ -270,7 +270,9 @@ def spine_source(
     """
     table = exp.Final(this=exp.Table(this=exp.to_identifier(screener_row_table()),
                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
-    names = row_names(roots, basis)
+    owner = screener_field_tables()
+    # A sibling's field isn't the spine's to return: the statement around this one joins it.
+    names = [n for n in row_names(roots, basis) if owner.get(n) == SCREENER_TABLE]
     reads = component_reads(names)
     if not reads:
         return table, False
