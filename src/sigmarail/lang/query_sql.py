@@ -10,6 +10,7 @@ stored column of the same name in ``WHERE`` or ``ORDER BY``.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -26,6 +27,7 @@ from sigmarail_spec.lang import (
     Lag,
     Node,
     Query,
+    Rank,
     Ref,
     evaluate,
     history_lookback,
@@ -34,7 +36,7 @@ from sigmarail_spec.lang import (
     screener_catalog,
 )
 from sigmarail_spec.lang.query import unsupported_look_back_reads
-from sigmarail_spec.lang.screener import screener_field_tables
+from sigmarail_spec.lang.screener import screener_component, screener_field_tables, screener_row_table
 from sqlglot import exp
 
 from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
@@ -228,7 +230,87 @@ def sibling_column(field: str) -> exp.Expression:
     return exp.column(field, table=TABLE_ALIAS if table == SCREENER_TABLE else sibling_alias(table))
 
 
-def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any) -> exp.Select:
+def component_reads(names: list[str]) -> dict[str, list[str]]:
+    """``component table -> fields`` of the spine fields in ``names`` that are joined from a component (#1682)."""
+    owner = screener_field_tables()
+    read: dict[str, list[str]] = {}
+    for name in names:
+        table = screener_component(name) if owner.get(name) == SCREENER_TABLE else None
+        if table is not None:
+            read.setdefault(table, []).append(name)
+    return {t: read[t] for t in sorted(read)}
+
+
+def query_tables(query: Query) -> set[str]:
+    """Every table whose rows decide what ``query`` returns: the spine, its components and siblings."""
+    # Without parameter values the basis of ``as_raw`` may be unknown, so both of its ratios count.
+    either = [name for ratio in AS_RAW_RATIO.values() for name in ratio]
+    names = [f for root in _roots(query) for node in _walk(root)
+             for f in (either if isinstance(node, AsRaw)
+                       else [node.field] if isinstance(node, Ref) and node.ns == "row" else [])]
+    return {screener_row_table(), *component_reads(names), *sibling_reads(query)}
+
+
+def spine_source(
+    query: Query, roots: list[Node], *, column: Any, bag: SqlParams, basis: Any,
+    rows: Callable[[exp.Expression], exp.Expression], returned: Callable[[exp.Expression], exp.Expression] | None = None,
+    also: Callable[[], exp.Expression] | None = None,
+) -> tuple[exp.Expression, bool]:
+    """The spine's rows aliased ``s``, and whether component tables were joined to make them (#1682).
+
+    When ``roots`` read no joined field, this is :func:`screener_row_table` itself. Otherwise it is a
+    subquery with the spine's columns under their own names, so everything around it (ranks,
+    look-backs, sibling joins) is written as if one table held them. The spine decides the rows; a
+    component joins as a sibling does, so a missing row reads NULL (ADR 0071 rules 2 and 4).
+
+    ``rows(date column)`` keeps the dates read. The conjuncts of ``where`` that read only spine
+    columns limit the stocks read from each component: those passing on a date ``returned`` keeps
+    (a look-back also needs their earlier sessions), or for which ``also`` is true. Without
+    ``returned``, the dates read are the dates returned and the same conjuncts filter the spine.
+    """
+    table = exp.Final(this=exp.Table(this=exp.to_identifier(screener_row_table()),
+                                     alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
+    owner = screener_field_tables()
+    # A sibling's field isn't the spine's to return: the statement around this one joins it.
+    names = [n for n in row_names(roots, basis) if owner.get(n) == SCREENER_TABLE]
+    reads = component_reads(names)
+    if not reads:
+        return table, False
+    ticker, day = exp.column("ticker", table=TABLE_ALIAS), exp.column("date", table=TABLE_ALIAS)
+    passing = [exp.Paren(this=lower(c, column=column, params=bag, basis=basis)[0])
+               for c in _conjuncts(query) if _reads_spine_only(c, basis)]
+    keep: exp.Expression | None = exp.and_(*passing) if passing else None
+    if keep is not None and also is not None:
+        keep = exp.Paren(this=exp.or_(keep, also()))
+    stocks = None
+    if keep is not None:
+        stocks = exp.Select(expressions=[ticker.copy()]).from_(table.copy()).where(
+            exp.and_((returned or rows)(day.copy()), keep.copy()))
+    moved = {name: sibling_alias(t) for t, fields in reads.items() for name in fields}
+    where = rows(day.copy())
+    if keep is not None and returned is None:
+        where = exp.and_(where, keep)
+    select = _select_from([exp.alias_(exp.column(n, table=moved.get(n, TABLE_ALIAS)), n, quoted=True)
+                           for n in names], table).where(where)
+    return _subquery(join_siblings(select, reads, rows, stocks)), True
+
+
+def _conjuncts(query: Query) -> list[Node]:
+    """The conditions of ``where`` that must all be true."""
+    return list(query.where.items) if isinstance(query.where, All) else [query.where] if query.where else []
+
+
+def _reads_spine_only(node: Node, basis: Any) -> bool:
+    """Whether a condition is decided by one row of the spine table alone."""
+    names = row_names([node], basis)
+    owner = screener_field_tables()
+    return (not any(isinstance(n, (*HISTORY_TYPES, Rank)) for n in _walk(node))
+            and all(owner.get(n) == SCREENER_TABLE for n in names) and not component_reads(names))
+
+
+def join_siblings(
+    select: exp.Select, reads: dict[str, list[str]], on_dates: Any, stocks: exp.Select | None = None,
+) -> exp.Select:
     """``select`` (reading the spine as ``s``) with each sibling table in ``reads`` left-joined.
 
     Each sibling is read ``FINAL``, on the dates ``on_dates(date column)`` keeps, with only the
@@ -236,7 +318,7 @@ def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any
     ``LEFT ANY`` on ``(ticker, date)`` with ``join_use_nulls = 1`` on this ``SELECT``, so a
     ticker without a sibling row on a date reads every field of that table as NULL, never a
     type default (ADR 0071 rules 2 and 4). The setting stays on this ``SELECT``: a statement
-    that embeds it keeps its own join behaviour.
+    that embeds it keeps its own join behaviour. With ``stocks``, only its tickers are read.
     """
     if not reads:
         return select
@@ -252,6 +334,8 @@ def join_siblings(select: exp.Select, reads: dict[str, list[str]], on_dates: Any
                            if spec is not None and spec.type == "string" else col)
         right = exp.Select(expressions=columns).from_(exp.Final(this=exp.Table(this=exp.to_identifier(table))))
         right = right.where(on_dates(exp.column("date")))
+        if stocks is not None:
+            right = right.where(exp.In(this=exp.column("ticker"), query=exp.Subquery(this=stocks.copy())))
         on = exp.and_(
             exp.EQ(this=exp.column("ticker", table=alias), expression=exp.column("ticker", table=TABLE_ALIAS)),
             exp.EQ(this=exp.column("date", table=alias), expression=exp.column("date", table=TABLE_ALIAS)),
@@ -280,6 +364,10 @@ def _refuse_history_siblings(query: Query) -> None:
         fields = ", ".join(dict.fromkeys(field for _, field in refused))
         raise SqlLoweringError(f"a query with history nodes can't read sibling-table fields yet ({fields}); "
                                "ADR 0071 rule 2 defers it with the history range lowering (#623)")
+
+
+def _on_as_of(day: exp.Expression) -> exp.Expression:
+    return exp.EQ(this=day, expression=_placeholder("as_of", "Date"))
 
 
 def _select_from(projections: list[exp.Expression], source: exp.Expression) -> exp.Select:
@@ -312,8 +400,7 @@ def query_to_sql(
     :func:`history_reach`, so its values equal the larger query's.
     """
     params = dict(params or {})
-    table = SOURCE_TABLES.get(query.from_)
-    if table is None:
+    if query.from_ not in SOURCE_TABLES:
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
@@ -330,11 +417,11 @@ def query_to_sql(
             return bag.add(params[ref.field])
         raise SqlLoweringError(f"{ref.ns}.{ref.field} cannot be resolved in a query")
 
-    source: exp.Expression = exp.Final(this=exp.Table(this=exp.to_identifier(table),
-                                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
     series: HistorySeries | None = None
     if history.nodes:
-        source, series = _history_source(query, history, source, column, bag, basis)
+        source, series, components = _history_source(query, history, column, bag, basis)
+    else:
+        source, components = spine_source(query, _roots(query), column=column, bag=bag, basis=basis, rows=_on_as_of)
 
     def lo(node: Any) -> exp.Expression:
         return lower(node, column=column, params=bag, series=series, basis=basis)[0]
@@ -349,7 +436,9 @@ def query_to_sql(
         keys.append(exp.Ordered(this=exp.column("ticker", table=TABLE_ALIAS), desc=False, nulls_first=False))
 
     tree = exp.Select(expressions=projections).from_(source).where(where).order_by(*keys)
-    tree = join_siblings(tree, reads, lambda day: exp.EQ(this=day, expression=_placeholder("as_of", "Date")))
+    tree = join_siblings(tree, reads, _on_as_of)
+    if components:
+        tree = with_join_nulls(tree)
     values = {**bag.values, "as_of": as_of.isoformat()}
     if series is not None:
         values["history_from"] = history_from(as_of, max(warm_up_sessions, history_reach_of(history))).isoformat()
@@ -382,8 +471,7 @@ def held_rows_to_sql(
     if not tickers:
         raise SqlLoweringError("held_rows_to_sql needs at least one ticker")
     params = dict(params or {})
-    table = SOURCE_TABLES.get(query.from_)
-    if table is None:
+    if query.from_ not in SOURCE_TABLES:
         raise SqlLoweringError(f"unsupported query source {query.from_!r}")
     bag = SqlParams()
     history = _History(query, params)
@@ -403,16 +491,14 @@ def held_rows_to_sql(
     ticker = exp.column("ticker", table=TABLE_ALIAS)
     listed = bag.add_list(list(tickers))
     held = exp.Anonymous(this="has", expressions=[listed, ticker.copy()])
-    source: exp.Expression = exp.Final(this=exp.Table(this=exp.to_identifier(table),
-                                                      alias=exp.TableAlias(this=exp.to_identifier(TABLE_ALIAS))))
     series: HistorySeries | None = None
     if history.nodes:
         # ADR 0039 history fields: read each ticker's sessions as query_to_sql does, and also
         # the listed tickers, which may fail the parts of ``where`` that prune the read.
-        source, series = _history_source(
-            query, history, source, column, bag, basis,
-            also=exp.Anonymous(this="has", expressions=[listed.copy(), exp.column("ticker", table=TABLE_ALIAS)]),
-        )
+        source, series, components = _history_source(query, history, column, bag, basis, also=held)
+    else:
+        source, components = spine_source(
+            query, _roots(query), column=column, bag=bag, basis=basis, rows=_on_as_of, also=held.copy)
     session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
     if query.where is None:
         population = None
@@ -430,14 +516,14 @@ def held_rows_to_sql(
     projections = [exp.alias_(lo(e), name, quoted=True) for name, e in query.fields.items()]
     projections += [exp.alias_(held, HELD_FLAG, quoted=True), exp.alias_(ticker, HELD_TICKER, quoted=True)]
     inner = exp.Select(expressions=projections).from_(source).where(where)
-    inner = join_siblings(inner, reads, lambda day: exp.EQ(this=day, expression=_placeholder("as_of", "Date")))
+    inner = join_siblings(inner, reads, _on_as_of)
     outer = (
         exp.Select(expressions=[exp.column(name, quoted=True) for name in query.fields])
         .from_(exp.Subquery(this=inner))
         .where(exp.column(HELD_FLAG, quoted=True))
         .order_by(exp.Ordered(this=exp.column(HELD_TICKER, quoted=True), desc=False))
     )
-    if reads:
+    if reads or components:
         outer = with_join_nulls(outer)
     values = {**bag.values, "as_of": as_of.isoformat()}
     if series is not None:
@@ -446,10 +532,12 @@ def held_rows_to_sql(
 
 
 def _history_source(
-    query: Query, history: _History, table: exp.Expression, column: Any, bag: SqlParams, basis: Any,
+    query: Query, history: _History, column: Any, bag: SqlParams, basis: Any,
     *, also: exp.Expression | None = None,
-) -> tuple[exp.Expression, HistorySeries]:
+) -> tuple[exp.Expression, HistorySeries, bool]:
     """The ticker sessions with every history node computed, as a subquery aliased ``s``.
+
+    The last value is whether component tables were joined to read them (:func:`spine_source`).
 
     ``also`` is true for tickers to read even when they fail the pruning on ``where`` (the
     held tickers of :func:`held_rows_to_sql`, ADR 0041).
@@ -462,21 +550,25 @@ def _history_source(
         this=exp.Anonymous(this="row_number"), partition_by=[ticker.copy()],
         order=exp.Order(expressions=[exp.Ordered(this=day.copy(), desc=False)]),
     )
-    window = exp.and_(
-        exp.GTE(this=day.copy(), expression=_placeholder("history_from", "Date")),
-        exp.LTE(this=day.copy(), expression=_placeholder("as_of", "Date")),
-    )
+    def sessions(day: exp.Expression) -> exp.Expression:
+        return exp.and_(exp.GTE(this=day, expression=_placeholder("history_from", "Date")),
+                        exp.LTE(this=day.copy(), expression=_placeholder("as_of", "Date")))
+
+    window = sessions(day.copy())
+    table, components = spine_source(query, _roots(query), column=column, bag=bag, basis=basis, rows=sessions,
+                                     returned=_on_as_of,
+                                     also=None if also is None else also.copy)
     # A ticker's history reads only its own rows, so reading only the tickers that pass
     # the history-free parts of ``where`` on the session changes no value it returns.
-    conjuncts = list(query.where.items) if isinstance(query.where, All) else [query.where] if query.where else []
-    free = [c for c in conjuncts if not any(isinstance(n, HISTORY_TYPES) for n in _walk(c))]
+    free = [c for c in _conjuncts(query) if not any(isinstance(n, HISTORY_TYPES) for n in _walk(c))]
     if free:
         session = exp.EQ(this=exp.column("date", table=TABLE_ALIAS), expression=_placeholder("as_of", "Date"))
         passing = exp.and_(session, *(exp.Paren(this=lower(c, column=column, params=bag, basis=basis)[0]) for c in free))
-        tickers = exp.Select(expressions=[exp.column("ticker", table=TABLE_ALIAS)]).from_(table.copy()).where(passing)
+        on_day, _ = spine_source(query, free, column=column, bag=bag, basis=basis, rows=_on_as_of)
+        tickers = exp.Select(expressions=[exp.column("ticker", table=TABLE_ALIAS)]).from_(on_day).where(passing)
         read = exp.In(this=ticker.copy(), query=exp.Subquery(this=tickers))
         if also is not None:
-            read = exp.Paren(this=exp.or_(read, also))
+            read = exp.Paren(this=exp.or_(read, also.copy()))
         window = exp.and_(window, read)
     total = exp.Window(this=exp.Count(this=exp.Star()), partition_by=[ticker.copy()])
     base = _select_from([*(col(n) for n in names), exp.alias_(number, SESSION_COLUMN, quoted=True),
@@ -486,13 +578,18 @@ def _history_source(
 
     series = HistorySeries(ticker=ticker, date=day, session=col(SESSION_COLUMN), total=col(TOTAL_COLUMN),
                            sessions=history.sessions, latest=history.latest)
-    return history_layers(history, source, names, series, column, bag, basis), series
+    return history_layers(history, source, names, series, column, bag, basis), series, components
 
 
 def history_names(query: Query, basis: Any) -> list[str]:
     """The spine columns a history source reads: ticker, date and every row field the query uses."""
+    return row_names(_roots(query), basis)
+
+
+def row_names(roots: list[Node], basis: Any) -> list[str]:
+    """Ticker, date and every row field ``roots`` read."""
     names = ["ticker", "date"]
-    for root in _roots(query):
+    for root in roots:
         for node in _walk(root):
             if isinstance(node, Ref) and node.ns == "row" and node.field not in names:
                 names.append(node.field)
