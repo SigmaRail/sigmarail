@@ -17,11 +17,12 @@ import pytest
 
 from sigmarail_lab.live.alpaca import Keys
 from sigmarail_lab.live.minute_prices import MinutePriceSource
-from sigmarail_lab.v3 import account_file, morning_splits, paper_account
+from sigmarail_lab.v3 import account_file, morning_splits, paper_account, paper_clock
 from sigmarail_lab.v3.decision import OrderIntent
 from sigmarail_lab.v3.morning_splits import ListedSplit, MorningList, UnreadableSplit
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_paper_account import (  # noqa: F401
+    FRI,
     PACKAGE,
     THU,
     WED,
@@ -393,6 +394,171 @@ def test_an_order_line_that_cannot_be_written_raises_and_the_account_is_not_save
     first.algorithm._account.save()
     saved = first.saved()
     assert (saved["cash"], saved["holdings"], saved["results_seq"]) == (100.0, [], 0)
+
+
+# ----- what a person is told (#1673, #1672) ----------------------------------------------------------
+
+
+def _said(world, kind):
+    return [line for line in _lines(world.monitor / "alerts.jsonl") if line["kind"] == kind]
+
+
+def _status(world):
+    return json.loads((world.monitor / "engine-status.json").read_text(encoding="utf-8"))
+
+
+SAVING_STOPPED = (
+    "BBB: SigmaRail couldn't write an order or fill of BBB to the strategy's record of results, and since 09:31 ET "
+    "on 2025-06-04 it saves nothing more of the strategy's account. The strategy is still running: it goes on placing "
+    "orders and taking fills, and its protective stops still work, but none of that is recorded. If the engine is "
+    "started again, it goes back to the account as it was last saved, without the orders and fills since then. Saving "
+    "starts again only when the engine is started again. Check that the server's disk isn't full and that the "
+    "deployment's results folder can be written, then start the deployment again. If you don't run the server, tell "
+    "whoever does.")
+
+
+def test_the_first_order_line_that_is_not_written_raises_one_alert_and_marks_the_status(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    order_id = first.place("moo", 5, "BBB")
+    first.algorithm._save_state()
+    first.algorithm._write_engine_status(force=True)
+    assert "saving_stopped_since" not in _status(first)
+
+    def no_space(line):
+        raise OSError("no space left")
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", no_space)
+    first.at(WED, "09:31")
+    with pytest.raises(OSError, match="no space left"):
+        first.broker.fill(order_id, 5, 20.0)
+
+    assert _said(first, "results_not_saved") == [
+        {"at": "2025-06-04T13:31:00Z", "source": "engine", "kind": "results_not_saved", "ticker": "BBB",
+         "message": SAVING_STOPPED}]
+    # the fill's own status write is skipped by the error: the status is written with the alert
+    assert _status(first) == {"at": "2025-06-04T13:31:00Z", "open_positions": 1, "next_session": None,
+                              "saving_stopped_since": "2025-06-04T13:31:00Z"}
+
+    # a second line lost, a minute later, says nothing more, and the status keeps the first time
+    first.at(WED, "09:32")
+    second = first.place("moo", 2, "AAA")
+    with pytest.raises(OSError, match="no space left"):
+        first.broker.fill(second, 2, 30.0)
+    assert len(_said(first, "results_not_saved")) == 1
+    first.algorithm._write_engine_status(force=True)
+    assert _status(first)["saving_stopped_since"] == "2025-06-04T13:31:00Z"
+    assert first.algorithm._account.unwritten == {1, 2}
+
+
+def test_a_close_line_being_tried_again_raises_no_alert_that_saving_has_stopped(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    append, failed = first.algorithm._append_paper_index, []
+
+    def fails_twice(line):
+        if line["kind"] == "close" and len(failed) < 2:
+            failed.append(line["seq"])
+            raise OSError("no space left")
+        append(line)
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", fails_twice)
+    first.run(WED, "15:58", "16:10")
+
+    assert failed == [1, 1] and [line["seq"] for line in _index(first, "close")] == [1]
+    assert _said(first, "results_not_saved") == [] and "saving_stopped_since" not in _status(first)
+
+
+def _unpriced(session, reason, act):
+    return (f"The strategy's account has no closing value for {session}, so that session is missing from its record "
+            f"of equity and cash. {reason} A closing value is recorded only when every stock held has a price from "
+            "that session, in the shares held that day, and one that wasn't recorded can't be added later. Orders and "
+            f"protective stops go on as before. {act}")
+
+
+SHARE_COUNT = ("AAA is held and has a split or stock dividend that SigmaRail couldn't apply, so the number of shares "
+               "held is in doubt.",
+               "Every later session is missing too while AAA is held. The alert about the split or stock dividend "
+               "says what to check.")
+
+
+def test_a_held_ticker_with_an_unapplied_split_is_named_once_for_each_session_without_a_close(paper):  # noqa: F811
+    first = _held_into_thursday(paper)
+    morning_splits.write_list(first.project, THU, WED - timedelta(days=30),
+                              MorningList((), (UnreadableSplit("AAA", THU, "figures"),), ()))
+    again = paper(THU, "16:00", first.trades)
+    again.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=THU)
+    _restarted(again, THU, "16:00", 20)
+    _seconds(again, THU, "16:30")  # two answered asks and 340 price passes after the session's end
+
+    thursday = {"at": "2025-06-05T20:02:05Z", "source": "engine", "kind": "close_unpriced", "ticker": "AAA",
+                "session": "2025-06-05", "message": _unpriced("2025-06-05", *SHARE_COUNT)}
+    assert _said(again, "close_unpriced") == [thursday]
+
+    third = paper(THU, "16:40", first.trades)  # a restart the same evening doesn't say it again
+    third.run(THU, "16:40", "16:42")
+    assert _said(third, "close_unpriced") == [thursday]
+
+    morning_splits.write_list(first.project, FRI, WED - timedelta(days=30),
+                              MorningList((), (UnreadableSplit("AAA", THU, "figures"),), ()))
+    fourth = paper(FRI, "15:57", first.trades)
+    fourth.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=FRI)
+    fourth.run(FRI, "15:57", "16:30")
+    assert [(line["session"], line["ticker"], line["message"]) for line in _said(fourth, "close_unpriced")] == [
+        ("2025-06-05", "AAA", _unpriced("2025-06-05", *SHARE_COUNT)),
+        ("2025-06-06", "AAA", _unpriced("2025-06-06", *SHARE_COUNT))]
+    assert _index(fourth, "close") == []
+
+
+def test_a_ticker_with_no_bar_of_the_session_is_named_as_the_reason_for_no_close(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.trade("AAA", "15:59", 60.0, 60.5, 59.5, 60.0, day=TUE)
+    first.run(WED, "15:58", "16:10")
+
+    assert [(line["ticker"], line["session"], line["message"]) for line in _said(first, "close_unpriced")] == [
+        ("AAA", "2025-06-04", _unpriced(
+            "2025-06-04",
+            "AAA is held, and SigmaRail's live price source had no trade of that session for AAA.",
+            "If the next session is missing too, check whether AAA was renamed or stopped trading, and tell whoever "
+            "runs the server."))]
+
+
+def test_a_day_whose_list_of_splits_never_came_is_named_as_the_reason_for_no_close(paper):  # noqa: F811
+    first = _held_into_thursday(paper)
+    again = paper(THU, "16:00", first.trades)
+    path = morning_splits.list_path(again.project, THU)
+    if path.exists():
+        path.unlink()
+    again.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=THU)
+    _restarted(again, THU, "16:00", 20)
+    _seconds(again, THU, "16:10")
+
+    (alert,) = _said(again, "close_unpriced")
+    assert "ticker" not in alert and alert["message"] == _unpriced(
+        "2025-06-05",
+        "The list of that day's splits never came, so SigmaRail can't tell whether a closing price is in shares from "
+        "before a split or after it.",
+        "If this happens again, tell whoever runs the server.")
+
+
+def test_a_close_no_ask_was_answered_for_says_that_the_reason_is_not_known(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.run(WED, "15:57", "15:59")
+    first.down = {"AAA"}
+    first.run(WED, "15:59", "16:10")
+
+    (alert,) = _said(first, "close_unpriced")
+    assert "ticker" not in alert and alert["message"] == _unpriced(
+        "2025-06-04",
+        "SigmaRail had no full set of prices from after the close: its engine wasn't running then, or its live price "
+        "source didn't answer for every stock held.",
+        "Check that the server was running at the close and that live prices are working. If you don't run the "
+        "server, tell whoever does.")
+
+
+def test_a_session_with_its_close_line_says_nothing_of_an_unpriced_close(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.trade("AAA", "15:58", 60.0, 60.5, 59.5, 60.0)
+    first.run(WED, "15:58", "16:10")
+
+    assert [line["session"] for line in _index(first, "close")] == ["2025-06-04"]
+    assert _said(first, "close_unpriced") == []
 
 
 # ----- the order lines -------------------------------------------------------------------------------
