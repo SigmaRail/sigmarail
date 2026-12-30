@@ -68,6 +68,31 @@ def write_request(output: Path, request: str, asked_at: str) -> None:
     replace_file(output / REQUEST_FILE, _bytes({"request": request, "asked_at": asked_at}))
 
 
+def read_progress(output: Path) -> tuple[int, bool]:
+    """What the runner noted in the request waiting in ``output``: how many times it started the
+    engine for the sale, and whether it said the sale waits for the extra engine. ``(0, False)``
+    when there is no request, or one that can't be read."""
+    try:
+        document = _read(output / REQUEST_FILE, ("request", "asked_at")) or {}
+    except SaleFileError:
+        document = {}
+    starts = document.get("starts")
+    return (starts if type(starts) is int and starts > 0 else 0), document.get("waits_said") is True
+
+
+def note_progress(output: Path, *, starts: int | None = None, waits_said: bool | None = None) -> None:
+    """Keep the runner's own count in the request, so a runner that restarts goes on from it. The
+    request and when it was asked stay as they are. Raises :class:`SaleFileError`."""
+    document = _read(output / REQUEST_FILE, ("request", "asked_at"))
+    if document is None:
+        raise SaleFileError(f"{REQUEST_FILE} is missing")
+    if starts is not None:
+        document["starts"] = starts
+    if waits_said is not None:
+        document["waits_said"] = waits_said
+    replace_file(output / REQUEST_FILE, _bytes(document))
+
+
 def read_asked(output: Path) -> tuple[str, datetime] | None:
     """The request waiting in ``output`` and when it was asked, or None. Raises :class:`SaleFileError`."""
     document = _read(output / REQUEST_FILE, ("request", "asked_at"))

@@ -237,6 +237,8 @@ class Deployment:
     #: What the person stated at the start (ADR 0150 rule 2); None when the record has none.
     starting_cash: float | None = None
     account_type: str | None = None
+    #: When the person recorded the requested action; None when the record doesn't say.
+    requested_at: datetime | None = None
 
 
 class Store(Protocol):
@@ -326,10 +328,6 @@ class PaperRunner:
     #: memory, as ``restarts``: a runner restart clears them, so a failing sale gets its tries
     #: again, which is acceptable; every failure is still an alert.
     sale_failures: dict[str, tuple[int, datetime]] = field(default_factory=dict)
-    #: The starts of the engine tried for a deployment's stop and sell, with its request (#1582).
-    sale_starts: dict[str, tuple[str, int]] = field(default_factory=dict)
-    #: The request each deployment's "the sale waits for the extra engine" alert was said for.
-    sale_waits_said: dict[str, str] = field(default_factory=dict)
     #: The engines of this pass's stop and sells: one of them may run above :data:`MAX_LIVE`.
     selling: set[str] = field(default_factory=set)
     #: The pending sales with a try the broker may have taken (:func:`may_have_sold`).
@@ -642,9 +640,18 @@ class PaperRunner:
         runner or an engine that restarts continues the same request."""
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         try:
-            request = paper_sale.read_request(folder.output)
+            asked = paper_sale.read_asked(folder.output)
         except paper_sale.SaleFileError:
-            request = None  # written again below
+            asked = None  # written again below
+        earlier = deployment.requested_at is not None and deployment.requested_at.tzinfo is not None \
+            and asked is not None and asked[1] < deployment.requested_at
+        if earlier and not deployment.runner_status:
+            # Asked before the person's request, which the runner hasn't reported on yet: it is an
+            # earlier stop and sell's, left by a runner that stopped after its report. Its answer
+            # is never this request's.
+            paper_sale.clear(folder.output)
+            asked = None
+        request = None if asked is None else asked[0]
         result = paper_sale.read_answer(folder.output, request)
         if result is not None:
             self._sale_answered(deployment, name, folder, request, result)
@@ -683,20 +690,21 @@ class PaperRunner:
         # A person's exit doesn't wait for a slot: one sale's engine may run above the limit. A
         # second waits for the first.
         if len(self.docker.running_live() - {name}) > MAX_LIVE:
-            if self.sale_waits_said.get(deployment.deployment_id) != request:
-                self.sale_waits_said[deployment.deployment_id] = request
+            if not paper_sale.read_progress(folder.output)[1]:
                 self._alert(deployment, "sale_waiting", SELL_WAITS)
+                paper_sale.note_progress(folder.output, waits_said=True)
             self._report(deployment, WAITING_SLOT)
             return
         if not self._clock_ok(deployment, daily=False):
             self._report(deployment, CLOCK_SKEW)
             return
-        asked, tries = self.sale_starts.get(deployment.deployment_id, (request, 0))
-        tries = tries + 1 if asked == request else 1
+        # The tries and the alert above are kept in the request, so a runner that restarts goes on
+        # from them: it doesn't count again from one, or say again that the sale waits.
+        tries = paper_sale.read_progress(folder.output)[0] + 1
         if tries > MAX_RESTARTS:
             self._sale_engine_failed(deployment, name, folder, request, account)
             return
-        self.sale_starts[deployment.deployment_id] = (request, tries)
+        paper_sale.note_progress(folder.output, starts=tries)
         try:
             self._start(deployment, name, sale=True)
         except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
@@ -763,8 +771,6 @@ class PaperRunner:
             self._retire(deployment, name)
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
         self.restarts.pop(deployment.deployment_id, None)
-        self.sale_starts.pop(deployment.deployment_id, None)
-        self.sale_waits_said.pop(deployment.deployment_id, None)
         self._alert(deployment, kind, message)
         self._report(deployment, status, name)
         paper_sale.clear(folder.output)
