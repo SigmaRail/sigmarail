@@ -1,6 +1,6 @@
 # 0161. A paper strategy's results are numbered lines in its session index
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-30, #1654)
 - **Date:** 2026-12-29
 - **Context doc:** docs/architecture/system-architecture.md (paper deployments); ADR 0099, 0150
 - **Need:** a running paper strategy's performance and activity can't be tracked today: nothing records its equity or cash per session, and M3's paper start is 7 January. Issue 1654, [scope check](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8206830990): "the engine writes one line per session close (equity and cash) and the missing order-status lines to the append-only session index, because history that was never recorded can't be rebuilt"; [owner](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8206585727): "Yes, same tables" for paper results.

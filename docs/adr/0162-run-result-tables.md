@@ -1,6 +1,6 @@
 # 0162. A backtest's results are loaded into five tables, from its stored record
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-30, #1654)
 - **Date:** 2026-12-29
 - **Context doc:** [system-architecture.md](../architecture/system-architecture.md) (runs and reports); ADR [0061](0061-run-facts-and-tab-readers.md), [0064](0064-defer-unneeded-scope.md), [0133](0133-work-folder-staging-channel.md)
 - **Need:** owner, [#1654](https://github.com/SigmaRail/sigmarail/issues/1654): ["Let's also attempt to populate the backtest data into the new tables?"](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8207067342) and "Let's not load too many back tests. We just want a couple samples to work with"; "Yes, same tables" for paper results later.
