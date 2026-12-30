@@ -286,6 +286,30 @@ def test_a_table_of_many_parts_gets_one_delete_for_each_partition():
                          f"DELETE FROM `daily_metrics` IN PARTITION ID '202402' WHERE {rows}"]
 
 
+@pytest.mark.parametrize("parts, partitions, split", [
+    (lineage.SPLIT_DELETE_PARTS, 2, False),
+    (lineage.SPLIT_DELETE_PARTS + 1, lineage.SPLIT_DELETE_PARTITIONS, True),
+    (lineage.SPLIT_DELETE_PARTS + 1, lineage.SPLIT_DELETE_PARTITIONS + 1, False),
+])
+def test_the_delete_is_split_only_past_the_part_limit_and_up_to_the_partition_limit(parts, partitions, split):
+    deletes = []
+
+    class Client:
+        def query(self, sql, settings=None):
+            if "system.parts" in sql:
+                return SimpleNamespace(result_rows=[(parts,)])
+            return SimpleNamespace(result_rows=[(f"p{n:02d}",) for n in range(partitions)])
+
+        def command(self, sql):
+            deletes.append(sql)
+
+    driver = object.__new__(lineage.Driver)
+    driver.settings, driver.build_id, driver.client = {}, "7", Client()
+    driver._delete_rows(_node(), "W")
+    assert len(deletes) == (partitions if split else 1)
+    assert all(("IN PARTITION ID" in sql) is split for sql in deletes)
+
+
 def test_rows_in_too_many_partitions_get_one_delete_over_the_table():
     sent = []
     many = [(f"2024{m:02d}",) for m in range(1, 13)] + [("202501",)]
