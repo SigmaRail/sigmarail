@@ -25,8 +25,9 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 from sigmarail import ticker_gate
 
-#: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3).
-EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id"})
+#: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3), and the deletion
+#: marker, which is 0 in every row a read with FINAL returns (#1682).
+EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id", "is_deleted"})
 
 #: Piece kinds, in the order of ``build_state.kind``'s enum.
 PIECE_KINDS = ("ticker_period", "date", "ticker", "table")
