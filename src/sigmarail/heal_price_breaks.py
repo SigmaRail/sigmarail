@@ -17,7 +17,8 @@ against ``closeunadj``, which no restatement changes:
   ``actions``. Only a dividend moves ``closeadj/close``, by exactly that
   amount, so R must be 1.
 
-A seam is closed by scaling only that ticker's rows dated before its edge:
+A part within rounding of 1 counts as exactly 1, so a dividend changes only
+``closeadj``. A seam is closed by scaling only that ticker's rows dated before its edge:
 OHLC by ``px``, volume by ``1/px`` and ``closeadj`` by ``px * R``,
 ``closeunadj`` and ``lastupdated`` unchanged. Rows in the load are never
 written. An edge on a split or spinoff day is reported and left alone; so is
@@ -101,9 +102,15 @@ def measure(rows: pd.DataFrame, *, tolerance: float = TOLERANCE) -> Tuple[List[S
         px = (r.close / r.closeunadj) / (r.pclose / r.pcu)
         resid = (r.closeadj / r.close) * (1.0 - float(r.div or 0.0) / r.pcu) / (r.padj / r.pclose)
         allowed = tolerance + ROUNDING / min(prices)
-        if abs(px - 1.0) <= allowed and abs(resid - 1.0) <= allowed:
+        # Each part inside its rounding is no step at all: exactly 1, so a dividend
+        # scales only closeadj and never multiplies OHLCV by a rounding error (#1682).
+        if abs(px - 1.0) <= allowed:
+            px = 1.0
+        if abs(resid - 1.0) <= allowed:
+            resid = 1.0
+        if px == 1.0 and resid == 1.0:
             continue
-        if abs(px - 1.0) > allowed and _split_in_unadjusted(r):
+        if px != 1.0 and _split_in_unadjusted(r):
             # closeunadj jumped and close did not: a split actions does not
             # carry yet, not history left on an old basis. Scaling would break close.
             skipped.append((r.ticker, str(r.date)[:10]))
