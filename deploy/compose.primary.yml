@@ -390,7 +390,7 @@ services:
     environment:
       <<: *data-updater-environment
       PYTHONPATH: /work
-      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-unknown}
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
       SIGMARAIL_OWNER_APPROVED_REBUILD: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}
     volumes:
       - sigmarail_data_updater:/var/lib/sigmarail
@@ -400,7 +400,7 @@ services:
       - ${SIGMARAIL_REBUILD_CHECKOUT:-/tmp/sigmarail-rebuild-not-configured}/packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
     restart: "no"
     labels:
-      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-unknown}
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
       org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
       org.sigmarail.source.tree: ${SIGMARAIL_REBUILD_CHECKOUT:-unknown}
       org.sigmarail.rebuild.reason: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}

@@ -148,7 +148,8 @@ case "${1:-}" in
       exit 2
     fi
     shift
-    [[ -n "${SIGMARAIL_OWNER_APPROVED_REBUILD//[[:space:]]/}" ]] || {
+    owner_reason="${SIGMARAIL_OWNER_APPROVED_REBUILD:-}"
+    [[ -n "${owner_reason//[[:space:]]/}" ]] || {
       echo "A database rebuild needs the owner's yes for this run, with the reason (ADR 0163): set SIGMARAIL_OWNER_APPROVED_REBUILD to the owner's reason. A retry is a new ask." >&2
       exit 2
     }
