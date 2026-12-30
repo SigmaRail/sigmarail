@@ -2038,7 +2038,40 @@ def test_a_saved_account_that_cannot_be_used_fails_the_sale_and_sells_nothing(se
     assert kind == "liquidation_failed"
     assert message.startswith("Stop and sell failed and nothing was sold, because this deployment's saved account "
                               "can't be used: ")
-    assert message.endswith(". Ask whoever runs the server to restore the file, then press Stop and sell again.")
+    assert message.endswith(". Ask whoever runs the server to restore the file, then ask for Stop and sell again.")
+
+
+@pytest.mark.parametrize("saved", ["{not json", "[]", '{"hashes": {}}'])
+def test_a_saved_version_that_cannot_be_read_fails_the_sale_in_its_own_words(setup, saved, caplog):
+    """#1665: what failed is the deployment's saved version, not its account file, so the alert doesn't
+    name the account; the cause is only in the log."""
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+    account = (output / account_file.ACCOUNT_FILE).read_bytes()
+    project.deployment_folder(setup.root, DEPLOYMENT).package_path.write_text(saved)
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("liquidation_failed", NAME)]
+    assert _kinds(setup) == [("liquidation_failed", ALERTS["sell_setup_failed"])]
+    assert "sigmarail-run-package.json can't be read" in caplog.text
+    assert (output / account_file.ACCOUNT_FILE).read_bytes() == account
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_a_start_whose_saved_version_cannot_be_read_ends_as_a_set_up_failure(setup):
+    runner, docker, launched = _started_once(setup)
+    docker.states.pop(NAME)
+    project.deployment_folder(setup.root, DEPLOYMENT).package_path.write_text("{not json")
+    runner.store.rows[0].runner_status = ""
+    runner.store.reports.clear()
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("failed", NAME)]
+    assert _kinds(setup) == [("setup_failed", (
+        "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper "
+        "trading. Run a new backtest and deploy that run."))]
 
 
 def test_an_engine_that_keeps_stopping_before_it_answers_fails_the_sale(setup):

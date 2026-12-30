@@ -189,7 +189,12 @@ SELL_UNKNOWN = (
     "Stop and sell again.")
 SELL_ACCOUNT_UNUSABLE = (
     "Stop and sell failed and nothing was sold, because this deployment's saved account can't be used: {why}. Ask "
-    "whoever runs the server to restore the file, then press Stop and sell again.")
+    "whoever runs the server to restore the file, then ask for Stop and sell again.")
+#: The deployment's own saved version can't be read, so no engine can be prepared: the cause is in the log.
+SELL_SETUP_FAILED = (
+    "Stop and sell failed and nothing was sold, because SigmaRail couldn't prepare this deployment to run: the "
+    "strategy version saved with it can't be read. Nothing fills while the strategy is stopped, so a protective stop "
+    "that is still in place doesn't sell either. Tell whoever runs the server, then ask for Stop and sell again.")
 #: The engine didn't stay up for the sale: what the saved account shows, with nothing sold and with some.
 SELL_ENGINE_FAILED = (
     "Stop and sell failed and nothing was sold: SigmaRail couldn't keep this deployment's engine running in {tries} "
@@ -663,8 +668,7 @@ class PaperRunner:
             try:
                 account = self._account_to_sell(deployment, folder)
             except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
-                self._sale_ended(deployment, name, folder, "liquidation_failed",
-                                 SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+                self._sale_cannot_begin(deployment, name, folder, exc)
                 return
             if account is None or not (account["holdings"] or any(is_open(o) for o in account["orders"])):
                 # An engine that stopped after it sold and before it answered has sold all the same.
@@ -709,8 +713,19 @@ class PaperRunner:
         try:
             self._start(deployment, name, sale=True)
         except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
-            self._sale_ended(deployment, name, folder, "liquidation_failed",
-                             SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+            self._sale_cannot_begin(deployment, name, folder, exc)
+
+    def _sale_cannot_begin(self, deployment: Deployment, name: str, folder: project.DeploymentFolder,
+                           exc: Exception) -> None:
+        """No engine can be started for the sale: the saved account can't be used, or the deployment
+        can't be prepared to run. The second one's cause is for whoever runs the server, in the log."""
+        if isinstance(exc, project.DeploymentSetupError):
+            logger.error("paper deployment %s can't be prepared for its stop and sell: %s", deployment.deployment_id,
+                         engine.redact(str(exc), self._secrets(deployment)))
+            message = SELL_SETUP_FAILED
+        else:
+            message = SELL_ACCOUNT_UNUSABLE.format(why=exc)
+        self._sale_ended(deployment, name, folder, "liquidation_failed", message, LIQUIDATION_FAILED)
 
     def _account_to_sell(self, deployment: Deployment, folder: project.DeploymentFolder) -> dict[str, Any] | None:
         """The saved account, or None for a deployment that never ran. Raises when it can't be used."""

@@ -54,13 +54,13 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     starting_cash: 100000,
     account_type: "cash",
     // A running deployment's served states; each test sets those of its own case (ADR 0103 rule 2).
-    // No sale is served for a simulated account until #1582; the sale's own tests set can_sell.
     holds_slot: true,
     ended: false,
     holds_account: false,
     sale_pending: false,
     can_start: true,
-    can_sell: false,
+    can_sell: true,
+    sell_refused: null,
     ...over,
   };
 }
@@ -408,7 +408,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     // The backend refuses a second deployment on one account (#917 review 2), so none is named.
     expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("any other deployment");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own. The sale also sells any other position in the account.");
-    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
     );
@@ -469,17 +469,19 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(screen.queryByRole("button", { name: /^(Stop and sell|Sell)/ })).toBeNull();
   });
 
-  it("offers no sale the server doesn't serve, running or ended, and says so under the buttons (#1576)", async () => {
-    const ended = deployment({ deployment_id: "dep-ended", runner_status: "failed", open_positions: 2, holds_slot: false, ended: true });
-    renderPanel({ deployments: [deployment({ open_positions: 3 }), ended] });
-    const note = "Stop sells nothing. Selling everything from here isn't available yet.";
+  it("offers no sale the server doesn't serve, running or ended, and says the served reason under the buttons (#1576, #1665)", async () => {
+    const refused = (code: string, message: string) => ({ can_sell: false, sell_refused: { code, message } });
+    const notAllowed = "Stop sells nothing. Only someone who may run this strategy can stop and sell its deployment.";
+    const alreadySold = "This deployment's positions were already sold. Stop sells nothing.";
+    const ended = deployment({ deployment_id: "dep-ended", runner_status: "liquidated", holds_slot: false, ended: true, ...refused("already_sold", alreadySold) });
+    renderPanel({ deployments: [deployment({ open_positions: 3, ...refused("not_allowed", notAllowed) }), ended] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).getAllByRole("button").map((button) => button.textContent)).toEqual(["Stop"]);
-    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(note);
+    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(notAllowed);
     cleanup();
     renderPanel({ deployments: [ended] });
     expect(within(await screen.findByTestId("deployment-controls")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Start again"]);
-    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(note);
+    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(alreadySold);
   });
 
   it("with no positions of its own, the sale confirm still says it sells every position in the account (#909)", async () => {

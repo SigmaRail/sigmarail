@@ -33,7 +33,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: true, sell_refused: null,
   starting_cash: 100000, account_type: "cash",
 };
 
@@ -266,6 +266,7 @@ describe("paper deployments client (#883)", () => {
     expect(ended("partially_liquidated", runnerAlerts.sell_partly)).toEqual({ what: runnerAlerts.sell_partly, did: "", act: true });
     expect(ended("partially_liquidated", runnerAlerts.sell_engine_partly)).toEqual({ what: runnerAlerts.sell_engine_partly, did: "", act: true });
     expect(ended("liquidation_failed", runnerAlerts.sell_engine_failed)).toEqual({ what: runnerAlerts.sell_engine_failed, did: "", act: true });
+    expect(ended("liquidation_failed", runnerAlerts.sell_setup_failed)).toEqual({ what: runnerAlerts.sell_setup_failed, did: "", act: true });
     expect(ended("liquidation_failed", runnerAlerts.liquidation_failed)).toEqual({ what: runnerAlerts.liquidation_failed, did: "", act: true });
     expect(ended("liquidation_unknown", runnerAlerts.sell_unknown)).toEqual({ what: runnerAlerts.sell_unknown, did: "", act: true });
     // Private: the share counts in the alert's sentences are the person's own (#1654).
