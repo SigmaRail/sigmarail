@@ -453,7 +453,7 @@ export function DeploymentMonitor({
                 disabled={stopMutation.isPending}
                 onClick={() => setAsking("stop_and_liquidate")}
               >
-                {running ? "Stop and sell everything" : "Sell its positions"}
+                {running ? "Stop and sell" : "Sell its positions"}
               </Button>
             </Learnable>
           ) : null}

@@ -143,7 +143,7 @@ RESTARTED = (
 ACCOUNT_UNUSABLE = (
     "This deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
     "empty account, and nothing was sold or changed. Until this is fixed, nothing fills and its stops don't sell. Ask "
-    "whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new "
+    "whoever runs the server to restore the file, then start the deployment again. If it can't be restored, start a new "
     "deployment, which begins with its own starting cash and no positions.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
@@ -181,10 +181,11 @@ SELL_PARTLY = (
     "Stop and sell sold only part of the account, and the strategy is stopped. Still held: {held}. A holding is left "
     "when no price came for it before the close, when its sale was refused or filled only in part, or when its "
     "protective stop couldn't be cancelled that day. Nothing fills while the strategy is stopped, so a protective "
-    "stop that is still in place doesn't sell either. Press Stop and sell again to try in the next regular session.")
+    "stop that is still in place doesn't sell either. To try again in the next regular session, ask for Stop and sell "
+    "again.")
 SELL_UNKNOWN = (
     "The strategy is stopped, but SigmaRail can't tell whether everything was sold: the saved account doesn't "
-    "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then press "
+    "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then ask for "
     "Stop and sell again.")
 SELL_ACCOUNT_UNUSABLE = (
     "Stop and sell failed and nothing was sold, because this deployment's saved account can't be used: {why}. Ask "
@@ -193,11 +194,11 @@ SELL_ACCOUNT_UNUSABLE = (
 SELL_ENGINE_FAILED = (
     "Stop and sell failed and nothing was sold: SigmaRail couldn't keep this deployment's engine running in {tries} "
     "tries. {left} Nothing fills while the strategy is stopped, so a protective stop that is still in place doesn't "
-    "sell either. Tell whoever runs the server, then press Stop and sell again.")
+    "sell either. Tell whoever runs the server, then ask for Stop and sell again.")
 SELL_ENGINE_PARTLY = (
     "Stop and sell sold only part of the account, and the strategy is stopped: SigmaRail couldn't keep this "
     "deployment's engine running in {tries} tries. Sold: {sold}. {left} Nothing fills while the strategy is stopped, "
-    "so a protective stop that is still in place doesn't sell either. Tell whoever runs the server, then press Stop "
+    "so a protective stop that is still in place doesn't sell either. Tell whoever runs the server, then ask for Stop "
     "and sell again.")
 SELL_WAITS = (
     "Stop and sell is waiting to begin, and nothing has been sold yet. SigmaRail's engine for this deployment has to "
