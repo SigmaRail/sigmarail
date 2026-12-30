@@ -1444,7 +1444,7 @@ def _save_account(settings, **fields):
         "unsettled": [{"amount": 312.0, "settles_at": "2026-12-15T11:00:00+00:00"}],
         "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
                       "price": 51.0}],
-        "prices": {}, "fills": {}, "state": None, "protection": None,
+        "prices": {}, "fills": {}, "state": None, "protection": None, "results_seq": 0,
         "corporate_actions": {"through": "2026-12-14", "sessions": {}, "settled": {}, "stopped": [],
                               "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
                               "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []},

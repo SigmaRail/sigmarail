@@ -1,0 +1,268 @@
+"""The result lines of a paper run's sessions index (ADR 0161, #1654): one ``close`` line a
+session, an ``order`` line for each status change that is no fill, ``seq`` and ``order_ref``,
+and the ``void`` lines of a restart.
+
+The world is ``tests.test_v3_lean_paper_account``'s: Wednesday is 2025-06-04, the broker and the
+clock are copies, and the files are real. What LEAN's own brokerage reports as ``BrokerId`` only
+a LEAN run can prove.
+"""
+
+from __future__ import annotations
+
+import json
+import types
+
+import pytest
+
+from sigmarail_lab.v3 import account_file, paper_account
+from sigmarail_lab.v3.decision import OrderIntent
+from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
+from tests.test_v3_lean_paper_account import (  # noqa: F401
+    PACKAGE,
+    THU,
+    WED,
+    _decided,
+    _first_day,
+    _limit_of_4,
+    _lines,
+    paper,
+)
+
+
+def _index(world, *kinds):
+    lines = _lines(world.results / "sessions" / "index.json")
+    return [line for line in lines if not kinds or line["kind"] in kinds]
+
+
+def _limit(world, quantity=3, ticker="BBB"):
+    """A day's limit order, placed as the engine places a decision's."""
+    return world.algorithm._submit(OrderIntent(ticker, quantity, "limit_day", "v3:order", limit=19.0), WED)
+
+
+def _order(seq, order_id, status, at, *, ref=None, kind="order", message="", **more):
+    return {"kind": kind, "seq": seq, "order_ref": seq if ref is None else ref, "session": "2025-06-04",
+            "order_id": order_id, "symbol": "BBB", "order_type": "limit_day", "quantity": 3, "tag": "v3:order",
+            "setup": None, "BrokerId": [], "time": f"2025-06-04T{at}", "processed_at": f"2025-06-04T{at}",
+            "status": status, "fill_price": 0.0, "fill_quantity": 0, "fee": 0.0, "message": message, **more}
+
+
+def _dies(world):
+    """The process ends here: nothing it does from now on reaches the saved account."""
+    world.algorithm._account.save = lambda: None
+
+
+# ----- the close line --------------------------------------------------------------------------------
+
+
+def test_a_session_has_one_close_line_with_the_equity_and_all_the_cash(paper):  # noqa: F811
+    first = _first_day(paper)  # 1,000 of cash; 5 BBB bought at 20, 4 SATS sold at 25
+    first.algorithm.Portfolio.TotalPortfolioValue = 1600.0
+    first.run(WED, "09:29", "09:32")
+    assert first.amounts()[:2] == (900.0, 100.0)  # the sale's 100 hasn't settled
+    first.run(WED, "15:58", "16:10")
+
+    close = {"kind": "close", "seq": 3, "session": "2025-06-04", "time": "2025-06-04T16:00:00",
+             "equity": 1600.0, "cash": 1000.0}
+    assert _index(first, "close") == [close]
+    # the two fills came before it, and the day's order expires after it
+    assert [(line["kind"], line["seq"]) for line in _index(first) if "seq" in line] == [
+        ("fill", 1), ("fill", 2), ("close", 3), ("expired", 4)]
+    assert first.saved()["results_seq"] == 4
+
+    again = paper(WED, "16:20")
+    again.run(WED, "16:20", "16:22")
+    assert _index(again, "close", "void") == [close]
+
+
+def test_a_session_nobody_priced_at_its_close_has_no_close_line(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.run(WED, "09:29", "09:32")
+    again = paper(WED, "16:20")  # down from 09:32 through the close: the saved prices are the morning's
+    again.run(WED, "16:20", "16:22")
+    assert _index(again, "close") == []
+
+
+# ----- the order lines -------------------------------------------------------------------------------
+
+
+def test_an_order_has_a_line_when_placed_and_its_fill_names_that_line(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    first.broker.acks = True
+    order_id = _limit(first)
+    assert _index(first) == []  # sent, and the broker hasn't answered
+    first.at(WED, "09:02")
+    first.broker.ack(order_id)
+    first.broker.ack(order_id)  # an answer that changes nothing
+    first.at(WED, "09:40")
+    first.broker.fill(order_id, 3, 19.0)
+
+    assert _index(first) == [
+        _order(1, order_id, "pending", "09:02:00"),
+        _order(2, order_id, "filled", "09:40:00", ref=1, kind="fill", fill_price=19.0, fill_quantity=3)]
+    saved = first.saved()
+    assert saved["results_seq"] == 2
+    assert [(o["order_id"], o["order_ref"]) for o in saved["orders"]] == [(order_id, 1)]
+
+
+def test_an_order_the_broker_cancels_or_refuses_has_a_line(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    cancelled, refused = _limit(first), _limit(first)
+    first.at(WED, "09:03")
+    first.broker.broker_cancel(cancelled)
+    first.broker.reject(refused, "no buying power")
+    first.broker.refuse = {"limit_day"}
+    never_sent = _limit(first)
+
+    assert never_sent <= 0
+    assert _index(first) == [
+        _order(1, cancelled, "canceled", "09:03:00"),
+        _order(2, refused, "rejected", "09:03:00", message="no buying power"),
+        _order(3, never_sent, "rejected", "09:03:00", error_code="BrokerageFailedToSubmitOrder",
+               message="BrokerageFailedToSubmitOrder: refused")]
+    assert first.saved()["results_seq"] == 3
+
+
+def test_an_order_that_expires_has_its_expired_line_and_no_other(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    order_id = _limit(first)
+    first.run(WED, "15:58", "16:10")
+
+    assert _index(first, "order", "expired") == [
+        _order(2, order_id, "canceled", "16:02:06", kind="expired")]  # the close line is 1
+
+
+def test_the_brokerage_ids_are_written_only_for_a_brokerage_that_has_them(paper, harness):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    brokerage, placed = {"live-mode-brokerage": "PaperBrokerage"}, {}
+    harness.Config = types.SimpleNamespace(Get=brokerage.get)
+    first.algorithm.Transactions.GetOrderById = placed.get  # LEAN still knows an order that is over
+    own = _limit(first)
+    placed[own] = first.broker.local[own]
+    placed[own].BrokerId = [str(own)]  # LEAN's paper brokerage lists LEAN's own id
+    first.broker.broker_cancel(own)
+
+    brokerage["live-mode-brokerage"] = "SomeBrokerage"
+    first.algorithm._has_broker_ids = None
+    real = _limit(first)
+    placed[real] = first.broker.local[real]
+    placed[real].BrokerId = ["b-71", "b-72"]
+    first.broker.broker_cancel(real)
+
+    assert [(line["order_id"], line["BrokerId"]) for line in _index(first)] == [(own, []), (real, ["b-71", "b-72"])]
+
+
+# ----- a restart -------------------------------------------------------------------------------------
+
+
+def test_a_fill_line_the_saved_account_does_not_reflect_is_voided_once(paper):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    first.place("moo", 5, "BBB")
+    first.algorithm._save_state()
+    first.trade("BBB", "09:30", 20.0, 20.5, 19.5, 20.0)
+    _dies(first)
+    first.run(WED, "09:29", "09:32")
+    assert [(line["kind"], line["seq"]) for line in _index(first)] == [("fill", 1)]
+    assert first.saved()["results_seq"] == 0
+
+    again = paper(WED, "09:40")
+    again.algorithm._protection_pass()  # the restart's first pass takes the saved account up
+    void = {"kind": "void", "voids": 1, "time": "2025-06-04T09:40:00"}
+    # then the saved order, still waiting for an open that has passed, expires as number 2:
+    # a number is never used twice
+    assert [(line["kind"], line.get("seq"), line.get("order_ref")) for line in _index(again)[2:]] == [
+        ("expired", 2, 2)]
+    assert _index(again)[1] == void
+    assert again.saved()["results_seq"] == 2
+
+    third = paper(WED, "09:45")
+    third.algorithm._protection_pass()
+    assert _index(third, "void") == [void]
+    order_id = _limit(third)
+    third.broker.broker_cancel(order_id)
+    assert _index(third)[-1] == _order(3, order_id, "canceled", "09:45:00")
+
+
+def test_a_close_line_written_before_its_save_is_voided_and_written_once_more(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.algorithm.Portfolio.TotalPortfolioValue = 1500.0
+    first.run(WED, "15:58", "16:02")  # the close is priced and saved; its line is 5 seconds on
+    _dies(first)
+    first.run(WED, "16:02", "16:03")
+    assert [(line["seq"], line["equity"]) for line in _index(first, "close")] == [(1, 1500.0)]
+
+    again = paper(WED, "16:05")
+    again.algorithm.Portfolio.TotalPortfolioValue = 1500.0
+    again.run(WED, "16:05", "16:07")
+    third = paper(WED, "16:10")
+    third.run(WED, "16:10", "16:12")
+
+    assert [(line["kind"], line.get("seq"), line.get("voids")) for line in _index(third, "close", "void")] == [
+        ("close", 1, None), ("void", None, 1), ("close", 2, None)]
+    assert third.saved()["results_seq"] == 2
+
+
+def _stop_sold_4_of_10(paper):  # noqa: F811
+    first = _decided(paper, stops={"AAA": 45.0}, AAA=10)
+    _limit_of_4(first)
+    first.trade("AAA", "09:30", 44.0, 44.5, 43.5, 44.0)
+    first.run(WED, "09:29", "09:33")
+    return first
+
+
+def _of_orders(world):
+    return [(line["kind"], line["seq"], line["order_ref"], line["order_type"], line["status"], line["fill_quantity"],
+             line["time"], line["message"]) for line in _index(world, "order", "fill", "expired")]
+
+
+SOLD_4 = ("fill", 1, 1, "protective_stop", "partially_filled", -4, "2025-06-04T09:31:00", "")
+
+
+def test_an_order_placed_again_after_a_restart_writes_no_second_line_until_it_is_over(paper):  # noqa: F811
+    _stop_sold_4_of_10(paper)
+    again = paper(WED, "11:00")
+    _limit_of_4(again)
+    again.run(WED, "11:00", "11:02")
+    assert _of_orders(again) == [SOLD_4]  # the same stop works again: nothing new happened to it
+
+    third = paper(THU, "08:59")  # the next session: a new stop guards the 6 left, and the old one is over
+    third.algorithm._protection_pass()
+    assert _of_orders(third) == [SOLD_4, (
+        "order", 2, 1, "protective_stop", "canceled", 0, "2025-06-05T08:59:00",
+        "filled in part: a new stop covers the shares still held")]
+    assert third.saved()["results_seq"] == 2
+
+
+def test_an_order_refused_when_placed_again_has_a_line_under_its_first_ones_number(paper, monkeypatch):  # noqa: F811
+    _stop_sold_4_of_10(paper)
+    refused = types.SimpleNamespace(OrderId=-1, SubmitRequest=types.SimpleNamespace(
+        Response=types.SimpleNamespace(ErrorMessage="no")))
+    monkeypatch.setattr(paper_account.PaperAccount, "_send", lambda self, record, quantity: refused)
+    again = paper(WED, "11:00")
+    again.trade("AAA", "11:01", 43.0, 43.5, 42.5, 43.0)
+    again.run(WED, "11:00", "11:05")
+
+    assert _of_orders(again) == [
+        SOLD_4,
+        ("order", 2, 1, "protective_stop", "rejected", 0, "2025-06-04T11:00:00", "no"),
+        # the stop that took its place is another order: its first line is its own
+        ("fill", 3, 3, "protective_stop", "filled", -6, "2025-06-04T11:02:00", "")]
+
+
+def test_an_account_saved_before_result_lines_is_read_once_as_reflecting_none(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    path = first.results / account_file.ACCOUNT_FILE
+    old = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("results_seq", "checksum")}
+    old["version"] = 2
+    path.write_text(json.dumps({**old, "checksum": account_file._checksum(old)}))
+
+    assert account_file.read_account(first.results, deployment="d1", run_package=PACKAGE)["results_seq"] == 0
+    again = paper(WED, "09:10")
+    order_id = _limit(again)
+    again.broker.broker_cancel(order_id)
+    assert _index(again) == [_order(1, order_id, "canceled", "09:10:00")]
+    assert (again.saved()["version"], again.saved()["results_seq"]) == (3, 1)
+
+    old["version"] = 1
+    path.write_text(json.dumps({**old, "checksum": account_file._checksum(old)}))
+    with pytest.raises(account_file.AccountFileError, match="saved by another version"):
+        account_file.read_account(first.results, deployment="d1", run_package=PACKAGE)

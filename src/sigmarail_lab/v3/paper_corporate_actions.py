@@ -318,7 +318,10 @@ class AccountActions:
         """One split or dividend, for the run's report and for the sessions index."""
         self.algorithm._corporate_actions.append(action)
         self.algorithm._count_record_bytes(action)
-        self.record.lines.append({"kind": action["type"], **{k: v for k, v in action.items() if k != "type"}})
+        # ADR 0161 rule 4: the line's number is taken here and saved with the account; the line
+        # itself is written once that save is done.
+        self.record.lines.append({"kind": action["type"], "seq": self.algorithm._take_seq(),
+                                  **{k: v for k, v in action.items() if k != "type"}})
 
     def _write_lines(self) -> None:
         """The saved lines, each once: one is in the index already when the engine stopped before
