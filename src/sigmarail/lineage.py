@@ -1321,7 +1321,8 @@ class Driver:
             since: Optional[date] = None,
             admit: Optional[Callable[[str, int, int], None]] = None) -> List[NodeResult]:
         """Rebuild what is stale, or with ``manual`` (start, end, tickers) the pieces that range
-        overlaps, widened to whole pieces, whether stale or not.
+        overlaps, widened to whole pieces, whether stale or not. A cascade through a table's own
+        rows keeps to the range as well: a piece outside it stays stale for a later run.
 
         With ``since``, only the stale pieces that reach that date or a later one: older stale
         pieces and orphans keep their state, so the next run without ``since`` finds them.
@@ -1370,11 +1371,13 @@ class Driver:
             counts = {c: n for c, n in work_counts(self.client, self.build_text, node.target, survey).items() if c}
         else:
             start, end, tickers = manual
-            where = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
+            where = dates = f"period_end >= {date_literal(start)} AND period_start <= {date_literal(end)}"
             if tickers:
                 # A few tickers the person typed on the command line.
                 where += f" AND ticker IN ({_in_list(tickers)})"
             self._survey(node, manual_pieces_sql(node, inputs, where), survey)
+            # The self-reach rounds keep to the dates too; they follow only the tickers rebuilt.
+            restrict = dates
             counts = work_counts(self.client, self.build_text, node.target, survey)
         result.counts = counts
         self.log(f"🧱 {node.target}: {summarise(counts)}")

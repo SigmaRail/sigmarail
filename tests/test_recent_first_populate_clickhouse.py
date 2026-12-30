@@ -486,6 +486,40 @@ def test_a_cascade_through_a_tables_own_rows_stops_before_the_round_that_passes_
     assert _stale(db, CARRIED_VIEWS) == {}
 
 
+# --- a manual run keeps to its dates ---------------------------------------------------------------
+
+@pytest.fixture
+def restated_2023(db):
+    """SPL's closes of 2023 are restated from 200 to 100. ema_daily reads 60 sessions back (94 days)."""
+    _restate(db, "SPL", 100, date(2023, 10, 2), date(2023, 12, 31))
+    assert _stale(db)[("ema_daily", "SPL")] == PIECES[:5]
+    return db
+
+
+def test_a_manual_run_leaves_the_stale_pieces_before_its_start_date(restated_2023):
+    db = restated_2023
+    weekly = [piece for piece in _stale(db)[("ema_weekly", "SPL")] if piece < "2024-10"]
+    before = _rows(db, "ema_daily", "SPL", "close, build_id")
+
+    pop = _populate(db, start_date="2024-10-01")
+
+    # October 2024 to January 2025 is 4 pieces for each of 2 tickers, in each table.
+    assert _pieces(pop) == {"ema_daily": 8, "ema_weekly": 8}
+    after = _rows(db, "ema_daily", "SPL", "close, build_id")
+    october = sum(d < date(2024, 10, 1) for d in SESSIONS)
+    assert after[:october] == before[:october]
+    assert {row[2] for row in after[october:]} == {pop.build_id}
+    assert _stale(db) == {("ema_daily", "SPL"): PIECES[:5], ("ema_weekly", "SPL"): weekly}
+
+
+def test_a_manual_run_of_a_ticker_without_dates_rebuilds_its_whole_history(restated_2023):
+    pop = _populate(restated_2023, force_refresh=True, tickers=["SPL"])
+
+    assert _pieces(pop) == {"ema_daily": len(PIECES), "ema_weekly": len(PIECES)}
+    assert _stale(restated_2023) == {}
+    assert _rows(restated_2023, "ema_daily", "SPL", "close")[0] == (date(2023, 10, 2), 100.0)
+
+
 # --- where a recent run starts --------------------------------------------------------------------
 
 @pytest.fixture
