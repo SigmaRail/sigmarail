@@ -254,3 +254,84 @@ def test_a_revised_dividend_or_split_is_read_once_at_its_latest_value():
     # 98 to 100 is the $2 payment on $100, once: no seam. Twice, it would scale DIV's history.
     seams, skipped = measure(rows)
     assert (seams, skipped) == ([], [("SPL", "2026-06-18")])
+
+
+# Each edge below carries rounding in a part that did not step: 1.00002 in px, 1.0001 in R (#1682).
+@pytest.mark.parametrize("edge, px, tr", [
+    pytest.param(dict(close=50.001, closeadj=49.00098, closeunadj=50.0, pclose=50.0, padj=50.0, pcu=50.0),
+                 1.0, 0.98, id="dividend only"),
+    pytest.param(dict(close=20.0, closeadj=20.002, closeunadj=10.0, pclose=10.0, padj=10.0, pcu=10.0),
+                 2.0, 2.0, id="price only"),
+    pytest.param(dict(close=20.0, closeadj=19.6, closeunadj=10.0, pclose=10.0, padj=10.0, pcu=10.0),
+                 2.0, 1.96, id="both"),
+])
+def test_a_part_within_rounding_scales_by_exactly_one(edge, px, tr):
+    ((seam,), skipped) = measure(pd.DataFrame([_edge(**edge)]))
+    factor = seam.factor()
+    assert skipped == []
+    assert factor.px_factor == px, "exact: a rounding error here would rewrite OHLCV"
+    if px == tr:
+        assert factor.tr_factor == tr, "exact: a price seam moves closeadj by the price step alone"
+    else:
+        assert factor.tr_factor == pytest.approx(tr, abs=1e-12)
+
+
+def test_rounding_in_both_parts_is_not_a_seam():
+    rows = pd.DataFrame([_edge(close=50.001, closeadj=50.006, closeunadj=50.0, pclose=50.0, padj=50.0, pcu=50.0)])
+    assert measure(rows) == ([], [])
+
+
+class _LocalClickHouse:
+    """The client calls a heal makes, run by a real ClickHouse on a folder of its own."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def command(self, sql):
+        done = subprocess.run(["clickhouse", "local", "--path", str(self.path), "--multiquery"], input=sql,
+                              capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr[-2000:]
+        return done.stdout
+
+    def query_df(self, sql):
+        return pd.read_csv(io.StringIO(self.command(sql + "\nFORMAT CSVWithNames")), na_values=["\\N"])
+
+    def query(self, sql):
+        return SimpleNamespace(result_rows=[line.split("\t") for line in self.command(sql).splitlines()])
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+def test_a_dividend_heal_leaves_open_high_low_close_and_volume_as_stored(tmp_path):
+    client = _LocalClickHouse(tmp_path / "db")
+    # One stored row (06-17) and the loaded edge (06-18): close, closeadj, closeunadj of each.
+    tickers = {
+        "DIV": ((50, 50, 50), (50.001, 49.00098, 50)),   # a dividend, with 1.00002 of rounding in close
+        "PRC": ((10, 10, 10), (20, 20.002, 10)),         # a price seam, with 1.0001 of rounding in closeadj
+        "NON": ((50, 50, 50), (50.001, 50.006, 50)),     # rounding in both
+        "SPL": ((50, 50, 50), (100, 100, 50)),           # a split that day
+        "SPN": ((50, 50, 50), (50, 40, 50)),             # a spinoff that day
+    }
+    rows = []
+    for t, (old, edge) in tickers.items():
+        for day, (c, adj, cu), lu in (("2026-06-17", old, "2026-06-17"), ("2026-06-18", edge, "2026-12-19")):
+            rows.append(f"('{t}', '{day}', 49.37, 51.13, 48.91, {c}, 1234567, {adj}, {cu}, '{lu} 00:00:00')")
+    client.command(
+        raw_table_ddl("sep") + raw_table_ddl("actions")
+        + "INSERT INTO sep (ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated) VALUES "
+        + ", ".join(rows) + ";\n"
+        "INSERT INTO actions (date, action, ticker, name, value, contraticker, contraname, lastupdated) VALUES "
+        "('2026-06-18', 'split', 'SPL', 'Spl', 2, '', '', '2026-12-19 00:00:00'), "
+        "('2026-06-18', 'spinoff', 'SPN', 'Spn', 10, '', '', '2026-12-19 00:00:00');\n"
+    )
+    dump = "SELECT ticker, date, open, high, low, close, volume, closeunadj, closeadj FROM sep FINAL ORDER BY ticker, date"
+    before = {tuple(r[:2]): r[2:] for r in client.query(dump).result_rows}
+
+    seams = heal_load_edges(client, "sep", [(t, "2026-06-18") for t in tickers], hold_dir=tmp_path / "held")
+
+    after = {tuple(r[:2]): r[2:] for r in client.query(dump).result_rows}
+    assert [s.ticker for s in seams] == ["DIV", "PRC"]
+    div = after.pop(("DIV", "2026-06-17"))
+    assert div[:6] == ["49.37", "51.13", "48.91", "50", "1234567", "50"], "a dividend changes closeadj only"
+    assert float(div[6]) == pytest.approx(49.0, abs=1e-9)
+    assert after.pop(("PRC", "2026-06-17")) == ["98.74", "102.26", "97.82", "20", "617283.5", "10", "20"]
+    assert after == {k: before[k] for k in after}, "every other row is as stored"
