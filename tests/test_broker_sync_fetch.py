@@ -263,7 +263,19 @@ def test_missing_credentials_are_named_and_none_is_shown(monkeypatch, tmp_path, 
     assert capsys.readouterr() == ("", "Missing SnapTrade credentials: SNAPTRADE_USER_ID, SNAPTRADE_USER_SECRET.\n")
 
 
-def test_the_command_saves_an_owner_only_file_and_shows_only_counts(monkeypatch, tmp_path, capsys):
+@pytest.fixture
+def at_now(monkeypatch):
+    """The command reads the clock; hold it at NOW, so the fixtures' sync times stay current."""
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(cli, "datetime", Clock)
+
+
+def test_the_command_saves_an_owner_only_file_and_shows_only_counts(monkeypatch, tmp_path, capsys, at_now):
     api = Api(get_account_balance_history=ApiException(500))
     monkeypatch.setattr(fetch, "build_client", lambda: (_client(api), USER))
     out = tmp_path / "new" / "out"
@@ -315,7 +327,7 @@ def test_an_unexpected_error_is_named_and_its_text_is_not_shown(monkeypatch, tmp
     assert capsys.readouterr() == ("", "Stopped: ValueError\n")
 
 
-def test_fetch_needs_no_clickhouse_driver(monkeypatch, tmp_path):
+def test_fetch_needs_no_clickhouse_driver(monkeypatch, tmp_path, at_now):
     monkeypatch.setitem(sys.modules, "sigmarail.database", None)
     monkeypatch.setitem(sys.modules, "clickhouse_connect", None)
     monkeypatch.setattr(fetch, "build_client", lambda: (_client(Api()), USER))
