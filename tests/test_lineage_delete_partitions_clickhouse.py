@@ -11,6 +11,7 @@ rows left, row by row, and the statements and mutations sent.
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -130,13 +131,16 @@ def test_a_chunk_delete_is_one_mutation_and_removes_the_same_rows(client, partit
     assert len(sent) == 1 and _mutations(client, "t") == 1
 
 
-def test_a_table_of_many_parts_gets_a_delete_for_each_month_and_keeps_the_same_rows(client, monkeypatch):
+@pytest.mark.parametrize("version", [None, "build_id"])
+def test_a_table_of_many_parts_gets_a_delete_for_each_month_and_keeps_the_same_rows(client, monkeypatch, version):
     # With the part limit at zero the table counts as one of many parts (#1531).
     monkeypatch.setattr(lineage, "SPLIT_DELETE_PARTS", 0)
     _table(client, "t", True)
     sent = []
     driver = _driver(client, sent)
-    node = _node("t")
+    # With a version column the condition holds the subquery that joins the older rows to
+    # this run's; an earlier month's delete must not change what a later month's removes.
+    node = replace(_node("t"), version=version)
     driver._delete_rows(node, driver._not_rewritten(node, "date >= '2024-01-01'"))
     # The same rows are left as after the one delete over the table.
     assert _left(client, "t") == A_REWRITTEN + [("C", date(2024, 3, 4), 7)]
