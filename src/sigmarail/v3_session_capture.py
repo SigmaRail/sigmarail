@@ -64,7 +64,7 @@ from sigmarail_spec.lang import parse_query
 from sigmarail_spec.lang.query import dump_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE, screener_field_tables
 
-from sigmarail.lang.query_sql import sibling_reads
+from sigmarail.lang.query_sql import query_tables
 from sigmarail.v3_capture import BAR_TABLE, action_rows, capture_date
 from sigmarail_lab.v3.durable_files import append_line, sync_folder
 
@@ -134,15 +134,15 @@ class ProduceResult:
 def marker_tables(document: Mapping[str, Any], cost_fields: Iterable[str] = ()) -> list[str]:
     """The tables a date's capture reads.
 
-    The screener's spine (the Universe and held-rows queries, cost rows and classification
+    The screener's spine and the components of it that are read (the Universe and held-rows queries, cost rows and classification
     counts); the price bars' table (ADR 0150 rule 3); each sibling table the Universe query
     joins, or that owns one of ``cost_fields`` (ADR 0071 rule 2); and the market table when the
     strategy reads the market (ADR 0033).
     """
     query = parse_query(dump_query(load_document(dict(document)).universe.query))
     owner = screener_field_tables()
-    siblings = set(sibling_reads(query)) | {owner.get(f, SCREENER_TABLE) for f in cost_fields}
-    return sorted({SCREENER_TABLE, BAR_TABLE} | siblings | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
+    read = query_tables(query) | {owner.get(f, SCREENER_TABLE) for f in cost_fields}
+    return sorted({SCREENER_TABLE, BAR_TABLE} | read | ({MARKET_TABLE} if reads_market(dict(document)) else set()))
 
 
 def loaded_marker(client: Any, tables: Iterable[str], data_date: date | str) -> dict[str, str]:
