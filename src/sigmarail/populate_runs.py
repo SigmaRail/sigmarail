@@ -12,8 +12,8 @@ A line also says whether it was a history run, in which mode, whether the owner'
 and whether it covered the whole schedule: :func:`history_hold_stands` reads a hold from these.
 
 Each line is written with one append to a file opened in append mode, so a run that finds the
-lock held cannot interleave its line with the holder's. A failure to write is reported in one
-line and never changes the run's exit code.
+lock held cannot interleave its line with the holder's. A line cut short by a crash or a full disk
+stays on a line of its own: the next record starts on a new one.
 
 The file is not rotated: one line a night of a few kilobytes is one or two megabytes a year,
 and the log directory is on the data updater's volume, which keeps it across image rebuilds.
@@ -91,9 +91,13 @@ def append(
             record = record()
         path = runs_path(log_dir)
         line = (json.dumps(record, default=str, sort_keys=True) + "\n").encode("utf-8")
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
         try:
-            os.write(fd, line)
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                line = b"\n" + line  # the last write was cut short: leave it on a line of its own
+            if os.write(fd, line) != len(line):
+                raise OSError("only part of the line was written")
         finally:
             os.close(fd)
         return True

@@ -213,6 +213,19 @@ def test_a_record_that_cannot_be_written_keeps_the_exit_code(run_main, capsys):
     assert list(blocker.iterdir()) == []
 
 
+def test_a_line_cut_short_does_not_swallow_the_next_record(run_main):
+    run, logs = run_main
+    path = logs / "populate-runs.jsonl"
+    path.write_text('{"outcome": "comp')
+
+    assert run("--metrics", "all") == 0
+    assert run("--metrics", "all") == 0
+
+    torn, first, second = path.read_text().splitlines()
+    assert torn == '{"outcome": "comp'
+    assert [json.loads(line)["outcome"] for line in (first, second)] == ["completed", "completed"]
+
+
 def test_a_record_that_cannot_be_built_keeps_the_exit_code(run_main, monkeypatch, capsys):
     run, logs = run_main
 
