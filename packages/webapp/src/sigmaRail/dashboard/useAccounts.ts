@@ -15,7 +15,7 @@ export type AccountsRead = {
   /** The server's sentence when `refused`. */
   refusal: string | null;
   /** When the accounts were last synced; null when it is not known. */
-  synced_at: string | null;
+  snapshot_at: string | null;
   /** The session whose stored closes value the holdings; null when none is stored. */
   priced_on: string | null;
   retry: () => void;
@@ -26,9 +26,9 @@ const NONE: Account[] = [];
 export function useAccounts(): AccountsRead {
   const query = useQuery({ queryKey: ["sigmarail-accounts"], queryFn: fetchAccounts, staleTime: 60_000 });
   const retry = () => void query.refetch();
-  const blank = { accounts: NONE, refusal: null, synced_at: null, priced_on: null, retry };
+  const blank = { accounts: NONE, refusal: null, snapshot_at: null, priced_on: null, retry };
   // A failed refetch keeps what was read before; only a first read that fails has nothing to show.
   if (!query.data) return { ...blank, state: query.isError ? "failed" : "loading" };
   if (query.data.refusal !== null) return { ...blank, state: "refused", refusal: query.data.refusal };
-  return { state: "ready", accounts: query.data.accounts, refusal: null, synced_at: query.data.synced_at, priced_on: query.data.priced_on, retry };
+  return { state: "ready", accounts: query.data.accounts, refusal: null, snapshot_at: query.data.snapshot_at, priced_on: query.data.priced_on, retry };
 }

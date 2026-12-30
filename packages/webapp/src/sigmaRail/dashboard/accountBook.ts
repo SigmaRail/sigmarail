@@ -10,10 +10,14 @@ import { performanceOf, type ValuePoint } from "./performance";
 export type AccountHolding = {
   /** Null when the account's source names none. */
   symbol: string | null;
-  /** Its value at the latest stored close, below 0 for a short position; null when it can't be priced. */
+  /** Its value at the price `price_source` names, below 0 for a short position; null when it can't be priced. */
   value: number | null;
-  /** The stock's return on the latest session; null when it is not stored. */
-  today: number | null;
+  /** Which price valued it: `closeunadj`, the stored unadjusted close, or `brokerage`, the brokerage's own price; null with no value. */
+  price_source: string | null;
+  /** The session of that close, or the New York date of the brokerage's snapshot; null with no value. */
+  price_date: string | null;
+  /** The stock's return on `price_date`; null unless `price_source` is `closeunadj`, and when a close is not stored. */
+  ret_1d: number | null;
   /** The session it was bought; null when the account does not say. */
   bought_on: string | null;
   /** What was paid for it; null when the account does not say. */
@@ -25,22 +29,33 @@ export type AccountHolding = {
 };
 
 /** An account's value on one session, with whether the account's own records support it. */
-export type AccountSession = ValuePoint & {
+export type AccountSession = {
+  date: string;
+  /** The whole account's value at the session's close, as the brokerage reports it. */
+  total_equity: number;
+  /** Deposits minus withdrawals since the session before; null when they are not known. */
+  net_deposits: number | null;
+  /** SPY's close on the same session; null when it is not stored. */
+  spy_close: number | null;
   /** False when the stored value does not agree with the value rebuilt from the account's holdings and activities: no return is worked out across it. */
   supported: boolean;
 };
+
+/** An account's sessions as the points a return is worked out from. */
+export const valuePoints = (sessions: AccountSession[]): ValuePoint[] =>
+  sessions.map((point) => ({ date: point.date, value: point.total_equity, net_deposits: point.net_deposits, spy_close: point.spy_close }));
 
 export type Account = {
   account_id: string;
   name: string;
   /** The brokerage's name as the account's source gives it; null for a paper account or when it is not known. */
-  broker: string | null;
+  institution_name: string | null;
   /** A paper account holds no real money and is never in a total. */
   paper: boolean;
   /** The whole account's value per session, with its deposits minus withdrawals. */
   sessions: AccountSession[];
   /** Cash not in any holding; null when it is not known. */
-  cash: number | null;
+  cash_outside_holdings: number | null;
   /** Every holding. With the cash they add up to the account. */
   holdings: AccountHolding[];
 };
@@ -67,8 +82,8 @@ export function holdingFacts(account: Account): HoldingFacts[] {
     key: String(index),
     symbol: holding.symbol,
     value: holding.value,
-    share: holding.value !== null && last && last.value > 0 ? holding.value / last.value : null,
-    today: holding.today,
+    share: holding.value !== null && last && last.total_equity > 0 ? holding.value / last.total_equity : null,
+    today: holding.ret_1d,
     bought_on: holding.bought_on,
     // Over what was paid or, for a short position, received: a short that fell in value is a gain.
     gain: holding.value !== null && holding.cost !== null && holding.cost !== 0 ? (holding.value - holding.cost) / Math.abs(holding.cost) : null,
@@ -116,8 +131,8 @@ export function accountFigures(account: Account): AccountFigures {
   const { sessions, holdings: held } = account;
   // Returns keep to the sessions the account's records support.
   const run = supportedRun(sessions);
-  const performance = performanceOf(run);
-  const total = sessions.length > 0 ? sessions[sessions.length - 1].value : null;
+  const performance = performanceOf(valuePoints(run));
+  const total = sessions.length > 0 ? sessions[sessions.length - 1].total_equity : null;
   const whole = total !== null && total > 0 ? total : null;
   const dividends = held.reduce<number | null>((sum, holding) => (sum === null || holding.yearly_dividends === null ? null : sum + holding.yearly_dividends), 0);
   const positions = held.reduce<number | null>((sum, holding) => (sum === null || holding.value === null ? null : sum + Math.abs(holding.value)), 0);
@@ -164,11 +179,11 @@ export function sortAccounts(accounts: Account[], sort: AccountSort, pinned: rea
 }
 
 /** What the broker column and filter call an account's broker; null when a real account's is not known. */
-export const brokerOf = (account: Account): string | null => (account.paper ? "Paper" : account.broker);
+export const brokerOf = (account: Account): string | null => (account.paper ? "Paper" : account.institution_name);
 
 /** Every broker the filter offers, by name, with "Paper" last when a paper account exists. */
 export function brokersOf(accounts: Account[]): string[] {
-  const names = [...new Set(accounts.filter((account) => !account.paper && account.broker !== null).map((account) => account.broker!))].sort();
+  const names = [...new Set(accounts.filter((account) => !account.paper && account.institution_name !== null).map((account) => account.institution_name!))].sort();
   return accounts.some((account) => account.paper) ? [...names, "Paper"] : names;
 }
 

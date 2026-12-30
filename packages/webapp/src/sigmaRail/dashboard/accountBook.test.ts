@@ -4,10 +4,10 @@ import { ALPHA, BETA, DELTA, GAMMA } from "./accounts.fixture";
 const account = (account_id: string, sessions: Array<[string, number, number | null]>): Account => ({
   account_id,
   name: account_id,
-  broker: null,
+  institution_name: null,
   paper: false,
-  sessions: sessions.map(([date, value, net_deposits]) => ({ date, value, net_deposits, spy_close: 50, supported: true })),
-  cash: null,
+  sessions: sessions.map(([date, value, net_deposits]) => ({ date, total_equity: value, net_deposits, spy_close: 50, supported: true })),
+  cash_outside_holdings: null,
   holdings: [],
 });
 
@@ -15,7 +15,7 @@ describe("returns keep to the sessions the account's records support", () => {
   /** Sessions on 1 Dec, 2 Dec and so on, with no deposits; SPY closes 100, 101, 102 and so on. */
   const checked = (account_id: string, sessions: Array<[number, boolean]>, firstDay = 1): Account => ({
     ...account(account_id, []),
-    sessions: sessions.map(([value, supported], i) => ({ date: `2026-12-0${firstDay + i}`, value, net_deposits: 0, spy_close: 100 + firstDay - 1 + i, supported })),
+    sessions: sessions.map(([value, supported], i) => ({ date: `2026-12-0${firstDay + i}`, total_equity: value, net_deposits: 0, spy_close: 100 + firstDay - 1 + i, supported })),
   });
 
   it("a value that is off for a stretch and then right again starts the return after the stretch", () => {
@@ -51,19 +51,19 @@ describe("returns keep to the sessions the account's records support", () => {
 
 describe("an account's holdings", () => {
   const SESSIONS = [
-    { date: "2026-12-01", value: 900, net_deposits: 0, spy_close: 100, supported: true },
-    { date: "2026-12-02", value: 1000, net_deposits: 0, spy_close: 110, supported: true },
+    { date: "2026-12-01", total_equity: 900, net_deposits: 0, spy_close: 100, supported: true },
+    { date: "2026-12-02", total_equity: 1000, net_deposits: 0, spy_close: 110, supported: true },
   ];
   const book: Account = {
     account_id: "a",
     name: "A",
-    broker: null,
+    institution_name: null,
     paper: false,
-    cash: 500,
+    cash_outside_holdings: 500,
     sessions: SESSIONS,
     holdings: [
-      { symbol: "AAA", value: 300, today: 0.01, bought_on: "2026-12-01", cost: 250, spy_close_at_buy: 100, yearly_dividends: null },
-      { symbol: "AAA", value: 200, today: 0.01, bought_on: null, cost: null, spy_close_at_buy: null, yearly_dividends: null },
+      { symbol: "AAA", value: 300, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, bought_on: "2026-12-01", cost: 250, spy_close_at_buy: 100, yearly_dividends: null },
+      { symbol: "AAA", value: 200, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.01, bought_on: null, cost: null, spy_close_at_buy: null, yearly_dividends: null },
     ],
   };
 
@@ -85,7 +85,7 @@ describe("an account's holdings", () => {
     expect(Object.keys(holdingFacts(book)[0]).sort()).toEqual(["bought_on", "gain", "key", "share", "spy", "symbol", "today", "value"]);
   });
   it("a holding with no symbol, or one that can't be priced, has unknown figures and its own row (issue 1659)", () => {
-    const held = { today: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+    const held = { price_source: null, price_date: null, ret_1d: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
     const odd: Account = { ...book, holdings: [{ ...held, symbol: null, value: 100, cost: 80 }, { ...held, symbol: null, value: null, cost: 50 }, { ...held, symbol: "OPT", value: null, cost: null }] };
     const facts = holdingFacts(odd);
     expect(facts.map((row) => [row.key, row.symbol, row.value, row.share, row.gain])).toEqual([
@@ -99,7 +99,7 @@ describe("an account's holdings", () => {
     expect(accountMatches(odd, "null", "")).toBe(false);
   });
   it("a short position that fell in value is a gain, and one that rose is a loss (issue 1659)", () => {
-    const held = { today: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+    const held = { price_source: null, price_date: null, ret_1d: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
     // Sold short for 400: worth −300 now is 100 gained on 400, worth −500 is 100 lost.
     const short: Account = { ...book, holdings: [{ ...held, symbol: "SSS", value: -300, cost: -400 }, { ...held, symbol: "TTT", value: -500, cost: -400 }] };
     const [fell, rose] = holdingFacts(short);

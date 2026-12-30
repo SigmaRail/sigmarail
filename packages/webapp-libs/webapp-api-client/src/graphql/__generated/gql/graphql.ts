@@ -4405,35 +4405,39 @@ export type SigmaRailAccount = {
   __typename?: 'SigmaRailAccount';
   /** An ID for this account in Studio. It isn't the brokerage's account number. */
   accountId: Scalars['String']['output'];
-  /** The brokerage's name. Null for a paper account or when it isn't known. */
-  broker?: Maybe<Scalars['String']['output']>;
-  /** Cash outside every holding at the last sync, in US dollars. Negative when the account has borrowed. Null when it isn't known. */
-  cash?: Maybe<Scalars['Float']['output']>;
-  /** Everything the account held at the last sync. Empty when it held nothing. */
+  /** Cash outside every holding at snapshotAt, in US dollars: the brokerage's cash figure minus the value of the holdings it marks as cash equivalent, which that figure already contains. Negative when the account has borrowed. Null when it isn't known. */
+  cashOutsideHoldings?: Maybe<Scalars['Float']['output']>;
+  /** Everything the account held at snapshotAt. Empty when it held nothing. */
   holdings: Array<SigmaRailAccountHolding>;
+  /** The brokerage's name. Null for a paper account or when it isn't known. */
+  institutionName?: Maybe<Scalars['String']['output']>;
   /** The account's name at the brokerage. */
   name: Scalars['String']['output'];
   /** True for a paper account, which holds no real money and belongs in no total. */
   paper: Scalars['Boolean']['output'];
-  /** The account's value at each market session, oldest first. The newest is the last close the brokerage has reported, which can be older than the last sync. Empty when the account isn't in US dollars. */
+  /** The account's value at each market session, oldest first. The newest is the last close the brokerage has reported, which can be older than snapshotAt. Empty when the account isn't in US dollars. */
   sessions: Array<SigmaRailAccountSession>;
-  /** When this account's holdings and cash were last read from the brokerage, in UTC. Null if never. */
-  syncedAt?: Maybe<Scalars['String']['output']>;
+  /** When this account's holdings and cash were last read from the brokerage, in UTC: the newer of the two snapshots. Null if never. */
+  snapshotAt?: Maybe<Scalars['String']['output']>;
 };
 
 export type SigmaRailAccountHolding = {
   __typename?: 'SigmaRailAccountHolding';
   /** The session it was bought. Null: this isn't stored yet. */
   boughtOn?: Maybe<Scalars['String']['output']>;
-  /** What was paid for it, in US dollars. Null when the brokerage doesn't say. */
+  /** What was paid for it, in US dollars: the shares held times the brokerage's average purchase price. Null when the brokerage doesn't say. */
   cost?: Maybe<Scalars['Float']['output']>;
+  /** The date of that price: the session of the close, or the New York date of the snapshot the brokerage's price came with. Null when the holding has no value. */
+  priceDate?: Maybe<Scalars['String']['output']>;
+  /** Which price valued it. closeunadj: SigmaRail's stored unadjusted close. brokerage: the brokerage's own price, used only when no close is stored. Null when the holding has no value. */
+  priceSource?: Maybe<Scalars['String']['output']>;
+  /** The symbol's return on priceDate, as a fraction: its adjusted close on priceDate over its adjusted close on the session before, minus 1. Null unless priceSource is closeunadj, and when either close isn't stored. */
+  ret1d?: Maybe<Scalars['Float']['output']>;
   /** SPY's close on the session it was bought. Null without that session. */
   spyCloseAtBuy?: Maybe<Scalars['Float']['output']>;
   /** The holding's symbol. Null when the brokerage gives none. */
   symbol?: Maybe<Scalars['String']['output']>;
-  /** The symbol's return on pricedOn, as a fraction. Null when its closes aren't stored. */
-  today?: Maybe<Scalars['Float']['output']>;
-  /** Its value in US dollars: the shares held at the last sync, at the close of pricedOn, or at the brokerage's own price when no close is stored. Negative for a short position. Null for an option, for a holding in another currency and when no price is known. */
+  /** Its value in US dollars: the shares held at snapshotAt times the price priceSource names. Negative for a short position. Null for an option, for a holding in another currency and when no price is known. */
   value?: Maybe<Scalars['Float']['output']>;
   /** A year of dividends at its current rate, in US dollars. Null: this isn't stored yet. */
   yearlyDividends?: Maybe<Scalars['Float']['output']>;
@@ -4447,22 +4451,22 @@ export type SigmaRailAccountSession = {
   netDeposits?: Maybe<Scalars['Float']['output']>;
   /** SPY's close on the session, adjusted for splits. Null when it isn't stored. */
   spyClose?: Maybe<Scalars['Float']['output']>;
-  /** Whether the account's own records support this value: it is within 1% of the latest holdings walked back through the account's activities and priced at this session's close, plus cash. A return over a session that isn't supported is unknown. */
+  /** Whether the account's own records support totalEquity: it is within 1% of the latest holdings walked back through the account's activities and priced at this session's close, plus cash. A return over a session that isn't supported is unknown. */
   supported: Scalars['Boolean']['output'];
   /** The account's whole value at the session's close, in US dollars, as the brokerage reports it. */
-  value: Scalars['Float']['output'];
+  totalEquity: Scalars['Float']['output'];
 };
 
 export type SigmaRailAccounts = {
   __typename?: 'SigmaRailAccounts';
   /** The stored brokerage accounts that are kept up to date. An empty list means none is stored. Null when refused. */
   accounts?: Maybe<Array<SigmaRailAccount>>;
-  /** The latest session with stored prices, which values the holdings. Null when no price is stored. */
+  /** The latest session with stored prices: the priceDate of every holding valued at a stored close. Null when no price is stored. */
   pricedOn?: Maybe<Scalars['String']['output']>;
   /** Why the accounts aren't given to you. Null when they are. */
   refusal?: Maybe<Scalars['String']['output']>;
-  /** When any account was last read from the brokerage, in UTC. Null if never. */
-  syncedAt?: Maybe<Scalars['String']['output']>;
+  /** When any account was last read from the brokerage, in UTC: the newest snapshotAt. Null if never. */
+  snapshotAt?: Maybe<Scalars['String']['output']>;
 };
 
 export type SigmaRailStockSnapshot = {

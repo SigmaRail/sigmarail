@@ -9,7 +9,7 @@ export type StoredAccounts = {
   /** The server's sentence when this person may not see the accounts; null when they may. */
   refusal: string | null;
   /** When the accounts were last synced from the brokerage connection; null when it is not known. */
-  synced_at: string | null;
+  snapshot_at: string | null;
   /** The session whose stored closes value the holdings; null when none is stored. */
   priced_on: string | null;
   accounts: Account[];
@@ -19,16 +19,16 @@ const ACCOUNTS_QUERY = `
   query SigmaRailAccounts($tenantId: ID!) {
     sigmarailAccounts(tenantId: $tenantId) {
       refusal
-      syncedAt
+      snapshotAt
       pricedOn
       accounts {
         accountId
         name
-        broker
+        institutionName
         paper
-        cash
-        sessions { date value netDeposits spyClose supported }
-        holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }
+        cashOutsideHoldings
+        sessions { date totalEquity netDeposits spyClose supported }
+        holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }
       }
     }
   }
@@ -36,19 +36,21 @@ const ACCOUNTS_QUERY = `
 
 type Served = {
   refusal?: string | null;
-  syncedAt?: string | null;
+  snapshotAt?: string | null;
   pricedOn?: string | null;
   accounts?: Array<{
     accountId: string;
     name: string;
-    broker: string | null;
+    institutionName: string | null;
     paper: boolean;
-    cash: number | null;
-    sessions: Array<{ date: string; value: number; netDeposits: number | null; spyClose: number | null; supported: boolean }>;
+    cashOutsideHoldings: number | null;
+    sessions: Array<{ date: string; totalEquity: number; netDeposits: number | null; spyClose: number | null; supported: boolean }>;
     holdings: Array<{
       symbol: string | null;
       value: number | null;
-      today: number | null;
+      priceSource: string | null;
+      priceDate: string | null;
+      ret1d: number | null;
       cost: number | null;
       boughtOn: string | null;
       spyCloseAtBuy: number | null;
@@ -62,19 +64,21 @@ export async function fetchAccounts(): Promise<StoredAccounts> {
   if (!served) throw new Error("The accounts were not returned");
   return {
     refusal: served.refusal ?? null,
-    synced_at: served.syncedAt ?? null,
+    snapshot_at: served.snapshotAt ?? null,
     priced_on: served.pricedOn ?? null,
     accounts: (served.accounts ?? []).map((account) => ({
       account_id: account.accountId,
       name: account.name,
-      broker: account.broker ?? null,
+      institution_name: account.institutionName ?? null,
       paper: account.paper,
-      cash: account.cash ?? null,
-      sessions: account.sessions.map((point) => ({ date: point.date, value: point.value, net_deposits: point.netDeposits ?? null, spy_close: point.spyClose ?? null, supported: point.supported })),
+      cash_outside_holdings: account.cashOutsideHoldings ?? null,
+      sessions: account.sessions.map((point) => ({ date: point.date, total_equity: point.totalEquity, net_deposits: point.netDeposits ?? null, spy_close: point.spyClose ?? null, supported: point.supported })),
       holdings: account.holdings.map((holding) => ({
         symbol: holding.symbol ?? null,
         value: holding.value ?? null,
-        today: holding.today ?? null,
+        price_source: holding.priceSource ?? null,
+        price_date: holding.priceDate ?? null,
+        ret_1d: holding.ret1d ?? null,
         cost: holding.cost ?? null,
         bought_on: holding.boughtOn ?? null,
         spy_close_at_buy: holding.spyCloseAtBuy ?? null,

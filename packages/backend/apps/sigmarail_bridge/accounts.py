@@ -17,9 +17,9 @@ Rules:
   an amount in another or no currency, or one whose sign contradicts its kind. ``_moved`` has the
   rule for each kind.
 * Holdings: each account's newest snapshot only. A holding is valued at the stored close of the
-  latest stored session, or at the brokerage's own price when no close is stored. An option, a
-  holding in another or no stated currency, one with no price or one whose record can't be read
-  has no value here.
+  latest stored session, or at the brokerage's own price when no close is stored; ``price_source``
+  and ``price_date`` say which and of when. An option, a holding in another or no stated currency,
+  one with no price or one whose record can't be read has no value here.
 * Cash: the brokerage's cash figure already contains cash-like funds, which are also holdings, so
   their value is taken out of it.
 * Supported sessions: a stored daily value can be wrong for months, so each one is checked against
@@ -38,6 +38,7 @@ import hashlib
 import json
 from collections import defaultdict
 from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from sigmarail.broker_sync.normalize import EMPTY_SNAPSHOT_TICKER
@@ -47,6 +48,10 @@ OWNER_ONLY = "Only the owner of the workspace that these accounts belong to can 
 #: Served when a read fails.
 READ_FAILED = "Couldn't load the accounts. This doesn't mean there are none: the read failed. Try again."
 
+#: ``price_source`` of a holding: SigmaRail's stored unadjusted close, or the brokerage's own price.
+CLOSEUNADJ = "closeunadj"
+BROKERAGE = "brokerage"
+NEW_YORK = ZoneInfo("America/New_York")
 BENCHMARK = "SPY"
 MONEY = "USD"
 #: Activity kinds whose money is part of the return.
@@ -183,9 +188,11 @@ def stored_accounts(client) -> dict[str, Any]:
             leg = kind if kind in SWAPS else None
             activities[account_id].append((_moved(kind, amount, description, currency), day, leg))
         records[account_id].append((day, kind, _traded(symbol), units or 0.0, amount or 0.0, price))
-    positions, balances, synced = defaultdict(list), defaultdict(list), {}
+    positions, balances, synced, snapshot_day = defaultdict(list), defaultdict(list), {}, {}
     for account_id, at, *position in client.query(_POSITIONS).result_rows:
         positions[account_id].append(position)
+        # The New York date of the snapshot the brokerage's prices came with.
+        snapshot_day[account_id] = datetime.fromtimestamp(at, tz=NEW_YORK).date()
         synced[account_id] = max(at, synced.get(account_id, at))
     for account_id, at, *balance in client.query(_BALANCES).result_rows:
         balances[account_id].append(balance)
@@ -212,7 +219,7 @@ def stored_accounts(client) -> dict[str, Any]:
     for account_id, name, institution, paper, money in accounts:
         holdings = sorted(
             (
-                _holding(position, prices, priced_on, before)
+                _holding(position, prices, priced_on, before, snapshot_day[account_id])
                 for position in positions[account_id]
                 if _instrument(position[0])[0] != EMPTY_SNAPSHOT_TICKER
             ),
@@ -224,18 +231,18 @@ def stored_accounts(client) -> dict[str, Any]:
             {
                 "account_id": hashlib.sha256(account_id.encode()).hexdigest()[:16],
                 "name": name,
-                "broker": None if paper or not institution else institution,
+                "institution_name": None if paper or not institution else institution,
                 "paper": bool(paper),
-                "synced_at": _moment(synced.get(account_id)),
+                "snapshot_at": _moment(synced.get(account_id)),
                 "sessions": (
                     _sessions(values[account_id], activities[account_id], benchmark, book) if money == MONEY else []
                 ),
-                "cash": cash,
+                "cash_outside_holdings": cash,
                 "holdings": [{k: v for k, v in holding.items() if not k.startswith("_")} for holding in holdings],
             }
         )
     return {
-        "synced_at": _moment(max(synced.values(), default=None)),
+        "snapshot_at": _moment(max(synced.values(), default=None)),
         "priced_on": priced_on.isoformat() if priced_on else None,
         "accounts": shaped,
     }
@@ -308,7 +315,7 @@ def _moved(kind, amount, description, currency) -> float | None:
     return amount
 
 
-def _holding(position, prices, priced_on, before) -> dict[str, Any]:
+def _holding(position, prices, priced_on, before, snapshot_day) -> dict[str, Any]:
     symbol, units, broker_price, paid_each, cash_like, currency = position
     ticker, option, own_money = _instrument(symbol)
     money = _code(currency) or own_money
@@ -321,10 +328,16 @@ def _holding(position, prices, priced_on, before) -> dict[str, Any]:
     # With no stored close, the brokerage's own price is used.
     price = closeunadj if closeunadj is not None else (broker_price if countable else None)
     countable = countable and units is not None
+    value = units * price if countable and price is not None else None
+    # Which price valued it, and of when. A holding with no value names neither.
+    source = None if value is None else CLOSEUNADJ if closeunadj is not None else BROKERAGE
+    priced = {CLOSEUNADJ: priced_on, BROKERAGE: snapshot_day}.get(source)
     return {
         "symbol": ticker,
-        "value": units * price if countable and price is not None else None,
-        "today": close / earlier - 1 if closeunadj is not None and close and earlier else None,
+        "value": value,
+        "price_source": source,
+        "price_date": priced.isoformat() if priced else None,
+        "ret_1d": close / earlier - 1 if source == CLOSEUNADJ and close and earlier else None,
         "cost": units * paid_each if countable and paid_each is not None else None,
         # Not stored: the account does not say when a holding was bought or what it pays.
         "bought_on": None,
@@ -448,7 +461,7 @@ def _sessions(values, activities, benchmark, book) -> list[dict[str, Any]]:
         sessions.append(
             {
                 "date": day.isoformat(),
-                "value": value,
+                "total_equity": value,
                 "net_deposits": net,
                 "spy_close": benchmark.get(day),
                 "supported": supported[index],

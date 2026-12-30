@@ -12,7 +12,7 @@ import { keyOf } from "../dashboard/accountsView";
 import { holdingGain, returnsSinceStart, stopDistance, type AccountPoint, type Holding, type MarketRuleResult, type PendingOrder } from "../dashboard/deploymentBook";
 import { EXAMPLE_PAPER, exampleAlertWords, exampleDetail, type ExampleDeployment } from "../dashboard/exampleDeployment";
 import { useAccounts } from "../dashboard/useAccounts";
-import { alertsNeedingWords, performanceOf, type Performance, type ValuePoint } from "../dashboard/performance";
+import { alertsNeedingWords, performanceOf, type Performance } from "../dashboard/performance";
 import { useDeployments, useRulesRead, type RulesRead } from "../dashboard/useDeployments";
 import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatPercent } from "../lib/format";
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
@@ -138,7 +138,6 @@ const TABLE = { showColumnToggle: false, showDensityToggle: false, persistColumn
 const PERCENT = { digits: 1, sign: "always" } as const;
 /** A figure of a served series: a missing one reads Unknown, never 0. */
 const percentCell = (value: number | null) => (value === null ? UNKNOWN_CELL : formatPercent(value, PERCENT));
-const lastOf = (points: ValuePoint[]) => points[points.length - 1]?.value ?? null;
 const shareOf = (part: number | null, whole: number | null) => (part !== null && whole !== null && whole > 0 ? part / whole : null);
 
 /** One row of a performance table: a paper deployment. */
@@ -379,14 +378,14 @@ function AccountHoldings({ account, synced, pricedOn, asOf, heading }: { account
   const [look, setLook] = useState<string | null>(null);
   const rows = holdingFacts(account);
   const columns = useMemo(() => holdingColumns(asOf, pricedOn, setLook), [asOf, pricedOn]);
-  const cashShare = shareOf(account.cash, lastOf(account.sessions));
+  const cashShare = shareOf(account.cash_outside_holdings, account.sessions[account.sessions.length - 1]?.total_equity ?? null);
   // With Private on the share stands for the amount; cash that has no share to show is hidden, not unknown.
   const cash =
-    account.cash === null
+    account.cash_outside_holdings === null
       ? "Cash is unknown."
       : isPrivate()
         ? `Cash is ${cashShare === null ? HIDDEN.toLowerCase() : `${formatPercent(cashShare, { digits: 1 })} of the account`}.`
-        : `Cash is ${ownMoney(account.cash, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
+        : `Cash is ${ownMoney(account.cash_outside_holdings, { digits: 0 })}${cashShare === null ? "" : `, ${formatPercent(cashShare, { digits: 1 })} of the account`}.`;
   return (
     <>
       <Part heading={heading} title={account.name} testId="account-holdings">
@@ -532,7 +531,7 @@ function AccountsPage({ asOf }: { asOf: string }) {
       {waiting ? (
         <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: read.retry }} />
       ) : account ? (
-        <AccountHoldings account={account} synced={syncWords(read.synced_at, read.priced_on)} pricedOn={read.priced_on} asOf={asOf} heading={heading} />
+        <AccountHoldings account={account} synced={syncWords(read.snapshot_at, read.priced_on)} pricedOn={read.priced_on} asOf={asOf} heading={heading} />
       ) : (
         <AccountsPanel onOpen={setOpened} />
       )}

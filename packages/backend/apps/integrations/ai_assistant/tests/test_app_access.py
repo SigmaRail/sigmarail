@@ -264,7 +264,7 @@ class TestWhatAnAppMayDo:
         """Closed even when the person owns the workspace that the accounts belong to (issue 1659)."""
         ConnectedApp.objects.update(permissions=EVERY_CODE)
         person.tenant_memberships.update(role=TenantUserRole.OWNER)
-        query = "query($t: ID!) { sigmarailAccounts(tenantId: $t) { refusal syncedAt accounts { name } } }"
+        query = "query($t: ID!) { sigmarailAccounts(tenantId: $t) { refusal snapshotAt accounts { name } } }"
         with override_settings(SIGMARAIL_ACCOUNTS_TENANT_ID=str(person.first_tenant.pk)):
             body = send(person, app, query, {"t": person.tenant_gid})
         assert messages(body) == [app_access.CLOSED_MESSAGE]

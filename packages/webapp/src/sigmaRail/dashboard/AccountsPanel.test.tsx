@@ -14,7 +14,7 @@ const retry = jest.fn();
 const onOpen = jest.fn();
 type Read = Partial<read.AccountsRead>;
 function show(accounts: Account[] = [ALPHA, BETA, GAMMA, DELTA], other: Read = {}) {
-  jest.mocked(read.useAccounts).mockReturnValue({ state: "ready", accounts, refusal: null, synced_at: "2026-12-29T19:45:02", priced_on: "2026-12-28", retry, ...other });
+  jest.mocked(read.useAccounts).mockReturnValue({ state: "ready", accounts, refusal: null, snapshot_at: "2026-12-29T19:45:02", priced_on: "2026-12-28", retry, ...other });
   render(
     <MemoryRouter initialEntries={["/accounts"]}>
       <AccountsPanel onOpen={onOpen} />
@@ -203,7 +203,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
   });
 
   it("an unknown sync time says so, and a missing close date is left out", () => {
-    show([ALPHA], { synced_at: null, priced_on: null });
+    show([ALPHA], { snapshot_at: null, priced_on: null });
     expect(screen.getByTestId("accounts-synced").textContent).toBe("The time of the last sync is unknown.");
   });
 });

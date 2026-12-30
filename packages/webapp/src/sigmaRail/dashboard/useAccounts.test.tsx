@@ -20,22 +20,22 @@ function read() {
 
 const ONE = {
   refusal: null,
-  syncedAt: "2026-12-29T19:45:02Z",
+  snapshotAt: "2026-12-29T19:45:02Z",
   pricedOn: "2026-12-28",
   accounts: [
     {
       accountId: "0a1b2c",
       name: "Made-up account",
-      broker: "Made-up broker",
+      institutionName: "Made-up broker",
       paper: false,
-      cash: 250.5,
+      cashOutsideHoldings: 250.5,
       sessions: [
-        { date: "2026-12-24", value: 1000, netDeposits: 0, spyClose: 100, supported: true },
-        { date: "2026-12-28", value: 1210, netDeposits: null, spyClose: null, supported: false },
+        { date: "2026-12-24", totalEquity: 1000, netDeposits: 0, spyClose: 100, supported: true },
+        { date: "2026-12-28", totalEquity: 1210, netDeposits: null, spyClose: null, supported: false },
       ],
       holdings: [
-        { symbol: "AAA", value: 600, today: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
-        { symbol: null, value: null, today: null, cost: null, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
+        { symbol: "AAA", value: 600, priceSource: "closeunadj", priceDate: "2026-12-28", ret1d: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
+        { symbol: null, value: null, priceSource: null, priceDate: null, ret1d: null, cost: null, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
       ],
     },
   ],
@@ -50,23 +50,23 @@ describe("reading the stored accounts (issue 1659)", () => {
   it("is loading until the answer comes, then gives the accounts as served: unknown stays null, never 0", async () => {
     fetchMock.mockResolvedValue(served(ONE));
     const { result } = read();
-    expect(result.current).toMatchObject({ state: "loading", accounts: [], synced_at: null, priced_on: null, refusal: null });
+    expect(result.current).toMatchObject({ state: "loading", accounts: [], snapshot_at: null, priced_on: null, refusal: null });
     await waitFor(() => expect(result.current.state).toBe("ready"));
-    expect(result.current).toMatchObject({ refusal: null, synced_at: "2026-12-29T19:45:02Z", priced_on: "2026-12-28" });
+    expect(result.current).toMatchObject({ refusal: null, snapshot_at: "2026-12-29T19:45:02Z", priced_on: "2026-12-28" });
     expect(result.current.accounts).toEqual([
       {
         account_id: "0a1b2c",
         name: "Made-up account",
-        broker: "Made-up broker",
+        institution_name: "Made-up broker",
         paper: false,
-        cash: 250.5,
+        cash_outside_holdings: 250.5,
         sessions: [
-          { date: "2026-12-24", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
-          { date: "2026-12-28", value: 1210, net_deposits: null, spy_close: null, supported: false },
+          { date: "2026-12-24", total_equity: 1000, net_deposits: 0, spy_close: 100, supported: true },
+          { date: "2026-12-28", total_equity: 1210, net_deposits: null, spy_close: null, supported: false },
         ],
         holdings: [
-          { symbol: "AAA", value: 600, today: 0.01, cost: 500, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
-          { symbol: null, value: null, today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
+          { symbol: "AAA", value: 600, price_source: "closeunadj", price_date: "2026-12-28", ret_1d: 0.01, cost: 500, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
+          { symbol: null, value: null, price_source: null, price_date: null, ret_1d: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null },
         ],
       },
     ]);
@@ -83,22 +83,24 @@ describe("reading the stored accounts (issue 1659)", () => {
     expect(body.variables).toEqual({ tenantId: "tenant-1" });
     expect(body.query).toContain("sigmarailAccounts(tenantId: $tenantId)");
     // An account's holdings are asked for with nothing of a deployment.
-    expect(body.query).toContain("holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }");
+    expect(body.query).toContain("holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }");
+    expect(body.query).toContain("sessions { date totalEquity netDeposits spyClose supported }");
+    expect(body.query.match(/\b(institutionName|cashOutsideHoldings|snapshotAt)\b/g)).toEqual(["snapshotAt", "institutionName", "cashOutsideHoldings"]);
   });
 
   it("none stored is ready with no account, and is not a failure", async () => {
-    fetchMock.mockResolvedValue(served({ refusal: null, syncedAt: null, pricedOn: null, accounts: [] }));
+    fetchMock.mockResolvedValue(served({ refusal: null, snapshotAt: null, pricedOn: null, accounts: [] }));
     const { result } = read();
     await waitFor(() => expect(result.current.state).toBe("ready"));
-    expect(result.current).toMatchObject({ accounts: [], synced_at: null, priced_on: null });
+    expect(result.current).toMatchObject({ accounts: [], snapshot_at: null, priced_on: null });
   });
 
   it("a refusal gives the server's sentence and no account, count or time", async () => {
     const refusal = "Only the owner of the workspace that these accounts belong to can see them.";
-    fetchMock.mockResolvedValue(served({ refusal, syncedAt: null, pricedOn: null, accounts: null }));
+    fetchMock.mockResolvedValue(served({ refusal, snapshotAt: null, pricedOn: null, accounts: null }));
     const { result } = read();
     await waitFor(() => expect(result.current.state).toBe("refused"));
-    expect(result.current).toMatchObject({ refusal, accounts: [], synced_at: null, priced_on: null });
+    expect(result.current).toMatchObject({ refusal, accounts: [], snapshot_at: null, priced_on: null });
   });
 
   it("a failed read, an error in the answer and an answer with nothing in it are each failed, never no account", async () => {
@@ -107,7 +109,7 @@ describe("reading the stored accounts (issue 1659)", () => {
       fetchMock.mockImplementation(answer as never);
       const { result, unmount } = read();
       await waitFor(() => expect(result.current.state).toBe("failed"));
-      expect(result.current).toMatchObject({ accounts: [], refusal: null, synced_at: null });
+      expect(result.current).toMatchObject({ accounts: [], refusal: null, snapshot_at: null });
       unmount();
     }
   });

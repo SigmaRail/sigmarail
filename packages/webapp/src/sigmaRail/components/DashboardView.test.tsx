@@ -26,26 +26,26 @@ jest.mock("../api/accounts");
 
 const STORED: accountsApi.StoredAccounts = {
   refusal: null,
-  synced_at: "2026-12-29T19:45:02",
+  snapshot_at: "2026-12-29T19:45:02",
   priced_on: "2026-12-28",
   // Beta's one holding was bought for 1,000 and rose 2.0% on its last session.
-  accounts: [ALPHA, { ...BETA, holdings: [{ ...BETA.holdings[0], cost: 1000, today: 0.02 }] }, GAMMA],
+  accounts: [ALPHA, { ...BETA, holdings: [{ ...BETA.holdings[0], cost: 1000, ret_1d: 0.02 }] }, GAMMA],
 };
 const SYNCED = "Last synced 29 Dec 2026, 19:45. Holdings are valued at the close on 28 Dec 2026.";
-const unknownHolding = { today: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
+const unknownHolding = { price_source: null, price_date: null, ret_1d: null, cost: null, bought_on: null, spy_close_at_buy: null, yearly_dividends: null };
 /** 1,100 after 1,000, with the last session's deposits not known; one holding has no symbol and two have no value. */
 const EPSILON: Account = {
   account_id: "e",
   name: "Epsilon",
-  broker: "South",
+  institution_name: "South",
   paper: false,
-  cash: null,
+  cash_outside_holdings: null,
   sessions: [
-    { date: "2026-12-01", value: 1000, net_deposits: 0, spy_close: 100, supported: true },
-    { date: "2026-12-02", value: 1100, net_deposits: null, spy_close: 110, supported: true },
+    { date: "2026-12-01", total_equity: 1000, net_deposits: 0, spy_close: 100, supported: true },
+    { date: "2026-12-02", total_equity: 1100, net_deposits: null, spy_close: 110, supported: true },
   ],
   holdings: [
-    { ...unknownHolding, symbol: "DDD", value: 500, cost: 400, today: 0.02 },
+    { ...unknownHolding, symbol: "DDD", value: 500, cost: 400, price_source: "closeunadj", price_date: "2026-12-02", ret_1d: 0.02 },
     { ...unknownHolding, symbol: null, value: null },
     { ...unknownHolding, symbol: "OPT", value: null },
   ],
@@ -433,7 +433,7 @@ describe("the Accounts page: the stored accounts and their holdings, and no depl
   });
 
   it("a refusal shows the server's sentence and no account", async () => {
-    serveAccounts({ refusal: "Only the owner of the workspace that these accounts belong to can see them.", synced_at: null, priced_on: null, accounts: [] });
+    serveAccounts({ refusal: "Only the owner of the workspace that these accounts belong to can see them.", snapshot_at: null, priced_on: null, accounts: [] });
     renderAccounts();
     expect((await screen.findByTestId("accounts-refused")).textContent).toBe("Only the owner of the workspace that these accounts belong to can see them.");
     expect(screen.queryByTestId("accounts")).toBeNull();
@@ -556,7 +556,7 @@ describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
 
   it("on Accounts, cash with no account value to be a share of reads hidden, never its amount, 0 or Unknown", async () => {
     // 750 in cash and no daily value stored: there is no share to stand for the amount.
-    const zeta: Account = { ...EPSILON, account_id: "z", name: "Zeta", cash: 750, sessions: [], holdings: [] };
+    const zeta: Account = { ...EPSILON, account_id: "z", name: "Zeta", cash_outside_holdings: 750, sessions: [], holdings: [] };
     serveAccounts({ ...STORED, accounts: [zeta] });
     renderAccounts("/accounts?account=z");
     expect((await screen.findByTestId("account-cash")).textContent).toBe("Cash is $750.");

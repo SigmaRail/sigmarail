@@ -33,9 +33,9 @@ const Quiet = ({ children, testId }: { children: string; testId?: string }) => (
 );
 
 export function AccountsPanel({ onOpen }: { onOpen: (accountId: string) => void }) {
-  const { state, accounts, refusal, synced_at, priced_on, retry } = useAccounts();
+  const { state, accounts, refusal, snapshot_at, priced_on, retry } = useAccounts();
   const { search, broker } = useAccountsView();
-  const foot = <Quiet testId="accounts-synced">{syncWords(synced_at, priced_on)}</Quiet>;
+  const foot = <Quiet testId="accounts-synced">{syncWords(snapshot_at, priced_on)}</Quiet>;
 
   if (state === "loading") return <PanelState size="inline" testId="accounts-loading" status={{ kind: "loading", what: "your accounts", onRetry: retry }} />;
   if (state === "failed") {

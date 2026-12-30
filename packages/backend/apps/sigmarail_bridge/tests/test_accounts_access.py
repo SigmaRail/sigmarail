@@ -16,14 +16,14 @@ from .test_accounts import MON, TUE, server, store  # noqa: F401
 pytestmark = pytest.mark.django_db
 
 QUERY = """query($tenantId: ID!) { sigmarailAccounts(tenantId: $tenantId) {
-  refusal syncedAt pricedOn
+  refusal snapshotAt pricedOn
   accounts {
-    accountId name broker paper syncedAt cash
-    sessions { date value netDeposits spyClose }
-    holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }
+    accountId name institutionName paper snapshotAt cashOutsideHoldings
+    sessions { date totalEquity netDeposits spyClose }
+    holdings { symbol value priceSource priceDate ret1d cost boughtOn spyCloseAtBuy yearlyDividends }
   }
 } }"""
-REFUSED = {"refusal": OWNER_ONLY, "syncedAt": None, "pricedOn": None, "accounts": None}
+REFUSED = {"refusal": OWNER_ONLY, "snapshotAt": None, "pricedOn": None, "accounts": None}
 
 
 def messages(answer):
@@ -72,26 +72,28 @@ def test_the_owner_of_the_accounts_workspace_reads_them(stored, user, tenant, te
     assert "errors" not in answer
     assert answer["data"]["sigmarailAccounts"] == {
         "refusal": None,
-        "syncedAt": "2026-03-06T19:45:02Z",
+        "snapshotAt": "2026-03-06T19:45:02Z",
         "pricedOn": "2026-03-05",
         "accounts": [
             {
                 "accountId": "92dd39f4d7d21cad",
                 "name": "Alder Growth",
-                "broker": "Northfield Brokerage",
+                "institutionName": "Northfield Brokerage",
                 "paper": False,
-                "syncedAt": "2026-03-06T19:45:02Z",
-                "cash": 450.0,
+                "snapshotAt": "2026-03-06T19:45:02Z",
+                "cashOutsideHoldings": 450.0,
                 "sessions": [
-                    {"date": "2026-03-02", "value": 1000.0, "netDeposits": 0.0, "spyClose": 100.0},
-                    {"date": "2026-03-03", "value": 1100.0, "netDeposits": 0.0, "spyClose": 102.0},
+                    {"date": "2026-03-02", "totalEquity": 1000.0, "netDeposits": 0.0, "spyClose": 100.0},
+                    {"date": "2026-03-03", "totalEquity": 1100.0, "netDeposits": 0.0, "spyClose": 102.0},
                 ],
                 "holdings": [
                     {
                         "symbol": "AAA",
                         # No close is stored for it, so it is worth the brokerage's own price: 10 shares at 51.
                         "value": 510.0,
-                        "today": None,
+                        "priceSource": "brokerage",
+                        "priceDate": "2026-03-06",
+                        "ret1d": None,
                         "cost": 400.0,
                         "boughtOn": None,
                         "spyCloseAtBuy": None,

@@ -237,7 +237,7 @@ def one(store):
 def session(day, value, net_deposits, spy_close, supported=False):
     return {
         "date": day.isoformat(),
-        "value": value,
+        "total_equity": value,
         "net_deposits": net_deposits,
         "spy_close": spy_close,
         "supported": supported,
@@ -248,11 +248,16 @@ def supported(store):
     return [point["supported"] for point in one(store)["sessions"]]
 
 
-def holding(symbol, value, today, cost):
+def holding(symbol, value, ret_1d, cost, *, price_source=None, price_date=None):
+    """A served holding. One with a value and no ``price_source`` named was valued at THU's stored close."""
+    if value is not None and price_source is None:
+        price_source, price_date = "closeunadj", THU.isoformat()
     return {
         "symbol": symbol,
         "value": value,
-        "today": today,
+        "price_source": price_source,
+        "price_date": price_date,
+        "ret_1d": ret_1d,
         "cost": cost,
         "bought_on": None,
         "spy_close_at_buy": None,
@@ -264,7 +269,7 @@ def holding(symbol, value, today, cost):
 
 
 def test_no_stored_account_is_an_empty_list_with_the_latest_priced_session(store):
-    assert read(store) == {"synced_at": None, "priced_on": "2026-03-05", "accounts": []}
+    assert read(store) == {"snapshot_at": None, "priced_on": "2026-03-05", "accounts": []}
 
 
 def test_only_accounts_the_sync_keeps_are_returned_and_never_a_number_or_raw_record(store):
@@ -281,7 +286,7 @@ def test_only_accounts_the_sync_keeps_are_returned_and_never_a_number_or_raw_rec
 
     answer = read(store)
 
-    assert [(a["name"], a["broker"], a["paper"]) for a in answer["accounts"]] == [
+    assert [(a["name"], a["institution_name"], a["paper"]) for a in answer["accounts"]] == [
         ("Alder Growth", None, False),
         ("Brook Savings", "Northfield Brokerage", False),
         ("Practice", None, True),
@@ -290,11 +295,11 @@ def test_only_accounts_the_sync_keeps_are_returned_and_never_a_number_or_raw_rec
     assert answer["accounts"][0] == {
         "account_id": hashlib.sha256(b"acct-a").hexdigest()[:16],
         "name": "Alder Growth",
-        "broker": None,
+        "institution_name": None,
         "paper": False,
-        "synced_at": None,
+        "snapshot_at": None,
         "sessions": [],
-        "cash": None,
+        "cash_outside_holdings": None,
         "holdings": [],
     }
     served = json.dumps(answer)
@@ -485,8 +490,8 @@ def test_an_account_that_never_held_anything_keeps_its_last_session_at_zero(stor
     # The stored value and the value rebuilt from its records are both zero.
     assert account["sessions"] == [session(WED, 0.0, 0.0, 101.0, supported=True)]
     assert account["holdings"] == []
-    assert account["cash"] == 0.0
-    assert account["synced_at"] == "2026-03-06T19:45:02Z"
+    assert account["cash_outside_holdings"] == 0.0
+    assert account["snapshot_at"] == "2026-03-06T19:45:02Z"
 
 
 def test_an_account_in_another_currency_has_no_sessions_and_no_cash(store):
@@ -496,7 +501,7 @@ def test_an_account_in_another_currency_has_no_sessions_and_no_cash(store):
         store.values(account_id, {MON: 100.0, TUE: 110.0})
         store.cash(account_id, 40.0)
 
-    assert [(a["name"], a["sessions"], a["cash"]) for a in read(store)["accounts"]] == [
+    assert [(a["name"], a["sessions"], a["cash_outside_holdings"]) for a in read(store)["accounts"]] == [
         ("Elm Abroad", [], None),
         ("Fir Unstated", [], None),
     ]
@@ -603,6 +608,40 @@ def test_no_session_is_supported_without_a_cash_figure_or_with_an_undated_record
 # --- holdings and cash ----------------------------------------------------------------------------------------
 
 
+def test_each_holding_names_the_price_that_valued_it_and_its_date(store):
+    store.account("acct-a", "Alder Growth")
+    # AAA has a stored close on THU, the latest stored session: 10 shares at 50, and 50 over WED's 40 is +25%.
+    store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
+    # The snapshot is at 02:30 UTC on Saturday, which is 21:30 on Friday in New York.
+    at = utc(2026, 3, 7, 2, 30)
+    store.position("acct-a", "AAA", 10.0, 51.0, at=at)
+    # FFF has no stored close: 3 shares at the brokerage's 7.
+    store.position("acct-a", "FFF", 3.0, 7.0, at=at)
+    # GGG has neither a stored close nor a brokerage price, so it has no value.
+    store.position("acct-a", "GGG", 4.0, None, at=at)
+
+    by_symbol = {held["symbol"]: held for held in one(store)["holdings"]}
+
+    assert {
+        symbol: (h["value"], h["price_source"], h["price_date"], h["ret_1d"]) for symbol, h in by_symbol.items()
+    } == {
+        "AAA": (500.0, "closeunadj", "2026-03-05", 0.25),
+        "FFF": (21.0, "brokerage", "2026-03-06", None),
+        "GGG": (None, None, None, None),
+    }
+
+
+def test_a_brokerage_price_has_no_one_day_return_though_adjusted_closes_are_stored(store):
+    store.account("acct-a", "Alder Growth")
+    # Adjusted closes on both sessions and no unadjusted close on THU: the brokerage's price values it.
+    store.prices("HHH", {WED: (40.0, 40.0), THU: (50.0, None)})
+    store.position("acct-a", "HHH", 2.0, 49.0)
+
+    assert one(store)["holdings"] == [
+        holding("HHH", 98.0, None, None, price_source="brokerage", price_date="2026-03-06")
+    ]
+
+
 def test_holdings_are_the_newest_snapshot_valued_at_the_stored_close(store):
     store.account("acct-a", "Alder Growth")
     store.prices("AAA", {WED: (40.0, 40.0), THU: (50.0, 50.0)})
@@ -637,16 +676,16 @@ def test_holdings_are_the_newest_snapshot_valued_at_the_stored_close(store):
         # No stated currency: nothing about it is counted in dollars.
         holding("EEE", None, None, None),
         # No stored close: the brokerage's own price, in dollars.
-        holding("FFF", 21.0, None, None),
+        holding("FFF", 21.0, None, None, price_source="brokerage", price_date="2026-03-06"),
         # The brokerage gives no number of shares.
         holding("GGG", None, None, None),
-        holding("MMF", 300.0, None, 300.0),
+        holding("MMF", 300.0, None, 300.0, price_source="brokerage", price_date="2026-03-06"),
         holding("OPT", None, None, None),
     ]
     # The brokerage's cash of 450 already contains the 300 in the cash-like fund.
-    assert account["cash"] == 150.0
-    assert account["synced_at"] == "2026-03-06T19:45:02Z"
-    assert (answer["synced_at"], answer["priced_on"]) == ("2026-03-06T19:45:02Z", "2026-03-05")
+    assert account["cash_outside_holdings"] == 150.0
+    assert account["snapshot_at"] == "2026-03-06T19:45:02Z"
+    assert (answer["snapshot_at"], answer["priced_on"]) == ("2026-03-06T19:45:02Z", "2026-03-05")
 
 
 def test_cash_is_unknown_when_a_figure_it_needs_is_missing(store):
@@ -662,7 +701,7 @@ def test_cash_is_unknown_when_a_figure_it_needs_is_missing(store):
     store.cash("acct-d", -75.5)
     store.cash("acct-d", 0.0, money="CAD")
 
-    assert [(a["name"], a["cash"]) for a in read(store)["accounts"]] == [
+    assert [(a["name"], a["cash_outside_holdings"]) for a in read(store)["accounts"]] == [
         ("Alder Cash In Two Currencies", None),
         ("Brook Fund Without Price", None),
         ("Cedar No Cash Figure", None),
