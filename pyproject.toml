@@ -55,6 +55,7 @@ sigmarail-price-reassign = "sigmarail.price_reassign:main"
 sigmarail-price-runs = "sigmarail.price_runs:main"
 sigmarail-fundamentals-renames = "sigmarail.fundamentals_renames:main"
 sigmarail-ticker-identity = "sigmarail.ticker_identity:main"
+sigmarail-exact-returns = "sigmarail.exact_returns:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
