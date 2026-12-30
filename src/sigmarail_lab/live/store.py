@@ -24,8 +24,18 @@ def _django() -> Any:
 
 
 class DjangoStore:
+    """The runner's loop never ends, so each read or write gives its database connection back
+    instead of holding it between passes (#1254)."""
+
     def deployments(self) -> list[Deployment]:
         models = _django()
+        from common.database import short_database_use
+
+        with short_database_use():
+            return self._deployments(models)
+
+    @staticmethod
+    def _deployments(models: Any) -> list[Deployment]:
         rows = models.WorkspaceDeploymentReference.objects.filter(requested_action__in=("start", *STOP_ACTIONS))
         out = []
         for row in rows:
@@ -54,12 +64,15 @@ class DjangoStore:
         from django.utils import timezone
 
         models = _django()
+        from common.database import short_database_use
+
         updates: dict[str, Any] = {"runner_status": runner_status, "heartbeat_at": timezone.now(),
                                    "updated_at": timezone.now()}
         if container_name is not None:
             updates["container_name"] = container_name
-        written = models.WorkspaceDeploymentReference.objects.filter(
-            deployment_id=deployment_id, requested_action=action).update(**updates)
+        with short_database_use():
+            written = models.WorkspaceDeploymentReference.objects.filter(
+                deployment_id=deployment_id, requested_action=action).update(**updates)
         return bool(written)
 
 
