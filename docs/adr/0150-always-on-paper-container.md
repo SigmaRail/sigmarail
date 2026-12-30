@@ -56,7 +56,7 @@ Read in the SigmaRail LEAN fork and its Alpaca brokerage on 2026-12-27; nothing 
    - After each fill and each decision, the engine saves one file, whole or not at all: cash (unsettled cash too), holdings, stops and waiting orders, with the strategy's state. Each order keeps its session and its original time.
    - At a start, the runner gives LEAN the saved cash and holdings through its own settings (`live-cash-balance`, `live-holdings`). Waiting orders are placed again from the file, each once, under their own session. Then the built protection step puts missing stops back. LEAN's paper broker remembers no orders by itself.
    - **Down at the scheduled time.** LEAN's broker lives in the container, so nothing fills while it is down. An order whose time passed expires with an alert, and the next decision decides again. A stop is put back and judged from then on: if the price is already below it, the shares sell at that price, marked late. No fill is made up from an earlier price. At a real broker, orders and stops keep working while our container is down, so these alerts count against the container, not the strategy.
-   - **Stop and sell** cancels the waiting orders, sells everything at the next price of a regular session, and then stops. Today the runner asks Alpaca to do this.
+   - **Stop and sell** cancels the waiting orders, sells everything at the next price of a regular session, and then stops. The engine does this inside its own account when the runner asks it to, and the runner reports it sold only from the engine's answer and the saved account ([#1582](https://github.com/SigmaRail/sigmarail/issues/1582)). A holding with no price before that session's close stays held, and the deployment reads partly sold.
 5. **At the close, [0098](0098-live-decisions-at-the-close.md) is built as accepted: every field that moves with the session is recomputed at 15:45** (the owner, 2026-12-27: "Recompute every field"). Facts that don't move, such as fundamentals, keep their latest value, as 0098 says.
    - **Kept from LEAN, not built again:** the wake before the close, early closes, the market-on-close order with its latest sending time as a setting, and the data source switched by configuration.
    - **Ours to build:** one call for many tickers' prices up to 15:45, a provisional row for today, and the rerun of the fields' SQL over it in a scratch database. LEAN has none of these.
@@ -116,7 +116,7 @@ The evening comparison (rule 3) measures all three.
 | Dividends | Added from the session's file | [Not paid](https://docs.alpaca.markets/us/docs/paper-trading) |
 | Fills | Our fill rules, on live one-minute prices | Alpaca's simulation against the national best quote, with random partial fills |
 | Tests the order path live trading will use | No | Mostly |
-| Left to build | The saved account, dividends and splits, the price source, and stop and sell | Nothing for the broker; a trading key only the owner can create |
+| Left to build | The saved account, dividends and splits, and the price source (stop and sell is built, [#1582](https://github.com/SigmaRail/sigmarail/issues/1582)) | Nothing for the broker; a trading key only the owner can create |
 
 **What this gives up.** Refused orders, partial fills and slow cancels at a real broker are not exercised. So before real money, a strategy also runs on an Alpaca paper account. The live record sets how long. The Alpaca connector stays for that.
 

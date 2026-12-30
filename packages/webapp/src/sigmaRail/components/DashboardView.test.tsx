@@ -505,7 +505,7 @@ describe("Dashboard: a sale that couldn't run (#942 point 1)", () => {
     const message = runnerAlerts.liquidation_failed;
     renderMonitor([failed], jest.fn(), { ...failed, alerts: [alert("liquidation_failed", message)] });
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Sell the positions at the broker.");
+    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale failed and nothing was sold. Its alert says what to do.");
   });
 
   it("shows the runner's alert, and claims nothing about the sale, when its outcome isn't known", async () => {
@@ -513,7 +513,7 @@ describe("Dashboard: a sale that couldn't run (#942 point 1)", () => {
     const message = runnerAlerts.liquidation_unknown;
     renderMonitor([unknown], jest.fn(), { ...unknown, alerts: [alert("liquidation_unknown", message)] });
     expect(await screen.findByTestId("sale-failed-alert")).toHaveTextContent(`The runner said: ${message}`);
-    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale isn't confirmed. Check the account at the broker before you sell anything.");
+    expect(screen.getByTestId("dashboard-stopped")).toHaveTextContent("Stopped, but the sale isn't confirmed. Its alert says what to check first.");
   });
 });
 

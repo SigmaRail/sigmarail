@@ -25,7 +25,13 @@ export function stoppedWhileDeciding(text: string): boolean {
   return /stopped while the strategy was deciding/.test(text);
 }
 
+/** Whether no paper decision was made because a stop and sell was waiting (#1582). */
+export function saleWasWaiting(text: string): boolean {
+  return /a stop and sell was waiting/.test(text);
+}
+
 function paperWords(text: string): string {
+  if (saleWasWaiting(text)) return "a stop and sell was waiting, so the strategy made no decision";
   if (stoppedWhileDeciding(text)) return "the engine stopped while the strategy was deciding";
   if (engineWasDown(text)) return "the engine wasn't running at 09:00 ET, when the decision is made";
   if (firstStartedAfter(text)) return "the deployment started after 09:00 ET, when the decision is made";

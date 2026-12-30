@@ -731,6 +731,10 @@ def test_the_alerts_words_are_the_agreed_ones():
                           "packages/webapp/src/sigmaRail/api/runnerAlerts.fixture.json").read_text(encoding="utf-8"))
     assert paper_clock.missed_decision_words(WED) == fixture["missed"]
     assert paper_clock.missed_decision_words(WED, first_start=True) == fixture["missed_first_start"]
+    assert paper_clock.sale_waiting_words(WED) == fixture["sale_waiting_session"]
+    # Studio knows the reason and the alert by these words.
+    assert "a stop and sell was waiting" in paper_clock.SALE_WAITING_REASON
+    assert "a stop and sell was waiting" in fixture["sale_waiting_session"]
     assert paper_clock.expired_while_down_words("BBB", -5, -2, "2025-06-04") == fixture["expired_while_down"]
     assert paper_clock.not_placed_again_words("AAA", -5, "2025-06-04") == fixture["not_placed_again"]
     assert paper_clock.late_stop_words("AAA", -10, 45.0, 41.0) == fixture["late_stop"]

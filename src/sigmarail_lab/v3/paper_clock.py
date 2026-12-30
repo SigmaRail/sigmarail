@@ -170,6 +170,17 @@ def missed_decision_words(session: date, *, first_start: bool = False) -> str:
             "whoever does.")
 
 
+#: The recorded reason of a session a stop and sell waited through (ADR 0150 rule 4, #1582). Studio
+#: knows it, and the alert below, by "a stop and sell was waiting".
+SALE_WAITING_REASON = "a stop and sell was waiting, so the strategy made no decision"
+
+
+def sale_waiting_words(session: date) -> str:
+    return (f"The strategy made no decision for {session.isoformat()}, because a stop and sell was waiting. No new "
+            "orders were placed for that session. Another alert says when the stop and sell ends and what it sold. "
+            "You don't need to do anything.")
+
+
 #: The recorded reason of a decision that began and never finished. Studio knows it, and the alert
 #: below, by "stopped while the strategy was deciding".
 UNFINISHED_DECISION_REASON = ("the engine stopped while the strategy was deciding, and an unfinished decision isn't "
@@ -237,7 +248,7 @@ def late_stop_words(ticker: str, quantity: int, stop: float, price: float) -> st
 
 __all__ = ["CLOSE_WAIT", "DATA_KEY_ENV", "EXPIRED_WHILE_DOWN", "LAST_FILLS_WAIT", "LATE_STOP",
            "MISSED_DECISION_REASON", "NEVER_FILLED", "NEVER_FILLED_FAILING", "NOT_PLACED_AGAIN", "OUTAGE",
-           "PRICE_ASK_DELAY", "PRICE_PASS_EVERY", "PRICE_SOURCE", "PRICE_SOURCE_ENV", "PriceOutage", "SessionClock",
-           "UNFINISHED_DECISION_REASON", "expired_while_down_words", "interrupted_decision_words", "late_decision_reason",
+           "PRICE_ASK_DELAY", "PRICE_PASS_EVERY", "PRICE_SOURCE", "PRICE_SOURCE_ENV", "PriceOutage", "SALE_WAITING_REASON",
+           "SessionClock", "UNFINISHED_DECISION_REASON", "expired_while_down_words", "interrupted_decision_words", "late_decision_reason",
            "late_decision_words", "late_stop_words", "missed_decision_words", "never_filled_words", "not_placed_again_words",
-           "price_source_words", "read_keys", "stop_not_placed_again_words", "unfinished_decision_words"]
+           "price_source_words", "read_keys", "sale_waiting_words", "stop_not_placed_again_words", "unfinished_decision_words"]

@@ -1309,7 +1309,7 @@
       "term": "Stop a deployment"
     },
     {
-      "definition": "**Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.\n\nIt isn't available yet. You can only stop a deployment, which sells nothing.",
+      "definition": "**Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.\n\nThe deployment's waiting orders and protective stops are cancelled, and every position is sold at the next minute's price of a regular session. Asked for while the market is closed, the sale waits for the next regular session, and the strategy makes no new decisions in the meantime. A stock that gets no price before that session's close stays held, and the deployment reads partly sold.",
       "fields": [],
       "id": "stop_and_sell",
       "records": [

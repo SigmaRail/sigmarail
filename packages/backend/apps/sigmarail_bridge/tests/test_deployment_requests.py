@@ -176,7 +176,7 @@ def test_the_account_refusals_are_the_agreed_sentences():
     """#1576's agreed words."""
     assert {code: REFUSAL_WORDS[code] for code in (
         "cash_missing", "cash_not_positive", "account_type_missing", "account_type_not_supported", "account_mismatch",
-        "missing_fields", "sale_not_available")} == {
+        "missing_fields")} == {
         "cash_missing": "The deployment wasn't started because it has no starting cash. Enter an amount in US "
                         "dollars, then start it again.",
         "cash_not_positive": "The deployment wasn't started because its starting cash isn't a number above zero. "
@@ -188,7 +188,6 @@ def test_the_account_refusals_are_the_agreed_sentences():
         "account_mismatch": "This deployment already has its starting cash and account type, and they can't be "
                             "changed. To use others, deploy the strategy again.",
         "missing_fields": "Choose a finished backtest first.",
-        "sale_not_available": "This deployment can't be stopped and sold yet. You can stop it, which sells nothing.",
     }
 
 
@@ -252,6 +251,21 @@ def test_at_most_two_deployments_hold_a_slot_and_a_stop_or_an_ended_runner_frees
     # So does a stop request, which always succeeds.
     assert _ask(setup, action="stop", deployment_id=second)["deployment"]["requested_action"] == "stop"
     assert _start_another(setup, "four")["ok"]
+
+
+def test_one_stop_and_sell_takes_no_slot_from_a_start_and_a_second_one_does(setup):
+    """#1582: a sale's engine runs until the sale ends. One runs above the limit of two, so with
+    one sale waiting two starts are still taken; a second waiting sale takes a start's place."""
+    selling = [_start_another(setup, ir_id)["deployment"]["deployment_id"] for ir_id in ("one", "two")]
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=selling[0])["ok"]
+    assert not holds_slot(_row(selling[0]))
+    assert _start_another(setup, "three")["ok"]  # one sale and two starts: three engines at most
+    assert _start_another(setup, "four")["code"] == "deployment_limit"
+
+    assert _ask(setup, action="stop_and_liquidate", deployment_id=selling[1])["ok"]  # never refused for a slot
+    assert _start_another(setup, "four")["code"] == "deployment_limit"  # two sales and one start: three engines
+    _record(selling[0], runner_status="liquidated")
+    assert _start_another(setup, "four")["ok"]  # the first sale ended: one sale and two starts
 
 
 def test_a_retried_start_of_a_strategy_that_holds_a_slot_is_refused(setup):
@@ -365,17 +379,19 @@ def test_a_start_reopens_an_ended_deployment_and_holds_a_slot_again(setup):
     assert holds_slot(row) and _start_another(setup, "four")["code"] == "deployment_limit"
 
 
-@pytest.mark.parametrize("runner_status", ["", "running", "stopped", "failed", "partially_liquidated"])
-def test_a_stop_and_sell_isnt_available_and_changes_nothing(setup, runner_status):
-    """#1576: nothing can sell inside a simulated account yet, so the request says so (#1582 builds it)."""
+@pytest.mark.parametrize(("runner_status", "recorded"), [
+    ("", ""), ("running", "running"), ("stopped", "stopped"), ("failed", "failed"), ("partially_liquidated", "")])
+def test_a_stop_and_sell_of_a_simulated_account_is_recorded_for_the_runner(setup, runner_status, recorded):
+    """#1582: the engine sells inside its own account, so the request is taken. A sale that ended
+    without selling everything is tried again: its status is cleared for the runner."""
     deployment_id = _start_new(setup)["deployment"]["deployment_id"]
     _record(deployment_id, runner_status=runner_status)
 
-    refused = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
+    asked = _ask(setup, action="stop_and_liquidate", deployment_id=deployment_id)
 
-    assert (refused["ok"], refused["code"]) == (False, "sale_not_available")
-    assert refused["message"] == REFUSAL_WORDS["sale_not_available"]
-    assert (_row(deployment_id).requested_action, _row(deployment_id).runner_status) == ("start", runner_status)
+    assert (asked["ok"], asked["deployment"]["requested_action"]) == (True, "stop_and_liquidate")
+    assert (_row(deployment_id).requested_action, _row(deployment_id).runner_status) == (
+        "stop_and_liquidate", recorded)
     assert _ask(setup, action="stop", deployment_id=deployment_id)["ok"]  # a plain stop always is
 
 
@@ -506,7 +522,7 @@ def test_graphql_starts_with_a_stated_account_and_serves_what_it_started_with(se
         started = ask(START, cash="250000", type="cash")
         served = ask(READ, id=started["deployment"]["deployment_id"])
 
-    assert (served["starting_cash"], served["account_type"], served["can_sell"]) == (250000.0, "cash", False)
+    assert (served["starting_cash"], served["account_type"], served["can_sell"]) == (250000.0, "cash", True)
     assert served["strategy_content_hash"] == setup.hash
     assert served["configuration"] == {
         "starting_cash": 250000.0, "account_type": "cash", "start_session": "2026-12-18", "benchmark": "SPY",
