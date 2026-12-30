@@ -143,10 +143,12 @@ def sample_sql(count: int) -> str:
         LIMIT {count}"""
 
 
-def pieces_sql(target: str, tickers: Optional[str], start: Optional[date], end: Optional[date]) -> str:
+def pieces_sql(target: str, tickers: Optional[str], start: Optional[date], end: Optional[date],
+               row_tables: Sequence[str] = ("daily_metrics", PRESENT)) -> str:
     """The batch, stock and dates of each piece of work.
 
-    A stock has a piece for each year in which one of three tables holds it: ``daily_metrics``, which
+    A stock has a piece for each year in which the table itself or one of ``row_tables`` holds it. For
+    a component of the screener these are three tables: ``daily_metrics``, which
     decides the rows; the table itself, so that a stored row whose source row is gone gets its
     marker; and the present table, so that the comparison sees a row only that one holds."""
     where = " AND ".join([
@@ -156,7 +158,7 @@ def pieces_sql(target: str, tickers: Optional[str], start: Optional[date], end: 
     ]) or "1"
     held = " UNION DISTINCT ".join(
         f"SELECT DISTINCT toYear(date) AS year, ticker FROM {table} WHERE {where}"
-        for table in ("daily_metrics", target, PRESENT))
+        for table in dict.fromkeys((target, *row_tables)))
     first = f"greatest(makeDate(year, 1, 1), {_day(start)})" if start else "makeDate(year, 1, 1)"
     last = f"least(makeDate(year, 12, 31), {_day(end)})" if end else "makeDate(year, 12, 31)"
     return f"""
