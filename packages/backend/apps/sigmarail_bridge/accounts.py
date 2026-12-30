@@ -330,8 +330,6 @@ def _holding(position, prices, priced_on, before) -> dict[str, Any]:
         "bought_on": None,
         "spy_close_at_buy": None,
         "yearly_dividends": None,
-        # No stored account is linked to a deployment.
-        "deployment_id": None,
         "_inside_cash": (
             None
             if not cash_like

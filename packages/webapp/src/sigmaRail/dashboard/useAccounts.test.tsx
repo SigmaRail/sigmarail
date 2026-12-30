@@ -34,8 +34,8 @@ const ONE = {
         { date: "2026-12-28", value: 1210, netDeposits: null, spyClose: null, supported: false },
       ],
       holdings: [
-        { symbol: "AAA", value: 600, today: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null, deploymentId: null },
-        { symbol: null, value: null, today: null, cost: null, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null, deploymentId: null },
+        { symbol: "AAA", value: 600, today: 0.01, cost: 500, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
+        { symbol: null, value: null, today: null, cost: null, boughtOn: null, spyCloseAtBuy: null, yearlyDividends: null },
       ],
     },
   ],

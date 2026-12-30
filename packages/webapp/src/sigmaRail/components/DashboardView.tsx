@@ -301,7 +301,7 @@ function RowFacts({ deployment }: { deployment: PaperDeployment }) {
   const needing = (detail?.alerts ?? []).filter((alert) => alertWords(alert).act).length;
   const text = !detail
     ? query.error
-      ? "Its sessions and alerts couldn't be loaded."
+      ? "Its sessions and alerts couldn't be loaded. Reload the page to try again."
       : "Checking its sessions and alerts…"
     : [
         `Last session ${sessionDate(detail.sessions?.[0]?.session)}`,
@@ -363,7 +363,8 @@ function holdingColumns(asOf: string, pricedOn: string | null, onOpen: (ticker: 
       cell: (row) => (row.symbol === null ? UNKNOWN_CELL : <TickerLink ticker={row.symbol} asOf={asOf} onOpen={onOpen} className="inline-flex min-h-10 items-center sm:min-h-0" />),
     },
     { id: "value", label: "Value", accessor: (row) => row.value, align: "right", cell: (row) => (row.value === null ? UNKNOWN_CELL : ownMoney(row.value, { digits: 0 })) },
-    { id: "share", label: "Share of the account", accessor: (row) => row.share, align: "right", cell: (row) => (row.share === null ? UNKNOWN_CELL : formatPercent(row.share, { digits: 1 })) },
+    // With Private on, a value that is stored but has no share to stand for it is hidden; unknown is only a missing value.
+    { id: "share", label: "Share of the account", accessor: (row) => row.share, align: "right", cell: (row) => (row.share === null ? (row.value !== null && isPrivate() ? HIDDEN : UNKNOWN_CELL) : formatPercent(row.share, { digits: 1 })) },
     // The holdings' change is of the session they are priced at, which the label names.
     { id: "today", label: pricedOn ? `${LAST_SESSION}, ${formatDate(pricedOn)}` : LAST_SESSION, accessor: (row) => row.today, align: "right", cell: (row) => percentCell(row.today) },
     { id: "gain", label: "Gain since bought", accessor: (row) => row.gain, align: "right", cell: (row) => percentCell(row.gain) },

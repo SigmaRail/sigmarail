@@ -52,7 +52,7 @@ const TOTAL: Column = {
 const SHARE: Column = {
   field: "total",
   label: "Share",
-  about: "The account's share of all real accounts.",
+  about: "The account's value as a share of all your real-money accounts. A paper account reads Paper.",
   phone: true,
   // A value that is stored but has no share to stand for it is hidden, not unknown.
   cell: (figures, whole) => (figures.total === null ? UNKNOWN : or(share(figures.total, whole), (value) => formatPercent(value, { digits: 1 }), HIDDEN)),
@@ -73,7 +73,7 @@ const FIGURES: Column[] = [
     cell: (figures, _whole, newest) => `${or(figures.today, (value) => formatPercent(value, SIGNED))}${olderSession(figures.last_session, newest)}`,
   },
   { field: "yield", label: "Yield", about: "A year of dividends at each holding's current rate, as a share of Total.", cell: (figures) => or(figures.yield, (value) => formatPercent(value, { digits: 1 })) },
-  { field: "since_start", label: "Return", about: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted.", cell: (figures) => `${or(figures.since_start, (value) => formatPercent(value, SIGNED))}${returnFrom(figures.return_from, figures.last_session)}` },
+  { field: "since_start", label: "Return", about: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted. It reads Unknown while the latest daily value can't be confirmed from the account's records.", cell: (figures) => `${or(figures.since_start, (value) => formatPercent(value, SIGNED))}${returnFrom(figures.return_from, figures.last_session)}` },
   { field: "spy", label: "SPY", about: "SPY's return over the same dates.", cell: (figures) => or(figures.spy, (value) => formatPercent(value, SIGNED)) },
 ];
 /** The figures an opened account shows at phone width, where the table keeps only Total and Last session. */

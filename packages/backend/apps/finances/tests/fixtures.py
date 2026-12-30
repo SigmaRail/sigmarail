@@ -2,7 +2,6 @@ import pytest
 import pytest_factoryboy
 import stripe
 from django.contrib.auth import get_user_model
-from django.test import TransactionTestCase
 from djstripe.models import Account
 
 from . import factories
@@ -30,29 +29,8 @@ def mock_init_user(mocker):
     mocker.patch("apps.finances.services.subscriptions.initialize_tenant")
 
 
-#: pytest-django's fixtures that open the database to a test.
-DATABASE_FIXTURES = {"db", "transactional_db", "django_db_reset_sequences", "django_db_serialized_rollback"}
-
-
-@pytest.fixture
-def uses_database(request):
-    """Whether this test may use the database: it has the ``django_db`` mark, asks for one of
-    pytest-django's database fixtures (itself or through another fixture), or is a Django test case.
-
-    The price fixtures below run before every test and write the database. A test that doesn't use
-    the database gets none of them, so it runs without a mark it doesn't need.
-    """
-    return (
-        request.node.get_closest_marker("django_db") is not None
-        or bool(DATABASE_FIXTURES & set(request.fixturenames))
-        or (request.cls is not None and issubclass(request.cls, TransactionTestCase))
-    )
-
-
 @pytest.fixture(scope="function", autouse=True)
-def free_plan_price(price_factory, plan_factory, uses_database):
-    if not uses_database:
-        return None
+def free_plan_price(price_factory, plan_factory):
     price = price_factory(
         product__name=constants.FREE_PLAN.name,
         product__active=True,
@@ -72,9 +50,7 @@ def free_plan_price(price_factory, plan_factory, uses_database):
 
 
 @pytest.fixture(scope="function", autouse=True)
-def monthly_plan_price(price_factory, plan_factory, uses_database):
-    if not uses_database:
-        return None
+def monthly_plan_price(price_factory, plan_factory):
     price = price_factory(
         product__name=constants.MONTHLY_PLAN.name,
         product__active=True,
@@ -94,9 +70,7 @@ def monthly_plan_price(price_factory, plan_factory, uses_database):
 
 
 @pytest.fixture(scope="function", autouse=True)
-def yearly_plan_price(price_factory, plan_factory, uses_database):
-    if not uses_database:
-        return None
+def yearly_plan_price(price_factory, plan_factory):
     price = price_factory(
         product__name=constants.YEARLY_PLAN.name,
         product__active=True,
@@ -116,14 +90,12 @@ def yearly_plan_price(price_factory, plan_factory, uses_database):
 
 
 @pytest.fixture(scope="function", autouse=True)
-def stripe_mock_fixture_product_default_price(price_factory, uses_database):
+def stripe_mock_fixture_product_default_price(price_factory):
     """
     stripe-mock v0.128.0 introduces "default_price" field in returned product fixture. In some cases the tests may fail,
     if the Price object with this id does not exist in database. Adding it manually to avoid that issue. The hardcoded
     ID may need to be changed when the Stripe-mock is updated to the newer version.
     """
-    if not uses_database:
-        return None
     return price_factory(id="price_1NapVeJr3d0nrouD2gX5mHOY")
 
 

@@ -20,7 +20,7 @@ QUERY = """query($tenantId: ID!) { sigmarailAccounts(tenantId: $tenantId) {
   accounts {
     accountId name broker paper syncedAt cash
     sessions { date value netDeposits spyClose }
-    holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends deploymentId }
+    holdings { symbol value today cost boughtOn spyCloseAtBuy yearlyDividends }
   }
 } }"""
 REFUSED = {"refusal": OWNER_ONLY, "syncedAt": None, "pricedOn": None, "accounts": None}
@@ -96,7 +96,6 @@ def test_the_owner_of_the_accounts_workspace_reads_them(stored, user, tenant, te
                         "boughtOn": None,
                         "spyCloseAtBuy": None,
                         "yearlyDividends": None,
-                        "deploymentId": None,
                     }
                 ],
             }

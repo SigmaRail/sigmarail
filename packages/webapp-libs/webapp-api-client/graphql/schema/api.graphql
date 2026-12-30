@@ -323,8 +323,6 @@ type SigmaRailAccountHolding {
   spyCloseAtBuy: Float
   "A year of dividends at its current rate, in US dollars. Null: this isn't stored yet."
   yearlyDividends: Float
-  "The deployment that bought it. Null when it is held by hand, as every holding is for now."
-  deploymentId: String
 }
 type SigmaRailStockSummary {
   "The ticker this answer is for."

@@ -20,6 +20,10 @@ from sigmarail.broker_sync.normalize import EMPTY_SNAPSHOT_TICKER
 
 from apps.sigmarail_bridge.accounts import stored_accounts
 
+#: These tests read ClickHouse only. The mark is for the price fixtures that run before every backend test and
+#: write the Django database.
+pytestmark = pytest.mark.django_db
+
 SERVER_CONFIG = """<clickhouse>
   <logger><level>warning</level><console>1</console></logger>
   <listen_host>127.0.0.1</listen_host><http_port>{port}</http_port>
@@ -253,7 +257,6 @@ def holding(symbol, value, today, cost):
         "bought_on": None,
         "spy_close_at_buy": None,
         "yearly_dividends": None,
-        "deployment_id": None,
     }
 
 

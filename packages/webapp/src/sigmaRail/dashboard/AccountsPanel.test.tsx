@@ -82,7 +82,7 @@ describe("the accounts table on the Accounts page (issue 1654)", () => {
       Invested: "The value of all positions, long plus short, as a share of Total. Above 100% means the account is borrowing.",
       "Last session": "The change in value on the latest session stored for the account, in percent, not counting deposits and withdrawals.",
       Yield: "A year of dividends at each holding's current rate, as a share of Total.",
-      Return: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted.",
+      Return: "Return since the account's first session here, or since the date shown when earlier daily values don't match the account's records. Deposits and withdrawals are not counted. It reads Unknown while the latest daily value can't be confirmed from the account's records.",
       SPY: "SPY's return over the same dates.",
     };
     for (const [label, text] of Object.entries(about)) {
@@ -216,7 +216,7 @@ describe("the accounts table with Private on", () => {
     // Sorting by Share is the Total order.
     expect(header("Share")).toHaveAttribute("aria-sort", "descending");
     fireEvent.click(screen.getByRole("button", { name: "About Share" }));
-    expect(screen.getByTestId("about-text").textContent).toBe("The account's share of all real accounts.");
+    expect(screen.getByTestId("about-text").textContent).toBe("The account's value as a share of all your real-money accounts. A paper account reads Paper.");
     // 2,100 and 1,000 of 3,100; the paper account is no share of the real ones.
     const table = [...document.querySelectorAll("tbody tr")].map((row) => cells(row).slice(0, 2));
     expect(table).toEqual([["BetaSouth", "67.7%"], ["AlphaNorth", "32.3%"], ["GammaPaper", "Paper"]]);

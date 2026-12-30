@@ -51,9 +51,6 @@ class SigmaRailAccountHolding(graphene.ObjectType):
     yearly_dividends = graphene.Float(
         description="A year of dividends at its current rate, in US dollars. Null: this isn't stored yet."
     )
-    deployment_id = graphene.String(
-        description="The deployment that bought it. Null when it is held by hand, as every holding is for now."
-    )
 
 
 class SigmaRailAccount(graphene.ObjectType):

@@ -77,7 +77,7 @@ function renderMonitor(
   else jest.mocked(paper.fetchPaperDeployments).mockResolvedValue(deployments as never);
   // The single deployment's record: the one given, else the list's own row.
   jest.mocked(paper.fetchPaperDeployment).mockImplementation((async (id: string) =>
-    detail ?? (Array.isArray(deployments) ? deployments : []).find((d) => (d as { deployment_id: string }).deployment_id === id) ?? RUNNING) as never);
+    (typeof detail === "function" ? (detail as () => unknown)() : detail) ?? (Array.isArray(deployments) ? deployments : []).find((d) => (d as { deployment_id: string }).deployment_id === id) ?? RUNNING) as never);
   jest.mocked(backtests.fetchBacktestRuns).mockResolvedValue([{ run_id: "r1", ir_id: "s1", spec_title: "RS leaders", status: "done" } as never]);
   if (!jest.mocked(backtests.fetchBacktestSpecDetail).getMockImplementation()) jest.mocked(backtests.fetchBacktestSpecDetail).mockResolvedValue({ spec: {}, title: "RS leaders", ir_content_hash: "another" } as never);
   if (!jest.mocked(live.fetchPromotionGate).getMockImplementation()) jest.mocked(live.fetchPromotionGate).mockResolvedValue({ ok: true } as never);
@@ -211,6 +211,12 @@ describe("Dashboard: paper deployments, one row each (issue 1654)", () => {
     const facts = await screen.findByTestId("deployment-facts");
     await waitFor(() => expect(facts).toHaveTextContent("1 needs you"));
     expect(facts).toHaveTextContent("Last session 22 Dec 2026 · Next session 23 Dec 2026");
+  });
+
+  it("a row whose record can't be read says so and how to try again", async () => {
+    renderMonitor([running], jest.fn(), () => Promise.reject(new ApiError("Gateway Timeout", 504, null)));
+    const facts = await screen.findByTestId("deployment-facts");
+    await waitFor(() => expect(facts.textContent).toBe("Its sessions and alerts couldn't be loaded. Reload the page to try again."));
   });
 
   it("has nothing of Market: no session strip, no market reading and no way to Market", async () => {
@@ -560,22 +566,51 @@ describe("Private on the Dashboard and on Accounts (issue 1654)", () => {
     expect(document.body.innerHTML).not.toMatch(/750/);
   });
 
+  it("on Accounts, a holding with a stored value and no share reads Hidden; one with no value reads Unknown", async () => {
+    // No daily value is stored, so the 500 of DDD is no share of the account; the other two holdings have no value at all.
+    const zeta: Account = { ...EPSILON, account_id: "z", name: "Zeta", sessions: [] };
+    serveAccounts({ ...STORED, accounts: [zeta] });
+    renderAccounts("/accounts?account=z");
+    const rows = () => [...screen.getByTestId("account-holdings").querySelectorAll("tbody tr")].map(cellsOf);
+    await screen.findByTestId("account-holdings");
+    // Bought for 400, so +25.0%.
+    expect(rows()).toEqual([
+      ["DDD", "$500", "Unknown", "+2.0%", "+25.0%", "Unknown"],
+      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+    ]);
+    act(() => setPrivate(true));
+    await screen.findByTestId("account-holdings");
+    expect(rows()).toEqual([
+      ["DDD", "Hidden", "+2.0%", "+25.0%", "Unknown"],
+      ["Unknown", "Unknown", "Unknown", "Unknown", "Unknown"],
+      ["OPT", "Unknown", "Unknown", "Unknown", "Unknown"],
+    ]);
+    noAmounts(document.body.innerHTML);
+    expect(document.body.innerHTML).not.toMatch(/500|400/);
+  });
+
   it("on the Dashboard it hides the amounts of a deployment's detail and keeps the market's prices", async () => {
-    setPrivate(true);
     renderMonitor([]);
     fireEvent.click(within(await screen.findByTestId("example-paper")).getByRole("button", { name: /Example breakout strategy/ }));
+    await screen.findByTestId("example-orders");
+    // Open, the page has the share counts: 120 of the first example holding, and an order to sell 75.
+    expect(within(screen.getByTestId("example-holdings")).getByRole("columnheader", { name: "Shares" })).toBeInTheDocument();
+    expect(screen.getByTestId("example-holdings").innerHTML).toMatch(/>120</);
+    expect(screen.getByTestId("example-orders").textContent).toMatch(/Sell 75 shares/);
+    act(() => setPrivate(true));
     await screen.findByTestId("example-orders");
     // The example holdings' entry, last and stop prices are stock prices, and stay.
     const prices = EXAMPLE_BOOK.holdings.flatMap((h) => [h.entry_price, h.last_price, h.stop_price]).filter((p) => p !== null).map((p) => `>$${p!.toFixed(2)}<`);
     expect(prices).toHaveLength(11);
     for (const price of prices) expect(document.body.innerHTML).toContain(price);
     noAmounts(document.body.innerHTML, prices);
-    // 40 shares of the first example holding, and an order for 25: neither count is in the page.
+    // The holdings' 120, 310, 75 and 200 shares and the orders' 75, 200 and 160: no count is in the page.
     expect(within(screen.getByTestId("example-holdings")).queryByRole("columnheader", { name: "Shares" })).toBeNull();
     expect(within(screen.getByTestId("example-holdings")).queryByText("Hidden")).toBeNull();
-    expect(screen.getByTestId("example-holdings").innerHTML).not.toMatch(/>40</);
+    expect(screen.getByTestId("example-holdings").innerHTML).not.toMatch(/>(120|310|75|200)</);
     expect(within(screen.getByTestId("example-orders")).getAllByText(/^(Buy|Sell)$/).length).toBeGreaterThan(0);
-    expect(screen.getByTestId("example-orders").textContent).not.toMatch(/shares|Hidden/);
+    expect(screen.getByTestId("example-orders").textContent).not.toMatch(/shares|Hidden|\b(75|200|160)\b/);
     fireEvent.click(screen.getByRole("button", { name: "All deployments" }));
     await screen.findByTestId("example-paper");
     noAmounts(document.body.innerHTML);

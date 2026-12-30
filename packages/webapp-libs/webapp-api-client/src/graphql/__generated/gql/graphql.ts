@@ -4427,8 +4427,6 @@ export type SigmaRailAccountHolding = {
   boughtOn?: Maybe<Scalars['String']['output']>;
   /** What was paid for it, in US dollars. Null when the brokerage doesn't say. */
   cost?: Maybe<Scalars['Float']['output']>;
-  /** The deployment that bought it. Null when it is held by hand, as every holding is for now. */
-  deploymentId?: Maybe<Scalars['String']['output']>;
   /** SPY's close on the session it was bought. Null without that session. */
   spyCloseAtBuy?: Maybe<Scalars['Float']['output']>;
   /** The holding's symbol. Null when the brokerage gives none. */
