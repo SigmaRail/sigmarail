@@ -55,6 +55,8 @@ class SessionClock:
         self.asked: datetime | None = None  # the last minute asked for
         self.ended: datetime | None = None
         self.settled = False
+        #: Each ticker's bar of this session that LEAN's price was last set from.
+        self.bars: dict[str, Any] = {}
 
     def due(self, now: datetime) -> str | None:
         """``"ask"`` once a minute, for every minute of the session and until ``CLOSE_WAIT`` after

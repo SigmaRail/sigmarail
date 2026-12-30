@@ -74,8 +74,10 @@ class PaperAccount:
         #: The highest number given to a line of the sessions index (ADR 0161). The saved account
         #: reflects every result line up to its own.
         self.results_seq: int = int(self.saved["results_seq"]) if self.saved else 0
-        #: The last session whose close was priced: a price ask at or after it was answered for
-        #: every ticker asked about. The prices this account holds are then that close's.
+        #: The last session whose close was priced: at an ask at or after it, every ticker held had
+        #: its price from a bar of that session. The prices this account holds are then that close's.
+        #: The numbers of result lines whose write failed. While there is one, nothing is saved.
+        self.unwritten: set[int] = set()
         self.close_priced: str | None = self.saved["close_priced"] if self.saved else None
 
     def tickers(self) -> set[str]:
@@ -138,6 +140,8 @@ class PaperAccount:
         """Write the account as it is now. Never before :meth:`resume` has put it all back."""
         if not self.resumed or self.holding_saves or self.state is None or self._fill_on_its_way():
             return
+        if self.unwritten:
+            return  # ADR 0161 rule 4: nothing is saved over a result line that isn't in the index
         algorithm = self.algorithm
         orders, holdings, prices = self._orders(), [], {}
         waiting = {r["symbol"] for r in orders if is_open(r)}

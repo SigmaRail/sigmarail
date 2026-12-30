@@ -1131,11 +1131,19 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _emit(self, line, *, seq=None, save=True):
         """Write one result line to the sessions index under the next number, then save the
         account that reflects it (rule 4; ``save`` False when the caller's own save follows). A
-        line that can't be written raises, and nothing is saved for it: its number is never
-        given to another line."""
+        line that can't be written raises, and from then on this process saves nothing (LEAN
+        goes on handling events after the error): no saved account holds a number without its
+        line. Only the close's write is tried again, under the same number."""
         line = {**line, "seq": self._take_seq() if seq is None else seq}
-        self._append_paper_index(line)
         account = getattr(self, "_account", None)
+        try:
+            self._append_paper_index(line)
+        except OSError:
+            if account is not None:
+                account.unwritten.add(line["seq"])
+            raise
+        if account is not None:
+            account.unwritten.discard(line["seq"])
         if save and account is not None:
             account.save()
         return line["seq"]
@@ -1173,29 +1181,34 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """One ``close`` line a session: the account's equity, and its cash, settled and not,
         once its last fills are in. Only a session whose close was priced has one (the account
         says which, so a later process knows too). Returns False when the line couldn't be
-        written: the next pass tries again, under a new number, before anything expires."""
+        written: every price pass tries again, under the same number, before anything expires,
+        and nothing is saved until it is in the index."""
         account = getattr(self, "_account", None)
         if account is None or account.close_priced != session.isoformat():
             return True
-        if getattr(self, "_closes_written", None) is None:
-            # Read again after a failed write: the line may have reached the file all the same.
-            self._closes_written = closed_sessions(self._read_paper_index())
-        if session.isoformat() in self._closes_written:
-            return True
+        tried = getattr(self, "_close_tried", None)  # the number of a close line whose write failed
         books = self.Portfolio
         close = clock.close.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
         try:
-            self._emit({"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
-                        "equity": float(books.TotalPortfolioValue),
-                        "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)})
+            if tried is not None or getattr(self, "_closes_written", None) is None:
+                # After a failed write the file is read again: the line may be in it all the same.
+                self._closes_written = closed_sessions(self._read_paper_index())
+            if session.isoformat() not in self._closes_written:
+                self._close_tried = self._take_seq() if tried is None else tried
+                self._emit({"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
+                            "equity": float(books.TotalPortfolioValue),
+                            "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)},
+                           seq=self._close_tried)
+                self._closes_written.add(session.isoformat())
+            elif tried is not None:
+                account.unwritten.discard(tried)
+                account.save()
         except OSError as error:
-            if not getattr(self, "_close_unwritten", False):
+            if tried is None:
                 self.Debug(f"SigmaRail v3: the close of {session.isoformat()} couldn't be written to the "
                            f"sessions index ({error}); it is tried again")  # once, however long it lasts
-            self._close_unwritten, self._closes_written = True, None
             return False
-        self._close_unwritten = False
-        self._closes_written.add(session.isoformat())
+        self._close_tried = None
         return True
 
     def _write_engine_status(self, *, force=False):
@@ -2067,6 +2080,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                                         session_open=clock.open, session_close=clock.close)
             for ticker, bars in prices.bars.items():
                 self._set_lean_minute(symbols[ticker], bars[-1])
+                clock.bars[ticker] = bars[-1]
             if prices.bars:
                 self.Portfolio.InvalidateTotalPortfolioValue()
         except Exception as exc:  # noqa: BLE001 - an error here is no answer; the next minute asks again
@@ -2076,12 +2090,25 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._price_error = error
         account = getattr(self, "_account", None)
         if account is not None and clock.asked >= clock.close and error is None and not no_answer:
-            # ADR 0161 rule 1: the close is priced once an ask at or after it is answered for
-            # every ticker. The minute's save keeps it.
-            account.close_priced = _as_date(self.Time).isoformat()
+            self._price_close(clock, symbols, prices.latest)
         out = self._outage().note(clock.asked, symbols, no_answer)
         if out:
             self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))
+
+    def _price_close(self, clock, symbols, latest):
+        """ADR 0161 rule 1: the close is priced when every ticker held has its price from a bar
+        of this session. A ticker this process has no bar for takes its last bar of the session
+        from the answer, one from before this process started included: its last trade is its
+        close. That bar is LEAN's price only; it never reaches the minutes orders fill on. A
+        ticker with no bar of the session leaves the close unpriced. The minute's save keeps it."""
+        held = [ticker for ticker, symbol in symbols.items() if int(self.Portfolio[symbol].Quantity) != 0]
+        for ticker in held:
+            if ticker not in clock.bars and ticker in latest:
+                self._set_lean_minute(symbols[ticker], latest[ticker])
+                clock.bars[ticker] = latest[ticker]
+                self.Portfolio.InvalidateTotalPortfolioValue()
+        if all(ticker in clock.bars for ticker in held):
+            self._account.close_priced = _as_date(self.Time).isoformat()
 
     def _judge_opens(self, symbols, bars):
         """ADR 0150 rule 3: each ticker's first price of the session against its last close, before
