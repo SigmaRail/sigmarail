@@ -33,6 +33,8 @@ class _Client:
         self.first = dict(first or {})  # (table, ticker) -> earliest stored date
 
     def query(self, sql, parameters=None):
+        if "serverUUID" in sql:  # the price writer's lock is named for the server
+            return SimpleNamespace(result_rows=[("test-load-renames", "none")])
         if sql.startswith("EXISTS TABLE"):
             return SimpleNamespace(result_rows=[(1 if self.logged else 0,)])
         if "min(date)" in sql:
@@ -121,11 +123,12 @@ def test_a_stopped_load_is_finished_before_rows_move_and_the_joins_are_checked_a
     monkeypatch.setattr(load, "finish_open_runs", lambda client, table, check: order.append(f"finish {table}") or Report())
     monkeypatch.setattr(load, "check_joins", lambda client, table, last: order.append((table, last)) or Report(
         new_breaks=["MERCQ 2026-11-30"] if last else []))
-    monkeypatch.setattr(load, "check_recent", lambda client, table: Report())
+    monkeypatch.setattr(load, "check_recent", lambda client, table: Report(
+        open_breaks=["MERCQ 2026-11-30"] if table == "sep" else []))
     loader = _Loader(tmp_path, _Client())
     load.apply_new_renames(loader, apply=True, today=TODAY)
     assert order == ["finish sep", "finish sfp", "move", ("sep", {"MERCQ": date(2026, 11, 27)}), ("sfp", {})]
-    assert load.new_price_breaks(loader) == ["sep MERCQ 2026-11-30"], "the load ends with exit code 1"
+    assert {t: r.problems for t, r in load.price_problems(loader).items()} == {"sep": ["MERCQ 2026-11-30"]}
     order.clear()
     load.apply_new_renames(loader, today=TODAY)
     assert order == ["move"], "read-only: nothing is finished or checked"
@@ -451,11 +454,11 @@ def test_ticker_identity_is_built_after_the_renames_and_the_price_check_and_neve
     monkeypatch.setattr(ticker_identity, "build_in_own_process", table)
     monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
     order = MagicMock()
-    order.fundamentals.return_value, order.check.return_value = [], []
+    order.fundamentals.return_value, order.check.return_value = [], {}
     build = MagicMock(side_effect=load.build_ticker_identity)
     order.attach_mock(build, "build")
     monkeypatch.setattr(load, "build_ticker_identity", build)
-    monkeypatch.setattr(load, "new_price_breaks", order.check)
+    monkeypatch.setattr(load, "price_problems", order.check)
     step = MagicMock(return_value=[])
     code, steps = _run_main(monkeypatch, ["--download", "--backup"], step, fundamentals=order.fundamentals)
     called = [c[0] for c in order.mock_calls]
@@ -467,15 +470,19 @@ def test_ticker_identity_is_built_after_the_renames_and_the_price_check_and_neve
     build.assert_not_called()
 
 
-def test_a_new_price_break_lets_the_load_finish_and_then_fails_it(monkeypatch, capsys):
+def test_a_price_break_or_a_held_ticker_is_reported_and_does_not_stop_the_other_tickers_night(monkeypatch, capsys):
     monkeypatch.setattr(ticker_identity, "build_in_own_process", MagicMock(return_value=BUILT))
     monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
-    monkeypatch.setattr(load, "new_price_breaks", lambda loader: ["sep ABC 2021-12-20"])
+    monkeypatch.setattr(load, "price_problems", lambda loader: {"sep": Report(held=["XYZ before 2021-12-20: held"], new_breaks=["ABC 2021-12-20"])})
     code, steps = _run_main(monkeypatch, ["--download", "--backup"], MagicMock(return_value=[]))
-    assert (code, steps[-1]) == (1, "loader.backup_csv_files")
-    assert "PRICE CHECK FAILED: sep ABC 2021-12-20. " in capsys.readouterr().out
+    assert (code, steps[-1]) == (0, "loader.backup_csv_files")
+    out = capsys.readouterr().out
+    assert "PRICE CHECK: these tickers need a person." in out
+    assert "HELD, older rows not changed, 1 ticker(s): XYZ before 2021-12-20: held" in out
+    assert "NEW PRICE BREAKS, 1: ABC 2021-12-20" in out
     # --no-heal skips the check, never the rescaling, which is part of loading a file.
     assert _run_main(monkeypatch, ["--download", "--backup", "--no-heal"], MagicMock(return_value=[]))[0] == 0
+    assert "PRICE CHECK" not in capsys.readouterr().out
 
 
 def test_the_fundamentals_step_follows_the_price_step_under_the_same_switches(monkeypatch, capsys):

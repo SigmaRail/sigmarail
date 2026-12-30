@@ -72,11 +72,27 @@ def test_only_a_ratio_a_split_can_have_is_one(factor, ratio):
 
 
 def test_two_small_steps_add_up_for_the_oldest_rows(world):
-    world.store("QRTR", OLD[:3], stamp="2026-10-01 00:00:00", tr=0.95)
+    world.store("QRTR", OLD[:3], stamp="2026-10-01 00:00:00", tr=0.98)
     world.store("QRTR", OLD[3:], stamp="2026-11-01 00:00:00", tr=0.96)
-    served(world, "QRTR", tr=0.98)
+    served(world, "QRTR", tr=0.95)
+    world.pays("QRTR", 0.96 / 0.98, day=date(2026, 10, 15))
+    world.pays("QRTR", 0.95 / 0.96, day=date(2026, 11, 15))
+    assert found(world) == [("QRTR", EDGE, rp.MISSED_DIVIDEND), ("QRTR", OLD[3], rp.MISSED_DIVIDEND)]
     rp.repair(world.real, "sep", "yes")
-    assert world.rows("QRTR", OLD, columns="close, closeadj") == [(100, pytest.approx(98, abs=1e-3))] * 5
+    assert world.rows("QRTR", OLD, columns="close, closeadj") == [(100, pytest.approx(95, abs=1e-3))] * 5
+
+
+def test_a_drift_no_recorded_dividend_explains_is_left(world):
+    """NONE has no dividend, SIZE one of another size, LATE one paid after the later rows were sent."""
+    for ticker in ("NONE", "SIZE", "LATE"):
+        world.store(ticker, OLD)
+        world.store(ticker, SERVED, tr=0.98, stamp="2026-12-10 00:00:00")
+    world.pays("SIZE", 0.97, day=date(2026, 11, 15))
+    world.pays("LATE", 0.98, day=date(2026, 12, 15))
+    assert found(world) == [(t, EDGE, rp.NO_DIVIDEND) for t in ("LATE", "NONE", "SIZE")]
+    before = world.all()
+    rp.repair(world.real, "sep", "yes")
+    assert world.all() == before
 
 
 def test_rounding_once_applied_as_a_factor(world):
@@ -121,13 +137,13 @@ def test_rows_that_came_one_day_at_a_time_were_not_restated(world):
     assert rp.find(world.real, "sep").factors == []
 
 
-def test_a_split_the_events_lack_and_a_reused_ticker(world):
+def test_a_split_the_events_lack_and_a_reused_ticker_are_left(world):
     world.store("CYCX", OLD)
     served(world, "CYCX", px=7, tr=7)                          # traded 100 before and after: the same company
     world.store("VIVX", OLD)
     served(world, "VIVX", px=4, tr=4, unadj=0.4)               # traded 100, then 40: another company's shares
     world.event("VIVX", TODAY, "split", 0.1)
-    assert found(world) == [("CYCX", EDGE, rp.MISSED_SPLIT), ("VIVX", EDGE, rp.NO_EVENT)]
+    assert found(world) == [("CYCX", EDGE, rp.NO_EVENT), ("VIVX", EDGE, rp.NO_EVENT)]
 
 
 def test_a_split_event_the_traded_price_never_showed(world):
@@ -142,6 +158,7 @@ def test_a_stale_row_after_the_edge_does_not_hide_the_missed_split(world):
     world.store("CYCX", OLD)
     world.store("CYCX", [d for d in SERVED if d != SERVED[10]], px=7, tr=7, stamp=NEW_STAMP)
     world.store("CYCX", [SERVED[10]])
+    world.event("CYCX", TODAY, "split", 1 / 7)
     assert found(world) == [
         ("CYCX", SERVED[11], rp.STALE_STRETCH), ("CYCX", SERVED[10], rp.VENDOR), ("CYCX", EDGE, rp.MISSED_SPLIT)]
     rp.repair(world.real, "sep", "yes")
@@ -154,6 +171,7 @@ def test_a_row_stored_the_day_it_traded_does_not_hide_the_missed_split_either(wo
     """The same with a row that came as new: it is the vendor's, but it is not the basis of the rows after it."""
     world.store("CYCY", OLD)
     world.store("CYCY", [d for d in SERVED if d != SERVED[10]], px=7, tr=7, stamp=NEW_STAMP)
+    world.event("CYCY", TODAY, "split", 1 / 7)
     world.store("CYCY", [SERVED[10]], stamp=f"{SERVED[11]} 00:00:00")
     assert ("CYCY", EDGE, rp.MISSED_SPLIT) in found(world)
     rp.repair(world.real, "sep", "yes")
@@ -188,6 +206,7 @@ def test_what_is_not_ours_is_counted_and_left(world):
 def test_a_repair_that_stops_is_finished_by_the_next_load(world):
     world.store("IESX", OLD)
     served(world, "IESX", px=0.5, tr=0.5)
+    world.event("IESX", TODAY, "split", 2)
     world.client.stop_at = 4  # factors, saved rows, ready, then the scaled rows
     with pytest.raises(Stopped):
         rp.repair(world.client, "sep", "yes")
@@ -204,6 +223,7 @@ def command(world, monkeypatch, tmp_path):
     monkeypatch.delenv(rp.APPROVAL, raising=False)
     world.store("IESX", OLD)
     served(world, "IESX", px=0.5, tr=0.5)
+    world.event("IESX", TODAY, "split", 2)
     return world
 
 
@@ -252,6 +272,7 @@ def test_the_derived_pieces_are_counted(world):
     world.real.command(ddl.rstrip().rstrip(";"))
     world.store("IESX", OLD)
     served(world, "IESX", px=0.5, tr=0.5)
+    world.event("IESX", TODAY, "split", 2)
     year = OLD[0].year
     world.real.command(
         "INSERT INTO build_state (table, kind, ticker, period_start, period_end, fp, code_fp) VALUES "

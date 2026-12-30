@@ -46,8 +46,10 @@ import argparse
 import json
 import logging
 import math
+import sys
 import time
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -1201,7 +1203,7 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
 def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.config import create_shared_parser, process_shared_args
     from sigmarail.database import get_client
-    from sigmarail.price_adjustment import check_joins, finish_open_runs
+    from sigmarail.price_adjustment import AdjustmentError, check_joins, check_open, finish_open_runs, price_writer
 
     parser = argparse.ArgumentParser(
         description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
@@ -1244,25 +1246,31 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
     try:
         client = get_client()
-        if args.apply:  # a load that stopped part-way still has rows to rescale under the old symbols (ADR 0131)
-            for table in PRICE_TABLES:
-                finish_open_runs(client, table)
         renamer = PriceRenamer(client, apply=args.apply)
+        writer = price_writer(client) if args.apply else nullcontext()
         tickers = {t.strip().upper() for v in (args.tickers or []) for t in v.split(",") if t.strip()}
-        results = renamer.run(tickers=tickers or None)
+        with writer:
+            if args.apply:  # a load that stopped part-way still has rows to rescale under the old symbols (ADR 0131)
+                for table in PRICE_TABLES:
+                    finish_open_runs(client, table)
+            results = renamer.run(tickers=tickers or None)
         print(report(results, applied=args.apply, limit=args.limit), flush=True)
         if args.report:
             with args.report.open("w", encoding="utf-8") as fh:
                 for r in results:
                     fh.write(json.dumps(r.summary()) + "\n")
-        new_breaks = False
+        broken = False
         if args.apply:
             for table in PRICE_TABLES:
                 joins = check_joins(client, table, last_moved_dates(results, table))
-                if joins.new_breaks or joins.known_breaks:
+                joins.add(check_open(client, table, {r.rename.new for r in results}))  # found when it was moved before
+                if joins.problems:
                     print(joins.text(table), flush=True)
-                new_breaks = new_breaks or bool(joins.new_breaks)
-        return 1 if new_breaks else 0
+                broken = broken or bool(joins.problems)
+        return 1 if broken else 0  # a join on two bases, new or found before
+    except AdjustmentError as error:  # another price writer is at work, or a stopped load needs a person
+        print(f"No row was moved. {error}.", file=sys.stderr)
+        return 2
     finally:
         if lock is not None:
             lock.close()

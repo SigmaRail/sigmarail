@@ -529,10 +529,11 @@ def test_a_daily_load_carries_a_split_and_a_small_dividend_to_the_rows_it_did_no
         {**sent[0], "date": "2026-11-30", "closeunadj": 50}, {**sent[-1], "date": "2026-11-30", "closeadj": 25}]})
     out = capsys.readouterr().out
     assert ran.code == 0, out
+    # Five shared days can't measure so small a dividend past the cent rounding: the recorded one sizes it, 25 / (1 + 0.02 / 25).
     assert daily.client.query(
         "SELECT ticker, open, high, low, close, volume, round(closeadj, 6), closeunadj, toString(toDate(lastupdated)) "
         "FROM sep FINAL WHERE date = '2015-06-01' ORDER BY ticker").result_rows == [
-        ("HELD", 50, 50, 50, 50, 50, 50, 25, "2026-11-27"), ("RVW", 25, 25, 25, 25, 100, 24.98, 25, "2026-11-27")]
+        ("HELD", 50, 50, 50, 50, 50, 50, 25, "2026-11-27"), ("RVW", 25, 25, 25, 25, 100, 24.980016, 25, "2026-11-27")]
     assert "OLDER SEP ROWS: 2 ticker(s) put on the vendor's new basis" in out
 
 

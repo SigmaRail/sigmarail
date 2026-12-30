@@ -31,6 +31,7 @@ from sigmarail.price_adjustment import (
     PENDING_DAYS,
     PRICE_TABLES,
     Bar,
+    Event,
     Events,
     Factor,
     _chunks,
@@ -42,6 +43,8 @@ from sigmarail.price_adjustment import (
     dividend_steps,
     ensure_tables,
     finish_open_runs,
+    price_writer,
+    read_events,
     read_steps,
     save_run,
     step,
@@ -64,18 +67,19 @@ WRONG_FACTOR = 0.25
 MISSED_SPLIT = "a split was not applied"
 ROUNDING = "rounding or one wrong row was applied as a factor"
 WRONG_DIVIDEND = "a dividend was applied at the wrong size"
-MISSED_DIVIDEND = "a dividend or drift was not applied"
+MISSED_DIVIDEND = "one or more recorded dividends were not applied"
 
 # What is counted and left.
 VENDOR = "the vendor's own rows"
 STALE_STRETCH = "stored rows the vendor no longer sends, between two that it does"
 RESENT = "rows the vendor sent again, between two stretches that agree"
 UNSURE = "a spinoff or ADR ratio day, whose size is not known"
-NO_EVENT = "a split step across which the traded price does not carry on, as when a ticker was reused"
+NO_EVENT = "a split step that no recorded split explains, or across which the traded price does not carry on"
+NO_DIVIDEND = "a closeadj step that no recorded dividend explains"
 BASIS = "a dividend that may be stored as traded or adjusted"
 COARSE = "too small to measure against rounding"
 OTHER = "a price step that is no simple ratio"
-LEFT = (VENDOR, STALE_STRETCH, RESENT, UNSURE, NO_EVENT, BASIS, COARSE, OTHER)
+LEFT = (VENDOR, STALE_STRETCH, RESENT, UNSURE, NO_EVENT, NO_DIVIDEND, BASIS, COARSE, OTHER)
 
 
 @dataclass(frozen=True)
@@ -135,8 +139,7 @@ def _carries_on(px: float, prev: Bar, bar: Bar, events: Events) -> bool:
 def _missed(px: float, tolerance: float, prev: Bar, bar: Bar, events: Events, splits: Splits) -> bool:
     """Whether the older rows lack a split of ``px``.
 
-    One or more consecutive splits on or after the step account for it, or, since the events lack some, the later
-    rows were restated by a whole ratio while the traded price carried on.
+    One or more consecutive recorded splits on or after the step must account for it.
     """
     if not _carries_on(px, prev, bar, events):
         return False
@@ -150,8 +153,25 @@ def _missed(px: float, tolerance: float, prev: Bar, bar: Bar, events: Events, sp
                 # On its own day a real split moves the traded price, so closing the step brings the closes together.
                 return later[i][0] > bar.date or (
                     abs(math.log(bar.close / (prev.close * px))) < abs(math.log(bar.close / prev.close)))
-    whole = max(px, 1 / px)
-    return events.split == 1 and whole >= 2 and abs(whole - round(whole)) < 1e-9
+    return False
+
+
+def _paid(tr: float, rounding: float, bar: Bar, basis: Optional[int], dividends: Sequence[Event]) -> bool:
+    """Whether the older rows lack a closeadj factor ``tr`` that consecutive recorded dividends account for.
+
+    They are dated from the step to the later row's stamp: a row cannot carry a dividend paid after it was sent. A
+    spinoff's recorded value counts as a dividend.
+    """
+    after = [e for e in dividends if bar.date <= e.date <= bar.stamp.date() and e.close > 0 and e.closeunadj > 0]
+    for basis_price in (0, 1) if basis is None else (basis,):
+        for i in range(len(after)):
+            product, size = 1.0, 0.0
+            for e in after[i:]:
+                part = e.value / (e.closeunadj if basis_price else e.close)
+                product, size = product / (1 + part), size + part
+                if abs(tr / product - 1) <= 0.02 * size + rounding:
+                    return True
+    return False
 
 
 def _bases_differ(bar: Bar, events: Events) -> bool:
@@ -186,7 +206,7 @@ def split_ratio(factor: float, tolerance: float) -> Optional[float]:
 
 
 def judge(ticker: str, prev: Bar, bar: Bar, events: Events, basis: Optional[int],
-          splits: Splits = ()) -> Optional[Found]:
+          splits: Splits = (), dividends: Sequence[Event] = ()) -> Optional[Found]:
     """What one step is, by itself; None when it is explained."""
     known = 0 if basis is None else basis
     as_known = Events(events.dividend, events.split)
@@ -210,6 +230,8 @@ def judge(ticker: str, prev: Bar, bar: Bar, events: Events, basis: Optional[int]
         rounding = HALF_UNIT * (1 / bar.close + 1 / bar.closeadj + 1 / prev.close + 1 / prev.closeadj)
         if abs(now.tr - 1) >= 3 * rounding:
             tr, cause = now.tr, WRONG_DIVIDEND if events.dividend > 0 and now.tr > 1 else MISSED_DIVIDEND
+            if cause == MISSED_DIVIDEND and not _paid(tr, rounding, bar, basis, dividends):
+                return left(NO_DIVIDEND)
     if not now.px_clean:
         rounding = HALF_UNIT * (1 / bar.close + 1 / bar.closeunadj + 1 / prev.close + 1 / prev.closeunadj)
         ratio = split_ratio(now.px, 2 * rounding)
@@ -238,18 +260,19 @@ def _cancel(newer: Sequence[Any], older: Sequence[Any], rows: Sequence[Row]) -> 
     return all(abs(a + b) <= 0.2 * max(abs(a), abs(b), 0.0005) for a, b in zip(*moves))
 
 
-def judge_ticker(rows: Sequence[Row], basis: Optional[int], splits: Splits = ()) -> List[Found]:
+def judge_ticker(rows: Sequence[Row], basis: Optional[int], splits: Splits = (),
+                 dividends: Sequence[Event] = ()) -> List[Found]:
     """The ticker's unexplained steps, newest first."""
     out: List[Found] = []
     ordered = sorted(rows, key=lambda r: r[2].date, reverse=True)
-    judged = [(prev, bar, judge(ticker, prev, bar, events, basis, splits)) for ticker, prev, bar, events in ordered]
+    judged = [(prev, bar, judge(ticker, prev, bar, events, basis, splits, dividends)) for ticker, prev, bar, events in ordered]
     judged = [j for j in judged if j[2]]
     paired = False  # the previous, newer step already belongs to a stretch
     for i, (prev, bar, found) in enumerate(judged):
         newer, older = judged[i - 1] if i else None, judged[i + 1] if i + 1 < len(judged) else None
         if paired:
             paired = False
-        elif found.cause not in LEFT and older and _ahead(older[0], older[1]):
+        elif (found.cause not in LEFT or found.cause in (NO_EVENT, NO_DIVIDEND)) and older and _ahead(older[0], older[1]):
             # Newer rows on both sides: only the stretch between them is behind, not the history before it.
             found, paired = Found(found.ticker, found.day, STALE_STRETCH), True
         elif found.cause not in LEFT and newer and _ahead(newer[0], newer[1]) and (
@@ -270,7 +293,7 @@ def factors_of(found: Sequence[Found]) -> List[Factor]:
     for i, f in enumerate(steps):
         px, tr = px * f.px, tr * f.px * f.tr
         start = steps[i + 1].day if i + 1 < len(steps) else BEGINNING
-        out.append(Factor(f.ticker, start, f.day, px, tr, 0, "apply", f.cause, True))
+        out.append(Factor(f.ticker, start, f.day, px, tr, 0, "apply", f.cause))
     return out
 
 
@@ -293,15 +316,13 @@ def find(client: Any, table: str, tickers: Optional[Sequence[str]] = None) -> Pl
         where = f"ticker IN ({', '.join(map(_q, chunk))})"
         basis.update(dividend_basis(read_steps(
             client, steps_sql(table, where=where, having="dividend > 0", dividends=True, **span) + LIMITS)))
-    splits: Dict[str, List[Tuple[date, float]]] = defaultdict(list)
-    for chunk in _chunks(sorted(rows)):
-        for ticker, day, value in client.query(
-            "SELECT DISTINCT upper(ticker), date, toFloat64(value) FROM actions FINAL "
-            f"WHERE action IN ('split', 'adrratiosplit') AND value > 0 AND upper(ticker) IN ({', '.join(map(_q, chunk))})"
-        ).result_rows:
-            splits[ticker].append((day, value))
+    recorded = read_events(client, table, {
+        t: (min(bar.date for _, _, bar, _ in steps) - timedelta(days=1), newest) for t, steps in rows.items()})
     for ticker in sorted(rows):
-        found = judge_ticker(rows[ticker], basis.get(ticker), splits[ticker])
+        events = recorded.get(ticker, [])
+        splits = [(e.date, e.value) for e in events if e.action in ("split", "adrratiosplit") and e.value > 0]
+        dividends = [e for e in events if e.action in ("dividend", "spinoffdividend") and e.value > 0]
+        found = judge_ticker(rows[ticker], basis.get(ticker), splits, dividends)
         plan.found += found
         plan.factors += factors_of(found)
     plan.rows, plan.pieces = _reach(client, table, plan.factors)
@@ -351,13 +372,15 @@ def plan_text(plan: Plan) -> str:
 
 def repair(client: Any, table: str, reason: str, tickers: Optional[Sequence[str]] = None) -> Plan:
     """Back up the rows and rescale them. A repair or load that stopped earlier is finished first."""
-    ensure_tables(client)
-    finish_open_runs(client, table)
-    plan = find(client, table, tickers)
-    if plan.factors:
-        run_id = save_run(client, table, "repair", plan.factors, file=reason)
-        _finish(client, table, run_id, "repair", check=False)
-        print(f"{table.upper()}: the rows as they were are in price_adjustment_rows, run_id {run_id}", flush=True)
+    with price_writer(client):
+        ensure_tables(client)
+        finish_open_runs(client, table)
+        plan = find(client, table, tickers)
+        if plan.factors:
+            run_id = save_run(client, table, "repair", plan.factors, file=reason)
+            _finish(client, table, run_id, "repair", check=False)
+            print(f"{table.upper()}: the rows as they were are in price_adjustment_rows. To put them back: "
+                  f"sigmarail-price-runs --restore {run_id}", flush=True)
     return plan
 
 

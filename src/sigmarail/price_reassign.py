@@ -27,6 +27,7 @@ import json
 import logging
 import math
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date
 from pathlib import Path
@@ -972,6 +973,23 @@ def outcome_text(outcomes: Sequence[Outcome], *, mode: str) -> str:
     return "\n".join(out)
 
 
+def report_breaks(client: Any, outcomes: Sequence[Outcome]) -> int:
+    """Print the steps no event explains at the ends of the rows just moved, and what is open of either ticker; 1 if any."""
+    from sigmarail.price_adjustment import PRICE_TABLES, check_open, check_spans
+
+    broken = 0
+    for table in sorted(PRICE_TABLES):
+        spans = [(ticker, o.run.first, o.run.last) for o in outcomes
+                 if o.run.table.lower() == table and (o.written or o.removed)
+                 for ticker in (o.run.ticker, o.run.owner) if not ticker.startswith(PLACEHOLDER)]
+        joins = check_spans(client, table, spans)
+        joins.add(check_open(client, table, {x for o in outcomes if o.run.table.lower() == table for x in (o.run.ticker, o.run.owner)}))
+        if joins.problems:
+            print(joins.text(table), flush=True)
+            broken = 1
+    return broken
+
+
 def _list_date(text: str) -> date:
     try:
         return date.fromisoformat(text)
@@ -982,7 +1000,7 @@ def _list_date(text: str) -> date:
 def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.config import create_shared_parser, process_shared_args
     from sigmarail.database import get_client
-    from sigmarail.price_adjustment import PRICE_TABLES, finish_open_runs
+    from sigmarail.price_adjustment import PRICE_TABLES, AdjustmentError, finish_open_runs, price_writer
 
     parser = argparse.ArgumentParser(
         description=(
@@ -1050,9 +1068,6 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
     try:
         client = get_client()
-        if writing:  # a load that stopped part-way still has rows to rescale under these tickers (ADR 0131)
-            for table in sorted(PRICE_TABLES):
-                finish_open_runs(client, table)
         command = PriceReassigner(client, apply=writing)
         if args.runs:
             lines = command.report(runs, args.list_date)
@@ -1060,13 +1075,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.report:
                 with args.report.open("x", encoding="utf-8") as file:
                     file.writelines(json.dumps(asdict(x)) + "\n" for x in lines)
-        elif args.undo:
-            print(outcome_text(command.undo(approved), mode="undo"), flush=True)
-        else:
-            print(outcome_text(command.carry_out(approved), mode="apply" if args.apply else "check"), flush=True)
+            return 0
+        with price_writer(client) if writing else nullcontext():
+            if writing:  # a load that stopped part-way still has rows to rescale under these tickers (ADR 0131)
+                for table in sorted(PRICE_TABLES):
+                    finish_open_runs(client, table)
+            outcomes = command.undo(approved) if args.undo else command.carry_out(approved)
+            mode = "undo" if args.undo else "apply" if args.apply else "check"
+            print(outcome_text(outcomes, mode=mode), flush=True)
+            if writing:
+                return report_breaks(client, outcomes)
         return 0
     except ListDateTaken as error:
         return refuse(f"Nothing was changed. {error}.")
+    except AdjustmentError as error:  # another price writer is at work, or a stopped load needs a person
+        return refuse(f"No row was moved. {error}.")
     finally:
         if lock is not None:
             lock.close()
