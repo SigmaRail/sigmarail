@@ -1137,12 +1137,23 @@ def next_round(client, build: str, target: str) -> int:
     ).result_rows[0][0]) + 1
 
 
-def mark_done(client, work: Work) -> None:
-    """Re-insert a chunk's rows with ``done_at``: the populate never deletes them (rule 1)."""
+def mark_done(client, where: str) -> None:
+    """Re-insert the work rows of ``where``, a finished chunk's or deleted orphans', with ``done_at``:
+    the populate never deletes them (rule 1)."""
     client.command(
         f"INSERT INTO lineage_work ({WORK_COLUMNS}, planned_at, done_at) "
-        f"SELECT {WORK_COLUMNS}, planned_at, now64(3) FROM lineage_work WHERE {work.where()}"
+        f"SELECT {WORK_COLUMNS}, planned_at, now64(3) FROM lineage_work WHERE {where}"
     )
+
+
+def done_count(client, builds: Sequence[int]) -> int:
+    """How many pieces the runs ``builds`` rebuilt or deleted, whether or not each run ended."""
+    if not builds:
+        return 0
+    ids = ", ".join(quote_string(build_id_text(build)) for build in builds)
+    return int(client.query(
+        f"SELECT count() FROM lineage_work FINAL WHERE build_id IN ({ids}) AND done_at > toDateTime64(0, 3, 'UTC')"
+    ).result_rows[0][0])
 
 
 # --- writing state ---------------------------------------------------------------------------
@@ -1464,7 +1475,7 @@ class Driver:
             return None
         for chunk, count in chunks:
             written = self._build_chunk(node, inputs, chunk)
-            mark_done(self.client, chunk.work)
+            mark_done(self.client, chunk.work.where())
             result.chunks += 1
             result.pieces += count
             ranges.append((written.start, written.end))
@@ -1752,8 +1763,8 @@ class Driver:
         the same ticker that overlaps one.
 
         The orphans are rows of ``lineage_work``: the deletes read them by subquery."""
-        orphans = (f"FROM lineage_work WHERE {work_where(self.build_text, node.target, survey)} "
-                   "AND cause = 'orphan'")
+        where = f"{work_where(self.build_text, node.target, survey)} AND cause = 'orphan'"
+        orphans = f"FROM lineage_work WHERE {where}"
         if not node.snapshot:  # a snapshot's rows outlive their pieces (SNAPSHOT_TABLES)
             if node.kind == "table":
                 cond = "1"
@@ -1777,6 +1788,7 @@ class Driver:
         self.client.command(
             f"DELETE FROM build_state WHERE {state} AND (ticker, period_start, period_end) IN ({overlapping})"
         )
+        mark_done(self.client, where)
         if node.snapshot:
             self.log(f"🧹 {node.target}: deleted the build state of {count:,} orphan piece(s); "
                      "its rows are kept (snapshot)")

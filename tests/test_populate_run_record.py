@@ -115,14 +115,12 @@ def test_a_held_lock_exits_75_and_says_since_when(run_main, capsys):
     assert (line["outcome"], line["exit_code"]) == ("lock_held", 75)
 
 
-def test_a_history_run_held_for_approval_exits_76_and_is_recorded_as_held(run_main, capsys):
+def test_a_held_history_run_exits_76_and_leaves_the_record_to_the_populator(run_main, capsys):
     run, logs = run_main
 
     assert run("--metrics", "all", "--history", outcome="held") == 76
     assert "The history rebuild was not started: 7 pieces are stale." in capsys.readouterr().out
-    [line] = _lines(logs)
-    assert (line["outcome"], line["exit_code"], line["error"]) == (
-        "held", 76, "The history rebuild was not started: 7 pieces are stale.")
+    assert _lines(logs) == []  # the populator writes it under the lock; this one stands in for it
 
 
 def test_a_history_run_records_its_approval_and_its_scope(run_main, monkeypatch):
@@ -137,15 +135,25 @@ def test_a_history_run_records_its_approval_and_its_scope(run_main, monkeypatch)
         (MODE, True, False, False), (MODE, True, True, True), (MODE, False, False, True)]
 
 
-def _record(outcome, mode="prod", history=True, approved=False, whole=True):
-    return {"outcome": outcome, "mode": mode, "history": history, "approved": approved, "whole_schedule": whole}
+def _record(outcome, build=1, mode="prod", history=True, approved=False, whole=True):
+    return {"build_id": build, "outcome": outcome, "mode": mode, "history": history, "approved": approved,
+            "whole_schedule": whole}
+
+
+def _since_complete(tmp_path, monkeypatch, lines):
+    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
+    (tmp_path / "populate-runs.jsonl").write_text("".join(
+        (line if isinstance(line, str) else json.dumps(line)) + "\n" for line in lines))
+    since = populate_runs.history_since_complete("prod")
+    return since.held, since.unapproved
 
 
 @pytest.mark.parametrize("records, stands", [
     ([], False),
     ([_record("held")], True),
     ([_record("held"), _record("completed")], False),
-    ([_record("held"), _record("completed", approved=True, whole=False)], False),
+    ([_record("held"), _record("completed", approved=True)], False),
+    ([_record("held"), _record("completed", approved=True, whole=False)], True),  # the other tables still wait
     ([_record("held"), _record("completed", whole=False)], True),     # some tables had nothing stale
     ([_record("held"), _record("completed", history=False)], True),   # a recent or manual run
     ([_record("held"), _record("failed", approved=True)], True),
@@ -156,10 +164,33 @@ def _record(outcome, mode="prod", history=True, approved=False, whole=True):
     ([_record("completed"), _record("failed")], False),
 ])
 def test_the_hold_is_set_and_cleared_by_history_runs_of_the_mode(tmp_path, monkeypatch, records, stands):
-    monkeypatch.setenv("SIGMARAIL_LOG_DIR", str(tmp_path))
-    (tmp_path / "populate-runs.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records))
+    assert _since_complete(tmp_path, monkeypatch, records) == (stands, [])
 
-    assert populate_runs.history_hold_stands("prod") is stands
+
+@pytest.mark.parametrize("records, builds", [
+    ([_record("started", 1), _record("failed", 1), _record("started", 2)], [1, 2]),  # 2 was killed
+    ([_record("started", 1), _record("started", 2), _record("completed", 2)], []),
+    ([_record("started", 1), _record("started", 2), _record("completed", 2, whole=False)], [1, 2]),
+    ([_record("started", 1), _record("started", 2, approved=True), _record("failed", 2, approved=True)], [1]),
+    ([_record("started", 1, mode="dev")], []),
+])
+def test_the_runs_to_count_are_the_unapproved_ones_since_the_last_complete_one(tmp_path, monkeypatch, records, builds):
+    assert _since_complete(tmp_path, monkeypatch, records) == (False, builds)
+
+
+def test_a_completed_line_written_after_the_next_run_began_does_not_clear_that_run(tmp_path, monkeypatch):
+    records = [_record("started", 1, approved=True), _record("started", 2), _record("held", 2),
+               _record("completed", 1, approved=True)]
+
+    assert _since_complete(tmp_path, monkeypatch, records) == (True, [2])
+
+
+def test_a_line_that_cannot_be_read_matters_only_after_the_last_complete_run(tmp_path, monkeypatch):
+    torn = '{"outcome": "comp'
+
+    assert _since_complete(tmp_path, monkeypatch, [torn, _record("completed")]) == (False, [])
+    with pytest.raises(ValueError, match="line 2 is not a record"):
+        _since_complete(tmp_path, monkeypatch, [_record("completed"), torn])
 
 
 def test_without_lineage_the_history_run_has_nothing_to_do(run_main, monkeypatch, capsys):
@@ -193,7 +224,7 @@ def test_the_history_limit_is_100_000_pieces_unless_set(monkeypatch, tmp_path, t
         monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", text)
 
     def check(pieces):
-        populate._HistoryLimit(lambda line: None).check_start(
+        populate._HistoryLimit(lambda line: None, None).check_start(
             [lineage.NodeResult("daily_metrics", counts={"new": pieces})])
 
     check(limit)

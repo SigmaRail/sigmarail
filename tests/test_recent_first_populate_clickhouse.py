@@ -22,7 +22,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sigmarail import lineage, populate
+from sigmarail import lineage, populate, populate_runs
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import parse_transform
 from tests.support.clickhouse_server import own_database, private_server
@@ -103,6 +103,7 @@ def _populator(client, views=None):
     pop._check_ticker_gate = lambda: None
     pop._lineage_today = TODAY
     pop.allowed_transform_targets = set(specs)
+    pop._get_all_derived_tables = lambda: list(specs)
     pop._view_bodies = lambda: {f"xform_{target}": spec.body for target, spec in specs.items()}
     pop._register_scheduled_views = lambda specs: None
     return pop
@@ -328,7 +329,8 @@ def test_a_small_change_whose_cascade_passes_the_limit_stops_the_run_partway(ben
     out = capsys.readouterr().out
     assert "History run: 2 stale: input 2 (sep 2) (limit 5 pieces)" in out
     assert held in out
-    [line] = [json.loads(text) for text in (tmp_path / "populate-runs.jsonl").read_text().splitlines()]
+    start, line = [json.loads(text) for text in (tmp_path / "populate-runs.jsonl").read_text().splitlines()]
+    assert (start["outcome"], start["build_id"], start["ended"]) == ("started", pop.build_id, None)
     assert (line["outcome"], line["exit_code"]) == ("held", 76)
     assert line["error"].startswith(held)
     assert [(t["target"], t["pieces"], t["failed"]) for t in line["transforms"]] == [
@@ -398,7 +400,7 @@ def test_an_approved_run_that_completes_clears_the_hold(benchmark_db, nightly, t
 
     _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
     assert nightly() == (0, {"copied": 1, "relative": 2})
-    assert _outcomes(tmp_path) == ["held", "completed", "completed"]
+    assert _outcomes(tmp_path) == ["held", "started", "completed", "started", "completed"]
 
 
 def test_an_approved_run_that_fails_partway_leaves_the_hold(benchmark_db, nightly, tmp_path):
@@ -411,7 +413,7 @@ def test_an_approved_run_that_fails_partway_leaves_the_hold(benchmark_db, nightl
     assert nightly() == (76, {})
 
     assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
-    assert _outcomes(tmp_path) == ["held", "failed", "held"]
+    assert _outcomes(tmp_path) == ["held", "started", "failed", "held"]
     assert nightly(reason="AAA was restated") == (0, {"copied": 0, "relative": 4})
 
 
@@ -424,7 +426,7 @@ def test_with_nothing_stale_a_held_run_completes_and_clears_the_hold(benchmark_d
 
     _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
     assert nightly() == (0, {"copied": 1, "relative": 2})
-    assert _outcomes(tmp_path) == ["held", "completed", "completed", "completed"]
+    assert _outcomes(tmp_path) == ["held", "completed", "started", "completed", "started", "completed"]
 
 
 def test_the_recent_run_ignores_the_hold_and_does_not_clear_it(benchmark_db, nightly, tmp_path):
@@ -445,13 +447,119 @@ def test_a_history_run_is_refused_when_the_records_cannot_be_read(benchmark_db, 
     assert _values(benchmark_db, "copied", "AAA", "2024-12") == {50.0}
 
 
-def test_deleted_pieces_count_towards_the_limit(db, monkeypatch):
+def test_an_approved_run_of_some_tables_leaves_the_hold(benchmark_db, nightly, tmp_path):
+    assert nightly("--history", "--metrics", "copied", reason="AAA was restated") == (0, {"copied": 2})
+
+    assert nightly() == (76, {})
+
+    assert _outcomes(tmp_path) == ["held", "started", "completed", "held"]
+    assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
+
+
+def test_the_hold_is_recorded_under_the_lock_and_before_the_screens(benchmark_db, monkeypatch, tmp_path):
+    monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "5")
+    pop = _populator(benchmark_db, BENCHMARK_VIEWS)
+    append, seen = populate_runs.append, []
+
+    def watched(record, log_dir=None):
+        written = append(record, log_dir)
+        with pytest.raises(lineage.PopulateLockHeld):
+            with lineage.populate_lock(tmp_path / "populate.lock"):
+                pass
+        seen.append(_outcomes(tmp_path)[-1])
+        return written
+
+    monkeypatch.setattr(populate_runs, "append", watched)
+    pop._refresh_screens = lambda: seen.append("screens")
+
+    with pytest.raises(populate.HistoryNeedsApproval):
+        pop.populate_metrics(end_date=str(TODAY), lineage=True, history=True)
+
+    assert seen == ["started", "held", "screens"]
+
+
+def test_a_hold_that_cannot_be_recorded_ends_the_run_as_failed(benchmark_db, nightly, monkeypatch, capsys):
+    append = populate_runs.append
+
+    def no_room_for_a_hold(record, log_dir=None):
+        record = record()
+        return False if record["outcome"] == "held" else append(record, log_dir)
+
+    monkeypatch.setattr(populate_runs, "append", no_room_for_a_hold)
+
+    assert nightly(limit="1") == (1, {})
+    assert "The hold could not be recorded in populate-runs.jsonl" in capsys.readouterr().out
+
+
+# --- runs that do not complete count towards the limit ---------------------------------------------
+
+@pytest.fixture
+def unheld(benchmark_db, nightly, tmp_path):
+    """``nightly`` with the hold of its first run gone from the records."""
+    (tmp_path / "populate-runs.jsonl").unlink()
+    return nightly
+
+
+def _kill_at_relative(monkeypatch) -> None:
+    """The process dies when ``relative`` is next: KeyboardInterrupt skips ``main``'s last record."""
+    run_node = lineage.Driver._run_node
+
+    def killed(self, node, *args):
+        if node.target == "relative":
+            raise KeyboardInterrupt
+        return run_node(self, node, *args)
+
+    monkeypatch.setattr(lineage.Driver, "_run_node", killed)
+
+
+def test_what_a_killed_run_rebuilt_counts_towards_the_next_runs_limit(benchmark_db, unheld, monkeypatch, tmp_path,
+                                                                       capsys):
+    with monkeypatch.context() as patch:
+        _kill_at_relative(patch)
+        with pytest.raises(KeyboardInterrupt):
+            unheld(limit="5")
+    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {40.0}
+
+    # 2 pieces rebuilt by the killed run and 4 stale now: 6, over 5.
+    assert unheld(limit="5") == (76, {})
+
+    assert ("The history rebuild was not started: 4 pieces are stale, and history runs without approval have rebuilt "
+            "or deleted 2 since the last complete one, over the limit of 5.") in capsys.readouterr().out
+    assert _outcomes(tmp_path) == ["started", "held"]
+    assert _values(benchmark_db, "relative", "SPL", "2024-12") == {4.0}
+
+
+def test_a_small_night_that_did_not_finish_runs_again_the_next_night(benchmark_db, unheld, monkeypatch, tmp_path):
+    with monkeypatch.context() as patch:
+        _kill_at_relative(patch)
+        with pytest.raises(KeyboardInterrupt):
+            unheld(limit="6")
+
+    assert unheld(limit="6") == (0, {"copied": 0, "relative": 4})
+
+    # That run completed, so the count starts again: 1 and its 2 readers are within a limit of 3.
+    _restate(benchmark_db, "AAA", 25, date(2024, 12, 1), date(2024, 12, 31))
+    assert unheld(limit="3") == (0, {"copied": 1, "relative": 2})
+    assert _outcomes(tmp_path) == ["started", "started", "completed", "started", "completed"]
+
+
+def test_a_history_run_whose_start_cannot_be_recorded_rebuilds_nothing(benchmark_db, unheld, monkeypatch, capsys):
+    monkeypatch.setattr(populate_runs, "append", lambda record, log_dir=None: False)
+
+    assert unheld() == (1, {})
+    assert "its start could not be recorded in populate-runs.jsonl" in capsys.readouterr().out
+    assert _values(benchmark_db, "copied", "AAA", "2024-12") == {50.0}
+
+
+def test_deleted_pieces_count_towards_the_limit(db, monkeypatch, tmp_path):
     _add_tables(db, BENCHMARK_VIEWS)
     db.command("DELETE FROM sep WHERE ticker = 'SPL' AND date < '2024-01-01'")
     monkeypatch.setenv("SIGMARAIL_HISTORY_PIECE_LIMIT", "1")
 
     with pytest.raises(populate.HistoryNeedsApproval, match="stopped at relative: it has rebuilt or deleted 1 pieces"):
         _populate(db, BENCHMARK_VIEWS, history=True)
+    start, _ = [json.loads(line) for line in (tmp_path / "populate-runs.jsonl").read_text().splitlines()]
+    assert lineage.done_count(db, [start["build_id"]]) == 1
 
     assert _values(db, "copied", "SPL", "2023-12") == set()
     assert _values(db, "relative", "SPL", "2023-12") == {4.0}

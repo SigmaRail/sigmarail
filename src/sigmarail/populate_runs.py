@@ -1,4 +1,4 @@
-"""One line per populate run in ``populate-runs.jsonl``, in the log directory (#1256).
+"""A line per populate run in ``populate-runs.jsonl``, in the log directory (#1256).
 
 Each populate run (``--metrics``, with or without ``--rebuild``) appends one JSON object: when
 it started and ended, its outcome (``completed``, ``failed``, ``lock_held``, or ``held`` for a
@@ -9,7 +9,10 @@ run cannot know them (the refresh-plan path has no pieces). ``--plan``, ``--regi
 ``--audit``, ``--fingerprint-sources`` and argument errors write nothing.
 
 A line also says whether it was a history run, in which mode, whether the owner's reason was given
-and whether it covered the whole schedule: :func:`history_hold_stands` reads a hold from these.
+and whether it covered the whole schedule. A history run also appends a line with the outcome
+``started`` before it rebuilds anything, because a killed run writes no last line:
+:func:`history_since_complete` reads from these whether a hold stands and which runs count towards
+the limit.
 
 Each line is written with one append to a file opened in append mode, so a run that finds the
 lock held cannot interleave its line with the holder's. A line cut short by a crash or a full disk
@@ -23,9 +26,10 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 FILE_NAME = "populate-runs.jsonl"
 
@@ -44,38 +48,65 @@ def runs_path(log_dir: Optional[str] = None) -> Path:
     return Path(log_dir) / FILE_NAME
 
 
-def history_hold_stands(mode: str) -> bool:
-    """Whether a held history rebuild in ``mode`` still waits for the owner's approval.
+@dataclass(frozen=True)
+class HistorySince:
+    """The history runs of one mode since the last one that left nothing waiting."""
 
-    The latest history run that decides it is read from the records. ``held`` sets the hold. A
-    completed run clears it if it had the owner's reason, or covered the whole schedule (without
-    the reason it then found nothing stale). A failed run, or one that found the lock held, changes
-    nothing. Only history runs end ``held``, so a line from before these fields were recorded can
-    set the hold and not clear it.
+    #: A run was held since then.
+    held: bool = False
+    #: The build ids of the runs started since then without the owner's approval.
+    unapproved: List[int] = field(default_factory=list)
 
-    Raises ``OSError`` or ``ValueError`` when the records cannot be read, or this run's line could
-    not be added to them. No file yet means no hold.
+
+def history_since_complete(mode: str) -> HistorySince:
+    """What the history runs in ``mode`` did since the last completed one over the whole schedule.
+
+    Only such a run leaves nothing waiting: a run of some tables, a failed run and one that found
+    the lock held clear nothing. (Without approval, a run under a hold completes only when nothing
+    is stale.) A completed run takes the place of its ``started`` line, because its last line is
+    written after it releases the populate lock, when the next run may already have written.
+
+    A killed run writes no last line, so the runs to count are read from the ``started`` lines.
+    Only history runs end ``held``, so a line from before these fields were recorded can set the
+    hold and not clear it.
+
+    Raises ``OSError`` or ``ValueError`` when the records since then cannot be read, or this run's
+    line could not be added to them. No file yet means no runs.
     """
     with open(runs_path(), "a+", encoding="utf-8") as file:
         file.seek(0)
         lines = file.read().splitlines()
-    for number in range(len(lines), 0, -1):
-        if not lines[number - 1].strip():
+    cleared = 0
+    held = 0
+    started: Dict[int, int] = {}  # build id: line, of every run
+    unapproved: Dict[int, int] = {}
+    unreadable: Dict[int, str] = {}
+    for number, line in enumerate(lines, start=1):
+        if not line.strip():
             continue
         try:
-            record = json.loads(lines[number - 1])
+            record = json.loads(line)
         except ValueError as error:
-            raise ValueError(f"line {number} is not a record: {error}") from error
+            unreadable[number] = f"line {number} is not a record: {error}"
+            continue
         if not isinstance(record, dict):
-            raise ValueError(f"line {number} is not a record")
+            unreadable[number] = f"line {number} is not a record"
+            continue
         if record.get("mode", mode) != mode:
             continue
-        if record.get("outcome") == "held":
-            return True
-        if (record.get("history") and record.get("outcome") == "completed"
-                and (record.get("approved") or record.get("whole_schedule"))):
-            return False
-    return False
+        outcome = record.get("outcome")
+        if outcome == "held":
+            held = number
+        elif outcome == "started" and record.get("history"):
+            started[record["build_id"]] = number
+            if not record.get("approved"):
+                unapproved[record["build_id"]] = number
+        elif outcome == "completed" and record.get("history") and record.get("whole_schedule"):
+            cleared = max(cleared, started.get(record.get("build_id"), number))
+    for number, problem in unreadable.items():
+        if number > cleared:
+            raise ValueError(problem)
+    return HistorySince(held > cleared, [build for build, number in unapproved.items() if number > cleared])
 
 
 def append(
