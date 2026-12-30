@@ -17,8 +17,9 @@ import pytest
 
 from sigmarail_lab.live.alpaca import Keys
 from sigmarail_lab.live.minute_prices import MinutePriceSource
-from sigmarail_lab.v3 import account_file, paper_account
+from sigmarail_lab.v3 import account_file, morning_splits, paper_account
 from sigmarail_lab.v3.decision import OrderIntent
+from sigmarail_lab.v3.morning_splits import ListedSplit, MorningList
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_lean_paper_account import (  # noqa: F401
     PACKAGE,
@@ -145,23 +146,176 @@ def test_a_restart_prices_the_close_from_the_sessions_last_bar_and_never_from_sa
     assert again.saved()["close_priced"] == "2025-06-04"
 
 
+def _restarted(world, day, clock, second):
+    """The process starts at this second, with a price source of its own that is as old as it is."""
+    world.at(day, clock, second)
+    world.algorithm.orders_at = world._on(day, "09:00")
+    world.algorithm._price_source = MinutePriceSource("alpaca_iex", Keys("k", "s"), fetch=world._alpaca, now=world._now)
+    given = []
+    world.algorithm.Securities[world.broker.symbols["AAA"]].SetMarketPrice = given.append
+    return given
+
+
+def _seconds(world, day, end):
+    while world.algorithm.Time < world._on(day, end):
+        world.second()
+        world.algorithm.Time += timedelta(seconds=1)
+        world.algorithm.UtcTime += timedelta(seconds=1)
+
+
+def test_a_later_bar_of_the_session_replaces_the_one_the_close_was_first_priced_from(paper):  # noqa: F811
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.trade("AAA", "09:30", 50.0, 50.5, 49.5, 50.0)
+    first.run(WED, "09:29", "09:32")
+
+    again = paper(WED, "16:00", first.trades)
+    again.late = timedelta(seconds=15)  # the 15:59 bar isn't out yet at the ask of 16:00:10
+    again.trade("AAA", "15:58", 60.0, 60.0, 60.0, 60.0)
+    again.trade("AAA", "15:59", 61.0, 62.5, 60.5, 62.0)
+    given = _restarted(again, WED, "16:00", 5)
+    again.algorithm.Portfolio.TotalPortfolioValue = 1620.0  # LEAN's, at the 62 it was given last
+    _seconds(again, WED, "16:10")
+
+    assert [(bar.Time.strftime("%H:%M"), bar.Close) for bar in given] == [("15:58", 60.0), ("15:59", 62.0)]
+    assert again.algorithm._session_minutes().of("AAA") == ()
+    assert _index(again, "close") == [{"kind": "close", "seq": 1, "session": "2025-06-04",
+                                       "time": "2025-06-04T16:00:00", "equity": 1620.0, "cash": 1000.0}]
+
+
+def _held_into_thursday(paper):  # noqa: F811
+    """10 AAA at 50 on Wednesday, and a process that stops before Thursday."""
+    first = _decided(paper, cash=1000.0, AAA=10)
+    first.algorithm.Securities[first.broker.symbols["AAA"]].Price = 50.0
+    first.algorithm._save_state()
+    return first
+
+
+def test_a_restart_after_the_close_of_a_split_day_applies_the_split_before_it_prices_the_close(paper):  # noqa: F811
+    first = _held_into_thursday(paper)
+    morning_splits.write_list(first.project, THU, WED - timedelta(days=30),
+                              MorningList((ListedSplit(THU, "AAA", 2, 1),), (), ()))
+    again = paper(THU, "16:00", first.trades)
+    again.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=THU)
+    _restarted(again, THU, "16:00", 20)
+    security = again.algorithm.Securities[again.broker.symbols["AAA"]]
+    security.SetMarketPrice = lambda bar: again._set_price(again.broker.symbols["AAA"], bar)
+
+    again.algorithm._price_pass()
+    again.algorithm._protection_pass()
+
+    # 20 shares at the 25 they closed at: 500, never the 250 of a new price halved once more
+    assert (again.amounts()[2], security.Price) == ({"AAA": 20}, 25.0)
+    assert again.algorithm._account.close_priced == "2025-06-05"
+
+
+def test_a_day_whose_list_of_splits_never_came_has_no_priced_close(paper):  # noqa: F811
+    first = _held_into_thursday(paper)
+    again = paper(THU, "16:00", first.trades)
+    path = morning_splits.list_path(again.project, THU)
+    if path.exists():
+        path.unlink()
+    again.trade("AAA", "15:59", 25.0, 25.0, 25.0, 25.0, day=THU)
+    _restarted(again, THU, "16:00", 20)
+    _seconds(again, THU, "16:10")
+
+    assert again.algorithm._account.close_priced is None  # 25 may be in old shares or new: unknown
+    assert _index(again, "close") == []
+
+
 def test_a_close_line_that_cannot_be_written_is_tried_again_before_anything_expires(paper, monkeypatch):  # noqa: F811
     first = _decided(paper, cash=1000.0)
     order_id = _limit(first)
-    append, failed = first.algorithm._append_paper_index, []
+    append, failed, saved = first.algorithm._append_paper_index, [], []
 
-    def fails_twice(line):
-        if line["kind"] == "close" and len(failed) < 2:
-            failed.append(line["seq"])
-            raise OSError("no space left")
+    def fails_for_over_a_minute(line):
+        if line["kind"] == "close":
+            saved.append((first.results / account_file.ACCOUNT_FILE).read_bytes())
+            if len(failed) < 14:
+                failed.append(line["seq"])
+                raise OSError("no space left")
         append(line)
-    monkeypatch.setattr(first.algorithm, "_append_paper_index", fails_twice)
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", fails_for_over_a_minute)
     first.run(WED, "15:58", "16:10")
 
-    assert failed == [1, 1]  # the same number, 5 seconds on: neither write reached the file
+    assert failed == [1] * 14  # the same number, every 5 seconds: no write reached the file
+    assert len(saved) == 15 and len(set(saved)) == 1  # and nothing was saved from the first failure to the write
     assert [(line["kind"], line["seq"]) for line in _index(first)] == [("close", 1), ("expired", 2)]
     assert _index(first, "expired")[0]["order_id"] == order_id
     assert first.saved()["results_seq"] == 2
+
+
+def test_a_close_line_in_the_file_after_its_write_failed_is_not_written_twice(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    _limit(first)
+    append, failed = first.algorithm._append_paper_index, []
+
+    def written_then_fails(line):
+        append(line)
+        if line["kind"] == "close" and not failed:
+            failed.append(line["seq"])
+            raise OSError("the sync failed")
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", written_then_fails)
+    first.run(WED, "15:58", "16:10")
+
+    assert failed == [1]
+    assert [(line["kind"], line["seq"]) for line in _index(first)] == [("close", 1), ("expired", 2)]
+    assert first.saved()["results_seq"] == 2 and first.algorithm._account.unwritten == set()
+
+
+def test_a_close_line_still_unwritten_when_the_next_session_starts_is_given_up(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=1000.0)
+    order_id = _limit(first)
+    append, said = first.algorithm._append_paper_index, []
+
+    def no_close(line):
+        if line["kind"] == "close":
+            raise OSError("no space left")
+        append(line)
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", no_close)
+    first.run(WED, "15:58", "16:10")
+    assert (_index(first), first.algorithm._account.unwritten, first.saved()["results_seq"]) == ([], {1}, 0)
+
+    first.algorithm.Debug = said.append
+    first.run(THU, "09:00", "09:02")
+    assert said == [("SigmaRail v3: the last session's close was never written to the sessions index; "
+                     "that session has no close line")]
+    # Wednesday has no close line, its number 1 names no line, and saving goes on
+    assert [(line["kind"], line["seq"], line["order_id"]) for line in _index(first)] == [("expired", 2, order_id)]
+    assert first.algorithm._account.unwritten == set() and first.saved()["results_seq"] == 2
+
+
+@pytest.mark.parametrize("error", [OSError, RuntimeError])
+def test_nothing_is_saved_after_a_result_line_fails_in_any_way(paper, monkeypatch, error):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    order_id = first.place("moo", 5, "BBB")
+    first.algorithm._save_state()
+
+    def fails(line):
+        raise error("failed")
+    monkeypatch.setattr(first.algorithm, "_append_paper_index", fails)
+    first.at(WED, "09:31")
+    with pytest.raises(error, match="failed"):
+        first.broker.fill(order_id, 5, 20.0)
+    first.algorithm._account.save()
+
+    saved = first.saved()
+    assert (saved["cash"], saved["holdings"], saved["results_seq"]) == (100.0, [], 0)
+    assert first.algorithm._account.unwritten == {1}
+
+
+def test_an_order_line_that_fails_before_it_has_a_number_takes_none(paper, monkeypatch):  # noqa: F811
+    first = _decided(paper, cash=100.0)
+    first.broker.acks = True
+    order_id = _limit(first)
+
+    def no_ids(order_id):
+        raise RuntimeError("no order")
+    monkeypatch.setattr(first.algorithm, "_broker_ids", no_ids)
+    with pytest.raises(RuntimeError, match="no order"):
+        first.broker.ack(order_id)
+    first.algorithm._account.save()
+
+    assert (first.algorithm._account.results_seq, first.saved()["results_seq"]) == (0, 0)
 
 
 def test_an_order_line_that_cannot_be_written_raises_and_the_account_is_not_saved_for_it(paper, monkeypatch):  # noqa: F811

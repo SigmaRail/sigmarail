@@ -1138,7 +1138,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         account = getattr(self, "_account", None)
         try:
             self._append_paper_index(line)
-        except OSError:
+        except Exception:
             if account is not None:
                 account.unwritten.add(line["seq"])
             raise
@@ -1150,10 +1150,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _emit_order(self, record, kind="order", *, save=False):
         """An order's line for its last event. The order's first line gives it its ``order_ref``."""
+        broker_ids = self._broker_ids(record["order_id"])  # before the number: it reads LEAN and can fail
         seq = self._take_seq()
         line = (expired_line if kind == "expired" else order_line)(
             {**record, "order_ref": record.get("order_ref", seq)}, **({} if kind == "expired" else {"kind": kind}),
-            broker_ids=self._broker_ids(record["order_id"]))
+            broker_ids=broker_ids)
         self._emit(line, seq=seq, save=False)
         record.setdefault("order_ref", seq)  # only a line that was written is named
         if save and getattr(self, "_account", None) is not None:
@@ -1182,23 +1183,23 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         once its last fills are in. Only a session whose close was priced has one (the account
         says which, so a later process knows too). Returns False when the line couldn't be
         written: every price pass tries again, under the same number, before anything expires,
-        and nothing is saved until it is in the index."""
+        and nothing is saved until it is in the index or the next session starts."""
         account = getattr(self, "_account", None)
         if account is None or account.close_priced != session.isoformat():
             return True
-        tried = getattr(self, "_close_tried", None)  # the number of a close line whose write failed
+        tried = getattr(self, "_close_tried", None)  # the number of this session's close line whose write failed
         books = self.Portfolio
         close = clock.close.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        line = {"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
+                "equity": float(books.TotalPortfolioValue),
+                "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)}
         try:
             if tried is not None or getattr(self, "_closes_written", None) is None:
                 # After a failed write the file is read again: the line may be in it all the same.
                 self._closes_written = closed_sessions(self._read_paper_index())
             if session.isoformat() not in self._closes_written:
                 self._close_tried = self._take_seq() if tried is None else tried
-                self._emit({"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
-                            "equity": float(books.TotalPortfolioValue),
-                            "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)},
-                           seq=self._close_tried)
+                self._emit(line, seq=self._close_tried)
                 self._closes_written.add(session.isoformat())
             elif tried is not None:
                 account.unwritten.discard(tried)
@@ -1210,6 +1211,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return False
         self._close_tried = None
         return True
+
+    def _give_up_close(self):
+        """A close line still unwritten when the next session starts is given up: that session
+        has no close line, its number names no line, and saving goes on."""
+        tried = getattr(self, "_close_tried", None)
+        if tried is not None:
+            self._close_tried = None
+            self._account.unwritten.discard(tried)
+            self.Debug("SigmaRail v3: the last session's close was never written to the sessions index; "
+                       "that session has no close line")
 
     def _write_engine_status(self, *, force=False):
         """``engine-status.json`` in the monitor folder (#883): after each session and fill
@@ -2009,6 +2020,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         today, protection = _as_date(self.Time), self._live_protection()
         clock = getattr(self, "_price_clock", None)
         if clock is None or clock.open != session_open:
+            self._give_up_close()
             # Nothing settled the last session: none of its orders may fill on this one's minutes.
             if protection.run(lambda: self._settle_orders(today))[0]:
                 return  # the answers to the cancels still read the last session's minutes
@@ -2097,15 +2109,27 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _price_close(self, clock, symbols, latest):
         """ADR 0161 rule 1: the close is priced when every ticker held has its price from a bar
-        of this session. A ticker this process has no bar for takes its last bar of the session
-        from the answer, one from before this process started included: its last trade is its
-        close. That bar is LEAN's price only; it never reaches the minutes orders fill on. A
-        ticker with no bar of the session leaves the close unpriced. The minute's save keeps it."""
-        held = [ticker for ticker, symbol in symbols.items() if int(self.Portfolio[symbol].Quantity) != 0]
+        of this session. A ticker takes its last bar of the session from the answer when that is
+        later than the one this process gave LEAN, one from before this process started
+        included: its last trade is its close. That bar is LEAN's price only; it never reaches
+        the minutes orders fill on. A ticker with no bar of the session leaves the close
+        unpriced, and so does a day whose splits aren't all applied: a price in new shares must
+        never come before the split that makes them. The minute's save keeps it."""
+        def held_in_todays_shares():
+            now, actions = self._now(), getattr(self, "_actions", None)
+            if not self._morning_splits(now) or self._splits_unread(now.date()):
+                return None
+            held = [ticker for ticker, symbol in symbols.items() if int(self.Portfolio[symbol].Quantity) != 0]
+            unsure = actions is not None and actions.record is not None and any(map(actions.record.blocked, held))
+            return None if unsure else held
+        held = self._live_protection().run(held_in_todays_shares)
+        if held is None:
+            return
         for ticker in held:
-            if ticker not in clock.bars and ticker in latest:
-                self._set_lean_minute(symbols[ticker], latest[ticker])
-                clock.bars[ticker] = latest[ticker]
+            bar, given = latest.get(ticker), clock.bars.get(ticker)
+            if bar is not None and (given is None or bar.start > given.start):
+                self._set_lean_minute(symbols[ticker], bar)
+                clock.bars[ticker] = bar
                 self.Portfolio.InvalidateTotalPortfolioValue()
         if all(ticker in clock.bars for ticker in held):
             self._account.close_priced = _as_date(self.Time).isoformat()
