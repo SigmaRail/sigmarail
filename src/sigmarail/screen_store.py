@@ -43,7 +43,7 @@ from sigmarail_spec.lang.screen_mask import canonical_mask, mask_query, screen_h
 
 from sigmarail import ch_deletes
 from sigmarail.lang.query_range_sql import has_history, query_range_to_sql
-from sigmarail.lang.query_sql import sibling_reads
+from sigmarail.lang.query_sql import query_tables
 
 logger = logging.getLogger(__name__)
 
@@ -293,13 +293,14 @@ class ScreenStore:
 
         Called before the screener rewrites them, so a populate that stops after the screener
         and before :meth:`refresh` still leaves the next refresh to rebuild from ``day``. A
-        rewrite of the spine shrinks every mask; a rewrite of a sibling table shrinks the masks
-        that read it (ADR 0071 rule 2). Returns the masks whose span shrank.
+        rewrite of the spine shrinks every mask; a rewrite of a sibling table, or of a
+        component of the spine (#1682), shrinks the masks that read it (ADR 0071 rule 2).
+        Returns the masks whose span shrank.
         """
         shrunk = []
         for r in self.registered():
             if r.last_session is not None and r.last_session >= day and (
-                    table == SCREENER or table in sibling_reads(parse_query(mask_query(r.mask)))):
+                    table == SCREENER or table in query_tables(parse_query(mask_query(r.mask)))):
                 self._span(r, r.first_session, day - timedelta(days=1))
                 shrunk.append(r.screen_hash)
         if shrunk:

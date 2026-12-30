@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib.resources import files
 
@@ -44,6 +47,52 @@ SCREENER_TABLE_PREFIXES: dict[str, str] = {
 SCREENER_NOT_JOINED: tuple[str, ...] = ("screener_forecast_models_daily",)
 """Tables the screener source does not join (ADR 0071 rule 6). The forecast models' key includes
 ``model_type``, so joining it would pick a model for the author."""
+
+SCREENER_CORE_TABLE = "screener_core_daily"
+"""The component whose rows the others are joined to (#1682)."""
+
+SCREENER_COMPONENTS: dict[str, tuple[str, ...]] = {
+    # Labels, the traded close, returns, stage and ranks. Its rows are the stocks and dates that exist.
+    SCREENER_CORE_TABLE: (
+        "company_name", "sector", "exchange", "currency", "category", "security_type", "marketcap",
+        "famaindustry", "sicsector", "sicindustry", "classification_pit", "sma10d_trend", "sma20d_trend",
+        "sma50d_trend", "sma150d_trend", "sma200d_trend", "sma50d_slope_20d", "sma200d_slope_20d",
+        "perf_5d", "perf_10d", "perf_1m", "perf_3m", "perf_6m", "perf_1y", "price_vs_sma50",
+        "price_vs_sma150", "price_vs_sma200", "price_vs_sma20", "sma200d_rising_30d", "sma200d_rising_150d",
+        "sma20d_crossover_up", "price_above_sma20d", "price_above_sma50d", "price_above_sma150d",
+        "price_above_sma200d", "sma50d_above_sma150d", "sma50d_above_sma200d", "sma150d_above_sma200d",
+        "stage_code", "stage_duration", "rs_rating", "rs_rating_1m", "rs_rating_3m", "rs_rating_6m",
+        "rs_rating_12m", "sma10d_rs_rating", "sma21d_rs_rating", "sma50d_rs_rating", "sma200d_rs_rating",
+        "avg_rs_rating", "industry_group_rank", "closeunadj", "industry",
+    ),
+    # What a split rescales: adjusted prices and volumes, and the ratios of highs, lows or volume.
+    "screener_split_prices_daily": (
+        "open", "high", "low", "close", "volume", "sma10d", "sma20d", "sma50d", "sma150d", "sma200d",
+        "sma200_lag_30d", "ema21d", "ema50d", "high_5d", "high_30d", "high_90d", "high_52w", "low_5d",
+        "low_30d", "low_90d", "low_52w", "avg_vol_5d", "avg_vol_20d", "avg_vol_30d", "avg_vol_50d",
+        "avg_vol_60d", "avg_vol_90d", "true_range", "atr_5", "atr_14", "atr_21", "atr_14_pct",
+        "stage_slope30_atr", "price_vs_52w_high", "price_within_25pct_52w_high", "vcp_proximity_90d",
+        "price_vs_52w_low", "price_30pct_above_52w_low", "price_70pct_above_52w_low", "breakout_signal",
+        "vcp_consolidation_days_5pct_30d", "vcp_atr_compression_5d_90d", "vcp_tightness_5d_90d",
+        "vcp_max_drawdown_90d", "vcp_volume_dryup_5d_90d", "minervini_tt_score_full",
+        "minervini_tt_score_light", "minervini_tt_score_enhanced", "minervini_tt_all_conditions_full",
+        "minervini_tt_all_conditions_light", "minervini_tt_all_conditions_enhanced", "adv20_dollar",
+    ),
+    # What a dividend also rescales.
+    "daily_total_return": (
+        "openadj", "highadj", "lowadj", "closeadj", "total_return_5d", "total_return_10d",
+        "total_return_1m", "total_return_3m", "total_return_6m", "total_return_1y",
+    ),
+}
+"""Component table -> the fields of ``screener_price_tech_daily`` it stores (#1682): the one copy of
+the assignment. Every component is keyed by ``(ticker, date)``. A field keeps its public table, name,
+prefix, meaning and look-back support. Only the SQL that reads it differs, so a saved document never
+changes. A component may hold other columns; only the fields named here are the screener's."""
+
+SCREENER_COMPONENTS_ACTIVE = False
+"""The switch: whether queries read the component tables. Off, they read ``screener_price_tech_daily``."""
+
+_components_active: ContextVar[bool | None] = ContextVar("screener_components_active", default=None)
 
 _NOT_JOINED_KEYS = frozenset({"ticker", "date", "model_type", "created_at", "build_id"})
 
@@ -153,6 +202,40 @@ def _fields_doc() -> tuple[dict, ...]:
     return tuple(doc.get("fields", []))
 
 
+@contextmanager
+def use_screener_components(active: bool) -> Iterator[None]:
+    """Compile with the component assignment on or off, whatever the switch says (to compare the two)."""
+    token = _components_active.set(active)
+    try:
+        yield
+    finally:
+        _components_active.reset(token)
+
+
+def _reads_components() -> bool:
+    chosen = _components_active.get()
+    return SCREENER_COMPONENTS_ACTIVE if chosen is None else chosen
+
+
+def screener_row_table() -> str:
+    """The table whose rows a ``screener`` query reads, and every other table is joined to."""
+    return SCREENER_CORE_TABLE if _reads_components() else SCREENER_TABLE
+
+
+def screener_component(field: str) -> str | None:
+    """The component joined to read a spine field, or ``None`` when :func:`screener_row_table` holds it."""
+    if not _reads_components():
+        return None
+    return next((table for table, fields in SCREENER_COMPONENTS.items()
+                 if field in fields and table != SCREENER_CORE_TABLE), None)
+
+
+def screener_source_tables() -> frozenset[str]:
+    """Every table a ``screener`` query can read, and the spine, which the stored screens also read."""
+    return frozenset(screener_field_tables().values()) | (frozenset(SCREENER_COMPONENTS) if _reads_components()
+                                                          else frozenset())
+
+
 def _table_columns(table: str) -> tuple[tuple[str, str, str], ...]:
     rows = [
         (str(f["column"]), str(f["type"]), str(f.get("description") or ""))
@@ -164,10 +247,16 @@ def _table_columns(table: str) -> tuple[tuple[str, str, str], ...]:
 
 @lru_cache(maxsize=1)
 def screener_columns() -> tuple[tuple[str, str, str], ...]:
-    """``(column, clickhouse_type, description)`` of every spine column in the catalog."""
-    return _table_columns(SCREENER_TABLE)
+    """``(column, clickhouse_type, description)`` of every spine column in the catalog.
 
-
+    A field that only a component still stores keeps its place among them (#1682).
+    """
+    columns = {c[0]: c for c in _table_columns(SCREENER_TABLE)}
+    for table, fields in SCREENER_COMPONENTS.items():
+        for column in _table_columns(table):
+            if column[0] in fields:
+                columns.setdefault(column[0], column)
+    return tuple(sorted(columns.values()))
 
 
 @lru_cache(maxsize=1)
@@ -264,9 +353,11 @@ def screener_text() -> dict[str, tuple[str, str | None, str]]:
     Spine columns first; a sibling column's text is used only where the spine has no such name.
     """
     out: dict[str, tuple[str, str | None, str]] = {}
-    for table in (SCREENER_TABLE, *SCREENER_SIBLING_TABLES):
+    for table in (SCREENER_TABLE, *SCREENER_COMPONENTS, *SCREENER_SIBLING_TABLES):
         for f in _fields_doc():
             if f.get("table") != table or str(f["column"]) in out:
+                continue
+            if f["column"] not in SCREENER_COMPONENTS.get(table, (f["column"],)):
                 continue
             meta = f.get("metadata") or {}
             out[str(f["column"])] = (
@@ -323,6 +414,9 @@ def screener_catalog() -> FieldCatalog:
 __all__ = [
     "PRICED_NAME",
     "SCREENER_BASIS",
+    "SCREENER_COMPONENTS",
+    "SCREENER_COMPONENTS_ACTIVE",
+    "SCREENER_CORE_TABLE",
     "SCREENER_EXCLUDED",
     "SCREENER_FLAGS",
     "SCREENER_NOT_JOINED",
@@ -334,10 +428,14 @@ __all__ = [
     "clickhouse_result_type",
     "screener_catalog",
     "screener_columns",
+    "screener_component",
     "screener_field_tables",
     "screener_held_out",
     "screener_not_joined",
+    "screener_row_table",
     "screener_sibling_columns",
+    "screener_source_tables",
     "screener_text",
     "screener_text_columns",
+    "use_screener_components",
 ]
