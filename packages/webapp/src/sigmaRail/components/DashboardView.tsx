@@ -31,6 +31,7 @@ export const NONE_DEPLOYED = "No strategy is deployed.";
 export const NONE_RUNNING = "No strategy is running.";
 export const VALUE_NOT_SERVED = "This strategy's value over time is not available yet.";
 export const HOLDINGS_NOT_SERVED = "This strategy's holdings are not available yet.";
+export const HOLDS_NOTHING = "This strategy holds nothing.";
 export const ORDERS_NOT_SERVED = "The next session's orders are not available yet.";
 export const RULE_RESULTS_NOT_SERVED = "Whether each rule holds is not available yet.";
 
@@ -189,7 +190,7 @@ function RulesReadList({ rules }: { rules: RulesRead }) {
   if (read.length === 0) {
     return (
       <NotServed>
-        {rules.others > 0 ? `Its rules read ${rules.others} stored market ${rules.others === 1 ? "figure" : "figures"} that Studio doesn't chart yet.` : "Its rules read no market measure."}
+        {rules.others > 0 ? `Its rules read ${rules.others} stored market ${rules.others === 1 ? "figure" : "figures"} that Studio doesn't chart yet.` : "This strategy's rules read no market measure."}
       </NotServed>
     );
   }
@@ -208,24 +209,24 @@ function RulesReadList({ rules }: { rules: RulesRead }) {
 }
 
 /** One deployment: what the runner says, its start, stop, alerts and sessions, and what is not served yet. */
-function RealDetail({ deployment, name, nextSession, heading }: { deployment: PaperDeployment; name: string | undefined; nextSession: string | null | undefined; heading: Heading }) {
+function RealDetail({ deployment, name, nextSession, openPositions, heading }: { deployment: PaperDeployment; name: string | undefined; nextSession: string | null | undefined; openPositions: number | null | undefined; heading: Heading }) {
   const rules = useRulesRead(deployment);
   return (
     <>
       <DeploymentHeading heading={heading} strategy={name ?? NOT_RECORDED} state={deployment.holds_slot ? "Running" : "Stopped"} />
       <Card data-testid="dashboard-selected" className="p-3 shadow-none">
-        <DeploymentMonitor deploymentId={deployment.deployment_id} summary={deployment} name={name} />
+        <DeploymentMonitor deploymentId={deployment.deployment_id} summary={deployment} name={name} headed={false} />
       </Card>
       <PartLine title="Return against SPY" testId="dashboard-account">
         <Said>{VALUE_NOT_SERVED}</Said>
       </PartLine>
       <PartLine title="Holdings" testId="dashboard-holdings">
-        <Said>{HOLDINGS_NOT_SERVED}</Said>
+        <Said>{openPositions === 0 ? HOLDS_NOTHING : HOLDINGS_NOT_SERVED}</Said>
       </PartLine>
       <PartLine title={nextSession ? `Orders for ${sessionDate(nextSession)}` : "Orders for the next session"} testId="dashboard-orders">
         <Said>{ORDERS_NOT_SERVED}</Said>
       </PartLine>
-      <Part title="Its market rules" testId="dashboard-rules">
+      <Part title="Market rules" testId="dashboard-rules">
         <RulesReadList rules={rules} />
       </Part>
     </>
@@ -284,7 +285,7 @@ function FirstDeployment({ runs, onModeChange }: { runs: Parameters<typeof usePa
  */
 function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) => void }) {
   // The same paper deployments, read the same way, as Deploy's monitor: one status for both.
-  const { query: deploymentsQuery, runsQuery, deployments, names, nameOf } = useDeployments();
+  const { query: deploymentsQuery, runsQuery, deployments, nameOf } = useDeployments();
   const [opened, openDeployment] = useOpened("deployment");
   // The list's first-load state; a failed refetch keeps the rows on screen.
   const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your deployed strategies" });
@@ -306,7 +307,7 @@ function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) =>
       {waiting ? (
         <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
       ) : real ? (
-        <RealDetail deployment={real.deployment} name={real.name} nextSession={real.record?.next_session} heading={heading} />
+        <RealDetail deployment={real.deployment} name={real.name} nextSession={real.record?.next_session} openPositions={real.record?.open_positions} heading={heading} />
       ) : (
         <div ref={measured} className="space-y-2">
           <NeedsYou records={records} onOpen={openDeployment} />
@@ -338,7 +339,7 @@ function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) =>
             </Part>
           ) : null}
 
-          <BacktestsPart names={names} width={width} />
+          <BacktestsPart width={width} />
         </div>
       )}
     </Page>

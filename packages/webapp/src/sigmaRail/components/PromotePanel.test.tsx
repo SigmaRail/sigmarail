@@ -314,6 +314,9 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const monitor = await screen.findByTestId("deployment-monitor");
     expect(within(monitor).getByTestId("deployment-version")).toHaveTextContent(/^version saved 10 Dec 2026, 23:26$/);
     expect(within(monitor).getByTestId("id-badge-version")).toHaveTextContent(/^Versionabcdef01Copy$/);
+    // The ids are for support: they sit at the card's end, after everything a person reads.
+    expect(within(monitor).getByTestId("deployment-support").textContent).toMatch(/^For supportVersionabcdef01CopyDeployment/);
+    expect(monitor.lastElementChild).toBe(within(monitor).getByTestId("deployment-support"));
     expect(monitor.textContent).not.toMatch(/version #/);
   });
 
@@ -357,20 +360,25 @@ describe("Monitor and stop a paper deployment (#883)", () => {
             { at: ago(9), source: "runner", kind: "correction", ticker: null, session: null, message: "fp changed for 2026-12-09" },
           ],
           skipped_sessions: [{ session: "2026-12-11", reason: "capture/2026-12-10.json is missing" }],
+          sessions: [{ session: "2026-12-11", skipped: true, reason: "capture/2026-12-10.json is missing", record: null }],
         }),
       ],
     });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
-    expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
+    expect(skip).toHaveTextContent("11 Dec 2026 was skipped: that day's members file was missing.");
     expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
-    const skipped = within(monitor).getByTestId("deployment-skipped");
-    expect(skipped).toHaveTextContent("Skipped sessions (1)");
-    expect(skipped).toHaveTextContent("A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.");
-    expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
+    // One list of sessions: the skipped one is a line in it, and what a skip leaves in place is behind its "?".
+    expect(within(monitor).queryByTestId("deployment-skipped")).toBeNull();
+    expect(monitor.textContent).not.toMatch(/Skipped sessions/);
+    const sessions = within(monitor).getByTestId("deployment-sessions");
+    expect(within(sessions).getByTestId("session-line").textContent).toBe("11 Dec 2026 was skipped: that day's members file was missing.");
+    expect(within(sessions).queryByTestId("about-text")).toBeNull();
+    fireEvent.click(within(sessions).getByRole("button", { name: "About skipped sessions" }));
+    expect(within(sessions).getByTestId("about-text").textContent).toBe("A skipped session places no new orders. Protective stops stay in place and can sell while the deployment is running.");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
@@ -630,7 +638,7 @@ describe("The engine's report and each session's record (#883)", () => {
     renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
-    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, after that day's data loads");
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, 09:00 ET, on the data of the session before");
   });
 
   it("says unknown, not zero, when the engine hasn't reported", async () => {
@@ -659,12 +667,12 @@ describe("The engine's report and each session's record (#883)", () => {
     const sessions = await screen.findByTestId("deployment-sessions");
     expect(sessions).toHaveTextContent("Sessions, newest first (2)");
     const [decided, skipped] = within(sessions).getAllByTestId("session-line");
-    expect(skipped).toHaveTextContent("10 Dec 2026: skipped, that day's market data hadn't loaded");
-    fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
+    expect(skipped.textContent).toBe("10 Dec 2026 was skipped: that day's market data hadn't loaded.");
+    fireEvent.click(within(decided).getByRole("button", { name: "Stocks chosen and orders" }));
     const record = await within(decided).findByTestId("session-record");
-    expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(record).toHaveTextContent("Stocks chosen (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Orders placed at the decision (1)Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 
@@ -675,7 +683,7 @@ describe("The engine's report and each session's record (#883)", () => {
         sessions: [{ session: "2026-12-11", skipped: false, reason: null, record: { run: "paper:x", from: "2026-12-11", to: "2026-12-11" } }] })],
     });
     const line = await screen.findByTestId("session-line");
-    fireEvent.click(within(line).getByRole("button", { name: "Members and orders" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Stocks chosen and orders" }));
     expect(await within(line).findByText("This session's record can't be opened yet.")).toBeTruthy();
     expect(within(line).queryByRole("button")).toBeNull();
   });

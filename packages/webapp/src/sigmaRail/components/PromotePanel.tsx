@@ -26,6 +26,8 @@ import {
   type PaperDeployment,
   type RunnerState,
   sessionDay,
+  skipReasonOf,
+  skippedWords,
   startingCashWords,
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
@@ -42,7 +44,6 @@ import { runHeadline, runMeasures, runVersion, runStrategyName, runTiming, runTi
 import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
-import { skipReasonWords } from "../lib/skipReasonWords";
 import { formatMeasure } from "../lib/measures";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
@@ -148,7 +149,7 @@ export function DeploymentRow({
     >
       <div title={name ?? undefined} className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
       <div className="mt-0.5 text-[10px] text-ink-faint">
-        {[versionWords(deployment), "paper", heard ? `heard from ${heard}` : null]
+        {[versionWords(deployment), "paper", heard ? `last heard from ${heard}` : null]
           .filter(Boolean)
           .join(" · ")}
       </div>
@@ -243,8 +244,8 @@ function confirmWords(action: Choice, running: boolean): string {
   return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
 }
 
-/** One session: decided (with its members and orders on demand) or skipped, with the reason. */
-function SessionLine({ deploymentId, line }: { deploymentId: string; line: PaperSessionLine }) {
+/** One session: decided (with its chosen stocks and orders on demand) or skipped, with `reason`, why it was. */
+function SessionLine({ deploymentId, line, reason }: { deploymentId: string; line: PaperSessionLine; reason: string | null | undefined }) {
   const [open, setOpen] = useState(false);
   const recordQuery = useQuery({
     queryKey: ["paper-session", deploymentId, line.record],
@@ -254,16 +255,17 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
   });
   const members = recordQuery.data?.members ?? [];
   const orders = recordQuery.data?.orders ?? [];
+  const day = sessionDay(line.session);
   return (
     <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
-          <span className="font-medium">{sessionDay(line.session)}</span>
-          {line.skipped ? `: skipped, ${ownText(skipReasonWords(line.reason, "paper"))}` : ": decided"}
+          <span className="font-medium">{day}</span>
+          {line.skipped ? skippedWords(day, reason).slice(day.length) : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? "Hide record" : "Members and orders"}
+            {open ? "Hide record" : "Stocks chosen and orders"}
           </Button>
         ) : null}
       </div>
@@ -278,11 +280,12 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
               <p key={text} data-testid="session-unreadable" className="font-medium text-ink">{text}</p>
             ))}
             <p>
-              <span className="text-ink-muted">Members ({members.length}): </span>
+              <span className="text-ink-muted">{members.length ? `Stocks chosen (${members.length}): ` : "Stocks chosen: "}</span>
               {members.length ? members.join(", ") : "none"}
             </p>
             <div>
-              <span className="text-ink-muted">Orders placed at the decision ({orders.length})</span>
+              <span className="text-ink-muted">{orders.length ? `Orders placed (${orders.length})` : "Orders placed: "}</span>
+              {orders.length ? null : "none"}
               {orders.length ? (
                 <ul className="ml-3 list-disc">
                   {orders.map((order, index) => (
@@ -323,14 +326,20 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
   );
 }
 
+/** What a skipped session leaves in place, behind the "?" on the sessions list. */
+export const SKIPPED_SESSION_ABOUT = "A skipped session places no new orders. Protective stops stay in place and can sell while the deployment is running.";
+
 export function DeploymentMonitor({
   deploymentId,
   summary,
   name,
+  headed = true,
 }: {
   deploymentId: string;
   summary: PaperDeployment | undefined;
   name?: string;
+  /** False where the page above already names the strategy, so the card has no heading of its own. */
+  headed?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -382,17 +391,16 @@ export function DeploymentMonitor({
 
   const heard = ageWords(deployment.heartbeat_at);
   const record = deployment.paper_record;
-  const skipped = deployment.skipped_sessions ?? [];
 
   return (
     <div data-testid="deployment-monitor" className="space-y-3 text-[12px]">
       <div>
-        <h4 className="text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-          {versionWords(deployment) ? <span data-testid="deployment-version">{versionWords(deployment)}</span> : null}
-          <IdBadge kind="version" id={deployment.strategy_content_hash} />
-          <IdBadge kind="deployment" id={deployment.deployment_id} />
-        </div>
+        {headed ? <h4 className="mb-1 text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4> : null}
+        {versionWords(deployment) ? (
+          <div data-testid="deployment-version" className="text-[11px] text-ink-muted">
+            {versionWords(deployment)}
+          </div>
+        ) : null}
       </div>
 
       {lapse ? <ApprovalLapsed check={lapse} /> : null}
@@ -411,7 +419,7 @@ export function DeploymentMonitor({
         <dd data-testid="open-positions">{deployment.open_positions ?? "Not reported yet"}</dd>
         <dt className="text-ink-muted">Next decision</dt>
         <dd data-testid="next-session">
-          {deployment.next_session ? `${sessionDay(deployment.next_session)}, after that day's data loads` : "Not reported yet"}
+          {deployment.next_session ? `${sessionDay(deployment.next_session)}, 09:00 ET, on the data of the session before` : "Not reported yet"}
         </dd>
       </dl>
 
@@ -509,47 +517,34 @@ export function DeploymentMonitor({
             </Learnable>
             <AlertList alerts={deployment.alerts ?? []} />
           </section>
-          <section data-testid="deployment-skipped" className="border-t border-line pt-2">
+          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
             <Learnable topic={DEPLOY_TOPICS.skipped} id="deploy:skipped">
-              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-                Skipped sessions ({skipped.length})
+              <h5 className="flex flex-wrap items-center gap-x-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                Sessions, newest first ({(deployment.sessions ?? []).length})
+                <About what="skipped sessions">
+                  <span className="normal-case tracking-normal">{SKIPPED_SESSION_ABOUT}</span>
+                </About>
               </h5>
             </Learnable>
-            {skipped.length === 0 ? (
-              <p className="mt-1 text-ink-muted">No session was skipped.</p>
-            ) : (
-              <>
-                <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
-                  <p className="mt-1 text-[11px] text-ink-muted">
-                    A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.
-                  </p>
-                </Learnable>
-                <ul className="mt-1 space-y-1">
-                  {skipped.map((item) => (
-                    <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
-                      <span className="font-medium">{sessionDay(item.session)}</span>: {skipReasonWords(item.reason, "paper")}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
-            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-              Sessions, newest first ({(deployment.sessions ?? []).length})
-            </h5>
             {(deployment.sessions ?? []).length === 0 ? (
               <p className="mt-1 text-ink-muted">No session has been decided yet.</p>
             ) : (
               <ul className="mt-1 space-y-1">
                 {(deployment.sessions ?? []).map((line) => (
-                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} />
+                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} reason={skipReasonOf(line.session, line.reason, deployment.alerts)} />
                 ))}
               </ul>
             )}
           </section>
         </>
       ) : null}
+      <section data-testid="deployment-support" className="border-t border-line pt-2">
+        <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">For support</h5>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+          <IdBadge kind="version" id={deployment.strategy_content_hash} />
+          <IdBadge kind="deployment" id={deployment.deployment_id} />
+        </div>
+      </section>
     </div>
   );
 }

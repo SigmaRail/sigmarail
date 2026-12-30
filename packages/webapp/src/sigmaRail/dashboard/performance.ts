@@ -62,9 +62,10 @@ export function performanceOf(points: ValuePoint[]): Performance {
   };
 }
 
-/** How many alerts need a person; null when the alerts are not known. */
-export function alertsNeedingWords(count: number | null): string {
-  if (count === null) return "unknown";
+/** A deployment's alerts in a cell: how many it has, as its opened view lists them, and how many of those need a person. */
+export function alertsWords(count: number, needing: number): string {
   if (count === 0) return "None";
-  return count === 1 ? "1 needs you" : `${count} need you`;
+  if (needing === 0) return `${count}, nothing to do`;
+  const need = needing === 1 ? "1 needs you" : `${needing} need you`;
+  return needing === count ? need : `${count}, ${need}`;
 }

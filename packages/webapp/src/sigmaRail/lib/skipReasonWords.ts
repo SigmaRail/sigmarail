@@ -33,8 +33,8 @@ export function saleWasWaiting(text: string): boolean {
 function paperWords(text: string): string {
   if (saleWasWaiting(text)) return "a stop and sell was waiting, so the strategy made no decision";
   if (stoppedWhileDeciding(text)) return "the engine stopped while the strategy was deciding";
-  if (engineWasDown(text)) return "the engine wasn't running at 09:00 ET, when the decision is made";
-  if (firstStartedAfter(text)) return "the deployment started after 09:00 ET, when the decision is made";
+  if (engineWasDown(text)) return "the deployment wasn't running at 09:00 ET, when the day's decision is made";
+  if (firstStartedAfter(text)) return "the strategy was deployed after 09:00 ET, when the day's decision is made";
   if (startedTooLate(text)) return "the decision didn't start before 09:25 ET, the limit for trading at the open";
   if (/list of stock splits couldn't be read/.test(text)) return "that morning's list of stock splits couldn't be read";
   // A paper session reads its day's members file; the runtime writes file names and paths.

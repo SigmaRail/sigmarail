@@ -32,7 +32,11 @@ const PHONE = 560;
 
 type Row = { job: BacktestJobListItem; name: string; href: string };
 
-const progressWords = (job: BacktestJobListItem) => runProgressLine(job) ?? runStatusWord(job.status);
+export const WAITING_TO_START = "Waiting to start";
+export const NOT_STARTED = "Not started";
+
+/** A queued run says it waits; a running one says where it is. */
+const progressWords = (job: BacktestJobListItem) => (job.status === "pending" ? WAITING_TO_START : (runProgressLine(job) ?? runStatusWord(job.status)));
 
 /** Where the run is, over a thin bar that moves while it simulates. A waiting run has no bar. */
 function Progress({ job }: { job: BacktestJobListItem }) {
@@ -81,18 +85,9 @@ function backtestColumns(onOpen: (event: MouseEvent, row: Row) => void, phone: b
       id: "started",
       label: "Started",
       accessor: (row) => row.job.started_at,
-      cell: (row) =>
-        row.job.status === "running" ? (
-          runTimeLabel(row.job.started_at) ?? UNKNOWN
-        ) : (
-          // A waiting run has not started: the time it was queued, under that word.
-          <>
-            <span className="block font-sans text-[10px] text-ink-muted">Queued</span>
-            {runTimeLabel(row.job.submitted_at) ?? UNKNOWN}
-          </>
-        ),
+      cell: (row) => (row.job.status === "running" ? (runTimeLabel(row.job.started_at) ?? UNKNOWN) : NOT_STARTED),
     },
-    { id: "left", label: "Time left", accessor: (row) => row.job.estimated_remaining_seconds, cell: (row) => (row.job.status === "running" ? timeLeftWords(row.job.estimated_remaining_seconds) : UNKNOWN) },
+    { id: "left", label: "Time left", accessor: (row) => row.job.estimated_remaining_seconds, cell: (row) => (row.job.status === "running" ? timeLeftWords(row.job.estimated_remaining_seconds) : NOT_STARTED) },
   ];
 }
 
@@ -102,8 +97,8 @@ export const JOBS_ASKED = 50;
 export const LIVE_MS = 2500;
 export const IDLE_MS = 5000;
 
-/** `names` is each strategy's name by its id, from the finished runs; `width` the room the table has. */
-export function BacktestsPart({ names, width }: { names: Record<string, string>; width: number | null }) {
+/** `width` is the room the table has. A run's name is its served title alone: none is served for a strategy the person can't use. */
+export function BacktestsPart({ width }: { width: number | null }) {
   const navigate = useNavigate();
   const href = useLocaleHref();
   const query = useQuery({
@@ -115,9 +110,9 @@ export function BacktestsPart({ names, width }: { names: Record<string, string>;
   const status = panelStatus(query, { what: "your backtests" });
   const jobs = useMemo(() => query.data ?? [], [query.data]);
   const rows = useMemo<Row[]>(
-    () => runningAndWaiting(jobs).map((job) => ({ job, name: job.strategy_title || (job.ir_id && names[job.ir_id]) || NOT_RECORDED, href: href(backtestRunPath(runIdOf(job))) })),
+    () => runningAndWaiting(jobs).map((job) => ({ job, name: job.strategy_title || NOT_RECORDED, href: href(backtestRunPath(runIdOf(job))) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- href is made anew each render and reads only the locale
-    [jobs, names],
+    [jobs],
   );
   const go = useRef(navigate);
   go.current = navigate;
