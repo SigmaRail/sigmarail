@@ -356,7 +356,8 @@ def test_the_restart_is_the_runners_own_from_the_saved_account(tmp_path: Path) -
         "prices": {}, "orders": [], "fills": [], "state": {}, "protection": None,
         "corporate_actions": {"through": "2026-12-28", "sessions": {}, "settled": {}, "stopped": [],
                               "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
-                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []}})
+                              "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []},
+        "results_seq": 0, "close_priced": None})
     _, launch = start(tmp_path, "cash", again=True)
     config = json.loads(launch.config.read_text())
     assert json.loads(config["live-cash-balance"]) == [{"Amount": 6_987.0, "Currency": "USD"}]

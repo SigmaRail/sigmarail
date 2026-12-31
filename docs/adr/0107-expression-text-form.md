@@ -7,6 +7,7 @@
 - **Need:** the owner's decision of 2026-12-12 on [#1091](https://github.com/SigmaRail/sigmarail/issues/1091), "Owner decision needed" item 1, option (a): the expression dialog "uses a number of look-ups and validation to make sure that an expression is correct when you're editing it ... a way to express that syntax in the same AST as the expressions for the screener". Builds the Universe page (#1091) on the M3 path.
 - **Cost:** none stored. One Spec module and its tests, two GraphQL fields and two MCP operations, a dialog mode. Retires the Universe tree editor (`UniverseTreeEditor.tsx`) for version 3 conditions. A new node type must carry its spelling in the same change.
 - **Amended:** 2026-12-14 (#1214), accepted by the owner 2026-12-14 ("Accept them"); rules 5 and 6, for Learn in the dialog; the owner, 2026-12-14: "when showing the Learning section for a field or a operator or condiftion ... they should be in context of sibling learn topics such that if you mousing over fields or operators, the learn topic gets context for the field or operator". The parse answer adds `words`: one `{span, kind, ns?, name?, type?, path}` per word that means something, made by the Spec parser from its own tokens: a field reference (`px.high`), a `param` or `def`, each operator symbol or keyword (`>=`, every `and` of a chain points at its one `all`), each function name (`lag`), each literal. Brackets and commas have none. Studio finds the word under the pointer from these spans and holds no tokenizer (rule 6). Rule 8's "Learn clicks are out of scope" stands; which word Learn explains is set by #730 and #689's popup rule: the highlighted suggestion first, then the word under the pointer after #689's dwell, then the word at the caret. While the text does not parse, the last `words` for that exact text apply. Additions only: the tree, text and checks are unchanged.
+- **Amendment proposed:** 2026-12-30 (#1682), rule 9, **Proposed, not accepted**; the text is under "Proposed amendment" below, and rule 9 stands as written until then.
 
 ## Decision
 
@@ -45,3 +46,11 @@ Rejected: a TypeScript parser or generated grammar (a second grammar that can dr
 - Build issues: (1) Spec parser, printer, spans and tests, and the stale `lang/__init__.py` docstring ("strategies do not consume it yet"; `document.py` does); (2) the two GraphQL fields, then their MCP operations last, as 0029 requires (UI developer regenerates types from `api.graphql`); (3) dialog wiring and retiring `UniverseTreeEditor` for version 3, after the #1091 page items; (4) the rule form.
 - 0067's owner answers are carried: `=` for `==` (rule 2) and source-prefixed field names with no `row.` (rule 9). The prefix is spelling only; giving each source its own namespace in the tree would redefine 0004 and is not decided here.
 - PR 372 is closed in favour of this record.
+
+## Proposed amendment (2026-12-30, #1682): `px` names the screener's price and technical fields
+
+- **Status:** Proposed, with [0071](0071-screener-source-reads-sibling-tables.md)'s amendment on the component tables.
+- **Need:** rule 9 maps each prefix to one source table. Once the spine is divided, the `px` fields are stored in three.
+- **Cost:** none. No text, tree, parser, printer or message changes.
+
+Rule 9 gains: `px` stands for the spine as a whole, whichever component stores the field. The map keeps `px` `screener_price_tech_daily` as the group's name, and `screener_field_tables()` keeps answering with it. Components have no prefix of their own, so `px.closeadj` is still the one spelling, and moving a field between components changes nothing an author wrote. The other four prefixes still name one table each.

@@ -37,7 +37,9 @@ from sigmarail_lab.v3.decision import (
 from sigmarail_lab.v3.durable_files import append_line, replace_file
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
-from sigmarail_lab.v3.order_records import PROTECTIVE_STOP, expired_line, has_filled, is_open, last_filled_on
+from sigmarail_lab.v3.order_records import (
+    PROTECTIVE_STOP, closed_sessions, expired_line, has_filled, is_open, last_filled_on, order_line,
+)
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
@@ -1118,6 +1120,149 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         except OSError as error:
             self.Debug(f"SigmaRail v3: the monitor's sessions index couldn't be written ({error})")
 
+    # -- result lines (ADR 0161) -------------------------------------------------
+
+    def _take_seq(self):
+        """The next result line's number. The account keeps the last one given."""
+        holder = getattr(self, "_account", None) or self
+        holder.results_seq = getattr(holder, "results_seq", 0) + 1
+        return holder.results_seq
+
+    def _emit(self, line, *, seq=None, save=True):
+        """Write one result line to the sessions index under the next number, then save the
+        account that reflects it (rule 4; ``save`` False when the caller's own save follows). A
+        line that can't be written raises, and from then on this process saves nothing (LEAN
+        goes on handling events after the error): no saved account holds a number without its
+        line. Only the close's write is tried again, under the same number."""
+        line = {**line, "seq": self._take_seq() if seq is None else seq}
+        account = getattr(self, "_account", None)
+        try:
+            self._append_paper_index(line)
+        except Exception:
+            if account is not None:
+                account.unwritten.add(line["seq"])
+            raise
+        if account is not None:
+            account.unwritten.discard(line["seq"])
+        if save and account is not None:
+            account.save()
+        return line["seq"]
+
+    def _emit_order(self, record, kind="order", *, save=False):
+        """An order's line for its last event. The order's first line gives it its ``order_ref``.
+        The first one that isn't written says that saving has stopped (:meth:`_saving_stopped`)."""
+        seq = self._take_seq()
+        try:
+            line = (expired_line if kind == "expired" else order_line)(
+                {**record, "order_ref": record.get("order_ref", seq)},
+                **({} if kind == "expired" else {"kind": kind}), broker_ids=self._broker_ids(record["order_id"]))
+            self._emit(line, seq=seq, save=False)
+        except Exception:  # ADR 0161 rule 4: the number is taken, so this is a line that wasn't written
+            if getattr(self, "_account", None) is not None:
+                self._account.unwritten.add(seq)
+                self._saving_stopped(record["symbol"])
+            raise
+        record.setdefault("order_ref", seq)  # only a line that was written is named
+        if save and getattr(self, "_account", None) is not None:
+            self._account.save()
+        return seq
+
+    def _saving_stopped(self, ticker):
+        """The first order or fill line that wasn't written: one alert, and the engine's status
+        says since when nothing is saved. LEAN goes on trading (rule 4), so a person must know.
+        A close line isn't said here: its write is tried again."""
+        if getattr(self, "_saving_stopped_since", None) is not None:
+            return
+        self._saving_stopped_since = self._utc_stamp()
+        self._alert(paper_clock.RESULTS_NOT_SAVED, paper_clock.results_not_saved_words(ticker, self._now()),
+                    ticker=ticker)
+        self._write_engine_status(force=True)
+
+    def _broker_ids(self, order_id):
+        """LEAN's ``Order.BrokerId`` for an order at a real brokerage. LEAN's paper and backtesting
+        brokerages have no ids of their own, and LEAN lists its own order id there: none is written."""
+        if order_id <= 0 or not self._brokerage_has_ids():
+            return []
+        order = self.Transactions.GetOrderById(order_id)
+        return [str(i) for i in (getattr(order, "BrokerId", None) or ())]
+
+    def _brokerage_has_ids(self):
+        """Whether the launch settings name a brokerage other than LEAN's paper or backtesting one."""
+        known = getattr(self, "_has_broker_ids", None)
+        if known is None:
+            config = globals().get("Config")
+            name = str(config.Get("live-mode-brokerage") or "") if config is not None else ""
+            known = self._has_broker_ids = bool(name) and name not in ("PaperBrokerage", "BacktestingBrokerage")
+        return known
+
+    def _record_close(self, session, clock):
+        """One ``close`` line a session: the account's equity, and its cash, settled and not,
+        once its last fills are in. Only a session whose close was priced has one (the account
+        says which, so a later process knows too). Returns False when the line couldn't be
+        written: every price pass tries again, under the same number, before anything expires,
+        and nothing is saved until it is in the index or the next session starts."""
+        account = getattr(self, "_account", None)
+        if account is None:
+            return True
+        if account.close_priced != session.isoformat():
+            self._say_close_unpriced(session)
+            return True
+        tried = getattr(self, "_close_tried", None)  # the number of this session's close line whose write failed
+        books = self.Portfolio
+        close = clock.close.astimezone(ZoneInfo("America/New_York")).replace(tzinfo=None)
+        line = {"kind": "close", "session": session.isoformat(), "time": close.isoformat(),
+                "equity": float(books.TotalPortfolioValue),
+                "cash": float(books.CashBook["USD"].Amount) + float(books.UnsettledCashBook["USD"].Amount)}
+        try:
+            if tried is not None or getattr(self, "_closes_written", None) is None:
+                # After a failed write the file is read again: the line may be in it all the same.
+                self._closes_written = closed_sessions(self._read_paper_index())
+            if session.isoformat() not in self._closes_written:
+                self._close_tried = self._take_seq() if tried is None else tried
+                self._emit(line, seq=self._close_tried)
+                self._closes_written.add(session.isoformat())
+            elif tried is not None:
+                account.unwritten.discard(tried)
+                account.save()
+        except OSError as error:
+            if tried is None:
+                self.Debug(f"SigmaRail v3: the close of {session.isoformat()} couldn't be written to the "
+                           f"sessions index ({error}); it is tried again")  # once, however long it lasts
+            return False
+        self._close_tried = None
+        return True
+
+    def _say_close_unpriced(self, session):
+        """A session that ends with its close unpriced has no close line (rule 1), and says so
+        once, with what kept it unpriced at the last full answer: not at each pass, and not
+        again after a restart, as the alerts file already has it."""
+        day = session.isoformat()
+        if getattr(self, "_close_unpriced_said", None) == day:
+            return
+        self._close_unpriced_said = day
+        monitor = self._monitor_dir()
+        try:
+            if monitor is not None and any(
+                    json.loads(line).get("kind") == paper_clock.CLOSE_UNPRICED and json.loads(line).get("session") == day
+                    for line in _complete_lines(monitor / ALERTS_FILE)):
+                return
+        except (OSError, ValueError):
+            pass  # unreadable: said again sooner than never
+        doubt = getattr(self, "_close_doubt", None)
+        reason, tickers = doubt[1:] if doubt is not None and doubt[0] == day else (None, [])
+        self._alert(paper_clock.CLOSE_UNPRICED, paper_clock.close_unpriced_words(session, reason, tickers),
+                    ticker=tickers[0] if len(tickers) == 1 else None, session=day)
+
+    def _give_up_close(self):
+        """A close line still unwritten when the next session starts is given up: that session
+        has no close line, its number names no line, and saving goes on."""
+        tried = getattr(self, "_close_tried", None)
+        if tried is not None:
+            self._close_tried = None
+            self._account.unwritten.discard(tried)
+            self.Debug("SigmaRail v3: the last session's close was never written to the sessions index; "
+                       "that session has no close line")
+
     def _write_engine_status(self, *, force=False):
         """``engine-status.json`` in the monitor folder (#883): after each session and fill
         (``force``), and at a protection pass when it changed, so a restart writes it within a
@@ -1126,8 +1271,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if monitor is None:
             return
         try:
+            # ``saving_stopped_since``: when a result line wasn't written and the saves stopped
+            # (ADR 0161 rule 4). The key is there only from then on.
+            stopped = getattr(self, "_saving_stopped_since", None)
             fields = {"open_positions": sum(1 for holding in self.Portfolio.Values if int(holding.Quantity) != 0),
-                      "next_session": self._next_session()}
+                      "next_session": self._next_session(),
+                      **({"saving_stopped_since": stopped} if stopped is not None else {})}
             if not force and fields == getattr(self, "_engine_status", None):
                 return
             status = {"at": self._utc_stamp(), **fields}
@@ -1313,6 +1462,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if getattr(self, "_paper", False) and not self._decision_due(now):
             return None
         if self._selling(read=True):
+            self._sale_held_decision = now.date()  # still true if a start takes the sale back
             self.Log("SigmaRail v3: a stop and sell was asked for, so there is no decision")
             return None
         if getattr(self, "LiveMode", False):
@@ -1374,14 +1524,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         while (day := self._trading_day_after(day)) <= now.date():
             name = day.isoformat()
             decides = self._opening_on(day) - timedelta(minutes=DECISION_MINUTES_BEFORE_OPEN)
-            sale_waited = asked is not None and asked <= decides
+            held = getattr(self, "_sale_held_decision", None) == day  # its own event found the sale waiting
+            sale_waited = held or (asked is not None and asked <= decides)
             if day == now.date():
                 if day in self._decided_sessions or now < decides or not self._morning_splits(now):
                     return  # decided, or not yet its time
                 if self._engine_started < decides and not self._splits_unread(day):
-                    if asked is None:
+                    if asked is None and not held:
                         return  # its own event decides it
-                    sale_waited = True  # its own event found the sale waiting
+                    sale_waited = True
             self._decided_sessions.add(day)
             if (directory / f"{name}.json").exists():
                 self._index_session_file(name)
@@ -1763,6 +1914,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             order_id = -self._invalid_orders
             self._orders[order_id] = self._rejected_at_submission(order_id, intent, session, ticket)
             self._count_record_bytes(self._orders[order_id])
+            if getattr(self, "_paper", False):
+                self._emit_order(self._orders[order_id], save=True)
         else:
             self._record_intent(order_id, intent, session)
             # A submission-time rejection may already have arrived as an order event.
@@ -1914,6 +2067,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         today, protection = _as_date(self.Time), self._live_protection()
         clock = getattr(self, "_price_clock", None)
         if clock is None or clock.open != session_open:
+            self._give_up_close()
             # Nothing settled the last session: none of its orders may fill on this one's minutes.
             if protection.run(lambda: self._settle_orders(today))[0]:
                 return  # the answers to the cancels still read the last session's minutes
@@ -1926,7 +2080,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         elif due == "end":
             self._session_minutes().end()
         elif due == "settle":
-            clock.settled = protection.run(lambda: self._settle_orders(today + timedelta(days=1)))[1]
+            def settle():
+                # The last fills are in; nothing has expired yet.
+                if not self._record_close(today, clock):
+                    return False, False
+                return self._settle_orders(today + timedelta(days=1))
+            clock.settled = protection.run(settle)[1]
 
     def _opening_on(self, day):
         """``day``'s regular open in New York, from LEAN's exchange calendar; None when the exchange is closed."""
@@ -1980,6 +2139,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                                         session_open=clock.open, session_close=clock.close)
             for ticker, bars in prices.bars.items():
                 self._set_lean_minute(symbols[ticker], bars[-1])
+                clock.bars[ticker] = bars[-1]
             if prices.bars:
                 self.Portfolio.InvalidateTotalPortfolioValue()
         except Exception as exc:  # noqa: BLE001 - an error here is no answer; the next minute asks again
@@ -1987,9 +2147,43 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if error is not None and error != getattr(self, "_price_error", None):
             self.Debug(f"SigmaRail v3: {error}")  # once, however many minutes it lasts
         self._price_error = error
+        account = getattr(self, "_account", None)
+        if account is not None and clock.asked >= clock.close and error is None and not no_answer:
+            self._price_close(clock, symbols, prices.latest)
         out = self._outage().note(clock.asked, symbols, no_answer)
         if out:
             self._alert(paper_clock.PRICE_SOURCE, paper_clock.price_source_words(out))
+
+    def _price_close(self, clock, symbols, latest):
+        """ADR 0161 rule 1: the close is priced when every ticker held has its price from a bar
+        of this session. A ticker takes its last bar of the session from the answer when that is
+        later than the one this process gave LEAN, one from before this process started
+        included: its last trade is its close. That bar is LEAN's price only; it never reaches
+        the minutes orders fill on. A ticker with no bar of the session leaves the close
+        unpriced, and so does a day whose splits aren't all applied: a price in new shares must
+        never come before the split that makes them. The minute's save keeps it."""
+        def held_in_todays_shares():
+            now, actions = self._now(), getattr(self, "_actions", None)
+            if not self._morning_splits(now) or self._splits_unread(now.date()):
+                return None, ("splits_unread", [])
+            held = [ticker for ticker, symbol in symbols.items() if int(self.Portfolio[symbol].Quantity) != 0]
+            unsure = [] if actions is None or actions.record is None else sorted(filter(actions.record.blocked, held))
+            return (None, ("share_count", unsure)) if unsure else (held, None)
+        day = _as_date(self.Time).isoformat()
+        held, doubt = self._live_protection().run(held_in_todays_shares)
+        if held is not None:
+            for ticker in held:
+                bar, given = latest.get(ticker), clock.bars.get(ticker)
+                if bar is not None and (given is None or bar.start > given.start):
+                    self._set_lean_minute(symbols[ticker], bar)
+                    clock.bars[ticker] = bar
+                    self.Portfolio.InvalidateTotalPortfolioValue()
+            no_bar = sorted(ticker for ticker in held if ticker not in clock.bars)
+            if not no_bar:
+                self._account.close_priced, self._close_doubt = day, None
+                return
+            doubt = ("no_bar", no_bar)
+        self._close_doubt = (day, *doubt)  # what kept this ask from pricing the close; the session's end says the last
 
     def _judge_opens(self, symbols, bars):
         """ADR 0150 rule 3: each ticker's first price of the session against its last close, before
@@ -2045,7 +2239,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """LEAN confirmed an expired order's cancel: its index line, and its alert if it has one."""
         order_id, session, ticker = record["order_id"], record["submitted_for"], record["symbol"]
         never_filled = self._expiring_orders().pop(order_id)
-        self._append_paper_index(expired_line(record))
+        self._emit_order(record, "expired")
         if never_filled is not None and not has_filled(record):
             failing = never_filled["failing"]
             self._alert(paper_clock.NEVER_FILLED_FAILING if failing else paper_clock.NEVER_FILLED,
@@ -2693,14 +2887,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                     ticker=record["symbol"], session=executed_at.date().isoformat())
             if getattr(self, "_account", None) is not None and fill_quantity < 0:
                 self._account.note_sale(-fill_quantity * float(order_event.FillPrice), processed_at)
+            if getattr(self, "_paper", False):
+                # ADR 0099 rule 6: the record is written after each fill as well as each decision.
+                # ADR 0161 rule 4: the line first, then the save that reflects it.
+                self._emit_order(record, "fill")
             if getattr(self, "_state_key", None) is not None:
                 # ADR 0012: live state persists after each fill as well as each decision, so a
                 # restart before the next decision still counts this fill's trade (#804).
                 self._save_state()
             if getattr(self, "_paper", False):
-                # ADR 0099 rule 6: the record is written after each fill as well as each decision.
-                self._append_paper_index({"kind": "fill", "session": record["submitted_for"],
-                                          "order_id": order_id, **record["events"][-1]})
                 self._write_engine_status(force=True)
         if fill_quantity and message.startswith(ASSUMED_FILL):
             # ADR 0028 rule 4: the bar couldn't say whether this fill happened.
@@ -2712,6 +2907,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 record["unfilled"] = {"session": record["submitted_for"], **miss}
         if status == "canceled" and order_id in (getattr(self, "_expiring", None) or {}):
             self._record_expiry(record)
+        elif getattr(self, "_paper", False) and not fill_quantity and (
+                status in ("canceled", "rejected") or "order_ref" not in record):
+            # ADR 0161 rule 1: placed, cancelled or refused. A change the order answers while it
+            # still works (an update, a cancel on its way) is no new status.
+            self._emit_order(record)
         if getattr(self, "_account", None) is not None and not fill_quantity:
             self._account.save()  # placed, cancelled or refused; a fill has saved already
         self._count_record_bytes(record["events"][-1])

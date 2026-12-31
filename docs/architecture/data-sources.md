@@ -37,6 +37,24 @@ Each full daily load (`sigmarail-load --download`) also runs a rename step after
 
 The full daily load runs this step after the price rename step, under the same `--no-renames` and `--apply-renames` switches. It covers every rename not yet logged, not only the last 30 days. It first downloads the served window of the seven tables for a renamed symbol that was not fetched yet. The first move is made by hand: until a `sigmarail-fundamentals-renames --apply --approved FILE` over every rename has completed with none left for a new approval and none unfinished, the nightly step moves nothing, even with `--apply-renames`. It still downloads and loads those source rows, and reports the renames. Each completed run by hand is a row in `fundamentals_rename_runs`. A failure stops the load before populate only if rows had started to change.
 
+### Older prices after a load
+
+Each load of a `sep` or `sfp` file also puts the stored rows older than the file on the file's basis ([ADR 0131](../adr/0131-one-heal-after-the-price-load.md)). It prints `OLDER SEP ROWS` with what it changed. If a ticker is held or has a price step that no event explains, it ends with `PRICE CHECK: these tickers need a person` and still exits 0. The nightly update repeats the count and the tickers as `Price check:`, just before its last line. Those tickers are listed after every load until they are repaired or accepted.
+
+`sigmarail-price-runs` lists stopped runs, open items and saved copies, and changes nothing. With `--apply` it does one of these, holding the daily update's lock. All but `--finish` also need the owner's reason in `SIGMARAIL_OWNER_APPROVED_REBUILD`. It exits 2 when it refuses.
+
+| When | Command |
+| --- | --- |
+| A load stopped part-way | Nothing: the next load, rename or reassignment finishes it |
+| The load says that a run cannot be finished by itself, and its file is still in the data folder | `--finish RUN --file FILE --apply`. A file with other rows is refused |
+| The same, and the file is gone | `--abandon RUN --apply` puts the older rows back from the saved copy and holds their tickers. Then download and load the same dates again: the stopped load may have written only part of its file |
+| A finished run changed rows wrongly | `--restore RUN [--tickers A,B] --apply` puts back the rows it changed. It is refused for rows that were changed again since. It prints the run that undoes the restore |
+| A reported step or held ticker is right as it is | `--accept sep:TICKER:DATE --apply` stops its reports |
+
+Don't edit the `price_adjustment_*`, `price_breaks` or `*_incoming` tables by hand. After an abandon or a restore, populate the changed tickers again.
+
+`sigmarail-repair-price-steps` finds the rows that older loads left wrong. It only reads unless it has `--apply` and the owner's reason. A load's saved copy is dropped 14 days after the load, unless one of its tickers is still open; a repair's copy stays.
+
 ### Rows stored under another company's ticker
 
 Some stored SEP and SFP rows belong to an earlier company whose ticker was later given to another, and no ACTIONS rename explains them. `sigmarail-price-reassign` moves them from a list a person has reviewed ([ADR 0145](../adr/0145-misfiled-price-rows.md)). No nightly job calls it.
@@ -179,10 +197,14 @@ Not listed, so kept out:
 | `security_type_map.* for arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
 | `tickers.siccode for arq, arq_derived, art, art_derived, ary, ary_derived, broad_market_constituents, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
 | `tickers.category for arq, arq_derived, art, art_derived, ary, ary_derived, daily_fundamentals_restated, daily_metrics, daily_valuation, mrq_derived, mrt_derived, mry_derived, relative_strength_base` | Not a value: read only through the ticker gate (ADR 0135), which decides which rows exist, from today's ticker list and actions. See The ticker gate. |
+| `admitted_tickers.permaticker for screener_fundamentals_daily, screener_ownership_daily, screener_ratings_daily, screener_stage_weekly_daily` | Not a dated fact: an identifier lookup. The ticker gate's stored list gives a row's ticker its permanent identifier, the row's key. The gate is the one these views' rows already pass (ADR 0135). See The ticker gate. |
+| `admitted_tickers.ticker for screener_fundamentals_daily, screener_ownership_daily, screener_ratings_daily, screener_stage_weekly_daily` | Not a dated fact: an identifier lookup. The ticker gate's stored list gives a row's ticker its permanent identifier, the row's key. The gate is the one these views' rows already pass (ADR 0135). See The ticker gate. |
 
 ### The ticker gate
 
-Four entries in the table above are not values known by the close. They are the ticker gate's reads ([ADR 0135](../adr/0135-warrants-and-rights-held-out.md) rules 9 and 10): `admitted_tickers` decides which tickers and dates a derived table has rows for, and no value on a row comes from it. Each entry names the transforms it holds for; read by any other transform, those columns count as not listed.
+The `actions`, `security_type_map` and `tickers` entries in the table above are not values known by the close. They are the ticker gate's reads ([ADR 0135](../adr/0135-warrants-and-rights-held-out.md) rules 9 and 10): `admitted_tickers` decides which tickers and dates a derived table has rows for, and no value on a row comes from it. Each entry names the transforms it holds for; read by any other transform, those columns count as not listed.
+
+The two `admitted_tickers` entries (proposed, #1682) are an identifier lookup. Once copied to the new key, each of the four delivery views takes its key, `permaticker`, from the gate's stored list by `ticker`, and no other column. The gate is the one their rows already pass through the tables they read.
 
 The gate reads today's ticker list, security-type mapping and actions, so a past session's rows are chosen by today's answer. The kind of security was nearly always known on the day, so this is rarely look-ahead. Where it is:
 

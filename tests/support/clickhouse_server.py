@@ -8,6 +8,7 @@ a temporary folder and stops with the module. Each test takes a database of its 
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import time
@@ -106,5 +107,31 @@ def own_database(port: int, name: str) -> Iterator[Any]:
         finally:
             client.close()
             admin.command(f"DROP DATABASE {name}")
+    finally:
+        admin.close()
+
+
+def copy_tables(port: int, source: str, target: str) -> None:
+    """Give the empty database ``target`` the tables, rows and views of ``source``.
+
+    The parts are linked, not written again, and keep their order; a change in either database does not
+    reach the other. Views name their tables with the database, so their text is changed to ``target``."""
+    admin = _connect(port)
+    try:
+        # Tables first: a view is checked against the tables it reads.
+        tables = admin.query(
+            "SELECT name, engine, create_table_query FROM system.tables WHERE database = {source:String} "
+            "ORDER BY engine = 'View', name", parameters={"source": source}).result_rows
+        views = {}
+        for name, engine, ddl in tables:
+            if engine == "View":
+                views[name] = re.sub(rf"\b{source}\.", f"{target}.", ddl)
+                continue
+            if not engine.endswith("MergeTree"):
+                raise ValueError(f"{source}.{name} is a {engine} table, which this cannot copy")
+            admin.command(f"CREATE TABLE {target}.`{name}` AS {source}.`{name}`")
+            admin.command(f"ALTER TABLE {target}.`{name}` ATTACH PARTITION ALL FROM {source}.`{name}`")
+        for ddl in views.values():
+            admin.command(ddl)
     finally:
         admin.close()

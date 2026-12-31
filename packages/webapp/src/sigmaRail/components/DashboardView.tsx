@@ -1,196 +1,49 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useNavigationType, useSearchParams } from "react-router-dom";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
-import { Area, AreaChart, CartesianGrid, ChartTooltip, Line, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
-import { alertWords, fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
+import { fetchPaperDeployment, type PaperDeployment } from "../api/paperDeployments";
 import { accountFigures, holdingFacts, type Account, type HoldingFacts } from "../dashboard/accountBook";
 import { AccountsPanel, syncWords } from "../dashboard/AccountsPanel";
 import { ACCOUNT_FIGURES, LAST_SESSION } from "../dashboard/AccountsTable";
 import { keyOf } from "../dashboard/accountsView";
-import { holdingGain, returnsSinceStart, stopDistance, type AccountPoint, type Holding, type MarketRuleResult, type PendingOrder } from "../dashboard/deploymentBook";
-import { EXAMPLE_PAPER, exampleAlertWords, exampleDetail, type ExampleDeployment } from "../dashboard/exampleDeployment";
+import { BacktestsPart, IDLE_MS, LIVE_MS } from "../dashboard/BacktestsPart";
+import { useWidth } from "../dashboard/columnsByWidth";
+import { factsOf, NeedsYou, NOT_RECORDED, StrategyTable, type RecordRead, type StrategyRow } from "../dashboard/DeployedStrategies";
+import { Part, PartLine, Said, TABLE, UNKNOWN_CELL, type Heading } from "../dashboard/parts";
 import { useAccounts } from "../dashboard/useAccounts";
-import { alertsNeedingWords, performanceOf, type Performance } from "../dashboard/performance";
 import { useDeployments, useRulesRead, type RulesRead } from "../dashboard/useDeployments";
-import { axisSpanDays, formatAxisDate, formatDate, formatMoney, formatPercent } from "../lib/format";
+import { formatDate, formatPercent } from "../lib/format";
 import { NONE_APPROVED, NONE_APPROVED_LEAD, READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
-import { HIDDEN, isPrivate, ownMoney, ownShares, usePrivate } from "../lib/privacy";
+import { HIDDEN, isPrivate, ownMoney, usePrivate } from "../lib/privacy";
 import { MEASURES } from "../market/measures";
-import { Sparkline } from "../market/Sparkline";
 import type { StudioMode } from "../types";
 import { About } from "./About";
 import { DataTable, type GridColumn } from "./DataTable";
 import { PanelState, panelStatus } from "./PanelState";
-import { DeploymentMonitor, DeploymentRow } from "./PromotePanel";
+import { DeploymentMonitor } from "./PromotePanel";
 import { V3TickerQuickLook } from "./strategyV3/V3TickerQuickLook";
 import { TickerLink } from "./TickerLink";
 
-export const EXAMPLE_LABEL = "Example figures";
-export const PAPER_EXAMPLE_LEAD = "No paper deployment exists yet, so the rows below are examples.";
-export const NOT_YET = "Not available yet";
-export const ACCOUNT_NOT_SERVED = "This deployment's account value over time is not available yet.";
-export const HOLDINGS_NOT_SERVED = "This deployment's holdings, their gain and their stops are not available yet.";
+export const DEPLOYED_ABOUT = "Every deployed strategy trades on paper, with no real money.";
+export const NONE_DEPLOYED = "No strategy is deployed.";
+export const NONE_RUNNING = "No strategy is running.";
+export const VALUE_NOT_SERVED = "This strategy's value over time is not available yet.";
+export const HOLDINGS_NOT_SERVED = "This strategy's holdings are not available yet.";
+export const HOLDS_NOTHING = "This strategy holds nothing.";
 export const ORDERS_NOT_SERVED = "The next session's orders are not available yet.";
 export const RULE_RESULTS_NOT_SERVED = "Whether each rule holds is not available yet.";
 
 const UNKNOWN = "unknown";
-/** A fact the account does not give, in a table cell. */
-const UNKNOWN_CELL = "Unknown";
 const sessionDate = (value: string | null | undefined) => (value && /^\d{4}-\d{2}-\d{2}/.test(value) ? formatDate(value.slice(0, 10)) : UNKNOWN);
 
-/** One part of the page. An example part carries its label, so nobody reads it as their own figures. */
-type Heading = RefObject<HTMLHeadingElement | null>;
-
-function Part({ title, description, example = false, quiet = false, testId, heading, children }: { title: string; description?: ReactNode; example?: boolean; quiet?: boolean; testId: string; heading?: Heading; children: ReactNode }) {
-  return (
-    <Card data-testid={testId} className={`overflow-hidden p-0 shadow-none ${quiet ? "opacity-70" : ""}`}>
-      <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
-        <h3 ref={heading} tabIndex={heading ? -1 : undefined} data-testid={heading ? "opened-heading" : undefined} className="text-[13px] font-semibold outline-none">
-          {title}
-        </h3>
-        {description ? <About what={title}>{description}</About> : null}
-        {example ? (
-          <span data-testid="example-label" className="ml-auto shrink-0 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-900">
-            {EXAMPLE_LABEL}
-          </span>
-        ) : null}
-      </div>
-      {children}
-    </Card>
-  );
-}
-
-/** A part with one sentence and nothing else to show: a line, not a card. */
-const PartLine = ({ title, testId, children }: { title: string; testId: string; children: ReactNode }) => (
-  <div data-testid={testId} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12px]">
-    <h3 className="font-semibold text-ink">{title}</h3>
-    {children}
-  </div>
-);
-const Said = ({ children }: { children: ReactNode }) => <span className="text-ink-muted">{children}</span>;
-
 const NotServed = ({ children }: { children: ReactNode }) => <p className="px-3 py-2 text-[12px] text-ink-muted">{children}</p>;
-
-function AccountChart({ points }: { points: AccountPoint[] }) {
-  const data = returnsSinceStart(points);
-  const span = axisSpanDays(data[0]?.date, data[data.length - 1]?.date);
-  const percent = (value: unknown) => (typeof value === "number" ? formatPercent(value, { digits: 1, sign: "always" }) : UNKNOWN);
-  return (
-    <div className="h-56 min-w-0 p-3 sm:h-72 sm:p-4">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
-          <CartesianGrid vertical={false} {...gridDefaults} />
-          <XAxis dataKey="date" tickFormatter={(value: string) => formatAxisDate(value, span)} minTickGap={28} {...axisDefaults} />
-          <YAxis domain={["auto", "auto"]} width={52} tickFormatter={(value: number) => formatPercent(value, { digits: 0 })} {...axisDefaults} />
-          <ChartTooltip title="Return since the first session" labelFormatter={(value) => formatDate(String(value))} formatter={(value) => percent(value)} />
-          <Area type="monotone" dataKey="account" name="This deployment" stroke="#2563eb" fill="#2563eb" fillOpacity={0.1} strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line type="monotone" dataKey="spy" name="SPY" stroke="#64748b" strokeWidth={2} dot={false} isAnimationActive={false} />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-const percentOrUnknown = (value: number | null) => (value === null ? UNKNOWN : formatPercent(value, { digits: 1, sign: "always" }));
-const priceOrUnknown = (value: number | null) => (value === null ? UNKNOWN : formatMoney(value, { digits: 2 }));
-
-/** How far a holding's last price is from its stop, in words that can't be read backwards. */
-export function stopWords(holding: Holding): string {
-  if (holding.stop_price === null) return "No stop";
-  const distance = stopDistance(holding);
-  if (distance === null) return UNKNOWN;
-  const size = formatPercent(Math.abs(distance), { digits: 1 });
-  return distance >= 0 ? `${size} above its stop` : `${size} below its stop`;
-}
-
-/** With Private on there is no Shares column, in place of a column of hidden cells. */
-const deploymentHoldingColumns = (): GridColumn<Holding>[] => ALL_HOLDING_COLUMNS.filter((column) => !(isPrivate() && column.id === "quantity"));
-
-const ALL_HOLDING_COLUMNS: GridColumn<Holding>[] = [
-  { id: "symbol", label: "Symbol", accessor: (row) => row.symbol, always: true },
-  { id: "quantity", label: "Shares", accessor: (row) => row.quantity, align: "right", cell: (row) => ownShares(row.quantity, { digits: 0 }) },
-  { id: "entry", label: "Entry price", accessor: (row) => row.entry_price, align: "right", cell: (row) => priceOrUnknown(row.entry_price) },
-  { id: "last", label: "Last close", accessor: (row) => row.last_price, align: "right", cell: (row) => priceOrUnknown(row.last_price) },
-  { id: "gain", label: "Gain", accessor: (row) => holdingGain(row), align: "right", cell: (row) => percentOrUnknown(holdingGain(row)) },
-  { id: "stop", label: "Stop", accessor: (row) => row.stop_price, align: "right", cell: (row) => (row.stop_price === null ? "No stop" : priceOrUnknown(row.stop_price)) },
-  { id: "distance", label: "Distance to stop", accessor: (row) => stopDistance(row), align: "right", cell: (row) => stopWords(row) },
-  { id: "exit", label: "Exit due", accessor: (row) => row.exit_due, cell: (row) => row.exit_due ?? "None" },
-];
-
-/** An order's side and size; with Private on, the size is left out of the page. */
-const orderWords = (order: PendingOrder) => {
-  const side = order.side === "buy" ? "Buy" : "Sell";
-  return isPrivate() ? side : `${side} ${ownShares(order.quantity, { digits: 0 })} shares`;
-};
-
-const ORDER_COLUMNS: GridColumn<PendingOrder>[] = [
-  { id: "symbol", label: "Symbol", accessor: (row) => row.symbol, always: true },
-  { id: "order", label: "Order", accessor: (row) => row.side, cell: (row) => orderWords(row) },
-  { id: "type", label: "Type", accessor: (row) => row.order_type },
-  { id: "reason", label: "Why", accessor: (row) => row.reason },
-];
-
-const TABLE = { showColumnToggle: false, showDensityToggle: false, persistColumns: false, enableSorting: false } as const;
-
 
 const PERCENT = { digits: 1, sign: "always" } as const;
 /** A figure of a served series: a missing one reads Unknown, never 0. */
 const percentCell = (value: number | null) => (value === null ? UNKNOWN_CELL : formatPercent(value, PERCENT));
 const shareOf = (part: number | null, whole: number | null) => (part !== null && whole !== null && whole > 0 ? part / whole : null);
-
-/** One row of a performance table: a paper deployment. */
-type PerformanceRow = {
-  id: string;
-  name: ReactNode;
-  state: string | null;
-  /** Null while no service returns the row's value per session. */
-  performance: Performance | null;
-  alerts: ReactNode;
-};
-
-function performanceColumns(first: string): GridColumn<PerformanceRow>[] {
-  const figure = (read: (performance: Performance) => number | null) => (row: PerformanceRow) => (row.performance ? percentCell(read(row.performance)) : NOT_YET);
-  const value = (row: PerformanceRow) => {
-    if (!row.performance) return NOT_YET;
-    return row.performance.value === null ? UNKNOWN_CELL : ownMoney(row.performance.value, { digits: 0 });
-  };
-  return [
-    { id: "name", label: first, accessor: (row) => row.id, always: true, cell: (row) => row.name },
-    { id: "state", label: "State", accessor: (row) => row.state, cell: (row) => row.state ?? "" },
-    { id: "value", label: "Value", accessor: (row) => row.performance?.value, align: "right", cell: value },
-    { id: "today", label: "Today", accessor: (row) => row.performance?.today, align: "right", cell: figure((p) => p.today) },
-    { id: "since", label: "Return since start", accessor: (row) => row.performance?.since_start, align: "right", cell: figure((p) => p.since_start) },
-    { id: "spy", label: "SPY, same dates", accessor: (row) => row.performance?.spy_since_start, align: "right", cell: figure((p) => p.spy_since_start) },
-    { id: "drop", label: "Worst drop from a high", accessor: (row) => row.performance?.worst_drop, align: "right", cell: figure((p) => p.worst_drop) },
-    { id: "line", label: "Return over time", accessor: () => null, cell: (row) => (row.performance ? <Sparkline values={row.performance.line} className="text-ink-muted" /> : null) },
-    { id: "alerts", label: "Alerts", accessor: () => null, cell: (row) => row.alerts },
-  ];
-}
-
-function PerformanceTable({ rows, first, viewId, withState = true }: { rows: PerformanceRow[]; first: string; viewId: string; withState?: boolean }) {
-  // The same columns from one render to the next, so the table keeps its cells and what is in them.
-  const columns = useMemo(() => performanceColumns(first).filter((column) => withState || column.id !== "state"), [first, withState]);
-  return <DataTable rows={rows} columns={columns} viewId={viewId} getRowId={(row) => row.id} {...TABLE} />;
-}
-
-/** A name that opens something. `openKey` lets the page put the focus back on it afterwards. At phone width it is 40 px tall to tap. */
-const NameButton = ({ children, onClick, openKey, indent = false, strong = false }: { children: ReactNode; onClick: () => void; openKey: string; indent?: boolean; strong?: boolean }) => (
-  <Button
-    type="button"
-    variant="link"
-    size="sm"
-    data-open-key={openKey}
-    onClick={onClick}
-    className={`h-auto min-h-10 p-0 text-left text-[12px] sm:min-h-0 ${indent ? "ml-4" : ""} ${strong ? "font-semibold" : "font-normal"}`}
-  >
-    {children}
-  </Button>
-);
-
-const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
-
 
 /**
  * The row a page has open is in the address, so Back and a reload keep it. It is the name of a
@@ -250,100 +103,13 @@ function Page({ content, back, onBack, children }: { content: RefObject<HTMLDivE
   );
 }
 
-const detailOptions = (deploymentId: string) => ({
+// Asked for again as often as the backtest rows, so an alert or a session shows on an open page.
+const detailOptions = (deploymentId: string, live: boolean) => ({
   queryKey: ["paper-deployment", deploymentId],
   queryFn: () => fetchPaperDeployment(deploymentId),
   staleTime: 10_000,
+  refetchInterval: live ? LIVE_MS : IDLE_MS,
 });
-
-/** The alerts that need a person, across the deployments, from each deployment's own record. */
-function NeedsYou({ deployments, nameOf, onOpen }: { deployments: PaperDeployment[]; nameOf: (d: PaperDeployment) => string | undefined; onOpen: (deploymentId: string) => void }) {
-  const records = useQueries({ queries: deployments.map((d) => detailOptions(d.deployment_id)) });
-  const items = deployments.flatMap((d, i) =>
-    (records[i]?.data?.alerts ?? [])
-      .map((alert) => alertWords(alert))
-      .filter((words) => words.act)
-      .map((words, n) => ({ key: `${d.deployment_id}-${n}`, deploymentId: d.deployment_id, text: `${nameOf(d) ?? "Strategy not recorded"}: ${sentence(words.what)}` })),
-  );
-  const checking = records.some((record) => record.isPending);
-  const failed = records.some((record) => record.isError);
-  const incomplete = failed ? <Said>Alerts couldn't be loaded for every deployment, so this list may be incomplete. Reload the page to try again.</Said> : null;
-  if (items.length === 0) {
-    return (
-      <PartLine title="Needs you" testId="dashboard-needs-you">
-        {checking ? <Said>Checking your deployments' alerts…</Said> : failed ? null : <Said>No alert needs you.</Said>}
-        {incomplete}
-      </PartLine>
-    );
-  }
-  return (
-    <Part title="Needs you" testId="dashboard-needs-you">
-      <ul>
-        {items.map((item) => (
-          <li key={item.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-1 last:border-b-0">
-            <span className="min-w-0 text-[12px] text-ink">{item.text}</span>
-            <Button type="button" size="sm" variant="outline" className="h-10 sm:h-7" onClick={() => onOpen(item.deploymentId)}>
-              Open
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {incomplete ? <p className="border-t px-3 py-1 text-[12px]">{incomplete}</p> : null}
-    </Part>
-  );
-}
-
-/** A row's last and next session and the alerts that need a person, from the deployment's own record. */
-function RowFacts({ deployment }: { deployment: PaperDeployment }) {
-  const query = useQuery(detailOptions(deployment.deployment_id));
-  const detail = query.data;
-  const needing = (detail?.alerts ?? []).filter((alert) => alertWords(alert).act).length;
-  const text = !detail
-    ? query.error
-      ? "Its sessions and alerts couldn't be loaded. Reload the page to try again."
-      : "Checking its sessions and alerts…"
-    : [
-        `Last session ${sessionDate(detail.sessions?.[0]?.session)}`,
-        detail.holds_slot ? `Next session ${sessionDate(detail.next_session)}` : null,
-        alertsNeedingWords(needing),
-      ]
-        .filter(Boolean)
-        .join(" · ");
-  return (
-    <p data-testid="deployment-facts" className="px-3 pb-2 text-[10px] text-ink-muted">
-      {text}
-    </p>
-  );
-}
-
-function realRows(deployments: PaperDeployment[], nameOf: (d: PaperDeployment) => string | undefined, onOpen: (id: string) => void): PerformanceRow[] {
-  return deployments.map((d) => ({
-    id: d.deployment_id,
-    name: (
-      <div className="min-w-56 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3" data-open-key={keyOf("deployment", d.deployment_id)}>
-        <DeploymentRow deployment={d} name={nameOf(d)} selected={false} onSelect={() => onOpen(d.deployment_id)} />
-        <RowFacts deployment={d} />
-      </div>
-    ),
-    state: null,
-    performance: null,
-    alerts: null,
-  }));
-}
-
-function exampleRows(deployments: ExampleDeployment[], onOpen: (id: string) => void): PerformanceRow[] {
-  return deployments.map((d) => ({
-    id: d.deployment_id,
-    name: (
-      <NameButton openKey={keyOf("deployment", d.deployment_id)} onClick={() => onOpen(d.deployment_id)}>
-        {d.strategy}
-      </NameButton>
-    ),
-    state: d.state,
-    performance: performanceOf(d.sessions),
-    alerts: exampleAlertWords(d.alerts_needing_person),
-  }));
-}
 
 const Figure = ({ label, value }: { label: string; value: ReactNode }) => (
   <div className="min-w-0">
@@ -416,24 +182,6 @@ function DeploymentHeading({ strategy, state, heading }: { strategy: string; sta
   );
 }
 
-function ruleHoldsWords(holds: boolean | null): string {
-  if (holds === null) return "Not evaluated";
-  return holds ? "Holds" : "Does not hold";
-}
-
-function ExampleRules({ rules }: { rules: MarketRuleResult[] }) {
-  return (
-    <ul>
-      {rules.map((rule) => (
-        <li key={rule.measure} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2 last:border-b-0 sm:px-4">
-          <span className="min-w-0 text-[12px] text-ink">{rule.rule}</span>
-          <span className="text-[12px] font-medium text-ink">{ruleHoldsWords(rule.holds)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** The measures the deployment's rules read, by name. No rule is evaluated here. */
 function RulesReadList({ rules }: { rules: RulesRead }) {
   if (rules.kind === "loading" || rules.kind === "none") return <NotServed>Checking which measures its rules read…</NotServed>;
@@ -442,7 +190,7 @@ function RulesReadList({ rules }: { rules: RulesRead }) {
   if (read.length === 0) {
     return (
       <NotServed>
-        {rules.others > 0 ? `Its rules read ${rules.others} stored market ${rules.others === 1 ? "figure" : "figures"} that Studio doesn't chart yet.` : "Its rules read no market measure."}
+        {rules.others > 0 ? `Its rules read ${rules.others} stored market ${rules.others === 1 ? "figure" : "figures"} that Studio doesn't chart yet.` : "This strategy's rules read no market measure."}
       </NotServed>
     );
   }
@@ -460,58 +208,26 @@ function RulesReadList({ rules }: { rules: RulesRead }) {
   );
 }
 
-/** One real deployment: what the runner says, its start, stop, alerts and sessions, and what is not served yet. */
-function RealDetail({ deployment, name, heading }: { deployment: PaperDeployment; name: string | undefined; heading: Heading }) {
+/** One deployment: what the runner says, its start, stop, alerts and sessions, and what is not served yet. */
+function RealDetail({ deployment, name, nextSession, openPositions, heading }: { deployment: PaperDeployment; name: string | undefined; nextSession: string | null | undefined; openPositions: number | null | undefined; heading: Heading }) {
   const rules = useRulesRead(deployment);
-  const detail = useQuery(detailOptions(deployment.deployment_id)).data;
-  const positions = detail?.open_positions;
   return (
     <>
-      <DeploymentHeading heading={heading} strategy={name ?? "Strategy not recorded"} state={deployment.holds_slot ? "Running" : "Stopped"} />
+      <DeploymentHeading heading={heading} strategy={name ?? NOT_RECORDED} state={deployment.holds_slot ? "Running" : "Stopped"} />
       <Card data-testid="dashboard-selected" className="p-3 shadow-none">
-        <DeploymentMonitor deploymentId={deployment.deployment_id} summary={deployment} name={name} />
+        <DeploymentMonitor deploymentId={deployment.deployment_id} summary={deployment} name={name} headed={false} />
       </Card>
       <PartLine title="Return against SPY" testId="dashboard-account">
-        <Said>{ACCOUNT_NOT_SERVED}</Said>
+        <Said>{VALUE_NOT_SERVED}</Said>
       </PartLine>
       <PartLine title="Holdings" testId="dashboard-holdings">
-        <Said>
-          {typeof positions === "number" ? `It holds ${positions} ${positions === 1 ? "position" : "positions"}. ` : ""}
-          {HOLDINGS_NOT_SERVED}
-        </Said>
+        <Said>{openPositions === 0 ? HOLDS_NOTHING : HOLDINGS_NOT_SERVED}</Said>
       </PartLine>
-      <PartLine title={detail?.next_session ? `Orders for ${sessionDate(detail.next_session)}` : "Orders for the next session"} testId="dashboard-orders">
+      <PartLine title={nextSession ? `Orders for ${sessionDate(nextSession)}` : "Orders for the next session"} testId="dashboard-orders">
         <Said>{ORDERS_NOT_SERVED}</Said>
       </PartLine>
-      <Part title="Its market rules" testId="dashboard-rules">
+      <Part title="Market rules" testId="dashboard-rules">
         <RulesReadList rules={rules} />
-      </Part>
-    </>
-  );
-}
-
-function ExampleDetail({ deploymentId, heading }: { deploymentId: string; heading: Heading }) {
-  const found = exampleDetail(deploymentId);
-  const columns = useMemo(deploymentHoldingColumns, []);
-  if (!found) return null;
-  const { deployment, book } = found;
-  return (
-    <>
-      <DeploymentHeading heading={heading} strategy={deployment.strategy} state={deployment.state} />
-      <p data-testid="example-lead" className="px-1 text-[11px] text-ink">
-        {deployment.strategy} is an example, so every figure below is an example.
-      </p>
-      <Part example title="Return against SPY" description={`Both since the deployment's first session, ${formatDate(book.first_session)}.`} testId="example-account">
-        <AccountChart points={book.account} />
-      </Part>
-      <Part example title="Holdings" description="Gain is since entry. Distance to stop is measured from the last close." testId="example-holdings">
-        <DataTable rows={book.holdings} columns={columns} viewId="dashboard-example-holdings" getRowId={(row) => row.symbol} {...TABLE} />
-      </Part>
-      <Part example title={`Orders for ${formatDate(book.next_session)}`} testId="example-orders">
-        <DataTable rows={book.orders} columns={ORDER_COLUMNS} viewId="dashboard-example-orders" getRowId={(row) => `${row.side}-${row.symbol}`} {...TABLE} />
-      </Part>
-      <Part example title="Its market rules" testId="example-rules">
-        <ExampleRules rules={book.market_rules} />
       </Part>
     </>
   );
@@ -538,96 +254,93 @@ function AccountsPage({ asOf }: { asOf: string }) {
   );
 }
 
-/** The Dashboard: the deployed strategies, and one deployment's detail when its row is opened. No account is here. */
+/** How to deploy a first strategy: what stands in the way, or the way to Deploy. */
+function FirstDeployment({ runs, onModeChange }: { runs: Parameters<typeof usePaperReadiness>[0]; onModeChange: (mode: StudioMode) => void }) {
+  const readiness = usePaperReadiness(runs);
+  if (readiness.kind === "closed") {
+    // The runs and what each still needs are on Deploy.
+    return (
+      <>
+        <span data-testid="paper-closed" className="text-ink">
+          {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
+        </span>
+        <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm" className="h-10 sm:h-7">
+          Choose a run on Deploy
+        </Button>
+      </>
+    );
+  }
+  if (readiness.kind === "unknown") return <span data-testid="paper-closed" className="text-ink">{readiness.text}</span>;
+  if (readiness.kind === "checking") return <span data-testid="paper-checking" className="text-ink-muted">{READINESS_CHECKING}</span>;
+  return (
+    <Button type="button" onClick={() => onModeChange("deploy")} size="sm" className="h-10 sm:h-7">
+      Go to Deploy
+    </Button>
+  );
+}
+
+/**
+ * The Dashboard: the deployed strategies, running first, then the backtests that are running or
+ * waiting; one strategy's own view when its row is opened. No account is here.
+ */
 function DeploymentsPage({ onModeChange }: { onModeChange: (mode: StudioMode) => void }) {
-  // The same paper deployments, read the same way, as Deploy's monitor (#896): one status for both.
+  // The same paper deployments, read the same way, as Deploy's monitor: one status for both.
   const { query: deploymentsQuery, runsQuery, deployments, nameOf } = useDeployments();
-  const readiness = usePaperReadiness(runsQuery.data);
   const [opened, openDeployment] = useOpened("deployment");
-  // The list's first-load state (#1000); a failed refetch keeps the rows on screen.
-  const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your paper deployments" });
-  const none = deploymentsStatus.kind === "ready" && deployments.length === 0;
-  const running = deployments.filter((d) => d.holds_slot);
-  const stopped = deployments.filter((d) => !d.holds_slot);
-  const real = opened ? deployments.find((d) => d.deployment_id === opened) : undefined;
-  // The example paper rows open only while no deployment exists.
-  const example = opened && !real && none && exampleDetail(opened) ? opened : null;
+  // The list's first-load state; a failed refetch keeps the rows on screen.
+  const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your deployed strategies" });
+  // Each deployment's own record: its sessions, its positions and its alerts.
+  const read = useQueries({ queries: deployments.map((d) => detailOptions(d.deployment_id, Boolean(d.holds_slot))) });
+  const records: RecordRead[] = deployments.map((deployment, i) => ({ deployment, name: nameOf(deployment), record: read[i]?.data, failed: Boolean(read[i]?.isError) }));
+  const rowOf = ({ deployment, name, record, failed }: RecordRead): StrategyRow => ({ deployment, name, facts: factsOf(record, failed) });
+  const running = records.filter((r) => r.deployment.holds_slot).map(rowOf);
+  const stopped = records.filter((r) => !r.deployment.holds_slot).map(rowOf);
+  const real = opened ? records.find((r) => r.deployment.deployment_id === opened) : undefined;
   // A deployment named in the address before the list has loaded.
-  const waiting = opened !== null && !real && !example && deploymentsStatus.kind !== "ready";
-  const shown = real || example || waiting ? opened : null;
+  const waiting = opened !== null && !real && deploymentsStatus.kind !== "ready";
+  const shown = real || waiting ? opened : null;
   const { heading, content } = useViewFocus(waiting ? undefined : shown ? keyOf("deployment", shown) : null);
+  // The room the tables have, which is less than the window's while Learn is open.
+  const { ref: measured, width } = useWidth();
   return (
     <Page content={content} back={shown ? "All deployments" : null} onBack={() => openDeployment(null)}>
       {waiting ? (
         <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
       ) : real ? (
-        <RealDetail deployment={real} name={nameOf(real)} heading={heading} />
-      ) : example ? (
-        <ExampleDetail deploymentId={example} heading={heading} />
+        <RealDetail deployment={real.deployment} name={real.name} nextSession={real.record?.next_session} openPositions={real.record?.open_positions} heading={heading} />
       ) : (
-        <>
-      {/* Real alerts only: with no deployment there is nothing it could list. */}
-      {deployments.length > 0 ? <NeedsYou deployments={deployments} nameOf={nameOf} onOpen={openDeployment} /> : null}
+        <div ref={measured} className="space-y-2">
+          <NeedsYou records={records} onOpen={openDeployment} />
 
-      {/* Paper deployments only (ADR 0100 rule 1); the older local launcher's list is gone (#932). */}
-      {deploymentsStatus.kind === "ready" && running.length > 0 ? (
-        <Part title="Paper deployments" description="Paper deployments trade no real money." testId="dashboard-deployments-part">
-          <div data-testid="dashboard-deployments">
-            <PerformanceTable rows={realRows(running, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper" withState={false} />
-          </div>
-        </Part>
-      ) : (
-        <PartLine title="Paper deployments" testId="dashboard-deployments-part">
-          <About what="Paper deployments">Paper deployments trade no real money.</About>
-          {deploymentsStatus.kind !== "ready" ? (
-            <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
-          ) : deployments.length > 0 ? (
-            <Said>No paper deployment is running.</Said>
+          {deploymentsStatus.kind === "ready" && running.length > 0 ? (
+            <Part title="Deployed strategies" description={DEPLOYED_ABOUT} testId="dashboard-deployments-part">
+              <div data-testid="dashboard-deployments">
+                <StrategyTable rows={running} width={width} onOpen={openDeployment} viewId="dashboard-paper" />
+              </div>
+            </Part>
           ) : (
-            <>
-              <Said>No paper deployment yet.</Said>
-              {readiness.kind === "closed" ? (
-                // The runs and what each still needs are on Deploy (#949 point 2).
-                <>
-                  <span data-testid="paper-closed" className="text-ink">
-                    {readiness.text === NONE_APPROVED ? NONE_APPROVED_LEAD : readiness.text}
-                  </span>
-                  <Button type="button" onClick={() => onModeChange("deploy")} variant="outline" size="sm" className="h-10 sm:h-7">
-                    Choose a run on Deploy
-                  </Button>
-                </>
-              ) : readiness.kind === "unknown" ? (
-                <span data-testid="paper-closed" className="text-ink">{readiness.text}</span>
-              ) : readiness.kind === "checking" ? (
-                <span data-testid="paper-checking" className="text-ink-muted">{READINESS_CHECKING}</span>
+            <PartLine title="Deployed strategies" testId="dashboard-deployments-part">
+              <About what="Deployed strategies">{DEPLOYED_ABOUT}</About>
+              {deploymentsStatus.kind !== "ready" ? (
+                <PanelState size="inline" testId="dashboard-deployments-state" status={deploymentsStatus} />
+              ) : deployments.length > 0 ? (
+                <Said>{NONE_RUNNING}</Said>
               ) : (
-                <Button type="button" onClick={() => onModeChange("deploy")} size="sm" className="h-10 sm:h-7">
-                  Go to Deploy
-                </Button>
+                <>
+                  <Said>{NONE_DEPLOYED}</Said>
+                  <FirstDeployment runs={runsQuery.data} onModeChange={onModeChange} />
+                </>
               )}
-            </>
+            </PartLine>
           )}
-        </PartLine>
-      )}
-      {stopped.length > 0 ? (
-        <Part quiet title="Stopped paper deployments" testId="dashboard-stopped">
-          <PerformanceTable rows={realRows(stopped, nameOf, openDeployment)} first="Deployment" viewId="dashboard-paper-stopped" withState={false} />
-        </Part>
-      ) : null}
+          {stopped.length > 0 ? (
+            <Part quiet title="Stopped" testId="dashboard-stopped">
+              <StrategyTable stopped rows={stopped} width={width} onOpen={openDeployment} viewId="dashboard-paper-stopped" />
+            </Part>
+          ) : null}
 
-      {none ? (
-        // Example rows only while no deployment exists: once one does, its row says what is not available.
-        <>
-          <p data-testid="paper-example-lead" className="px-1 text-[11px] text-ink">{PAPER_EXAMPLE_LEAD}</p>
-          <Part example title="Example paper deployments" testId="example-paper">
-            <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => d.running), openDeployment)} first="Deployment" viewId="dashboard-example-paper" />
-          </Part>
-          <Part example quiet title="Example stopped paper deployments" testId="example-stopped">
-            <PerformanceTable rows={exampleRows(EXAMPLE_PAPER.filter((d) => !d.running), openDeployment)} first="Deployment" viewId="dashboard-example-stopped" />
-          </Part>
-        </>
-      ) : null}
-        </>
+          <BacktestsPart width={width} />
+        </div>
       )}
     </Page>
   );

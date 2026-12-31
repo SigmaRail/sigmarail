@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A pull request the App opened holds only the App's commits (ADR 0151, rules 7 and 8; #1590).
+"""A pull request the App opened holds only the App's and the owner's commits (ADR 0151, rules 7 and 8; #1590).
 
     PR_NUMBER=... REPOSITORY=owner/name GITHUB_TOKEN=... python3 scripts/check_pr_authorship.py
 
@@ -7,8 +7,8 @@ CI's `authorship` job runs this on the merge commit GitHub builds for a pull req
 base and HEAD^2 the pull request, so HEAD^1..HEAD^2 is what it adds. Commits already on main,
 including those a merge from main brought in, are not in that range.
 
-- Opened by the `sigmarail` App: passes when the App is the author of every commit and no message
-  has a co-author line. GitHub may be the committer.
+- Opened by the `sigmarail` App: passes when the App or the owner is the author of every commit and no
+  message has a co-author line. A cloud session commits as the owner. GitHub may be the committer.
 - Anyone else's: passes, a cloud session's included, which acts as the person who started it.
 
 If GitHub can't be read, the check fails. Standard library only: the job installs nothing first.
@@ -29,8 +29,9 @@ import urllib.request
 LAST_UNCHECKED_PR = 1599
 
 APP_USER_ID = 374387117
+OWNER_USER_ID = 755549
 # GitHub's own address for a user begins with the user id, which a rename keeps.
-APP_EMAIL = re.compile(rf"{APP_USER_ID}\+[^@\s]+@users\.noreply\.github\.com")
+ALLOWED_EMAIL = re.compile(rf"(?:{APP_USER_ID}|{OWNER_USER_ID})\+[^@\s]+@users\.noreply\.github\.com")
 CO_AUTHOR = re.compile(r"^\s*co-authored-by\s*:", re.IGNORECASE | re.MULTILINE)
 TRIES = 3
 
@@ -77,8 +78,8 @@ def commits() -> list[tuple[str, str, str, str]]:
 def problems(added: list[tuple[str, str, str, str]]) -> list[str]:
     found = []
     for sha, name, email, message in added:
-        if not APP_EMAIL.fullmatch(email):
-            found.append(f"- {sha[:12]} is authored by {name}, not the App")
+        if not ALLOWED_EMAIL.fullmatch(email):
+            found.append(f"- {sha[:12]} is authored by {name}, not the App or the owner")
         if CO_AUTHOR.search(message):
             found.append(f"- {sha[:12]} has a co-author line")
     return found
@@ -105,10 +106,10 @@ def main() -> int:
         return 1
     found = problems(added)
     if found:
-        print("This pull request was opened by the sigmarail App, so the App must be the author of every commit "
+        print("This pull request was opened by the sigmarail App, so the App or the owner must be the author of every commit "
               "and no message may have a co-author line (ADR 0151, rule 7):", *found, REMEDY, sep="\n")
         return 1
-    print(f"Opened by the sigmarail App, which wrote all {len(added)} of its commits: passes.")
+    print(f"Opened by the sigmarail App; it or the owner wrote all {len(added)} of its commits: passes.")
     return 0
 
 

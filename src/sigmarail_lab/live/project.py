@@ -37,7 +37,8 @@ ALGORITHM_TYPE = "SigmaRailV3Algorithm"
 
 
 class DeploymentSetupError(RuntimeError):
-    """A deployment can't be staged: its record lacks what the paper run spec needs."""
+    """A deployment can't be prepared to run: its record lacks what the paper run spec needs, or its
+    saved run package can't be read."""
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,18 @@ class DeploymentFolder:
         return self.project / RUN_PACKAGE_FILE
 
     def package(self) -> dict[str, Any] | None:
+        """The run package the deployment was staged with, or None before that. Raises
+        :class:`DeploymentSetupError` for one that is there and isn't a run package any more."""
         if not self.package_path.is_file():
             return None
-        return json.loads(self.package_path.read_text(encoding="utf-8"))
+        try:
+            package = json.loads(self.package_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise DeploymentSetupError(f"{RUN_PACKAGE_FILE} can't be read: {exc}") from exc
+        hashes = package.get("hashes") if isinstance(package, dict) else None
+        if not isinstance(hashes, dict) or not isinstance(hashes.get("package"), str):
+            raise DeploymentSetupError(f"{RUN_PACKAGE_FILE} can't be read: it has no package hash")
+        return package
 
 
 def deployment_folder(root: Path, deployment_id: str) -> DeploymentFolder:

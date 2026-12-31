@@ -44,6 +44,7 @@ def populator(monkeypatch):
 
     class Driver:
         results = []
+        restamped = {}
 
         def __init__(self, *args, **kwargs):
             pass

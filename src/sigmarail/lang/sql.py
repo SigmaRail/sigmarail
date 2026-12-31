@@ -105,18 +105,18 @@ def _typed(value: bool | float | str) -> tuple[str, bool | float | str]:
 
 @dataclass
 class HistorySeries:
-    """How history nodes (ADR 0039) read each ticker's own sessions in the query compiler.
+    """How history nodes (ADR 0039) read each stock's own sessions in the query compiler.
 
-    The rows being lowered are one ticker's screener sessions in date order, through the
-    data date. ``ticker`` and ``date`` partition and order them; ``session`` numbers them
-    1, 2, ... from the first session read, and ``total`` is the ticker's number of sessions
+    The rows being lowered are one stock's screener sessions in date order, through the
+    data date. ``stock`` and ``date`` partition and order them; ``session`` numbers them
+    1, 2, ... from the first session read, and ``total`` is the stock's number of sessions
     read, which is the data date's ``session``. ``sessions`` resolves a node's ``sessions``
     to a whole number. ``computed`` maps :func:`history_key` of a nested history node to the
     column an earlier step computed it into. ``latest`` holds the keys of nodes that only the
     data date's row reads.
     """
 
-    ticker: exp.Expression
+    stock: exp.Expression
     date: exp.Expression
     session: exp.Expression
     total: exp.Expression
@@ -401,11 +401,11 @@ class _Frame:
         """Aggregate ``name`` over the frame, of rows where ``only`` holds when given."""
         if self.latest:
             cond = self._inside() if only is None else exp.and_(self._inside(), _paren(only.copy()))
-            return exp.Window(this=_fn(f"{name}If", *args, cond), partition_by=[self.series.ticker.copy()])
+            return exp.Window(this=_fn(f"{name}If", *args, cond), partition_by=[self.series.stock.copy()])
         func = _fn(name, *args) if only is None else _fn(f"{name}If", *args, only)
         return exp.Window(
             this=func,
-            partition_by=[self.series.ticker.copy()],
+            partition_by=[self.series.stock.copy()],
             order=exp.Order(expressions=[exp.Ordered(this=self.series.date.copy(), desc=False)]),
             spec=exp.WindowSpec(kind="ROWS", start=self.preceding.copy(), start_side="PRECEDING", end="CURRENT ROW"),
         )
@@ -433,7 +433,7 @@ def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
         # The one row ``sessions`` before the data date; any() of a NULL alone is NULL.
         at = exp.EQ(this=exp.Add(this=frame.series.session.copy(), expression=frame.preceding.copy()),
                     expression=frame.series.total.copy())
-        value = exp.Window(this=_fn("anyIf", of, at), partition_by=[frame.series.ticker.copy()])
+        value = exp.Window(this=_fn("anyIf", of, at), partition_by=[frame.series.stock.copy()])
     else:
         value = frame.agg("lagInFrame", of, frame.preceding)
     return frame.when(frame.enough(), value)

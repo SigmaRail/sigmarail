@@ -80,6 +80,9 @@ def test_several_tickers_bars_come_from_one_call():
     assert prices == MinutePrices(bars={
         "AAPL": (MinuteBar("AAPL", _at(15, 0), 100.0, 102.0, 99.5, 101.5, 1200.0),),
         "BRK.B": (MinuteBar("BRK.B", _at(14, 58), 100.0, 102.0, 99.5, 100.25, 1200.0),),
+    }, latest={
+        "AAPL": MinuteBar("AAPL", _at(15, 0), 100.0, 102.0, 99.5, 101.5, 1200.0),
+        "BRK.B": MinuteBar("BRK.B", _at(14, 58), 100.0, 102.0, 99.5, 100.25, 1200.0),
     })
     [request] = alpaca.requests
     url = urllib.parse.urlsplit(request.full_url)

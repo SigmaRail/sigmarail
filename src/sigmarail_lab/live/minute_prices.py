@@ -75,9 +75,14 @@ class MinutePrices:
 
     The tickers named in the other fields have no new price: ``unreadable``, whose bar came but
     couldn't be read; ``refused``, which can't be asked for; and ``unanswered``, whose request
-    failed or was never made. The rest of the tickers were answered for, with or without a new bar."""
+    failed or was never made. The rest of the tickers were answered for, with or without a new bar.
+
+    ``latest`` is each ticker's latest finished bar of the session in this answer, new or not: one
+    that finished before this source started is there too. It is the ticker's last trade of the
+    session so far, a price to value shares at and never a minute to fill an order on."""
 
     bars: Mapping[str, tuple[MinuteBar, ...]] = field(default_factory=dict)
+    latest: Mapping[str, MinuteBar] = field(default_factory=dict)
     unreadable: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
     unanswered: tuple[str, ...] = ()
@@ -205,6 +210,7 @@ class MinutePriceSource:
         groups = known.groups(well_formed)
         held: list[str] | None = None  # while tickers are tried alone, the group refused before them
         bars: dict[str, tuple[MinuteBar, ...]] = {}
+        in_session_latest: dict[str, MinuteBar] = {}
         unreadable: set[str] = set()
         alone: dict[str, int] = {}  # each ticker refused by itself, and the HTTP status
         accepted = False
@@ -257,6 +263,8 @@ class MinutePriceSource:
                     continue
                 in_session = session_open <= bar.start and bar.end <= session_close
                 finished_since_start = self._started < bar.end <= asked
+                if in_session and bar.end <= asked:
+                    in_session_latest[ticker] = bar
                 seen = self._seen.get(ticker)
                 if in_session and finished_since_start and (seen is None or bar.start > seen):
                     self._seen[ticker] = bar.start
@@ -281,7 +289,7 @@ class MinutePriceSource:
         def named(some: set[str]) -> tuple[str, ...]:
             return tuple(ticker for ticker in wanted if ticker in some)
 
-        return MinutePrices(bars=bars, unreadable=named(unreadable), refused=named(refused),
+        return MinutePrices(bars=bars, latest=in_session_latest, unreadable=named(unreadable), refused=named(refused),
                             unanswered=named(unanswered), error="; ".join(errors) or None)
 
     def _latest(self, tickers: list[str], timeout: float) -> dict[str, Any]:

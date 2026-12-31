@@ -54,13 +54,13 @@ function deployment(over: Partial<PaperDeployment> = {}): PaperDeployment {
     starting_cash: 100000,
     account_type: "cash",
     // A running deployment's served states; each test sets those of its own case (ADR 0103 rule 2).
-    // No sale is served for a simulated account until #1582; the sale's own tests set can_sell.
     holds_slot: true,
     ended: false,
     holds_account: false,
     sale_pending: false,
     can_start: true,
-    can_sell: false,
+    can_sell: true,
+    sell_refused: null,
     ...over,
   };
 }
@@ -314,6 +314,9 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     const monitor = await screen.findByTestId("deployment-monitor");
     expect(within(monitor).getByTestId("deployment-version")).toHaveTextContent(/^version saved 10 Dec 2026, 23:26$/);
     expect(within(monitor).getByTestId("id-badge-version")).toHaveTextContent(/^Versionabcdef01Copy$/);
+    // The ids are for support: they sit at the card's end, after everything a person reads.
+    expect(within(monitor).getByTestId("deployment-support").textContent).toMatch(/^For supportVersionabcdef01CopyDeployment/);
+    expect(monitor.lastElementChild).toBe(within(monitor).getByTestId("deployment-support"));
     expect(monitor.textContent).not.toMatch(/version #/);
   });
 
@@ -357,20 +360,25 @@ describe("Monitor and stop a paper deployment (#883)", () => {
             { at: ago(9), source: "runner", kind: "correction", ticker: null, session: null, message: "fp changed for 2026-12-09" },
           ],
           skipped_sessions: [{ session: "2026-12-11", reason: "capture/2026-12-10.json is missing" }],
+          sessions: [{ session: "2026-12-11", skipped: true, reason: "capture/2026-12-10.json is missing", record: null }],
         }),
       ],
     });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getAllByTestId("deployment-alert")).toHaveLength(2));
     const [skip, correction] = within(monitor).getAllByTestId("deployment-alert");
-    expect(skip).toHaveTextContent("Skipped 11 Dec 2026: that day's members file was missing");
+    expect(skip).toHaveTextContent("11 Dec 2026 was skipped: that day's members file was missing.");
     expect(skip).toHaveTextContent("No new orders that session; protective stops kept.");
     expect(skip).toHaveTextContent("Nothing to do.");
     expect(correction).toHaveTextContent("A person should look at this.");
-    const skipped = within(monitor).getByTestId("deployment-skipped");
-    expect(skipped).toHaveTextContent("Skipped sessions (1)");
-    expect(skipped).toHaveTextContent("A skipped session places no new orders. Protective stops stay in place, and can sell while the engine is running.");
-    expect(skipped).toHaveTextContent("11 Dec 2026: that day's members file was missing");
+    // One list of sessions: the skipped one is a line in it, and what a skip leaves in place is behind its "?".
+    expect(within(monitor).queryByTestId("deployment-skipped")).toBeNull();
+    expect(monitor.textContent).not.toMatch(/Skipped sessions/);
+    const sessions = within(monitor).getByTestId("deployment-sessions");
+    expect(within(sessions).getByTestId("session-line").textContent).toBe("11 Dec 2026 was skipped: that day's members file was missing.");
+    expect(within(sessions).queryByTestId("about-text")).toBeNull();
+    fireEvent.click(within(sessions).getByRole("button", { name: "About skipped sessions" }));
+    expect(within(sessions).getByTestId("about-text").textContent).toBe("A skipped session places no new orders. Protective stops stay in place and can sell while the deployment is running.");
     expect(monitor.textContent).not.toMatch(/ADR|session_skipped|capture\//);
   });
 
@@ -381,7 +389,7 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(within(monitor).queryByText("No alerts.")).toBeNull();
   });
 
-  it("Stop and Stop and sell everything each ask on their own before the request", async () => {
+  it("Stop and Stop and sell each ask on their own before the request", async () => {
     const running = deployment({ open_positions: 3, can_sell: true });
     jest.mocked(paper.requestDeployment).mockResolvedValue({ ok: true, deployment: { ...running, requested_action: "stop" } });
     renderPanel({ deployments: [running] });
@@ -395,12 +403,12 @@ describe("Monitor and stop a paper deployment (#883)", () => {
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop", deploymentId: running.deployment_id }),
     );
     expect(await screen.findByTestId("stop-outcome")).toHaveTextContent("Stop requested. The runner stops it, and nothing is sold.");
-    fireEvent.click(screen.getByRole("button", { name: "Stop and sell everything" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop and sell" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("sell every position in this paper account at market");
     // The backend refuses a second deployment on one account (#917 review 2), so none is named.
     expect(screen.getByTestId("stop-confirm")).not.toHaveTextContent("any other deployment");
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent("This deployment last reported 3 positions of its own. The sale also sells any other position in the account.");
-    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell everything" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop and sell" }));
     await waitFor(() =>
       expect(paper.requestDeployment).toHaveBeenCalledWith({ action: "stop_and_liquidate", deploymentId: running.deployment_id }),
     );
@@ -461,22 +469,24 @@ describe("Monitor and stop a paper deployment (#883)", () => {
     expect(screen.queryByRole("button", { name: /^(Stop and sell|Sell)/ })).toBeNull();
   });
 
-  it("offers no sale the server doesn't serve, running or ended, and says so under the buttons (#1576)", async () => {
-    const ended = deployment({ deployment_id: "dep-ended", runner_status: "failed", open_positions: 2, holds_slot: false, ended: true });
-    renderPanel({ deployments: [deployment({ open_positions: 3 }), ended] });
-    const note = "Stop sells nothing. Selling everything from here isn't available yet.";
+  it("offers no sale the server doesn't serve, running or ended, and says the served reason under the buttons (#1576, #1665)", async () => {
+    const refused = (code: string, message: string) => ({ can_sell: false, sell_refused: { code, message } });
+    const notAllowed = "Stop sells nothing. Only someone who may run this strategy can stop and sell its deployment.";
+    const alreadySold = "This deployment's positions were already sold. Stop sells nothing.";
+    const ended = deployment({ deployment_id: "dep-ended", runner_status: "liquidated", holds_slot: false, ended: true, ...refused("already_sold", alreadySold) });
+    renderPanel({ deployments: [deployment({ open_positions: 3, ...refused("not_allowed", notAllowed) }), ended] });
     const controls = await screen.findByTestId("deployment-controls");
     expect(within(controls).getAllByRole("button").map((button) => button.textContent)).toEqual(["Stop"]);
-    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(note);
+    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(notAllowed);
     cleanup();
     renderPanel({ deployments: [ended] });
     expect(within(await screen.findByTestId("deployment-controls")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Start again"]);
-    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(note);
+    expect(screen.getByTestId("deployment-controls-note").textContent).toBe(alreadySold);
   });
 
   it("with no positions of its own, the sale confirm still says it sells every position in the account (#909)", async () => {
     renderPanel({ deployments: [deployment({ open_positions: 0, can_sell: true })] });
-    fireEvent.click(await screen.findByRole("button", { name: "Stop and sell everything" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop and sell" }));
     expect(screen.getByTestId("stop-confirm")).toHaveTextContent(
       "This deployment last reported no positions of its own. The sale still sells every position in the account.",
     );
@@ -630,7 +640,7 @@ describe("The engine's report and each session's record (#883)", () => {
     renderPanel({ deployments: [deployment({ open_positions: 2, next_session: "2026-12-11" })] });
     const monitor = await screen.findByTestId("deployment-monitor");
     await waitFor(() => expect(within(monitor).getByTestId("open-positions")).toHaveTextContent("2"));
-    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, after that day's data loads");
+    expect(within(monitor).getByTestId("next-session")).toHaveTextContent("11 Dec 2026, 09:00 ET, on the data of the session before");
   });
 
   it("says unknown, not zero, when the engine hasn't reported", async () => {
@@ -659,12 +669,12 @@ describe("The engine's report and each session's record (#883)", () => {
     const sessions = await screen.findByTestId("deployment-sessions");
     expect(sessions).toHaveTextContent("Sessions, newest first (2)");
     const [decided, skipped] = within(sessions).getAllByTestId("session-line");
-    expect(skipped).toHaveTextContent("10 Dec 2026: skipped, that day's market data hadn't loaded");
-    fireEvent.click(within(decided).getByRole("button", { name: "Members and orders" }));
+    expect(skipped.textContent).toBe("10 Dec 2026 was skipped: that day's market data hadn't loaded.");
+    fireEvent.click(within(decided).getByRole("button", { name: "Stocks chosen and orders" }));
     const record = await within(decided).findByTestId("session-record");
-    expect(record).toHaveTextContent("Members (1): AAPL");
+    expect(record).toHaveTextContent("Stocks chosen (1): AAPL");
     expect(within(record).getByTestId("session-unreadable")).toHaveTextContent("The record of 2026-12-09 can't be read: missing");
-    expect(record).toHaveTextContent("Orders placed at the decision (1)Buy 120 AAPL, at the open, submitted");
+    expect(record).toHaveTextContent("Orders placed (1)Buy 120 AAPL, at the open, submitted");
     expect(paper.fetchPaperSession).toHaveBeenCalledWith({ run: `paper:${deployment().deployment_id}`, from: "2026-12-11", to: "2026-12-11" });
   });
 
@@ -675,7 +685,7 @@ describe("The engine's report and each session's record (#883)", () => {
         sessions: [{ session: "2026-12-11", skipped: false, reason: null, record: { run: "paper:x", from: "2026-12-11", to: "2026-12-11" } }] })],
     });
     const line = await screen.findByTestId("session-line");
-    fireEvent.click(within(line).getByRole("button", { name: "Members and orders" }));
+    fireEvent.click(within(line).getByRole("button", { name: "Stocks chosen and orders" }));
     expect(await within(line).findByText("This session's record can't be opened yet.")).toBeTruthy();
     expect(within(line).queryByRole("button")).toBeNull();
   });

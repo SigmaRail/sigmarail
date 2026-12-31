@@ -9,6 +9,7 @@ import os
 import re
 import zipfile
 from datetime import datetime, timedelta, date
+from functools import partial
 from pathlib import Path
 from typing import Optional, Callable, Dict, Any, List, Sequence, Set, Tuple
 import pandas as pd
@@ -31,8 +32,15 @@ from sigmarail.sharadar_client import (
     read_vendor_csv,
     write_vendor_csv,
 )
-from sigmarail.heal_price_breaks import edges_in_downloads, heal_load_edges
-from sigmarail.splice_price_history import HOLD_DIR, PRICE_TABLES
+from sigmarail.price_adjustment import (
+    PRICE_TABLES,
+    Report,
+    check_joins,
+    check_recent,
+    finish_open_runs,
+    load_prices,
+    price_writer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +205,8 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
         return {}
 
 
-#: The downloaded files of each table, plain or gzipped.
+#: The downloaded files of each table, plain or gzipped, in the order they load. ``actions`` comes before the prices,
+#: whose adjustments are checked against it (ADR 0131).
 FILE_PATTERNS = {
     "SHARADAR_ACTIONS_*.csv*": "actions",
     "SHARADAR_DAILY_*.csv*": "daily",
@@ -248,6 +257,9 @@ class DataLoader:
         data_cfg = get_data_config()
         relative_data_dir = data_cfg.root or "data"
         self.data_dir = project_root / relative_data_dir
+        # ADR 0131: what each sep/sfp file did to the older rows, and whether its steps are checked.
+        self.price_reports: List[Tuple[str, Report]] = []
+        self.check_prices = True
         sharadar = get_sharadar_config()
         self.api_key = sharadar.api_key
         self.base_url = sharadar.base_url
@@ -581,6 +593,15 @@ class DataLoader:
                 logger.info("Tables with many partitions detected - will adjust ClickHouse settings for optimal performance")
                 adjust_clickhouse_settings_for_large_imports()
 
+            # What a stopped load left is finished even when no price file came today.
+            for table in sorted(PRICE_TABLES):
+                if allowed_tables is None or table in allowed_tables:
+                    try:
+                        _keep(self, table, finish_open_runs(self.client, table, check=self.check_prices))
+                    except Exception as e:
+                        logger.error("The stopped load of %s could not be finished: %s", table, _redact_sensitive_text(e))
+                        failed_files += 1
+
             # Load each file pattern
             for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
@@ -620,7 +641,8 @@ class DataLoader:
 
                     try:
                         logger.info(f"  - Starting database load for {rel_path}")
-                        if not load_single_csv(str(rel_path), table_name_lower):
+                        load_file = partial(load_price_file, self) if table_name_lower in PRICE_TABLES else load_single_csv
+                        if not load_file(str(rel_path), table_name_lower):
                             logger.error(f"Failed to load {rel_path}")
                             failed_files += 1
                             # Continue with other files but track the failure
@@ -911,6 +933,40 @@ def report_row_owners(
     return True
 
 
+def _keep(loader: "DataLoader", table: str, report: Report) -> None:
+    """Print what happened to the table's older rows, and keep it for the exit code."""
+    if report.adjusted or report.problems:
+        print(report.text(table), flush=True)
+    loader.price_reports.append((table, report))
+
+
+def load_price_file(loader: "DataLoader", path: str, table: str) -> bool:
+    """Load one SEP or SFP file and put its tickers' older rows on the vendor's basis (ADR 0131)."""
+    report = load_prices(loader.client, table, path, load_single_csv, check=loader.check_prices)
+    _keep(loader, table, report)
+    return report.loaded
+
+
+def price_problems(loader: "DataLoader") -> Dict[str, Report]:
+    """Check the last days' steps, and give each table's held tickers and open breaks, earlier loads' too."""
+    found: Dict[str, Report] = {}
+    for table in sorted({table for table, _ in loader.price_reports}):
+        total = Report()
+        for kept, report in loader.price_reports:
+            if kept == table:
+                total.add(report)
+        now = check_recent(loader.client, table)
+        # What this load found and has since closed, as a later file or a rename did, is no longer a problem.
+        standing = set(now.problems)
+        total.held = [x for x in total.held if x in standing]
+        total.new_breaks = [x for x in total.new_breaks if x in standing]
+        total.open_breaks = []
+        total.add(now)
+        if total.problems:
+            found[table] = total
+    return found
+
+
 def apply_new_renames(
     loader: "DataLoader",
     *,
@@ -930,7 +986,7 @@ def apply_new_renames(
     are reported, not forced. Any failure raises RenameStepError, saying
     whether rows had started loading.
     """
-    from sigmarail.price_renames import PriceRenamer, report
+    from sigmarail.price_renames import PriceRenamer, last_moved_dates, report
 
     inserted = False
     try:
@@ -952,7 +1008,7 @@ def apply_new_renames(
                     continue
                 fetched += count
                 inserted = True
-                if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
+                if not load_price_file(loader, str(path.relative_to(loader.data_dir)), table.lower()):
                     raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
                 _record_windows(loader, path, today)
             if not fetched:
@@ -963,7 +1019,15 @@ def apply_new_renames(
         symbols = {r.old for r in renames} | {r.new for r in renames}
         if apply:
             inserted = True  # the renamer writes from here on
-        results = renamer.run(renames=renames, tickers=symbols)
+            with price_writer(loader.client):
+                for table in sorted(PRICE_TABLES):  # a run left open would write its saved rows back over the moved ones
+                    _keep(loader, table, finish_open_runs(loader.client, table, check=loader.check_prices))
+                results = renamer.run(renames=renames, tickers=symbols)
+        else:
+            results = renamer.run(renames=renames, tickers=symbols)
+        if apply and loader.check_prices:
+            for table in sorted(PRICE_TABLES):
+                _keep(loader, table, check_joins(loader.client, table, last_moved_dates(results, table)))
     except RenameStepError:
         raise
     except Exception as e:
@@ -1231,8 +1295,8 @@ def main() -> int:
         '--no-heal',
         action='store_true',
         help=(
-            'Skip the post-load heal: sep/sfp rows older than each ticker\'s oldest loaded row '
-            'stay on their stored basis'
+            'Skip the check for unexplained price steps after the load. The older sep/sfp rows are always '
+            'put on the vendor\'s basis (ADR 0131)'
         ),
     )
 
@@ -1280,6 +1344,7 @@ def main() -> int:
 
         # Create data loader instance
         loader = DataLoader()
+        loader.check_prices = not args.no_heal
 
         if args.tables:
             requested = {part.upper() for value in args.tables for part in value.split(',') if part.strip()}
@@ -1426,30 +1491,18 @@ def main() -> int:
                 failed_steps.append(f"the fundamentals rename step failed: {e}")
                 logger.warning("The fundamentals rename step changed nothing; continuing so populate runs.")
 
-        # The one rescale of stored bars, after every sep/sfp download (the renamed
-        # symbols' too) is loaded and before populate: at each ticker's oldest row in
-        # the load, a seam to the stored rows before it is closed by scaling only
-        # those older rows. A failure stops here, so populate does not run.
-        if not args.no_heal:
+        # ADR 0131: the older rows were rescaled as each sep/sfp file loaded. This looks for a step no event
+        # explains. One ticker's problem is reported and does not stop the others' night: the exit code stays 0.
+        price_check = price_summary = ""
+        if loader.check_prices:
             try:
-                load_edges = edges_in_downloads(loader.data_dir, tables=args.tables)
+                problems = price_problems(loader)
+                price_check = "\n".join(r.text(table) for table, r in problems.items())
+                tickers = sorted({t for r in problems.values() for t in r.tickers})
+                price_summary = f"{len(tickers)} ticker(s) need a person: {', '.join(tickers)}"
             except Exception as e:
-                print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
-                logger.error("Could not read the sep/sfp downloads' edges; the load stops: %s",
-                             _redact_sensitive_text(e))
-                return 1
-            for table, edges in load_edges.items():
-                if not edges:
-                    continue
-                try:
-                    heal_load_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
-                except Exception as e:
-                    print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
-                    logger.error(
-                        "Healing %s after the load failed; rows older than the load may be on the "
-                        "previous basis: %s", table, _redact_sensitive_text(e),
-                    )
-                    return 1
+                price_check = f"The check itself failed: {_redact_sensitive_text(e)}"
+                price_summary = "the check itself failed: see the load's output"
 
         # ADR 0142 rule 2: which security held which ticker, from the lists and prices just loaded.
         not_due = ticker_identity_not_due(args, failed_downloads)
@@ -1484,6 +1537,16 @@ def main() -> int:
                 "successful files were loaded, but downstream populate must not run."
             )
             return 1
+
+        if price_check:
+            message = (
+                "PRICE CHECK: these tickers need a person. The load is complete and populate goes on; every load reports "
+                "them until each is repaired (sigmarail-repair-price-steps) or accepted (sigmarail-price-runs --accept).\n"
+                + price_check)
+            print(message, flush=True)
+            logger.error(message)
+            # scripts/daily-update.sh repeats this line in the night's final summary.
+            print(f"PRICE CHECK SUMMARY: {price_summary}", flush=True)
 
         logger.info("SigmaRail load process completed successfully!")
         return 0

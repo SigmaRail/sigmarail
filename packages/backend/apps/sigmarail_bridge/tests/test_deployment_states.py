@@ -29,6 +29,17 @@ def _states(deployment_id, user):
     return {key: fields[key] for key in STATES}
 
 
+ALREADY_SOLD = {"code": "already_sold",
+                "message": "This deployment's positions were already sold. Stop sells nothing."}
+NOT_ALLOWED = {"code": "not_allowed", "message": (
+    "Stop sells nothing. Only someone who may run this strategy can stop and sell its deployment.")}
+
+
+def _sell_refused(deployment_id, user):
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    return deployment_fields(row, user)["sell_refused"]
+
+
 def _would_pass(setup, user, deployment_id, action):
     """Whether the request passes, then undone: the request checks are the served answer's."""
     with transaction.atomic():
@@ -71,6 +82,7 @@ def test_a_sale_is_pending_until_the_runner_reports_on_it(setup, runner_status, 
                                              "sale_pending": pending, "can_start": True,
                                              # A sale that is done can't be asked for again; any other can.
                                              "can_sell": runner_status != statuses.LIQUIDATED}
+    assert _sell_refused(deployment_id, setup.user) == (ALREADY_SOLD if runner_status == statuses.LIQUIDATED else None)
 
 
 @pytest.mark.parametrize("runner_status", sorted(statuses.STATUSES | {""}))
@@ -124,6 +136,8 @@ def test_the_answers_are_for_the_user_who_asks(setup, user_factory, tenant_membe
     tenant_membership_factory(user=other, tenant=setup.tenant)
     states = _agrees(setup, deployment_id, other)
     assert states["can_start"] is False
+    assert _sell_refused(deployment_id, other) == NOT_ALLOWED
+    assert _sell_refused(deployment_id, setup.user) is None
     WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
     assert _agrees(setup, deployment_id, other)["can_start"] is True
 
@@ -173,3 +187,24 @@ def test_the_lists_queries_dont_grow_with_its_rows(setup):
     many, more_rows = count()
     assert (rows, more_rows) == (3, 11)
     assert many == few, (few, many)
+
+
+def test_a_deployment_serves_its_strategys_title_to_a_user_who_may_use_it(
+        setup, user_factory, tenant_membership_factory):
+    """Issue 1654: the Dashboard names a deployed strategy without matching it through finished
+    runs. No title, or a strategy the user can't use, reads ``None``: never the identifier."""
+    deployment_id = _start_new(setup)["deployment"]["deployment_id"]
+    variables = {"tenantId": to_global_id("TenantType", setup.tenant.id), "id": deployment_id}
+    body = setup.api.post("/api/graphql/", {"query": LIST, "variables": variables}, format="json").json()
+    assert body["data"]["sigmarailLiveDeployments"]["deployments"][0]["strategy_title"] == "Leaders"
+    assert body["data"]["sigmarailLiveDeployment"]["strategy_title"] == "Leaders"
+
+    row = WorkspaceDeploymentReference.objects.get(deployment_id=deployment_id)
+    other = user_factory()
+    tenant_membership_factory(user=other, tenant=setup.tenant)
+    assert deployment_fields(row, other)["strategy_title"] is None
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    assert deployment_fields(row, other)["strategy_title"] == "Leaders"
+
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(title="")
+    assert deployment_fields(row, setup.user)["strategy_title"] is None

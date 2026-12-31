@@ -22,6 +22,13 @@ describe("Portfolio decisions in words (#536)", () => {
       "clipped to the room left 0.05 in sector 'Energy' under its max_weight 0.3 (overflow=clip)",
       "cut to the 5% left in sector Energy, which allows 30% in all",
     ],
+    // Sentences the allocator records whole are reasons, not names with no plain word (#1559).
+    ["a Portfolio rule exited the holding", "a Portfolio rule exited the holding"],
+    ["a Portfolio rule set a new target", "a Portfolio rule set a new target"],
+    [
+      "a Portfolio rule raised the target to 0.3; held at 0.25, already at or above max_weight 0.2, so it keeps its weight",
+      "a Portfolio rule raised the target to 30%; held at 25%, already at or above the 20% limit per position, so it keeps its weight",
+    ],
     ["some_future_reason here", "some_future_reason here (no plain name yet)"], // never spaces for underscores (#1004)
   ])("%s", (recorded, words) => {
     expect(reasonWords(recorded)).toBe(words);

@@ -22,7 +22,7 @@ from sigmarail_lab.run_failure import failure_reason
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
 from .accounts import OWNER_ONLY, READ_FAILED, accounts_client, may_read_accounts, stored_accounts
 from .accounts_graphql import ACCOUNTS_FIELD
-from .backtest_runs import run_schedule
+from .backtest_runs import job_fields, run_schedule
 from .core_data import _clickhouse_client, _preview_json_value
 from .evidence import run_evidence
 from .paper_record import PAPER_RUN_PREFIX, monitor_folder, read_paper_record
@@ -43,9 +43,9 @@ def _runner_fields(row, user, reads=None) -> dict:
 
     fields = deployment_fields(row, user, reads)
     return {key: fields[key] for key in
-            ("strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
+            ("strategy_title", "strategy_content_saved_at", "requested_action", "requested_at", "runner_status", "container_name",
              "heartbeat_at", "starting_cash", "account_type", "ended", "holds_slot", "holds_account", "sale_pending",
-             "can_start", "can_sell")}
+             "can_start", "can_sell", "sell_refused")}
 
 
 def _first_saved_by_run(tenant, rows) -> dict:
@@ -680,7 +680,8 @@ class Query(graphene.ObjectType):
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). Read "
+            "warehouse (the promotion gate's verdict is apart). sell_refused is null while can_sell is true, and "
+            "otherwise {code, message}: already_sold or not_allowed, and why in a sentence. Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
@@ -715,7 +716,8 @@ class Query(graphene.ObjectType):
             "engine runs; a start opens it again); holds a slot; holds a paper account at a broker (false for a "
             "deployment with its own simulated account); a stop_and_liquidate the runner hasn't reported on; and "
             "whether a start or a stop_and_liquidate by the asking user would pass the checks that read no "
-            "warehouse (the promotion gate's verdict is apart). Read "
+            "warehouse (the promotion gate's verdict is apart). sell_refused is null while can_sell is true, and "
+            "otherwise {code, message}: already_sold or not_allowed, and why in a sentence. Read "
             "them; never rebuild them from runner_status. "
             "starting_cash (US dollars) and account_type (cash or margin) are what the person who started the "
             "deployment stated for its simulated account, not what it holds today; each is null when not on record. "
@@ -1636,26 +1638,14 @@ class Query(graphene.ObjectType):
         if status:
             rows = rows.filter(status=str(status).strip().lower()[:24])
         bounded_limit = min(max(int(limit or 50), 1), 200)
-        jobs = []
-        for row in rows[:bounded_limit]:
-            progress = row.progress if isinstance(row.progress, dict) else {}
-            configuration = row.configuration if isinstance(row.configuration, dict) else {}
-            jobs.append({
-                "job_id": row.job_id,
-                "run_id": row.run_id or row.job_id,
-                "ir_id": row.ir_id,
-                "status": row.status,
-                "start_date": configuration.get("start_date"),
-                "end_date": configuration.get("end_date"),
-                "created_at": row.created_at.isoformat() if row.created_at else None,
-                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
-                "progress": progress,
-                "error_message": row.error_message,
-                "failure": failure_reason(row.status, row.error_message),
-                "schedule": run_schedule(row.strategy_snapshot),
-                "result_summary": unknown_alpha_beta(row.result_summary),
-                "evidence": run_evidence(row),
-            })
+        from .deployments import Reads
+
+        reads = Reads(tenant, info.context.user)
+        jobs = [{
+            **job_fields(row, reads),
+            "result_summary": unknown_alpha_beta(row.result_summary),
+            "evidence": run_evidence(row),
+        } for row in rows[:bounded_limit]]
         return {"jobs": jobs, "count": len(jobs)}
 
     @staticmethod

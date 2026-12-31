@@ -7,6 +7,7 @@ address are set by the tests.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
 from dataclasses import asdict, replace
 from datetime import date
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from sigmarail import ch_deletes, price_reassign as pr, ticker_gate
+from sigmarail.price_adjustment import price_writer
 from sigmarail.price_renames import PriceRenamer, Rename, ReadOnlyClient, hold_daily_update_lock
 from sigmarail.sql_script import split_sql_statements
 from tests.support.clickhouse_server import own_database, private_server
@@ -733,8 +735,28 @@ def test_the_command_reports_applies_and_undoes(basic, monkeypatch, capsys, tmp_
     assert pr.main(["--apply", "--approved", approved]) == 0
     assert "Rows written under the owner's ticker: 2. Rows removed from the old ticker: 3." in capsys.readouterr().out
     assert basic.closes() == MOVED
-    assert pr.main(["--undo", "--approved", approved]) == 0
-    assert "Rows put back under the old ticker: 3. Rows removed from the owner's ticker: 2." in capsys.readouterr().out
+    # XYZ's row of 2001-01-04 has half its price as closeadj, so with it back the step to 2015 has no event.
+    assert pr.main(["--undo", "--approved", approved]) == 1
+    out = capsys.readouterr().out
+    assert "Rows put back under the old ticker: 3. Rows removed from the owner's ticker: 2." in out
+    assert "NEW PRICE BREAKS, 1: XYZ 2015-01-02 (close x1, closeadj/close x2)" in out
+    # Undone already, the command moves nothing, and the break is still reported.
+    assert pr.main(["--undo", "--approved", approved]) == 1
+    assert "XYZ 2015-01-02 (close x1, closeadj/close x2)" in capsys.readouterr().out
+    assert basic.state() == before
+
+
+def test_the_command_is_refused_while_a_load_writes_prices(basic, monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("sigmarail.database.get_client", lambda *a, **k: basic.client)
+    monkeypatch.setenv("SIGMARAIL_UPDATE_LOCK_FILE", str(tmp_path / "update.lock"))
+    approved = tmp_path / "a.jsonl"
+    approved.write_text("".join(json.dumps(asdict(x)) + "\n" for x in basic.report(RUN)), encoding="utf-8")
+    before, codes = basic.state(), []
+    with price_writer(basic.client):
+        other = threading.Thread(target=lambda: codes.append(pr.main(["--apply", "--approved", str(approved)])))
+        other.start()
+        other.join()
+    assert codes == [2] and "No row was moved. another process is writing prices" in capsys.readouterr().out
     assert basic.state() == before
 
 

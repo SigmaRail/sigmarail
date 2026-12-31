@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Where things stand, in one read-only report: the work folder's branch and pull request, the
-# staging containers and the revision each runs, any running data job, and the updater hold.
+# Where things stand, in one read-only report: the work folder's branch, the promotion pull request,
+# the staging containers and the revision each runs, any running data job, and the updater hold.
 # It changes nothing: it only reads git, `docker ps`, the containers' process lists and GitHub.
 #
 #   scripts/status.sh
@@ -18,10 +18,20 @@ if git -C "$REPO_ROOT" rev-parse --quiet --verify origin/main >/dev/null; then
 fi
 changed="$(git -C "$REPO_ROOT" status --porcelain | wc -l | tr -d ' ')"
 echo "  uncommitted or untracked paths: $changed"
-if [[ -n "$branch" ]] && command -v gh >/dev/null; then
-  pr="$(cd "$REPO_ROOT" && gh pr list --head "$branch" --state all --limit 1 \
+# A branch is merged or closed within two days (ADR 0163 rule 8).
+if git -C "$REPO_ROOT" rev-parse --quiet --verify refs/heads/staging >/dev/null; then
+  cutoff=$(( $(date +%s) - 2 * 86400 ))
+  old="$(git -C "$REPO_ROOT" for-each-ref --no-merged=refs/heads/staging \
+         --format='%(committerdate:unix) %(refname:short)' refs/heads \
+         | awk -v cutoff="$cutoff" '$1 < cutoff && $2 != "main"' | wc -l | tr -d ' ')"
+  echo "  unmerged branches with no commit for two days: $old"
+fi
+# The work folder stays on `staging`, which has no pull request of its own; what matters is the
+# open promotion pull request, `staging` to `main` (ADR 0163).
+if command -v gh >/dev/null; then
+  pr="$(cd "$REPO_ROOT" && gh pr list --head staging --base main --state open --limit 1 \
         --json number,state,url --template '{{range .}}#{{.number}} {{.state}} {{.url}}{{end}}' 2>/dev/null)"
-  echo "  pull request: ${pr:-none}"
+  echo "  promotion pull request (staging to main): ${pr:-none open}"
 fi
 
 echo "Staging containers (name, service, state, revision)"
@@ -34,14 +44,14 @@ else
 
   echo "Running data jobs (service, pid, command)"
   jobs=""
-  for service in data-dev data-updater; do
+  for service in data-dev data-updater data-rebuild; do
     for id in $(docker ps -q --filter label=com.docker.compose.project=sigmarail \
         --filter "label=com.docker.compose.service=$service" 2>/dev/null); do
       jobs+="$(docker exec "$id" python -c '
 import os
 import sys
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "sigmarail.exact_returns", "sigmarail-exact-returns", "sigmarail.component_fill", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue

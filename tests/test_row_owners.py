@@ -514,6 +514,30 @@ def test_a_daily_load_counts_once_for_each_new_session(daily, capsys):
 
 
 @needs_local
+def test_a_daily_load_carries_a_split_and_a_small_dividend_to_the_rows_it_did_not_send(daily, capsys):
+    """ADR 0131, through the command: the vendor re-sends the days it serves, and the 2015 row follows them."""
+    days = ["2026-11-20", "2026-11-23", "2026-11-24", "2026-11-25", "2026-11-27"]
+    stored = [(t, day, 25, 25, 25, 25, 100, 25, 25, "2026-11-27") for t in ("HELD", "RVW") for day in ["2015-06-01", *days]]
+    daily.client.command("INSERT INTO sep (ticker, date, open, high, low, close, volume, closeadj, closeunadj, lastupdated) VALUES "
+                         + _values(stored))
+    daily.client.command("INSERT INTO actions (date, ticker, action, value) VALUES "
+                         + _values([("2026-11-30", "HELD", "split", 0.5), ("2026-11-30", "RVW", "dividend", 0.02)]))
+    held, rvw = {"open": 50, "high": 50, "low": 50, "close": 50, "volume": 50, "closeadj": 50, "closeunadj": 25}, {
+        "open": 25, "high": 25, "low": 25, "close": 25, "volume": 100, "closeadj": 24.98, "closeunadj": 25}
+    sent = [{"ticker": t, "date": day, **row, "lastupdated": "2026-11-30"} for t, row in (("HELD", held), ("RVW", rvw)) for day in days]
+    ran = daily({"sep": sent + [
+        {**sent[0], "date": "2026-11-30", "closeunadj": 50}, {**sent[-1], "date": "2026-11-30", "closeadj": 25}]})
+    out = capsys.readouterr().out
+    assert ran.code == 0, out
+    # Five shared days can't measure so small a dividend past the cent rounding: the recorded one sizes it, 25 / (1 + 0.02 / 25).
+    assert daily.client.query(
+        "SELECT ticker, open, high, low, close, volume, round(closeadj, 6), closeunadj, toString(toDate(lastupdated)) "
+        "FROM sep FINAL WHERE date = '2015-06-01' ORDER BY ticker").result_rows == [
+        ("HELD", 50, 50, 50, 50, 50, 50, 25, "2026-11-27"), ("RVW", 25, 25, 25, 25, 100, 24.980016, 25, "2026-11-27")]
+    assert "OLDER SEP ROWS: 2 ticker(s) put on the vendor's new basis" in out
+
+
+@needs_local
 @pytest.mark.parametrize("breaks, seconds, says", [
     (_raises, 120, "the step broke"), (_is_killed, 120, "exit code -9"), (_never_ends, 8, "was stopped after 8 seconds"),
 ])

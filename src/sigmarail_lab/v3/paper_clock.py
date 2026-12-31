@@ -45,6 +45,8 @@ NEVER_FILLED_FAILING = "never_filled_failing"
 EXPIRED_WHILE_DOWN = "expired_while_down"
 NOT_PLACED_AGAIN = "not_placed_again"
 LATE_STOP = "late_stop"
+RESULTS_NOT_SAVED = "results_not_saved"
+CLOSE_UNPRICED = "close_unpriced"
 
 
 class SessionClock:
@@ -55,6 +57,8 @@ class SessionClock:
         self.asked: datetime | None = None  # the last minute asked for
         self.ended: datetime | None = None
         self.settled = False
+        #: Each ticker's bar of this session that LEAN's price was last set from.
+        self.bars: dict[str, Any] = {}
 
     def due(self, now: datetime) -> str | None:
         """``"ask"`` once a minute, for every minute of the session and until ``CLOSE_WAIT`` after
@@ -114,12 +118,58 @@ def _named(tickers: list[str]) -> str:
     return ", ".join(tickers[:NAMED_TICKERS]) + (f" and {more} more" if more > 0 else "")
 
 
+def _day(day: date) -> str:
+    """A date as Studio writes one: 4 Jun 2025."""
+    return f"{day.day} {day:%b %Y}"
+
+
 def price_source_words(tickers: list[str]) -> str:
     return (f"SigmaRail has had no answer from its live price source for five minutes for: {_named(tickers)}. Until "
             "prices come back, orders and protective stops for these stocks can't fill, and a stop price reached in "
             "the meantime can be missed. SigmaRail keeps asking each minute. Check that the server is online, that "
             "the price provider has no outage, and that the key for market prices still works. If you don't run the "
             "server, tell whoever does.")
+
+
+def results_not_saved_words(ticker: str, since: datetime) -> str:
+    """The first order or fill line the sessions index didn't take (ADR 0161 rule 4); ``since`` is New York's time."""
+    return (f"{ticker}: SigmaRail couldn't save an order or fill to this strategy's record, and since "
+            f"{since:%H:%M} ET on {_day(since.date())} nothing more of its account is saved. The strategy is still "
+            "running: it places orders and takes fills, and its protective stops still work, but none of that is "
+            "recorded. Saving starts again only when the deployment is started again, and it then starts from the "
+            "account as it was last saved, without the orders and fills since. Check that the server's disk isn't "
+            "full and that the deployment's results folder can be written, then start the deployment again. If you "
+            "don't run the server, tell whoever does.")
+
+
+def close_unpriced_words(session: date, reason: str | None, tickers: list[str]) -> str:
+    """A session that ended with its close unpriced (ADR 0161 rule 1). ``reason`` is ``splits_unread``,
+    ``share_count`` or ``no_bar``, with the held tickers it is about; None when no price ask at or after
+    the close was answered in full, and why isn't known here."""
+    words = (f"The strategy's account has no closing value for {_day(session)}, so that session is missing from "
+             "its record of equity and cash. ")
+    named, verb = _named(tickers), "is" if len(tickers) == 1 else "are"
+    if reason == "splits_unread":
+        words += ("SigmaRail couldn't get that day's list of splits, so it can't tell whether a closing price is for "
+                  "shares as they were before a split or after it. ")
+        act = "If this happens again, tell whoever runs the server."
+    elif reason == "share_count":
+        words += (f"{named} {verb} held and {'has' if len(tickers) == 1 else 'have'} a split or stock dividend that "
+                  "SigmaRail couldn't apply, so the number of shares held is in doubt. ")
+        act = (f"Every later session is missing too while {named} {verb} held. The alert about the split or stock "
+               "dividend says what to check.")
+    elif reason == "no_bar":
+        words += f"{named} {verb} held, and SigmaRail's live price source had no trade in {named} that session. "
+        act = (f"If the next session is missing too, check whether {named} {'was' if len(tickers) == 1 else 'were'} "
+               "renamed or stopped trading, and tell whoever runs the server.")
+    else:
+        words += ("SigmaRail had no full set of prices from after the close: the deployment wasn't running then, or "
+                  "the live price source didn't answer for every stock held. ")
+        act = ("Check that the server was running at the close and that live prices are working. If you don't run the "
+               "server, tell whoever does.")
+    return (words + "A closing value is recorded only when every stock held has a price from that session and the "
+            "number of shares held is known. A session that was missed can't be added later. Orders and protective "
+            "stops go on as before. " + act)
 
 
 def never_filled_words(ticker: str, quantity: int, session: str, *, failing: bool) -> str:
@@ -152,8 +202,10 @@ def late_decision_words(session: date, started: datetime) -> str:
 
 #: The recorded reason of a session no decision ran for. Studio knows it, and the alerts below, by
 #: "wasn't running at 09:00 ET" and "started after 09:00 ET".
-MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't "
-                          "made later")
+#: It is also the reason of a decision that couldn't begin, because its note couldn't be written,
+#: such as on a full disk: a restart can't tell that from an engine that wasn't running.
+MISSED_DECISION_REASON = ("the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the "
+                          "decision, and a missed decision isn't made later")
 
 
 def missed_decision_words(session: date, *, first_start: bool = False) -> str:
@@ -163,11 +215,11 @@ def missed_decision_words(session: date, *, first_start: bool = False) -> str:
                 "the decision is made, and a decision missed then isn't made later. No orders were placed. The "
                 "strategy makes its first decision before the next session. You don't need to do anything.")
     return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine wasn't running at 09:00 ET, "
-            "when the decision is made, and a decision missed then isn't made later. No new orders were placed for "
-            "that session. The cash and positions are kept. Protective stops work again now, but none could sell "
+            "when the decision is made, or couldn't begin the decision, and a decision missed then isn't made later. "
+            "No new orders were placed for that session. The cash and positions are kept. Protective stops work again now, but none could sell "
             "while the engine wasn't running. The strategy decides again before the next session. If you didn't stop "
-            "it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell "
-            "whoever does.")
+            "it, check whether the server was off, asleep or paused that morning, or its disk was full. If you "
+            "don't run the server, tell whoever does.")
 
 
 #: The recorded reason of a session a stop and sell waited through (ADR 0150 rule 4, #1582). Studio
@@ -191,15 +243,17 @@ def unfinished_decision_words(session: date) -> str:
     return (f"The strategy made no decision for {session.isoformat()}. SigmaRail's engine stopped while the strategy "
             "was deciding, and an unfinished decision isn't made again. No new orders were placed for that session. "
             "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
-            "wasn't running. The strategy decides again before the next session. Tell whoever runs the server, because "
-            "the next decision may stop the same way.")
+            "wasn't running. The strategy decides again before the next session. If someone pressed Stop at that "
+            "time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may "
+            "stop the same way.")
 
 
 def interrupted_decision_words(session: date) -> str:
     """Studio knows it by "stopped after the strategy decided"."""
     return (f"SigmaRail's engine stopped after the strategy decided for {session.isoformat()}, before that decision "
             "was fully recorded. The decision isn't made again, and some or all of its orders may not have been "
-            "placed. An order that was saved is placed again, unless its time has passed; then it has its own alert. "
+            "placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; "
+            "either then has its own alert. "
             "The cash and positions are kept. Protective stops work again now, but none could sell while the engine "
             "wasn't running. The strategy decides again before the next session. If this happens again, tell whoever "
             "runs the server.")

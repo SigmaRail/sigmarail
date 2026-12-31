@@ -35,7 +35,7 @@ def test_the_test_jobs_start_together() -> None:
     # None waits for another: a slow unit job once held the heavy jobs back (ADR 0157).
     jobs = _jobs()
     for name in (
-        "unit", "webapp", "backend", "integration",
+        "unit", "unit-clickhouse", "webapp", "backend", "integration",
         "lean-smoke", "lean-paper-minutes", "e2e", "e2e-lean",
     ):
         assert jobs[name]["needs"] == "changes", name

@@ -50,7 +50,8 @@ const base: PaperDeployment = {
   holds_account: false,
   sale_pending: false,
   can_start: true,
-  can_sell: false,
+  can_sell: true,
+  sell_refused: null,
 };
 
 const RUNNING_FAILS_CHECK: PaperDeployment = {

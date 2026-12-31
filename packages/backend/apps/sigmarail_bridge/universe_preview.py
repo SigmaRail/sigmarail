@@ -143,7 +143,7 @@ def universe_after_rules(
     window, raises ``ValueError``.
     """
     from sigmarail.screen_store import pick_bucket
-    from sigmarail.universe_v3_results import document_query, sessions_between
+    from sigmarail.universe_v3_results import document_query, loaded_sessions, sessions_between
     from sigmarail.universe_v3 import execute_universe_query
     from sigmarail.v3_capture import market_rows
     from sigmarail_lab.v3.regime import RegimeState
@@ -172,7 +172,7 @@ def universe_after_rules(
 
     client = client_factory()
     try:
-        sessions = sessions_between(start, end, client=client)
+        sessions = loaded_sessions(query_json, params, sessions_between(start, end, client=client), client=client)
         if len(sessions) > MAX_SESSIONS:
             return _refused("too_many_sessions", TOO_LONG)
         market = market_rows(sessions, client=client) if (reads_regime or reads_mkt) else {}

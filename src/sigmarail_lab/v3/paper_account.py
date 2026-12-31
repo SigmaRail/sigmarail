@@ -26,7 +26,7 @@ from sigmarail_lab.v3 import account_file, paper_clock
 from sigmarail_lab.v3.decision import Fill, OrderIntent
 from sigmarail_lab.v3.live_protection import client_ids
 from sigmarail_lab.v3.minute_fills import PROTECTIVE_STOP
-from sigmarail_lab.v3.order_records import expired_line, has_filled, is_open, last_filled_on
+from sigmarail_lab.v3.order_records import has_filled, is_open, last_filled_on, unsaved_results
 from sigmarail_lab.v3.paper_actions import CorporateActions
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -34,6 +34,8 @@ USD = "USD"
 #: LEAN settles a cash account's sale at this New York time on the next trading day (#1572).
 SETTLES_AT = timedelta(hours=6)
 CENT = 0.005
+#: The record's note on a stop that sold in part and whose cancel a restart stands in for.
+CUT_STOP_OVER = "filled in part: a new stop covers the shares still held"
 
 
 def _utc(value: datetime) -> str:
@@ -69,6 +71,14 @@ class PaperAccount:
         self.missed_market = False
         #: A deployment's first start: nothing was running before it.
         self.first_start = self.saved is None
+        #: The highest number given to a line of the sessions index (ADR 0161). The saved account
+        #: reflects every result line up to its own.
+        self.results_seq: int = int(self.saved["results_seq"]) if self.saved else 0
+        #: The last session whose close was priced: at an ask at or after it, every ticker held had
+        #: its price from a bar of that session. The prices this account holds are then that close's.
+        #: The numbers of result lines whose write failed. While there is one, nothing is saved.
+        self.unwritten: set[int] = set()
+        self.close_priced: str | None = self.saved["close_priced"] if self.saved else None
 
     def tickers(self) -> set[str]:
         """What a restart must subscribe: each ticker held, and each with a saved order."""
@@ -130,6 +140,8 @@ class PaperAccount:
         """Write the account as it is now. Never before :meth:`resume` has put it all back."""
         if not self.resumed or self.holding_saves or self.state is None or self._fill_on_its_way():
             return
+        if self.unwritten:
+            return  # ADR 0161 rule 4: nothing is saved over a result line that isn't in the index
         algorithm = self.algorithm
         orders, holdings, prices = self._orders(), [], {}
         waiting = {r["symbol"] for r in orders if is_open(r)}
@@ -147,7 +159,8 @@ class PaperAccount:
             "saved_at": _utc(algorithm._utc_now()), "last_session": self.last_session,
             "cash": float(algorithm.Portfolio.CashBook[USD].Amount), "unsettled": self._unsettled(),
             "holdings": holdings, "prices": prices, "orders": orders, "fills": self.fills, "state": self.state,
-            "protection": self.protection, "corporate_actions": self.actions.to_json()}
+            "protection": self.protection, "corporate_actions": self.actions.to_json(),
+            "results_seq": self.results_seq, "close_priced": self.close_priced}
         if not self._fill_on_its_way():  # none was given while this was read
             account_file.write_account(self.output / account_file.ACCOUNT_FILE, account)
 
@@ -160,6 +173,7 @@ class PaperAccount:
             return self.protection
         algorithm, saved = self.algorithm, self.saved
         now = algorithm._now()
+        self._void_unsaved(now)
         if saved is None:
             # A new deployment's sessions start with today's, unless today's is over.
             hours = self._session_hours(now.date())
@@ -184,6 +198,15 @@ class PaperAccount:
         algorithm._save_state()
         self.saved = None
         return self.protection
+
+    def _void_unsaved(self, now: datetime) -> None:
+        """ADR 0161 rule 5: a result line the last process wrote and the saved account doesn't
+        reflect gets one ``void`` line, before this process writes any. Numbering goes on from
+        the highest number the index or the account has."""
+        unsaved, highest = unsaved_results(self.algorithm._read_paper_index(), self.results_seq)
+        for number in unsaved:
+            self.algorithm._append_paper_index({"kind": "void", "voids": number, "time": now.isoformat()})
+        self.results_seq = highest
 
     def _restore_unsettled(self, now: datetime) -> None:
         """LEAN starts with the settled cash alone. Sale proceeds due while nothing ran are
@@ -243,7 +266,7 @@ class PaperAccount:
         LEAN's for an order placed again, and one below zero for an order that is over."""
         algorithm, saved = self.algorithm, self.saved["orders"]
         algorithm._invalid_orders = len(saved)  # those below zero are taken
-        ids, expired = {}, []
+        ids, expired, ended = {}, [], []
         for index, record in enumerate(saved):
             old, over = record["order_id"], index - len(saved)
             working, is_stop = is_open(record), record["order_type"] == PROTECTIVE_STOP
@@ -252,7 +275,10 @@ class PaperAccount:
                     **record, "missed_market": self.missed_market or bool(record.get("missed_market"))}
                 if not has_filled(record):
                     continue  # the protection's own step puts it back, for the shares held
-                record = {**record, "status": "canceled", "cancel_requested": True}
+                # Its cancel ended with the last process: this is the line that says it is over.
+                record = {**record, "status": "canceled", "cancel_requested": True, "events": [
+                    *record["events"], self._event("canceled", CUT_STOP_OVER)]}
+                ended.append(record)
             elif working and not is_stop and self._time_passed(record, now):
                 record = {**record, "status": "canceled", "cancel_requested": True, "expired": True}
                 expired.append(record)
@@ -261,6 +287,8 @@ class PaperAccount:
                 continue
             ids[old] = record["order_id"] = over
             algorithm._orders[over] = record
+        for record in ended:
+            algorithm._emit_order(record)
         for record in expired:
             self._expire(record, now)
         return ids
@@ -294,6 +322,8 @@ class PaperAccount:
             algorithm._alert(paper_clock.NOT_PLACED_AGAIN, words, ticker=ticker, session=session)
         record["order_id"] = order_id
         algorithm._orders[order_id] = record
+        if order_id <= 0:
+            algorithm._emit_order(record)
         if order_id > 0:
             algorithm._note_sale(order_id)
             if has_filled(record):  # one fill an order: the minute rules read it from here
@@ -310,7 +340,7 @@ class PaperAccount:
         algorithm, ticker, session = self.algorithm, record["symbol"], record["submitted_for"]
         record["events"] = [*record["events"], self._event(
             "canceled", f"expired: its time passed while the deployment was down (started again {now:%Y-%m-%d %H:%M} ET)")]
-        algorithm._append_paper_index(expired_line(record))
+        algorithm._emit_order(record, "expired")
         algorithm._alert(paper_clock.EXPIRED_WHILE_DOWN, paper_clock.expired_while_down_words(
             ticker, record["quantity"], int(record["fill_quantity"] or 0), session), ticker=ticker, session=session)
 
@@ -337,6 +367,8 @@ class PaperAccount:
         if before is None:
             return {"missed_market": self.missed_market}
         return {"submitted_for": before["submitted_for"], "placed_at": before.get("placed_at"),
+                # The same stop, put back: its lines go on under its first one's number.
+                **({"order_ref": before["order_ref"]} if "order_ref" in before and not has_filled(before) else {}),
                 "missed_market": before["missed_market"], **self.algorithm._placed_now("placed_again_at")}
 
     def pass_over(self) -> None:

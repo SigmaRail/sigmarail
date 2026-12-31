@@ -369,7 +369,10 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
     """Update AppTension's authoritative job record for pinned strategy runs.
 
     Each update replaces the job's ``progress``; with ``merge_progress`` the given keys are
-    laid over the stored ones instead, so what the update doesn't restate is kept."""
+    laid over the stored ones instead, so what the update doesn't restate is kept.
+
+    A run waits minutes to hours on its capture, on Docker and on LEAN between these updates, so
+    the database connection is given back after each one (#1254)."""
     try:
         import django
         from django.utils import timezone
@@ -377,6 +380,7 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
         django.setup()
         from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+        from common.database import short_database_use
 
         progress = {
             key: telemetry[key]
@@ -409,17 +413,18 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
         }.get(status)
         if not allowed_current_statuses:
             return False
-        jobs = WorkspaceBacktestReference.objects.filter(job_id=job_id)
-        if merge_progress and "progress" in updates:
-            current = jobs.values_list("progress", flat=True).first()
-            if isinstance(current, dict):
-                updates["progress"] = {**current, **updates["progress"]}
-        updated = jobs.filter(status__in=allowed_current_statuses).update(**updates)
-        if updated == 1:
-            return True
-        # Cancellation is idempotent: the user-facing cancel operation may
-        # have committed the terminal state before this runner observes it.
-        return status == "cancelled" and jobs.filter(status="cancelled").exists()
+        with short_database_use():
+            jobs = WorkspaceBacktestReference.objects.filter(job_id=job_id)
+            if merge_progress and "progress" in updates:
+                current = jobs.values_list("progress", flat=True).first()
+                if isinstance(current, dict):
+                    updates["progress"] = {**current, **updates["progress"]}
+            updated = jobs.filter(status__in=allowed_current_statuses).update(**updates)
+            if updated == 1:
+                return True
+            # Cancellation is idempotent: the user-facing cancel operation may
+            # have committed the terminal state before this runner observes it.
+            return status == "cancelled" and jobs.filter(status="cancelled").exists()
     except Exception:
         logger.exception("Could not update AppTension backtest record %s", job_id)
         return False
@@ -432,10 +437,12 @@ def _postgres_job_status(job_id: str) -> str | None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
     django.setup()
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+    from common.database import short_database_use
 
-    return WorkspaceBacktestReference.objects.filter(job_id=job_id).values_list(
-        "status", flat=True
-    ).first()
+    with short_database_use():
+        return WorkspaceBacktestReference.objects.filter(job_id=job_id).values_list(
+            "status", flat=True
+        ).first()
 
 
 # ---------------------------------------------------------------------------
@@ -1774,10 +1781,12 @@ def _run_lean_process(
                     try:
                         if postgres_control:
                             from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+                            from common.database import short_database_use
 
-                            cancelled = WorkspaceBacktestReference.objects.filter(
-                                job_id=job_id, status="cancelled"
-                            ).exists()
+                            with short_database_use():
+                                cancelled = WorkspaceBacktestReference.objects.filter(
+                                    job_id=job_id, status="cancelled"
+                                ).exists()
                         else:
                             status_rows = client_t.query(
                                 "SELECT status FROM backtest_jobs FINAL WHERE job_id = %(jid)s LIMIT 1",

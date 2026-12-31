@@ -47,6 +47,9 @@ MODULES = ["analyst_estimates"]
 
 #: The populate's work set, which a scoped view reads its tickers from; not lineage.
 WORK_TABLES = {"lineage_work", "lineage_chunk"}
+
+#: The table behind a plain view that a transform declares as a source: the log names both.
+SOURCE_VIEW_TABLES = {"checked_actions": "checked_action_steps"}
 #: The ticker gate (ADR 0135): its rows come from declared sources, so its own reads are not a table's.
 GATE_VIEWS = {"admitted_tickers"}
 
@@ -381,7 +384,7 @@ def check_declared_reads(
         f"{p}={_param_literal(PARAM_SAMPLES[p], spec.param_types.get(p))}" for p in spec.param_names
     )
     try:
-        if "admitted_tickers" in (spec.body or ""):
+        if "admitted_tickers" in (spec.body or "") and "admitted_tickers" not in spec.sources:
             narrowed.command(gate_view_ddl())
         # A view without parameters is analysed when it is created.
         narrowed.command(spec.create_ddl)
@@ -435,7 +438,7 @@ def undeclared_logged_reads(spec: TransformSpec, logged: Dict[str, set], schema)
     reads = spec.lineage.reads
     out = []
     for table, columns in sorted(logged.items()):
-        if table in WORK_TABLES or table in GATE_VIEWS:
+        if table in WORK_TABLES or table in GATE_VIEWS or SOURCE_VIEW_TABLES.get(table) in reads:
             continue
         if table not in reads:
             out.append(f"{table} (table)")

@@ -32,7 +32,29 @@ KEY_ENV = (
     "SIGMARAIL_TEST_POPULATE_END",
     "SIGMARAIL_POPULATE_CHUNK_SIZE",
 )
+POPULATE_START = "2021-01-01"
 _SKIP_PARTS = {"__pycache__", ".pytest_cache", ".ruff_cache"}
+
+
+def build_env(end_date: str) -> dict[str, str]:
+    """The environment the synthetic database is built in, KEY_ENV included.
+
+    pytest's fixture (conftest.py) and the end-to-end seed (e2e_seed.py) share one CI cache
+    entry. Both take these values, so both compute the same key and can restore each other's
+    snapshot.
+    """
+    return {
+        "SIGMARAIL_TEST_POPULATE_START": POPULATE_START,
+        "SIGMARAIL_TEST_POPULATE_END": end_date,
+        # Ephemeral CI containers are discarded after the session; do not spend
+        # the populate command's production-oriented 300s waiting for background
+        # merges between every synthetic transform.
+        "SIGMARAIL_POPULATE_MERGE_WAIT_SEC": "0",
+        "SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC": "0",
+        # The synthetic dataset is about 45 symbols; production-sized weekly and
+        # monthly chunks turned the baseline build into thousands of inserts.
+        "SIGMARAIL_POPULATE_CHUNK_SIZE": os.environ.get("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m"),
+    }
 
 
 def snapshot_key(root: Path) -> str:
@@ -126,4 +148,4 @@ def restore(client: Any, database: str, cache_root: Path, key: str) -> bool:
     return True
 
 
-__all__ = ["KEY_ENV", "KEY_PATHS", "restore", "save", "snapshot_key"]
+__all__ = ["KEY_ENV", "KEY_PATHS", "build_env", "restore", "save", "snapshot_key"]

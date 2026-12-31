@@ -76,9 +76,10 @@ from sigmarail_spec.document import (
     param_values,
     reads_market,
 )
-from sigmarail_spec.lang.query import dump_query
+from sigmarail_spec.lang.query import dump_query, parse_query
 
 from sigmarail.fingerprints import is_memory_limit_error
+from sigmarail.screener_sessions import unloaded_sessions
 from sigmarail.universe import universe_session_dates
 from sigmarail.universe_v3 import (
     compile_universe_query,
@@ -253,6 +254,11 @@ def build_capture(
     end_d = _iso(end)
     sessions = universe_session_dates(through=(end_d - timedelta(days=1)).isoformat(), client=client)
     dates = decision_dates(sessions, start=start, end=end_d)
+    unloaded = unloaded_sessions(parse_query(query_json), [date.fromisoformat(d) for d in dates],
+                                 lambda sql, bound: client.query(sql, parameters=bound).result_rows, values)
+    if unloaded:
+        day = max(missing for _, missing in unloaded.values())
+        raise RuntimeError(f"The market data for {day} is not fully loaded yet. Start the run again once it is.")
 
     members, others, cost_values = SessionRows.spool(3)
     try:

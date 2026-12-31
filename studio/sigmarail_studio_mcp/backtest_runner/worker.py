@@ -244,9 +244,11 @@ def _claim_pending_job() -> dict[str, Any] | None:
     from django.utils import timezone as django_timezone
 
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+    from common.database import short_database_use
 
     logger.debug("beginning PostgreSQL queue claim")
-    with transaction.atomic():
+    # Neither the wait for the next poll nor the run that follows needs the connection (#1254).
+    with short_database_use(), transaction.atomic():
         logger.debug("querying pending backtest records")
         reference = (
             WorkspaceBacktestReference.objects.select_for_update(skip_locked=True)

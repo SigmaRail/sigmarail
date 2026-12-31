@@ -4621,6 +4621,186 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "action",
+      "description": "split, dividend or spinoff",
+      "id": "sigmarail.field.checked_actions.action.action",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "action",
+      "sql": "checked_actions.action",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "closeunadj",
+      "description": "daily_prices.closeunadj on trade_date",
+      "id": "sigmarail.field.checked_actions.closeunadj.closeunadj",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "closeunadj",
+      "sql": "checked_actions.closeunadj",
+      "table": "checked_actions",
+      "type": "Float64"
+    },
+    {
+      "column": "date",
+      "description": "Event date from actions.date: the ex-date of a dividend or spinoff, the first day at the new share count for a split. For a split found only in the prices, the first trading day after it",
+      "id": "sigmarail.field.checked_actions.date.date",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "checked_actions.date",
+      "table": "checked_actions",
+      "type": "Date"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.checked_actions.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "checked_actions.lastupdated",
+      "table": "checked_actions",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.checked_actions.permaticker.permaticker",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "checked_actions.permaticker",
+      "table": "checked_actions",
+      "type": "String"
+    },
+    {
+      "column": "previous_value",
+      "description": "The value before the last correction; NULL when never corrected",
+      "id": "sigmarail.field.checked_actions.previous_value.previous_value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "previous_value",
+      "sql": "checked_actions.previous_value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "reason",
+      "description": "Why the row has its value and status",
+      "id": "sigmarail.field.checked_actions.reason.reason",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "reason",
+      "sql": "checked_actions.reason",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "split_factor",
+      "description": "What vendor_value was multiplied by to get the amount as paid: the product of the splits after the event, up to vendor_sent. 1 for a split",
+      "id": "sigmarail.field.checked_actions.split_factor.split_factor",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "split_factor",
+      "sql": "checked_actions.split_factor",
+      "table": "checked_actions",
+      "type": "Float64"
+    },
+    {
+      "column": "status",
+      "description": "applied: used in returns. unknown: its value is not known, or the prices can't tell whether it happened, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out. withdrawn: the vendor no longer lists it, lists it on another day, or its prices no longer show it. superseded: the same split is listed under another date. Neither of the last two is used",
+      "id": "sigmarail.field.checked_actions.status.status",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "status",
+      "sql": "checked_actions.status",
+      "table": "checked_actions",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "ticker",
+      "description": "The security's current ticker, on every date",
+      "id": "sigmarail.field.checked_actions.ticker.ticker",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "checked_actions.ticker",
+      "table": "checked_actions",
+      "type": "String"
+    },
+    {
+      "column": "trade_date",
+      "description": "The first trading day of the security on or after date: the day whose return holds the event",
+      "id": "sigmarail.field.checked_actions.trade_date.trade_date",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "trade_date",
+      "sql": "checked_actions.trade_date",
+      "table": "checked_actions",
+      "type": "Date"
+    },
+    {
+      "column": "value",
+      "description": "As paid. split: new shares per old share. dividend, spinoff: dollars per share held on that date, after a split of the same date. A spinoff is the sum over the companies spun off. NULL when unknown",
+      "id": "sigmarail.field.checked_actions.value.value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "value",
+      "sql": "checked_actions.value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vendor_sent",
+      "description": "The day of actions.lastupdated for vendor_value; NULL for a split found only in the prices",
+      "id": "sigmarail.field.checked_actions.vendor_sent.vendor_sent",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "vendor_sent",
+      "sql": "checked_actions.vendor_sent",
+      "table": "checked_actions",
+      "type": "Nullable(Date)"
+    },
+    {
+      "column": "vendor_value",
+      "description": "The value actions held when the row was last written",
+      "id": "sigmarail.field.checked_actions.vendor_value.vendor_value",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "vendor_value",
+      "sql": "checked_actions.vendor_value",
+      "table": "checked_actions",
+      "type": "Nullable(Float64)"
+    },
+    {
       "column": "date",
       "description": "Price Date: The trade date of the price observations used in determining [MarketCap], [PE], [PS] etc.",
       "id": "sigmarail.field.daily.date.date",
@@ -11704,6 +11884,291 @@
       "name": "volume",
       "sql": "daily_prices.volume",
       "table": "daily_prices",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.daily_total_return.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "daily_total_return.build_id",
+      "table": "daily_total_return",
+      "type": "UInt64"
+    },
+    {
+      "column": "closeadj",
+      "description": "closeunadj times the price_factor of every later event. An event with no known value is left out, so a ratio of two values across it leaves it out too",
+      "id": "sigmarail.field.daily_total_return.closeadj.closeadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "closeadj",
+      "sql": "daily_total_return.closeadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "date",
+      "description": "Trading date: a row of daily_prices",
+      "id": "sigmarail.field.daily_total_return.date.date",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "daily_total_return.date",
+      "table": "daily_total_return",
+      "type": "Date"
+    },
+    {
+      "column": "highadj",
+      "description": "High, adjusted for splits, dividends and spinoffs: high x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.highadj.highadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "highadj",
+      "sql": "daily_total_return.highadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.daily_total_return.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "daily_total_return.is_deleted",
+      "table": "daily_total_return",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.daily_total_return.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "daily_total_return.lastupdated",
+      "table": "daily_total_return",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "lowadj",
+      "description": "Low, adjusted for splits, dividends and spinoffs: low x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.lowadj.lowadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "lowadj",
+      "sql": "daily_total_return.lowadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "openadj",
+      "description": "Open, adjusted for splits, dividends and spinoffs: open x closeadj / close. An event with no known value is left out",
+      "id": "sigmarail.field.daily_total_return.openadj.openadj",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "openadj",
+      "sql": "daily_total_return.openadj",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.daily_total_return.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "daily_total_return.permaticker",
+      "table": "daily_total_return",
+      "type": "String"
+    },
+    {
+      "column": "ticker",
+      "description": "The security's current ticker, on every date",
+      "id": "sigmarail.field.daily_total_return.ticker.ticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "daily_total_return.ticker",
+      "table": "daily_total_return",
+      "type": "String"
+    },
+    {
+      "column": "total_return",
+      "description": "Total return from the previous trading day's close, as a fraction: (split ratio x closeunadj + cash per share) / previous closeunadj - 1. NULL on the first day, after a gap of more than 400 days, and when an event of the day has no known value",
+      "id": "sigmarail.field.daily_total_return.total_return.total_return",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return",
+      "sql": "daily_total_return.total_return",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_10d",
+      "description": "10-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_10d.total_return_10d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_10d",
+      "sql": "daily_total_return.total_return_10d",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_1m",
+      "description": "21-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_1m.total_return_1m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_1m",
+      "sql": "daily_total_return.total_return_1m",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_1y",
+      "description": "252-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_1y.total_return_1y",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_1y",
+      "sql": "daily_total_return.total_return_1y",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_3m",
+      "description": "63-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_3m.total_return_3m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_3m",
+      "sql": "daily_total_return.total_return_3m",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_5d",
+      "description": "5-session total return, as a fraction. NULL when the earlier row is missing or more than 400 days back, or an event between has no known value",
+      "id": "sigmarail.field.daily_total_return.total_return_5d.total_return_5d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_5d",
+      "sql": "daily_total_return.total_return_5d",
+      "table": "daily_total_return",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "total_return_6m",
+      "description": "126-session total return; NULL as for total_return_5d",
+      "id": "sigmarail.field.daily_total_return.total_return_6m.total_return_6m",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "total_return_6m",
+      "sql": "daily_total_return.total_return_6m",
+      "table": "daily_total_return",
       "type": "Nullable(Float64)"
     },
     {
@@ -21823,6 +22288,1047 @@
       "type": "String"
     },
     {
+      "column": "avg_rs_rating",
+      "description": "From industry_group_strength",
+      "id": "sigmarail.field.screener_core_daily.avg_rs_rating.avg_rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_rs_rating",
+      "sql": "screener_core_daily.avg_rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_core_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_core_daily.build_id",
+      "table": "screener_core_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "category",
+      "description": "Security category (Sharadar tickers.category) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.category.category",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "category",
+      "sql": "screener_core_daily.category",
+      "table": "screener_core_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "classification_pit",
+      "description": "True when the classification snapshot this row read was observed within one session of its date: observed_on on or after the snapshot date and no later than the next weekday (ADR 0047 rule 4). False for a seed, a backfill, a rewritten row or no snapshot. Never unknown.",
+      "id": "sigmarail.field.screener_core_daily.classification_pit.classification_pit",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "classification_pit",
+      "sql": "screener_core_daily.classification_pit",
+      "table": "screener_core_daily",
+      "type": "Bool"
+    },
+    {
+      "column": "closeunadj",
+      "description": "Close - unadjusted, as traded (Sharadar SEP/SFP closeunadj via daily_prices)",
+      "id": "sigmarail.field.screener_core_daily.closeunadj.closeunadj",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "closeunadj",
+      "sql": "screener_core_daily.closeunadj",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "company_name",
+      "description": "Company name (from tickers)",
+      "id": "sigmarail.field.screener_core_daily.company_name.company_name",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "company_name",
+      "sql": "screener_core_daily.company_name",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "currency",
+      "description": "Trading currency (from tickers)",
+      "id": "sigmarail.field.screener_core_daily.currency.currency",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "currency",
+      "sql": "screener_core_daily.currency",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "date",
+      "description": "Trading date",
+      "id": "sigmarail.field.screener_core_daily.date.date",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "screener_core_daily.date",
+      "table": "screener_core_daily",
+      "type": "Date"
+    },
+    {
+      "column": "exchange",
+      "description": "Primary exchange (Sharadar tickers.exchange) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.exchange.exchange",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "exchange",
+      "sql": "screener_core_daily.exchange",
+      "table": "screener_core_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "famaindustry",
+      "description": "Fama-French industry (Sharadar tickers.famaindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.famaindustry.famaindustry",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "famaindustry",
+      "sql": "screener_core_daily.famaindustry",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "industry",
+      "description": "Industry (Sharadar tickers.industry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.industry.industry",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "industry",
+      "sql": "screener_core_daily.industry",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "industry_group_rank",
+      "description": "From industry_group_strength, for the ticker\\",
+      "id": "sigmarail.field.screener_core_daily.industry_group_rank.industry_group_rank",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "industry_group_rank",
+      "sql": "screener_core_daily.industry_group_rank",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.screener_core_daily.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "screener_core_daily.is_deleted",
+      "table": "screener_core_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "ReplacingMergeTree version column",
+      "id": "sigmarail.field.screener_core_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "screener_core_daily.lastupdated",
+      "table": "screener_core_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "marketcap",
+      "description": "Market capitalization in USD millions (Sharadar DAILY marketcap); NULL where DAILY has no row",
+      "id": "sigmarail.field.screener_core_daily.marketcap.marketcap",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "marketcap",
+      "sql": "screener_core_daily.marketcap",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_10d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_10d.perf_10d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_10d",
+      "sql": "screener_core_daily.perf_10d",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_1m",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_1m.perf_1m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_1m",
+      "sql": "screener_core_daily.perf_1m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_1y",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_1y.perf_1y",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_1y",
+      "sql": "screener_core_daily.perf_1y",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_3m",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_3m.perf_3m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_3m",
+      "sql": "screener_core_daily.perf_3m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_5d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_5d.perf_5d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_5d",
+      "sql": "screener_core_daily.perf_5d",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "perf_6m",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.perf_6m.perf_6m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "perf_6m",
+      "sql": "screener_core_daily.perf_6m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_core_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_core_daily.permaticker",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "price_above_sma150d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_above_sma150d.price_above_sma150d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_above_sma150d",
+      "sql": "screener_core_daily.price_above_sma150d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_above_sma200d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_above_sma200d.price_above_sma200d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_above_sma200d",
+      "sql": "screener_core_daily.price_above_sma200d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_above_sma20d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_above_sma20d.price_above_sma20d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_above_sma20d",
+      "sql": "screener_core_daily.price_above_sma20d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_above_sma50d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_above_sma50d.price_above_sma50d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_above_sma50d",
+      "sql": "screener_core_daily.price_above_sma50d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_vs_sma150",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_vs_sma150.price_vs_sma150",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_sma150",
+      "sql": "screener_core_daily.price_vs_sma150",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "price_vs_sma20",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_vs_sma20.price_vs_sma20",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_sma20",
+      "sql": "screener_core_daily.price_vs_sma20",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "price_vs_sma200",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_vs_sma200.price_vs_sma200",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_sma200",
+      "sql": "screener_core_daily.price_vs_sma200",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "price_vs_sma50",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.price_vs_sma50.price_vs_sma50",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_sma50",
+      "sql": "screener_core_daily.price_vs_sma50",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating",
+      "description": "From relative_strength.rs_rating",
+      "id": "sigmarail.field.screener_core_daily.rs_rating.rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "rs_rating",
+      "sql": "screener_core_daily.rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating_12m",
+      "description": "From relative_strength.rs_rating_12m (12-month horizon RS rating, shared universe)",
+      "id": "sigmarail.field.screener_core_daily.rs_rating_12m.rs_rating_12m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "rs_rating_12m",
+      "sql": "screener_core_daily.rs_rating_12m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating_1m",
+      "description": "From relative_strength.rs_rating_1m (1-month horizon RS rating, shared universe)",
+      "id": "sigmarail.field.screener_core_daily.rs_rating_1m.rs_rating_1m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "rs_rating_1m",
+      "sql": "screener_core_daily.rs_rating_1m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating_3m",
+      "description": "From relative_strength.rs_rating_3m (3-month horizon RS rating, shared universe)",
+      "id": "sigmarail.field.screener_core_daily.rs_rating_3m.rs_rating_3m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "rs_rating_3m",
+      "sql": "screener_core_daily.rs_rating_3m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating_6m",
+      "description": "From relative_strength.rs_rating_6m (6-month horizon RS rating, shared universe)",
+      "id": "sigmarail.field.screener_core_daily.rs_rating_6m.rs_rating_6m",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "rs_rating_6m",
+      "sql": "screener_core_daily.rs_rating_6m",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sector",
+      "description": "Sector (Sharadar tickers.sector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.sector.sector",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sector",
+      "sql": "screener_core_daily.sector",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "security_type",
+      "description": "Instrument type from the security-type mapping table (ADR 0016 mapping v2, ADR 0135): the point-in-time category's type (ADR 0047) when the mapping admits it, the ticker list's current type when it does not, and unknown when the row has no dated classification: common_stock, adr, etf, etn, cef, index, unit, other (MF only), unknown",
+      "id": "sigmarail.field.screener_core_daily.security_type.security_type",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "security_type",
+      "sql": "screener_core_daily.security_type",
+      "table": "screener_core_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "sicindustry",
+      "description": "SIC industry (Sharadar tickers.sicindustry) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none; the key joining industry_group_strength",
+      "id": "sigmarail.field.screener_core_daily.sicindustry.sicindustry",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sicindustry",
+      "sql": "screener_core_daily.sicindustry",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "sicsector",
+      "description": "SIC sector (Sharadar tickers.sicsector) as of the data date: the latest ticker_classification_daily snapshot on or before it (ADR 0047); empty when there is none",
+      "id": "sigmarail.field.screener_core_daily.sicsector.sicsector",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sicsector",
+      "sql": "screener_core_daily.sicsector",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
+      "column": "sma10d_rs_rating",
+      "description": "From relative_strength",
+      "id": "sigmarail.field.screener_core_daily.sma10d_rs_rating.sma10d_rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma10d_rs_rating",
+      "sql": "screener_core_daily.sma10d_rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma10d_trend",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma10d_trend.sma10d_trend",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma10d_trend",
+      "sql": "screener_core_daily.sma10d_trend",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma150d_above_sma200d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma150d_above_sma200d.sma150d_above_sma200d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma150d_above_sma200d",
+      "sql": "screener_core_daily.sma150d_above_sma200d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma150d_trend",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma150d_trend.sma150d_trend",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma150d_trend",
+      "sql": "screener_core_daily.sma150d_trend",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma200d_rising_150d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma200d_rising_150d.sma200d_rising_150d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d_rising_150d",
+      "sql": "screener_core_daily.sma200d_rising_150d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma200d_rising_30d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma200d_rising_30d.sma200d_rising_30d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d_rising_30d",
+      "sql": "screener_core_daily.sma200d_rising_30d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma200d_rs_rating",
+      "description": "From relative_strength",
+      "id": "sigmarail.field.screener_core_daily.sma200d_rs_rating.sma200d_rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d_rs_rating",
+      "sql": "screener_core_daily.sma200d_rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma200d_slope_20d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma200d_slope_20d.sma200d_slope_20d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d_slope_20d",
+      "sql": "screener_core_daily.sma200d_slope_20d",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma200d_trend",
+      "description": "From daily_metrics_derived.sma200d_trend",
+      "id": "sigmarail.field.screener_core_daily.sma200d_trend.sma200d_trend",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d_trend",
+      "sql": "screener_core_daily.sma200d_trend",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma20d_crossover_up",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma20d_crossover_up.sma20d_crossover_up",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma20d_crossover_up",
+      "sql": "screener_core_daily.sma20d_crossover_up",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma20d_trend",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma20d_trend.sma20d_trend",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma20d_trend",
+      "sql": "screener_core_daily.sma20d_trend",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma21d_rs_rating",
+      "description": "From relative_strength",
+      "id": "sigmarail.field.screener_core_daily.sma21d_rs_rating.sma21d_rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma21d_rs_rating",
+      "sql": "screener_core_daily.sma21d_rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma50d_above_sma150d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma50d_above_sma150d.sma50d_above_sma150d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d_above_sma150d",
+      "sql": "screener_core_daily.sma50d_above_sma150d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma50d_above_sma200d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma50d_above_sma200d.sma50d_above_sma200d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d_above_sma200d",
+      "sql": "screener_core_daily.sma50d_above_sma200d",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma50d_rs_rating",
+      "description": "From relative_strength",
+      "id": "sigmarail.field.screener_core_daily.sma50d_rs_rating.sma50d_rs_rating",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d_rs_rating",
+      "sql": "screener_core_daily.sma50d_rs_rating",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma50d_slope_20d",
+      "description": "From daily_metrics_derived.sma50d_slope_20d",
+      "id": "sigmarail.field.screener_core_daily.sma50d_slope_20d.sma50d_slope_20d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d_slope_20d",
+      "sql": "screener_core_daily.sma50d_slope_20d",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma50d_trend",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_core_daily.sma50d_trend.sma50d_trend",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d_trend",
+      "sql": "screener_core_daily.sma50d_trend",
+      "table": "screener_core_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "stage_code",
+      "description": "Weekly market stage with its letter, 1A to 4B, from the 30-week average, its 8-week change and the side of it the close is on. Reads completed weeks only. Unknown when the average or that change is unknown.",
+      "id": "sigmarail.field.screener_core_daily.stage_code.stage_code",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "stage_code",
+      "sql": "screener_core_daily.stage_code",
+      "table": "screener_core_daily",
+      "type": "Nullable(String)"
+    },
+    {
+      "column": "stage_duration",
+      "description": "Completed weeks in the current stage, across a change of letter. Unknown when the stage is unknown or its start is not in the history.",
+      "id": "sigmarail.field.screener_core_daily.stage_duration.stage_duration",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "stage_duration",
+      "sql": "screener_core_daily.stage_duration",
+      "table": "screener_core_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "ticker",
+      "description": "The security's current ticker, on every date",
+      "id": "sigmarail.field.screener_core_daily.ticker.ticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "screener_core_daily.ticker",
+      "table": "screener_core_daily",
+      "type": "String"
+    },
+    {
       "column": "build_id",
       "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
       "id": "sigmarail.field.screener_factor_daily.build_id.build_id",
@@ -22265,6 +23771,25 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_forecast_models_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_forecast_models_daily.permaticker",
+      "table": "screener_forecast_models_daily",
+      "type": "String"
+    },
+    {
       "column": "target_price_15x",
       "description": "Graham 15x Fair Value target price based on forward EPS",
       "id": "sigmarail.field.screener_forecast_models_daily.target_price_15x.target_price_15x",
@@ -22304,7 +23829,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_forecast_models_daily.ticker.ticker",
       "lineage_roots": [
         "actions",
@@ -27074,8 +28599,27 @@
       "type": "DateTime('America/New_York')"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_ownership_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sf2",
+        "sf3a",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_ownership_daily.permaticker",
+      "table": "screener_ownership_daily",
+      "type": "String"
+    },
+    {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_ownership_daily.ticker.ticker",
       "lineage_roots": [
         "actions",
@@ -31209,6 +32753,26 @@
       "type": "Nullable(Float32)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_ratings_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sf1",
+        "sfp",
+        "sp500",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_ratings_daily.permaticker",
+      "table": "screener_ratings_daily",
+      "type": "String"
+    },
+    {
       "column": "pocket_pivot_score",
       "description": "ADR pocket_pivot_score",
       "id": "sigmarail.field.screener_ratings_daily.pocket_pivot_score.pocket_pivot_score",
@@ -31534,7 +33098,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_ratings_daily.ticker.ticker",
       "lineage_roots": [
         "actions",
@@ -31666,6 +33230,974 @@
       "sql": "screener_ratings_daily.weinstein_score",
       "table": "screener_ratings_daily",
       "type": "Nullable(Float32)"
+    },
+    {
+      "column": "adv20_dollar",
+      "description": "Average daily dollar volume over the last 20 sessions: avg(daily_metrics.close * daily_metrics.volume); split-adjusted price x split-adjusted volume equals traded dollars",
+      "id": "sigmarail.field.screener_split_prices_daily.adv20_dollar.adv20_dollar",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "adv20_dollar",
+      "sql": "screener_split_prices_daily.adv20_dollar",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "atr_14",
+      "description": "ATR 14",
+      "id": "sigmarail.field.screener_split_prices_daily.atr_14.atr_14",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "atr_14",
+      "sql": "screener_split_prices_daily.atr_14",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "atr_14_pct",
+      "description": "ATR_14 as percentage of closing price (e.g. 1.54 = 1.54%)",
+      "id": "sigmarail.field.screener_split_prices_daily.atr_14_pct.atr_14_pct",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "atr_14_pct",
+      "sql": "screener_split_prices_daily.atr_14_pct",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "atr_21",
+      "description": "ATR 21",
+      "id": "sigmarail.field.screener_split_prices_daily.atr_21.atr_21",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "atr_21",
+      "sql": "screener_split_prices_daily.atr_21",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "atr_5",
+      "description": "ATR 5",
+      "id": "sigmarail.field.screener_split_prices_daily.atr_5.atr_5",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "atr_5",
+      "sql": "screener_split_prices_daily.atr_5",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_20d",
+      "description": "Average volume 20d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_20d.avg_vol_20d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_20d",
+      "sql": "screener_split_prices_daily.avg_vol_20d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_30d",
+      "description": "Average volume 30d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_30d.avg_vol_30d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_30d",
+      "sql": "screener_split_prices_daily.avg_vol_30d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_50d",
+      "description": "Average volume 50d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_50d.avg_vol_50d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_50d",
+      "sql": "screener_split_prices_daily.avg_vol_50d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_5d",
+      "description": "Average volume 5d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_5d.avg_vol_5d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_5d",
+      "sql": "screener_split_prices_daily.avg_vol_5d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_60d",
+      "description": "Average volume 60d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_60d.avg_vol_60d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_60d",
+      "sql": "screener_split_prices_daily.avg_vol_60d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "avg_vol_90d",
+      "description": "Average volume 90d",
+      "id": "sigmarail.field.screener_split_prices_daily.avg_vol_90d.avg_vol_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "avg_vol_90d",
+      "sql": "screener_split_prices_daily.avg_vol_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "breakout_signal",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.breakout_signal.breakout_signal",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "breakout_signal",
+      "sql": "screener_split_prices_daily.breakout_signal",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.screener_split_prices_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "screener_split_prices_daily.build_id",
+      "table": "screener_split_prices_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "close",
+      "description": "Close - split adjusted (daily_metrics.close)",
+      "id": "sigmarail.field.screener_split_prices_daily.close.close",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "close",
+      "sql": "screener_split_prices_daily.close",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "date",
+      "description": "Trading date",
+      "id": "sigmarail.field.screener_split_prices_daily.date.date",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "date",
+      "sql": "screener_split_prices_daily.date",
+      "table": "screener_split_prices_daily",
+      "type": "Date"
+    },
+    {
+      "column": "ema21d",
+      "description": "21-session EMA of split-adjusted close (ADR 0022): alpha 2/22, seeded with the 21-session SMA of close on the ticker's 21st price row; NULL before it (ema_daily.ema21d)",
+      "id": "sigmarail.field.screener_split_prices_daily.ema21d.ema21d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema21d",
+      "sql": "screener_split_prices_daily.ema21d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ema50d",
+      "description": "50-session EMA of split-adjusted close (ADR 0057): alpha 2/51, seeded with the 50-session SMA of close on the ticker's 50th price row; NULL before it (ema_daily.ema50d)",
+      "id": "sigmarail.field.screener_split_prices_daily.ema50d.ema50d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ema50d",
+      "sql": "screener_split_prices_daily.ema50d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "high",
+      "description": "High - split adjusted (daily_metrics.high)",
+      "id": "sigmarail.field.screener_split_prices_daily.high.high",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "high",
+      "sql": "screener_split_prices_daily.high",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "high_30d",
+      "description": "Highest split-adjusted high over the last 30 price rows of the ticker (daily_metrics.high_30d)",
+      "id": "sigmarail.field.screener_split_prices_daily.high_30d.high_30d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "high_30d",
+      "sql": "screener_split_prices_daily.high_30d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "high_52w",
+      "description": "Highest split-adjusted high over the last 252 price rows of the ticker (daily_metrics.high_52w)",
+      "id": "sigmarail.field.screener_split_prices_daily.high_52w.high_52w",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "high_52w",
+      "sql": "screener_split_prices_daily.high_52w",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "high_5d",
+      "description": "Highest split-adjusted high over the last 5 price rows of the ticker (daily_metrics.high_5d)",
+      "id": "sigmarail.field.screener_split_prices_daily.high_5d.high_5d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "high_5d",
+      "sql": "screener_split_prices_daily.high_5d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "high_90d",
+      "description": "Highest split-adjusted high over the last 90 price rows of the ticker (daily_metrics.high_90d)",
+      "id": "sigmarail.field.screener_split_prices_daily.high_90d.high_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "high_90d",
+      "sql": "screener_split_prices_daily.high_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.screener_split_prices_daily.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "screener_split_prices_daily.is_deleted",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "ReplacingMergeTree version column",
+      "id": "sigmarail.field.screener_split_prices_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "screener_split_prices_daily.lastupdated",
+      "table": "screener_split_prices_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "low",
+      "description": "Low - split adjusted (daily_metrics.low)",
+      "id": "sigmarail.field.screener_split_prices_daily.low.low",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "low",
+      "sql": "screener_split_prices_daily.low",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "low_30d",
+      "description": "Lowest split-adjusted low over the last 30 price rows of the ticker (daily_metrics.low_30d)",
+      "id": "sigmarail.field.screener_split_prices_daily.low_30d.low_30d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "low_30d",
+      "sql": "screener_split_prices_daily.low_30d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "low_52w",
+      "description": "Lowest split-adjusted low over the last 252 price rows of the ticker (daily_metrics.low_52w)",
+      "id": "sigmarail.field.screener_split_prices_daily.low_52w.low_52w",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "low_52w",
+      "sql": "screener_split_prices_daily.low_52w",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "low_5d",
+      "description": "Lowest split-adjusted low over the last 5 price rows of the ticker (daily_metrics.low_5d)",
+      "id": "sigmarail.field.screener_split_prices_daily.low_5d.low_5d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "low_5d",
+      "sql": "screener_split_prices_daily.low_5d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "low_90d",
+      "description": "Lowest split-adjusted low over the last 90 price rows of the ticker (daily_metrics.low_90d)",
+      "id": "sigmarail.field.screener_split_prices_daily.low_90d.low_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "low_90d",
+      "sql": "screener_split_prices_daily.low_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "minervini_tt_all_conditions_enhanced",
+      "description": "From minervini_trend_template.tt_all_conditions_enhanced",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_all_conditions_enhanced.minervini_tt_all_conditions_enhanced",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_all_conditions_enhanced",
+      "sql": "screener_split_prices_daily.minervini_tt_all_conditions_enhanced",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "minervini_tt_all_conditions_full",
+      "description": "From minervini_trend_template.tt_all_conditions_full",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_all_conditions_full.minervini_tt_all_conditions_full",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_all_conditions_full",
+      "sql": "screener_split_prices_daily.minervini_tt_all_conditions_full",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "minervini_tt_all_conditions_light",
+      "description": "From minervini_trend_template.tt_all_conditions_light",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_all_conditions_light.minervini_tt_all_conditions_light",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_all_conditions_light",
+      "sql": "screener_split_prices_daily.minervini_tt_all_conditions_light",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "minervini_tt_score_enhanced",
+      "description": "From minervini_trend_template.tt_score_enhanced",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_score_enhanced.minervini_tt_score_enhanced",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_score_enhanced",
+      "sql": "screener_split_prices_daily.minervini_tt_score_enhanced",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "minervini_tt_score_full",
+      "description": "From minervini_trend_template.tt_score_full",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_score_full.minervini_tt_score_full",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_score_full",
+      "sql": "screener_split_prices_daily.minervini_tt_score_full",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "minervini_tt_score_light",
+      "description": "From minervini_trend_template.tt_score_light",
+      "id": "sigmarail.field.screener_split_prices_daily.minervini_tt_score_light.minervini_tt_score_light",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "minervini_tt_score_light",
+      "sql": "screener_split_prices_daily.minervini_tt_score_light",
+      "table": "screener_split_prices_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "open",
+      "description": "Open - split adjusted (daily_metrics.open)",
+      "id": "sigmarail.field.screener_split_prices_daily.open.open",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "open",
+      "sql": "screener_split_prices_daily.open",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_split_prices_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_split_prices_daily.permaticker",
+      "table": "screener_split_prices_daily",
+      "type": "String"
+    },
+    {
+      "column": "price_30pct_above_52w_low",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.price_30pct_above_52w_low.price_30pct_above_52w_low",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_30pct_above_52w_low",
+      "sql": "screener_split_prices_daily.price_30pct_above_52w_low",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_70pct_above_52w_low",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.price_70pct_above_52w_low.price_70pct_above_52w_low",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_70pct_above_52w_low",
+      "sql": "screener_split_prices_daily.price_70pct_above_52w_low",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "price_vs_52w_high",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.price_vs_52w_high.price_vs_52w_high",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_52w_high",
+      "sql": "screener_split_prices_daily.price_vs_52w_high",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "price_vs_52w_low",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.price_vs_52w_low.price_vs_52w_low",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_vs_52w_low",
+      "sql": "screener_split_prices_daily.price_vs_52w_low",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "price_within_25pct_52w_high",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.price_within_25pct_52w_high.price_within_25pct_52w_high",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "price_within_25pct_52w_high",
+      "sql": "screener_split_prices_daily.price_within_25pct_52w_high",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(UInt8)"
+    },
+    {
+      "column": "sma10d",
+      "description": "10-day SMA",
+      "id": "sigmarail.field.screener_split_prices_daily.sma10d.sma10d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma10d",
+      "sql": "screener_split_prices_daily.sma10d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma150d",
+      "description": "150-day SMA",
+      "id": "sigmarail.field.screener_split_prices_daily.sma150d.sma150d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma150d",
+      "sql": "screener_split_prices_daily.sma150d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma200_lag_30d",
+      "description": "200-day SMA lagged 30 sessions (soft TT rising)",
+      "id": "sigmarail.field.screener_split_prices_daily.sma200_lag_30d.sma200_lag_30d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200_lag_30d",
+      "sql": "screener_split_prices_daily.sma200_lag_30d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma200d",
+      "description": "200-day SMA",
+      "id": "sigmarail.field.screener_split_prices_daily.sma200d.sma200d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma200d",
+      "sql": "screener_split_prices_daily.sma200d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma20d",
+      "description": "20-day SMA",
+      "id": "sigmarail.field.screener_split_prices_daily.sma20d.sma20d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma20d",
+      "sql": "screener_split_prices_daily.sma20d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sma50d",
+      "description": "50-day SMA",
+      "id": "sigmarail.field.screener_split_prices_daily.sma50d.sma50d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "sma50d",
+      "sql": "screener_split_prices_daily.sma50d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "stage_slope30_atr",
+      "description": "Legacy 150-day spine slope diagnostic from daily_metrics_derived.stage_slope30_atr.",
+      "id": "sigmarail.field.screener_split_prices_daily.stage_slope30_atr.stage_slope30_atr",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "stage_slope30_atr",
+      "sql": "screener_split_prices_daily.stage_slope30_atr",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "ticker",
+      "description": "The security's current ticker, on every date",
+      "id": "sigmarail.field.screener_split_prices_daily.ticker.ticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "ticker",
+      "sql": "screener_split_prices_daily.ticker",
+      "table": "screener_split_prices_daily",
+      "type": "String"
+    },
+    {
+      "column": "true_range",
+      "description": "True range",
+      "id": "sigmarail.field.screener_split_prices_daily.true_range.true_range",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "true_range",
+      "sql": "screener_split_prices_daily.true_range",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vcp_atr_compression_5d_90d",
+      "description": "From daily_metrics_derived.vcp_atr_compression_5d_90d",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_atr_compression_5d_90d.vcp_atr_compression_5d_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_atr_compression_5d_90d",
+      "sql": "screener_split_prices_daily.vcp_atr_compression_5d_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vcp_consolidation_days_5pct_30d",
+      "description": "From daily_metrics_derived",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_consolidation_days_5pct_30d.vcp_consolidation_days_5pct_30d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_consolidation_days_5pct_30d",
+      "sql": "screener_split_prices_daily.vcp_consolidation_days_5pct_30d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "vcp_max_drawdown_90d",
+      "description": "From daily_metrics_derived.vcp_max_drawdown_90d",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_max_drawdown_90d.vcp_max_drawdown_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_max_drawdown_90d",
+      "sql": "screener_split_prices_daily.vcp_max_drawdown_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vcp_proximity_90d",
+      "description": "From daily_metrics_derived.vcp_proximity_90d",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_proximity_90d.vcp_proximity_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_proximity_90d",
+      "sql": "screener_split_prices_daily.vcp_proximity_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vcp_tightness_5d_90d",
+      "description": "From daily_metrics_derived.vcp_tightness_5d_90d",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_tightness_5d_90d.vcp_tightness_5d_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_tightness_5d_90d",
+      "sql": "screener_split_prices_daily.vcp_tightness_5d_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "vcp_volume_dryup_5d_90d",
+      "description": "From daily_metrics_derived.vcp_volume_dryup_5d_90d",
+      "id": "sigmarail.field.screener_split_prices_daily.vcp_volume_dryup_5d_90d.vcp_volume_dryup_5d_90d",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "vcp_volume_dryup_5d_90d",
+      "sql": "screener_split_prices_daily.vcp_volume_dryup_5d_90d",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "volume",
+      "description": "Volume - split adjusted (daily_metrics.volume)",
+      "id": "sigmarail.field.screener_split_prices_daily.volume.volume",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "volume",
+      "sql": "screener_split_prices_daily.volume",
+      "table": "screener_split_prices_daily",
+      "type": "Nullable(Float64)"
     },
     {
       "column": "allocation_fraction",
@@ -31846,6 +34378,23 @@
       "sql": "screener_stage_weekly_daily.ma_alignment_score",
       "table": "screener_stage_weekly_daily",
       "type": "Float32"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_stage_weekly_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_stage_weekly_daily.permaticker",
+      "table": "screener_stage_weekly_daily",
+      "type": "String"
     },
     {
       "column": "price_vs_sma10w",
@@ -32209,7 +34758,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_stage_weekly_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

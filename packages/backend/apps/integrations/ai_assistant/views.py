@@ -29,6 +29,7 @@ from rest_framework.throttling import UserRateThrottle
 from openai import OpenAI
 
 from apps.multitenancy.models import Tenant, TenantMembership, user_has_permission, get_user_permissions_for_tenant
+from common.database import give_back_connections
 from .app_access import APP_CLAIM, disconnected_message
 from .authentication import TailscaleMCPGatewayAuthentication
 from .models import ConnectedApp
@@ -66,14 +67,24 @@ def _bound_answer(response):
     response.stream = _BoundedBody(response.stream, response.request, time.monotonic() + UPSTREAM_ANSWER_SECONDS)
 
 
+def _give_back_database(request):
+    """Close this thread's database connections before it waits on the MCP server.
+
+    The wait can last ``UPSTREAM_ANSWER_SECONDS``, and the MCP server answers by calling this
+    backend again on a connection of its own.
+    """
+    give_back_connections()
+
+
 def upstream_client(timeout: float = 60.0) -> httpx.Client:
-    """The client for every request to the MCP server: one whose answer always ends.
+    """The client for every request to the MCP server: one whose answer always ends, and whose
+    thread holds no database connection while it waits.
 
     The MCP server answers some requests with an event stream that it keeps open. A view that read
     such an answer never returned, so its thread and that thread's database connection were never
     given back, until PostgreSQL had none left (#1254).
     """
-    return httpx.Client(timeout=timeout, event_hooks={"response": [_bound_answer]})
+    return httpx.Client(timeout=timeout, event_hooks={"request": [_give_back_database], "response": [_bound_answer]})
 
 
 def normalize_tool_name(tool_name: str) -> str:
@@ -1633,6 +1644,8 @@ class MCPChatView(APIView):
                 completion_kwargs["tools"] = openai_tools
                 completion_kwargs["tool_choice"] = "auto"
 
+            # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+            give_back_connections()
             response = openai_client.chat.completions.create(**completion_kwargs)
             assistant_message = response.choices[0].message
 
@@ -1750,6 +1763,8 @@ class MCPChatView(APIView):
                 yield self._sse_event("status", {"message": "Processing data..."})
 
                 # Get next response
+                # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+                give_back_connections()
                 response = openai_client.chat.completions.create(**completion_kwargs)
                 assistant_message = response.choices[0].message
 

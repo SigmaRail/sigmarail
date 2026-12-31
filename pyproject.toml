@@ -50,9 +50,12 @@ sigmarail-load-intraday = "sigmarail.intraday_bars:main"
 sigmarail-intraday-schema = "sigmarail.intraday_schema:main"
 sigmarail-credentials = "sigmarail.credentials:main"
 sigmarail-price-renames = "sigmarail.price_renames:main"
+sigmarail-repair-price-steps = "sigmarail.repair_price_steps:main"
 sigmarail-price-reassign = "sigmarail.price_reassign:main"
+sigmarail-price-runs = "sigmarail.price_runs:main"
 sigmarail-fundamentals-renames = "sigmarail.fundamentals_renames:main"
 sigmarail-ticker-identity = "sigmarail.ticker_identity:main"
+sigmarail-exact-returns = "sigmarail.exact_returns:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

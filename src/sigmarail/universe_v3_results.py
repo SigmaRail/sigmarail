@@ -23,9 +23,10 @@ from sigmarail_spec.document import (
     check_limit_params,
     inline_defs,
 )
-from sigmarail_spec.lang import dump_query
+from sigmarail_spec.lang import dump_query, parse_query
 from sigmarail_spec.lang.screener import SCREENER_TABLE
 
+from sigmarail.screener_sessions import unloaded_sessions
 from sigmarail.universe_v3 import (
     UniverseQueryError,
     _checked_query,
@@ -123,6 +124,14 @@ def sessions_between(start: str, end: str, *, client: Any) -> list[str]:
         parameters={"start": start, "end": end},
     )
     return [row[0].isoformat() if hasattr(row[0], "isoformat") else str(row[0]) for row in result.result_rows]
+
+
+def loaded_sessions(query_json: dict[str, Any], params: Mapping[str, Any], sessions: list[str], *, client: Any) -> list[str]:
+    """``sessions`` without those a table the query reads doesn't hold yet (#1682)."""
+    unloaded = unloaded_sessions(
+        parse_query(query_json), [date.fromisoformat(d) for d in sessions],
+        lambda sql, values: client.query(sql, parameters=values).result_rows, params)
+    return [d for d in sessions if date.fromisoformat(d) not in unloaded]
 
 
 def latest_session(through: str, *, client: Any) -> str | None:
@@ -226,6 +235,9 @@ def universe_members(document: Mapping[str, Any], as_of: str, *, client: Any | N
     query_json, params = document_query(document)
     client = _client(client)
     session = latest_session(as_of, client=client)
+    if session is not None and not loaded_sessions(query_json, params, [session], client=client):
+        earlier = loaded_sessions(query_json, params, sessions_between("1970-01-01", session, client=client), client=client)
+        session = earlier[-1] if earlier else None
     if session is None:
         return {"as_of": None, "requested_as_of": as_of, "fields": list(query_json["fields"]), "rows": [],
                 "count": 0, "sql_hash": None, "sectors": None}
@@ -256,7 +268,8 @@ def universe_history(
     max_points = min(max(int(max_points), 2), MAX_POINTS)
     query_json, params = document_query(document)
     compile_universe_query(query_json, end, params)  # an invalid query fails before any session runs
-    sessions = sessions_between(start, end, client=_client(client))
+    reader = _client(client)
+    sessions = loaded_sessions(query_json, params, sessions_between(start, end, client=reader), client=reader)
     dates = sample_sessions(sessions, max_points)
 
     factory = client_factory or (lambda: _client(None))

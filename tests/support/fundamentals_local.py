@@ -51,9 +51,10 @@ def sf1_row(ticker: str, dimension: str, filed: str, reportperiod: str, calendar
     return f"INSERT INTO sf1 ({', '.join(columns)}) VALUES ({', '.join(literals)});\n"
 
 
-def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", params: str = "") -> str:
-    """SQL applying one transform file and filling its target over one chunk."""
-    text = (SCHEMA / file_name).read_text(encoding="utf-8")
+def fill(file_name: str, start: str = "1990-01-01", end: str = "2030-12-31", params: str = "",
+         text: str | None = None) -> str:
+    """SQL applying one transform file, or ``text`` in its place, and filling its target over one chunk."""
+    text = text or (SCHEMA / file_name).read_text(encoding="utf-8")
     spec = parse_transform(text[text.index("CREATE VIEW"):], path=SCHEMA / file_name)
     columns = ", ".join(spec.columns)
     view = re.search(r"CREATE VIEW IF NOT EXISTS (\w+)", text).group(1)

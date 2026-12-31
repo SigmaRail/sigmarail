@@ -2,7 +2,8 @@
 
 The runner asks with a file in the deployment's output folder; the engine, which is the only thing
 that can trade in its simulated account, answers with another once the saved account shows the
-sale. One writer per file: the runner writes and removes the request, the engine writes the result.
+sale. One writer per file: the runner writes the request, the engine writes the result and the
+session it is selling in, and the runner removes all three when the sale has ended or is taken back.
 An answer is its request's only: it carries the request's id, and no other answer is ever read.
 
 * Waiting orders and protective stops are cancelled, and no new decision is made.
@@ -13,14 +14,16 @@ An answer is its request's only: it carries the request's id, and no other answe
 * A protective stop that can't be cancelled (its ticker gets no stop action that day, ADR 0012)
   holds the answer only until the session the sale ran in has closed: its shares are then reported
   unsold, with the stop still in place.
-* Everything a restart needs is in the saved account: the sale's orders carry the request in their
-  tag, so a ticker is never sold twice for one request.
+* A restart sells no ticker twice for one request: the sale's orders are in the saved account and
+  carry the request in their tag. The session the sale ran in, and the stops that couldn't be
+  cancelled in it, are in a file of their own, so an engine restarted after that session's close
+  still answers then.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +33,7 @@ from sigmarail_lab.v3.order_records import is_open
 
 REQUEST_FILE = "sell-request.json"
 RESULT_FILE = "sell-result.json"
+SESSION_FILE = "sell-session.json"
 #: The tag of a sale's orders, followed by ``#`` and the request.
 SALE_TAG = "v3:stop_and_sell"
 CANCEL_REASON = "stop and sell: cancelled before everything is sold"
@@ -66,6 +70,31 @@ def _bytes(document: dict[str, Any]) -> bytes:
 
 def write_request(output: Path, request: str, asked_at: str) -> None:
     replace_file(output / REQUEST_FILE, _bytes({"request": request, "asked_at": asked_at}))
+
+
+def read_progress(output: Path) -> tuple[int, bool]:
+    """What the runner noted in the request waiting in ``output``: how many times it started the
+    engine for the sale, and whether it said the sale waits for the extra engine. ``(0, False)``
+    when there is no request, or one that can't be read."""
+    try:
+        document = _read(output / REQUEST_FILE, ("request", "asked_at")) or {}
+    except SaleFileError:
+        document = {}
+    starts = document.get("starts")
+    return (starts if type(starts) is int and starts > 0 else 0), document.get("waits_said") is True
+
+
+def note_progress(output: Path, *, starts: int | None = None, waits_said: bool | None = None) -> None:
+    """Keep the runner's own count in the request, so a runner that restarts goes on from it. The
+    request and when it was asked stay as they are. Raises :class:`SaleFileError`."""
+    document = _read(output / REQUEST_FILE, ("request", "asked_at"))
+    if document is None:
+        raise SaleFileError(f"{REQUEST_FILE} is missing")
+    if starts is not None:
+        document["starts"] = starts
+    if waits_said is not None:
+        document["waits_said"] = waits_said
+    replace_file(output / REQUEST_FILE, _bytes(document))
 
 
 def read_asked(output: Path) -> tuple[str, datetime] | None:
@@ -111,10 +140,26 @@ def read_answer(output: Path, request: str | None) -> dict[str, Any] | None:
     return result if result is not None and result["request"] == request else None
 
 
+def _read_session(output: Path, request: str | None) -> tuple[date | None, set[str]]:
+    """The session the engine noted for ``request``, and the tickers whose stop couldn't be cancelled
+    in it. ``(None, set())`` when there is none, it is another request's, or it can't be read: the
+    sale then waits for its next session, as it does before its first."""
+    try:
+        document = _read(output / SESSION_FILE, ("request", "session", "blocked")) if request is not None else None
+        if document is None or document["request"] != request:
+            return None, set()
+        session, blocked = date.fromisoformat(document["session"]), document["blocked"]
+    except (SaleFileError, TypeError, ValueError):
+        return None, set()
+    if not isinstance(blocked, list) or not all(isinstance(ticker, str) for ticker in blocked):
+        return None, set()
+    return session, set(blocked)
+
+
 def clear(output: Path) -> bool:
-    """Remove the request, then its result. True when there was either."""
+    """Remove the request, then its result and its session. True when there was any."""
     found = False
-    for name in (REQUEST_FILE, RESULT_FILE):
+    for name in (REQUEST_FILE, RESULT_FILE, SESSION_FILE):
         path = output / name
         if path.exists():
             path.unlink()
@@ -138,8 +183,8 @@ class Sale:
         self.unreadable = False
         #: Tickers LEAN refused a sale of, with no order: not asked again for this request.
         self.refused: set[str] = set()
-        #: The day of the last regular session this process could place the request's sales in.
-        self.session: Any = None
+        #: The day of the last regular session the request's sales could be placed in.
+        self.session: date | None = None
         #: The tickers whose protective stop couldn't be cancelled in that session.
         self.blocked: set[str] = set()
 
@@ -162,7 +207,8 @@ class Sale:
         self.unreadable = False
         request, self.asked_at = asked or (None, None)
         if request != self.request:
-            self.refused, self.session, self.blocked = set(), None, set()
+            self.refused = set()
+            self.session, self.blocked = _read_session(output, request)
         self.request = request
         self.finished = request if read_answer(output, request) is not None else None
 
@@ -179,6 +225,7 @@ class Sale:
             return
         tag = f"{SALE_TAG}#{self.request}"
         placeable, today = algorithm._sale_can_be_placed(), algorithm._now().date()
+        noted = (self.session, set(self.blocked))
         if placeable and self.session != today:
             self.session, self.blocked = today, set()
         busy, stops = set(), {}
@@ -193,6 +240,9 @@ class Sale:
             else:  # asked again next minute
                 stops[order.order_id] = order.ticker
                 self.blocked.add(order.ticker)
+        if self.session is not None and (self.session, self.blocked) != noted:
+            replace_file(self.account.output / SESSION_FILE, _bytes({
+                "request": self.request, "session": self.session.isoformat(), "blocked": sorted(self.blocked)}))
         # A stop that can't be cancelled holds the answer only until the sale's session has closed.
         over = self.session is not None and not placeable and algorithm._session_closed(self.session)
         kept = {order_id: ticker for order_id, ticker in stops.items() if over and ticker not in busy}

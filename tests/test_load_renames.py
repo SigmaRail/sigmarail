@@ -18,6 +18,7 @@ import pytest
 import sigmarail.load as load
 import sigmarail.price_renames as price_renames
 from sigmarail import fundamentals_renames, ticker_identity
+from sigmarail.price_adjustment import Report
 from sigmarail.price_renames import Rename
 
 TODAY = date(2026, 12, 2)
@@ -32,6 +33,8 @@ class _Client:
         self.first = dict(first or {})  # (table, ticker) -> earliest stored date
 
     def query(self, sql, parameters=None):
+        if "serverUUID" in sql:  # the price writer's lock is named for the server
+            return SimpleNamespace(result_rows=[("test-load-renames", "none")])
         if sql.startswith("EXISTS TABLE"):
             return SimpleNamespace(result_rows=[(1 if self.logged else 0,)])
         if "min(date)" in sql:
@@ -62,6 +65,7 @@ class _Loader:
         self.rows = rows or {"SEP": 1250, "SFP": 0}
         self.served = {}  # table -> the tickers its file has rows for
         self.calls = []
+        self.price_reports, self.check_prices = [], True
 
     def download_data(self, table_name, start_date=None, end_date=None, incremental=True, *, years=None, tickers=None):
         self.calls.append(("download", table_name, incremental, tuple(tickers or ())))
@@ -87,7 +91,7 @@ def test_recent_renames_are_the_last_30_days():
 def test_new_symbols_are_fetched_and_loaded_before_their_renames_are_checked(tmp_path, renamer, monkeypatch):
     loader = _Loader(tmp_path, _Client(logged=[LOGGED]))
     loaded = []
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: loaded.append((path, table)) or True)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: loaded.append((path, table)) or True)
 
     load.apply_new_renames(loader, today=TODAY)
 
@@ -100,9 +104,34 @@ def test_new_symbols_are_fetched_and_loaded_before_their_renames_are_checked(tmp
 
 
 def test_apply_writes_only_when_asked(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "finish_open_runs", lambda client, table, check: Report())
+    monkeypatch.setattr(load, "check_joins", lambda client, table, last: Report())
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
     load.apply_new_renames(_Loader(tmp_path, _Client()), apply=True, today=TODAY)
     assert renamer.instances[0].apply is True
+
+
+def test_a_stopped_load_is_finished_before_rows_move_and_the_joins_are_checked_after(tmp_path, monkeypatch):
+    order = []
+    moved = SimpleNamespace(date=date(2026, 11, 27))
+    result = SimpleNamespace(table="sep", status=price_renames.APPLIED, moved=[moved], rename=NEW)
+    monkeypatch.setattr(price_renames, "PriceRenamer", _Renamer)
+    monkeypatch.setattr(price_renames, "report", lambda results, applied, limit=25: "report")
+    monkeypatch.setattr(_Renamer, "run", lambda self, renames=None, tickers=None: order.append("move") or [result])
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
+    monkeypatch.setattr(load, "rename_step_summary", lambda results, applied, window: "")
+    monkeypatch.setattr(load, "finish_open_runs", lambda client, table, check: order.append(f"finish {table}") or Report())
+    monkeypatch.setattr(load, "check_joins", lambda client, table, last: order.append((table, last)) or Report(
+        new_breaks=["MERCQ 2026-11-30"] if last else []))
+    monkeypatch.setattr(load, "check_recent", lambda client, table: Report(
+        open_breaks=["MERCQ 2026-11-30"] if table == "sep" else []))
+    loader = _Loader(tmp_path, _Client())
+    load.apply_new_renames(loader, apply=True, today=TODAY)
+    assert order == ["finish sep", "finish sfp", "move", ("sep", {"MERCQ": date(2026, 11, 27)}), ("sfp", {})]
+    assert {t: r.problems for t, r in load.price_problems(loader).items()} == {"sep": ["MERCQ 2026-11-30"]}
+    order.clear()
+    load.apply_new_renames(loader, today=TODAY)
+    assert order == ["move"], "read-only: nothing is finished or checked"
 
 
 def test_no_recent_renames_downloads_nothing(tmp_path, renamer):
@@ -112,7 +141,7 @@ def test_no_recent_renames_downloads_nothing(tmp_path, renamer):
 
 
 def test_a_failed_load_stops_before_the_renames_and_says_rows_were_loading(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: False)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: False)
     # Nothing logged yet: both recent renames' new symbols are fetched.
     with pytest.raises(load.RenameStepError, match="loading SHARADAR_SEP_ECHO_MERCQ.csv into sep failed") as err:
         load.apply_new_renames(_Loader(tmp_path, _Client()), today=TODAY)
@@ -123,7 +152,7 @@ def test_a_failed_load_stops_before_the_renames_and_says_rows_were_loading(tmp_p
 def test_a_failed_download_is_a_step_error_before_any_row_loads(tmp_path, renamer, monkeypatch):
     loader = _Loader(tmp_path, _Client())
     loader.download_data = MagicMock(side_effect=RuntimeError("Read timed out"))
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("nothing to load"))
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: pytest.fail("nothing to load"))
     with pytest.raises(load.RenameStepError, match="Read timed out") as err:
         load.apply_new_renames(loader, today=TODAY)
     assert err.value.inserted is False
@@ -132,7 +161,7 @@ def test_a_failed_download_is_a_step_error_before_any_row_loads(tmp_path, rename
 
 
 def test_a_renamer_query_error_is_a_step_error(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
     monkeypatch.setattr(_Renamer, "run", lambda self, renames=None, tickers=None: (_ for _ in ()).throw(
         RuntimeError("Code: 241. MEMORY_LIMIT_EXCEEDED")))
     loader = _Loader(tmp_path, _Client(first={("sep", "MERCQ"): date(2021, 9, 30), ("sep", "ECHO"): date(2008, 1, 2)}))
@@ -144,7 +173,7 @@ def test_a_renamer_query_error_is_a_step_error(tmp_path, renamer, monkeypatch):
 def test_a_symbol_is_fetched_once(tmp_path, renamer, monkeypatch):
     # MERCQ already has stored rows from before its rename (an earlier night's
     # fetch): nothing is downloaded again, though the rename is not logged.
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("nothing to load"))
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: pytest.fail("nothing to load"))
     client = _Client(logged=[LOGGED], first={("sep", "MERCQ"): date(2021, 9, 30)})
     loader = _Loader(tmp_path, client)
     load.apply_new_renames(loader, today=TODAY)
@@ -157,7 +186,7 @@ def test_a_symbol_is_fetched_once(tmp_path, renamer, monkeypatch):
 def test_a_rename_logged_for_sep_only_is_not_fetched_again_and_still_checked(tmp_path, renamer, monkeypatch):
     # The move log is per table; the fetch covers both tables, so a rename
     # logged for SEP is not refetched, and the renamer still checks its SFP part.
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("nothing to load"))
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: pytest.fail("nothing to load"))
     sep_only = SimpleNamespace(date=NEW.date, old=NEW.old, new=NEW.new)
     loader = _Loader(tmp_path, _Client(logged=[LOGGED, sep_only]))
     load.apply_new_renames(loader, today=TODAY)
@@ -166,7 +195,7 @@ def test_a_rename_logged_for_sep_only_is_not_fetched_again_and_still_checked(tmp
 
 
 def test_an_empty_download_warns(tmp_path, renamer, monkeypatch, caplog):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: pytest.fail("nothing to load"))
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: pytest.fail("nothing to load"))
     loader = _Loader(tmp_path, _Client(logged=[LOGGED]), rows={"SEP": 0, "SFP": 0})
     with caplog.at_level("WARNING", logger="sigmarail.load"):
         load.apply_new_renames(loader, today=TODAY)
@@ -263,7 +292,7 @@ def _recorded(loader):
 
 
 def test_a_fetched_window_is_recorded_even_if_the_rename_then_fails(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
     loader = _Loader(tmp_path, _Client(), rows={"SEP": 1, "SFP": 1})
     # ECHO was asked for too, and nothing was served for it. NA is a symbol, not a missing value.
     loader.served = {"SEP": ["MERCQ"], "SFP": ["NA"]}
@@ -275,7 +304,7 @@ def test_a_fetched_window_is_recorded_even_if_the_rename_then_fails(tmp_path, re
 
 
 def test_a_window_that_did_not_load_is_not_recorded(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: False)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: False)
     loader = _Loader(tmp_path, _Client())
     loader.served = {"SEP": ["MERCQ"]}
     with pytest.raises(load.RenameStepError):
@@ -285,7 +314,7 @@ def test_a_window_that_did_not_load_is_not_recorded(tmp_path, renamer, monkeypat
 
 def test_a_window_is_recorded_as_it_loads_so_a_later_download_that_fails_does_not_lose_it(tmp_path, renamer, monkeypatch):
     """The next night has the rows, so it doesn't fetch the symbol again."""
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
     loader = _Loader(tmp_path, _Client(), rows={"SEP": 1})  # no SFP: its download raises
     loader.served = {"SEP": ["MERCQ"]}
     with pytest.raises(load.RenameStepError):
@@ -305,7 +334,7 @@ def test_a_fundamentals_window_is_recorded_as_it_loads(tmp_path, monkeypatch):
 
 
 def test_a_later_recorded_day_is_not_replaced_by_an_earlier_one(tmp_path, renamer, monkeypatch):
-    monkeypatch.setattr(load, "load_single_csv", lambda path, table: True)
+    monkeypatch.setattr(load, "load_price_file", lambda loader, path, table: True)
     loader = _Loader(tmp_path, _Client(), rows={"SEP": 1, "SFP": 0})
     loader.served = {"SEP": ["MERCQ", "ECHO"]}
     (tmp_path / load.WINDOWS_FETCHED).write_text('{"MERCQ": "2026-12-05", "ECHO": "2026-11-30"}')
@@ -401,7 +430,6 @@ def test_a_dated_load_does_not_build_ticker_identity_and_says_why(monkeypatch, c
 def test_a_build_that_runs_over_is_stopped_and_the_load_finishes(tmp_path, monkeypatch, capsys):
     """The database takes the connection and never answers, so no limit of the server's can end the build."""
     monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
-    monkeypatch.setattr(load, "edges_in_downloads", MagicMock(return_value={}))
     with socket.create_server(("127.0.0.1", 0)) as silent:
         # An empty folder for the config, and a password and key, so that no stored credential is looked up.
         for name, value in {
@@ -421,25 +449,49 @@ def test_a_build_that_runs_over_is_stopped_and_the_load_finishes(tmp_path, monke
     assert multiprocessing.active_children() == []
 
 
-def test_ticker_identity_is_built_after_the_renames_and_the_heal_and_never_fails_the_load(monkeypatch):
+def test_ticker_identity_is_built_after_the_renames_and_the_price_check_and_never_fails_the_load(monkeypatch):
     table = MagicMock(side_effect=RuntimeError("Memory limit exceeded"))
     monkeypatch.setattr(ticker_identity, "build_in_own_process", table)
     monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
     order = MagicMock()
-    order.fundamentals.return_value, order.edges.return_value = [], {}
+    order.fundamentals.return_value, order.check.return_value = [], {}
     build = MagicMock(side_effect=load.build_ticker_identity)
     order.attach_mock(build, "build")
     monkeypatch.setattr(load, "build_ticker_identity", build)
-    monkeypatch.setattr(load, "edges_in_downloads", order.edges)
+    monkeypatch.setattr(load, "price_problems", order.check)
     step = MagicMock(return_value=[])
     code, steps = _run_main(monkeypatch, ["--download", "--backup"], step, fundamentals=order.fundamentals)
     called = [c[0] for c in order.mock_calls]
-    assert [name for name in called if name in ("fundamentals", "edges", "build")] == ["fundamentals", "edges", "build"]
+    assert [name for name in called if name in ("fundamentals", "check", "build")] == ["fundamentals", "check", "build"]
     table.assert_called_once()
     assert code == 0 and steps[-1] == "loader.backup_csv_files"
     build.reset_mock()
     assert _run_main(monkeypatch, DAILY, step)[0] == 0
     build.assert_not_called()
+
+
+def test_a_price_break_or_a_held_ticker_is_reported_and_does_not_stop_the_other_tickers_night(monkeypatch, capsys):
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", MagicMock(return_value=BUILT))
+    monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
+    monkeypatch.setattr(load, "price_problems", lambda loader: {"sep": Report(held=["XYZ before 2021-12-20: held"], new_breaks=["ABC 2021-12-20"])})
+    code, steps = _run_main(monkeypatch, ["--download", "--backup"], MagicMock(return_value=[]))
+    assert (code, steps[-1]) == (0, "loader.backup_csv_files")
+    out = capsys.readouterr().out
+    assert "PRICE CHECK: these tickers need a person." in out
+    assert "HELD, older rows not changed, 1 ticker(s): XYZ before 2021-12-20: held" in out
+    assert "NEW PRICE BREAKS, 1: ABC 2021-12-20" in out
+    assert "PRICE CHECK SUMMARY: 2 ticker(s) need a person: ABC, XYZ" in out.splitlines()  # daily-update.sh reads this line
+    # --no-heal skips the check, never the rescaling, which is part of loading a file.
+    assert _run_main(monkeypatch, ["--download", "--backup", "--no-heal"], MagicMock(return_value=[]))[0] == 0
+    assert "PRICE CHECK" not in capsys.readouterr().out
+
+
+def test_a_price_check_that_fails_is_in_the_summary_line(monkeypatch, capsys):
+    monkeypatch.setattr(ticker_identity, "build_in_own_process", MagicMock(return_value=BUILT))
+    monkeypatch.setattr(load, "windows_fetched", lambda loader: {})
+    monkeypatch.setattr(load, "price_problems", MagicMock(side_effect=RuntimeError("Memory limit exceeded")))
+    assert _run_main(monkeypatch, ["--download", "--backup"], MagicMock(return_value=[]))[0] == 0
+    assert "PRICE CHECK SUMMARY: the check itself failed: see the load's output" in capsys.readouterr().out.splitlines()
 
 
 def test_the_fundamentals_step_follows_the_price_step_under_the_same_switches(monkeypatch, capsys):

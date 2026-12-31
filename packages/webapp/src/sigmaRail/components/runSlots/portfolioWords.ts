@@ -58,6 +58,17 @@ const RULES: Rule[] = [
     new RegExp(`^a Portfolio rule raised the target; capped to max_weight ${NUM}$`),
     (w) => `a Portfolio rule raised the target; capped at the ${weightPct(w)} limit per position`,
   ],
+  // The allocator's own sentences, shown as it recorded them: they are reasons, not names to look up.
+  [/^a Portfolio rule exited the holding$/, () => "a Portfolio rule exited the holding"],
+  [/^a Portfolio rule set a new target$/, () => "a Portfolio rule set a new target"],
+  [
+    new RegExp(
+      `^a Portfolio rule raised the target to ${NUM}; held at ${NUM}, already at or above max_weight ${NUM}, so it keeps its weight$`,
+    ),
+    (to, held, max) =>
+      `a Portfolio rule raised the target to ${weightPct(to)}; held at ${weightPct(held)}, already at or above the ` +
+      `${weightPct(max)} limit per position, so it keeps its weight`,
+  ],
   [
     /^(\w+) (.+) holds (\d+) of max_positions (\d+)$/,
     (by, value, held, max) => `${words(by)} ${groupValue(value)} already holds ${held} of the ${max} positions it allows`,

@@ -229,9 +229,14 @@ def test_the_stamp_sends_its_chunk_condition_as_prewhere_on_a_key():
     assert f"FROM `daily_metrics` FINAL WHERE {where}) GROUP BY" in sql
 
 
-def _leftovers(node):
+PARTS = ("SELECT count() FROM system.parts WHERE database = currentDatabase() "
+         "AND `table` = 'daily_metrics' AND active")
+
+
+def _leftovers(node, parts=3):
     """The rows a chunk's delete removes, and the statements sent: the partitions holding a
-    matching row, then the delete; with no partition found, then one, then two."""
+    matching row, then the delete; with no partition found, then one, then two. ``parts`` is
+    how many parts the table has."""
     sent = []
 
     class Client:
@@ -240,6 +245,8 @@ def _leftovers(node):
 
         def query(self, sql, settings=None):
             sent.append(sql)
+            if "system.parts" in sql:
+                return SimpleNamespace(result_rows=[(parts,)])
             return SimpleNamespace(result_rows=[(p,) for p in self.partitions])
 
         def command(self, sql):
@@ -248,20 +255,78 @@ def _leftovers(node):
     driver = object.__new__(lineage.Driver)
     driver.settings, driver.build_id = {}, "7"
     rows = driver._not_rewritten(node, "W")
-    for partitions in ((), ("202401",), ("202401", "202402")):
+    for partitions in ((), ("202401",), ("202402", "202401")):
         driver.client = Client(partitions)
         driver._delete_rows(node, rows)
     return rows, sent
 
 
+def _find(rows):
+    return (f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} "
+            f"LIMIT {lineage.SPLIT_DELETE_PARTITIONS + 1}")
+
+
 def test_a_plain_merge_tree_deletes_every_row_an_earlier_build_wrote():
     rows, sent = _leftovers(_node())
     assert rows == "W AND build_id != 7"
-    find = f"SELECT DISTINCT _partition_id FROM `daily_metrics` WHERE {rows} LIMIT 2"
-    # No partition holds a row: no delete is sent. One: the delete names it. Two: one delete
-    # over the table, never one a partition, each a mutation the server waits for (#1308).
+    find = _find(rows)
+    # No partition holds a row: no delete is sent. One: the delete names it. Two, on a table
+    # of few parts: one delete over the table, never one a partition, each a mutation the
+    # server waits for (#1308).
     assert sent == [find, find, f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
-                    find, f"DELETE FROM `daily_metrics` WHERE {rows}"]
+                    find, PARTS, f"DELETE FROM `daily_metrics` WHERE {rows}"]
+
+
+def test_a_table_of_many_parts_gets_one_delete_for_each_partition():
+    # One delete over the table builds its subquery for every part, many at once: that
+    # stopped the rebuild on the server's memory limit (#1531).
+    rows, sent = _leftovers(_node(), parts=lineage.SPLIT_DELETE_PARTS + 1)
+    assert sent[-4:] == [_find(rows), PARTS,
+                         f"DELETE FROM `daily_metrics` IN PARTITION ID '202401' WHERE {rows}",
+                         f"DELETE FROM `daily_metrics` IN PARTITION ID '202402' WHERE {rows}"]
+
+
+@pytest.mark.parametrize("parts, partitions, split", [
+    (lineage.SPLIT_DELETE_PARTS, 2, False),
+    (lineage.SPLIT_DELETE_PARTS + 1, lineage.SPLIT_DELETE_PARTITIONS, True),
+    (lineage.SPLIT_DELETE_PARTS + 1, lineage.SPLIT_DELETE_PARTITIONS + 1, False),
+])
+def test_the_delete_is_split_only_past_the_part_limit_and_up_to_the_partition_limit(parts, partitions, split):
+    deletes = []
+
+    class Client:
+        def query(self, sql, settings=None):
+            if "system.parts" in sql:
+                return SimpleNamespace(result_rows=[(parts,)])
+            return SimpleNamespace(result_rows=[(f"p{n:02d}",) for n in range(partitions)])
+
+        def command(self, sql):
+            deletes.append(sql)
+
+    driver = object.__new__(lineage.Driver)
+    driver.settings, driver.build_id, driver.client = {}, "7", Client()
+    driver._delete_rows(_node(), "W")
+    assert len(deletes) == (partitions if split else 1)
+    assert all(("IN PARTITION ID" in sql) is split for sql in deletes)
+
+
+def test_rows_in_too_many_partitions_get_one_delete_over_the_table():
+    sent = []
+    many = [(f"2024{m:02d}",) for m in range(1, 13)] + [("202501",)]
+
+    class Client:
+        def query(self, sql, settings=None):
+            sent.append(sql)
+            return SimpleNamespace(result_rows=many)
+
+        def command(self, sql):
+            sent.append(sql)
+
+    driver = object.__new__(lineage.Driver)
+    driver.settings, driver.build_id, driver.client = {}, "7", Client()
+    driver._delete_rows(_node(), "W")
+    # The part count is not asked for: thirteen mutations cost more than the one.
+    assert sent == [_find("W"), "DELETE FROM `daily_metrics` WHERE W"]
 
 
 def test_a_replacing_target_deletes_only_keys_this_run_did_not_write():
@@ -383,6 +448,17 @@ def test_a_gate_reader_takes_the_shell_days_as_one_more_input_in_its_own_grain()
     assert gate_input("ticker_period", gated=False) == []
 
 
+def test_a_view_that_declares_the_gate_takes_its_ids_by_date_and_still_the_shell_days():
+    def inputs(kind):
+        return lineage.source_inputs(None, replace(_node(kind=kind, sources=(GATE,)), gated=True), {})
+
+    ids = "admitted_tickers:permaticker"
+    assert inputs("date") == [lineage.SourceInput(ids, "date", "date", input_only=True),
+                              lineage.SourceInput(GATE, "date", "date", 0, input_only=True)]
+    assert inputs("table") == [lineage.SourceInput(ids, "all", "date", input_only=True),
+                               lineage.SourceInput(GATE, "all", "date", 0, input_only=True)]
+
+
 def test_the_shell_days_make_no_piece_expected():
     shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
     sep = lineage.SourceInput("sep", "ticker", "ticker_period", 7, ticker_pieces=True)
@@ -495,6 +571,24 @@ def test_a_rerun_keeps_every_snapshot_row(monkeypatch):
                    or c.startswith("DELETE FROM ticker_classification_daily") for c in table.commands)
 
 
+@pytest.mark.parametrize("snapshot, restamped", [
+    (True, {}),
+    (False, {"ticker_classification_daily": [(date(2026, 12, 1), date(2026, 12, 7))]}),
+])
+def test_a_piece_before_the_chunk_is_restamped_and_recorded_except_in_a_snapshot(monkeypatch, snapshot, restamped):
+    """The ticker gate check reads ``restamped``: there a build_id doesn't show who wrote a row (#1681)."""
+    table = SnapshotTable(NIGHTLY, newest=date(2026, 12, 10), tickers=5)
+    driver, node = _snapshot_driver(monkeypatch, table, snapshot=snapshot)
+    driver.restamped = {}
+    monkeypatch.setattr(lineage.Driver, "_written_range",
+                        lambda self, node, chunk: Chunk(date(2026, 12, 1), chunk.end))
+    monkeypatch.setattr(lineage.Driver, "_recorded", lambda self, *a: {})
+    table.rows = [(date(2026, 12, 10), 1)] * 5
+    driver._build_chunk(node, [], CATCH_UP)
+    assert driver.restamped == restamped
+    assert len([c for c in table.commands if c.startswith("ALTER TABLE")]) == len(restamped)
+
+
 def test_a_short_snapshot_of_the_newest_date_fails_the_run(monkeypatch):
     # 12-07 on staging: 3 rows where about 12,000 tickers were expected.
     table = SnapshotTable([(date(2026, 12, 7), 1)] * 3, newest=date(2026, 12, 7), tickers=12_000)
@@ -531,7 +625,9 @@ def test_a_snapshot_orphan_keeps_its_rows_and_says_so(monkeypatch):
     lines = []
     driver.log = lines.append
     driver._delete_orphans(node, 1, 1)
-    assert [c.split(" WHERE")[0] for c in table.commands] == ["DELETE FROM build_state"]
+    # The state rows go, then the work rows are marked done; the table's own rows are not touched.
+    assert [c.split(" (")[0].split(" WHERE")[0] for c in table.commands] == [
+        "DELETE FROM build_state", "INSERT INTO lineage_work"]
     assert "SELECT ticker, period_start, period_end FROM lineage_work WHERE" in table.commands[0]
     assert table.rows == NIGHTLY
     assert lines == ["🧹 ticker_classification_daily: deleted the build state of 1 orphan piece(s); "

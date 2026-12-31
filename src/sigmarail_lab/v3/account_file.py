@@ -26,11 +26,15 @@ from sigmarail_lab.v3.order_records import is_open
 
 ACCOUNT_FILE = "paper-account.json"
 KIND = "sigmarail.paper_account"
-VERSION = 2
+VERSION = 3
 
 #: Every field of the file, besides the checksum. One missing means the file isn't whole.
+#: ``results_seq`` is the highest numbered line of the sessions index this account reflects, and
+#: ``close_priced`` the last session whose close its prices are of (ADR 0161).
 FIELDS = ("kind", "version", "deployment", "run_package", "saved_at", "last_session", "cash", "unsettled", "holdings",
-          "prices", "orders", "fills", "state", "protection", "corporate_actions")
+          "prices", "orders", "fills", "state", "protection", "corporate_actions", "results_seq", "close_priced")
+#: Version 2 had neither: it is read once, as an account that reflects no numbered line and no close.
+_BEFORE_RESULTS = (2, tuple(f for f in FIELDS if f not in ("results_seq", "close_priced")))
 
 
 class AccountFileError(RuntimeError):
@@ -77,10 +81,13 @@ def read_account(output: Path, *, deployment: str, run_package: str,
     checksum = document.pop("checksum", None)
     if document.get("kind") != KIND:
         raise AccountFileError("the file isn't a saved account")
-    if document.get("version") != VERSION:
+    old = document.get("version") == _BEFORE_RESULTS[0]
+    if document.get("version") != VERSION and not old:
         raise AccountFileError("the file was saved by another version of SigmaRail")
-    if checksum != _checksum(document) or set(document) != set(FIELDS):
+    if checksum != _checksum(document) or set(document) != set(_BEFORE_RESULTS[1] if old else FIELDS):
         raise AccountFileError("the file is incomplete or damaged")
+    if old:
+        document.update(version=VERSION, results_seq=0, close_priced=None)
     if document["deployment"] != deployment:
         raise AccountFileError("the file belongs to another deployment")
     if document["run_package"] != run_package:

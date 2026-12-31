@@ -83,6 +83,8 @@ export function versionCheckChip(check: VersionCheck): string {
 export type PaperDeployment = {
   deployment_id: string;
   ir_id: string | null;
+  /** The saved strategy's title; null or absent when it has none or the person may not use it. */
+  strategy_title?: string | null;
   approval_run_id: string | null;
   status: string | null;
   requested_action: DeploymentAction | null;
@@ -105,6 +107,8 @@ export type PaperDeployment = {
   sale_pending: boolean;
   can_start: boolean;
   can_sell: boolean;
+  /** Why can_sell is false, with the sentence Studio shows as served; null while can_sell is true. */
+  sell_refused: { code: string; message: string } | null;
   /** On the list and the single deployment: the strategy version it runs. */
   strategy_content_hash?: string | null;
   /** When that version was first saved, UTC ISO 8601; null when no save is on record (ADR 0026 rule 7). */
@@ -259,6 +263,9 @@ export function sessionMembers(rows: Array<Record<string, unknown>>): string[] {
   );
 }
 
+/** A failed sale under Private, in place of the broker's own words. */
+export const SALE_FAILED_PRIVATE = "The sale failed. The reason is hidden while Private is on.";
+
 const ORDER_KIND: Record<string, string> = {
   moo: "at the open",
   moc: "at the close",
@@ -268,18 +275,22 @@ const ORDER_KIND: Record<string, string> = {
   protective_stop: "protective stop",
 };
 
-/** An order in words: "Buy 120 AAPL, at the open, filled 120 at 101.25". */
+/**
+ * An order in words: "Buy 120 AAPL, at the open, filled 120 at $101.25". Under Private the sentence
+ * has no size at all, "Buy AAPL, at the open, filled at $101.25"; a market price is not the person's own.
+ */
 export function orderWords(order: PaperOrder): string {
   const side = order.quantity < 0 ? "Sell" : "Buy";
   const kind = ORDER_KIND[order.order_type ?? ""];
+  const size = (shares: number) => (isPrivate() ? "" : ` ${formatNumber(Math.abs(shares))}`);
   const filled = order.fill_quantity
-    ? `filled ${ownShares(Math.abs(order.fill_quantity))}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
+    ? `filled${size(order.fill_quantity)}${order.fill_price != null ? ` at ${formatMoney(order.fill_price, { digits: 2 })}` : ""}`
     : order.status === "pending"
       ? "placed" // the record is written at the decision, before anything can fill
       : order.status
         ? plainCode(String(order.status))
         : null;
-  return [`${side} ${ownShares(Math.abs(order.quantity))} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
+  return [`${side}${size(order.quantity)} ${order.symbol}`, kind, filled].filter(Boolean).join(", ");
 }
 
 export async function requestDeployment(request: {
@@ -517,6 +528,23 @@ function orderIn(message: string): { order: string; sale: boolean } {
   return { order: found ? ` to ${found[1]} ${sharesSaid(found[2])}` : "", sale: found?.[1] === "sell" };
 }
 
+/** What a skipped session's alert says of why, without the runner's words around it. */
+const alertSkipReason = (message: string) => /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1] ?? message;
+
+/**
+ * Why a session was skipped, as recorded. Its alert is read first: the engine writes one reason on
+ * the session for every missed decision, and only the alert says the deployment had just started.
+ */
+export function skipReasonOf(session: string, recorded: string | null | undefined, alerts: PaperAlert[] | null | undefined): string | null | undefined {
+  const alert = (alerts ?? []).find((one) => one.kind === "session_skipped" && one.session === session && (one.message ?? "").trim());
+  return alert ? alertSkipReason(alert.message ?? "") : recorded;
+}
+
+/** A skipped session in one sentence; its alert and its line in the sessions list both say this. */
+export function skippedWords(day: string | null | undefined, reason: string | null | undefined): string {
+  return `${day ? `${day} was` : "A session was"} skipped: ${ownText(skipReasonWords(reason, "paper"))}.`;
+}
+
 /** One alert in plain words (#883 Done when 8). Each kind the engine and runner write has its own. */
 export function alertWords(alert: PaperAlert): AlertWords {
   // With Private on, each sentence leaves out the person's amounts and share counts where it is
@@ -534,17 +562,16 @@ export function alertWords(alert: PaperAlert): AlertWords {
       const startedAfter = firstStartedAfter(message);
       const unfinished = stoppedWhileDeciding(message);
       const selling = saleWasWaiting(message);
-      const reason = /skipped, (.*?)(; not tried again today.*)?$/.exec(message)?.[1];
       return {
-        what: `Skipped ${on ?? "a session"}: ${ownText(skipReasonWords(reason ?? message, "paper"))}`,
+        what: skippedWords(on, alertSkipReason(message)),
         did: selling
           ? "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold."
           : startedAfter
           ? "No orders were placed. The strategy makes its first decision before the next session."
           : unfinished
-          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way."
+          ? "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If someone pressed Stop at that time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may stop the same way."
           : down
-          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does."
+          ? "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning, or its disk was full. If you don't run the server, tell whoever does."
           : late
           ? "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does."
           : "No new orders that session; protective stops kept.",
@@ -616,7 +643,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "account_unusable":
       return {
         what: "It wasn't started, because its saved account can't be used",
-        did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+        did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then start the deployment again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
         act: true,
       };
     case "expired_while_down": {
@@ -692,6 +719,8 @@ export function alertWords(alert: PaperAlert): AlertWords {
     case "liquidate_failed":
       // The runner's message is the whole sentence, cause and retry time (64f9f7fb): said as it is,
       // not under a heading that repeats it.
+      // The broker's own words can carry an amount, so under Private they are not shown.
+      if (message.trim() && isPrivate()) return { what: SALE_FAILED_PRIVATE, did: "If it keeps failing, the runner stops trying and says so here.", act: true };
       return message.trim()
         ? { what: message.trim(), did: "If it keeps failing, the runner stops trying and says so here.", act: true }
         : { what: "The sale failed", did: "The runner tries it again after a wait, and stops trying if it keeps failing.", act: true };
@@ -711,7 +740,7 @@ export function alertWords(alert: PaperAlert): AlertWords {
       if (/stopped after the strategy decided/.test(message)) {
         return {
           what: `${on ? `${on}: ` : ""}the engine stopped after the strategy decided, before the decision was fully recorded`,
-          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+          did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; either then has its own alert. The cash and positions are kept. If this happens again, tell whoever runs the server.",
           act: true,
         };
       }

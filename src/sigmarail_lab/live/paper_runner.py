@@ -143,7 +143,7 @@ RESTARTED = (
 ACCOUNT_UNUSABLE = (
     "This deployment wasn't started, because its saved account can't be used: {why}. SigmaRail doesn't start it as an "
     "empty account, and nothing was sold or changed. Until this is fixed, nothing fills and its stops don't sell. Ask "
-    "whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new "
+    "whoever runs the server to restore the file, then start the deployment again. If it can't be restored, start a new "
     "deployment, which begins with its own starting cash and no positions.")
 HELD_UNKNOWN = (
     "The strategy can't make new decisions, because the runner can't tell which stocks its account holds. The data "
@@ -181,23 +181,29 @@ SELL_PARTLY = (
     "Stop and sell sold only part of the account, and the strategy is stopped. Still held: {held}. A holding is left "
     "when no price came for it before the close, when its sale was refused or filled only in part, or when its "
     "protective stop couldn't be cancelled that day. Nothing fills while the strategy is stopped, so a protective "
-    "stop that is still in place doesn't sell either. Press Stop and sell again to try in the next regular session.")
+    "stop that is still in place doesn't sell either. To try again in the next regular session, ask for Stop and sell "
+    "again.")
 SELL_UNKNOWN = (
     "The strategy is stopped, but SigmaRail can't tell whether everything was sold: the saved account doesn't "
-    "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then press "
+    "match what the engine reported. Nothing more is sold until you ask. Tell whoever runs the server, then ask for "
     "Stop and sell again.")
 SELL_ACCOUNT_UNUSABLE = (
     "Stop and sell failed and nothing was sold, because this deployment's saved account can't be used: {why}. Ask "
-    "whoever runs the server to restore the file, then press Stop and sell again.")
+    "whoever runs the server to restore the file, then ask for Stop and sell again.")
+#: The deployment's own saved version can't be read, so no engine can be prepared: the cause is in the log.
+SELL_SETUP_FAILED = (
+    "Stop and sell failed and nothing was sold, because SigmaRail couldn't prepare this deployment to run: the "
+    "strategy version saved with it can't be read. Nothing fills while the strategy is stopped, so a protective stop "
+    "that is still in place doesn't sell either. Tell whoever runs the server, then ask for Stop and sell again.")
 #: The engine didn't stay up for the sale: what the saved account shows, with nothing sold and with some.
 SELL_ENGINE_FAILED = (
     "Stop and sell failed and nothing was sold: SigmaRail couldn't keep this deployment's engine running in {tries} "
     "tries. {left} Nothing fills while the strategy is stopped, so a protective stop that is still in place doesn't "
-    "sell either. Tell whoever runs the server, then press Stop and sell again.")
+    "sell either. Tell whoever runs the server, then ask for Stop and sell again.")
 SELL_ENGINE_PARTLY = (
     "Stop and sell sold only part of the account, and the strategy is stopped: SigmaRail couldn't keep this "
     "deployment's engine running in {tries} tries. Sold: {sold}. {left} Nothing fills while the strategy is stopped, "
-    "so a protective stop that is still in place doesn't sell either. Tell whoever runs the server, then press Stop "
+    "so a protective stop that is still in place doesn't sell either. Tell whoever runs the server, then ask for Stop "
     "and sell again.")
 SELL_WAITS = (
     "Stop and sell is waiting to begin, and nothing has been sold yet. SigmaRail's engine for this deployment has to "
@@ -237,6 +243,8 @@ class Deployment:
     #: What the person stated at the start (ADR 0150 rule 2); None when the record has none.
     starting_cash: float | None = None
     account_type: str | None = None
+    #: When the person recorded the requested action; None when the record doesn't say.
+    requested_at: datetime | None = None
 
 
 class Store(Protocol):
@@ -326,10 +334,6 @@ class PaperRunner:
     #: memory, as ``restarts``: a runner restart clears them, so a failing sale gets its tries
     #: again, which is acceptable; every failure is still an alert.
     sale_failures: dict[str, tuple[int, datetime]] = field(default_factory=dict)
-    #: The starts of the engine tried for a deployment's stop and sell, with its request (#1582).
-    sale_starts: dict[str, tuple[str, int]] = field(default_factory=dict)
-    #: The request each deployment's "the sale waits for the extra engine" alert was said for.
-    sale_waits_said: dict[str, str] = field(default_factory=dict)
     #: The engines of this pass's stop and sells: one of them may run above :data:`MAX_LIVE`.
     selling: set[str] = field(default_factory=set)
     #: The pending sales with a try the broker may have taken (:func:`may_have_sold`).
@@ -642,9 +646,18 @@ class PaperRunner:
         runner or an engine that restarts continues the same request."""
         folder = project.deployment_folder(self.settings.root, deployment.deployment_id)
         try:
-            request = paper_sale.read_request(folder.output)
+            asked = paper_sale.read_asked(folder.output)
         except paper_sale.SaleFileError:
-            request = None  # written again below
+            asked = None  # written again below
+        earlier = deployment.requested_at is not None and deployment.requested_at.tzinfo is not None \
+            and asked is not None and asked[1] < deployment.requested_at
+        if earlier and not deployment.runner_status:
+            # Asked before the person's request, which the runner hasn't reported on yet: it is an
+            # earlier stop and sell's, left by a runner that stopped after its report. Its answer
+            # is never this request's.
+            paper_sale.clear(folder.output)
+            asked = None
+        request = None if asked is None else asked[0]
         result = paper_sale.read_answer(folder.output, request)
         if result is not None:
             self._sale_answered(deployment, name, folder, request, result)
@@ -655,8 +668,7 @@ class PaperRunner:
             try:
                 account = self._account_to_sell(deployment, folder)
             except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
-                self._sale_ended(deployment, name, folder, "liquidation_failed",
-                                 SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+                self._sale_cannot_begin(deployment, name, folder, exc)
                 return
             if account is None or not (account["holdings"] or any(is_open(o) for o in account["orders"])):
                 # An engine that stopped after it sold and before it answered has sold all the same.
@@ -683,25 +695,37 @@ class PaperRunner:
         # A person's exit doesn't wait for a slot: one sale's engine may run above the limit. A
         # second waits for the first.
         if len(self.docker.running_live() - {name}) > MAX_LIVE:
-            if self.sale_waits_said.get(deployment.deployment_id) != request:
-                self.sale_waits_said[deployment.deployment_id] = request
+            if not paper_sale.read_progress(folder.output)[1]:
                 self._alert(deployment, "sale_waiting", SELL_WAITS)
+                paper_sale.note_progress(folder.output, waits_said=True)
             self._report(deployment, WAITING_SLOT)
             return
         if not self._clock_ok(deployment, daily=False):
             self._report(deployment, CLOCK_SKEW)
             return
-        asked, tries = self.sale_starts.get(deployment.deployment_id, (request, 0))
-        tries = tries + 1 if asked == request else 1
+        # The tries and the alert above are kept in the request, so a runner that restarts goes on
+        # from them: it doesn't count again from one, or say again that the sale waits.
+        tries = paper_sale.read_progress(folder.output)[0] + 1
         if tries > MAX_RESTARTS:
             self._sale_engine_failed(deployment, name, folder, request, account)
             return
-        self.sale_starts[deployment.deployment_id] = (request, tries)
+        paper_sale.note_progress(folder.output, starts=tries)
         try:
             self._start(deployment, name, sale=True)
         except (account_file.AccountFileError, project.DeploymentSetupError) as exc:
-            self._sale_ended(deployment, name, folder, "liquidation_failed",
-                             SELL_ACCOUNT_UNUSABLE.format(why=exc), LIQUIDATION_FAILED)
+            self._sale_cannot_begin(deployment, name, folder, exc)
+
+    def _sale_cannot_begin(self, deployment: Deployment, name: str, folder: project.DeploymentFolder,
+                           exc: Exception) -> None:
+        """No engine can be started for the sale: the saved account can't be used, or the deployment
+        can't be prepared to run. The second one's cause is for whoever runs the server, in the log."""
+        if isinstance(exc, project.DeploymentSetupError):
+            logger.error("paper deployment %s can't be prepared for its stop and sell: %s", deployment.deployment_id,
+                         engine.redact(str(exc), self._secrets(deployment)))
+            message = SELL_SETUP_FAILED
+        else:
+            message = SELL_ACCOUNT_UNUSABLE.format(why=exc)
+        self._sale_ended(deployment, name, folder, "liquidation_failed", message, LIQUIDATION_FAILED)
 
     def _account_to_sell(self, deployment: Deployment, folder: project.DeploymentFolder) -> dict[str, Any] | None:
         """The saved account, or None for a deployment that never ran. Raises when it can't be used."""
@@ -763,8 +787,6 @@ class PaperRunner:
             self._retire(deployment, name)
         engine.wipe_tmp(self.settings.tmp_root, deployment.deployment_id)
         self.restarts.pop(deployment.deployment_id, None)
-        self.sale_starts.pop(deployment.deployment_id, None)
-        self.sale_waits_said.pop(deployment.deployment_id, None)
         self._alert(deployment, kind, message)
         self._report(deployment, status, name)
         paper_sale.clear(folder.output)

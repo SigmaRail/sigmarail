@@ -126,7 +126,7 @@ def test_the_rest_run_and_job_routes_serve_the_runs_schedule(user, tenant, tenan
     finished = {"runs": [{"run_id": "run-open", "ir_id": "spy-v3", "status": "done",
                           "run_timestamp": "2026-12-07 21:19:00"}], "total": 1}
     with patch.object(backtest_runs, "list_backtest_runs", return_value=finished):
-        runs = backtest_runs.list_workspace_backtest_runs(tenant, object())
+        runs = backtest_runs.list_workspace_backtest_runs(tenant, object(), user=user)
     assert {run["run_id"]: run["schedule"] for run in runs["runs"]} == {"job-close": close, "run-open": open_}
 
 
@@ -193,3 +193,122 @@ def test_job_and_run_views_serve_a_stored_alpha_and_beta_as_unknown(user, tenant
     headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
     assert client.get("/api/backtests/jobs", **headers).json()["jobs"][0]["result_summary"] == served
     assert client.get("/api/backtests/jobs/job-old", **headers).json()["result_summary"] == served
+
+
+V3 = {"kind": "sigmarail.strategy", "version": 3}
+
+
+def test_every_job_list_serves_a_title_only_to_a_user_who_may_use_the_strategy(
+        user, user_factory, tenant, tenant_membership_factory):
+    """A job's ``strategy_title`` follows the deployment's rule in the three lists that serve it:
+    the owner reads the title; another member reads ``None`` until the strategy is shared. A
+    strategy that is gone or untitled reads ``None``, never its identifier. A job with no period
+    recorded serves ``None`` for each date, and one with a period serves it as stored."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    from apps.sigmarail_bridge import backtest_runs
+    from apps.sigmarail_bridge.deployments import Reads
+    from apps.sigmarail_bridge.models import WorkspaceStrategyReference
+
+    for ir_id, title in (("leaders", "RS leaders"), ("untitled", "")):
+        WorkspaceStrategyReference.objects.create(
+            tenant=tenant, owner_user=user, ir_id=ir_id, title=title, spec=V3, spec_schema_version=3)
+    periods = ({"start_date": "2025-01-02", "end_date": "2026-11-10"}, {}, {"start_date": ""}, {})
+    for n, ir_id in enumerate(("leaders", "untitled", "gone", "leaders")):
+        WorkspaceBacktestReference.objects.create(
+            tenant=tenant, created_by=user, ir_id=ir_id, job_id=f"job-{n}", run_id=f"job-{n}",
+            status="pending", configuration=periods[n])
+    other = user_factory()
+    for member in (user, other):
+        tenant_membership_factory(user=member, tenant=tenant)
+    owner_reads = {"job-0": "RS leaders", "job-1": None, "job-2": None, "job-3": "RS leaders"}
+    nothing = dict.fromkeys(owner_reads)
+    dates = {"job-0": ("2025-01-02", "2026-11-10"), "job-1": (None, None), "job-2": (None, None),
+             "job-3": (None, None)}
+
+    def graphql_jobs(reader):
+        info = SimpleNamespace(context=SimpleNamespace(user=reader))
+        with patch("apps.sigmarail_bridge.graphql._authorize_tenant", return_value=tenant):
+            return Query.resolve_sigmarail_backtest_jobs(None, info, "tenant")["jobs"]
+
+    def rest_jobs(reader):
+        client = APIClient()
+        client.force_authenticate(user=reader)
+        response = client.get("/api/backtests/jobs", HTTP_X_TENANT_ID=to_global_id("TenantType", tenant.id))
+        assert response.status_code == 200, response.content
+        return response.json()["jobs"]
+
+    def run_list(reader):
+        with patch.object(backtest_runs, "list_backtest_runs", return_value={"runs": [], "total": 0}):
+            return backtest_runs.list_workspace_backtest_runs(tenant, object(), user=reader)["runs"]
+
+    def titles(jobs):
+        return {job["run_id"]: job["strategy_title"] for job in jobs}
+
+    for jobs_for in (graphql_jobs, rest_jobs, run_list):
+        assert titles(jobs_for(user)) == owner_reads, jobs_for.__name__
+        assert titles(jobs_for(other)) == nothing, jobs_for.__name__
+    for jobs_for in (graphql_jobs, rest_jobs):
+        assert {job["job_id"]: (job["start_date"], job["end_date"]) for job in jobs_for(user)} == dates
+    assert {job["run_id"]: (job["period_start"], job["period_end"]) for job in run_list(user)} == dates
+
+    WorkspaceStrategyReference.objects.filter(ir_id="leaders").update(is_shared=True)
+    for jobs_for in (graphql_jobs, rest_jobs, run_list):
+        assert titles(jobs_for(other)) == owner_reads, jobs_for.__name__
+
+    # One list shares its reads: two jobs of one strategy read that strategy once.
+    reads = Reads(tenant, user)
+    references = list(WorkspaceBacktestReference.objects.filter(ir_id="leaders"))
+    with CaptureQueriesContext(connection) as queries:
+        assert [backtest_runs.job_fields(r, reads)["strategy_title"] for r in references] == ["RS leaders"] * 2
+    assert len(queries) == 1
+
+
+def test_the_job_list_counts_what_finished_since_a_time_over_every_job_not_one_page(user, tenant, tenant_membership_factory):
+    """Issue 1654: the Dashboard's "finished today" is counted by the server over all of a
+    workspace's jobs, so an account with more jobs than one page still gets the right number."""
+    from datetime import datetime, timezone
+
+    from graphql_relay import to_global_id
+    from rest_framework.test import APIClient
+
+    def make(job_id, status, completed_at=None):
+        progress = {"completed_at": completed_at} if completed_at else {}
+        WorkspaceBacktestReference.objects.create(
+            tenant=tenant, created_by=user, ir_id="spy-v3", job_id=job_id, run_id=job_id, status=status,
+            progress=progress, configuration={})
+
+    # Two finished in the day asked about, written as the worker writes them: UTC with no zone.
+    make("today-a", "done", "2026-12-30T05:00:00")
+    make("today-b", "done", "2026-12-30 18:30:00.250000")
+    # Not counted: finished a second before the day began, failed in the day, done with no time.
+    make("yesterday", "done", "2026-12-30T04:59:59")
+    make("failed", "failed", "2026-12-30T12:00:00")
+    make("untimed", "done")
+    # 51 newer jobs, so the two that count are past the first page of 50.
+    for n in range(51):
+        make(f"waiting-{n}", "pending")
+
+    tenant_membership_factory(user=user, tenant=tenant)
+    client = APIClient()
+    client.force_authenticate(user=user)
+    headers = {"HTTP_X_TENANT_ID": to_global_id("TenantType", tenant.id)}
+    # A viewer five hours behind UTC: their 30 Dec begins at 05:00 UTC.
+    answer = client.get("/api/backtests/jobs", {"limit": 50, "finished_since": "2026-12-30T05:00:00.000Z"}, **headers)
+    assert answer.status_code == 200, answer.content
+    body = answer.json()
+    assert len(body["jobs"]) == 50
+    assert {job["status"] for job in body["jobs"]} == {"pending"}
+    assert body["finished_since"] == 2
+    # The same day begins five hours earlier for a viewer on UTC, which takes in "yesterday".
+    assert client.get("/api/backtests/jobs", {"finished_since": "2026-12-30T00:00:00+00:00"}, **headers).json()["finished_since"] == 3
+    # A job last written before the time asked about isn't read at all.
+    WorkspaceBacktestReference.objects.filter(job_id="today-a").update(updated_at=datetime(2026, 12, 29, tzinfo=timezone.utc))
+    assert client.get("/api/backtests/jobs", {"finished_since": "2026-12-30T05:00:00Z"}, **headers).json()["finished_since"] == 1
+    # Not asked for, not served; a time that can't be read is refused.
+    assert "finished_since" not in client.get("/api/backtests/jobs", **headers).json()
+    refused = client.get("/api/backtests/jobs", {"finished_since": "today"}, **headers)
+    assert (refused.status_code, refused.json()) == (400, {"detail": "finished_since must be an ISO 8601 time"})

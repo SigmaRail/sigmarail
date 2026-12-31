@@ -283,6 +283,17 @@ def _declared_reads(reads: Any) -> dict[str, list[str]]:
     return dict(sorted(out.items()))
 
 
+def _declared_key(sql: str, table: str) -> list[str]:
+    """The columns of ``table``'s sort key, from its ``CREATE TABLE`` in ``sql``."""
+    # Drop comments and quoted text together: each may hold the other's marks, or a semicolon.
+    text = re.sub(r"--[^\n]*|'(?:''|\\.|[^'\\])*'", " ", sql)
+    created = re.search(rf"(?is)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?{re.escape(table)}`?[\s(][^;]*", text)
+    order = re.findall(r"(?i)\)\s*ENGINE\b[^;]*?\bORDER\s+BY\s*(\([^()]*\)|[A-Za-z0-9_`]+)", created.group(0)) if created else []
+    if len(order) != 1:
+        raise ValueError(f"{table}: expected one ORDER BY of plain columns in its CREATE TABLE")
+    return [item.strip().strip("`") for item in order[0].strip("()").split(",")]
+
+
 def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
     schema_root = workspace / "src/sigmarail/sql/schema"
     tables = {table["name"]: table for table in lineage.get("tables", [])}
@@ -308,6 +319,8 @@ def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
                     "id": f"sigmarail.transform.{target}",
                     "view": view,
                     "target": target,
+                    # The compiler joins two tables on the key both declare (ADR 0071 rule 4).
+                    "key": _declared_key((workspace / table["schema_file"]).read_text(encoding="utf-8"), target),
                     "order": int(meta.get("order", 0)),
                     "inputs": sorted(set(meta.get("sources") or [])),
                     "outputs": columns,

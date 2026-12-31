@@ -23,6 +23,7 @@ check = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(check)
 
 BOT = ("sigmarail[bot]", "374387117+sigmarail[bot]@users.noreply.github.com")
+OWNER = ("The Owner", "755549+owner@users.noreply.github.com")
 PERSON = ("Pat Example", "pat@example.com")
 WEB_FLOW = ("GitHub", "noreply@github.com")
 NUMBER = check.LAST_UNCHECKED_PR + 1
@@ -87,13 +88,13 @@ def test_a_persons_pull_request_passes_whoever_wrote_its_commits(repo, monkeypat
     assert requests == [f"GET https://api.github.com/repos/SigmaRail/sigmarail/issues/{NUMBER}"]
 
 
-def test_the_apps_pull_request_passes_when_it_wrote_every_commit(repo, monkeypatch, capsys):
-    commit(repo, "one", BOT)
+def test_the_apps_pull_request_passes_on_its_own_and_the_owners_commits(repo, monkeypatch, capsys):
+    commit(repo, "one, from a cloud session", OWNER)
     commit(repo, "two, made on the website", BOT, committer=WEB_FLOW)
     build_merge_ref(repo)
     run(monkeypatch)
     assert run.exit_code == 0
-    assert capsys.readouterr().out == "Opened by the sigmarail App, which wrote all 2 of its commits: passes.\n"
+    assert capsys.readouterr().out == "Opened by the sigmarail App; it or the owner wrote all 2 of its commits: passes.\n"
 
 
 REMEDY = (
@@ -111,9 +112,9 @@ def test_the_apps_pull_request_fails_on_a_persons_commit(repo, monkeypatch, caps
     run(monkeypatch)
     assert run.exit_code == 1
     assert capsys.readouterr().out == (
-        "This pull request was opened by the sigmarail App, so the App must be the author of every commit "
+        "This pull request was opened by the sigmarail App, so the App or the owner must be the author of every commit "
         "and no message may have a co-author line (ADR 0151, rule 7):\n"
-        f"- {sha[:12]} is authored by Pat Example, not the App\n"
+        f"- {sha[:12]} is authored by Pat Example, not the App or the owner\n"
         + REMEDY)
 
 
@@ -121,6 +122,7 @@ def test_the_apps_pull_request_fails_on_a_persons_commit(repo, monkeypatch, caps
     "1374387117+sigmarail[bot]@users.noreply.github.com",
     "374387117+sigmarail[bot]@users.noreply.github.com.example.com",
     "sigmarail[bot]@users.noreply.github.com",
+    "1755549+owner@users.noreply.github.com",
 ])
 def test_the_apps_name_with_another_address_is_not_the_app(repo, monkeypatch, capsys, email):
     sha = commit(repo, "one", ("sigmarail[bot]", email))
@@ -128,7 +130,7 @@ def test_the_apps_name_with_another_address_is_not_the_app(repo, monkeypatch, ca
     run(monkeypatch)
     assert run.exit_code == 1
     assert capsys.readouterr().out.splitlines()[1:-1] == [
-        f"- {sha[:12]} is authored by sigmarail[bot], not the App"]
+        f"- {sha[:12]} is authored by sigmarail[bot], not the App or the owner"]
 
 
 @pytest.mark.parametrize("line", ["Co-Authored-By: Helper <helper@example.com>",
@@ -191,7 +193,7 @@ def test_main_merged_in_by_the_app_passes(repo, monkeypatch, capsys):
     run(monkeypatch)
     assert run.exit_code == 0
     # Its own commit and the merge; the person's commit is already on main.
-    assert capsys.readouterr().out == "Opened by the sigmarail App, which wrote all 2 of its commits: passes.\n"
+    assert capsys.readouterr().out == "Opened by the sigmarail App; it or the owner wrote all 2 of its commits: passes.\n"
 
 
 def test_a_checkout_that_is_not_the_merge_commit_fails(repo, monkeypatch, capsys):

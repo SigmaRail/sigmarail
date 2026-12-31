@@ -37,8 +37,8 @@ from .models import (
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import evidence, promotion_gate, stored_screens, strategy_store
-from .backtest_runs import run_phase, run_schedule, run_sessions
-from .deployments import START_KEYS, refusal_message, starting_account
+from .backtest_runs import finished_since, instant, job_fields, run_phase, run_schedule, run_sessions
+from .deployments import START_KEYS, Reads, refusal_message, starting_account
 
 logger = logging.getLogger(__name__)
 
@@ -435,7 +435,8 @@ class WorkspaceBacktestRunsView(APIView):
         except RuntimeError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         try:
-            return Response(list_workspace_backtest_runs(workspace, client, search=query.get("search"), **filters))
+            return Response(list_workspace_backtest_runs(
+                workspace, client, user=request.user, search=query.get("search"), **filters))
         except Exception as exc:  # noqa: BLE001 - a warehouse failure must never read as an empty list
             logger.exception("Backtest run list failed")
             return Response({"detail": f"ClickHouse error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
@@ -686,35 +687,37 @@ class DomainAPIRouteView(APIView):
             except (TypeError, ValueError):
                 return Response({"detail": "limit must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
             jobs = WorkspaceBacktestReference.objects.filter(tenant=workspace)
+            # The count is over every job of the workspace, whatever ``limit`` and ``status`` say.
+            counted = {}
+            since_text = request.query_params.get("finished_since", "").strip()
+            if since_text:
+                since = instant(since_text)
+                if since is None:
+                    return Response({"detail": "finished_since must be an ISO 8601 time"}, status=status.HTTP_400_BAD_REQUEST)
+                counted = {"finished_since": finished_since(jobs, since)}
             status_filter = request.query_params.get("status", "").strip()
             if status_filter:
                 jobs = jobs.filter(status=status_filter)
             records = []
+            reads = Reads(workspace, request.user)
             for job in jobs[:limit]:
-                progress = job.progress if isinstance(job.progress, dict) else {}
+                fields = job_fields(job, reads)
+                progress = fields["progress"]
                 records.append({
-                    "job_id": job.job_id,
-                    "run_id": job.run_id or job.job_id,
-                    "ir_id": job.ir_id,
-                    "status": job.status,
-                    "start_date": job.configuration.get("start_date", ""),
-                    "end_date": job.configuration.get("end_date", ""),
-                    "submitted_at": job.created_at.isoformat() if job.created_at else None,
-                    "created_at": job.created_at.isoformat() if job.created_at else None,
-                    "updated_at": job.updated_at.isoformat() if job.updated_at else None,
-                    "progress": progress,
+                    **fields,
+                    "submitted_at": fields["created_at"],
+                    # The worker's progress keys are served flat too, as before; the lines after
+                    # them are the job's own and are never replaced by a progress key.
                     **progress,
-                    "error_message": job.error_message,
-                    "failure": failure_reason(job.status, job.error_message),
+                    **{key: fields[key] for key in ("error_message", "failure", "schedule")},
                     "result_summary": unknown_alpha_beta(job.result_summary),
                     "lean_output_path": progress.get("lean_output_path", ""),
                     "is_shared": False,
-                    "schedule": run_schedule(job.strategy_snapshot),
                     "phase": run_phase(job.status, progress),
                     "sessions": run_sessions(progress),
                     "evidence": evidence.run_evidence(job),
                 })
-            return Response({"jobs": records, "count": len(records)})
+            return Response({"jobs": records, "count": len(records), **counted})
 
         direct_job_match = re.fullmatch(r"backtests/jobs/([^/]+)", path)
         if method == "GET" and direct_job_match:

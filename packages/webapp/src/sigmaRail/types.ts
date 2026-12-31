@@ -699,6 +699,8 @@ export type ExecutionProjectsResponse = {
 
 export type BacktestJobListItem = {
   job_id: string;
+  /** The saved strategy's title; null or absent when the strategy is gone or untitled. */
+  strategy_title?: string | null;
   phase?: RunPhase | null;
   sessions?: RunSessions | null;
   is_shared?: boolean;

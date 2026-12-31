@@ -584,9 +584,9 @@ def test_each_split_and_dividend_has_one_line_in_the_sessions_index_also_after_a
     first.algorithm._protection_pass()
     _file(first, WED, closes={"AAA": 50.0})
     _file(first, THU, closes={"AAA": 25.0}, actions={"AAA": [("dividend", 0.1), ("split", 2.0)]})
-    split = {"kind": "split", "session": "2025-06-05", "symbol": "AAA", "split_factor": 0.5, "reference_price": 50.0,
+    split = {"kind": "split", "seq": 1, "session": "2025-06-05", "symbol": "AAA", "split_factor": 0.5, "reference_price": 50.0,
              "quantity_after": 20, "cash_after": 1000.0}
-    dividend = {"kind": "dividend", "session": "2025-06-05", "symbol": "AAA", "distribution": 0.1,
+    dividend = {"kind": "dividend", "seq": 2, "session": "2025-06-05", "symbol": "AAA", "distribution": 0.1,
                 "reference_price": None, "quantity_after": 20, "cash_after": 1002.0}
     assert _index(first, "split", "dividend") == [split]
     first.at(FRI, "09:01")

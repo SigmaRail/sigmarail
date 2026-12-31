@@ -1,16 +1,11 @@
 /** Classify a symbol's filled orders into pyramid adds vs scale-out tranches. */
-import type { BacktestReport, CandleBar } from "../types";
+import type { BacktestReport, CandleBar, ClosedTradeItem } from "../types";
 
-export type CampaignFillKind =
-  | "test"
-  | "add"
-  | "full"
-  | "time_stop"
-  | "t1"
-  | "t2"
-  | "t3"
-  | "stop"
-  | "trim";
+/**
+ * What the run's orders record a fill to be: a buy, a sale, or the sale by a protective stop,
+ * which the runtime tags. Nothing is read from a fill's size: a sale of every share is not a stop.
+ */
+export type CampaignFillKind = "buy" | "sell" | "stop";
 
 export type CampaignFill = {
   date: string;
@@ -65,7 +60,37 @@ export type PartShare = {
   shares: number;
 };
 
+/** Why the trade a row belongs to can't be told from the run's orders (#1559). */
+export type TradeEntryGap =
+  | "orders_cut_short"
+  | "no_split_record"
+  | "shares_not_matched"
+  | "no_first_buy"
+  | "not_loaded"
+  | "several_trades"
+  | "no_fill_times"
+  | "fill_order_unknown"
+  | "split_left_none";
+
+/** The trade isn't known; `session` is the day its sentence names, for the gaps that name one. */
+export type TradeEntryUnknown = { gap: TradeEntryGap; session?: string };
+
+/** The session of a trade's first buy after holding none, or why the trade can't be told. */
+export type TradeEntry = { session: string; dayCertain: boolean } | TradeEntryUnknown;
+
+/** One trade's buys share one object, so two buys are of the same trade when theirs is the same. */
+type HeldTrade = {
+  entry: TradeEntry;
+  /** The split that left it no shares, if one did. The run's record keeps such a trade open. */
+  emptiedOn: string | null;
+};
+
+/** A buy, with its order and the moment it filled when the orders give them, and the trade it belongs to. */
+type TradeBuy = { date: string; at: number | null; orderId: number | null; trade: HeldTrade };
+
 export type Campaign = {
+  /** Every buy in order, each with its own trade. */
+  buys: TradeBuy[];
   fills: CampaignFill[];
   partShares: PartShare[];
   /**
@@ -146,22 +171,37 @@ function orderSymbol(row: Record<string, unknown>): string {
   return "";
 }
 
+/** The moment a stored time names, in milliseconds; null for a day alone or no time. */
+function instantOf(t: unknown): number | null {
+  const n = typeof t === "string" && /^\d+(\.\d+)?$/.test(t) ? Number(t) : t;
+  if (typeof n === "number") return Number.isFinite(n) && n > 0 ? (n > 1e12 ? n : n * 1000) : null;
+  if (typeof t !== "string" || !/^\d{4}-\d{2}-\d{2}[T ]\d{2}:/.test(t)) return null;
+  // Stored times are UTC, whether or not they say so.
+  const ms = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(t) ? t : `${t}Z`);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/** The fill's time first, as the backend's lots read it: a resting order is placed days before. */
+function orderTime(row: Record<string, unknown>): unknown {
+  return row.lastFillTime ?? row.time ?? row.Time;
+}
+
 function orderDate(row: Record<string, unknown>): string | null {
-  // The fill's time first, as the backend's lots read it: a resting order is placed days before.
-  const t = row.lastFillTime ?? row.time ?? row.Time;
-  if (typeof t === "number" && Number.isFinite(t) && t > 0) {
-    const ms = t > 1e12 ? t : t * 1000;
-    return new Date(ms).toISOString().slice(0, 10);
-  }
-  if (typeof t === "string" && t.length >= 8) {
-    if (/^\d+(\.\d+)?$/.test(t)) {
-      const n = Number(t);
-      const ms = n > 1e12 ? n : n * 1000;
-      return new Date(ms).toISOString().slice(0, 10);
-    }
-    return t.slice(0, 10);
-  }
-  return null;
+  const t = orderTime(row);
+  if (typeof t === "string" && t.length >= 8 && !/^\d+(\.\d+)?$/.test(t)) return t.slice(0, 10);
+  const ms = instantOf(t);
+  return ms == null ? null : new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Whether the row's date is the day of its first fill. An order event is one fill. An order kept
+ * as one row has only its last fill's time, so one placed on an earlier day may have started
+ * filling before it.
+ */
+function orderDayCertain(row: Record<string, unknown>, date: string): boolean {
+  if (row.lastFillTime == null) return true;
+  const placed = orderDate({ time: row.time ?? row.Time });
+  return placed != null && placed >= date;
 }
 
 function orderSideQty(
@@ -183,31 +223,17 @@ function orderPrice(row: Record<string, unknown>): number {
   return Number.isFinite(px) ? px : 0;
 }
 
-function sellKindFromFrac(frac: number): CampaignFillKind {
-  if (frac >= 0.9) return "stop";
-  if (frac >= 0.4 && frac <= 0.62) return "time_stop";
-  if (frac >= 0.15 && frac < 0.28) return "t1";
-  if (frac >= 0.28 && frac < 0.38) return "t2";
-  if (frac >= 0.38 && frac < 0.45) return "t3";
-  return "trim";
+/** The tag the runtime gives a protective stop's order (`STOP_TAG`, `src/sigmarail_lab/v3/live_protection.py`). */
+const STOP_TAG = /^v3:attach_stop:/;
+
+function orderIsStop(row: Record<string, unknown>): boolean {
+  const tag = row.tag ?? row.Tag;
+  return typeof tag === "string" && STOP_TAG.test(tag);
 }
 
-function buyLabel(kind: CampaignFillKind, qty: number): string {
+function fillLabel(kind: CampaignFillKind, qty: number): string {
   const n = Number.isInteger(qty) ? String(qty) : qty.toFixed(0);
-  if (kind === "test") return `TEST +${n}`;
-  if (kind === "add") return `ADD +${n}`;
-  if (kind === "full") return `FULL +${n}`;
-  return `BUY +${n}`;
-}
-
-function sellLabel(kind: CampaignFillKind, qty: number): string {
-  const n = Number.isInteger(qty) ? String(qty) : qty.toFixed(0);
-  if (kind === "time_stop") return `TIME-STOP -${n}`;
-  if (kind === "t1") return `T1 -${n}`;
-  if (kind === "t2") return `T2 -${n}`;
-  if (kind === "t3") return `T3 -${n}`;
-  if (kind === "stop") return `STOP -${n}`;
-  return `TRIM -${n}`;
+  return kind === "buy" ? `BUY +${n}` : `${kind === "stop" ? "STOP" : "SELL"} -${n}`;
 }
 
 /**
@@ -305,6 +331,76 @@ export function sameSharesOnBars(bars: PriceBar[], day: string, other: string): 
   return a != null && b != null && Math.abs(a / b - 1) < 0.02;
 }
 
+type ParsedFill = {
+  date: string;
+  /** The moment it filled, an order kept as one row by its last fill; null when not given. */
+  at: number | null;
+  /** The earliest it can have started to fill: that moment, or when an order kept as one row was placed. */
+  from: number | null;
+  orderId: number | null;
+  side: "buy" | "sell";
+  qty: number;
+  price: number;
+  /** A sale by a protective stop, as the order's tag records it. */
+  stop: boolean;
+  dayCertain: boolean;
+};
+
+/**
+ * One day's fills in the order they filled, in groups: each group filled after the one before it,
+ * and the times don't say in which order the fills inside a group did. Fills of one moment are one
+ * group: the run's record dates some of them earlier than its orders do, so order numbers don't
+ * settle it. Without every fill's time the day is one group, as stored.
+ */
+function inFillOrder(day: ParsedFill[]): ParsedFill[][] {
+  if (day.some((fill) => fill.at == null)) return [day];
+  const groups: Array<{ until: number; fills: ParsedFill[] }> = [];
+  for (const fill of [...day].sort((a, b) => a.at! - b.at! || (a.orderId ?? 0) - (b.orderId ?? 0))) {
+    let fills = [fill];
+    while (groups.length > 0 && groups.at(-1)!.until >= (fill.from ?? -Infinity)) fills = [...groups.pop()!.fills, ...fills];
+    groups.push({ until: fill.at!, fills });
+  }
+  return groups.map((group) => group.fills);
+}
+
+/**
+ * Whether the order of a group's fills decides which trade its buys belong to: whether some of its
+ * sales could have left no shares while a buy was still to come.
+ */
+function orderDecidesTrade(open: number, group: ParsedFill[]): boolean {
+  const key = (shares: number) => Math.round(shares / SHARE_TOLERANCE);
+  const sums = (side: ParsedFill["side"]) =>
+    group
+      .filter((fill) => fill.side === side)
+      .reduce((all, fill) => new Set([...all, ...[...all].map((sum) => sum + key(fill.qty))]), new Set([0]));
+  const bought = sums("buy");
+  const everyBuy = Math.max(...bought);
+  const sold = sums("sell");
+  return [...bought].some((sum) => sum !== everyBuy && key(open) + sum > 0 && sold.has(key(open) + sum));
+}
+
+/**
+ * The trade a row of the Trades tab belongs to (#1559): the session its shares were first bought
+ * after holding none. The row's own buy must be in the orders; no earlier trade stands in for it.
+ * When its day has buys of several trades, only the order a held lot's id names, or the moment
+ * the row's shares were bought, tells them apart: its shares and price can be the same in both.
+ */
+export function tradeEntryFor({ buys }: Pick<Campaign, "buys">, row: Pick<ClosedTradeItem, "id" | "entry_time">): TradeEntry {
+  const date = row.entry_time.slice(0, 10);
+  const at = instantOf(row.entry_time);
+  const orderId = /^open_\d+$/.test(row.id) ? Number(row.id.slice("open_".length)) : null;
+  const onDay = buys.filter((buy) => buy.date === date);
+  const tradesOf = (some: TradeBuy[]) => [...new Set(some.map((buy) => buy.trade))];
+  const trades = tradesOf(onDay);
+  if (trades.length <= 1) return trades[0]?.entry ?? { gap: "no_first_buy" };
+  // Two records of one moment can differ in their last millisecond.
+  const sameTime = tradesOf(onDay.filter((buy) => at != null && buy.at != null && Math.abs(buy.at - at) <= 1));
+  const sameOrder = tradesOf(onDay.filter((buy) => orderId != null && buy.orderId === orderId));
+  const settled = [sameOrder, sameTime].find((some) => some.length === 1);
+  if (settled) return settled[0]!.entry;
+  return trades.map((trade) => trade.entry).find((entry) => "gap" in entry) ?? { gap: "several_trades", session: date };
+}
+
 /**
  * The symbol's fills, oldest first, with the part shares its splits left. A split takes effect
  * before the open of its session, so the shares open are restated at each of the run's recorded
@@ -315,12 +411,7 @@ export function sameSharesOnBars(bars: PriceBar[], day: string, other: string): 
  */
 export function campaignForSymbol(orders: unknown[], symbol: string, splits: RecordedSplit[] | null): Campaign {
   const want = tickerKey(symbol);
-  const parsed: Array<{
-    date: string;
-    side: "buy" | "sell";
-    qty: number;
-    price: number;
-  }> = [];
+  const read: ParsedFill[] = [];
   for (const raw of orders) {
     if (!raw || typeof raw !== "object") continue;
     const row = raw as Record<string, unknown>;
@@ -330,22 +421,44 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     const sideQty = orderSideQty(row);
     const price = orderPrice(row);
     if (!date || !sideQty || !(price > 0)) continue;
-    parsed.push({ date, side: sideQty.side, qty: sideQty.qty, price });
+    const id = Number(row.orderId ?? row.id ?? NaN);
+    read.push({
+      date,
+      at: instantOf(orderTime(row)),
+      from: instantOf(row.time ?? row.Time),
+      orderId: Number.isFinite(id) ? id : null,
+      side: sideQty.side,
+      qty: sideQty.qty,
+      price,
+      stop: sideQty.side === "sell" && orderIsStop(row),
+      dayCertain: orderDayCertain(row, date),
+    });
   }
-  parsed.sort((a, b) => a.date.localeCompare(b.date));
+  const byDay = new Map<string, ParsedFill[]>();
+  for (const fill of read) byDay.set(fill.date, [...(byDay.get(fill.date) ?? []), fill]);
+  const groups = [...byDay]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, day]) => inFillOrder(day).map((group) => ({ date, group })));
 
   const recorded = [...(splits ?? [])].sort((a, b) => a.session.localeCompare(b.session));
   const fills: Array<Omit<CampaignFill, "shares">> = [];
   const parts: Array<Pick<PartShare, "date" | "qty" | "price">> = [];
   let basisKnown = splits != null;
   let openQty = 0;
-  let buyIndex = 0;
   let nextSplit = 0;
+  // The trade the shares held belong to, from its first buy to the sale that leaves none; and why
+  // it can't be told, once a count is in doubt: no later sale is then known to leave none.
+  // A split that leaves none doesn't end it: the run's record joins the next buy to it.
+  const buys: TradeBuy[] = [];
+  let held: HeldTrade | null = null;
+  let heldGap: TradeEntryGap | null = null;
   const applySplit = (split: RecordedSplit) => {
+    if (held && split.quantity_after === 0) held.emptiedOn ??= split.session;
     const factor = split.split_factor != null && split.split_factor > 0 ? split.split_factor : null;
     if (factor == null) {
       // Fills before and after it are in shares of two kinds, whether or not any were open.
       if (fills.length > 0) basisKnown = false;
+      if (openQty > 0) heldGap ??= "shares_not_matched";
       return;
     }
     // Nothing held and no count recorded: nothing to compare.
@@ -354,6 +467,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
     const part = partShareAtSplit(restated, split.quantity_after);
     if (part == null) {
       basisKnown = false;
+      heldGap ??= "shares_not_matched";
       openQty = wholeIfClose(restated);
       return;
     }
@@ -361,38 +475,48 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       parts.push({ date: split.session, qty: part, price: split.part_share_price ?? null });
     }
     openQty = split.quantity_after!;
-    if (openQty === 0) buyIndex = 0;
   };
-  for (const fill of parsed) {
-    while (nextSplit < recorded.length && recorded[nextSplit]!.session <= fill.date) {
+  const applySplitsTo = (date: string) => {
+    while (nextSplit < recorded.length && recorded[nextSplit]!.session <= date) {
       applySplit(recorded[nextSplit]!);
       nextSplit += 1;
     }
-    if (fill.side === "buy") {
-      const kind: CampaignFillKind =
-        buyIndex === 0 ? "test" : buyIndex === 1 ? "add" : "full";
-      buyIndex += 1;
-      openQty += fill.qty;
+  };
+  /** The trade a buy belongs to. `unordered` is its group's, when the order inside it decides it. */
+  const tradeOfBuy = (session: string, dayCertain: boolean, unordered: HeldTrade | null): HeldTrade => {
+    if (held?.emptiedOn != null) held.entry = { gap: "split_left_none", session: held.emptiedOn };
+    held = unordered ?? held ?? { entry: { session, dayCertain }, emptiedOn: null };
+    return heldGap ? { entry: { gap: heldGap }, emptiedOn: null } : held;
+  };
+  for (const { date, group } of groups) {
+    if (splits == null && date > groups[0]!.date) heldGap ??= "no_split_record";
+    applySplitsTo(date);
+    const unorderedGap = group.some((fill) => fill.at == null) ? "no_fill_times" : "fill_order_unknown";
+    const unordered: HeldTrade | null = orderDecidesTrade(openQty, group) ? { entry: { gap: unorderedGap, session: date }, emptiedOn: null } : null;
+    for (const { side, qty, price, at, orderId, stop, dayCertain } of group) {
+      const fill = { date, side, qty, price };
+      if (fill.side === "buy") {
+        openQty += fill.qty;
+        buys.push({ date, at, orderId, trade: tradeOfBuy(date, dayCertain, unordered) });
+        fills.push({
+          ...fill,
+          kind: "buy",
+          label: fillLabel("buy", fill.qty),
+          openAfter: openQty,
+        });
+        continue;
+      }
+      const kind: CampaignFillKind = stop ? "stop" : "sell";
+      if (fill.qty > openQty + SHARE_TOLERANCE) heldGap ??= "shares_not_matched";
+      openQty = wholeIfClose(Math.max(0, openQty - fill.qty));
+      if (openQty === 0) held = null;
       fills.push({
         ...fill,
         kind,
-        label: buyLabel(kind, fill.qty),
+        label: fillLabel(kind, fill.qty),
         openAfter: openQty,
       });
-      continue;
     }
-    const frac = openQty > 0 ? fill.qty / openQty : 1;
-    const kind = sellKindFromFrac(frac);
-    openQty = wholeIfClose(Math.max(0, openQty - fill.qty));
-    if (openQty === 0) {
-      buyIndex = 0;
-    }
-    fills.push({
-      ...fill,
-      kind,
-      label: sellLabel(kind, fill.qty),
-      openAfter: openQty,
-    });
   }
   // Shares still open are carried through the splits after the last fill; a campaign that fill
   // closed is not.
@@ -421,6 +545,7 @@ export function campaignForSymbol(orders: unknown[], symbol: string, splits: Rec
       split.split_factor > 0,
   );
   return {
+    buys,
     fills: fills.map(onBasis),
     partShares,
     splits: basisKnown
@@ -619,13 +744,7 @@ export function campaignHoldingSignRuns(
 }
 
 export const CAMPAIGN_FILL_COLORS: Record<CampaignFillKind, string> = {
-  test: "#10b981",
-  add: "#34d399",
-  full: "#6ee7b7",
-  time_stop: "#f59e0b",
-  t1: "#f43f5e",
-  t2: "#e11d48",
-  t3: "#be123c",
+  buy: "#10b981",
+  sell: "#fb7185",
   stop: "#881337",
-  trim: "#fb7185",
 };

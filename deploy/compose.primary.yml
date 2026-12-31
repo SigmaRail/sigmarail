@@ -223,16 +223,32 @@ services:
   # ADR 0100: launches and supervises paper deployments, one LEAN live container each
   # (sigmarail-live-<8>, labelled org.sigmarail.purpose=live), and writes each session's capture
   # file after the daily load (ADR 0099). Only with the paper profile:
-  #   docker compose -p sigmarail -f deploy/compose.primary.yml --profile paper up -d paper-runner
+  #   scripts/paper-runner.sh up
   # Its folders live outside the repository (SIGMARAIL_PAPER_ROOT): deployments/ and tmp/
   # (mode 700), mounted at the same path so Docker can mount them into the LEAN containers.
   # It needs no broker account. Its one key is the data updater's Alpaca key, for prices (ADR 0150):
-  # SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS must be exported first, as scripts/data-secrets.sh does.
+  # the script reads it from the Keychain into SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS and
+  # recreates the container, which a changed key needs.
   paper-runner:
     image: sigmarail/backtest-worker:main
     profiles: ["paper"]
     # Its own entrypoint: the image's starts the backtest worker with any command as arguments.
-    entrypoint: ["python", "-m", "sigmarail_lab.live.paper_runner"]
+    # backend.env names the warehouse SIGMARAIL_CLICKHOUSE_*; the runner and the LEAN containers
+    # it starts read the worker's names, so they are set here as the worker's entrypoint sets them.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        : "$${SIGMARAIL_CLICKHOUSE_USER:?SIGMARAIL_CLICKHOUSE_USER is required}"
+        : "$${SIGMARAIL_CLICKHOUSE_PASSWORD:?SIGMARAIL_CLICKHOUSE_PASSWORD is required}"
+        export CLICKHOUSE_USER="$$SIGMARAIL_CLICKHOUSE_USER"
+        export CLICKHOUSE_PASSWORD="$$SIGMARAIL_CLICKHOUSE_PASSWORD"
+        export CLICKHOUSE_DATABASE="$${SIGMARAIL_CLICKHOUSE_DATABASE:-sigmarail}"
+        export CLICKHOUSE_HTTP_PORT="$${SIGMARAIL_CLICKHOUSE_HTTP_PORT:-8123}"
+        export CLICKHOUSE_PORT="$$CLICKHOUSE_HTTP_PORT"
+        exec python -m sigmarail_lab.live.paper_runner "$$@"
+      - paper-runner
     env_file:
       - ${SIGMARAIL_WORKSPACE_ROOT:-../..}/.sigmarail/backend.env
     environment:
@@ -315,6 +331,9 @@ services:
       # the nightly's populate step and any manual populate in this container. The first run
       # with an empty build_state is the full bootstrap rebuild; set 0 to go back to the old plan.
       SIGMARAIL_POPULATE_LINEAGE: ${SIGMARAIL_POPULATE_LINEAGE:-1}
+      # The most stale pieces the nightly's history run rebuilds without the owner's approval;
+      # empty keeps the populate's default. The approval itself is given per run, never here.
+      SIGMARAIL_HISTORY_PIECE_LIMIT: ${SIGMARAIL_HISTORY_PIECE_LIMIT:-}
       # The checkout revision this image was built from, as for the other services (#202).
       SIGMARAIL_BUILD_REVISION: ${SIGMARAIL_BUILD_REVISION:-unknown}
     secrets:
@@ -350,6 +369,44 @@ services:
       - ../src/sigmarail:/work/sigmarail:ro
       - ../packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
     restart: "no"
+  # A long staging rebuild (a full populate), apart from the work folder (ADR 0163). The same
+  # image, settings, secrets and volume as the two containers above, so it shares their populate
+  # lock and logs. Its code comes from a checkout of its own, a git worktree outside the work
+  # folder that scripts/data-rebuild.sh creates and names here, so a branch switch or merge in
+  # the work folder does not change a running rebuild. One container is one populate: it has no
+  # scheduler, a plain `up` does not start it, and it refuses to run without the owner's reason.
+  data-rebuild:
+    <<: *data-updater
+    profiles: [data-rebuild]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$SIGMARAIL_OWNER_APPROVED_REBUILD" ] || [ "$$#" -eq 0 ]; then
+          echo "A rebuild needs the owner's yes with a reason and populate arguments: scripts/data-rebuild.sh start" >&2
+          exit 2
+        fi
+        echo "Rebuild approved by the owner: $$SIGMARAIL_OWNER_APPROVED_REBUILD (branch $$SIGMARAIL_BUILD_BRANCH, $$SIGMARAIL_BUILD_REVISION; sigmarail.populate $$*)"
+        exec python -m sigmarail.populate "$$@"
+      - data-rebuild
+    command: []
+    environment:
+      <<: *data-updater-environment
+      PYTHONPATH: /work
+      SIGMARAIL_BUILD_BRANCH: ${SIGMARAIL_BUILD_BRANCH:-main}
+      SIGMARAIL_OWNER_APPROVED_REBUILD: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}
+    volumes:
+      - sigmarail_data_updater:/var/lib/sigmarail
+      - ${SIGMARAIL_MARKETPARQUET_DIR:-/tmp/sigmarail-marketparquet-not-configured}:/mnt/marketparquet:ro
+      # scripts/data-rebuild.sh sets the checkout; the fallback only keeps the file parseable without it.
+      - ${SIGMARAIL_REBUILD_CHECKOUT:-/tmp/sigmarail-rebuild-not-configured}/src/sigmarail:/work/sigmarail:ro
+      - ${SIGMARAIL_REBUILD_CHECKOUT:-/tmp/sigmarail-rebuild-not-configured}/packages/sigmarail-spec/src/sigmarail_spec:/work/sigmarail_spec:ro
+    restart: "no"
+    labels:
+      org.sigmarail.source.branch: ${SIGMARAIL_BUILD_BRANCH:-main}
+      org.sigmarail.source.revision: ${SIGMARAIL_BUILD_REVISION:-unknown}
+      org.sigmarail.source.tree: ${SIGMARAIL_REBUILD_CHECKOUT:-unknown}
+      org.sigmarail.rebuild.reason: ${SIGMARAIL_OWNER_APPROVED_REBUILD:-}
   mcp-server:
     image: sigmarail/apollo-mcp:main
     build:

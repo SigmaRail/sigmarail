@@ -26,8 +26,9 @@ export function useDeployments() {
     return byStrategy;
   }, [runsQuery.data]);
   const deployments = useMemo(() => query.data ?? [], [query.data]);
-  const nameOf = useCallback((d: PaperDeployment | null) => (d?.ir_id ? names[d.ir_id] : undefined), [names]);
-  return { query, runsQuery, deployments, nameOf };
+  // The served title first; a server that serves none is matched through its finished runs.
+  const nameOf = useCallback((d: PaperDeployment | null) => d?.strategy_title || (d?.ir_id ? names[d.ir_id] : undefined), [names]);
+  return { query, runsQuery, deployments, names, nameOf };
 }
 
 export type RulesRead =

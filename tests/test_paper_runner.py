@@ -851,6 +851,7 @@ def test_a_keys_file_readable_by_others_is_refused(tmp_path):
 
 
 def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatch):
+    import contextlib
     import sys
     import types
 
@@ -874,7 +875,8 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
 
     row = types.SimpleNamespace(deployment_id=DEPLOYMENT, requested_action="start", runner_status="", tenant="t",
                                 ir_id="ir-1", approval_run_id="run-1", strategy_snapshot={"kind": "doc"},
-                                configuration={"starting_cash": 25000.0, "account_type": "margin"})
+                                configuration={"starting_cash": 25000.0, "account_type": "margin"},
+                                requested_at=NOW - timedelta(minutes=3))
     # Made before cash and account type were stated: unrecorded stays unknown.
     unstated = types.SimpleNamespace(**{**vars(row), "deployment_id": "unstated",
                                         "configuration": {"account_profile_id": "alpaca-paper-1"}})
@@ -890,12 +892,16 @@ def test_the_store_reads_requests_and_reports_only_the_runners_fields(monkeypatc
     models = types.SimpleNamespace(WorkspaceDeploymentReference=types.SimpleNamespace(objects=_Query([row, unstated, ended, *to_sell, stale])),
                                    WorkspaceBacktestReference=types.SimpleNamespace(objects=_Query([run])))
     monkeypatch.setattr(store_module, "_django", lambda: models)
+    monkeypatch.setitem(sys.modules, "common", types.ModuleType("common"))
+    monkeypatch.setitem(sys.modules, "common.database",
+                        types.SimpleNamespace(short_database_use=contextlib.nullcontext))
     monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(timezone=types.SimpleNamespace(now=lambda: "now")))
 
     deployment, old, *selling = store_module.DjangoStore().deployments()
     assert [d.deployment_id for d in selling] == ["sell-stopped", "sell-failed"]
     assert (deployment.deployment_id, deployment.starting_cash, deployment.account_type, deployment.approval_spec,
             deployment.params) == (DEPLOYMENT, 25000.0, "margin", APPROVAL, {})
+    assert deployment.requested_at == datetime(2026, 12, 11, 22, 57, tzinfo=timezone.utc)
     assert (old.account_profile_id, old.starting_cash, old.account_type) == ("alpaca-paper-1", None, None)
     # #909 finding 3: written only while the action the runner carried out is still the requested one.
     assert store_module.DjangoStore().report(DEPLOYMENT, "running", NAME, action="start") is True
@@ -1444,7 +1450,7 @@ def _save_account(settings, **fields):
         "unsettled": [{"amount": 312.0, "settles_at": "2026-12-15T11:00:00+00:00"}],
         "holdings": [{"ticker": "AAA", "lean_id": "AAA R735QTJ8XC9X", "quantity": 10, "average_price": 48.0,
                       "price": 51.0}],
-        "prices": {}, "fills": {}, "state": None, "protection": None,
+        "prices": {}, "fills": {}, "state": None, "protection": None, "results_seq": 0, "close_priced": None,
         "corporate_actions": {"through": "2026-12-14", "sessions": {}, "settled": {}, "stopped": [],
                               "far_session": None, "far": [], "opened": [], "unpriced": [], "unread": None,
                               "unreadable": {}, "unapplied": {}, "caught_up": [], "lines": []},
@@ -1769,6 +1775,97 @@ def test_a_runner_that_stopped_before_its_report_reports_the_same_end_and_asks_f
     assert not (output / paper_sale.REQUEST_FILE).exists() and not (output / paper_sale.RESULT_FILE).exists()
 
 
+def test_a_new_stop_and_sell_never_repeats_the_answer_a_stopped_runner_left_behind(setup):
+    # The runner reported the first sale's end and stopped before it removed the request and its answer.
+    runner, docker, launched, output = _selling(setup)
+    runner.tick()
+    first = paper_sale.read_request(output)
+    _answer(setup, output, {"AAA": 4}, {"AAA": 6}, holdings=[("AAA", 6)])
+    clear, paper_sale.clear = paper_sale.clear, lambda output: pytest.fail("the runner stopped here")
+    try:
+        with pytest.raises(BaseException, match="the runner stopped here"):
+            runner._stop(replace(runner.store.rows[0]))
+    finally:
+        paper_sale.clear = clear
+    assert runner.store.reports[-1] == ("partially_liquidated", NAME)
+    assert (output / paper_sale.REQUEST_FILE).exists() and (output / paper_sale.RESULT_FILE).exists()
+
+    # The person asks again a minute later, which clears the status. The 6 shares left are asked for anew.
+    asked_again = replace(_deployment("stop_and_liquidate", ""), requested_at=NOW + timedelta(minutes=1))
+    later = lambda: NOW + timedelta(minutes=2)
+    again, _, _ = _runner(setup, asked_again, docker, None, now=later, time=FakeTime(at=later))
+    again.tick()
+
+    second = paper_sale.read_request(output)
+    assert second is not None and second != first and not (output / paper_sale.RESULT_FILE).exists()
+    assert again.store.reports == [("starting", NAME), ("running", NAME)] and len(launched) == 2
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested", "partially_liquidated", "sale_requested"]
+
+
+def test_a_request_the_runner_wrote_after_the_person_asked_is_kept_when_no_report_was_made(setup):
+    runner, docker, _, output = _selling(setup, "")
+    runner.store.rows[0].requested_at = NOW - timedelta(minutes=1)
+    runner.store.report = lambda *a, **k: pytest.fail("the runner stopped here")
+    with pytest.raises(BaseException, match="the runner stopped here"):
+        runner._stop(replace(runner.store.rows[0]))
+    request = paper_sale.read_request(output)
+    _answer(setup, output, {"AAA": 10}, {})
+
+    asked = replace(_deployment("stop_and_liquidate", ""), requested_at=NOW - timedelta(minutes=1))
+    again, _, _ = _runner(setup, asked, docker, None)
+    again.tick()
+
+    assert request is not None and again.store.reports == [("liquidated", NAME)]
+    assert _kinds(setup) == [("sale_requested", ALERTS["sell_requested"]), ("liquidated", ALERTS["sell_done"])]
+
+
+def test_a_runner_that_restarts_between_the_sales_engine_starts_goes_on_counting_them(setup):
+    runner, docker, launched, output = _selling(setup)
+    runner.tick()
+    reports = []
+    for _ in range(5):  # the engine exits each time, and each pass is a runner that just started
+        docker.states[NAME] = "exited"
+        again, _, _ = _runner(setup, replace(runner.store.rows[0]), docker, None)
+        again.store.rows = runner.store.rows
+        again.tick()
+        reports += again.store.reports
+
+    assert len(launched) == 1 + 3  # the first start, then three tries for the sale and no more
+    assert paper_sale.read_request(output) is None
+    assert reports == [("starting", NAME), ("running", NAME)] * 3 + [("liquidation_failed", NAME)]
+    assert [kind for kind, _ in _kinds(setup)] == ["sale_requested", "liquidation_failed"]
+
+
+def test_a_runner_that_restarts_while_the_sale_waits_for_the_extra_engine_does_not_say_so_again(setup):
+    others = {"sigmarail-live-a", "sigmarail-live-b", "sigmarail-live-c"}
+    runner, docker, launched, output = _selling(setup, "stopped", others=others)
+    docker.states.pop(NAME)
+    runner.tick()
+    assert paper_sale.read_progress(output) == (0, True)
+
+    again, _, _ = _runner(setup, _deployment("stop_and_liquidate", "waiting_slot"), docker, None)
+    again.tick()
+
+    assert len(launched) == 1 and again.store.reports == [("waiting_slot", None)]
+    assert _kinds(setup) == [("sale_requested", ALERTS["sell_requested"]), ("sale_waiting", ALERTS["sell_waits"])]
+
+
+def test_the_runners_notes_in_a_request_leave_the_request_and_its_time_as_they_were(tmp_path):
+    assert paper_sale.read_progress(tmp_path) == (0, False)
+    with pytest.raises(paper_sale.SaleFileError, match="sell-request.json is missing"):
+        paper_sale.note_progress(tmp_path, starts=1)
+    paper_sale.write_request(tmp_path, "r1", "2026-12-11T23:00:00+00:00")
+    assert paper_sale.read_progress(tmp_path) == (0, False)
+
+    paper_sale.note_progress(tmp_path, starts=2)
+    paper_sale.note_progress(tmp_path, waits_said=True)
+
+    assert paper_sale.read_progress(tmp_path) == (2, True)
+    assert paper_sale.read_asked(tmp_path) == ("r1", datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc))
+    (tmp_path / paper_sale.REQUEST_FILE).write_text('{"request": "r1", "asked_at": "x", "starts": true, "waits_said": 1}')
+    assert paper_sale.read_progress(tmp_path) == (0, False)
+
+
 def test_asked_while_the_engine_is_down_it_is_started_so_the_sale_is_in_that_account(setup):
     runner, docker, launched, output = _selling(setup, "stopped")
     docker.states.pop(NAME)
@@ -1945,7 +2042,40 @@ def test_a_saved_account_that_cannot_be_used_fails_the_sale_and_sells_nothing(se
     assert kind == "liquidation_failed"
     assert message.startswith("Stop and sell failed and nothing was sold, because this deployment's saved account "
                               "can't be used: ")
-    assert message.endswith(". Ask whoever runs the server to restore the file, then press Stop and sell again.")
+    assert message.endswith(". Ask whoever runs the server to restore the file, then ask for Stop and sell again.")
+
+
+@pytest.mark.parametrize("saved", ["{not json", "[]", '{"hashes": {}}'])
+def test_a_saved_version_that_cannot_be_read_fails_the_sale_in_its_own_words(setup, saved, caplog):
+    """#1665: what failed is the deployment's saved version, not its account file, so the alert doesn't
+    name the account; the cause is only in the log."""
+    runner, docker, launched, output = _selling(setup, "stopped")
+    docker.states.pop(NAME)
+    account = (output / account_file.ACCOUNT_FILE).read_bytes()
+    project.deployment_folder(setup.root, DEPLOYMENT).package_path.write_text(saved)
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("liquidation_failed", NAME)]
+    assert _kinds(setup) == [("liquidation_failed", ALERTS["sell_setup_failed"])]
+    assert "sigmarail-run-package.json can't be read" in caplog.text
+    assert (output / account_file.ACCOUNT_FILE).read_bytes() == account
+    assert not (output / paper_sale.REQUEST_FILE).exists()
+
+
+def test_a_start_whose_saved_version_cannot_be_read_ends_as_a_set_up_failure(setup):
+    runner, docker, launched = _started_once(setup)
+    docker.states.pop(NAME)
+    project.deployment_folder(setup.root, DEPLOYMENT).package_path.write_text("{not json")
+    runner.store.rows[0].runner_status = ""
+    runner.store.reports.clear()
+
+    runner.tick()
+
+    assert len(launched) == 1 and runner.store.reports == [("failed", NAME)]
+    assert _kinds(setup) == [("setup_failed", (
+        "The deployment wasn't started because the strategy or backtest saved with it can't be used for paper "
+        "trading. Run a new backtest and deploy that run."))]
 
 
 def test_an_engine_that_keeps_stopping_before_it_answers_fails_the_sale(setup):

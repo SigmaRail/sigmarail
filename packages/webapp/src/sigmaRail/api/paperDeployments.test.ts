@@ -5,6 +5,8 @@ import {
   fetchPaperDeployments,
   requestDeployment,
   alertWords,
+  skipReasonOf,
+  skippedWords,
   accountTypeWords,
   canRestart,
   startingCashWords,
@@ -31,7 +33,7 @@ const base: PaperDeployment = {
   deployment_id: "d1", ir_id: "s1", approval_run_id: "r1", status: "registered",
   requested_action: "start", requested_at: null, runner_status: null, container_name: null,
   heartbeat_at: null, created_at: null, stopped_at: null,
-  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: false,
+  holds_slot: true, ended: false, holds_account: false, sale_pending: false, can_start: true, can_sell: true, sell_refused: null,
   starting_cash: 100000, account_type: "cash",
 };
 
@@ -264,6 +266,7 @@ describe("paper deployments client (#883)", () => {
     expect(ended("partially_liquidated", runnerAlerts.sell_partly)).toEqual({ what: runnerAlerts.sell_partly, did: "", act: true });
     expect(ended("partially_liquidated", runnerAlerts.sell_engine_partly)).toEqual({ what: runnerAlerts.sell_engine_partly, did: "", act: true });
     expect(ended("liquidation_failed", runnerAlerts.sell_engine_failed)).toEqual({ what: runnerAlerts.sell_engine_failed, did: "", act: true });
+    expect(ended("liquidation_failed", runnerAlerts.sell_setup_failed)).toEqual({ what: runnerAlerts.sell_setup_failed, did: "", act: true });
     expect(ended("liquidation_failed", runnerAlerts.liquidation_failed)).toEqual({ what: runnerAlerts.liquidation_failed, did: "", act: true });
     expect(ended("liquidation_unknown", runnerAlerts.sell_unknown)).toEqual({ what: runnerAlerts.sell_unknown, did: "", act: true });
     // Private: the share counts in the alert's sentences are the person's own (#1654).
@@ -376,7 +379,7 @@ describe("paper deployments client (#883)", () => {
     // The engine's whole alert, as tests/test_v3_lean_late_decision.py pins it.
     const message = "The strategy made no decision for 2025-06-04. The decision started at 09:40 ET, and it must start before 09:25 ET to trade at the open. No new orders were placed, and protective stops already in place were left as they were. If the engine wasn't running after the open, a stop price reached in that time may have been missed. The strategy decides again before the next session. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.";
     expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message })).toEqual({
-      what: "Skipped 4 Jun 2025: the decision didn't start before 09:25 ET, the limit for trading at the open",
+      what: "4 Jun 2025 was skipped: the decision didn't start before 09:25 ET, the limit for trading at the open.",
       did: "No new orders that session; protective stops kept. If the engine wasn't running after the open, a stop price reached in that time may have been missed. Check whether the server was asleep, paused or overloaded that morning. If you don't run the server, tell whoever does.",
       act: true,
     });
@@ -386,21 +389,36 @@ describe("paper deployments client (#883)", () => {
     // The engine's whole alerts: tests/test_v3_lean_paper_account.py reads the same file.
     const skipped = (message: string) => alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message });
     expect(skipped(runnerAlerts.missed)).toEqual({
-      what: "Skipped 4 Jun 2025: the engine wasn't running at 09:00 ET, when the decision is made",
-      did: "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning. If you don't run the server, tell whoever does.",
+      what: "4 Jun 2025 was skipped: the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision.",
+      did: "No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If you didn't stop it, check whether the server was off, asleep or paused that morning, or its disk was full. If you don't run the server, tell whoever does.",
       act: true,
     });
     expect(skipped(runnerAlerts.missed_first_start)).toEqual({
-      what: "Skipped 4 Jun 2025: the deployment started after 09:00 ET, when the decision is made",
+      what: "4 Jun 2025 was skipped: the strategy was deployed after 09:00 ET, when the day's decision is made.",
       did: "No orders were placed. The strategy makes its first decision before the next session.",
       act: false,
     });
   });
 
+  it("gives a skipped session one reason: its alert's, which alone says the deployment had just started", () => {
+    // The engine records every missed decision on the session with these words; only the alert tells a first start.
+    const recorded = "the engine wasn't running at 09:00 ET, when the decision is made, and a missed decision isn't made later";
+    const alert = (session: string, message: string) => ({ at: null, source: "engine", kind: "session_skipped", ticker: null, session, message });
+    const alerts = [alert("2025-06-03", runnerAlerts.missed), alert("2025-06-04", runnerAlerts.missed_first_start)];
+    const line = skippedWords("4 Jun 2025", skipReasonOf("2025-06-04", recorded, alerts));
+    expect(line).toBe("4 Jun 2025 was skipped: the strategy was deployed after 09:00 ET, when the day's decision is made.");
+    expect(line).toBe(alertWords(alerts[1]!).what);
+    expect(skippedWords("3 Jun 2025", skipReasonOf("2025-06-03", recorded, alerts))).toBe("3 Jun 2025 was skipped: the engine wasn't running at 09:00 ET, when the decision is made, or couldn't begin the decision.");
+    // A session with no alert of its own keeps its recorded reason.
+    expect(skipReasonOf("2025-06-05", recorded, alerts)).toBe(recorded);
+    expect(skipReasonOf("2025-06-05", null, undefined)).toBeNull();
+    expect(skippedWords(null, null)).toBe("A session was skipped: no reason was recorded.");
+  });
+
   it("says a session a stop and sell waited through was not decided because of the sale (#1582)", () => {
     // The engine's whole alert: tests/test_v3_lean_paper_account.py reads the same file.
     expect(alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2025-06-04", message: runnerAlerts.sale_waiting_session })).toEqual({
-      what: "Skipped 4 Jun 2025: a stop and sell was waiting, so the strategy made no decision",
+      what: "4 Jun 2025 was skipped: a stop and sell was waiting, so the strategy made no decision.",
       did: "No new orders were placed for that session. Another alert says when the stop and sell ends and what it sold.",
       act: false,
     });
@@ -434,13 +452,13 @@ describe("paper deployments client (#883)", () => {
 
   it("says a decision the engine stopped in, and one it hadn't fully recorded, aren't made again (#1580)", () => {
     expect(afterRestart("session_skipped", runnerAlerts.unfinished_decision, null)).toEqual({
-      what: "Skipped 4 Jun 2025: the engine stopped while the strategy was deciding",
-      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. Tell whoever runs the server, because the next decision may stop the same way.",
+      what: "4 Jun 2025 was skipped: the engine stopped while the strategy was deciding.",
+      did: "An unfinished decision isn't made again. No new orders that session. The cash and positions are kept. Protective stops work again now, but none could sell while the engine wasn't running. If someone pressed Stop at that time, you don't need to do anything. If not, tell whoever runs the server, because the next decision may stop the same way.",
       act: true,
     });
     expect(afterRestart("session_record", runnerAlerts.interrupted_decision, null)).toEqual({
       what: "4 Jun 2025: the engine stopped after the strategy decided, before the decision was fully recorded",
-      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed. The cash and positions are kept. If this happens again, tell whoever runs the server.",
+      did: "The decision isn't made again, and some or all of its orders may not have been placed. An order that was saved is placed again, unless its time has passed or SigmaRail can't place it; either then has its own alert. The cash and positions are kept. If this happens again, tell whoever runs the server.",
       act: true,
     });
     expect(afterRestart("session_record", "sessions/2025-06-04.json had no index line; added", null)).toEqual({
@@ -480,7 +498,7 @@ describe("paper deployments client (#883)", () => {
     });
     expect(afterRestart("account_unusable", runnerAlerts.account_unusable, null)).toEqual({
       what: "It wasn't started, because its saved account can't be used",
-      did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then press Start again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
+      did: "SigmaRail doesn't start it as an empty account, and nothing was sold. Nothing fills and its stops don't sell. Ask whoever runs the server to restore the file, then start the deployment again. If it can't be restored, start a new deployment, with its own starting cash and no positions.",
       act: true,
     });
   });
@@ -488,7 +506,7 @@ describe("paper deployments client (#883)", () => {
   it("says each alert kind in plain words, with what was done and whether to act", () => {
     const skip = alertWords({ at: null, source: "engine", kind: "session_skipped", ticker: null, session: "2026-12-11",
       message: "session 2026-12-11 skipped, no completed 2026-12-10 bar for any symbol: data not loaded; not tried again today (ADR 0099 rule 3)" });
-    expect(skip).toEqual({ what: "Skipped 11 Dec 2026: that day's market data hadn't loaded", did: "No new orders that session; protective stops kept.", act: false });
+    expect(skip).toEqual({ what: "11 Dec 2026 was skipped: that day's market data hadn't loaded.", did: "No new orders that session; protective stops kept.", act: false });
     for (const kind of ["correction", "clock", "protection", "halt", "order", "setup_failed", "start_failed", "gave_up", "capture_failed", "session_record", "split_history", "held_unknown", "restarted", "account_unusable", "expired_while_down", "not_placed_again", "late_stop", "new_kind"]) {
       const words = alertWords({ at: null, source: "engine", kind, ticker: "AAPL", session: null, message: "x (ADR 0012)" });
       expect(`${words.what} ${words.did}`).not.toMatch(/_|ADR/);
@@ -536,6 +554,28 @@ describe("Private in an alert's sentence (#1654)", () => {
   };
   beforeEach(() => setPrivate(true));
   afterEach(() => setPrivate(false));
+
+  it("says an order with no size at all, and keeps the market's fill price", () => {
+    expect(orderWords({ symbol: "AAPL", quantity: 120, order_type: "moo", fill_quantity: 120, fill_price: 101.25 })).toBe("Buy AAPL, at the open, filled at $101.25");
+    expect(orderWords({ symbol: "AAPL", quantity: -1500, order_type: "moc", fill_quantity: -1500 })).toBe("Sell AAPL, at the close, filled");
+    expect(orderWords({ symbol: "MSFT", quantity: -40, order_type: "protective_stop", status: "submitted", fill_quantity: 0 })).toBe("Sell MSFT, protective stop, submitted");
+  });
+
+  it("says what a part sale sold and what is still held with no share count", () => {
+    const { what } = alertWords({ at: "", source: "runner", kind: "partially_liquidated", ticker: null, session: null, message: runnerAlerts.sell_engine_partly });
+    expect(runnerAlerts.sell_engine_partly).toContain("Sold: SATS (4 shares). The account still holds AAA (10 shares, protective stop still in place).");
+    expect(what).toContain("Sold: SATS (a hidden number of shares). The account still holds AAA (a hidden number of shares, protective stop still in place).");
+    expect(what).not.toMatch(/\d shares?/);
+    // The number of tries is the runner's own, not the person's, so it stays.
+    expect(what).toContain("in 3 tries.");
+  });
+
+  it("says a failed sale in a fixed sentence, never the broker's own words, which can carry an amount", () => {
+    const words = alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "The sale failed: buying power is $1,250.00 short for 300 shares. The runner tries again in 15 minutes." });
+    expect(words).toEqual({ what: "The sale failed. The reason is hidden while Private is on.", did: "If it keeps failing, the runner stops trying and says so here.", act: true });
+    // With no message there is nothing of the broker's to hide.
+    expect(alertWords({ at: "", source: "runner", kind: "liquidate_failed", message: "" }).what).toBe("The sale failed");
+  });
 
   it("leaves out every share count, also one written without the word shares", () => {
     expect(said("not_placed_again", runnerAlerts.stop_not_placed_again)).toBe(

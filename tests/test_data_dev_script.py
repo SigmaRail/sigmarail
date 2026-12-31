@@ -21,7 +21,7 @@ printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
     # A one-off container is listed only when the caller did not filter one-off ones out.
-    for service in data-dev data-updater; do
+    for service in data-dev data-updater data-rebuild; do
       if [[ "$*" == *"service=$service"* ]]; then
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service-oneoff "* && "$*" != *oneoff=False* ]] && echo "id-$service-oneoff"
@@ -127,9 +127,10 @@ def test_run_passes_standard_input_only_to_a_module_told_to_read_it(work: Path, 
     assert module_run.endswith(" id-data-dev python -m sigmarail.broker_sync load --from -")
 
 
-@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater"])
-def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: Path, busy):
-    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", **{busy: "sigmarail-populate --rebuild"})
+@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater", "BUSY_id_data_rebuild"])
+def test_run_refuses_while_a_job_runs_in_any_data_container(work: Path, tmp_path: Path, busy):
+    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", running="data-dev data-updater data-rebuild",
+                         **{busy: "sigmarail-populate --rebuild"})
 
     assert result.returncode == 3
     assert "one writer at a time" in result.stderr
@@ -142,10 +143,13 @@ def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: 
     [
         ("python -m sigmarail.broker_sync load --from -", True),
         ("python -m sigmarail.populate --mode prod", True),
+        ("python -m sigmarail.exact_returns build --tickers SPLT", True),
+        ("sigmarail-exact-returns build --tickers SPLT", True),
+        ("python -m sigmarail.component_fill --tickers SPLT", True),
         ("sleep infinity", False),
     ],
 )
-def test_the_probe_sees_a_broker_load_and_a_populate(monkeypatch, capsys, command, busy):
+def test_the_probe_sees_every_kind_of_data_job(monkeypatch, capsys, command, busy):
     script = (SCRIPTS / "data-dev.sh").read_text()
     probe = re.search(r"python -c '\n(.*?)\n' \"\$service\"", script, re.DOTALL)[1]
     monkeypatch.setattr(os, "listdir", lambda path: ["7", "uptime"])
@@ -215,6 +219,6 @@ def test_every_script_that_looks_for_a_running_job_looks_for_the_same_ones():
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     lists = {
         name: next(line for line in (scripts / name).read_text().splitlines() if line.startswith("keys = ("))
-        for name in ("data-dev.sh", "data-updater.sh", "status.sh")
+        for name in ("data-dev.sh", "data-rebuild.sh", "data-updater.sh", "status.sh")
     }
     assert len(set(lists.values())) == 1, lists
