@@ -1,0 +1,49 @@
+"""The packaged schema files as they were before ``sigmarail.key_copy`` wrote the new key (#1682).
+
+A finished copy of a table commits its schema file with the key ``(permaticker, date)``. The copy's tests start
+from the old key, so they read the files through ``old_key_schema``, whichever tables are committed already.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+from sigmarail import key_copy
+
+SCHEMA = Path(__file__).resolve().parents[2] / "src" / "sigmarail" / "sql" / "schema"
+FILES = {table: next(SCHEMA.glob(f"*-schema-{table}.sql")) for table in key_copy.TABLES}
+
+
+def old_key_text(text: str) -> str:
+    """``text`` with the key ``(ticker, date)``; a file that still has it is returned as it is."""
+    if "\nORDER BY (permaticker, date)\n" not in text:
+        return text
+
+    def config(match: re.Match) -> str:
+        found = json.loads(match[1])
+        found["sources"].remove("admitted_tickers")
+        del found["reads"]["admitted_tickers"]
+        return f"COMMENT '{json.dumps(found, separators=(',', ':'))}'"
+
+    for pattern, replacement in (
+        (r"(?m)^    `permaticker` String COMMENT .*\n", ""),
+        (r"(?m)^    `ticker` String COMMENT '.*',$", "    `ticker` String COMMENT 'Stock ticker symbol',"),
+        (r"(?m)^ORDER BY \(permaticker, date\)$", "ORDER BY (ticker, date)"),
+        (r"(?m)^    `permaticker`,\n", ""),
+        (r"(?m)^COMMENT '(\{.*\})'$", config),
+        (r"(?m)^    t\.permaticker AS permaticker,\n", ""),
+        (r"(?m)^INNER JOIN admitted_tickers AS t ON .*\n", ""),
+    ):
+        text, count = re.subn(pattern, replacement, text)
+        assert count == 1, pattern
+    return text
+
+
+def old_key_schema(folder: Path) -> Path:
+    """A copy of the schema folder in which the four tables have the old key."""
+    shutil.copytree(SCHEMA, folder)
+    for file in FILES.values():
+        (folder / file.name).write_text(old_key_text(file.read_text()))
+    return folder

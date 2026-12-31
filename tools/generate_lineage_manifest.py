@@ -441,8 +441,11 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
                 actual_sources = [
                     source for source in actual_sources if source != target and source not in WORK_RELATIONS
                 ]
+                # A view declares the gate as itself, or as the tables behind it (ADR 0135 rules 1 and 12).
+                gates = {source for source in config.get("sources") or [] if source in GATE_RELATIONS}
                 actual_sources = sorted({
-                    read for source in actual_sources for read in GATE_RELATIONS.get(source, [source])
+                    read for source in actual_sources
+                    for read in ([source] if source in gates else GATE_RELATIONS.get(source, [source]))
                 })
                 actual_sources = sorted({SOURCE_VIEWS.get(source, source) for source in actual_sources})
                 declared_sources = [SOURCE_VIEWS.get(source, source) for source in config.get("sources") or []]
@@ -479,7 +482,10 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
     for target, config in transforms.items():
         tables[target] = {
             "kind": "derived",
-            "direct_inputs": [SOURCE_VIEWS.get(source, source) for source in config.get("sources") or []],
+            "direct_inputs": list(dict.fromkeys(
+                SOURCE_VIEWS.get(read, read)
+                for source in config.get("sources") or [] for read in GATE_RELATIONS.get(source, [source])
+            )),
             "sharadar_roots": [],
             "path": transform_paths[target],
         }
