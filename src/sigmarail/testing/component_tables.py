@@ -11,7 +11,10 @@ without it, so the two tables whose stocks and days these follow are recorded he
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
+from unittest.mock import patch
 
 APPROVED = "the synthetic test database"
 
@@ -29,7 +32,20 @@ def _record_sources(populator: Any, first: date, last: date) -> None:
 
 
 def fill_component_tables(start: str, end: str) -> None:
-    """Fill the three tables from ``start`` to ``end``; raises when a day can't be recorded as loaded."""
+    """Fill the three tables from ``start`` to ``end``; raises when a day can't be recorded as loaded.
+
+    The populate lock is kept in a folder of its own: the ClickHouse image takes ownership of the
+    fixture folder on Linux, so the lock's usual place there can't be written.
+    """
+    from sigmarail.populate import DataPopulator
+
+    with TemporaryDirectory(prefix="sigmarail-component-fill-") as folder:
+        lock = Path(folder) / "populate.lock"
+        with patch.object(DataPopulator, "_lineage_lock_path", lambda self: lock):
+            _fill(start, end)
+
+
+def _fill(start: str, end: str) -> None:
     from sigmarail import component_fill, exact_returns
     from sigmarail.populate import DataPopulator
 
