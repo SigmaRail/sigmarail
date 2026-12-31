@@ -4650,12 +4650,13 @@
       "id": "sigmarail.transform.screener_ratings_daily",
       "inputs": [
         "accumulation_distribution_rating",
+        "admitted_tickers",
         "market_regime_signals_daily",
         "screener_ratings",
         "technical_ratings"
       ],
       "key": [
-        "ticker",
+        "permaticker",
         "date"
       ],
       "lineage_roots": [
@@ -4671,6 +4672,7 @@
       "lookahead_sessions": 0,
       "order": 122,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4715,6 +4717,10 @@
           "volume_ratio_score",
           "volume_score"
         ],
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "market_regime_signals_daily": [
           "weekly_allocation_fraction"
         ],
@@ -4751,7 +4757,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/178-schema-screener_ratings_daily.sql",
-      "sql_sha256": "8b64c94acfea4eae96763286d2699bdce325b673e00861a857bc9c887be34a44",
+      "sql_sha256": "f078dd7cb09474049e19dddef04378fc80db0900b9ca563669460ddbbe84801b",
       "target": "screener_ratings_daily",
       "view": "xform_screener_ratings_daily"
     },
