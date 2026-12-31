@@ -49,6 +49,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, TypeVar
 
+from sigmarail_spec.lang.screener import screener_source_tables
+
 from sigmarail import fingerprints as fpm
 from sigmarail import ticker_gate
 from sigmarail.build_id import BUILD_ID_COLUMN, MARKER_COLUMN, build_id_text
@@ -191,7 +193,8 @@ class Node:
     ranged: bool
     code_fp: int
     column_sets: List[frozenset] = field(default_factory=list)
-    #: A per-ticker target that a date-grain or ``by: date`` reader reads keeps date pieces too.
+    #: A per-ticker target keeps date pieces too when a date-grain or ``by: date`` reader reads it, or
+    #: a ``screener`` query can: a session capture takes them as the daily-load marker (ADR 0099 rule 1).
     date_pieces: bool = False
     has_build_id: bool = True
     #: Written once and never rewritten: the driver deletes none of its rows (SNAPSHOT_TABLES).
@@ -231,6 +234,7 @@ def build_nodes(
         lineage = transform_lineage(spec.config, spec.target)
         for source in lineage.sources:
             readers[source].append(lineage)
+    captured = screener_source_tables()
     nodes = []
     for spec in specs:
         lineage = transform_lineage(spec.config, spec.target)
@@ -248,7 +252,7 @@ def build_nodes(
         else:
             kind = "date"
         sets: List[frozenset] = []
-        by_date = False
+        by_date = spec.target in captured
         for reader in readers.get(spec.target, []):
             read = reader.reads.get(spec.target)
             canonical = fpm.canonical_column_set(read.columns if read else (), keys)
