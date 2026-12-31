@@ -1,5 +1,7 @@
 """Studio's v3 Universe tab endpoints (issue #193): members and history of the document's query."""
 
+from datetime import date
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -12,11 +14,17 @@ pytestmark = pytest.mark.django_db
 
 
 class _Client:
+    """Every table of the screener holds a row on 2026-11-27."""
     closed = 0
     time_limits = []
 
     def __init__(self, *, time_limit=None):
         _Client.time_limits.append(time_limit)
+
+    def query(self, sql, parameters):
+        assert sql.startswith("SELECT DISTINCT date FROM "), sql
+        day = date(2026, 11, 27)
+        return SimpleNamespace(result_rows=[(day,)] if parameters["first"] <= day <= parameters["last"] else [])
 
     def close(self):
         _Client.closed += 1
