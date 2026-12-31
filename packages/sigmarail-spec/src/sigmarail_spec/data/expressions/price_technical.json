@@ -129,6 +129,7 @@
     "sigmarail.field.screener_stage_weekly_daily.days_in_substage.days_in_substage",
     "sigmarail.field.screener_stage_weekly_daily.lastupdated.lastupdated",
     "sigmarail.field.screener_stage_weekly_daily.ma_alignment_score.ma_alignment_score",
+    "sigmarail.field.screener_stage_weekly_daily.permaticker.permaticker",
     "sigmarail.field.screener_stage_weekly_daily.price_vs_sma10w.price_vs_sma10w",
     "sigmarail.field.screener_stage_weekly_daily.price_vs_sma30w.price_vs_sma30w",
     "sigmarail.field.screener_stage_weekly_daily.price_vs_sma50d.price_vs_sma50d",

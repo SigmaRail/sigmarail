@@ -25027,7 +25027,10 @@
       "kind": "derived",
       "schema_file": "src/sigmarail/sql/schema/179-schema-screener_stage_weekly_daily.sql",
       "direct_inputs": [
-        "stage_analysis"
+        "stage_analysis",
+        "tickers",
+        "security_type_map",
+        "actions"
       ],
       "sharadar_roots": [
         "actions",
@@ -25039,9 +25042,24 @@
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
       "columns": [
         {
+          "name": "permaticker",
+          "type": "String",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_stage_weekly_daily.permaticker.permaticker",
+          "classification": "sharadar_derived",
+          "lineage_roots": [
+            "actions",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
+        },
+        {
           "name": "ticker",
           "type": "String",
-          "comment": "Stock ticker symbol",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_stage_weekly_daily.ticker.ticker",
           "classification": "sharadar_derived",
           "lineage_roots": [

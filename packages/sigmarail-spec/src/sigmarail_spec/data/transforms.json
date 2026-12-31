@@ -4765,10 +4765,11 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_stage_weekly_daily",
       "inputs": [
+        "admitted_tickers",
         "stage_analysis"
       ],
       "key": [
-        "ticker",
+        "permaticker",
         "date"
       ],
       "lineage_roots": [
@@ -4781,6 +4782,7 @@
       "lookahead_sessions": 0,
       "order": 123,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4816,6 +4818,10 @@
         "breakout_strength"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "stage_analysis": [
           "allocation_fraction",
           "breakout_strength",
@@ -4851,7 +4857,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/179-schema-screener_stage_weekly_daily.sql",
-      "sql_sha256": "09c617f19fb68d5789ca014344d6400c873bbf6e22dd887353d780cdaeb581ba",
+      "sql_sha256": "0ef82b4f0b068382ca3dbe757ea13ece928de49b763d758d119e904837d5bb10",
       "target": "screener_stage_weekly_daily",
       "view": "xform_screener_stage_weekly_daily"
     },

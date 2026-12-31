@@ -34361,6 +34361,23 @@
       "type": "Float32"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_stage_weekly_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_stage_weekly_daily.permaticker",
+      "table": "screener_stage_weekly_daily",
+      "type": "String"
+    },
+    {
       "column": "price_vs_sma10w",
       "description": "Price vs 10w SMA",
       "id": "sigmarail.field.screener_stage_weekly_daily.price_vs_sma10w.price_vs_sma10w",
@@ -34722,7 +34739,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_stage_weekly_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

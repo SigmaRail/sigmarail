@@ -12,7 +12,8 @@
 
 CREATE TABLE IF NOT EXISTS screener_stage_weekly_daily
 (
-    `ticker` String COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` String COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `stage_primary` Nullable(Enum8('1' = 1, '2' = 2, '3' = 3, '4' = 4)) COMMENT 'Weekly market stage without its letter: 1 base, 2 advance, 3 top, 4 decline. Reads completed weeks only. Unknown when the 30-week average or its 8-week change is unknown.',
@@ -49,7 +50,7 @@ CREATE TABLE IF NOT EXISTS screener_stage_weekly_daily
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (permaticker, date)
 SETTINGS index_granularity = 8192
 COMMENT 'L7 compatibility projection of stage_analysis, one row per ticker and session. Its stage fields read the weekly market stage from the latest completed week. The weekly rows are in weekly_metrics_derived.';
 
@@ -63,6 +64,7 @@ COMMENT 'L7 compatibility projection of stage_analysis, one row per ticker and s
 DROP VIEW IF EXISTS xform_screener_stage_weekly_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_stage_weekly_daily (
+    `permaticker`,
     `ticker`,
     `date`,
     `lastupdated`,
@@ -97,10 +99,11 @@ CREATE VIEW IF NOT EXISTS xform_screener_stage_weekly_daily (
     `trend_regime`,
     `breakout_strength`
 )
-COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"stage_analysis":["stage_primary","allocation_fraction","sma30w_slope","sma50w_slope","sma50d_slope_20d","sma10w_slope","sma200d_trend","price_vs_sma30w","price_vs_sma50w","price_vs_sma50d","price_vs_sma10w","volume_trend","volume_sma_ratio","volume_breakout_ratio","volume_accumulation","volume_divergence","volume_breakout_strength","relative_strength_vs_spy","relative_strength_vs_sector","days_in_stage","days_in_substage","stage_transition","trend_duration_weeks","ma_alignment_score","trend_consistency","risk_level","volatility_regime","trend_regime","stage_quality","breakout_strength"]}}'
+COMMENT '{"order":123,"target":"screener_stage_weekly_daily","sources":["stage_analysis","admitted_tickers"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"stage_analysis":["stage_primary","allocation_fraction","sma30w_slope","sma50w_slope","sma50d_slope_20d","sma10w_slope","sma200d_trend","price_vs_sma30w","price_vs_sma50w","price_vs_sma50d","price_vs_sma10w","volume_trend","volume_sma_ratio","volume_breakout_ratio","volume_accumulation","volume_divergence","volume_breakout_strength","relative_strength_vs_spy","relative_strength_vs_sector","days_in_stage","days_in_substage","stage_transition","trend_duration_weeks","ma_alignment_score","trend_consistency","risk_level","volatility_regime","trend_regime","stage_quality","breakout_strength"],"admitted_tickers":["permaticker","ticker"]}}'
 AS
 SELECT
-    sa.ticker,
+    t.permaticker AS permaticker,
+    sa.ticker AS ticker,
     sa.date,
     now() AS lastupdated,
     sa.stage_primary,
@@ -134,4 +137,5 @@ SELECT
     sa.trend_regime,
     sa.breakout_strength
 FROM stage_analysis AS sa FINAL
+INNER JOIN admitted_tickers AS t ON sa.ticker = t.ticker
 WHERE sa.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};
