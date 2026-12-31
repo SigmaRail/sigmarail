@@ -1668,7 +1668,8 @@ def unexplained_rows(
     those of ``by_holder`` (``unexplained_names``) instead.
     """
     covered = [t for t in COVERED_TABLES if t.name in reading.present]
-    renamer = FundamentalsRenamer(reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today)
+    renamer = FundamentalsRenamer(
+        reading.client, settings=_settings(reading.memory), tables=covered, today=reading.today, unlisted=False)
     asked = {(c.rename.old, c.rename.new, c.rename.date.isoformat()) for c in renamer.to_check(renamer.candidates())}
     asked &= {(str(r["old_ticker"]), str(r["new_ticker"]), str(r["rename_date"])) for r in renames}
     facts = [
