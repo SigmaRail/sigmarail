@@ -344,18 +344,147 @@ def test_a_second_copy_changes_nothing(db, capsys):
 
     assert _copy() == 0
 
-    assert f"{TABLE}: already copied and recorded\n" in capsys.readouterr().out
+    assert (f"{TABLE}: already copied and recorded; the next populate finds nothing to calculate\n"
+            in capsys.readouterr().out)
     assert (_rows(db), _state(db)) == (COPIED, state)
 
 
+# --- pieces that are out of date ------------------------------------------------------------------
+
+LATEST = date(2025, 1, 3)
+#: One date of each kind: its source rows are gone, its source changed, and it was never calculated.
+OUT_OF_DATE = [(DAYS[0], "orphan"), (DAYS[1], f"input:{SOURCE}"), (LATEST, "new")]
+SUMMARY = f"3 stale: new 1, input 1 ({SOURCE} 1), orphan 1"
+
+
+@pytest.fixture
+def mixed(db):
+    """DAYS[2] and DAYS[3] are current; the other dates are as ``OUT_OF_DATE`` says."""
+    db.command(f"ALTER TABLE {SOURCE} DELETE WHERE date = '{DAYS[0]}' SETTINGS mutations_sync = 2")
+    _source(db, "SPL", DAYS[1:2], 31, "2025-01-04 18:00:00")
+    _source(db, "AAA", [LATEST], 11, "2025-01-04 18:00:00")
+    assert _stale_dates(db, _present()) == OUT_OF_DATE
+    return db
+
+
 @real_clickhouse
-def test_a_stale_piece_refuses_the_copy(db, capsys):
-    _source(db, "SPL", DAYS[-1:], 31, "2025-01-04 18:00:00")
+def test_a_copy_moves_stale_rows_as_they_are_and_the_next_update_calculates_only_those(mixed, capsys):
+    assert _copy() == 0
+
+    assert _rows(mixed) == COPIED
+    assert _stale_dates(mixed) == OUT_OF_DATE
+    assert [row[1] for row in _state(mixed)] == DAYS
+    assert _state(mixed, BEFORE) == []
+    assert (f"{TABLE}: copied and recorded; the next populate still has to calculate {SUMMARY}\n"
+            in capsys.readouterr().out)
+
+    (update,) = _driver(mixed, key_copy.declared(TABLE).view).run()
+
+    assert update.counts == {"new": 1, f"input:{SOURCE}": 1, "orphan": 1}
+    assert _rows(mixed) == [("1", "AAA", DAYS[1], 10), ("1", "AAA", DAYS[2], 10), ("1", "AAA", DAYS[3], 10),
+                            ("1", "AAA", LATEST, 11),
+                            ("3", "SPL", DAYS[1], 31), ("3", "SPL", DAYS[2], 30), ("3", "SPL", DAYS[3], 30)]
+    assert _stale_dates(mixed) == []
+
+
+@real_clickhouse
+@pytest.mark.parametrize("step", ["key_copy_swap", "key_copy_swapped", "key_copy_recorded"])
+def test_a_stopped_copy_of_stale_pieces_is_finished_by_the_next(mixed, monkeypatch, step):
+    _stopped(monkeypatch, step)
+    assert [row[1] for row in _state(mixed, BEFORE)] == ([] if step == "key_copy_swap" else DAYS)
+
+    assert _copy() == 0
+
+    assert (_rows(mixed), _old_rows(mixed, BEFORE)) == (COPIED, OLD_ROWS)
+    assert _stale_dates(mixed) == OUT_OF_DATE
+    assert _state(mixed, BEFORE) == []
+
+
+@real_clickhouse
+def test_a_source_that_changes_before_the_rerun_leaves_its_date_stale(mixed, monkeypatch):
+    _stopped(monkeypatch, "key_copy_swapped")
+    _source(mixed, "AAA", DAYS[3:], 12, "2025-01-05 18:00:00")
+
+    assert _copy() == 0
+
+    assert _rows(mixed) == COPIED
+    assert _stale_dates(mixed) == [*OUT_OF_DATE[:2], (DAYS[3], f"input:{SOURCE}"), OUT_OF_DATE[2]]
+
+
+@real_clickhouse
+def test_a_second_copy_of_stale_pieces_changes_nothing(mixed, capsys):
+    _copy()
+    state = _state(mixed)
+    capsys.readouterr()
+
+    assert _copy() == 0
+
+    assert (f"{TABLE}: already copied and recorded; the next populate still has to calculate {SUMMARY}\n"
+            in capsys.readouterr().out)
+    assert (_rows(mixed), _state(mixed)) == (COPIED, state)
+
+
+@real_clickhouse
+def test_a_stale_piece_recorded_as_current_fails_the_copy_and_the_next_run_finishes(mixed, monkeypatch, capsys):
+    with monkeypatch.context() as patch:
+        patch.setattr(key_copy.Copier, "_carry_state", lambda self, new, old: self._record_pieces(new))
+        assert _copy() == 2
+    assert capsys.readouterr().err == (
+        f"{TABLE}: copied and exchanged, but the next populate would not calculate the same pieces as before the copy "
+        f"(before: {SUMMARY}; after: 1 stale: orphan 1). Its new state was removed. Run the copy again before any "
+        "populate, which would calculate the whole table\n")
+    assert (_state(mixed), [row[1] for row in _state(mixed, BEFORE)]) == ([], DAYS)
+
+    assert _copy() == 0
+
+    assert _stale_dates(mixed) == OUT_OF_DATE
+
+
+@real_clickhouse
+def test_the_plan_says_how_many_pieces_stay_out_of_date_and_why(mixed, capsys):
+    before = _state(mixed)
+
+    assert key_copy.main(["--plan", "--table", TABLE]) == 0
+
+    assert (f"{TABLE}: {SUMMARY}. The copy leaves these pieces out of date, and the next populate calculates them. "
+            "A source that changed after the last update can add to them\n") in capsys.readouterr().out
+    assert (_key(mixed, TABLE), _state(mixed)) == (["ticker", "date"], before)
+
+
+@real_clickhouse
+def test_the_plan_says_when_no_piece_is_out_of_date(db, capsys):
+    assert key_copy.main(["--plan", "--table", TABLE]) == 0
+
+    assert f"{TABLE}: no piece is out of date in build_state\n" in capsys.readouterr().out
+
+
+@real_clickhouse
+def test_pieces_of_another_version_of_the_view_refuse_the_copy(mixed, capsys):
+    mixed.command("INSERT INTO build_state SELECT * REPLACE (1 AS code_fp, now() + 60 AS built_at) FROM build_state "
+                  f"FINAL WHERE `table` = '{TABLE}' AND period_start = '{DAYS[3]}'")
+    why = (f"1 pieces of {TABLE} were calculated by another version of its view (4 stale: new 1, code 1, "
+           f"input 1 ({SOURCE} 1), orphan 1), and the copy can't keep that reason")
+
+    assert key_copy.main(["--plan", "--table", TABLE]) == 0
+    assert f"{TABLE}: the copy would refuse, because {why}\n" in capsys.readouterr().out
+    assert _copy() == 2
+
+    assert capsys.readouterr().err == f"{why}. {TABLE} was not copied. Run a populate of this table first\n"
+    assert (_key(mixed, TABLE), _old_rows(mixed)) == (["ticker", "date"], OLD_ROWS)
+
+
+@real_clickhouse
+def test_a_table_without_state_refuses_the_copy(db, capsys):
+    db.command(f"DELETE FROM build_state WHERE `table` = '{TABLE}'")
 
     assert _copy() == 2
 
-    assert f"{TABLE}: build_state shows rows that are not current (1 stale: input 1" in capsys.readouterr().err
+    assert capsys.readouterr().err == (f"build_state has nothing for {TABLE}, so the copy has no state to keep. "
+                                       f"{TABLE} was not copied. Run a populate of this table first\n")
     assert (_key(db, TABLE), _old_rows(db)) == (["ticker", "date"], OLD_ROWS)
+
+
+# --- two tickers with one ID ---------------------------------------------------------------------
 
 
 @real_clickhouse
@@ -392,9 +521,9 @@ def test_an_update_of_a_copied_table_refuses_two_tickers_with_one_id(db):
 # --- which dates a change of a ticker or its ID makes stale ---------------------------------------
 
 
-def _stale_dates(client) -> list:
-    """The dates the next update of the copied table would calculate, with why."""
-    driver = _driver(client, key_copy.declared(TABLE).view)
+def _stale_dates(client, spec=None) -> list:
+    """The dates the next update of the table would calculate, with why: the copied table's by default."""
+    driver = _driver(client, spec or key_copy.declared(TABLE).view)
     (node,) = driver.nodes
     return client.query("SELECT period_start, cause FROM ("
                         f"{lineage.staleness_sql(node, driver._inputs(node))}) ORDER BY period_start").result_rows
@@ -491,7 +620,8 @@ def test_a_finished_copy_stays_current_once_its_own_file_is_written(db, written,
     assert _stale(db, _present()) == {}
     assert _copy() == 0
 
-    assert f"{TABLE}: already copied and recorded\n" in capsys.readouterr().out
+    assert (f"{TABLE}: already copied and recorded; the next populate finds nothing to calculate\n"
+            in capsys.readouterr().out)
     assert (_rows(db), _state(db)) == (COPIED, before)
 
 
@@ -638,6 +768,22 @@ def test_the_fundamentals_copy_then_records_the_forecast(forecast, written, othe
     assert _key(forecast, FUNDAMENTALS) == ["permaticker", "date"]
     assert _forecast_state(forecast) == CURRENT
     assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
+
+
+@real_clickhouse
+def test_the_fundamentals_copy_keeps_a_stale_date_and_records_the_forecast(forecast):
+    _delete_forecast()
+    forecast.command("INSERT INTO daily_fundamentals (ticker, date, arq_revenue, lastupdated) "
+                     f"VALUES ('AAA', '{DAYS[3]}', 3, now() + 60)")
+
+    assert _copy_fundamentals() == 0
+
+    copier = key_copy.Copier(populate.DataPopulator(), {}, lambda line: None)
+    copier.fingerprint_sources()
+    assert copier.stale_pieces(key_copy.declared(FUNDAMENTALS).view) == {
+        (DAYS[3], DAYS[3], "input:daily_fundamentals")}
+    assert _forecast_state(forecast) == CURRENT
+    assert _forecast_rows(forecast) == ADMITTED
 
 
 @real_clickhouse
