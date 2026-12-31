@@ -7,6 +7,7 @@ import pytest
 from sigmarail.universe_funnel import count_funnel, funnel_sql, universe_funnel, where_lines
 from sigmarail.universe_v3 import UniverseQueryError
 from tests.test_universe_v3 import HISTORY_AS_OF, _history_rows, history_seeded, lit, ref  # noqa: F401
+from sigmarail_spec.lang.screener import use_screener_components
 
 
 def _document(where, *, defs=None, params=None, limit=None):
@@ -50,6 +51,7 @@ def test_lines_are_the_items_of_a_top_level_all_or_the_whole_where():
     assert where_lines(None) == []
 
 
+@use_screener_components(False)  # the former single table; test_screener_components.py covers the divided ones
 def test_the_scan_is_one_select_of_every_line_without_where_order_or_limit():
     doc = _document({"type": "all", "items": [GT_CLOSE, LT_CLOSE]}, limit=lit(5))
     lines, sql, values, limit = funnel_sql(doc, "2031-01-02")
