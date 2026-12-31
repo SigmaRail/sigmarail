@@ -4672,6 +4672,19 @@
       "type": "DateTime('America/New_York')"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.checked_actions.permaticker.permaticker",
+      "lineage_roots": [
+        "checked_actions"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "checked_actions.permaticker",
+      "table": "checked_actions",
+      "type": "String"
+    },
+    {
       "column": "previous_value",
       "description": "The value before the last correction; NULL when never corrected",
       "id": "sigmarail.field.checked_actions.previous_value.previous_value",
@@ -4712,7 +4725,7 @@
     },
     {
       "column": "status",
-      "description": "applied: used in returns. unknown: the event happened but its value is not known, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out",
+      "description": "applied: used in returns. unknown: its value is not known, or the prices can't tell whether it happened, so returns across it are NULL and adjusted prices leave it out. not_applied: the traded prices contradict it, so it is left out. withdrawn: the vendor no longer lists it, lists it on another day, or its prices no longer show it. superseded: the same split is listed under another date. Neither of the last two is used",
       "id": "sigmarail.field.checked_actions.status.status",
       "lineage_roots": [
         "checked_actions"
@@ -4725,7 +4738,7 @@
     },
     {
       "column": "ticker",
-      "description": "Ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.checked_actions.ticker.ticker",
       "lineage_roots": [
         "checked_actions"
@@ -4738,7 +4751,7 @@
     },
     {
       "column": "trade_date",
-      "description": "The first trading day of the ticker on or after date: the day whose return holds the event",
+      "description": "The first trading day of the security on or after date: the day whose return holds the event",
       "id": "sigmarail.field.checked_actions.trade_date.trade_date",
       "lineage_roots": [
         "checked_actions"
@@ -11941,7 +11954,7 @@
     },
     {
       "column": "is_deleted",
-      "description": "1 marks a key the ticker no longer has: FINAL leaves the row out",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
       "id": "sigmarail.field.daily_total_return.is_deleted.is_deleted",
       "lineage_roots": [],
       "metadata": {},
@@ -11998,8 +12011,26 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.daily_total_return.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "daily_total_return.permaticker",
+      "table": "daily_total_return",
+      "type": "String"
+    },
+    {
       "column": "ticker",
-      "description": "Ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.daily_total_return.ticker.ticker",
       "lineage_roots": [
         "actions",
@@ -22468,7 +22499,7 @@
     },
     {
       "column": "is_deleted",
-      "description": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
       "id": "sigmarail.field.screener_core_daily.is_deleted.is_deleted",
       "lineage_roots": [],
       "metadata": {},
@@ -22613,6 +22644,24 @@
       "sql": "screener_core_daily.perf_6m",
       "table": "screener_core_daily",
       "type": "Nullable(Float64)"
+    },
+    {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_core_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_core_daily.permaticker",
+      "table": "screener_core_daily",
+      "type": "String"
     },
     {
       "column": "price_above_sma150d",
@@ -23264,7 +23313,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_core_daily.ticker.ticker",
       "lineage_roots": [
         "actions",
@@ -25942,7 +25991,7 @@
     },
     {
       "column": "is_deleted",
-      "description": "1 for a marker: the ticker and date no longer have a row. A read with FINAL leaves markers out",
+      "description": "1 for a marker: the permaticker and date no longer have a row. A read with FINAL leaves markers out",
       "id": "sigmarail.field.screener_split_prices_daily.is_deleted.is_deleted",
       "lineage_roots": [],
       "metadata": {},
@@ -26167,6 +26216,23 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_split_prices_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_split_prices_daily.permaticker",
+      "table": "screener_split_prices_daily",
+      "type": "String"
+    },
+    {
       "column": "price_30pct_above_52w_low",
       "description": "From daily_metrics_derived",
       "id": "sigmarail.field.screener_split_prices_daily.price_30pct_above_52w_low.price_30pct_above_52w_low",
@@ -26372,7 +26438,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_split_prices_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

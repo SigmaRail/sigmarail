@@ -71,7 +71,7 @@ refuse_if_another_writer() {
     jobs+="$(docker exec "$id" python -c '
 import os
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "sigmarail.exact_returns", "sigmarail-exact-returns", "sigmarail.component_fill", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue
