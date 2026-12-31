@@ -21,6 +21,9 @@ for branch in "$@"; do
 done
 
 for branch in "$@"; do
+  # Only a warning (#1688): neither a finding nor a failure of the check stops the merge.
+  python3 "$REPO_ROOT/scripts/check_changed_lines.py" HEAD "$branch" ||
+    echo "The Python check on $branch did not run; merging without it." >&2
   git merge --no-ff -q -m "Merge $branch into staging" "$branch" || {
     echo "Conflict in $branch:" >&2; git diff --name-only --diff-filter=U >&2; exit 1; }
   echo "Merged $branch."

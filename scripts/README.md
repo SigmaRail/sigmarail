@@ -25,6 +25,7 @@ it today.
 | `e2e-local.sh` | Builds this checkout's end-to-end stack and runs the Playwright tests against it. | A developer, only when the Lead asks | live |
 | `lean-smoke-local.sh` | Runs CI's lean-smoke tests on this checkout against a local LEAN image. | A developer, only when the Lead asks | live |
 | `ci_changed_areas.py` | Decides which CI jobs a pull request needs from its changed paths. | CI (`changes` job) | live |
+| `check_changed_lines.py` | Warns about likely Python mistakes (ruff `F` and `E9`) on the lines a change adds or edits. It never stops a merge or fails CI (#1688). | `merge-to-staging.sh`, on each branch, and CI (`changes` job) | live |
 | `check_hook_citations.py` | Checks that each rule a hook cites is a real heading in the file it names. | CI | live |
 | `check_pr_authorship.py` | Checks that a pull request the App opened holds only the App's commits. One a person or a cloud session opened passes. | CI (`authorship` job) | live |
 | `sdlc-measures.py` | Rework and CI measures for merged goal pull requests. | The Lead, weekly | live |
