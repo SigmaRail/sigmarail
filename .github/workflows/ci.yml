@@ -64,6 +64,13 @@ jobs:
           # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
           python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
+      # Warnings only (#1688). The step may fail or time out without failing this job, which
+      # ci-ok needs. HEAD^1 is the base the pull request's merge commit was built on.
+      - name: Python check on changed lines (warnings only)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: python3 scripts/check_changed_lines.py HEAD^1 HEAD --github
 
   # A pull request the App opened holds only the App's commits (ADR 0151, rule 7). A job of its
   # own that only ci-ok needs: when it fails, ci-ok fails and the test jobs still run.
