@@ -448,6 +448,17 @@ def test_a_gate_reader_takes_the_shell_days_as_one_more_input_in_its_own_grain()
     assert gate_input("ticker_period", gated=False) == []
 
 
+def test_a_view_that_declares_the_gate_takes_its_ids_by_date_and_still_the_shell_days():
+    def inputs(kind):
+        return lineage.source_inputs(None, replace(_node(kind=kind, sources=(GATE,)), gated=True), {})
+
+    ids = "admitted_tickers:permaticker"
+    assert inputs("date") == [lineage.SourceInput(ids, "date", "date", input_only=True),
+                              lineage.SourceInput(GATE, "date", "date", 0, input_only=True)]
+    assert inputs("table") == [lineage.SourceInput(ids, "all", "date", input_only=True),
+                               lineage.SourceInput(GATE, "all", "date", 0, input_only=True)]
+
+
 def test_the_shell_days_make_no_piece_expected():
     shell = lineage.SourceInput(GATE, "ticker", "ticker_period", input_only=True)
     sep = lineage.SourceInput("sep", "ticker", "ticker_period", 7, ticker_pieces=True)

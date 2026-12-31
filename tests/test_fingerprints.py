@@ -872,6 +872,48 @@ def test_shell_days_are_recorded_as_pieces_and_a_rerun_writes_nothing(shell_worl
     assert _shell_state(shell_world, "ticker_period") == periods and _shell_state(shell_world, "date") == days
 
 
+GATE_READER = _spec("gate_reader", ["src", "admitted_tickers"], "date",
+                    {"src": ["close"], "admitted_tickers": ["permaticker", "ticker"]})
+
+
+def test_a_declared_gate_is_no_loaded_source_so_its_shell_days_stay(shell_world):
+    fpm.fingerprint_shell_days(shell_world, TODAY)
+    periods, days = _shell_state(shell_world, "ticker_period"), _shell_state(shell_world, "date")
+
+    stats = fpm.fingerprint_sources(shell_world, [GATE_READER], TODAY, years_per_query=1, log=lambda line: None)
+
+    assert [s.table for s in stats] == ["src", "admitted_tickers:permaticker"]
+    assert list(periods) == MRG_PERIODS and len(days) == 100
+    assert _shell_state(shell_world, "ticker_period") == periods and _shell_state(shell_world, "date") == days
+
+
+def test_the_ids_are_recorded_by_date_from_each_tickers_first_price(shell_world):
+    from tests.support.ticker_gate import raw_table_ddl
+
+    ch = shell_world
+    for table in ("sep", "sfp"):
+        ch.command(f"DROP TABLE IF EXISTS {table}")
+        ch.command(raw_table_ddl(table))
+    # NOL's first price is in sfp, a day before its first in sep. GON has prices and is not in the list.
+    ch.command("INSERT INTO sep (ticker, date) VALUES ('MRG', '2024-11-04'), ('MRG', '2024-11-07'), "
+               "('NOL', '2024-11-06'), ('GON', '2024-11-01')")
+    ch.command("INSERT INTO sfp (ticker, date) VALUES ('NOL', '2024-11-05')")
+
+    def ids():
+        return ch.query("SELECT period_start, period_end, fp FROM build_state FINAL "
+                        "WHERE `table` = 'admitted_tickers:permaticker' ORDER BY period_start").result_rows
+
+    first = fpm.fingerprint_admitted_ids(ch)
+    mrg, nol = ch.query("SELECT cityHash64('MRG', '6'), cityHash64('NOL', '8')").result_rows[0]
+    both = (mrg + nol) % 2 ** 64
+    assert ids() == [(date(2024, 11, d), date(2024, 11, d), fp)
+                     for d, fp in ((1, 0), (4, mrg), (5, both), (6, both), (7, both))]
+    assert (first.checked, first.changed, first.removed) == (5, 5, 0)
+
+    again = fpm.fingerprint_admitted_ids(ch)
+    assert (again.checked, again.changed, again.removed) == (5, 0, 0)
+
+
 def test_a_moved_window_changes_only_the_pieces_it_covers_and_a_removed_one_deletes_them(shell_world):
     fpm.fingerprint_shell_days(shell_world, TODAY)
     periods, days = _shell_state(shell_world, "ticker_period"), _shell_state(shell_world, "date")

@@ -1392,8 +1392,8 @@ class DataPopulator:
 
         # Static / dimension tables have no daily (date, lastupdated) grain. The ticker gate's
         # other two tables are read only to decide which rows exist (ADR 0135 rule 1): an action's
-        # date is not a session the target owes a row for, and the mapping has no date.
-        non_temporal = frozenset({'tickers', 'security_type_map', 'actions'})
+        # date is not a session the target owes a row for, and neither the mapping nor the gate has one.
+        non_temporal = frozenset({'tickers', 'security_type_map', 'actions', 'admitted_tickers'})
         if source_table in non_temporal or target_table in non_temporal:
             logger.debug(f"Skipping freshness check for {source_table} -> {target_table} (non-temporal table)")
             return None
