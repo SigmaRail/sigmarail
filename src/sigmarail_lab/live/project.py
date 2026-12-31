@@ -161,6 +161,10 @@ def build_package(document: Mapping[str, Any], params: Mapping[str, Any], approv
     try:
         values = param_values(load_document(dict(document)), dict(params or {}))
         spec = paper_run_spec(approval_spec, cash=cash, account_type=account_type, start=first_session(today))
+        # The package file sorts every key, and the order of the query's fields is part of its
+        # statement. Each session's capture is made from the strategy in that file, so the initial
+        # capture they are checked against is too.
+        document = json.loads(json.dumps(document, sort_keys=True))
         return build_run_package(document, values, spec, initial_capture(document, params, approval_spec["costs"]))
     except (KeyError, TypeError, ValueError) as exc:
         # The recorded strategy or approval run can't make a paper package: retrying won't help.

@@ -130,3 +130,24 @@ def test_the_deployments_initial_capture_is_the_data_areas():
     capture = initial_capture(document, {}, costs)
     assert capture == data_initial_capture(document, {}) and capture["query_sql_hash"].startswith("sha256:")
     assert Capture.from_json(capture).query_sql_hash == capture["query_sql_hash"]
+
+
+def test_the_initial_capture_matches_the_strategy_as_the_package_file_holds_it(tmp_path):
+    from sigmarail.v3_capture import initial_capture as data_initial_capture
+    from sigmarail_lab.live.project import build_package
+    from sigmarail_lab.v3.run_package import write_run_package
+    from tests.test_paper_runner import APPROVAL
+
+    document = _pyramid_doc(max_entries=1, max_exposure=0.95)
+    fields = document["universe"]["query"]["fields"]
+    # Field names in an order that isn't alphabetical, as an author may list them.
+    document["universe"]["query"]["fields"] = {name: fields[name] for name in sorted(fields, reverse=True)}
+    assert len(fields) > 1
+    package = build_package(document, {}, APPROVAL, cash=1.0, account_type="cash", today=date(2026, 12, 30))
+    path = tmp_path / "package.json"
+    write_run_package(path, package)
+    read = json.loads(path.read_text(encoding="utf-8"))
+
+    from_file = data_initial_capture(read["strategy"], read["params"])
+    assert read["capture"]["fields"] == from_file["fields"]
+    assert read["capture"]["query_sql_hash"] == from_file["query_sql_hash"]
