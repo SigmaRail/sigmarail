@@ -33,7 +33,7 @@ real_clickhouse = pytest.mark.skipif(shutil.which("clickhouse") is None, reason=
 
 @pytest.fixture(scope="module", autouse=True)
 def schema(tmp_path_factory):
-    """The schema files with the old key for all four tables, whichever are committed with the new one."""
+    """The schema files with the old key for all five tables, whichever are committed with the new one."""
     folder = old_key_schema(tmp_path_factory.mktemp("old_key") / "schema")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(config, "get_schema_dir", lambda: folder)
@@ -195,6 +195,24 @@ def test_the_new_declaration_adds_the_id_and_changes_the_key(table, alias):
         f"WHERE {alias}.date BETWEEN {{chunk_start_date:String}} AND {{chunk_end_date:String}}"]
 
 
+def test_the_forecasts_new_declaration_keeps_the_model_in_the_key_and_joins_its_sources_by_ticker():
+    file = key_copy.declared(FORECAST)
+
+    assert file.view.columns == ["`permaticker`", *file.present.columns]
+    assert re.findall(r"(?m)^ORDER BY .*$", file.create_table) == ["ORDER BY (permaticker, date, model_type)"]
+    assert re.findall(r"(?m)^    `(?:perma)?ticker` (.*) COMMENT", file.create_table) == [
+        "String", "LowCardinality(String)"]
+    assert file.view.config["reads"] == {**file.present.config["reads"], "admitted_tickers": ["permaticker", "ticker"]}
+    assert file.view.body.startswith(
+        "SELECT\n    t.permaticker AS permaticker,\n    f.ticker AS ticker,\n    f.date AS date,\n")
+    assert file.view.body[file.view.body.index("\nFROM "):] == (
+        "\nFROM screener_fundamentals_daily f FINAL\n"
+        "INNER JOIN screener_price_tech_daily p FINAL ON f.ticker = p.ticker AND f.date = p.date\n"
+        "INNER JOIN admitted_tickers AS t ON f.ticker = t.ticker\n"
+        "WHERE f.mrt_epsdil > 0 AND p.close > 0\n"
+        "  AND f.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String})")
+
+
 def test_the_new_declaration_is_written_into_one_schema_file_and_read_as_it_is(written, schema, capsys):
     before, name = key_copy.declared(TABLE), FILES[TABLE].name
 
@@ -217,7 +235,7 @@ def test_writing_a_schema_file_needs_a_table(written, schema, capsys):
 
     assert capsys.readouterr() == (
         "", "--write-schema needs --table: write only the file of a table whose copy is finished\n")
-    assert [key_copy.declared(t).written for t in key_copy.TABLES] == [False] * 4
+    assert [key_copy.declared(t).written for t in key_copy.TABLES] == [False] * 5
 
 
 # --- the copy --------------------------------------------------------------------------------
@@ -328,7 +346,8 @@ def test_a_run_stopped_after_the_exchange_is_recorded_by_the_next(db, monkeypatc
 def test_rows_changed_after_the_exchange_are_not_recorded_as_a_copy(db, monkeypatch, capsys):
     _stopped(monkeypatch, "key_copy_swapped")
     db.command(f"INSERT INTO {TABLE} (permaticker, ticker, date, inst_shrholders, build_id) "
-               f"SELECT permaticker, ticker, date, 99, build_id FROM {TABLE} WHERE ticker = 'AAA' AND date = '{DAYS[0]}'")
+               f"SELECT permaticker, ticker, date, 99, build_id FROM {TABLE} "
+               f"WHERE ticker = 'AAA' AND date = '{DAYS[0]}'")
 
     assert _copy() == 2
 
@@ -401,6 +420,20 @@ def test_a_stopped_copy_of_stale_pieces_is_finished_by_the_next(mixed, monkeypat
 
 
 @real_clickhouse
+def test_a_rerun_records_again_a_copy_whose_recorded_state_differs(mixed, capsys, monkeypatch):
+    _stopped(monkeypatch, "key_copy_recorded")
+    mixed.command(f"DELETE FROM build_state WHERE `table` = '{TABLE}' AND period_start = '{DAYS[2]}'")
+    assert _stale_dates(mixed) == [*OUT_OF_DATE[:2], (DAYS[2], "new"), OUT_OF_DATE[2]]
+
+    assert _copy() == 0
+
+    assert f"{TABLE}: copied and recorded; the next populate still has to calculate {SUMMARY}\n" in (
+        capsys.readouterr().out)
+    assert _stale_dates(mixed) == OUT_OF_DATE
+    assert [row[1] for row in _state(mixed)] == DAYS
+
+
+@real_clickhouse
 def test_a_source_that_changes_before_the_rerun_leaves_its_date_stale(mixed, monkeypatch):
     _stopped(monkeypatch, "key_copy_swapped")
     _source(mixed, "AAA", DAYS[3:], 12, "2025-01-05 18:00:00")
@@ -432,7 +465,8 @@ def test_a_stale_piece_recorded_as_current_fails_the_copy_and_the_next_run_finis
         assert _copy() == 2
     assert capsys.readouterr().err == (
         f"{TABLE}: recorded, but the next populate would not calculate the same pieces as before the copy "
-        f"(before: {SUMMARY}; after: 1 stale: orphan 1). Its new state was removed. Run the copy again before any "
+        f"(before: {SUMMARY}; after: 1 stale: orphan 1). All its state was removed, also any that "
+        "a populate recorded since the copy. Run the copy again before any "
         "populate, which would calculate the whole table\n")
     assert (_state(mixed), [row[1] for row in _state(mixed, BEFORE)]) == ([], DAYS)
 
@@ -600,7 +634,8 @@ def test_a_copy_refreshes_no_screen(db, monkeypatch):
 
 @real_clickhouse
 @pytest.mark.parametrize("other", [
-    "screener_ratings_daily", "screener_stage_weekly_daily", "screener_fundamentals_daily"])
+    "screener_ratings_daily", "screener_stage_weekly_daily", "screener_forecast_models_daily",
+    "screener_fundamentals_daily"])
 def test_a_table_is_planned_and_copied_once_another_tables_file_has_the_new_key(db, written, other, capsys):
     assert written(other) == 0
 
@@ -643,12 +678,12 @@ def test_an_unfinished_copy_is_refused_once_its_own_file_is_written(db, written,
     assert (_key(db, TABLE), _state(db), _state(db, BEFORE)) == before
 
 
-# --- the forecast rows -----------------------------------------------------------------------------
+# --- the forecast, then the fundamentals -----------------------------------------------------------------------------
 
 FORECAST, FUNDAMENTALS = "screener_forecast_models_daily", "screener_fundamentals_daily"
 PRICE_TECH = "screener_price_tech_daily"
-LEFT_OUT = f"{FORECAST}_left_out_by_key_copy"
-KEPT = f"{FUNDAMENTALS}_before_key_copy"
+KEPT, FORECAST_KEPT = f"{FUNDAMENTALS}_before_key_copy", f"{FORECAST}_before_key_copy"
+FORECAST_STATE = f"{FORECAST}_before_fundamentals_copy"
 
 
 def _forecast_rows(client, table: str = FORECAST) -> list:
@@ -657,7 +692,6 @@ def _forecast_rows(client, table: str = FORECAST) -> list:
 
 FORECASTS = [(t, d, "historical_cagr_3y") for t in ("AAA", "OLD", "SPL") for d in DAYS[2:]]
 ADMITTED = [r for r in FORECASTS if r[0] != "OLD"]
-NOT_ADMITTED = [r for r in FORECASTS if r[0] == "OLD"]
 
 
 @pytest.fixture
@@ -689,8 +723,28 @@ def forecast(db, schema, monkeypatch):
     return db
 
 
+def _copy_forecast() -> int:
+    return key_copy.main(["--approved", "the owner said yes", "--table", FORECAST])
+
+
 def _copy_fundamentals() -> int:
     return key_copy.main(["--approved", "the owner said yes", "--table", FUNDAMENTALS])
+
+
+def _copy_both() -> int:
+    """Named in the wrong order on purpose: the command copies them in the right one."""
+    return key_copy.main(["--approved", "the owner said yes", "--table", FUNDAMENTALS, "--table", FORECAST])
+
+
+def _populate(client, table: str, build_id: int) -> None:
+    """Calculate every date of ``table`` again, as a populate with the new views does."""
+    copier = key_copy.Copier(populate.DataPopulator(), {}, lambda line: None)
+    copier.fingerprint_sources()
+    copier.pop.build_id = build_id
+    spec = next(s for s in copier.specs if s.target == table)
+    lineage.Driver(copier.pop, [spec], copier.specs, TODAY, TODAY, log=lambda line: None,
+                   bodies={**copier.bodies, **{s.view_name: s.body for s in copier.specs}}
+                   ).run(manual=(DAYS[0], DAYS[-1], None))
 
 
 def _forecast_state(client) -> tuple:
@@ -705,10 +759,6 @@ def _forecast_state(client) -> tuple:
 
 
 CURRENT = ({}, [], [(DAYS[2], "1"), (DAYS[3], "1")])
-
-
-def _delete_forecast() -> int:
-    return key_copy.main(["--delete-forecast-rows", "--approved", "the owner said yes to the delete"])
 
 
 def _forecast_new(client) -> None:
@@ -746,33 +796,138 @@ OUT_OF_DATE_FORECASTS = [(_forecast_new, "new"), (_forecast_input_changed, f"inp
 
 
 @real_clickhouse
-@pytest.mark.parametrize("stop", [None, "key_copy_swapped", "key_copy_recorded", "key_copy_forecast_recorded"])
-@pytest.mark.parametrize("change, cause", OUT_OF_DATE_FORECASTS)
-def test_the_fundamentals_copy_keeps_a_stale_forecast_date_stale(forecast, monkeypatch, change, cause, stop):
-    """DAYS[2] stays current and DAYS[3] stale, also when the run stops and is started again."""
-    assert _delete_forecast() == 0
-    change(forecast)
+@pytest.mark.parametrize("stop", [None, "key_copy_swap", "key_copy_swapped", "key_copy_recorded"])
+def test_the_forecast_copy_leaves_the_rows_not_admitted_in_the_old_table(forecast, monkeypatch, capsys, stop):
+    """AAA has a second model on DAYS[3]: both rows are copied. A stopped copy is finished by the next."""
+    forecast.command(f"INSERT INTO {FORECAST} (ticker, date, model_type, growth_rate_pct, created_at, build_id) "
+                     f"VALUES ('AAA', '{DAYS[3]}', 'other', 7, '2025-01-03 18:00:00', 1)")
+    columns = "ticker, date, model_type, growth_rate_pct, fwd_eps_1y, created_at"
+    rows = f"SELECT {columns} FROM %s FINAL WHERE %s ORDER BY ticker, date, model_type"
+    before = forecast.query(rows % (FORECAST, 1)).result_rows
     if stop:
-        _stopped(monkeypatch, stop, FUNDAMENTALS)
+        _stopped(monkeypatch, stop, FORECAST)
+    capsys.readouterr()
 
-    assert _copy_fundamentals() == 0
+    assert _copy_forecast() == 0
 
-    assert _stale_forecast_dates(forecast) == {(DAYS[3], DAYS[3], cause)}
-    recorded = [(row[1], row[4]) for row in _state(forecast, FORECAST)]
-    assert recorded == [(DAYS[2], "1")] + ([] if cause == "new" else [(DAYS[3], "1")])
-    assert (_state(forecast, KEPT), _state(forecast, f"{FORECAST}_before_key_copy")) == ([], [])
-    assert _forecast_rows(forecast) == ADMITTED
+    if stop is None or stop == "key_copy_swap":
+        assert (f"{FORECAST}: 2 rows not copied, because their ticker is not admitted: OLD (2)\n"
+                in capsys.readouterr().out)
+    assert _key(forecast, FORECAST) == ["permaticker", "date", "model_type"]
+    assert forecast.query(f"SELECT permaticker, ticker, date, model_type FROM {FORECAST} FINAL "
+                          "ORDER BY permaticker, date, model_type").result_rows == [
+        ("1", "AAA", DAYS[2], "historical_cagr_3y"), ("1", "AAA", DAYS[3], "historical_cagr_3y"),
+        ("1", "AAA", DAYS[3], "other"),
+        ("3", "SPL", DAYS[2], "historical_cagr_3y"), ("3", "SPL", DAYS[3], "historical_cagr_3y")]
+    assert (len(before), forecast.query(rows % (FORECAST_KEPT, 1)).result_rows) == (7, before)
+    assert forecast.query(rows % (FORECAST, 1)).result_rows == [r for r in before if r[0] != "OLD"]
+    assert _stale_forecast_dates(forecast) == set()
+    assert _state(forecast, FORECAST_KEPT) == []
 
 
 @real_clickhouse
-def test_the_fundamentals_copy_refuses_a_forecast_of_other_code_or_without_state(forecast, capsys):
-    _forecast_code_changed(forecast)
-    why = (f"1 pieces of {FORECAST} were calculated by another version of its view (1 stale: code 1), and the copy "
-           "can't keep that reason")
+def test_the_plan_names_the_forecast_rows_that_stay_behind_and_the_order(forecast, capsys):
+    _forecast_new(forecast)
+
+    assert key_copy.main(["--plan", "--table", FUNDAMENTALS, "--table", FORECAST]) == 0
+
+    out = capsys.readouterr().out
+    assert f"{FORECAST}: key (ticker, date, model_type), 6 rows in 2 months" in out
+    assert f"{FORECAST}: the old rows are kept as {FORECAST_KEPT}\n" in out
+    assert f"{FORECAST}: 2 rows not copied, because their ticker is not admitted: OLD (2)\n" in out
+    assert f"{FORECAST}: 1 stale: new 1. The copy leaves these pieces out of date" in out
+    assert (f"{FUNDAMENTALS}: copied only after {FORECAST}. {FORECAST} still has the key (ticker, date, model_type), "
+            f"and a populate after the copy of {FUNDAMENTALS} would delete its rows of tickers that are not admitted "
+            "without keeping them\n") in out
+
+    assert _copy_forecast() == 0
+    capsys.readouterr()
     assert key_copy.main(["--plan", "--table", FUNDAMENTALS]) == 0
-    assert f"{FORECAST}: the copy would refuse, because {why}\n" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "copied only after" not in out
+    assert f"{FORECAST}: 1 stale: new 1. The copy leaves these pieces out of date" in out
+
+
+@real_clickhouse
+@pytest.mark.parametrize("stop", [None, "key_copy_swap", "key_copy_swapped", "key_copy_recorded"])
+def test_the_fundamentals_copy_refuses_until_the_forecast_copy_is_finished(forecast, monkeypatch, capsys, stop):
+    if stop:
+        _stopped(monkeypatch, stop, FORECAST)
+    state, rows = _state(forecast, FUNDAMENTALS), _forecast_rows(forecast)
+    capsys.readouterr()
+
     assert _copy_fundamentals() == 2
-    assert capsys.readouterr().err == f"{why}. {FUNDAMENTALS} was not copied. Run a populate of {FORECAST} first\n"
+
+    why = (f"The copy of {FORECAST} is not finished" if stop in ("key_copy_swapped", "key_copy_recorded") else
+           f"{FORECAST} still has the key (ticker, date, model_type), and a populate after the copy of {FUNDAMENTALS} "
+           "would delete its rows of tickers that are not admitted without keeping them")
+    assert capsys.readouterr().err == f"{why}. {FUNDAMENTALS} was not copied. Copy {FORECAST} first\n"
+    assert _key(forecast, FUNDAMENTALS) == ["ticker", "date"]
+    assert not fingerprints.table_exists(forecast, f"{FUNDAMENTALS}_rebuild")
+    assert (_state(forecast, FUNDAMENTALS), _forecast_rows(forecast)) == (state, rows)
+
+
+@real_clickhouse
+@pytest.mark.parametrize("other", [None, "screener_ownership_daily", FORECAST])
+def test_both_copies_leave_nothing_to_calculate(forecast, written, other):
+    """Also with another table's file written in between, as the commit after its copy does."""
+    assert _copy_forecast() == 0
+    if other:
+        assert written(other) == 0
+
+    assert _copy_fundamentals() == 0
+
+    assert _key(forecast, FUNDAMENTALS) == ["permaticker", "date"]
+    stale, findings, recorded = _forecast_state(forecast)
+    assert (stale, findings, [day for day, _ in recorded]) == ({}, [], DAYS[2:])
+    assert (_forecast_rows(forecast), _forecast_rows(forecast, FORECAST_KEPT)) == (ADMITTED, FORECASTS)
+    assert _state(forecast, FORECAST_STATE) == []
+
+
+@real_clickhouse
+@pytest.mark.parametrize("stop", [None, "key_copy_swap", "key_copy_swapped", "key_copy_recorded",
+                                  "key_copy_forecast_recorded"])
+@pytest.mark.parametrize("change, cause", OUT_OF_DATE_FORECASTS)
+def test_both_copies_keep_a_stale_forecast_date_stale(forecast, monkeypatch, change, cause, stop):
+    """DAYS[2] stays current and DAYS[3] stale, also when the fundamentals copy stops and both are started again."""
+    change(forecast)
+    assert _copy_forecast() == 0
+    assert _stale_forecast_dates(forecast) == {(DAYS[3], DAYS[3], cause)}
+    if stop:
+        _stopped(monkeypatch, stop, FUNDAMENTALS)
+
+    assert _copy_both() == 0
+
+    assert _stale_forecast_dates(forecast) == {(DAYS[3], DAYS[3], cause)}
+    assert [row[1] for row in _state(forecast, FORECAST)] == DAYS[2:3 if cause == "new" else 4]
+    assert [_state(forecast, t) for t in (KEPT, FORECAST_KEPT, FORECAST_STATE)] == [[], [], []]
+    assert _key(forecast, FUNDAMENTALS) == ["permaticker", "date"]
+    assert (_forecast_rows(forecast), _forecast_rows(forecast, FORECAST_KEPT)) == (ADMITTED, FORECASTS)
+
+
+@real_clickhouse
+def test_a_stale_fundamentals_date_stays_stale_and_the_forecast_current(forecast):
+    forecast.command("INSERT INTO daily_fundamentals (ticker, date, arq_revenue, lastupdated) "
+                     f"VALUES ('AAA', '{DAYS[3]}', 3, now() + 60)")
+
+    assert _copy_both() == 0
+
+    copier = key_copy.Copier(populate.DataPopulator(), {}, lambda line: None)
+    copier.fingerprint_sources()
+    assert copier.stale_pieces(key_copy.declared(FUNDAMENTALS).view) == {
+        (DAYS[3], DAYS[3], "input:daily_fundamentals")}
+    assert _stale_forecast_dates(forecast) == set()
+
+
+@real_clickhouse
+def test_the_fundamentals_copy_refuses_a_copied_forecast_of_other_code_or_without_state(forecast, capsys):
+    assert _copy_forecast() == 0
+    _forecast_code_changed(forecast)
+    capsys.readouterr()
+    assert _copy_fundamentals() == 2
+    assert capsys.readouterr().err == (
+        f"1 pieces of {FORECAST} were calculated by another version of its view (1 stale: code 1), and the copy "
+        f"can't keep that reason. {FUNDAMENTALS} was not copied. Run a populate of {FORECAST} first\n")
 
     forecast.command(f"DELETE FROM build_state WHERE `table` = '{FORECAST}'")
     assert _copy_fundamentals() == 2
@@ -784,170 +939,42 @@ def test_the_fundamentals_copy_refuses_a_forecast_of_other_code_or_without_state
 
 
 @real_clickhouse
-def test_the_plan_says_how_many_forecast_dates_stay_out_of_date(forecast, capsys):
-    _forecast_new(forecast)
+@pytest.mark.parametrize("copy", [_copy_forecast, _copy_both])
+def test_a_populate_after_the_copy_writes_each_copied_forecast_row_again(forecast, copy):
+    """Between the two copies the view reads the fundamentals under the old key, afterwards under the new one.
+    The rows not admitted stay in the old table."""
+    values = f"SELECT * EXCEPT (created_at, build_id) FROM {FORECAST} FINAL ORDER BY permaticker, date"
+    assert copy() == 0
+    before = forecast.query(values).result_rows
 
-    assert key_copy.main(["--plan", "--table", FUNDAMENTALS]) == 0
+    _populate(forecast, FORECAST, 5)
 
-    out = capsys.readouterr().out
-    assert f"{FUNDAMENTALS}: no piece is out of date in build_state\n" in out
-    assert f"{FORECAST}: 1 stale: new 1. The copy leaves these pieces out of date" in out
-
-
-@real_clickhouse
-def test_the_delete_runs_while_dates_are_new_or_an_input_changed(forecast):
-    _forecast_new(forecast)
-    forecast.command("INSERT INTO daily_fundamentals (ticker, date, arq_revenue, lastupdated) "
-                     f"VALUES ('AAA', '{DAYS[3]}', 3, now() + 60)")
-    forecast.command(f"DELETE FROM build_state WHERE `table` = '{FUNDAMENTALS}' AND period_start = '{DAYS[2]}'")
-    before = (_state(forecast, FORECAST), _state(forecast, FUNDAMENTALS))
-
-    assert _delete_forecast() == 0
-
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
-    assert (_state(forecast, FORECAST), _state(forecast, FUNDAMENTALS)) == before
+    assert (len(before), forecast.query(values).result_rows) == (4, before)
+    assert _forecast_state(forecast) == ({}, [], [(DAYS[2], "5"), (DAYS[3], "5")])
+    assert (_forecast_rows(forecast), _forecast_rows(forecast, FORECAST_KEPT)) == (ADMITTED, FORECASTS)
 
 
 @real_clickhouse
-@pytest.mark.parametrize("table", [FORECAST, FUNDAMENTALS])
-def test_the_delete_refuses_changed_code_and_missing_state(forecast, capsys, table):
-    after = "Nothing was deleted. Run a populate of both tables first\n"
-    forecast.command("INSERT INTO build_state SELECT * REPLACE (1 AS code_fp, now() + 60 AS built_at) FROM "
-                     f"build_state FINAL WHERE `table` = '{table}' AND period_start = '{DAYS[3]}'")
-    assert _delete_forecast() == 2
-    assert capsys.readouterr().err == (
-        f"1 pieces of {table} were calculated by another version of its view (1 stale: code 1), and the copy can't "
-        f"keep that reason. {after}")
+def test_a_populate_after_both_copies_drops_only_rows_whose_source_row_is_gone(forecast):
+    """SPL has no price and no vendor fundamentals on DAYS[3] any more; every other copied row stays."""
+    assert _copy_both() == 0
+    for source in (PRICE_TECH, "daily_fundamentals"):
+        forecast.command(f"DELETE FROM {source} WHERE ticker = 'SPL' AND date = '{DAYS[3]}'")
 
-    forecast.command(f"DELETE FROM build_state WHERE `table` = '{table}'")
-    assert _delete_forecast() == 2
-    assert capsys.readouterr().err == (
-        f"build_state has nothing for {table}, so the copy has no state to keep. {after}")
-    assert _forecast_rows(forecast) == FORECASTS
-    assert not fingerprints.table_exists(forecast, LEFT_OUT)
+    _populate(forecast, FORECAST, 5)
+    _populate(forecast, FUNDAMENTALS, 6)
 
-
-@real_clickhouse
-def test_the_fundamentals_copy_refuses_until_the_forecast_rows_it_would_lose_are_kept(forecast, capsys):
-    assert key_copy.main(["--plan", "--table", FUNDAMENTALS]) == 0
-    assert (f"{FORECAST}: 2 rows of tickers that are not admitted: OLD (2). {FUNDAMENTALS} is not copied until they "
-            "are deleted. That is a separate step, --delete-forecast-rows with its own --approved REASON, and it "
-            f"keeps them in {LEFT_OUT} first\n") in capsys.readouterr().out
-
-    assert _copy_fundamentals() == 2
-
-    assert capsys.readouterr().err == (
-        f"{FORECAST} has 2 rows of tickers that are not admitted, and the first populate after the copy would delete "
-        f"them without keeping them. {FUNDAMENTALS} was not copied. Run --delete-forecast-rows with its own "
-        "--approved REASON first\n")
-    assert _key(forecast, FUNDAMENTALS) == ["ticker", "date"]
-    assert not fingerprints.table_exists(forecast, f"{FUNDAMENTALS}_rebuild")
-    assert _forecast_rows(forecast) == FORECASTS
-
-
-@real_clickhouse
-def test_the_delete_keeps_the_rows_first_and_leaves_nothing_to_calculate(forecast, capsys):
-    state = _state(forecast, FORECAST)
-
-    assert _delete_forecast() == 0
-
-    assert f"{FORECAST}: deleting 2 rows, kept in {LEFT_OUT}: OLD (2)\n" in capsys.readouterr().out
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
-    assert _state(forecast, FORECAST) == state
-    assert _forecast_state(forecast)[0] == {}
-    assert _delete_forecast() == 0
-    assert capsys.readouterr().out.endswith(f"\n{FORECAST}: no rows to delete\n")
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
-
-
-@real_clickhouse
-@pytest.mark.parametrize("other", [None, "screener_ownership_daily"])
-def test_the_fundamentals_copy_then_records_the_forecast(forecast, written, other):
-    if other:
-        assert written(other) == 0
-    assert _delete_forecast() == 0
-
-    assert _copy_fundamentals() == 0
-
-    assert _key(forecast, FUNDAMENTALS) == ["permaticker", "date"]
-    assert _forecast_state(forecast) == CURRENT
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
-
-
-@real_clickhouse
-def test_the_fundamentals_copy_keeps_a_stale_date_and_records_the_forecast(forecast):
-    _delete_forecast()
-    forecast.command("INSERT INTO daily_fundamentals (ticker, date, arq_revenue, lastupdated) "
-                     f"VALUES ('AAA', '{DAYS[3]}', 3, now() + 60)")
-
-    assert _copy_fundamentals() == 0
-
-    copier = key_copy.Copier(populate.DataPopulator(), {}, lambda line: None)
-    copier.fingerprint_sources()
-    assert copier.stale_pieces(key_copy.declared(FUNDAMENTALS).view) == {
-        (DAYS[3], DAYS[3], "input:daily_fundamentals")}
-    assert _forecast_state(forecast) == CURRENT
-    assert _forecast_rows(forecast) == ADMITTED
-
-
-@real_clickhouse
-def test_a_delete_that_stopped_is_finished_by_the_next(forecast):
-    """Stopped after the rows were kept: the next run deletes them and keeps no second copy."""
-    forecast.command(f"CREATE TABLE {LEFT_OUT} AS {FORECAST}")
-    forecast.command(f"INSERT INTO {LEFT_OUT} SELECT * FROM {FORECAST} WHERE ticker = 'OLD'")
-
-    assert _delete_forecast() == 0
-
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
-    assert _count(forecast, LEFT_OUT) == 2
-
-
-@real_clickhouse
-def test_the_delete_refuses_a_taken_name_and_a_finished_copy(forecast, capsys):
-    forecast.command(f"CREATE TABLE {LEFT_OUT} AS {FORECAST}")
-    forecast.command(f"INSERT INTO {LEFT_OUT} SELECT * FROM {FORECAST} WHERE ticker = 'AAA'")
-    assert _delete_forecast() == 2
-    assert capsys.readouterr().err == (
-        f"{LEFT_OUT} already exists and does not have 2 of the 2 rows to delete, so nothing was deleted. "
-        "Rename that table, then run this step again\n")
-    assert _forecast_rows(forecast) == FORECASTS
-    forecast.command(f"DROP TABLE {LEFT_OUT}")
-
-    assert (_delete_forecast(), _copy_fundamentals()) == (0, 0)
-    capsys.readouterr()
-    assert _delete_forecast() == 2
-    assert capsys.readouterr().err == (
-        f"{FUNDAMENTALS} is already copied, and this step comes before its copy. Nothing was deleted\n")
-
-
-@real_clickhouse
-@pytest.mark.parametrize("finish", ["copy", "populate"])
-def test_a_run_stopped_before_the_forecast_is_recorded_loses_no_row(forecast, monkeypatch, finish):
-    """The copy run again records it. A populate instead calculates its dates and writes the same rows."""
-    _delete_forecast()
-    with monkeypatch.context() as patch:
-        patch.setattr(key_copy.Copier, "record_forecast", lambda self: (_ for _ in ()).throw(ConnectionError("gone")))
-        with pytest.raises(ConnectionError):
-            _copy_fundamentals()
-    assert _forecast_state(forecast)[0] == {f"input:{FUNDAMENTALS}": 2}
-
-    if finish == "copy":
-        assert _copy_fundamentals() == 0
-        assert _forecast_state(forecast) == CURRENT
-    else:
-        copier = key_copy.Copier(populate.DataPopulator(), {}, lambda line: None)
-        copier.fingerprint_sources()
-        spec = copier._forecast_spec()
-        copier.pop.build_id = 5
-        lineage.Driver(copier.pop, [spec], copier.specs, TODAY, TODAY, log=lambda line: None,
-                       bodies={**copier.bodies, **{s.view_name: s.body for s in copier.specs}}).run()
-        assert _forecast_state(forecast) == ({}, [], [(DAYS[2], "5"), (DAYS[3], "5")])
-    assert (_forecast_rows(forecast), _forecast_rows(forecast, LEFT_OUT)) == (ADMITTED, NOT_ADMITTED)
+    left = [r for r in ADMITTED if r[:2] != ("SPL", DAYS[3])]
+    assert _forecast_rows(forecast) == left
+    assert forecast.query(f"SELECT ticker, date FROM {FUNDAMENTALS} FINAL ORDER BY ticker, date"
+                          ).result_rows == [r[:2] for r in left]
+    assert _forecast_rows(forecast, FORECAST_KEPT) == FORECASTS
+    assert _count(forecast, KEPT) == 6
 
 
 @real_clickhouse
 def test_a_source_of_the_forecast_that_changes_before_the_rerun_leaves_its_date_stale(forecast, monkeypatch):
-    _delete_forecast()
+    assert _copy_forecast() == 0
     _stopped(monkeypatch, "key_copy_recorded", FUNDAMENTALS)
     _forecast_input_changed(forecast)
 
@@ -958,7 +985,7 @@ def test_a_source_of_the_forecast_that_changes_before_the_rerun_leaves_its_date_
 
 @real_clickhouse
 def test_the_forecast_is_not_recorded_when_the_copied_rows_changed(forecast, monkeypatch, capsys):
-    _delete_forecast()
+    assert _copy_forecast() == 0
     _stopped(monkeypatch, "key_copy_recorded", FUNDAMENTALS)
     forecast.command(f"INSERT INTO {FUNDAMENTALS} SELECT * REPLACE (9 AS mrt_epsdil, now() + 60 AS lastupdated) "
                      f"FROM {FUNDAMENTALS} FINAL WHERE ticker = 'AAA' AND date = '{DAYS[3]}'")
@@ -970,14 +997,6 @@ def test_the_forecast_is_not_recorded_when_the_copied_rows_changed(forecast, mon
     assert capsys.readouterr().err == (f"{FUNDAMENTALS}: month 202501 has changed since the copy. {FORECAST} was not "
                                        "changed: the next populate calculates it\n")
     assert _state(forecast, FORECAST) == state
-
-
-def test_the_delete_needs_a_reason_of_its_own(capsys):
-    said = "--delete-forecast-rows needs --approved with the owner's reason, and takes no --table\n"
-    assert key_copy.main(["--delete-forecast-rows", "--plan"]) == 2
-    assert capsys.readouterr().err == said
-    assert key_copy.main(["--delete-forecast-rows", "--approved", "yes", "--table", FUNDAMENTALS]) == 2
-    assert capsys.readouterr().err == said
 
 
 # --- names that are taken ----------------------------------------------------------------------
@@ -1075,13 +1094,14 @@ def test_the_old_schema_files_do_not_load_over_a_copied_table(db):
                       "then apply with --apply"]
 
 
-# --- each of the four tables --------------------------------------------------------------------
+# --- each of the tables --------------------------------------------------------------------
 
 
 @real_clickhouse
 @pytest.mark.parametrize("table, value, count", [
     ("screener_ownership_daily", "inst_shrholders_qoq_pct", 22), ("screener_ratings_daily", "technical_rating", 36),
     ("screener_stage_weekly_daily", "sma30w_slope", 34), ("screener_fundamentals_daily", "mrt_roa", 162),
+    ("screener_forecast_models_daily", "growth_rate_pct", 14),
 ])
 def test_the_generated_statements_copy_each_table(db, schema, table, value, count):
     file = key_copy.declared(table)
@@ -1102,7 +1122,7 @@ def test_the_generated_statements_copy_each_table(db, schema, table, value, coun
                     ).result_rows == [("1", "AAA", date(2024, 12, 31), 1.5, 9), ("1", "AAA", date(2025, 1, 2), 2.5, 9),
                                       ("3", "SPL", date(2025, 1, 2), 4.5, 9)]
     assert said[0].startswith(f"{table}: 3 rows equal in both; 2 months copied in ")
-    assert _key(db, new) == ["permaticker", "date"]
+    assert _key(db, new) == ["permaticker", "date", *(["model_type"] if table == FORECAST else [])]
     old_columns, new_columns = ([c.name for c in fingerprints.table_columns(db, t)] for t in (table, new))
     assert new_columns == ["permaticker", *old_columns]
     key_copy.register_transform_view(db, file.view)

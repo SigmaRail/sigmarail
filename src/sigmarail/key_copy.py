@@ -1,8 +1,9 @@
-"""Copy the screener's joined tables to the key ``(permaticker, date)`` without calculating them again (#1682).
+"""Copy the screener's joined tables to a key that starts with ``permaticker`` without calculating them again (#1682).
 
 ``screener_ownership_daily``, ``screener_ratings_daily``, ``screener_stage_weekly_daily`` and
-``screener_fundamentals_daily`` are keyed ``(ticker, date)``. A copy is a new table with the same rows,
-each with the ``permaticker`` that ``admitted_tickers`` gives its ticker. For each table:
+``screener_fundamentals_daily`` are keyed ``(ticker, date)``, and ``screener_forecast_models_daily``
+``(ticker, date, model_type)``. A copy is a new table with the same rows, each with the ``permaticker`` that
+``admitted_tickers`` gives its ticker, which takes the ticker's place in the key. For each table:
 
 1. The stored rows are copied as they are, also where a piece (one date) is stale. A stale piece stays stale
    for the same reason, so the next populate calculates it. Only pieces calculated by another version of the
@@ -21,24 +22,24 @@ each with the ``permaticker`` that ``admitted_tickers`` gives its ticker. For ea
 Until step 4 is done the old table's state is kept under ``<table>_before_key_copy``, and a run stopped after
 the exchange records from it. A table whose kept state is gone is finished.
 
-Rows of a ticker that is no longer admitted are not copied; they are counted and named.
+Rows of a ticker that is no longer admitted are not copied. They are counted and named, and stay in
+``<table>_before_key_copy``. No row of these tables is deleted.
 
-``screener_forecast_models_daily`` is calculated from ``screener_fundamentals_daily``. After that copy its dates
-are stale, and a populate would calculate them without the tickers left out, so their rows would go with no
-copy kept. So the copy is refused while the forecast table has rows of tickers that are not admitted.
-``--delete-forecast-rows``, a step before the copy with a reason of its own, keeps them in
-``screener_forecast_models_daily_left_out_by_key_copy`` and deletes them. Before the kept state of the
-fundamentals is removed, the forecast table's state is recorded the same way: a date that was current with the old
-fundamentals is current with the copied ones, because each forecast is calculated from the one row of its ticker
-and date in each source, and a date that was stale stays stale.
+``screener_forecast_models_daily`` is calculated from ``screener_fundamentals_daily`` and is copied before it. After
+the fundamentals copy a populate would calculate the forecast's dates without the tickers left out; by then their
+rows are kept. So the fundamentals copy is refused until the forecast copy is finished. The forecast's view joins its
+two sources by ticker, as the prices are still keyed, so it is right with either key of the fundamentals. Before the
+kept state of the fundamentals is removed, the forecast table's state is recorded again the same way: a date that was
+current with the old fundamentals is current with the copied ones, because each forecast is calculated from the one
+row of its ticker and date in each source, and a date that was stale stays stale.
 
 No stored screen is refreshed: the copied rows have the same values.
 
-The tables are copied one at a time, in any order. A table's schema file declares the old key until its copy is
-finished. ``--write-schema --table <table>`` then writes the new declaration into it, from the same text the copy
-uses, so the recorded code fingerprint is the file's. The generated files are made again and committed with it
-before the next copy. From the first copy until the populate runs code with those files, no populate and no schema
-load may run from other code: the old views don't write ``permaticker``.
+The tables are copied one at a time, in any order except that the forecast comes before the fundamentals. A table's
+schema file declares the old key until its copy is finished. ``--write-schema --table <table>`` then writes the new
+declaration into it, from the same text the copy uses, so the recorded code fingerprint is the file's. The generated
+files are made again and committed with it before the next copy. From the first copy until the populate runs code with
+those files, no populate and no schema load may run from other code: the old views don't write ``permaticker``.
 """
 from __future__ import annotations
 
@@ -61,11 +62,11 @@ from .sql_script import split_sql_statements
 from .stock_key import STOCK_KEY, RepeatedRowError, refuse_repeated_rows
 from .transform_sql import TransformSpec, discover_transform_specs, parse_transform, register_transform_view
 
+FUNDAMENTALS = "screener_fundamentals_daily"
+#: The one table calculated from a copied one, the fundamentals, so it is copied before them.
+FORECAST = "screener_forecast_models_daily"
 #: The smallest first: its time says what the others will take.
-TABLES = ("screener_ownership_daily", "screener_ratings_daily", "screener_stage_weekly_daily",
-          "screener_fundamentals_daily")
-OLD_KEY = ["ticker", "date"]
-NEW_KEY = [STOCK_KEY, "date"]
+TABLES = ("screener_ownership_daily", "screener_ratings_daily", "screener_stage_weekly_daily", FORECAST, FUNDAMENTALS)
 #: Not compared: when a row was written, and by which run.
 UNCOMPARED = {"lastupdated", "build_id"}
 #: What a view that takes its IDs from the ticker gate declares: the gate itself, whose IDs a run records
@@ -73,10 +74,8 @@ UNCOMPARED = {"lastupdated", "build_id"}
 GATE_READS = {ticker_gate.GATE_VIEW: [STOCK_KEY, "ticker"]}
 #: The table that keeps the old rows. Not ``_before_rebuild``, which each rebuild drops and replaces.
 KEPT_SUFFIX = "_before_key_copy"
-FUNDAMENTALS = "screener_fundamentals_daily"
-#: The one table calculated from a copied one, and the table that keeps the rows deleted from it.
-FORECAST = "screener_forecast_models_daily"
-FORECAST_KEPT = f"{FORECAST}_left_out_by_key_copy"
+#: The name of the forecast's state during the fundamentals copy. No table has it.
+FORECAST_STATE = f"{FORECAST}_before_fundamentals_copy"
 #: Why the next populate calculates a piece: its dates and the cause.
 Stale = Set[Tuple[date, date, str]]
 UPDATES_STOPPED = ("Once a table is copied, updates must stay stopped until the running code has the new schema "
@@ -93,6 +92,14 @@ class KeyCopyError(FillError):
 # --- the new declaration ----------------------------------------------------------------------
 
 
+def old_key(table: str) -> List[str]:
+    return ["ticker", "date", *(["model_type"] if table == FORECAST else [])]
+
+
+def new_key(table: str) -> List[str]:
+    return [STOCK_KEY, *old_key(table)[1:]]
+
+
 def _once(pattern: str, replacement: Callable[[re.Match], str], text: str, what: str) -> str:
     text, count = re.subn(pattern, replacement, text)
     if count != 1:
@@ -101,27 +108,30 @@ def _once(pattern: str, replacement: Callable[[re.Match], str], text: str, what:
 
 
 def rekeyed(text: str) -> str:
-    """A schema file's text with its table keyed ``(permaticker, date)`` and its view writing that key."""
+    """A schema file's text with ``permaticker`` for ``ticker`` in its table's key, and its view writing it."""
     def config(match: re.Match) -> str:
         found = json.loads(match[1])
         found["sources"] += [s for s in GATE_READS if s not in found["sources"]]
         found["reads"].update(GATE_READS)
         return f"COMMENT '{json.dumps(found, separators=(',', ':'))}'"
 
-    text = _once(r"(?m)^    `ticker` String COMMENT '[^']*',$", lambda m: (
+    text = _once(r"(?m)^    `ticker` (String|LowCardinality\(String\)) COMMENT '[^']*',$", lambda m: (
         f"    `{STOCK_KEY}` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). "
         "It stays the same when the ticker changes.',\n"
-        "    `ticker` String COMMENT 'The security''s current ticker, on every date',"), text, "the ticker column")
-    text = _once(r"(?m)^ORDER BY \(ticker, date\)$", lambda m: f"ORDER BY ({STOCK_KEY}, date)", text, "the sort key")
-    text = _once(r"(?m)^    `ticker`,$", lambda m: f"    `{STOCK_KEY}`,\n{m[0]}", text, "the view's ticker")
+        f"    `ticker` {m[1]} COMMENT 'The security''s current ticker, on every date',"), text, "the ticker column")
+    text = _once(r"(?m)^ORDER BY \(ticker, date", lambda m: f"ORDER BY ({STOCK_KEY}, date", text, "the sort key")
+    text = _once(r"(?m)^    `?ticker`?,$", lambda m: f"    `{STOCK_KEY}`,\n{m[0]}", text, "the view's ticker")
     text = _once(r"(?m)^COMMENT '(\{.*\})'$", config, text, "the view's settings")
     source = re.search(r"(?m)^    (\w+)\.ticker(?: AS ticker)?,$", text)
     if source is None:
         raise KeyCopyError("the view does not select a ticker")
     text = _once(r"(?m)^    \w+\.ticker(?: AS ticker)?,$", lambda m: (
         f"    t.{STOCK_KEY} AS {STOCK_KEY},\n    {source[1]}.ticker AS ticker,"), text, "the selected ticker")
-    return _once(rf"(?m)^WHERE {source[1]}\.date BETWEEN ", lambda m: (
-        f"INNER JOIN admitted_tickers AS t ON {source[1]}.ticker = t.ticker\n{m[0]}"), text, "the view's dates")
+    if re.search(rf"(?m)^INNER JOIN .* AND {source[1]}\.date = \w+\.date$", text):
+        # Two of the joined tables have a date. With a third join ClickHouse names an unaliased one ``f.date``.
+        text = _once(rf"(?m)^    {source[1]}\.date,$", lambda m: f"    {source[1]}.date AS date,", text, "the date")
+    return _once(rf"(?m)^WHERE {source[1]}\.", lambda m: (
+        f"INNER JOIN admitted_tickers AS t ON {source[1]}.ticker = t.ticker\n{m[0]}"), text, "the view's rows")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,7 +151,7 @@ def declared(table: str) -> Declared:
     present = next(s for s in discover_transform_specs() if s.target == table)
     path = Path(present.path)
     text = path.read_text(encoding="utf-8")
-    written = re.search(rf"(?m)^ORDER BY \({STOCK_KEY}, date\)$", text) is not None
+    written = re.search(rf"(?m)^ORDER BY \({STOCK_KEY}, date", text) is not None
     text = text if written else rekeyed(text)
     statements = split_sql_statements(text)
     create = next(s for s in statements if re.search(rf"(?m)^CREATE TABLE IF NOT EXISTS {table}$", s))
@@ -174,13 +184,16 @@ class Rows:
     settings: Dict[str, Any]
 
     def __post_init__(self) -> None:
-        self.columns = [c for c in fingerprints.table_columns(self.client, self.new) if c.name not in UNCOMPARED]
+        columns = fingerprints.table_columns(self.client, self.new)
+        key = fingerprints.table_shape(self.client, self.new)[0]
+        self.columns = [c for c in columns if c.name not in UNCOMPARED]
+        self.stamp = [c.name for c in columns if c.name == "lastupdated"]
         old = {c.name for c in fingerprints.table_columns(self.client, self.old)}
         new = {c.name for c in self.columns}
         if differ := sorted(old - UNCOMPARED ^ (new - {STOCK_KEY})):
             raise KeyCopyError(f"{self.old} and {self.new} have different columns: {', '.join(differ)}")
-        self.hash = fingerprints.row_hash_sql([c for c in self.columns if c.name in NEW_KEY],
-                                              [c for c in self.columns if c.name not in NEW_KEY])
+        self.hash = fingerprints.row_hash_sql([c for c in self.columns if c.name in key],
+                                              [c for c in self.columns if c.name not in key])
 
     def _old_rows(self, month: str) -> str:
         return (f"SELECT o.*, t.{STOCK_KEY} AS {STOCK_KEY} FROM ({_month(self.old, month)}) AS o "
@@ -199,10 +212,10 @@ class Rows:
         if self.client.query(f"SELECT count() FROM {quote_identifier(self.new)} "
                              f"WHERE _partition_id = {quote_string(month)}").result_rows[0][0]:
             self.client.command(f"ALTER TABLE {quote_identifier(self.new)} DROP PARTITION ID {quote_string(month)}")
-        names = ", ".join(quote_identifier(c.name) for c in self.columns)
+        names = ", ".join(quote_identifier(name) for name in [*(c.name for c in self.columns), *self.stamp])
         self.client.command(
-            f"INSERT INTO {quote_identifier(self.new)} ({names}, lastupdated, build_id) "
-            f"SELECT {names}, lastupdated, toUInt64({build_id}) FROM ({self._old_rows(month)})",
+            f"INSERT INTO {quote_identifier(self.new)} ({names}, build_id) "
+            f"SELECT {names}, toUInt64({build_id}) FROM ({self._old_rows(month)})",
             settings=self.settings)
 
 
@@ -258,51 +271,13 @@ def name_taken(client: Any, table: str) -> bool:
     if not fingerprints.table_exists(client, kept_name(table)):
         return False
     holders = [t for t in (table, f"{table}{DataPopulator.REBUILD_SUFFIX}") if fingerprints.table_exists(client, t)]
-    return any(fingerprints.table_shape(client, t)[0] == OLD_KEY for t in holders)
+    return any(fingerprints.table_shape(client, t)[0] == old_key(table) for t in holders)
 
 
 def refuse_taken_names(client: Any, tables: Sequence[str]) -> None:
     if taken := [kept_name(t) for t in tables if name_taken(client, t)]:
         raise KeyCopyError(f"{', '.join(taken)} already exists, and the copy keeps the old rows under that name. "
                            "Nothing was written. Rename the existing table, then run the copy again")
-
-
-# --- the forecast rows of the tickers left out ---------------------------------------------------
-
-
-def plan_forecast_rows(client: Any, settings: Dict[str, Any], log: Log) -> None:
-    if not fingerprints.table_exists(client, FORECAST) or fingerprints.table_shape(client, FUNDAMENTALS)[0] != OLD_KEY:
-        return
-    count, named = _by_ticker(client, FORECAST, NOT_ADMITTED, settings)
-    if count:
-        log(f"{FORECAST}: {count:,} rows of tickers that are not admitted: {named}. {FUNDAMENTALS} is not copied "
-            f"until they are deleted. That is a separate step, --delete-forecast-rows with its own --approved REASON, "
-            f"and it keeps them in {FORECAST_KEPT} first")
-
-
-def delete_forecast_rows(client: Any, settings: Dict[str, Any], log: Log) -> None:
-    """Keep the forecast rows of tickers that are not admitted in a table of their own, then delete them.
-
-    Rows are deleted only while the kept table has every one, so a stopped run can be run again."""
-    count, named = _by_ticker(client, FORECAST, NOT_ADMITTED, settings)
-    if not count:
-        log(f"{FORECAST}: no rows to delete")
-        return
-    if not fingerprints.table_exists(client, FORECAST_KEPT):
-        client.command(f"CREATE TABLE {FORECAST_KEPT} AS {FORECAST}")
-    left_out = f"SELECT * FROM {FORECAST} FINAL WHERE {NOT_ADMITTED}"
-    if not client.query(f"SELECT count() FROM {FORECAST_KEPT}").result_rows[0][0]:
-        client.command(f"INSERT INTO {FORECAST_KEPT} {left_out}", settings=settings)
-    missing = client.query(f"SELECT count() FROM ({left_out} EXCEPT SELECT * FROM {FORECAST_KEPT})",
-                           settings=settings).result_rows[0][0]
-    if missing:
-        raise KeyCopyError(f"{FORECAST_KEPT} already exists and does not have {missing:,} of the {count:,} rows to "
-                           "delete, so nothing was deleted. Rename that table, then run this step again")
-    log(f"{FORECAST}: deleting {count:,} rows, kept in {FORECAST_KEPT}: {named}")
-    client.command(f"DELETE FROM {FORECAST} WHERE {NOT_ADMITTED}",
-                   settings={**settings, "lightweight_deletes_sync": 2})
-    if left := _by_ticker(client, FORECAST, NOT_ADMITTED, settings)[0]:
-        raise KeyCopyError(f"{FORECAST}: {left:,} rows are still there after the delete. Run this step again")
 
 
 # --- the state ----------------------------------------------------------------------------------
@@ -333,7 +308,7 @@ def _copy_state(client: Any, source: str, target: str, inputs: str = "input_fp")
 
 def _keep_forecast_state(client: Any) -> None:
     """Keep the forecast's state, with the old fundamentals named as the input it was calculated from."""
-    _copy_state(client, FORECAST, kept_name(FORECAST), "mapApply((k, v) -> (if(k = "
+    _copy_state(client, FORECAST, FORECAST_STATE, "mapApply((k, v) -> (if(k = "
                 f"{quote_string(FUNDAMENTALS)}, {quote_string(kept_name(FUNDAMENTALS))}, k), v), input_fp)")
 
 
@@ -376,9 +351,9 @@ class Copier:
     def stale_pieces(self, spec: TransformSpec) -> Stale:
         """Each piece the next populate would calculate or delete, with the cause.
 
-        The forecast's kept state has no table of its own: it is read as the state of the forecast table, with the
-        old fundamentals as the input."""
-        kept, old = spec.target == kept_name(FORECAST), kept_name(FUNDAMENTALS)
+        ``FORECAST_STATE`` has no table: it is read as the state of the forecast table, with the old fundamentals
+        as the input."""
+        kept, old = spec.target == FORECAST_STATE, kept_name(FUNDAMENTALS)
         driver = self.driver(dataclasses.replace(spec, target=FORECAST) if kept else spec)
         (node,) = driver.nodes
         inputs = driver._inputs(node)
@@ -400,6 +375,8 @@ class Copier:
         return self.stale_pieces(new) == self.stale_pieces(old)
 
     def _finished(self, file: Declared, before: str) -> bool:
+        if file.table == FORECAST and _has_state(self.client, FORECAST_STATE):
+            return True  # the fundamentals copy, which comes after this one, has the forecast's state and finishes it
         if not _has_state(self.client, file.table):
             return False
         if not _has_state(self.client, before):
@@ -411,18 +388,18 @@ class Copier:
         new = f"{name}{self.pop.REBUILD_SUFFIX}"
         before = kept_name(name)
         file = declared(name)
-        refuse_repeated_rows(self.client, name, NEW_KEY, self.settings)
+        refuse_repeated_rows(self.client, name, new_key(name), self.settings)
         key = fingerprints.table_shape(self.client, name)[0]
-        if key not in (OLD_KEY, NEW_KEY):
-            raise KeyCopyError(f"{name} has the key ({', '.join(key)}), not ({', '.join(OLD_KEY)})")
-        if key == NEW_KEY and self._finished(file, before):
+        if key not in (old_key(name), new_key(name)):
+            raise KeyCopyError(f"{name} has the key ({', '.join(key)}), not ({', '.join(old_key(name))})")
+        if key == new_key(name) and self._finished(file, before):
             self._finish(file, before, "already copied and recorded")
             return
         if file.written:
             raise KeyCopyError(f"{file.path.name} already declares the new key, but the copy of {name} is not "
                                "finished. Nothing was changed. Run the copy from code whose file still declares the "
                                "old key, and write the new one afterwards")
-        if key == OLD_KEY:
+        if key == old_key(name):
             self._copy(file, new, before)
         elif not _has_state(self.client, before):
             raise KeyCopyError(f"{name} already has the new key, but not all of its state, and the old table's state "
@@ -436,19 +413,16 @@ class Copier:
         from .populate import _rename_created_table
 
         name = file.table
+        if name == FUNDAMENTALS and (why := self.forecast_first()):
+            raise KeyCopyError(f"{why}. {name} was not copied. Copy {FORECAST} first")
         if not _has_state(self.client, name) and _has_state(self.client, before):
             _copy_state(self.client, before, name)  # a run stopped between clearing the state and the exchange
         self.refuse_state(file.present, f"{name} was not copied. Run a populate of this table first")
         if name == FUNDAMENTALS and (forecast := self._forecast_spec()):
             self.refuse_state(forecast, f"{name} was not copied. Run a populate of {FORECAST} first")
-            if rows := _by_ticker(self.client, FORECAST, NOT_ADMITTED, self.settings)[0]:
-                raise KeyCopyError(
-                    f"{FORECAST} has {rows:,} rows of tickers that are not admitted, and the first populate after "
-                    f"the copy would delete them without keeping them. {name} was not copied. Run "
-                    "--delete-forecast-rows with its own --approved REASON first")
         if self.pop._table_uuid(self.client, new) is None:
             self.client.command(_rename_created_table(file.create_table, name, new))
-        elif fingerprints.table_shape(self.client, new)[0] != NEW_KEY:
+        elif fingerprints.table_shape(self.client, new)[0] != new_key(name):
             raise KeyCopyError(f"{new} exists and is not a copy with the new key. It may hold the only copy of rows "
                                "from an earlier rebuild: check it, and drop it if it is not needed")
         old_uuid, new_uuid = (self.pop._table_uuid(self.client, t) for t in (name, new))
@@ -475,7 +449,7 @@ class Copier:
         """After a run stopped between the exchange and the record: the old rows and state still say the same."""
         name = file.table
         if self.pop._table_uuid(self.client, new) is not None:
-            if fingerprints.table_shape(self.client, new)[0] != OLD_KEY:
+            if fingerprints.table_shape(self.client, new)[0] != old_key(name):
                 raise KeyCopyError(f"{new} exists and does not hold the old rows of {name}. Check it first")
             self._keep_old_rows(name, new, before)
         if self.pop._table_uuid(self.client, before) is None:
@@ -504,15 +478,19 @@ class Copier:
         self._finish(file, before, "copied and recorded")
 
     def _record_as_before(self, new: TransformSpec, old: TransformSpec) -> None:
+        """Replace all the state recorded for the copy, also what a populate recorded since a stopped run.
+
+        The kept state has the inputs from before the copy, so a piece that such a populate calculated from
+        changed sources is stale again, and the next one calculates it once more."""
         self.client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(new.target)}")
         self._carry_state(new, old)
-        self._hook("key_copy_recorded" if new.target in TABLES else "key_copy_forecast_recorded")
+        self._hook("key_copy_forecast_recorded" if old.target == FORECAST_STATE else "key_copy_recorded")
         was, now = (self.stale_pieces(spec) for spec in (old, new))
         if was != now:
             self.client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(new.target)}")
             raise KeyCopyError(f"{new.target}: recorded, but the next populate would not calculate the same pieces as "
                                f"before the copy (before: {self._summary(was)}; after: {self._summary(now)}). "
-                               "Its new state was removed. "
+                               "All its state was removed, also any that a populate recorded since the copy. "
                                "Run the copy again before any populate, which would calculate the whole table")
 
     @staticmethod
@@ -523,7 +501,7 @@ class Copier:
         """Remove the kept state, last: while it is there, a run started again finishes what is missing."""
         if file.table == FUNDAMENTALS and _has_state(self.client, before):
             self.record_forecast()
-        kept = [before, kept_name(FORECAST)] if file.table == FUNDAMENTALS else [before]
+        kept = [before, FORECAST_STATE] if file.table == FUNDAMENTALS else [before]
         self.client.command(f"DELETE FROM build_state WHERE `table` IN ({', '.join(map(quote_string, kept))})")
         self._log_left(file.view, done)
 
@@ -542,7 +520,7 @@ class Copier:
         driver = self.driver(new)
         (node,) = driver.nodes
         inputs, replaced = driver._inputs(node), kept_name(FUNDAMENTALS)
-        forecast, added = node.target == FORECAST, set()
+        forecast, added = old.target == FORECAST_STATE, set()
         if not forecast:
             (old_node,) = self.driver(old).nodes
             added = {i.source for i in inputs} - {i.source for i in driver._inputs(old_node)}
@@ -574,39 +552,33 @@ class Copier:
     def _forecast_spec(self) -> Optional[TransformSpec]:
         return next((s for s in self.specs if s.target == FORECAST), None)
 
-    def delete_forecast(self) -> None:
-        """Before the fundamentals copy: keep, then delete, the forecast rows of the tickers it will leave out.
-
-        ``build_state`` is left as it is, so the delete makes no date stale. If a populate calculates a date
-        before the copy, its rows return, and the copy refuses again."""
-        if (spec := self._forecast_spec()) is None:
-            raise KeyCopyError(f"{FORECAST} is not in the schedule, so nothing was deleted")
-        if fingerprints.table_shape(self.client, FUNDAMENTALS)[0] != OLD_KEY:
-            raise KeyCopyError(f"{FUNDAMENTALS} is already copied, and this step comes before its copy. "
-                               "Nothing was deleted")
-        for checked in (declared(FUNDAMENTALS).present, spec):
-            self.refuse_state(checked, "Nothing was deleted. Run a populate of both tables first")
-        delete_forecast_rows(self.client, self.settings, self.log)
+    def forecast_first(self) -> Optional[str]:
+        """Why the fundamentals can't be copied yet: the forecast's copy is not finished. None if it is."""
+        if self._forecast_spec() is None:
+            return None
+        key = fingerprints.table_shape(self.client, FORECAST)[0]
+        if key != new_key(FORECAST):
+            return (f"{FORECAST} still has the key ({', '.join(key)}), and a populate after the copy of {FUNDAMENTALS} "
+                    "would delete its rows of tickers that are not admitted without keeping them")
+        if _has_state(self.client, kept_name(FORECAST)):
+            return f"The copy of {FORECAST} is not finished"
+        return None
 
     def record_forecast(self) -> None:
         """After the fundamentals copy: carry the forecast table's state, checked against its stored rows.
 
-        A run stopped anywhere is finished by the next, or by a populate, which then calculates the same rows.
+        A run stopped anywhere is finished by the next. If a populate ran in between, what it recorded for the
+        forecast is replaced when it differs from the kept state.
         Allowed for this table only: its view reads one row per ticker and date from each source. A view that
         compares stocks or looks back must be calculated."""
         spec, before = self._forecast_spec(), kept_name(FUNDAMENTALS)
         if spec is None:
             return
-        if not _has_state(self.client, kept_name(FORECAST)):
-            raise KeyCopyError(f"The state {FORECAST} had before the copy is gone, so it was not recorded. "
+        if not _has_state(self.client, FORECAST_STATE):
+            raise KeyCopyError(f"The state {FORECAST} had before this copy is gone, so it was not recorded. "
                                "The next populate calculates it")
-        old = dataclasses.replace(spec, target=kept_name(FORECAST))
+        old = dataclasses.replace(spec, target=FORECAST_STATE)
         if not (_has_state(self.client, FORECAST) and self._recorded_as_before(spec, old)):
-            left_out = (f"ticker IN (SELECT ticker FROM {before}) "
-                        f"AND ticker NOT IN (SELECT ticker FROM {FUNDAMENTALS})")
-            if rows := _by_ticker(self.client, FORECAST, left_out, self.settings)[0]:
-                raise KeyCopyError(f"{FORECAST} has {rows:,} rows of tickers that {FUNDAMENTALS} no longer has, so it "
-                                   "was not recorded. Keep a copy of them before the next populate, which deletes them")
             rows = Rows(self.client, before, FUNDAMENTALS, self.settings)
             for month in _months(self.client, before, FUNDAMENTALS):
                 if not rows.same(month)[0]:
@@ -651,12 +623,12 @@ def plan(pop: Any, tables: Sequence[str], settings: Dict[str, Any], log: Log) ->
         else:
             log(f"{name}: the old rows are kept as {kept}")
         report_left_out(client, name, settings, log)
-        if fingerprints.table_shape(client, name)[0] == OLD_KEY:
+        if fingerprints.table_shape(client, name)[0] == old_key(name):
             plan_stale(copier, declared(name).present, log)
-            if name == FUNDAMENTALS and (forecast := copier._forecast_spec()):
+            if name == FUNDAMENTALS and (why := copier.forecast_first()):
+                log(f"{name}: copied only after {FORECAST}. {why}")
+            elif name == FUNDAMENTALS and (forecast := copier._forecast_spec()):
                 plan_stale(copier, forecast, log)
-        if name == FUNDAMENTALS:
-            plan_forecast_rows(client, settings, log)
 
 
 def write_schema(tables: Sequence[str], log: Log) -> None:
@@ -666,7 +638,7 @@ def write_schema(tables: Sequence[str], log: Log) -> None:
             log(f"{file.path.name}: {name} already declares the new key; not changed")
             continue
         file.path.write_text(file.text, encoding="utf-8")
-        log(f"{file.path.name}: {name} keyed ({', '.join(NEW_KEY)})")
+        log(f"{file.path.name}: {name} keyed ({', '.join(new_key(name))})")
 
 
 def run(args: argparse.Namespace, pop: Any) -> None:
@@ -677,11 +649,6 @@ def run(args: argparse.Namespace, pop: Any) -> None:
     settings = {**pop._populate_query_settings(), **memory_settings(args.max_memory_gb)}
     if args.plan:
         plan(pop, tables, settings, log)
-        return
-    if args.delete_forecast_rows:
-        copier = Copier(pop, settings, log)
-        copier.fingerprint_sources()
-        copier.delete_forecast()
         return
     refuse_taken_names(pop.client, tables)
     log(UPDATES_STOPPED)
@@ -703,10 +670,6 @@ def _parser() -> argparse.ArgumentParser:
                            "is finished. The database is not touched.")
     parser.add_argument("--table", action="append", choices=TABLES, help="Only this table; repeat for more. "
                         "--write-schema needs it.")
-    parser.add_argument("--delete-forecast-rows", action="store_true",
-                        help=f"With --approved, before {FUNDAMENTALS} is copied: copy nothing, and delete from "
-                             f"{FORECAST} the rows of the tickers that are not admitted. "
-                             "They are kept in another table first.")
     parser.add_argument("--max-memory-gb", type=float, default=MAX_MEMORY_GB,
                         help=f"The most memory a statement may use (default {MAX_MEMORY_GB:g}).")
     return parser
@@ -716,9 +679,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from .populate import EXIT_LOCK_HELD, DataPopulator
 
     args = _parser().parse_args(argv)
-    if args.delete_forecast_rows and (args.approved is None or args.table):
-        print("--delete-forecast-rows needs --approved with the owner's reason, and takes no --table", file=sys.stderr)
-        return 2
     if args.write_schema:
         if not args.table:
             print("--write-schema needs --table: write only the file of a table whose copy is finished",
