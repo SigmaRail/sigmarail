@@ -21,6 +21,7 @@ from sigmarail_spec.data_query import (
     QueryLiteralExpression,
     QueryPredicate,
 )
+from sigmarail_spec.lang.screener import STOCK_ID, shipped_transforms
 
 _SPEC_DIR = Path(__file__).resolve().parent / "spec"
 _EXTENSIONS_DIR = Path(__file__).resolve().parent / "sql" / "extensions"
@@ -136,6 +137,17 @@ def _catalog(module_id: str) -> dict[str, Any]:
     return catalog
 
 
+def offered_columns(table: dict[str, Any]) -> list[dict[str, Any]]:
+    """The columns of a declared table a person may read.
+
+    ``permaticker`` is left out of a table keyed by it and the date: there it joins tables and is not
+    a value (ADR 0071 rule 5). ``tickers`` keeps it, as the vendor's own field.
+    """
+    key = shipped_transforms().get(table["name"], {}).get("key", ())
+    joins_only = {STOCK_ID} if {STOCK_ID, "date"} <= set(key) else set()
+    return [column for column in table["columns"] if column["name"] not in joins_only]
+
+
 def _table_roots(table: dict[str, Any]) -> list[str]:
     return table["sharadar_roots"] if "sharadar_roots" in table else table["lineage_roots"]
 
@@ -155,7 +167,7 @@ def list_datasets() -> dict[str, Any]:
                     "kind": table["kind"],
                     "frequency": item["frequency"],
                     "entity_grain": item["entity_grain"],
-                    "column_count": len(table["columns"]),
+                    "column_count": len(offered_columns(table)),
                     "lineage_roots": _table_roots(table),
                 }
             )
@@ -188,7 +200,7 @@ def describe_dataset(dataset_id: str) -> dict[str, Any]:
             "classification": column["classification"],
             "lineage_roots": column["lineage_roots"],
         }
-        for column in table["columns"]
+        for column in offered_columns(table)
     ]
     described = {
         "module_id": module_id,
@@ -245,7 +257,7 @@ def _catalog_columns(
     out: dict[str, tuple[str, str, dict[str, Any]]] = {}
     for dataset_id, dataset in datasets.items():
         table = tables[dataset["table"]]
-        for column in table["columns"]:
+        for column in offered_columns(table):
             out[column["id"]] = (dataset_id, column["name"], column)
             # The physical name is accepted as a convenience only when unique
             # in the selected query datasets; resolution checks the join scope.

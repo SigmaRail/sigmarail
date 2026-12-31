@@ -12,7 +12,7 @@ import re
 import pytest
 
 from sigmarail import universe
-from sigmarail.query import _core_tables
+from sigmarail.query import _core_tables, offered_columns
 from sigmarail.universe import UNIVERSE_TABLES, field_catalog
 
 # A label is words, then the unit in parentheses.
@@ -53,7 +53,7 @@ def test_every_universe_column_has_an_entity_title() -> None:
     tables = _core_tables()
     for table in UNIVERSE_TABLES:
         titles = universe._field_titles(table)
-        missing = [c["name"] for c in tables[table]["columns"] if c["name"] not in titles]
+        missing = [c["name"] for c in offered_columns(tables[table]) if c["name"] not in titles]
         assert missing == [], table
 
 
