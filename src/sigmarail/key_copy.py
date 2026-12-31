@@ -1,0 +1,444 @@
+"""Copy the screener's joined tables to the key ``(permaticker, date)`` without calculating them again (#1682).
+
+``screener_ownership_daily``, ``screener_ratings_daily``, ``screener_stage_weekly_daily`` and
+``screener_fundamentals_daily`` are keyed ``(ticker, date)``. A copy is a new table with the same rows,
+each with the ``permaticker`` that ``admitted_tickers`` gives its ticker. For each table:
+
+1. A piece that ``build_state`` shows as stale refuses the copy: old rows are never recorded as current.
+2. The rows are copied month by month into ``<table>_rebuild``. A month is compared first and copied only if
+   it differs, then compared again, so a stopped copy goes on where it stopped. The comparison is the number
+   of rows and a hash of every column but ``lastupdated`` and ``build_id``.
+3. The two tables are exchanged, as ``--rebuild`` does (#1309); the old rows stay in
+   ``<table>_before_rebuild``.
+4. The view that writes the new key is registered and the pieces are recorded in ``build_state`` from the
+   stored rows. The copy fails unless the next populate would then find nothing to calculate.
+
+Until step 4 is done the old table's state is kept under ``<table>_before_rebuild``, so a run stopped after
+the exchange can check again that nothing was stale before it records.
+
+Rows of a ticker that is no longer admitted are not copied; they are counted and named.
+
+The schema files still declare the old key. ``--write-schema`` writes the new declarations into them, from
+the same text the copy uses, so the recorded code fingerprint is theirs. From the first copy until the
+populate runs code with those files, no populate and no schema load may run: the old views don't write
+``permaticker``.
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import re
+import sys
+import time
+from datetime import date
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from . import fingerprints, lineage
+from .component_fill import MAX_MEMORY_GB, FillError, Meter, memory_settings
+from .config import create_shared_parser, process_shared_args
+from .fingerprints import quote_identifier, quote_string
+from .sql_script import split_sql_statements
+from .stock_key import NAMED, STOCK_KEY, RepeatedRowError, refuse_repeated_rows
+from .transform_sql import TransformSpec, discover_transform_specs, parse_transform, register_transform_view
+
+#: The smallest first: its time says what the others will take.
+TABLES = ("screener_ownership_daily", "screener_ratings_daily", "screener_stage_weekly_daily",
+          "screener_fundamentals_daily")
+OLD_KEY = ["ticker", "date"]
+NEW_KEY = [STOCK_KEY, "date"]
+#: Not compared: when a row was written, and by which run.
+UNCOMPARED = {"lastupdated", "build_id"}
+#: What a view that reads ``admitted_tickers`` declares: the sources of the ticker gate (ADR 0135).
+GATE_READS = {"tickers": [STOCK_KEY, "ticker", "category", "siccode"],
+              "security_type_map": ["security_type", "admitted"], "actions": []}
+ALL_PIECES = "period_end >= toDate('1900-01-01')"
+STATE_COLUMNS = "kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, build_id, built_at"
+
+Log = Callable[[str], None]
+
+
+class KeyCopyError(FillError):
+    """The copy cannot run or finish; the text says why."""
+
+
+# --- the new declaration ----------------------------------------------------------------------
+
+
+def _once(pattern: str, replacement: Callable[[re.Match], str], text: str, what: str) -> str:
+    text, count = re.subn(pattern, replacement, text)
+    if count != 1:
+        raise KeyCopyError(f"expected {what} once in the schema file, found it {count} times")
+    return text
+
+
+def rekeyed(text: str) -> str:
+    """A schema file's text with its table keyed ``(permaticker, date)`` and its view writing that key."""
+    def config(match: re.Match) -> str:
+        found = json.loads(match[1])
+        found["sources"] += [s for s in GATE_READS if s not in found["sources"]]
+        found["reads"].update(GATE_READS)
+        return f"COMMENT '{json.dumps(found, separators=(',', ':'))}'"
+
+    if re.search(rf"(?m)^ORDER BY \({STOCK_KEY}, date\)$", text):
+        raise KeyCopyError("the schema file already declares the new key. The copy runs from code that still "
+                           "declares the old one")
+    text = _once(r"(?m)^    `ticker` String COMMENT '[^']*',$", lambda m: (
+        f"    `{STOCK_KEY}` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). "
+        "It stays the same when the ticker changes.',\n"
+        "    `ticker` String COMMENT 'The security''s current ticker, on every date',"), text, "the ticker column")
+    text = _once(r"(?m)^ORDER BY \(ticker, date\)$", lambda m: f"ORDER BY ({STOCK_KEY}, date)", text, "the sort key")
+    text = _once(r"(?m)^    `ticker`,$", lambda m: f"    `{STOCK_KEY}`,\n{m[0]}", text, "the view's ticker")
+    text = _once(r"(?m)^COMMENT '(\{.*\})'$", config, text, "the view's settings")
+    source = re.search(r"(?m)^    (\w+)\.ticker(?: AS ticker)?,$", text)
+    if source is None:
+        raise KeyCopyError("the view does not select a ticker")
+    text = _once(r"(?m)^    \w+\.ticker(?: AS ticker)?,$", lambda m: (
+        f"    t.{STOCK_KEY} AS {STOCK_KEY},\n    {source[1]}.ticker AS ticker,"), text, "the selected ticker")
+    return _once(rf"(?m)^WHERE {source[1]}\.date BETWEEN ", lambda m: (
+        f"INNER JOIN admitted_tickers AS t ON {source[1]}.ticker = t.ticker\n{m[0]}"), text, "the view's dates")
+
+
+@dataclasses.dataclass(frozen=True)
+class Declared:
+    """One table's schema file as it is, and with the new key."""
+
+    table: str
+    path: Path
+    present: TransformSpec
+    text: str
+    create_table: str
+    view: TransformSpec
+
+
+def declared(table: str) -> Declared:
+    present = next(s for s in discover_transform_specs() if s.target == table)
+    path = Path(present.path)
+    text = rekeyed(path.read_text(encoding="utf-8"))
+    statements = split_sql_statements(text)
+    create = next(s for s in statements if re.search(rf"(?m)^CREATE TABLE IF NOT EXISTS {table}$", s))
+    view = next(s for s in statements if re.search(r"(?m)^CREATE VIEW ", s))
+    return Declared(table, path, present, text, create, parse_transform(view, path=path))
+
+
+# --- the rows -----------------------------------------------------------------------------------
+
+
+def _months(client: Any, *tables: str) -> List[str]:
+    """The monthly partitions that hold rows of any of ``tables``, oldest first."""
+    names = ", ".join(quote_string(t) for t in tables)
+    return [row[0] for row in client.query(
+        "SELECT DISTINCT partition_id FROM system.parts WHERE database = currentDatabase() "
+        f"AND table IN ({names}) AND active ORDER BY partition_id").result_rows]
+
+
+def _month(table: str, month: str) -> str:
+    return f"SELECT * FROM {quote_identifier(table)} FINAL WHERE _partition_id = {quote_string(month)}"
+
+
+@dataclasses.dataclass
+class Rows:
+    """The old and the new rows of a table, compared and copied a month at a time."""
+
+    client: Any
+    old: str
+    new: str
+    settings: Dict[str, Any]
+
+    def __post_init__(self) -> None:
+        self.columns = [c for c in fingerprints.table_columns(self.client, self.new) if c.name not in UNCOMPARED]
+        old = {c.name for c in fingerprints.table_columns(self.client, self.old)}
+        new = {c.name for c in self.columns}
+        if differ := sorted(old - UNCOMPARED ^ (new - {STOCK_KEY})):
+            raise KeyCopyError(f"{self.old} and {self.new} have different columns: {', '.join(differ)}")
+        self.hash = fingerprints.row_hash_sql([c for c in self.columns if c.name in NEW_KEY],
+                                              [c for c in self.columns if c.name not in NEW_KEY])
+
+    def _old_rows(self, month: str) -> str:
+        return (f"SELECT o.*, t.{STOCK_KEY} AS {STOCK_KEY} FROM ({_month(self.old, month)}) AS o "
+                "INNER JOIN admitted_tickers AS t ON o.ticker = t.ticker")
+
+    def _total(self, rows: str) -> Tuple[int, int]:
+        return tuple(self.client.query(f"SELECT count(), sum({self.hash}) FROM ({rows})",
+                                       settings=self.settings).result_rows[0])
+
+    def same(self, month: str) -> Tuple[bool, int, int]:
+        """Whether the month's rows are equal, and how many each table has."""
+        old, new = self._total(self._old_rows(month)), self._total(_month(self.new, month))
+        return old == new, old[0], new[0]
+
+    def copy(self, month: str, build_id: int) -> None:
+        if self.client.query(f"SELECT count() FROM {quote_identifier(self.new)} "
+                             f"WHERE _partition_id = {quote_string(month)}").result_rows[0][0]:
+            self.client.command(f"ALTER TABLE {quote_identifier(self.new)} DROP PARTITION ID {quote_string(month)}")
+        names = ", ".join(quote_identifier(c.name) for c in self.columns)
+        self.client.command(
+            f"INSERT INTO {quote_identifier(self.new)} ({names}, lastupdated, build_id) "
+            f"SELECT {names}, lastupdated, toUInt64({build_id}) FROM ({self._old_rows(month)})",
+            settings=self.settings)
+
+
+def copy_rows(rows: Rows, build_id: int, log: Log) -> int:
+    """Copy each month that differs and compare it again; returns the table's rows."""
+    started, total, copied = time.monotonic(), 0, 0
+    for month in _months(rows.client, rows.old, rows.new):
+        same, old, new = rows.same(month)
+        if not same:
+            rows.copy(month, build_id)
+            copied += 1
+            same, old, new = rows.same(month)
+            if not same:
+                raise KeyCopyError(f"{rows.old}: month {month} still differs after its copy: {old:,} rows in the "
+                                   f"old table, {new:,} in the new one. Nothing was exchanged")
+        total += old
+    peak = max((memory for _, memory in rows.client.commands), default=0)
+    log(f"{rows.old}: {total:,} rows equal in both; {copied} months copied in {time.monotonic() - started:,.0f} s, "
+        f"at most {peak / 1e9:.2f} GB")
+    return total
+
+
+def report_left_out(client: Any, table: str, settings: Dict[str, Any], log: Log) -> None:
+    rows = client.query(
+        f"SELECT ticker, uniqExact(date) AS n FROM {quote_identifier(table)} "
+        "WHERE ticker NOT IN (SELECT ticker FROM admitted_tickers) GROUP BY ticker ORDER BY n DESC, ticker",
+        settings=settings).result_rows
+    if rows:
+        named = ", ".join(f"{ticker} ({n:,})" for ticker, n in rows[:NAMED])
+        more = f" and {len(rows) - NAMED} more" if len(rows) > NAMED else ""
+        log(f"{table}: {sum(n for _, n in rows):,} rows not copied, because their ticker is not admitted: "
+            f"{named}{more}")
+
+
+# --- the state ----------------------------------------------------------------------------------
+
+
+def _has_state(client: Any, table: str) -> bool:
+    return bool(client.query(
+        f"SELECT count() FROM build_state WHERE `table` = {quote_string(table)}").result_rows[0][0])
+
+
+def _copy_state(client: Any, source: str, target: str) -> None:
+    client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(target)}")
+    client.command(f"INSERT INTO build_state (`table`, {STATE_COLUMNS}) SELECT {quote_string(target)}, {STATE_COLUMNS} "
+                   f"FROM build_state FINAL WHERE `table` = {quote_string(source)}")
+
+
+class Copier:
+    """Copies tables under one populate lock, with the schedule as it will be once they are copied."""
+
+    def __init__(self, pop: Any, settings: Dict[str, Any], log: Log):
+        self.pop, self.settings, self.log = pop, settings, log
+        self.client = pop._retrying_client()
+        if not fingerprints.table_exists(self.client, "build_state"):
+            raise KeyCopyError("build_state does not exist: load the schema first")
+        self.today = getattr(pop, "_lineage_today", None) or date.today()
+        self.effective = lineage.effective_today(self.client, self.today)
+        self.bodies = pop._view_bodies()
+        new = {table: declared(table).view for table in TABLES}
+        self.specs = [new.get(s.target, s) for s in pop._get_transform_specs(None)]
+        self.swapped: List[str] = []
+
+    def fingerprint_sources(self) -> None:
+        """The sources' state, with the columns the new views read, and the ticker gate."""
+        scheduled = self.pop._get_transform_specs
+        self.pop._get_transform_specs = lambda *args, **kwargs: self.specs
+        try:
+            self.pop.fingerprint_sources(today=self.effective, write_gate=True)
+        finally:
+            self.pop._get_transform_specs = scheduled
+
+    def driver(self, spec: TransformSpec) -> lineage.Driver:
+        return lineage.Driver(self.pop, [spec], self.specs, self.effective, self.today,
+                              bodies={**self.bodies, spec.view_name: spec.body}, log=self.log, record_only=True)
+
+    def stale(self, spec: TransformSpec) -> Dict[str, int]:
+        driver = self.driver(spec)
+        (node,) = driver.nodes
+        return lineage.stale_counts(self.client, node, driver._inputs(node), driver.settings)
+
+    def refuse_stale(self, spec: TransformSpec, after: str) -> None:
+        if stale := self.stale(spec):
+            raise KeyCopyError(f"{spec.target}: build_state shows rows that are not current "
+                               f"({lineage.summarise(stale)}), so a copy can't be recorded as current. {after}")
+
+    def table(self, name: str) -> None:
+        new = f"{name}{self.pop.REBUILD_SUFFIX}"
+        before = f"{name}{self.pop.BEFORE_REBUILD_SUFFIX}"
+        file = declared(name)
+        refuse_repeated_rows(self.client, name, NEW_KEY, self.settings)
+        key = fingerprints.table_shape(self.client, name)[0]
+        if key == OLD_KEY:
+            self._copy(file, new, before)
+        elif key != NEW_KEY:
+            raise KeyCopyError(f"{name} has the key ({', '.join(key)}), not ({', '.join(OLD_KEY)})")
+        elif _has_state(self.client, name) and not self.stale(file.view):
+            self.client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(before)}")
+            self.log(f"{name}: already copied and recorded")
+            return
+        elif not _has_state(self.client, before):
+            raise KeyCopyError(f"{name} already has the new key, but not all of its state, and the old table's state "
+                               "is gone. The next populate calculates what is missing")
+        else:
+            self._check_swapped(file, new, before)
+        self._record(file, before)
+
+    def _copy(self, file: Declared, new: str, before: str) -> None:
+        """Fill ``<table>_rebuild``, compare it and exchange the two tables."""
+        from .populate import _rename_created_table
+
+        name = file.table
+        if not _has_state(self.client, name) and _has_state(self.client, before):
+            _copy_state(self.client, before, name)  # a run stopped between clearing the state and the exchange
+        self.refuse_stale(file.present, "Run a populate of this table first")
+        if self.pop._table_uuid(self.client, new) is None:
+            self.client.command(_rename_created_table(file.create_table, name, new))
+        elif fingerprints.table_shape(self.client, new)[0] != NEW_KEY:
+            raise KeyCopyError(f"{new} exists and is not a copy with the new key. It may hold the only copy of rows "
+                               "from an earlier rebuild: check it, and drop it if it is not needed")
+        old_uuid, new_uuid = (self.pop._table_uuid(self.client, t) for t in (name, new))
+        self._use_build_of(new)
+        report_left_out(self.client, name, self.settings, self.log)
+        rows = Rows(Meter(self.client), name, new, self.settings)
+        if not copy_rows(rows, self.pop.build_id, self.log):
+            raise KeyCopyError(f"{name} has no rows to copy")
+        first = self.client.query(f"SELECT min(date) FROM {quote_identifier(name)}").result_rows[0][0]
+        self._hook("key_copy_swap")
+        _copy_state(self.client, name, before)
+        self.pop._note_screener_rewrite(name, first.isoformat())
+        if not self.pop._swap_in(self.client, name, old_uuid, new_uuid, self.log, again="Run the copy again."):
+            raise KeyCopyError(f"{name}: not exchanged")
+        self.swapped.append(name)
+        self._hook("key_copy_swapped")
+        self.pop._keep_old_rows(self.client, name, self.log)
+
+    def _check_swapped(self, file: Declared, new: str, before: str) -> None:
+        """After a run stopped between the exchange and the record: the old rows and state still say the same."""
+        name = file.table
+        if self.pop._table_uuid(self.client, new) is not None:
+            if fingerprints.table_shape(self.client, new)[0] != OLD_KEY:
+                raise KeyCopyError(f"{new} exists and does not hold the old rows of {name}. Check it first")
+            self.pop._keep_old_rows(self.client, name, self.log)
+        if self.pop._table_uuid(self.client, before) is None:
+            raise KeyCopyError(f"{name}: the old rows are gone, so the copy can't be checked")
+        self.swapped.append(name)
+        self.refuse_stale(dataclasses.replace(file.present, target=before),
+                          f"{name} already has the new key, and the next populate calculates it again")
+        rows = Rows(self.client, before, name, self.settings)
+        for month in _months(self.client, before, name):
+            if not rows.same(month)[0]:
+                raise KeyCopyError(f"{name}: month {month} has changed since the copy, so it can't be recorded. "
+                                   "The next populate calculates it again")
+        self._use_build_of(name)
+
+    def _use_build_of(self, table: str) -> None:
+        """Every row of a piece carries the run recorded for it, so a resumed copy keeps the first run's number."""
+        builds = [r[0] for r in self.client.query(
+            f"SELECT DISTINCT build_id FROM {quote_identifier(table)}", settings=self.settings).result_rows]
+        if len(builds) > 1:
+            raise KeyCopyError(f"{table} holds rows of {len(builds)} runs, so it is not one copy. Check it first")
+        self.pop.build_id = builds[0] if builds else self.pop.build_id
+
+    def _record(self, file: Declared, before: str) -> None:
+        """Register the new view and record every piece from the stored rows (ADR 0068 rule 7)."""
+        register_transform_view(self.client, file.view)
+        driver = self.driver(file.view)
+        (node,) = driver.nodes
+        first, last = self.client.query(
+            "SELECT min(period_start), max(period_end) FROM "
+            f"({lineage.manual_pieces_sql(node, driver._inputs(node), ALL_PIECES)})").result_rows[0]
+        driver.run(manual=(first, last, None))
+        if stale := self.stale(file.view):
+            raise KeyCopyError(f"{file.table}: copied and exchanged, but the next populate would still calculate "
+                               f"{lineage.summarise(stale)}")
+        self.client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(before)}")
+        self.log(f"{file.table}: copied and recorded; the next populate finds nothing to calculate")
+
+    def _hook(self, step: str) -> None:
+        if hook := getattr(self.pop, "_lineage_hook", None):
+            hook(step, None, None)
+
+
+# --- the command --------------------------------------------------------------------------------
+
+
+def plan(client: Any, tables: Sequence[str], settings: Dict[str, Any], log: Log) -> None:
+    """What a copy would read and leave out; writes nothing."""
+    for name in tables:
+        size, count = client.query(
+            "SELECT sum(bytes_on_disk), sum(rows) FROM system.parts WHERE database = currentDatabase() "
+            f"AND table = {quote_string(name)} AND active").result_rows[0]
+        key = ", ".join(fingerprints.table_shape(client, name)[0])
+        log(f"{name}: key ({key}), {count:,} rows in {len(_months(client, name))} months, {size / 1e9:.2f} GB")
+        report_left_out(client, name, settings, log)
+
+
+def write_schema(tables: Sequence[str], log: Log) -> None:
+    for name in tables:
+        file = declared(name)
+        file.path.write_text(file.text, encoding="utf-8")
+        log(f"{file.path.name}: {name} keyed ({', '.join(NEW_KEY)})")
+
+
+def run(args: argparse.Namespace, pop: Any) -> None:
+    def log(line: str) -> None:
+        print(line, flush=True)
+
+    tables = [t for t in TABLES if not args.table or t in args.table]
+    settings = {**pop._populate_query_settings(), **memory_settings(args.max_memory_gb)}
+    if args.plan:
+        plan(pop.client, tables, settings, log)
+        return
+    copier = Copier(pop, settings, log)
+    copier.fingerprint_sources()
+    try:
+        for name in tables:
+            copier.table(name)
+    finally:
+        if copier.swapped:
+            pop._refresh_screens()
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(parents=[create_shared_parser()], description=__doc__.split("\n", 1)[0])
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--plan", action="store_true", help="Print each table's size and write nothing.")
+    what.add_argument("--approved", metavar="REASON",
+                      help="Copy, exchange and record. Give the owner's reason. Run it again to finish a stopped copy.")
+    what.add_argument("--write-schema", action="store_true",
+                      help="Write the new key into the schema files of this checkout; the database is not touched.")
+    parser.add_argument("--table", action="append", choices=TABLES, help="Only this table; repeat for more.")
+    parser.add_argument("--max-memory-gb", type=float, default=MAX_MEMORY_GB,
+                        help=f"The most memory a statement may use (default {MAX_MEMORY_GB:g}).")
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    from .populate import EXIT_LOCK_HELD, DataPopulator
+
+    args = _parser().parse_args(argv)
+    if args.write_schema:
+        write_schema([t for t in TABLES if not args.table or t in args.table], print)
+        return 0
+    if args.approved is not None and not args.approved.strip():
+        print("--approved needs the owner's reason", file=sys.stderr)
+        return 2
+    process_shared_args(args)
+    pop = DataPopulator()
+    try:
+        if args.plan:
+            run(args, pop)
+            return 0
+        with lineage.populate_lock(pop._lineage_lock_path()):
+            run(args, pop)
+    except lineage.PopulateLockHeld as error:
+        print(error, file=sys.stderr)
+        return EXIT_LOCK_HELD
+    except (FillError, RepeatedRowError) as error:
+        print(error, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

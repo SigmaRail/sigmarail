@@ -9,6 +9,10 @@
         "sep",
         "tickers"
       ],
+      "key": [
+        "date",
+        "ticker"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -56,6 +60,9 @@
         "sep",
         "sfp"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "sep",
         "sfp"
@@ -85,6 +92,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -153,6 +164,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -209,6 +224,10 @@
         "sp500",
         "tickers"
       ],
+      "key": [
+        "permaticker",
+        "member_start_date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -258,6 +277,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -356,6 +379,10 @@
         "sfp",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -414,6 +441,10 @@
         "daily_prices",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -485,6 +516,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -543,6 +578,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -605,6 +644,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -691,6 +734,10 @@
       "inputs": [
         "ema_weekly",
         "weekly_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -783,6 +830,10 @@
       "id": "sigmarail.transform.daily_metrics_derived",
       "inputs": [
         "daily_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -920,6 +971,11 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -990,6 +1046,11 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
       ],
       "lineage_roots": [
         "actions",
@@ -1064,6 +1125,10 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1130,6 +1195,10 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1230,6 +1299,10 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1294,6 +1367,11 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
       ],
       "lineage_roots": [
         "actions",
@@ -1398,6 +1476,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1465,6 +1547,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1522,6 +1608,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1574,6 +1664,10 @@
         "mrt",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1648,6 +1742,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1701,6 +1799,10 @@
         "art",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1766,6 +1868,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1821,6 +1927,10 @@
         "mrt_derived",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1878,6 +1988,10 @@
         "ary",
         "ary_derived",
         "daily_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2087,6 +2201,10 @@
         "mry_derived",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2328,6 +2446,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2391,6 +2513,10 @@
       "inputs": [
         "relative_strength_base"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2444,6 +2570,10 @@
       "inputs": [
         "relative_strength_base",
         "relative_strength_ranks"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2508,6 +2638,10 @@
         "daily_metrics",
         "daily_price_sequence",
         "sp500_membership_periods"
+      ],
+      "key": [
+        "universe",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2575,6 +2709,10 @@
         "relative_strength",
         "ticker_classification_daily"
       ],
+      "key": [
+        "industry",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2611,6 +2749,9 @@
         "daily_price_sequence",
         "sp500_membership_periods",
         "weekly_metrics"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2651,6 +2792,9 @@
         "daily_price_sequence",
         "weekly_metrics"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2680,6 +2824,10 @@
       "id": "sigmarail.transform.breadth_mcclellan_daily",
       "inputs": [
         "broad_market_breadth"
+      ],
+      "key": [
+        "universe",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2721,6 +2869,10 @@
       "inputs": [
         "daily_metrics",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2766,6 +2918,10 @@
         "ticker_classification_daily",
         "weekly_metrics",
         "weekly_metrics_derived"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2830,6 +2986,10 @@
         "daily_metrics",
         "daily_metrics_derived",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2896,6 +3056,10 @@
       "inputs": [
         "daily_metrics"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2936,6 +3100,10 @@
       "inputs": [
         "daily_metrics_derived",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3001,6 +3169,9 @@
         "daily_metrics",
         "daily_metrics_derived"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3051,6 +3222,9 @@
         "daily_price_sequence",
         "enhanced_bear_market_signals",
         "market_trend_template"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3110,6 +3284,9 @@
         "daily_metrics",
         "daily_price_sequence",
         "market_regime_signals"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3201,6 +3378,10 @@
         "stage_analysis",
         "technical_ratings",
         "ticker_classification_daily"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3296,6 +3477,10 @@
         "daily_metrics",
         "market_regime_signals_daily"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3339,6 +3524,10 @@
         "sf2",
         "sf3a"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3380,6 +3569,10 @@
       "inputs": [
         "daily_metrics"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3417,6 +3610,10 @@
         "daily_metrics_derived",
         "daily_price_sequence",
         "stage_analysis"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3497,6 +3694,11 @@
       "inputs": [
         "asset_returns_daily"
       ],
+      "key": [
+        "etf_ticker",
+        "window",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3535,6 +3737,11 @@
         "sector_factor_residuals_daily",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "date",
+        "ticker",
+        "window"
       ],
       "lineage_roots": [
         "actions",
@@ -3598,6 +3805,9 @@
         "market_regime_signals",
         "market_regime_signals_daily",
         "market_trend_template"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3794,6 +4004,10 @@
         "stage_analysis",
         "ticker_classification_daily",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4083,6 +4297,10 @@
       "inputs": [
         "daily_fundamentals",
         "daily_fundamentals_restated"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4436,6 +4654,10 @@
         "screener_ratings",
         "technical_ratings"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -4539,6 +4761,10 @@
       "inputs": [
         "stage_analysis"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -4629,6 +4855,10 @@
       "inputs": [
         "ownership_signals_daily"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -4697,6 +4927,10 @@
       "inputs": [
         "factor_residuals"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -4754,6 +4988,10 @@
         "stage_analysis",
         "ticker_classification_daily",
         "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4923,6 +5161,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "permaticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -5075,6 +5317,10 @@
         "screener_factor_daily",
         "screener_price_tech_daily"
       ],
+      "key": [
+        "date",
+        "ticker"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -5121,6 +5367,11 @@
       "inputs": [
         "screener_fundamentals_daily",
         "screener_price_tech_daily"
+      ],
+      "key": [
+        "ticker",
+        "date",
+        "model_type"
       ],
       "lineage_roots": [
         "actions",
@@ -5169,6 +5420,10 @@
       "id": "sigmarail.transform.screener_vcp_pivot_daily",
       "inputs": [
         "screener_price_tech_daily"
+      ],
+      "key": [
+        "date",
+        "ticker"
       ],
       "lineage_roots": [
         "actions",
@@ -5253,6 +5508,10 @@
       "inputs": [
         "screener_price_tech_daily"
       ],
+      "key": [
+        "date",
+        "ticker"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -5293,6 +5552,12 @@
         "daily_prices",
         "relative_strength_ranks",
         "ticker_classification_daily"
+      ],
+      "key": [
+        "level",
+        "group_name",
+        "horizon",
+        "date"
       ],
       "lineage_roots": [
         "actions",

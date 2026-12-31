@@ -1014,7 +1014,7 @@ def chunk_rows(node: Node, chunk: Chunk) -> str:
         f"{quote_identifier(node.date_column)} BETWEEN {date_literal(chunk.start)} AND {date_literal(chunk.end)}"
     )
     if chunk.scoped and chunk.work is not None:
-        if STOCK_KEY in node.keys:
+        if node.markers and STOCK_KEY in node.keys:
             return rows_of(node.target, node.keys, f"ticker IN ({chunk.work.tickers()})", where)
         where += f" AND toString(`ticker`) IN ({chunk.work.tickers()})"
     return where
@@ -1414,7 +1414,8 @@ class Driver:
         what the staleness query found, the round after it the planned chunks. Python reads
         only one summary row per chunk.
         """
-        refuse_repeated_rows(self.client, node.target, node.keys, self.settings)
+        if node.markers or list(node.keys) == [STOCK_KEY, "date"]:
+            refuse_repeated_rows(self.client, node.target, node.keys, self.settings)
         inputs = self._inputs(node)
         date_ranges: List[Tuple[date, date]] = []
         survey = next_round(self.client, self.build_text, node.target)
@@ -1447,7 +1448,7 @@ class Driver:
             planned = self._run_round(node, inputs, survey, result, date_ranges)
             if node.lineage.self_reach and node.per_ticker and planned:
                 self._follow_self_reach(node, inputs, planned, result, date_ranges, restrict)
-            if manual is None and not self.record_only and STOCK_KEY in node.keys:
+            if manual is None and not self.record_only and node.markers and STOCK_KEY in node.keys:
                 date_ranges += self._drop_old_ticker_rows(node, since)
         except RunHeld:
             # The chunks took the date pieces of what they rebuilt out of build_state: put them

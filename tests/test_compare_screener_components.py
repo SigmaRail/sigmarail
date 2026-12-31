@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from sigmarail_spec.lang.point_in_time import shipped_transforms
+
 pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "compare-screener-components.py"
@@ -23,6 +25,13 @@ DAYS = [date(2024, 1, 1) + timedelta(days=i) for i in range(25)]
 CORE = "rs_rating Nullable(Float64)"
 SPLIT = "close Nullable(Float64), high Nullable(Float64), sma50d Nullable(Float64), adv20_dollar Nullable(Float64)"
 RETURN = "closeadj Nullable(Float64)"
+
+
+@pytest.fixture(autouse=True)
+def keys(monkeypatch):
+    """Each component has the key it must declare before the switch goes on."""
+    for table in ("screener_core_daily", "screener_split_prices_daily", "daily_total_return"):
+        monkeypatch.setitem(shipped_transforms()[table], "key", ["permaticker", "date"])
 
 
 def _setup(last_close: float) -> str:
@@ -42,8 +51,9 @@ def _setup(last_close: float) -> str:
         "daily_total_return": (RETURN, lambda t, c, d: f"{c / 2}"),
     }
     return "".join(
-        f"CREATE TABLE {name} (ticker String, date Date, {columns}, lastupdated DateTime) "
-        f"ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date); INSERT INTO {name} VALUES {rows(values)};"
+        f"CREATE TABLE {name} (ticker String, date Date, {columns}, lastupdated DateTime, "
+        f"permaticker String DEFAULT if(ticker = 'AAA', '1', '2')) "
+        f"ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date); INSERT INTO {name} (* EXCEPT permaticker) VALUES {rows(values)};"
         for name, (columns, values) in tables.items())
 
 

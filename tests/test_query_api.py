@@ -382,3 +382,17 @@ def test_module_catalog_refuses_an_available_key_that_names_no_column(monkeypatc
     assert str(refused.value) == (
         "module 'macro' gives available_key 'published_on', which is not a column of ext_macro_rates_daily"
     )
+
+
+@pytest.mark.parametrize("table", ["screener_core_daily", "screener_split_prices_daily"])
+def test_the_id_a_table_is_keyed_by_is_not_offered_as_a_field(table) -> None:
+    """ADR 0071 rule 5: there ``permaticker`` joins tables. Elsewhere the name still finds the ID as a field."""
+    from sigmarail.query import _column_index, describe_dataset, list_datasets
+
+    described = describe_dataset(f"sigmarail.core.{table}")
+    names = [field["name"] for field in described["fields"]]
+    assert "permaticker" not in names and names[:2] == ["ticker", "date"]
+    listed = next(row for row in list_datasets()["datasets"] if row["table"] == table)
+    assert listed["column_count"] == len(names)
+    assert _field_id(table, "permaticker") not in _column_index()
+    assert _column_index()["permaticker"][:2] == ("sigmarail.core.sp500_membership_periods", "permaticker")

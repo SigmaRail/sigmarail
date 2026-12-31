@@ -87,12 +87,17 @@ def _prices(client, ticker: str, closeadj: float, days=DAYS, stamp: str = STAMP)
                                            for k in keys], stamp)
 
 
+def _by_id(row: dict) -> dict:
+    """``row`` with its stock's ID, the key of the two price tables."""
+    return {"permaticker": f"ID-{row['ticker']}", **row}
+
+
 def _stock(client, ticker: str) -> None:
     """A stock with a price of 50 on every day and no event."""
     _prices(client, ticker, 50.0)
     keys = [{"ticker": ticker, "date": day} for day in DAYS]
-    _insert(client, "screener_core_daily", keys)
-    _insert(client, "screener_split_prices_daily", [{**k, "close": 50.0} for k in keys])
+    _insert(client, "screener_core_daily", [_by_id(k) for k in keys])
+    _insert(client, "screener_split_prices_daily", [{**_by_id(k), "close": 50.0} for k in keys])
 
 
 def _driver(client, spec, build_id: int = 1, **options) -> lineage.Driver:
@@ -122,8 +127,11 @@ def _record(client, spec) -> None:
 def test_forward_returns_are_the_exact_returns_of_later_sessions(db):
     keys = {t: [{"ticker": t, "date": day} for day in DAYS] for t in ("AAA", "BBB", "NEW")}
     for ticker, close in (("AAA", 50.0), ("BBB", 20.0), ("NEW", 5.0)):
-        _insert(db, "screener_core_daily", keys[ticker])
-        _insert(db, "screener_split_prices_daily", [{**k, "close": close} for k in keys[ticker]])
+        _insert(db, "screener_core_daily", [_by_id(k) for k in keys[ticker]])
+        # NEW was renamed, and its split prices still carry the old ticker: its ID finds them.
+        named = "WAS" if ticker == "NEW" else ticker
+        _insert(db, "screener_split_prices_daily", [{**_by_id(k), "ticker": named, "close": close}
+                                                    for k in keys[ticker]])
     # The return of each session, by its place; NULL is an event with no known value. NEW has no rows.
     five = {"AAA": {5: 0.1, 6: None, 22: 0.25}, "BBB": {5: 0.3, 6: 0.5, 22: 0.75}}
     month = {"AAA": {21: 0.2, 22: 0.1}, "BBB": {21: 0.6, 22: None}}

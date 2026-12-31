@@ -44,7 +44,7 @@ from .component_fill import (
 from .config import create_shared_parser, process_shared_args
 from .database import get_client
 from .fingerprints import quote_string, table_shape
-from .stock_key import STOCK_KEY
+from .stock_key import STOCK_KEY, OtherKeyError, refuse_other_key
 from .transform_sql import TransformSpec, view_call
 
 MISSING, EXTRA, TWICE = "missing row", "extra row", "row held twice"
@@ -205,6 +205,8 @@ def compare(client: Any, build_id: int, settings: Dict[str, Any]) -> List[Report
     """Compare every batch the run built, table by table."""
     build = build_id_text(build_id)
     targets = stored_targets(client, build)
+    for target in targets:
+        refuse_other_key(client, target)
     specs = specs_of([*targets, PRESENT])
     reports = []
     for target in targets:
@@ -234,7 +236,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     process_shared_args(args)
     try:
         reports = compare(get_client(), args.run, memory_settings(args.max_memory_gb))
-    except FillError as error:
+    except (FillError, OtherKeyError) as error:
         print(error, file=sys.stderr)
         return 2
     for report in reports:

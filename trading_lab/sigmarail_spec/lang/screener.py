@@ -20,7 +20,7 @@ from contextvars import ContextVar
 from functools import lru_cache
 from importlib.resources import files
 
-from .point_in_time import ColumnVerdict, column_verdict
+from .point_in_time import ColumnVerdict, column_verdict, shipped_transforms
 from .schema import FieldCatalog, FieldSpec
 from .values import Basis, ResultType
 
@@ -30,7 +30,7 @@ SCREENER_TABLE = "screener_price_tech_daily"
 SCREENER_SIBLING_TABLES: tuple[str, ...] = (
     "screener_ratings_daily", "screener_fundamentals_daily", "screener_ownership_daily", "screener_stage_weekly_daily",
 )
-"""Sibling tables keyed by ``(ticker, date)``, in lookup order (ADR 0071 rule 1). Their columns join
+"""Sibling tables with one row for a stock and session, in lookup order (ADR 0071 rule 1). Their columns join
 the catalog one by one, each when its lineage passes the point-in-time check (rule 5,
 :mod:`sigmarail_spec.lang.point_in_time`)."""
 
@@ -85,7 +85,7 @@ SCREENER_COMPONENTS: dict[str, tuple[str, ...]] = {
     ),
 }
 """Component table -> the fields of ``screener_price_tech_daily`` it stores (#1682): the one copy of
-the assignment. Every component is keyed by ``(ticker, date)``. A field keeps its public table, name,
+the assignment. Each table's key is its declared one (:func:`stock_key`). A field keeps its public table, name,
 prefix, meaning and look-back support. Only the SQL that reads it differs, so a saved document never
 changes. A component may hold other columns; only the fields named here are the screener's."""
 
@@ -94,7 +94,11 @@ SCREENER_COMPONENTS_ACTIVE = False
 
 _components_active: ContextVar[bool | None] = ContextVar("screener_components_active", default=None)
 
-_NOT_JOINED_KEYS = frozenset({"ticker", "date", "model_type", "created_at", "build_id"})
+STOCK_ID = "permaticker"
+"""The column that identifies a stock through its renames. It joins tables and is never a field an
+author can use, so no field list holds it (ADR 0071 rule 5)."""
+
+_NOT_JOINED_KEYS = frozenset({STOCK_ID, "ticker", "date", "model_type", "created_at", "build_id"})
 
 SCREENER_BASIS: dict[str, Basis] = {
     # As traded (Sharadar SEP/SFP closeunadj via daily_prices).
@@ -222,6 +226,28 @@ def screener_row_table() -> str:
     return SCREENER_CORE_TABLE if _reads_components() else SCREENER_TABLE
 
 
+def stock_key(table: str) -> str:
+    """The column that names a stock in ``table``'s declared key: ``permaticker``, or ``ticker``."""
+    return STOCK_ID if STOCK_ID in shipped_transforms().get(table, {}).get("key", ()) else "ticker"
+
+
+def screener_join_key(table: str) -> str:
+    """The stock column ``table`` is joined on to :func:`screener_row_table`, with ``date`` (ADR 0071 rule 4).
+
+    It is ``ticker`` while the present table's rows are read. With the component tables it is
+    ``permaticker``, and a table that does not declare ``(permaticker, date)`` as its key is refused:
+    joined by ticker, a renamed stock would lose the rows still under its former one.
+    """
+    if not _reads_components():
+        return "ticker"
+    for name in (screener_row_table(), table):
+        key = shipped_transforms().get(name, {}).get("key", [])
+        if list(key) != [STOCK_ID, "date"]:
+            raise RuntimeError(f"{name} can't be joined to the divided price tables: its key is "
+                               f"({', '.join(key)}) and must be ({STOCK_ID}, date)")
+    return STOCK_ID
+
+
 def screener_component(field: str) -> str | None:
     """The component joined to read a spine field, or ``None`` when :func:`screener_row_table` holds it."""
     if not _reads_components():
@@ -324,7 +350,8 @@ def screener_not_joined() -> dict[str, str]:
 def screener_field_tables() -> dict[str, str]:
     """``field -> table`` for every field of the ``screener`` source (ADR 0071 rule 2).
 
-    The lowering joins a sibling table, left on ``(ticker, date)``, only when a query reads
+    The lowering joins a sibling table, left on
+    :func:`screener_join_key` and ``date``, only when a query reads
     one of its fields.
     """
     return {spec.name: table for table, spec in _admitted()}
@@ -369,7 +396,7 @@ def screener_text() -> dict[str, tuple[str, str | None, str]]:
 def _sibling_spec(column: str, ch_type: str, description: str) -> FieldSpec | None:
     """A sibling column's field: dates and enums are text, ``DateTime`` is storage (rule 3)."""
     inner = _bare(ch_type)
-    if column in SCREENER_EXCLUDED or inner.startswith("DateTime"):
+    if column == STOCK_ID or column in SCREENER_EXCLUDED or inner.startswith("DateTime"):
         return None
     if inner == "Date" or inner.startswith("Enum8("):
         title, unit, definition = screener_text().get(column, ("", None, ""))
@@ -385,7 +412,7 @@ def _catalog_specs(columns: tuple[tuple[str, str, str], ...]) -> list[FieldSpec]
 
 
 def _spec(column: str, ch_type: str, description: str) -> FieldSpec | None:
-    if column in SCREENER_EXCLUDED:
+    if column == STOCK_ID or column in SCREENER_EXCLUDED:
         return None
     title, unit, definition = screener_text().get(column, ("", None, ""))
     # ADR 0082 rule 2: the title is the entity's plain title, the meaning its plain definition;
@@ -425,17 +452,20 @@ __all__ = [
     "SCREENER_STRINGS_AS_TEXT",
     "SCREENER_TABLE",
     "SCREENER_TABLE_PREFIXES",
+    "STOCK_ID",
     "clickhouse_result_type",
     "screener_catalog",
     "screener_columns",
     "screener_component",
     "screener_field_tables",
     "screener_held_out",
+    "screener_join_key",
     "screener_not_joined",
     "screener_row_table",
     "screener_sibling_columns",
     "screener_source_tables",
     "screener_text",
     "screener_text_columns",
+    "stock_key",
     "use_screener_components",
 ]

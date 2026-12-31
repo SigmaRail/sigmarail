@@ -3,6 +3,7 @@
 - **Status:** Accepted (2026-12-07, #407); rule 4 gains the `self_reach` declaration, accepted in [0126](0126-emas-leave-daily-and-weekly-metrics.md) rule 6 (first proposed in [0124](0124-ema-state-tables.md) rule 3); rule 9's chunk planning moves into SQL in [0127](0127-lineage-work-table.md)
 - **Amended:** 2026-12-21 ([#1327](https://github.com/SigmaRail/sigmarail/issues/1327)), Accepted (2026-12-21), in [0135](0135-warrants-and-rights-held-out.md). Rule 11: a gate reader takes one input it does not declare, the gate's shell days (rule 4); a missing recorded entry for it reads as none (rule 5); its pieces are read from the gate, not a loaded source (rule 8). Rule 12: for a reader of the ticker gate, rule 5's SQL hash covers the gate's definition and mapping seed, not its whole schema file; and one named re-key moves recorded hashes to that form where they match exactly, instead of a rebuild.
 - **Amended:** 2026-12-26 (owner, [#1443](https://github.com/SigmaRail/sigmarail/pull/1443#issuecomment-8096975162)), by [0142](0142-vendor-tables-keyed-by-permaticker.md), from each vendor table's re-key (its step 3): rule 3, a vendor table's row is hashed with the key list it has today (`ticker`, `date`…), not its stored table's new key, so a piece with no moved row keeps its fingerprint
+- **Amendment proposed:** 2026-12-30 (#1682), rules 5 and 7, **Proposed, not accepted**, for tables keyed by `permaticker`. The text is under "Proposed amendment" at the end.
 - **Date:** 2026-12-07
 - **Context doc:** [populate-lineage.md](../architecture/populate-lineage.md)
 - **Supersedes:** in [0031](0031-ticker-scoped-refresh.md), the detection table and "full history" refresh; in [0032](0032-refresh-from-action-date.md), rules 1, 2, 3 and 5. What stays: 0031's two grains; from 0032 rule 4, the test for which transforms are per-ticker and the `benchmarks` declaration; and 0032's price floors.
@@ -39,3 +40,12 @@ Today's plan compares SEP/SFP with `daily_metrics` once and guesses how far a ch
 - Every one of the 70 registered views must declare its lineage keys; 27 have no `grain` today. A view without them fails CI.
 - A view's SQL change rebuilds its whole history. Early cutoff limits how far the rebuild spreads. The one exception is 0135 rule 12's one-off re-key, under its preconditions.
 - CI tests: a split, a no-change restamp, a crash and rerun at each write step and each transform, a manual run, a rename orphan, and early cutoff on a date-grain table.
+
+## Proposed amendment (2026-12-30, #1682): tables keyed by permaticker
+
+- **Status:** Proposed, with [0142](0142-vendor-tables-keyed-by-permaticker.md) rule 8's.
+- **Need:** in such a table a renamed stock's rows keep their key, so deleting the old ticker's pieces would delete the stock's current rows.
+- **Cost:** a rename still rebuilds the stock's whole history, as today. One small check of repeated keys before each table's update.
+
+1. **Orphans** (adds to rule 5). Pieces are still planned by ticker, but rows are found, replaced and deleted by `permaticker`. An old ticker's leftover piece loses its state row, and deletes no row whose ID is still admitted under another ticker. The current ticker's pieces replace those rows. A row that then still has the old ticker is on a date the calculation no longer returns, and is deleted.
+2. **A checked copy to the new key** (adds to rule 7). Copying a table changes its view's SQL, which would make every piece stale. If no piece was stale before the copy, and the copied rows equal the old ones, the copy may record its pieces as current from the rows as stored, without calculating them. If any piece was stale, the copy is refused. Rows of a ticker that is no longer admitted are not copied; they are counted and named. The copy fails unless the next populate would then find nothing to calculate. That holds until `tickers` next changes: a view that takes the ID from `admitted_tickers` declares `tickers` as a source, and in a table tracked by date a change to it makes every date stale.

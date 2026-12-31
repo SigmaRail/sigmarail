@@ -9,7 +9,10 @@ A run cuts its work into batches of at most 250 stocks and one calendar year, ne
 and stores them in ``lineage_work`` before it writes anything. Each batch replaces its stocks' rows
 of that year by inserts (:mod:`sigmarail.replace_rows`) and is recorded as done after its deletion
 markers are in. A run that stopped is finished with ``--resume`` and its number: only batches not
-recorded are built, each from its start. A run that stopped while it was planned is refused.
+recorded are built, each from its start. A run that stopped while it was planned is refused, and so is
+one with a planned ticker that is no longer admitted or has another ``permaticker``: its batches name
+tickers, and a stock renamed since would be left out. Tickers admitted since then are printed: the run
+does not cover them.
 
 No statement may use more than ``--max-memory-gb``. A batch that would is run again with its stocks
 in twice as many parts. Each batch prints its rows, seconds and peak memory, and each table its
@@ -37,7 +40,15 @@ from .build_id import build_id_text
 from .config import create_shared_parser, process_shared_args
 from .fingerprints import quote_string
 from .replace_rows import replace_rows
-from .stock_key import STOCK_KEY, RepeatedRowError, refuse_repeated_rows, rows_of
+from .stock_key import (
+    NAMED,
+    STOCK_KEY,
+    OtherKeyError,
+    RepeatedRowError,
+    refuse_other_key,
+    refuse_repeated_rows,
+    rows_of,
+)
 from .transform_sql import TransformSpec, discover_transform_specs, output_columns, register_transform_view, view_call
 
 COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
@@ -52,7 +63,8 @@ MAX_TYPED = 1000
 UNAPPROVED_DAYS = 366
 ROUND = 1
 CAUSE = "manual"
-#: The cause and round of the row for each table that says all of the run's work is planned.
+#: Round 0 holds what a run was planned from: a row for each admitted ticker, whose cause ends in its
+#: ``permaticker``; then a row without a ticker for each table, which says all of its work is planned.
 PLANNED = "planned"
 PLANNED_ROUND = 0
 
@@ -190,6 +202,43 @@ def plan(client: Any, build: str, target: str, pieces: str, settings: Dict[str, 
         settings=settings)
 
 
+def record_admitted(client: Any, build: str, target: str) -> None:
+    """Keep the admitted tickers and their ``permaticker`` with the run, before it is planned."""
+    client.command(
+        f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) "
+        f"SELECT {quote_string(build)}, {quote_string(target)}, {PLANNED_ROUND}, 0, ticker, "
+        f"toDate(0), toDate(0), concat('{PLANNED} ', {STOCK_KEY}), toDate(0), toDate(0) FROM admitted_tickers")
+
+
+def refuse_changed_tickers(client: Any, build: str) -> List[str]:
+    """Raise when a ticker the run planned has another ``permaticker`` now, or none. Returns the tickers
+    admitted since it was planned, which it does not cover."""
+    run = f"build_id = {quote_string(build)}"
+    then = (f"SELECT ticker, substring(toString(cause), {len(PLANNED) + 2}) AS id FROM lineage_work FINAL "
+            f"WHERE {run} AND round = {PLANNED_ROUND} AND ticker != ''")
+    if not client.query(f"SELECT count() FROM ({then})").result_rows[0][0]:
+        raise FillError(f"run {build} has no record of the admitted tickers it was planned from, so a renamed "
+                        "stock could be left out: start a new run")
+    now = f"SELECT toString(ticker) AS ticker, {STOCK_KEY} AS id FROM admitted_tickers"
+    changed = client.query(f"""
+        SELECT planned.ticker, was.id, admitted.id, moved.ticker
+        FROM (SELECT DISTINCT ticker FROM lineage_work WHERE {run} AND round = {ROUND}) AS planned
+        LEFT ANY JOIN ({then}) AS was ON was.ticker = planned.ticker
+        LEFT ANY JOIN ({now}) AS admitted ON admitted.ticker = planned.ticker
+        LEFT ANY JOIN (SELECT * FROM ({now}) WHERE id != '') AS moved ON moved.id = was.id
+        WHERE was.id != admitted.id ORDER BY planned.ticker
+        SETTINGS join_use_nulls = 0""").result_rows
+    if changed:
+        said = [f"{ticker} ({STOCK_KEY} {was or 'none'}) "
+                + (f"now has {STOCK_KEY} {is_}" if is_ else f"is now {to}" if to else "is no longer admitted")
+                for ticker, was, is_, to in changed[:NAMED]]
+        more = f"; and {len(changed) - NAMED} more" if len(changed) > NAMED else ""
+        raise FillError(f"run {build} can't be resumed, because tickers it planned have changed since: "
+                        f"{'; '.join(said)}{more}. Start a new run")
+    return [row[0] for row in client.query(
+        f"SELECT ticker FROM ({now}) WHERE ticker NOT IN (SELECT ticker FROM ({then})) ORDER BY ticker").result_rows]
+
+
 def record_planned(client: Any, build: str, targets: Sequence[str]) -> None:
     """Record in one insert that every table's work is planned. Until then the run is refused: it
     could lack a table it was asked for, and nothing else would show that."""
@@ -197,7 +246,7 @@ def record_planned(client: Any, build: str, targets: Sequence[str]) -> None:
     client.command(
         f"INSERT INTO lineage_work ({lineage.WORK_COLUMNS}) "
         f"SELECT {quote_string(build)}, arrayJoin([{names}]), {PLANNED_ROUND}, 0, '', "
-        f"toDate(0), toDate(0), {quote_string(PLANNED)}, toDate(0), toDate(0)")
+        f"toDate(0), toDate(0), '{PLANNED}', toDate(0), toDate(0)")
 
 
 def stored_targets(client: Any, build: str) -> List[str]:
@@ -211,7 +260,7 @@ def stored_targets(client: Any, build: str) -> List[str]:
     # A run from before the record existed built its first batch only after planning every table.
     if not client.query(
             f"SELECT count() FROM lineage_work WHERE build_id = {quote_string(build)} "
-            f"AND (cause = {quote_string(PLANNED)} OR done_at > toDateTime64(0, 3, 'UTC'))").result_rows[0][0]:
+            f"AND ((round = {PLANNED_ROUND} AND ticker = '') OR done_at > toDateTime64(0, 3, 'UTC'))").result_rows[0][0]:
         raise FillError(f"run {build} stopped before all its work was planned: start a new run")
     return [target for target in COMPONENTS if target in found]
 
@@ -399,7 +448,9 @@ def memory_settings(gigabytes: float) -> Dict[str, Any]:
 
 
 def _checked_keys(client: Any, targets: Sequence[str], settings: Dict[str, Any]) -> Dict[str, Sequence[str]]:
-    """Each table's sort key, after checking that no two source rows share it."""
+    """Each table's sort key, after checking that it is the declared one and no two source rows share it."""
+    for target in targets:
+        refuse_other_key(client, target)
     keys = {target: fingerprints.table_shape(client, target)[0] for target in targets}
     for target, key in keys.items():
         refuse_repeated_rows(client, target, key, settings)
@@ -415,6 +466,9 @@ def run(args: argparse.Namespace, pop: Any) -> int:
             raise FillError("--resume takes the run's own tables and dates")
         build_id = args.resume
         _checked_keys(client, stored_targets(client, build_id_text(build_id)), settings)
+        if added := refuse_changed_tickers(client, build_id_text(build_id)):
+            print(f"Admitted since run {build_id} was planned, and not covered by it: {', '.join(added)}. "
+                  "Fill them with --tickers", flush=True)
     else:
         tickers = _selection(args)
         targets = [t for t in COMPONENTS if not args.table or t in args.table]
@@ -426,13 +480,16 @@ def run(args: argparse.Namespace, pop: Any) -> int:
                     f"SELECT uniqExact(no), uniqExact(ticker) FROM ({sql})", settings=settings).result_rows[0]
                 print(f"{target}: {count:,} batches, {stocks:,} stocks")
             return 0
+        if not any(client.query(f"SELECT count() FROM ({sql})", settings=settings).result_rows[0][0]
+                   for sql in pieces.values()):
+            raise FillError("no stock has a row to fill")
         build_id = pop.build_id
+        record_admitted(client, build_id_text(build_id), targets[0])
         for target, sql in pieces.items():
             plan(client, build_id_text(build_id), target, sql, settings)
-        planned = f"SELECT ticker FROM lineage_work WHERE build_id = {quote_string(build_id_text(build_id))}"
-        if not client.query(f"SELECT count() FROM ({planned})").result_rows[0][0]:
-            raise FillError("no stock has a row to fill")
         if args.tickers:
+            planned = (f"SELECT ticker FROM lineage_work WHERE build_id = {quote_string(build_id_text(build_id))} "
+                       f"AND round = {ROUND}")
             absent = client.query(f"SELECT ticker FROM ({tickers}) WHERE ticker NOT IN ({planned}) ORDER BY ticker")
             if absent.result_rows:
                 print(f"No rows for {', '.join(row[0] for row in absent.result_rows)}", flush=True)
@@ -459,7 +516,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except lineage.PopulateLockHeld as error:
         print(error, file=sys.stderr)
         return EXIT_LOCK_HELD
-    except (FillError, RepeatedRowError) as error:
+    except (FillError, OtherKeyError, RepeatedRowError) as error:
         print(error, file=sys.stderr)
         return 2
     return 0
