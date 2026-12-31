@@ -34,11 +34,21 @@ CREATE TABLE screener_price_tech_daily (ticker String, date Date, close Nullable
 CREATE TABLE daily_price_sequence (date Date, trade_day_num UInt32, build_id UInt64 DEFAULT 0)
   ENGINE = ReplacingMergeTree ORDER BY date;
 INSERT INTO daily_price_sequence (date, trade_day_num) VALUES ('2031-01-06', 1), ('2031-01-07', 2), ('2031-01-08', 3);
+CREATE TABLE screener_core_daily (permaticker String, ticker String, date Date, sector Nullable(String),
+  security_type String, lastupdated DateTime, is_deleted UInt8)
+  ENGINE = ReplacingMergeTree(lastupdated, is_deleted) ORDER BY (permaticker, date);
+CREATE TABLE screener_split_prices_daily (permaticker String, ticker String, date Date, close Nullable(Float64),
+  lastupdated DateTime, is_deleted UInt8)
+  ENGINE = ReplacingMergeTree(lastupdated, is_deleted) ORDER BY (permaticker, date);
 INSERT INTO screener_price_tech_daily VALUES
   ('X', '2031-01-06', 5, 'Tech', 'common_stock', now()), ('Y', '2031-01-06', 20, 'Tech', 'common_stock', now()),
   ('Z', '2031-01-06', NULL, 'Energy', 'common_stock', now()),
   ('X', '2031-01-07', 15, 'Tech', 'common_stock', now()), ('Y', '2031-01-07', 25, 'Tech', 'common_stock', now()),
   ('Z', '2031-01-07', 40, 'Energy', 'common_stock', now());
+INSERT INTO screener_core_daily SELECT concat('ID-', ticker), ticker, date, sector, security_type, lastupdated, 0
+  FROM screener_price_tech_daily;
+INSERT INTO screener_split_prices_daily SELECT concat('ID-', ticker), ticker, date, close, lastupdated, 0
+  FROM screener_price_tech_daily;
 """
 
 

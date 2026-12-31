@@ -73,6 +73,21 @@ def _seed_reference_screener(ch: dict) -> None:
     rows = ", ".join(f"('SPY', '{day}', '2024-12-06 00:00:00')" for day in BARS)
     # The capture counts members without a point-in-time classification (ADR 0047).
     clickhouse(ch, f"INSERT INTO {DATABASE}.screener_price_tech_daily (ticker, date, lastupdated) VALUES {rows}")
+    # The main table of the divided screener (#1682): the one this strategy's query reads.
+    clickhouse(
+        ch,
+        f"""CREATE TABLE {DATABASE}.screener_core_daily (
+            permaticker String, ticker String, date Date, lastupdated DateTime,
+            classification_pit Bool DEFAULT false, is_deleted UInt8 DEFAULT 0
+        ) ENGINE = ReplacingMergeTree(lastupdated, is_deleted) ORDER BY (permaticker, date)""",
+    )
+    clickhouse(ch, f"""INSERT INTO {DATABASE}.screener_core_daily (permaticker, ticker, date, lastupdated)
+        SELECT 'ID-SPY', ticker, date, lastupdated FROM {DATABASE}.screener_price_tech_daily""")
+    # Its load records, as a fill writes them: one for each day it holds.
+    schema = (Path(__file__).resolve().parents[1] / "src/sigmarail/sql/schema/211-schema-build_state.sql").read_text()
+    clickhouse(ch, schema.replace("EXISTS build_state", f"EXISTS {DATABASE}.build_state").rstrip().rstrip(";"))
+    clickhouse(ch, f"""INSERT INTO {DATABASE}.build_state (`table`, kind, period_start, period_end, fp)
+        SELECT 'screener_core_daily', 'date', date, date, 1 FROM {DATABASE}.screener_core_daily""")
 
 
 def test_spy_buy_and_hold_case_1_in_lean(pytestconfig, sigmarail_clickhouse_service, tmp_path):

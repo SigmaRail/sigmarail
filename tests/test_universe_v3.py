@@ -380,12 +380,12 @@ def _history_rows() -> dict[str, list[dict]]:
 
 @pytest.fixture
 def history_seeded(global_client):
-    table = "screener_price_tech_daily"
+    from tests.support.screener_rows import delete_screener_rows, insert_screener_rows
+
     tickers = list(_history_rows())
 
     def clear():
-        global_client.command(f"ALTER TABLE {table} DELETE WHERE ticker IN %(t)s SETTINGS mutations_sync = 2",
-                              parameters={"t": tickers})
+        delete_screener_rows(global_client, "ticker IN %(t)s", {"t": tickers})
 
     clear()
     data = []
@@ -394,8 +394,8 @@ def history_seeded(global_client):
             # The raw close equals the split-adjusted one: these synthetic series never split.
             data.append((ticker, day, "common_stock", row["close"], row["close"], row["highadj"],
                          row["breakout_signal"], datetime(2031, 3, 14, 18, 0)))
-    global_client.insert(table, data, column_names=["ticker", "date", "security_type", "close", "closeunadj",
-                                                    "highadj", "breakout_signal", "lastupdated"])
+    insert_screener_rows(global_client, ["ticker", "date", "security_type", "close", "closeunadj",
+                                         "highadj", "breakout_signal", "lastupdated"], data)
     yield global_client
     clear()
 

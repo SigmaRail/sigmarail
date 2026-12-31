@@ -334,13 +334,14 @@ def sigmarail_test_database(request, pytestconfig, sigmarail_clickhouse_service)
                 client.close()
                 pytest.fail("Could not load generated synthetic source fixtures")
             populator = DataPopulator()
-            if not populator.populate_metrics(
-                start_date=os.environ.get("SIGMARAIL_TEST_POPULATE_START", "2021-01-01"),
-                end_date=os.environ.get("SIGMARAIL_TEST_POPULATE_END", "2024-12-31"),
-                metrics_to_process=["all"],
-            ):
+            start = os.environ.get("SIGMARAIL_TEST_POPULATE_START", "2021-01-01")
+            end = os.environ.get("SIGMARAIL_TEST_POPULATE_END", "2024-12-31")
+            if not populator.populate_metrics(start_date=start, end_date=end, metrics_to_process=["all"]):
                 client.close()
                 pytest.fail("Could not populate the shared sigmarail_test baseline")
+            from sigmarail.testing.component_tables import fill_component_tables
+
+            fill_component_tables(start, end)
             if cache_root:
                 save(client, "sigmarail_test", cache_root, snapshot)
                 print(f"Saved synthetic test database snapshot {snapshot}", flush=True)

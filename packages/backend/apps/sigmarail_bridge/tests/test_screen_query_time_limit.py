@@ -256,8 +256,10 @@ def test_universe_history_across_threads_stops_at_the_request_deadline(user, ten
     class _SlowClient(_RecordingClient):
         def query(self, sql, parameters=None):
             queries.append(sql)
-            clock[0] += 3  # every session query takes 3 s
-            return SimpleNamespace(result_rows=[], column_names=[])
+            clock[0] += 3  # every query takes 3 s
+            loaded = sql.startswith("SELECT DISTINCT date FROM ")  # the days a table has: every session (#1682)
+            return SimpleNamespace(result_rows=[(date.fromisoformat(d),) for d in sessions] if loaded else [],
+                                   column_names=[])
 
     sessions = [f"2026-01-{day:02d}" for day in range(1, 31)]
     with (

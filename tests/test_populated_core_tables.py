@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 LINEAGE = json.loads((ROOT / "spec/lineage-manifest.json").read_text(encoding="utf-8"))
 ON_HOLD = {"screener_vcp_pivot_daily", "screener_core_daily", "screener_split_prices_daily",
@@ -21,6 +23,20 @@ def test_all_active_derived_tables_have_populated_rows(global_client) -> None:
     assert ON_HOLD <= derived
     empty = sorted(table for table in derived - ON_HOLD if _count(global_client, table) == 0)
     assert not empty, f"Active derived tables are empty after sigmarail-populate: {empty}"
+
+
+@pytest.mark.parametrize("table", ["screener_core_daily", "screener_split_prices_daily", "daily_total_return"])
+def test_the_divided_price_tables_hold_every_stock_and_day_and_record_the_days_as_loaded(global_client, table) -> None:
+    """Every ``screener`` query reads them, and a session's capture needs its day recorded (#1682)."""
+    def pairs(name: str) -> set:
+        return set(global_client.query(f"SELECT ticker, date FROM {name} FINAL").result_rows)
+
+    held = pairs(table)
+    assert pairs("screener_price_tech_daily") <= held
+    recorded = global_client.query(
+        "SELECT period_start FROM build_state FINAL WHERE `table` = {t:String} AND kind = 'date'",
+        parameters={"t": table}).result_rows
+    assert {day for day, in recorded} == {day for _, day in held}
 
 
 def test_only_documented_source_fixtures_are_empty(global_client) -> None:

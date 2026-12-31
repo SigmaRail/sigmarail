@@ -39,7 +39,14 @@ MARKET = {
 
 
 class _Client:
+    """Every table of the screener holds a row on each of ``loaded``."""
     closed = 0
+    loaded = tuple(ROWS)
+
+    def query(self, sql, parameters):
+        assert sql.startswith("SELECT DISTINCT date FROM "), sql
+        days = [date.fromisoformat(d) for d in self.loaded]
+        return SimpleNamespace(result_rows=[(d,) for d in days if parameters["first"] <= d <= parameters["last"]])
 
     def close(self):
         _Client.closed += 1
@@ -112,7 +119,8 @@ def test_a_once_rule_is_refused_with_its_reason():
 
 def test_a_window_over_260_sessions_is_refused():
     many = [date.fromordinal(date(2024, 1, 1).toordinal() + i).isoformat() for i in range(261)]
-    with patch("sigmarail.universe_v3_results.sessions_between", lambda s, e, client: many):
+    with (patch("sigmarail.universe_v3_results.sessions_between", lambda s, e, client: many),
+          patch.object(_Client, "loaded", tuple(many))):
         result = universe_after_rules(example("trend-template-breakout"), many[0], many[-1], client_factory=_Client)
     assert result["refused"]["reason"] == TOO_LONG
 
