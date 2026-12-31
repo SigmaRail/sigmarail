@@ -29,9 +29,12 @@ def test_all_active_derived_tables_have_populated_rows(global_client) -> None:
 def test_the_divided_price_tables_hold_every_stock_and_day_and_record_the_days_as_loaded(global_client, table) -> None:
     """Every ``screener`` query reads them, and a session's capture needs its day recorded (#1682)."""
     def pairs(name: str) -> set:
-        return set(global_client.query(f"SELECT ticker, date FROM {name} FINAL").result_rows)
+        """The admitted stocks' rows; other tests leave rows of invented tickers in the shared database."""
+        return set(global_client.query(
+            f"SELECT ticker, date FROM {name} FINAL WHERE ticker IN (SELECT ticker FROM admitted_tickers)").result_rows)
 
     held = pairs(table)
+    assert held
     assert pairs("screener_price_tech_daily") <= held
     recorded = global_client.query(
         "SELECT period_start FROM build_state FINAL WHERE `table` = {t:String} AND kind = 'date'",
