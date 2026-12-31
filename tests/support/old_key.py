@@ -1,7 +1,7 @@
 """The packaged schema files as they were before ``sigmarail.key_copy`` wrote the new key (#1682).
 
-A finished copy of a table commits its schema file with the key ``(permaticker, date)``. The copy's tests start
-from the old key, so they read the files through ``old_key_schema``, whichever tables are committed already.
+A finished copy of a table commits its schema file with ``permaticker`` for ``ticker`` in the key. The copy's
+tests start from the old key, so they read the files through ``old_key_schema``, whichever tables are committed already.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ FILES = {table: next(SCHEMA.glob(f"*-schema-{table}.sql")) for table in key_copy
 
 
 def old_key_text(text: str) -> str:
-    """``text`` with the key ``(ticker, date)``; a file that still has it is returned as it is."""
-    if "\nORDER BY (permaticker, date)\n" not in text:
+    """``text`` with ``ticker`` in the key; a file that still has it is returned as it is."""
+    if "\nORDER BY (permaticker, date" not in text:
         return text
 
     def config(match: re.Match) -> str:
@@ -29,8 +29,8 @@ def old_key_text(text: str) -> str:
 
     for pattern, replacement in (
         (r"(?m)^    `permaticker` String COMMENT .*\n", ""),
-        (r"(?m)^    `ticker` String COMMENT '.*',$", "    `ticker` String COMMENT 'Stock ticker symbol',"),
-        (r"(?m)^ORDER BY \(permaticker, date\)$", "ORDER BY (ticker, date)"),
+        (r"(?m)^    `ticker` (.*) COMMENT '.*',$", r"    `ticker` \1 COMMENT 'Stock ticker symbol',"),
+        (r"(?m)^ORDER BY \(permaticker, date", "ORDER BY (ticker, date"),
         (r"(?m)^    `permaticker`,\n", ""),
         (r"(?m)^COMMENT '(\{.*\})'$", config),
         (r"(?m)^    t\.permaticker AS permaticker,\n", ""),
@@ -42,13 +42,13 @@ def old_key_text(text: str) -> str:
 
 
 def keyed_text(table: str, key: str) -> str:
-    """The table's schema file keyed by ``(key, date)``, whichever key the committed file has."""
+    """The table's schema file keyed by ``key`` and the date, whichever key the committed file has."""
     old = old_key_text(FILES[table].read_text(encoding="utf-8"))
     return {"ticker": old, "permaticker": key_copy.rekeyed(old)}[key]
 
 
 def old_key_schema(folder: Path) -> Path:
-    """A copy of the schema folder in which the four tables have the old key."""
+    """A copy of the schema folder in which the five tables have the old key."""
     shutil.copytree(SCHEMA, folder)
     for file in FILES.values():
         (folder / file.name).write_text(old_key_text(file.read_text()))
