@@ -513,8 +513,9 @@ def build(populator, tickers: Sequence[str], start: date, end: date, approved: O
     """Record the events of ``tickers``, then replace their ``daily_total_return`` rows in the range.
 
     The rows are written as the screener's component tables are (:mod:`sigmarail.component_fill`):
-    batches of at most 250 stocks and one year, by inserts only. Like them it records nothing in
-    ``build_state``, so the first populate after the table comes off hold builds it again.
+    batches of at most 250 stocks and one year, by inserts only. It records no pieces in ``build_state``,
+    so the first populate after the table comes off hold builds it again. A day recorded as loaded gets
+    its date piece again from the new rows; ``component_fill --record-dates`` records a day first.
     """
     client = component_fill.Meter(populator.client)
     settings = {**populator._populate_query_settings(), **component_fill.memory_settings(MAX_MEMORY_GB)}
@@ -541,6 +542,7 @@ def build(populator, tickers: Sequence[str], start: date, end: date, approved: O
         component_fill.plan(populator.client, run, TARGET, pieces, settings)
         rows = markers = 0
         parts = 1
+        before = component_fill.recorded_days(populator.client, TARGET)
         for batch in component_fill.batches(populator.client, run, TARGET, done=False):
             done = component_fill.fill_batch(populator.client, spec, batch, build_id, settings, parts)
             parts = done.parts
@@ -548,6 +550,7 @@ def build(populator, tickers: Sequence[str], start: date, end: date, approved: O
             memory.append(done.memory)
             print(f"  {batch.start} to {batch.end}, {batch.tickers} stocks: {done.rows:,} rows, "
                   f"{done.markers:,} markers, {done.seconds:.1f} s, {done.memory / 1e6:,.0f} MB", flush=True)
+        component_fill.renew_days(populator, TARGET, before, settings)
     return {"events": events, "rows": rows, "markers": markers, "memory": max(memory)}
 
 
