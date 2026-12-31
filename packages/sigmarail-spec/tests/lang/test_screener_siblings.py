@@ -123,7 +123,7 @@ def test_each_table_declares_its_key():
     keys = {name: transform["key"] for name, transform in shipped_transforms().items()}
     assert keys["screener_price_tech_daily"] == ["ticker", "date"]
     assert keys["screener_core_daily"] == keys["screener_split_prices_daily"] == ["permaticker", "date"]
-    assert keys["screener_forecast_models_daily"] == ["ticker", "date", "model_type"]
+    assert keys["screener_forecast_models_daily"] == ["permaticker", "date", "model_type"]
     assert keys["screener_vcp_pivot_daily"] == ["date", "ticker"]
     assert (stock_key("screener_core_daily"), stock_key("screener_vcp_pivot_daily")) == ("permaticker", "ticker")
 

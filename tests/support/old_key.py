@@ -38,7 +38,8 @@ def old_key_text(text: str) -> str:
     ):
         text, count = re.subn(pattern, replacement, text)
         assert count == 1, pattern
-    return text
+    # Only the forecast view joins a second table by date, so only there does the new key alias the date.
+    return re.sub(r"(?m)^    f\.date AS date,$", "    f.date,", text)
 
 
 def keyed_text(table: str, key: str) -> str:

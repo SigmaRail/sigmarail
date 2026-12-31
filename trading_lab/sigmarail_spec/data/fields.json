@@ -23771,6 +23771,25 @@
       "type": "LowCardinality(String)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_forecast_models_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_forecast_models_daily.permaticker",
+      "table": "screener_forecast_models_daily",
+      "type": "String"
+    },
+    {
       "column": "target_price_15x",
       "description": "Graham 15x Fair Value target price based on forward EPS",
       "id": "sigmarail.field.screener_forecast_models_daily.target_price_15x.target_price_15x",
@@ -23810,7 +23829,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_forecast_models_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

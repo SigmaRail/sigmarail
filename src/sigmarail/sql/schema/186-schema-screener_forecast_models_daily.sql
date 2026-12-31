@@ -11,7 +11,8 @@
 
 CREATE TABLE IF NOT EXISTS screener_forecast_models_daily
 (
-    `ticker` LowCardinality(String) COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` LowCardinality(String) COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Point-in-time calculation date',
     `model_type` LowCardinality(String) DEFAULT 'historical_cagr_3y' COMMENT 'Forecast model methodology identifier',
     `growth_rate_pct` Float32 COMMENT 'Estimated annual fundamental growth rate percentage (clamped between -20% and +35% max)',
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS screener_forecast_models_daily
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date, model_type)
+ORDER BY (permaticker, date, model_type)
 SETTINGS index_granularity = 8192;
 
 -- Managed transform view for target: screener_forecast_models_daily
@@ -51,6 +52,7 @@ SETTINGS index_granularity = 8192;
 DROP VIEW IF EXISTS xform_screener_forecast_models_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_forecast_models_daily (
+    `permaticker`,
     ticker,
     date,
     model_type,
@@ -65,11 +67,12 @@ CREATE VIEW IF NOT EXISTS xform_screener_forecast_models_daily (
     valuation_spread_pct,
     valuation_status
 )
-COMMENT '{"order":129,"target":"screener_forecast_models_daily","sources":["screener_fundamentals_daily","screener_price_tech_daily"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_fundamentals_daily":["ticker","mrt_roe","mrt_epsdil","ary_eps_growth_3y_cagr"],"screener_price_tech_daily":["close"]}}'
+COMMENT '{"order":129,"target":"screener_forecast_models_daily","sources":["screener_fundamentals_daily","screener_price_tech_daily","admitted_tickers"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_fundamentals_daily":["ticker","mrt_roe","mrt_epsdil","ary_eps_growth_3y_cagr"],"screener_price_tech_daily":["close"],"admitted_tickers":["permaticker","ticker"]}}'
 AS
 SELECT
-    f.ticker,
-    f.date,
+    t.permaticker AS permaticker,
+    f.ticker AS ticker,
+    f.date AS date,
     'historical_cagr_3y' AS model_type,
     round(
         least(
@@ -121,5 +124,6 @@ SELECT
     ) AS valuation_status
 FROM screener_fundamentals_daily f FINAL
 INNER JOIN screener_price_tech_daily p FINAL ON f.ticker = p.ticker AND f.date = p.date
+INNER JOIN admitted_tickers AS t ON f.ticker = t.ticker
 WHERE f.mrt_epsdil > 0 AND p.close > 0
   AND f.date BETWEEN toDate({chunk_start_date:String}) AND toDate({chunk_end_date:String});
