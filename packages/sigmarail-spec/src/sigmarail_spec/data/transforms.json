@@ -5403,7 +5403,8 @@
         "screener_fundamentals_daily": [
           "ary_eps_growth_3y_cagr",
           "mrt_epsdil",
-          "mrt_roe"
+          "mrt_roe",
+          "ticker"
         ],
         "screener_price_tech_daily": [
           "close"
@@ -5411,7 +5412,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/186-schema-screener_forecast_models_daily.sql",
-      "sql_sha256": "e34b317686a664ac5ef61c9947e670bd8c1071d39e91b052930aaf611f1ba73c",
+      "sql_sha256": "54971826d0819271bcb0ab8dc422ebd33d98353f57b3635a7fbbacae0f463757",
       "target": "screener_forecast_models_daily",
       "view": "xform_screener_forecast_models_daily"
     },

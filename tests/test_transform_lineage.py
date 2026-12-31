@@ -384,7 +384,7 @@ def check_declared_reads(
         f"{p}={_param_literal(PARAM_SAMPLES[p], spec.param_types.get(p))}" for p in spec.param_names
     )
     try:
-        if "admitted_tickers" in (spec.body or ""):
+        if "admitted_tickers" in (spec.body or "") and "admitted_tickers" not in spec.sources:
             narrowed.command(gate_view_ddl())
         # A view without parameters is analysed when it is created.
         narrowed.command(spec.create_ddl)

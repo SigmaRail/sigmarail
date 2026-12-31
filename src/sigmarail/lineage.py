@@ -293,7 +293,7 @@ class SourceInput:
     #: The source has (ticker, period) pieces, however it is read: they make the expected pieces
     #: of a per-ticker transform, also when it reads the source ``by: date``.
     ticker_pieces: bool = False
-    #: An input and nothing more (the gate's shell days, ADR 0135 rule 11): its pieces make no
+    #: An input and nothing more (the gate's shell days and IDs, ADR 0135 rule 11): its pieces make no
     #: piece of the node expected, and a piece recorded without it reads as recorded with none.
     input_only: bool = False
 
@@ -309,6 +309,11 @@ def source_inputs(client, node: Node, kinds: Mapping[str, Set[str]]) -> List[Sou
     """The pieces each source contributes to a node's inputs (populate-lineage.md §3)."""
     result = []
     for source in node.sources:
+        if source == ticker_gate.GATE_VIEW:
+            # A view that declares the gate takes its IDs by date; the shell days are added below.
+            result.append(SourceInput(
+                fpm.ADMITTED_IDS, "all" if node.kind == "table" else "date", "date", input_only=True))
+            continue
         read = node.lineage.reads.get(source)
         have = kinds.get(source, set())
         if node.per_ticker and not (read and read.by_date) and "ticker_period" in have:
@@ -1207,9 +1212,10 @@ def drop_unscheduled_state(client, keep: Iterable[str], log: Callable[[str], Non
     """Delete the state rows of tables not in ``keep``: the scheduled targets, their sources and the
     tables on hold, whose rows and state stay as they are.
 
-    The ticker gate's shell-day pieces are kept: no transform declares them (ADR 0135 rule 11).
+    The ticker gate's shell days and IDs by date are kept: no transform declares them by these
+    names (ADR 0135 rule 11).
     """
-    keep = set(keep) | {ticker_gate.GATE_VIEW}  # the gate's shell days (ADR 0135 rule 11)
+    keep = set(keep) | {ticker_gate.GATE_VIEW, fpm.ADMITTED_IDS}
     stored = [row[0] for row in client.query("SELECT DISTINCT `table` FROM build_state").result_rows]
     gone = sorted(t for t in stored if t not in keep)
     if gone:
