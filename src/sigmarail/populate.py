@@ -2228,36 +2228,14 @@ class DataPopulator:
             if hook:
                 hook("rebuild_swap", node, None)
             self._note_screener_rewrite(table, first.isoformat())
-            # 5. The swap. The old state goes first: old state must never describe new rows.
-            client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(table)}")
-            error = None
-            try:
-                client.command(f"EXCHANGE TABLES {q(table)} AND {q(new)}")
-            except Exception as exc:  # it may have applied all the same: the UUIDs say
-                logger.exception("EXCHANGE TABLES for %s raised", table)
-                error = exc
-            said = f" ClickHouse said: {populate_retry.first_line(error)}" if error else ""
-            now = (self._table_uuid(client, table), self._table_uuid(client, new))
-            if now == (old_uuid, new_uuid):
-                log(f"❌ {table}: the swap failed, so the old table is still in use, but its build state "
-                    f"was already cleared and the next populate would build all of it again. Run the "
-                    f"rebuild again.{said}")
-                return False
-            if now != (new_uuid, old_uuid):
-                log(f"❌ {table}: the swap may not have finished, so {table} and {new} are both kept and "
-                    f"the build state is cleared. Check which one holds the new rows before rebuilding "
-                    f"again.{said}")
+            # 5. The swap.
+            done = self._swap_in(client, table, old_uuid, new_uuid, log)
+            if done is None:
                 new_uuid = None  # drop nothing
+            if not done:
                 return False
             swapped.append(table)
-            try:
-                client.command(f"DROP TABLE IF EXISTS {q(before)}")
-                client.command(f"RENAME TABLE {q(new)} TO {q(before)}")
-                log(f"🔁 {table}: swapped in; the old rows are in {before}")
-            except Exception as exc:
-                logger.exception("Keeping the old rows of %s", table)
-                log(f"⚠️ {table}: swapped in, but the old rows stay in {new}, not {before}. "
-                    f"ClickHouse said: {populate_retry.first_line(exc)}")
+            self._keep_old_rows(client, table, log)
         except _RebuildStopped:
             log(f"❌ {table}: the rebuild stopped; the table and its build state are unchanged.")
             return False
@@ -2285,6 +2263,47 @@ class DataPopulator:
             return False
         log(f"✅ {table}: rebuilt and recorded")
         return True
+
+    def _swap_in(self, client, table: str, old_uuid: str, new_uuid: str, log,
+                 again: str = "Run the rebuild again.") -> bool | None:
+        """Exchange ``table`` with its ``_rebuild`` table: True once the new rows are in use, False
+        when the old ones still are, None when the UUIDs show neither.
+
+        The old state goes first: old state must never describe new rows."""
+        q = fingerprints.quote_identifier
+        new = f"{table}{self.REBUILD_SUFFIX}"
+        client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(table)}")
+        error = None
+        try:
+            client.command(f"EXCHANGE TABLES {q(table)} AND {q(new)}")
+        except Exception as exc:  # it may have applied all the same: the UUIDs say
+            logger.exception("EXCHANGE TABLES for %s raised", table)
+            error = exc
+        said = f" ClickHouse said: {populate_retry.first_line(error)}" if error else ""
+        now = (self._table_uuid(client, table), self._table_uuid(client, new))
+        if now == (old_uuid, new_uuid):
+            log(f"❌ {table}: the swap failed, so the old table is still in use, but its build state "
+                f"was already cleared and the next populate would build all of it again. {again}{said}")
+            return False
+        if now != (new_uuid, old_uuid):
+            log(f"❌ {table}: the swap may not have finished, so {table} and {new} are both kept and "
+                f"the build state is cleared. Check which one holds the new rows before rebuilding "
+                f"again.{said}")
+            return None
+        return True
+
+    def _keep_old_rows(self, client, table: str, log) -> None:
+        """After the swap, ``<table>_rebuild`` holds the old rows: name it ``<table>_before_rebuild``."""
+        q = fingerprints.quote_identifier
+        new, before = f"{table}{self.REBUILD_SUFFIX}", f"{table}{self.BEFORE_REBUILD_SUFFIX}"
+        try:
+            client.command(f"DROP TABLE IF EXISTS {q(before)}")
+            client.command(f"RENAME TABLE {q(new)} TO {q(before)}")
+            log(f"🔁 {table}: swapped in; the old rows are in {before}")
+        except Exception as exc:
+            logger.exception("Keeping the old rows of %s", table)
+            log(f"⚠️ {table}: swapped in, but the old rows stay in {new}, not {before}. "
+                f"ClickHouse said: {populate_retry.first_line(exc)}")
 
     def _drop_rebuild_leftovers(self, client, view: str, new: str, new_uuid: str | None) -> None:
         """Drop the rebuild's view, and ``new`` only while it is still the table this rebuild

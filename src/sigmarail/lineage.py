@@ -1414,7 +1414,7 @@ class Driver:
         what the staleness query found, the round after it the planned chunks. Python reads
         only one summary row per chunk.
         """
-        if node.markers:
+        if node.markers or list(node.keys) == [STOCK_KEY, "date"]:
             refuse_repeated_rows(self.client, node.target, node.keys, self.settings)
         inputs = self._inputs(node)
         date_ranges: List[Tuple[date, date]] = []
