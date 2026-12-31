@@ -46,6 +46,9 @@ have held the old symbol since the company's first price, and the vendor must
 not have sent the new symbol before the rename date. The log row then names the
 permaticker as its evidence instead of an ACTIONS row.
 
+A run moves such a rename only when ``--renames`` names it. The daily load, and
+``--apply`` without ``--renames``, report it with the rows it would move.
+
 A rename that fails a check moves nothing and is reported with the check.
 The default run is a dry run that only reads.
 """
@@ -158,6 +161,8 @@ APPLIED = "applied"
 REFUSED = "refused"
 NOTHING_TO_MOVE = "nothing_to_move"
 ALREADY_APPLIED = "already_applied"
+# It passes its checks, but only a shared permaticker shows it: a run moves it only when --renames names it.
+NEEDS_NAMING = "needs_naming"
 
 # Refusal checks, as reported.
 NO_TICKERS_ROW = "no_tickers_row"
@@ -1014,7 +1019,35 @@ class PriceRenamer:
         self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None,
         only: Optional[Set[Tuple[str, str]]] = None,
     ) -> List[RenameResult]:
-        """Plan or apply the renames. ``only`` keeps the run to these (old, new) pairs, and adds no linked rename."""
+        """Plan or apply the renames. ``only`` keeps the run to these (old, new) pairs, and adds no linked rename.
+
+        Without ``only``, a rename ACTIONS doesn't list is checked and reported, and never moved.
+        """
+        if only is not None:
+            return self._run(renames, tickers=tickers, only=only)
+        known = list(renames if renames is not None else self.distinct_renames())
+        results = self._run([r for r in known if not r.permaticker], tickers=tickers)
+        return results + self._report_unlisted(known, tickers)
+
+    def _report_unlisted(self, renames: Sequence[Rename], tickers: Optional[Set[str]]) -> List[RenameResult]:
+        """What a run that names them would do with the renames ACTIONS doesn't list. It only reads."""
+        named = chain_symbols(renames, tickers) if tickers else None
+        unlisted = {r for r in renames if r.permaticker and (named is None or {r.old, r.new} & named)}
+        if not unlisted:
+            return []
+        reader = PriceRenamer(self.client, tables=self.tables, settings=self.settings)
+        found = reader._run(renames, tickers={symbol for r in unlisted for symbol in (r.old, r.new)})
+        results = [r for r in found if r.rename in unlisted]
+        for result in results:
+            # ``detail`` on a logged one: a stopped run left its backed-up rows under the old symbol.
+            if result.status == APPLIED or (result.status == ALREADY_APPLIED and result.detail):
+                result.status = NEEDS_NAMING
+        return results
+
+    def _run(
+        self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None,
+        only: Optional[Set[Tuple[str, str]]] = None,
+    ) -> List[RenameResult]:
         if self.apply:
             ensure_tables(self.client, self.tables)
             # An earlier run's DELETE may still be removing rows.
@@ -1439,10 +1472,23 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         refused = [r for r in results if r.status == REFUSED]
-        for r in refused[:limit]:
+        # Each one ACTIONS doesn't list is a person's decision, so those are never cut short.
+        shown = refused[:limit] + [r for r in refused[limit:] if r.rename.permaticker]
+        for r in shown:
             lines.append(f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): {r.check}: {r.detail}")
-        if len(refused) > limit:
-            lines.append(f"  ... {len(refused) - limit} more; --report FILE writes every result, or raise --limit")
+        if len(refused) > len(shown):
+            lines.append(f"  ... {len(refused) - len(shown)} more; --report FILE writes every result, or raise --limit")
+    unnamed = [r for r in results if r.status == NEEDS_NAMING]
+    if unnamed:  # never cut short: a person decides on each one
+        lines.append(
+            f"Not moved, because ACTIONS doesn't list the rename and only TICKERS shows it: {len(unnamed)}. "
+            "Check each one, then move it with sigmarail-price-renames --renames OLD:NEW --apply"
+        )
+        for r in unnamed:
+            lines.append(
+                f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}), permaticker {r.rename.permaticker}: "
+                + (r.detail or f"would move {len(r.moved)} row(s) and remove {len(r.superseded)} superseded")
+            )
     if done:
         lines.append("Largest moves:")
         for r in sorted(done, key=lambda r: len(r.moved), reverse=True)[:limit]:
@@ -1461,7 +1507,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.price_adjustment import AdjustmentError, check_joins, check_open, finish_open_runs, price_writer
 
     parser = argparse.ArgumentParser(
-        description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
+        description=(
+            "Apply renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply. A rename that ACTIONS "
+            "doesn't list is only reported, unless --renames names it."
+        ),
         parents=[create_shared_parser()],
     )
     parser.add_argument(
@@ -1477,7 +1526,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     limit = parser.add_mutually_exclusive_group()
     limit.add_argument("--tickers", nargs="+", help="Only renames involving these symbols, and those linked to them")
-    limit.add_argument("--renames", nargs="+", metavar="OLD:NEW", help="Only these renames, and no linked one")
+    limit.add_argument("--renames", nargs="+", metavar="OLD:NEW", help=(
+        "Only these renames, and no linked one. A rename that ACTIONS doesn't list moves only when it is named here"
+    ))
     parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
     parser.add_argument("--limit", type=int, default=25, help="Rows per section in the printed report")
     args = parser.parse_args(argv)

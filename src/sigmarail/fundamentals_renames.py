@@ -22,7 +22,9 @@ copies the rows; Python only holds the list of renames.
 
 A rename ACTIONS doesn't list, which ``price_renames.shared_permaticker_renames``
 finds in TICKERS, takes the same path as if ACTIONS had filed it, and its log rows
-name the shared permaticker. Move its prices first: the next TICKERS load can
+name the shared permaticker. It moves only when ``--renames`` names it: the daily
+load, and ``--apply`` without ``--renames``, report it with the rows it would move.
+Move its prices first: the next TICKERS load can
 remove that evidence, and then only the price move log still has it.
 
 Without ``--apply`` nothing is written. ``--apply`` moves only what an approved
@@ -43,6 +45,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 from sigmarail.ch_deletes import delete_and_wait
 from sigmarail.price_renames import (
     APPLIED,
+    NEEDS_NAMING,
     NOTHING_TO_MOVE,
     REFUSED,
     NamedRenameError,
@@ -1297,7 +1300,38 @@ class FundamentalsRenamer:
         With ``approved`` (``read_approved``) only renames whose rows are the approved ones
         pass, and each one left says why (``left``). Without it, as in the daily load, the
         checks alone decide. ``only`` keeps the run to these (old, new) pairs, and adds no linked rename.
+        Without ``only``, a rename ACTIONS doesn't list is checked and reported, and never moved.
         """
+        self._unlisted = None  # a load may have changed TICKERS or the prices since
+        shared = {_key(r): r for r in self._shared_renames()} if only is None else {}
+        if not shared:
+            return self._run(tickers=tickers, approved=approved, only=only)
+        if approved is not None:
+            pairs = {(r.old, r.new) for r in shared.values()}
+            approved = {key: entry for key, entry in approved.items() if key[1:] not in pairs}
+        listed = FundamentalsRenamer(
+            self.client, apply=self.apply, settings=self.settings, tables=self.tables, today=self.today, unlisted=False,
+        )._run(tickers=tickers, approved=approved)
+        return self._report_unlisted(shared, listed, tickers)
+
+    def _report_unlisted(
+        self, shared: Mapping[Key, Rename], listed: Sequence[FundamentalsResult], tickers: Optional[Set[str]],
+    ) -> List[FundamentalsResult]:
+        """``listed``, and what a run that names them would do with the ``shared`` renames. It only reads."""
+        reader = FundamentalsRenamer(self.client, settings=self.settings, tables=self.tables, today=self.today)
+        symbols = tickers or {symbol for r in shared.values() for symbol in (r.old, r.new)}
+        found = [r for r in reader._run(tickers=symbols) if _key(r.rename) in shared]
+        checked = {_key(r.rename) for r in found}
+        # The run over the listed ones doesn't know a shared one that is logged, and finds the rows a stopped run left.
+        left = [r for r in listed if _key(r.rename) in shared and _key(r.rename) not in checked]
+        for result in [r for r in found if r.status == APPLIED] + left:
+            result.rename, result.status, result.check = shared[_key(result.rename)], NEEDS_NAMING, ""
+        return [r for r in listed if _key(r.rename) not in shared] + found + left
+
+    def _run(
+        self, *, tickers: Optional[Set[str]] = None, approved: Optional[Mapping[Key, Approved]] = None,
+        only: Optional[Set[Tuple[str, str]]] = None,
+    ) -> List[FundamentalsResult]:
         found = self.candidates()
         if only is not None:
             self._check_named(only, found)
@@ -2023,8 +2057,8 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
     ):
         rows = [r for r in refused if r.check == check]
         lines.append(f"Refused, {words}: {len(rows)}")
-        # A person decides on each unfinished one, so those are never cut short.
-        shown = rows if check in UNFINISHED else rows[:limit]
+        # A person decides on each unfinished one and each one ACTIONS doesn't list, so those are never cut short.
+        shown = rows if check in UNFINISHED else rows[:limit] + [r for r in rows[limit:] if r.rename.permaticker]
         for r in shown:
             periods = f"{r.periods_agreed} of {r.periods_shared} periods agree, " if r.periods_shared else ""
             rows_differ = "".join(
@@ -2053,6 +2087,21 @@ def report(results: Sequence[FundamentalsResult], *, applied: bool, limit: int =
     ):
         lines.append(f"{title}: {len(rows)}")
         lines += [f"  {_named(r)}: {words(r)}" for r in rows]
+    unnamed = [r for r in results if r.status == NEEDS_NAMING]
+    if unnamed:
+        lines.append(
+            f"Not moved, because ACTIONS doesn't list the rename and only TICKERS shows it: {len(unnamed)}. Check each "
+            "one. To move it, write its list with sigmarail-fundamentals-renames --renames OLD:NEW --report FILE, then "
+            "run the same --renames with --apply --approved FILE"
+        )
+        for r in unnamed:
+            rows_of = [
+                f"{words} {count} in {table}" for words, counts in (
+                    ("move", r.moved), ("remove", r.superseded), ("remove, not sent again,", r.not_resent),
+                ) for table, count in counts.items() if count
+            ]
+            lines.append(f"  {_named(r)}, permaticker {r.rename.permaticker}: would "
+                         + (", ".join(rows_of) or "move no rows of its own"))
     return "\n".join(lines)
 
 
@@ -2061,7 +2110,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.database import get_client
 
     parser = argparse.ArgumentParser(
-        description="Move renamed companies' stored fundamentals to the new symbol (ADR 0132). Read-only unless --apply.",
+        description=(
+            "Move renamed companies' stored fundamentals to the new symbol (ADR 0132). Read-only unless --apply. A "
+            "rename that ACTIONS doesn't list is only reported, unless --renames names it."
+        ),
         parents=[create_shared_parser()],
     )
     parser.add_argument(
@@ -2081,7 +2133,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     limit = parser.add_mutually_exclusive_group()
     limit.add_argument("--tickers", nargs="+", help="Only renames involving these symbols, and those linked to them")
-    limit.add_argument("--renames", nargs="+", metavar="OLD:NEW", help="Only these renames, and no linked one")
+    limit.add_argument("--renames", nargs="+", metavar="OLD:NEW", help=(
+        "Only these renames, and no linked one. A rename that ACTIONS doesn't list moves only when it is named here"
+    ))
     parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
     parser.add_argument("--limit", type=int, default=25, help="Refused renames printed for each reason")
     args = parser.parse_args(argv)

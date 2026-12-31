@@ -15,11 +15,12 @@ from typing import List
 import pytest
 
 import sigmarail.price_renames as price_renames
-from sigmarail import ticker_gate
+from sigmarail import load, ticker_gate
 from sigmarail.price_renames import (
     ALREADY_APPLIED,
     APPLIED,
     CLOSEUNADJ_MISMATCH,
+    NEEDS_NAMING,
     NO_SCALE_FACTOR,
     NO_TICKERS_ROW,
     NO_SHARED_DAY,
@@ -1375,7 +1376,7 @@ def _closes(client):
 @needs_local
 def test_a_rename_only_tickers_shows_moves_once_and_logs_the_permaticker(unlisted):
     before = _closes(unlisted)
-    [plan] = PriceRenamer(unlisted).run()
+    [plan] = PriceRenamer(unlisted).run(only={("OLD", "NEW")})
     assert (plan.rename, plan.status) == (SHARED, APPLIED)
     assert [(b.date, b.close, b.closeunadj) for b in plan.moved] == [(date(2023, 6, 28), 100.0, 50.0)]
     assert [b.date for b in plan.superseded] == [date(2023, 6, 29), date(2023, 6, 30)]
@@ -1472,7 +1473,7 @@ def test_an_unlisted_rename_the_evidence_cannot_settle_moves_nothing(unlisted, c
 @needs_local
 @pytest.mark.parametrize("sent, status, check", [
     (datetime(2014, 6, 2, 12), REFUSED, OWNER_UNPROVEN),   # another company still held OLD, so the row can be its own
-    (datetime(2016, 6, 1, 12), APPLIED, None),             # sent once only company 42 held OLD
+    (datetime(2016, 6, 1, 12), NEEDS_NAMING, None),             # sent once only company 42 held OLD
 ])
 def test_rows_from_before_the_company_took_the_old_symbol_move_only_when_sent_since(unlisted, sent, status, check):
     """Another company gave OLD up before 42's first price; 42 took OLD from FIRST on 2016-01-04."""
@@ -1482,17 +1483,97 @@ def test_rows_from_before_the_company_took_the_old_symbol_move_only_when_sent_si
     [result] = [r for r in PriceRenamer(unlisted).run() if r.rename.old == "OLD" and r.rename.new == "NEW"]
     assert (result.status, result.check) == (status, check)
     assert [(b.date, b.close) for b in result.moved] == (
-        [(date(2014, 6, 2), 80.0), (date(2023, 6, 28), 100.0)] if status == APPLIED else [])
+        [(date(2014, 6, 2), 80.0), (date(2023, 6, 28), 100.0)] if status == NEEDS_NAMING else [])
 
 
 @needs_local
 def test_a_run_can_be_kept_to_named_renames(unlisted):
     _put_actions(unlisted, ("2023-07-03", "tickerchangefrom", "Y", "X"))
     _put_bars(unlisted, "X", {date(2023, 6, 28): 5.0}, SENT_OLD)
-    assert [r.rename.old for r in PriceRenamer(unlisted).run()] == ["OLD", "X"]
+    assert [r.rename.old for r in PriceRenamer(unlisted).run()] == ["X", "OLD"]
     assert [r.rename.old for r in PriceRenamer(unlisted).run(only={("OLD", "NEW")})] == ["OLD"]
     with pytest.raises(NamedRenameError, match="No rename is known for NEW:OLD"):
         PriceRenamer(unlisted).run(only={("OLD", "NEW"), ("NEW", "OLD")})
+
+
+SIX = [("CPAC", "CPACY"), ("PULM", "MTXL"), ("HOWL", "AMBX"), ("BRAG", "BRGGF"), ("HTCO", "HTI"), ("SIXTH", "SIX")]
+
+
+@pytest.fixture
+def six_and_an_event(unlisted):
+    """Six companies only TICKERS shows as renamed, and X -> Y, which ACTIONS lists, all on 2023-07-03."""
+    for table in ("sep", "actions"):
+        unlisted.command(f"TRUNCATE TABLE {table}")
+    listed = [("stocks", "99", "Y", "2010-01-04", "")]
+    for number, (old, new) in enumerate(SIX):
+        listed += [("stocks", str(number), new, "2010-01-04", ""), ("fundamentals", str(number), old, "2010-01-04", "")]
+    _put_tickers(unlisted, *listed)
+    _put_actions(unlisted, ("2023-07-03", "tickerchangefrom", "Y", "X"))
+    for old, new in [*SIX, ("X", "Y")]:
+        _put_bars(unlisted, old, {date(2023, 6, 28): 50.0, date(2023, 6, 29): 60.0, date(2023, 6, 30): 61.0}, SENT_OLD)
+        _put_bars(unlisted, new, {date(2023, 6, 29): 60.0, date(2023, 6, 30): 61.0, date(2023, 7, 3): 62.0}, SENT_NEW)
+    return unlisted
+
+
+def _held(client):
+    """Each symbol's number of stored rows."""
+    return dict(client.query("SELECT ticker, count() FROM sep FINAL GROUP BY ticker").result_rows)
+
+
+UNMOVED = {symbol: 3 for pair in SIX for symbol in pair}
+SIX_UNNAMED = {pair: (NEEDS_NAMING, 1, 2) for pair in SIX}
+
+
+def _by_pair(results):
+    return {(r.rename.old, r.rename.new): (r.status, len(r.moved), len(r.superseded)) for r in results}
+
+
+@needs_local
+@pytest.mark.parametrize("today", [date(2023, 7, 10), date(2026, 12, 31)], ids=["the week after", "years after"])
+def test_the_load_moves_the_renames_of_actions_and_only_reports_the_unlisted_ones(
+        six_and_an_event, today, tmp_path, capsys):
+    def no_download(*_, **__):
+        raise AssertionError("every new symbol has rows from before its rename")
+
+    loader = SimpleNamespace(client=six_and_an_event, data_dir=tmp_path, check_prices=False, download_data=no_download,
+                             price_reports=[])
+    results = load.apply_new_renames(loader, apply=True, today=today)
+    recent = today.year == 2023  # the load looks back 30 days for the renames ACTIONS lists
+    assert _by_pair(results) == {**({("X", "Y"): (APPLIED, 1, 2)} if recent else {}), **SIX_UNNAMED}
+    assert _held(six_and_an_event) == {**UNMOVED, **({"Y": 4} if recent else {"X": 3, "Y": 3})}
+    said = capsys.readouterr().out.splitlines()
+    assert said[0].endswith("; not in ACTIONS, so left for a hand run 6 (rows to move 6, old rows to remove 18)")
+    assert ("Not moved, because ACTIONS doesn't list the rename and only TICKERS shows it: 6. Check each one, then move "
+            "it with sigmarail-price-renames --renames OLD:NEW --apply") in said
+    for number, (old, new) in enumerate(SIX):
+        assert (f"  sep {old} -> {new} (2023-07-03), permaticker {number}: "
+                "would move 1 row(s) and remove 2 superseded") in said
+
+
+@needs_local
+def test_a_hand_run_moves_only_the_unlisted_renames_it_names(six_and_an_event):
+    assert _by_pair(PriceRenamer(six_and_an_event).run()) == {("X", "Y"): (APPLIED, 1, 2), **SIX_UNNAMED}
+    everything = PriceRenamer(six_and_an_event, apply=True).run()
+    assert _by_pair(everything) == {("X", "Y"): (APPLIED, 1, 2), **SIX_UNNAMED}
+    assert _held(six_and_an_event) == {**UNMOVED, "Y": 4}
+    [one] = PriceRenamer(six_and_an_event, apply=True).run(tickers={"SIXTH"})
+    assert (one.rename.new, one.status) == ("SIX", NEEDS_NAMING)
+
+    five = PriceRenamer(six_and_an_event, apply=True).run(only=set(SIX[:5]))
+    assert _by_pair(five) == {pair: (APPLIED, 1, 2) for pair in SIX[:5]}
+    assert _held(six_and_an_event) == {"SIXTH": 3, "SIX": 3, "Y": 4, **{new: 4 for _, new in SIX[:5]}}
+
+
+@needs_local
+def test_rows_a_stopped_hand_run_left_are_reported_and_not_removed(unlisted):
+    PriceRenamer(unlisted, apply=True).run(only={("OLD", "NEW")})
+    _put_bars(unlisted, "OLD", OLD_CLOSES, SENT_OLD)  # logged, and its old rows are still stored
+    [result] = PriceRenamer(unlisted, apply=True).run()
+    assert (result.status, result.detail) == (NEEDS_NAMING, "3 backed-up row(s) still stored under OLD")
+    assert _held(unlisted) == {"OLD": 3, "NEW": 4}
+    [done] = PriceRenamer(unlisted, apply=True).run(only={("OLD", "NEW")})
+    assert (done.status, done.rows_deleted) == (ALREADY_APPLIED, 3)
+    assert _held(unlisted) == {"NEW": 4}
 
 
 @needs_local
