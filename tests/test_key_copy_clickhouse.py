@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from sigmarail import fingerprints, key_copy, lineage, populate, ticker_gate
+from sigmarail import database, fingerprints, key_copy, lineage, populate, ticker_gate
 from sigmarail.lineage_audit import audit
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import discover_transform_specs
@@ -22,7 +22,8 @@ from tests.support.ticker_gate import gate_statements, raw_table_ddl
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
 TABLE, SOURCE = "screener_ownership_daily", "ownership_signals_daily"
-NEW, BEFORE = f"{TABLE}_rebuild", f"{TABLE}_before_rebuild"
+NEW, BEFORE = f"{TABLE}_rebuild", f"{TABLE}_before_key_copy"
+EARLIER = f"{TABLE}_before_rebuild"
 DAYS = [date(2024, 11, 29), date(2024, 12, 30), date(2024, 12, 31), date(2025, 1, 2)]
 TODAY = date(2025, 1, 6)
 HOLDERS = {"AAA": 10, "OLD": 20, "SPL": 30}
@@ -348,6 +349,142 @@ def test_an_update_of_a_copied_table_refuses_two_tickers_with_one_id(db):
         driver.run()
 
     assert _rows(db) == COPIED
+
+
+# --- names that are taken ----------------------------------------------------------------------
+
+
+def _earlier(client, name: str) -> list:
+    """A table of ``name`` that holds the one row an earlier rebuild kept."""
+    client.command(f"CREATE TABLE {name} AS {TABLE}")
+    client.command(f"INSERT INTO {name} (ticker, date, inst_shrholders) VALUES ('AAA', '2024-11-29', 7)")
+    return [("AAA", date(2024, 11, 29), 7)]
+
+
+@real_clickhouse
+@pytest.mark.parametrize("stop", [None, "key_copy_swap", "key_copy_swapped"])
+def test_the_old_rows_of_an_earlier_rebuild_stay(db, monkeypatch, stop):
+    kept = _earlier(db, EARLIER)
+    if stop:
+        _stopped(monkeypatch, stop)
+
+    assert _copy() == 0
+
+    assert _old_rows(db, EARLIER) == kept
+    assert _old_rows(db, BEFORE) == OLD_ROWS
+    assert _rows(db) == COPIED
+
+
+@real_clickhouse
+def test_a_taken_name_refuses_the_copy_before_anything_is_written(db, capsys):
+    kept = _earlier(db, BEFORE)
+    everything = "SELECT name, uuid, total_rows FROM system.tables WHERE database = currentDatabase() ORDER BY name"
+    before = (db.query(everything).result_rows, _state(db))
+    gate = db.query("SELECT * FROM build_state FINAL ORDER BY ALL").result_rows
+
+    assert key_copy.main(["--plan", "--table", TABLE]) == 0
+    assert f"{TABLE}: the copy would refuse, because {BEFORE}, the name for the old rows, already exists\n" in (
+        capsys.readouterr().out)
+    assert _copy() == 2
+
+    assert capsys.readouterr().err == (
+        f"{BEFORE} already exists, and the copy keeps the old rows under that name. Nothing was written. "
+        "Rename the existing table, then run the copy again\n")
+    assert (db.query(everything).result_rows, _state(db)) == before
+    assert db.query("SELECT * FROM build_state FINAL ORDER BY ALL").result_rows == gate
+    assert (_old_rows(db, BEFORE), _old_rows(db)) == (kept, OLD_ROWS)
+
+
+@real_clickhouse
+def test_a_name_taken_after_the_exchange_stops_the_run_and_drops_nothing(db, monkeypatch, capsys):
+    _stopped(monkeypatch, "key_copy_swapped")
+    db.command(f"CREATE TABLE {BEFORE} AS {NEW}")
+
+    assert _copy() == 2
+
+    assert capsys.readouterr().err.startswith(f"{BEFORE} already exists")
+    assert (_old_rows(db, NEW), _old_rows(db, BEFORE)) == (OLD_ROWS, [])
+    db.command(f"DROP TABLE {BEFORE}")
+    assert _copy() == 0
+    assert (_rows(db), _old_rows(db, BEFORE)) == (COPIED, OLD_ROWS)
+
+
+# --- what is printed ----------------------------------------------------------------------------
+
+
+@real_clickhouse
+def test_the_plan_and_the_run_name_every_ticker_left_out_and_say_updates_stay_stopped(db, capsys):
+    for n in range(1, 8):  # with OLD: eight tickers
+        _source(db, f"GONE{n}", DAYS[:1], n)
+    _build(db, _present())
+    left_out = (f"{TABLE}: 11 rows not copied, because their ticker is not admitted: OLD (4), GONE1 (1), GONE2 (1), "
+                "GONE3 (1), GONE4 (1), GONE5 (1), GONE6 (1), GONE7 (1)\n")
+    stopped = ("Once a table is copied, updates must stay stopped until the running code has the new schema files: "
+               "code with the old files fails when it loads the schema.\n")
+
+    assert key_copy.main(["--plan", "--table", TABLE]) == 0
+    plan = capsys.readouterr().out
+    assert _copy() == 0
+    run = capsys.readouterr().out
+
+    assert (plan.count(left_out), run.count(left_out)) == (1, 1)
+    assert (plan.count(stopped), run.count(stopped)) == (1, 1)
+    assert f"{TABLE}: the old rows are kept as {BEFORE}\n" in plan
+
+
+@real_clickhouse
+def test_the_old_schema_files_do_not_load_over_a_copied_table(db):
+    _copy()
+    expected = [t for t in database.get_schema_contract() if t["name"] == TABLE]
+    actual = db.query("SELECT table, name, type, comment FROM system.columns "
+                      f"WHERE database = currentDatabase() AND table = '{TABLE}'").result_rows
+
+    _, issues = database._schema_reconciliation_statements(expected, actual)
+
+    assert issues == [f"{TABLE}: undeclared columns permaticker; review deletion with --drop-extra-columns, "
+                      "then apply with --apply"]
+
+
+# --- each of the four tables --------------------------------------------------------------------
+
+
+@real_clickhouse
+@pytest.mark.parametrize("table, value, count", [
+    ("screener_ownership_daily", "inst_shrholders_qoq_pct", 22), ("screener_ratings_daily", "technical_rating", 36),
+    ("screener_stage_weekly_daily", "sma30w_slope", 34), ("screener_fundamentals_daily", "mrt_roa", 162),
+])
+def test_the_generated_statements_copy_each_table(db, table, value, count):
+    file = key_copy.declared(table)
+    ddl = {m[1]: s for path in sorted(SCHEMA.glob("*.sql")) for s in split_sql_statements(path.read_text())
+           if (m := re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (\w+)", s))}
+    db.command(f"DROP TABLE IF EXISTS {table}")  # the module's own rows
+    for name in (table, *file.present.sources):
+        db.command(ddl[name])
+    db.command(file.create_table.replace(f"EXISTS {table}\n", f"EXISTS {table}_rebuild\n"))
+    db.command(f"INSERT INTO {table} (ticker, date, {value}, build_id) VALUES ('AAA', '2024-12-31', 1.5, 1), "
+               "('AAA', '2025-01-02', 2.5, 1), ('OLD', '2025-01-02', 3.5, 1), ('SPL', '2025-01-02', 4.5, 1)")
+    said = []
+
+    rows = key_copy.Rows(key_copy.Meter(db), table, f"{table}_rebuild", {})
+    assert key_copy.copy_rows(rows, 9, said.append) == 3
+
+    new = f"{table}_rebuild"
+    assert db.query(f"SELECT permaticker, ticker, date, {value}, build_id FROM {new} ORDER BY permaticker, date"
+                    ).result_rows == [("1", "AAA", date(2024, 12, 31), 1.5, 9), ("1", "AAA", date(2025, 1, 2), 2.5, 9),
+                                      ("3", "SPL", date(2025, 1, 2), 4.5, 9)]
+    assert said[0].startswith(f"{table}: 3 rows equal in both; 2 months copied in ")
+    assert _key(db, new) == ["permaticker", "date"]
+    old_columns, new_columns = ([c.name for c in fingerprints.table_columns(db, t)] for t in (table, new))
+    assert new_columns == ["permaticker", *old_columns]
+    key_copy.register_transform_view(db, file.view)
+    written = [r[0] for r in db.query(
+        f"DESCRIBE TABLE (SELECT * FROM {file.view.view_name}(chunk_start_date = '2025-01-01', "
+        "chunk_end_date = '2025-01-31'))").result_rows]
+    assert written == [c.strip("`") for c in file.view.columns]
+    assert (len(written), written[:3]) == (count, ["permaticker", "ticker", "date"])
+    db.command(f"INSERT INTO {new} (permaticker, ticker, date, {value}, build_id) "
+               "VALUES ('3', 'SPL', '2025-01-02', 5.5, 9)")
+    assert rows.same("202501") == (False, 2, 2)
 
 
 def test_a_copy_needs_a_reason(capsys):

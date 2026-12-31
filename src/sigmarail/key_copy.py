@@ -9,11 +9,12 @@ each with the ``permaticker`` that ``admitted_tickers`` gives its ticker. For ea
    it differs, then compared again, so a stopped copy goes on where it stopped. The comparison is the number
    of rows and a hash of every column but ``lastupdated`` and ``build_id``.
 3. The two tables are exchanged, as ``--rebuild`` does (#1309); the old rows stay in
-   ``<table>_before_rebuild``.
+   ``<table>_before_key_copy``. No table is dropped or replaced: a name that is taken refuses the copy
+   before anything is written, and a ``<table>_before_rebuild`` of an earlier rebuild stays as it is.
 4. The view that writes the new key is registered and the pieces are recorded in ``build_state`` from the
    stored rows. The copy fails unless the next populate would then find nothing to calculate.
 
-Until step 4 is done the old table's state is kept under ``<table>_before_rebuild``, so a run stopped after
+Until step 4 is done the old table's state is kept under ``<table>_before_key_copy``, so a run stopped after
 the exchange can check again that nothing was stale before it records.
 
 Rows of a ticker that is no longer admitted are not copied; they are counted and named.
@@ -40,7 +41,7 @@ from .component_fill import MAX_MEMORY_GB, FillError, Meter, memory_settings
 from .config import create_shared_parser, process_shared_args
 from .fingerprints import quote_identifier, quote_string
 from .sql_script import split_sql_statements
-from .stock_key import NAMED, STOCK_KEY, RepeatedRowError, refuse_repeated_rows
+from .stock_key import STOCK_KEY, RepeatedRowError, refuse_repeated_rows
 from .transform_sql import TransformSpec, discover_transform_specs, parse_transform, register_transform_view
 
 #: The smallest first: its time says what the others will take.
@@ -53,6 +54,10 @@ UNCOMPARED = {"lastupdated", "build_id"}
 #: What a view that reads ``admitted_tickers`` declares: the sources of the ticker gate (ADR 0135).
 GATE_READS = {"tickers": [STOCK_KEY, "ticker", "category", "siccode"],
               "security_type_map": ["security_type", "admitted"], "actions": []}
+#: The table that keeps the old rows. Not ``_before_rebuild``, which each rebuild drops and replaces.
+KEPT_SUFFIX = "_before_key_copy"
+UPDATES_STOPPED = ("Once a table is copied, updates must stay stopped until the running code has the new schema "
+                   "files: code with the old files fails when it loads the schema.")
 ALL_PIECES = "period_end >= toDate('1900-01-01')"
 STATE_COLUMNS = "kind, ticker, period_start, period_end, fp, fp_cols, code_fp, input_fp, build_id, built_at"
 
@@ -204,10 +209,33 @@ def report_left_out(client: Any, table: str, settings: Dict[str, Any], log: Log)
         "WHERE ticker NOT IN (SELECT ticker FROM admitted_tickers) GROUP BY ticker ORDER BY n DESC, ticker",
         settings=settings).result_rows
     if rows:
-        named = ", ".join(f"{ticker} ({n:,})" for ticker, n in rows[:NAMED])
-        more = f" and {len(rows) - NAMED} more" if len(rows) > NAMED else ""
+        named = ", ".join(f"{ticker} ({n:,})" for ticker, n in rows)
         log(f"{table}: {sum(n for _, n in rows):,} rows not copied, because their ticker is not admitted: "
-            f"{named}{more}")
+            f"{named}")
+
+
+# --- the old rows -------------------------------------------------------------------------------
+
+
+def kept_name(table: str) -> str:
+    """The table that holds ``table``'s old rows after its copy."""
+    return f"{table}{KEPT_SUFFIX}"
+
+
+def name_taken(client: Any, table: str) -> bool:
+    """Whether the old rows still need their name and another table has it."""
+    from .populate import DataPopulator
+
+    if not fingerprints.table_exists(client, kept_name(table)):
+        return False
+    holders = [t for t in (table, f"{table}{DataPopulator.REBUILD_SUFFIX}") if fingerprints.table_exists(client, t)]
+    return any(fingerprints.table_shape(client, t)[0] == OLD_KEY for t in holders)
+
+
+def refuse_taken_names(client: Any, tables: Sequence[str]) -> None:
+    if taken := [kept_name(t) for t in tables if name_taken(client, t)]:
+        raise KeyCopyError(f"{', '.join(taken)} already exists, and the copy keeps the old rows under that name. "
+                           "Nothing was written. Rename the existing table, then run the copy again")
 
 
 # --- the state ----------------------------------------------------------------------------------
@@ -264,7 +292,7 @@ class Copier:
 
     def table(self, name: str) -> None:
         new = f"{name}{self.pop.REBUILD_SUFFIX}"
-        before = f"{name}{self.pop.BEFORE_REBUILD_SUFFIX}"
+        before = kept_name(name)
         file = declared(name)
         refuse_repeated_rows(self.client, name, NEW_KEY, self.settings)
         key = fingerprints.table_shape(self.client, name)[0]
@@ -310,7 +338,12 @@ class Copier:
             raise KeyCopyError(f"{name}: not exchanged")
         self.swapped.append(name)
         self._hook("key_copy_swapped")
-        self.pop._keep_old_rows(self.client, name, self.log)
+        self._keep_old_rows(name, new, before)
+
+    def _keep_old_rows(self, name: str, new: str, before: str) -> None:
+        """Name the old rows. Nothing is dropped first: the rename fails if the name is taken."""
+        self.client.command(f"RENAME TABLE {quote_identifier(new)} TO {quote_identifier(before)}")
+        self.log(f"{name}: exchanged; the old rows are in {before}")
 
     def _check_swapped(self, file: Declared, new: str, before: str) -> None:
         """After a run stopped between the exchange and the record: the old rows and state still say the same."""
@@ -318,7 +351,7 @@ class Copier:
         if self.pop._table_uuid(self.client, new) is not None:
             if fingerprints.table_shape(self.client, new)[0] != OLD_KEY:
                 raise KeyCopyError(f"{new} exists and does not hold the old rows of {name}. Check it first")
-            self.pop._keep_old_rows(self.client, name, self.log)
+            self._keep_old_rows(name, new, before)
         if self.pop._table_uuid(self.client, before) is None:
             raise KeyCopyError(f"{name}: the old rows are gone, so the copy can't be checked")
         self.swapped.append(name)
@@ -364,12 +397,18 @@ class Copier:
 
 def plan(client: Any, tables: Sequence[str], settings: Dict[str, Any], log: Log) -> None:
     """What a copy would read and leave out; writes nothing."""
+    log(UPDATES_STOPPED)
     for name in tables:
         size, count = client.query(
             "SELECT sum(bytes_on_disk), sum(rows) FROM system.parts WHERE database = currentDatabase() "
             f"AND table = {quote_string(name)} AND active").result_rows[0]
         key = ", ".join(fingerprints.table_shape(client, name)[0])
         log(f"{name}: key ({key}), {count:,} rows in {len(_months(client, name))} months, {size / 1e9:.2f} GB")
+        kept = kept_name(name)
+        if name_taken(client, name):
+            log(f"{name}: the copy would refuse, because {kept}, the name for the old rows, already exists")
+        else:
+            log(f"{name}: the old rows are kept as {kept}")
         report_left_out(client, name, settings, log)
 
 
@@ -389,6 +428,8 @@ def run(args: argparse.Namespace, pop: Any) -> None:
     if args.plan:
         plan(pop.client, tables, settings, log)
         return
+    refuse_taken_names(pop.client, tables)
+    log(UPDATES_STOPPED)
     copier = Copier(pop, settings, log)
     copier.fingerprint_sources()
     try:
