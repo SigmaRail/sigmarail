@@ -101,6 +101,13 @@ Nothing today stops a warrant coming back: 0016 keeps every instrument and leave
 
 Added to rule 9: a transform that reads `permaticker` through the gate reads a key, not a value. Like the gate's other reads it decides which rows exist and which rows meet, so it never makes a column fail the point-in-time check. It is no field of any catalog.
 
+Added to rule 9's list, for the four delivery views that take `permaticker` from the stored gate:
+
+- `admitted_tickers.permaticker for screener_fundamentals_daily, screener_ownership_daily, screener_ratings_daily, screener_stage_weekly_daily`
+- `admitted_tickers.ticker for screener_fundamentals_daily, screener_ownership_daily, screener_ratings_daily, screener_stage_weekly_daily`
+
+They mean an identifier lookup, not a dated fact: the view finds its row's `permaticker` by `ticker`. The gate is the same one the present views' rows already pass, through the tables they read. The entries name two columns, not `admitted_tickers.*`, which would also pass today's `category` and sector labels. Any other column of the gate, and any other reader, still fails, and `is_bull_market` still fails on `tickers.category`.
+
 Added to rules 1 and 12: a view that takes only the ID and admission from the gate declares the stored gate, `admitted_tickers`, with `permaticker` and `ticker` as the columns read. It doesn't declare `tickers`, `security_type_map` or `actions`: `tickers` has no dates, so any change in it would make every date of a table tracked by date stale. The stored gate isn't a loaded source, so fingerprinting the sources leaves its pieces alone.
 
 Added to rule 11: beside the shell days, each run records the gate's IDs by date, as pieces named `admitted_tickers:permaticker` ([0068](0068-lineage-fingerprints.md), proposed amendment, point 3). A view that declares `admitted_tickers` takes both inputs, the IDs and the shell days.

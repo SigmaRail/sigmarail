@@ -16,6 +16,8 @@ import pytest
 
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import chunk_insert_sql, parse_transform
+from tests.support.old_key import keyed_text
+from tests.support.ticker_gate import gate_sql, gate_write_sql, raw_table_ddl
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema"
 RATINGS = "17-screener-ratings.sql"
@@ -44,15 +46,19 @@ def _create_table(name):
     raise AssertionError(name)
 
 
-def _run(inserts, select, eps_growth="NULL"):
+def _run(inserts, select, eps_growth="NULL", key="ticker"):
+    """The rows ``select`` gives, by date. ``key`` is the daily slice's first key column (#1682)."""
+    texts = [(SCHEMA / RATINGS).read_text(), keyed_text("screener_ratings_daily", key)]
     sql = ";\n".join(_create_table(n) for n in SOURCES) + ";\n"
-    sql += (SCHEMA / RATINGS).read_text() + "\n" + (SCHEMA / RATINGS_DAILY).read_text() + "\n"
+    sql += raw_table_ddl("tickers") + gate_sql(admit_all=True)
+    sql += "INSERT INTO tickers (`table`, permaticker, ticker) VALUES ('SEP', '101', 'AAA');\n" + gate_write_sql()
+    sql += "\n".join(texts) + "\n"
     sql += "INSERT INTO daily_fundamentals (ticker, date, ary_eps_growth_3y_cagr) VALUES " + ",".join(
         f"('AAA','{d}',{eps_growth})" for d in SESSIONS) + ";\n"
     sql += "".join(i + ";\n" for i in inserts)
     params = {"chunk_start_date": SESSIONS[0], "chunk_end_date": SESSIONS[-1]}
-    for name in (RATINGS, RATINGS_DAILY):
-        sql += chunk_insert_sql(parse_transform((SCHEMA / name).read_text()), params) + ";\n"
+    for text in texts:
+        sql += chunk_insert_sql(parse_transform(text), params) + ";\n"
     sql += select + " FORMAT TSV;\n"
     done = subprocess.run(["clickhouse", "local", "--multiquery"], input=sql, capture_output=True, text=True,
                           timeout=300, check=False)
@@ -109,13 +115,15 @@ def test_is_leading_industry_follows_a_label_change_from_its_snapshot_session():
 
 
 @needs_local
-def test_is_bull_market_is_computed_by_the_daily_slice():
+@pytest.mark.parametrize("key, value", [("ticker", "AAA"), ("permaticker", "101")])
+def test_is_bull_market_is_computed_by_the_daily_slice(key, value):
     got = _run(
         ["INSERT INTO market_regime_signals_daily (date, weekly_allocation_fraction) VALUES "
          "('2024-06-03',0.8),('2024-06-04',0.5),('2024-06-05',0.2)"],
-        "SELECT toString(date), toString(is_bull_market) FROM screener_ratings_daily FINAL ORDER BY date",
+        f"SELECT toString(date), {key}, toString(is_bull_market) FROM screener_ratings_daily FINAL ORDER BY date",
+        key=key,
     )
-    assert got == {"2024-06-03": ("true",), "2024-06-04": ("true",), "2024-06-05": ("false",)}
+    assert got == {"2024-06-03": (value, "true"), "2024-06-04": (value, "true"), "2024-06-05": (value, "false")}
 
 
 @needs_local
