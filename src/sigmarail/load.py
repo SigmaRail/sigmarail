@@ -983,8 +983,10 @@ def apply_new_renames(
     ``apply`` the renamer only reads and the report says what it would move;
     with it, rows are backed up, moved, logged and removed, and a logged
     rename whose old rows a crash left stored is finished. Refused renames
-    are reported, not forced. Any failure raises RenameStepError, saying
-    whether rows had started loading.
+    are reported, not forced. A rename ACTIONS doesn't list is never moved
+    here, only reported, however old it is, until a hand run that names it has
+    moved it. Any failure raises RenameStepError, saying whether rows had
+    started loading.
     """
     from sigmarail.price_renames import PriceRenamer, last_moved_dates, report
 
@@ -992,12 +994,17 @@ def apply_new_renames(
     try:
         today = today or date.today()
         renamer = PriceRenamer(loader.client, apply=apply)
-        renames = recent_renames(renamer.distinct_renames(), today, lookback_days)
+        known = renamer.distinct_renames()
+        recent = recent_renames(known, today, lookback_days)
+        logged = logged_renames(loader.client)
+        renames = recent + [
+            r for r in known if r.permaticker and r not in recent and (r.date, r.old, r.new) not in logged
+        ]
         if not renames:
             print(rename_step_summary([], applied=apply, window=lookback_days), flush=True)
             return []
         to_fetch = symbols_to_fetch(
-            renames, logged_renames(loader.client), stored_first_dates(loader.client, sorted({r.new for r in renames}))
+            recent, logged, stored_first_dates(loader.client, sorted({r.new for r in recent}))
         )
         if to_fetch:
             logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
@@ -1130,7 +1137,8 @@ def apply_fundamentals_renames(
     With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
     has completed by hand: until then the step fetches and reports but moves
     nothing, so the first move of the stored history is never made by a nightly
-    load. The answer is the results of a step that moved rows, and empty for one
+    load. A rename ACTIONS doesn't list is only reported, whenever its checks
+    pass. The answer is the results of a step that moved rows, and empty for one
     that only checked. A failure raises RenameStepError, saying whether the step may have
     written rows.
     """
@@ -1167,8 +1175,9 @@ def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
 
 def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = RENAME_LOOKBACK_DAYS) -> str:
     """One line for the nightly log: what the rename step did, or would do."""
-    from sigmarail.price_renames import ALREADY_APPLIED, APPLIED, NOTHING_TO_MOVE, REFUSED
+    from sigmarail.price_renames import ALREADY_APPLIED, APPLIED, NEEDS_NAMING, NOTHING_TO_MOVE, REFUSED
 
+    unnamed = [r for r in results if r.status == NEEDS_NAMING]
     counts = {status: sum(1 for r in results if r.status == status)
               for status in (APPLIED, REFUSED, NOTHING_TO_MOVE, ALREADY_APPLIED)}
     checks: Dict[str, int] = {}
@@ -1186,6 +1195,8 @@ def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = 
         f"RENAME STEP ({mode}, renames from the last {window} days): {len(results)} checked; "
         f"{verb} {counts[APPLIED]} (rows moved {moved}, old rows removed {removed}); {refused}; "
         f"nothing to move {counts[NOTHING_TO_MOVE]}; already applied {counts[ALREADY_APPLIED]}"
+        + (f"; not in ACTIONS, so left for a hand run {len(unnamed)} (rows to move {sum(len(r.moved) for r in unnamed)}, "
+           f"old rows to remove {sum(len(r.removed) for r in unnamed)})" if unnamed else "")
     )
 
 

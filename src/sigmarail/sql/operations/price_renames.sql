@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS price_history_backup
     `closeunadj` Float64,
     `lastupdated` DateTime('America/New_York') COMMENT 'Original lastupdated of the stored row',
     `new_ticker` String COMMENT 'Symbol the rename or the list moved this security to, or a placeholder name (UNKNOWN:...)',
-    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date; for reassigned, second_copy and unidentified, the date of the reviewed list',
+    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date, or the first session after the old symbol\'s last bar when ACTIONS doesn\'t list the rename; for reassigned, second_copy and unidentified, the date of the reviewed list',
     `reason` LowCardinality(String) COMMENT 'moved (copied to the new symbol, rescaled) or superseded (the new symbol already had this date), by a rename; reassigned (moved unchanged to its owner), second_copy (removed, the owner has the same prices) or unidentified (moved unchanged to a placeholder name), by a reviewed list',
     `backed_up_at` DateTime('America/New_York') DEFAULT now()
 )
@@ -29,9 +29,9 @@ ORDER BY (source_table, ticker, date, backed_up_at);
 CREATE TABLE IF NOT EXISTS price_rename_log
 (
     `source_table` LowCardinality(String) COMMENT 'sep or sfp',
-    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date',
-    `old_ticker` String COMMENT 'ACTIONS contraticker',
-    `new_ticker` String COMMENT 'ACTIONS ticker',
+    `rename_date` Date COMMENT 'ACTIONS tickerchangefrom date, or the first session after the old symbol\'s last bar when ACTIONS doesn\'t list the rename',
+    `old_ticker` String COMMENT 'The symbol given up: ACTIONS contraticker, or the one TICKERS still lists',
+    `new_ticker` String COMMENT 'The symbol taken: ACTIONS ticker, or the admitted one',
     `first_date` Date COMMENT 'Earliest row moved or removed',
     `last_date` Date COMMENT 'Latest row moved or removed',
     `rows_moved` UInt32 COMMENT 'Rows copied to the new symbol',
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS price_rename_log
     `tr_factor` Float64 COMMENT 'closeadj multiplier',
     `factor_source` LowCardinality(String) COMMENT 'overlap, splits, or none (nothing moved)',
     `factor_date` Nullable(Date) COMMENT 'Overlap date the factors were measured on',
-    `actions_row` String COMMENT 'The ACTIONS tickerchangefrom row, as JSON (date, action, ticker, contraticker, name, contraname)',
+    `actions_row` String COMMENT 'The evidence, as JSON: the ACTIONS tickerchangefrom row (date, action, ticker, contraticker, name, contraname), or, when ACTIONS doesn\'t list the rename, evidence = shared_permaticker with date, permaticker, ticker and contraticker',
     `applied_at` DateTime('America/New_York') DEFAULT now()
 )
 ENGINE = MergeTree
