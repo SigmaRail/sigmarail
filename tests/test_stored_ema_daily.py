@@ -401,7 +401,9 @@ def test_a_v3_query_screens_and_converts_ema50d():
     text, _ = query_to_sql(query, as_of=date(2024, 12, 31), params={})
     sqlglot.parse_one(text, read="clickhouse")
     assert 's.ema50d AS "ema50d"' in text
-    assert "FROM screener_price_tech_daily AS s FINAL" in text
+    assert "FROM screener_core_daily AS s FINAL LEFT ANY JOIN" in text
+    # ema50d and close come from the table of prices adjusted for splits (#1682).
+    assert "(SELECT permaticker, date, ema50d, close FROM screener_split_prices_daily FINAL WHERE" in text
     # split_adjusted: converted to the data date's traded price through close (0043).
     assert '((s.ema50d * s.closeunadj) / nullIf(s.close,' in text
     assert "(s.close > s.ema50d)" in text
