@@ -18,6 +18,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The slowest unit test files, space-separated and listed only here: `unit-clickhouse` runs
+  # them and `unit` runs everything else, so a new test file lands in `unit`.
+  UNIT_CLICKHOUSE_FILES: >-
+    tests/test_ticker_identity.py
+    tests/test_recent_first_populate_clickhouse.py
+    tests/test_fundamentals_renames.py
+
 jobs:
   # Stage 0: decide which areas a pull request touches. Pushes to main, tags and
   # manual runs test everything.
@@ -85,7 +93,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
-    # Passing runs take 16 to 29 minutes, depending on the runner (#1539).
+    # Estimated 13 to 23 minutes from past runs, depending on the runner (#1539).
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -130,7 +138,40 @@ jobs:
           clickhouse local --query "SELECT 'clickhouse local ' || version()"
       - name: Run tests that need no database
         # -rs lists every skip with its reason, so a SQL test skipped for a missing binary shows.
-        run: python -m pytest -rs
+        run: |
+          selection=$(printf -- '--ignore=%s ' ${UNIT_CLICKHOUSE_FILES:?})
+          echo "pytest selection: $selection"
+          python -m pytest -rs $selection
+
+  # The unit tests that keep a private ClickHouse server busy for minutes, on a runner of their
+  # own: in one job with the rest they reached the 45-minute limit.
+  unit-clickhouse:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    # Estimated 15 to 26 minutes from past runs, depending on the runner.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail and Studio test dependencies
+        run: python -m pip install -e 'packages/sigmarail-spec[build,test]' -e ".[dev]" -e "./studio[dev]"
+      # The same pinned binary as the unit job's.
+      - name: Install the ClickHouse binary for the SQL tests
+        run: |
+          image=clickhouse/clickhouse-server:26.5@sha256:84d05b9c205e8de9d8e471fc8fbb3aaf0c07a8bec1bd57ac3a4a4ac2399abe38
+          id=$(docker create "$image")
+          sudo docker cp "$id:/usr/bin/clickhouse" /usr/local/bin/clickhouse
+          docker rm "$id" >/dev/null
+          clickhouse local --query "SELECT 'clickhouse local ' || version()"
+      - name: Run the slowest ClickHouse tests
+        # pytest fails on a listed file that is missing or renamed.
+        run: python -m pytest -rs ${UNIT_CLICKHOUSE_FILES:?}
 
   webapp:
     needs: changes
@@ -507,7 +548,7 @@ jobs:
   # author check; under its own name it can't stand in for the pull request's result (#1590).
   ci-ok:
     name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (manual run)' || 'ci-ok' }}
-    needs: [changes, authorship, unit, webapp, backend, integration, lean-smoke, lean-paper-minutes, e2e, e2e-lean]
+    needs: [changes, authorship, unit, unit-clickhouse, webapp, backend, integration, lean-smoke, lean-paper-minutes, e2e, e2e-lean]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -526,7 +567,7 @@ jobs:
 
   publish-spec:
     if: startsWith(github.ref, 'refs/tags/sigmarail-spec-v')
-    needs: [unit, integration, lean-smoke]
+    needs: [unit, unit-clickhouse, integration, lean-smoke]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
