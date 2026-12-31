@@ -4,6 +4,7 @@
     python -m sigmarail.component_fill --tickers AAPL,MSFT                # these stocks, full history
     python -m sigmarail.component_fill --all --start 2026-01-01 --end 2026-12-31
     python -m sigmarail.component_fill --resume 1871234567890123456       # what that run left
+    python -m sigmarail.component_fill --record-dates --start 2026-12-01 --end 2026-12-31
 
 A run cuts its work into batches of at most 250 stocks and one calendar year, newest year first,
 and stores them in ``lineage_work`` before it writes anything. Each batch replaces its stocks' rows
@@ -24,6 +25,13 @@ It holds the populate lock, so it and a populate never write at the same time.
 had when the command started, so that a populate finds them current once the table comes off hold. It
 first reads every source once. Without it a filled piece has no state, and that populate builds it
 again.
+
+A date piece in ``build_state`` says that a table is loaded for a day, and a paper session needs one
+(ADR 0099 rule 1). A day gets one only while its source is loaded for that day and the table holds
+exactly the stocks the source has (:func:`record_days`). ``--all --record`` gives them to the days it
+filled, and ``--record-dates`` to days filled before, without filling. A run for some stocks, or a
+resumed one, gives a day none; it only renews those it had to remove. A run that stopped leaves them
+out: record the days again.
 """
 
 from __future__ import annotations
@@ -33,7 +41,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, TypeVar
 
 from . import fingerprints, lineage
 from .build_id import build_id_text
@@ -54,6 +62,9 @@ from .transform_sql import TransformSpec, discover_transform_specs, output_colum
 COMPONENTS = ("screener_core_daily", "screener_split_prices_daily")
 #: The table they are divided from.
 PRESENT = "screener_price_tech_daily"
+#: Each on-hold table that a paper session reads by day, and the table whose admitted rows it holds.
+ROW_SOURCES = {"screener_core_daily": "daily_metrics", "screener_split_prices_daily": "daily_metrics",
+               "daily_total_return": "daily_prices"}
 #: At most this many stocks and one calendar year in a batch (#1682, "Fill and check").
 BATCH_TICKERS = 250
 MAX_MEMORY_GB = 4.0
@@ -300,6 +311,105 @@ def forget_state(client: Any, batch: Batch) -> None:
         client.command(f"DELETE FROM build_state WHERE {pieces}")
 
 
+def _with_schedule(pop: Any, targets: Sequence[str]) -> Tuple[List[TransformSpec], List[TransformSpec]]:
+    """The transforms of ``targets``, and every scheduled one with them."""
+    held = list(specs_of(targets).values())
+    return held, [s for s in pop._get_transform_specs(None) if s.target not in targets] + held
+
+
+def recorded_days(client: Any, target: str) -> Set[date]:
+    """The days on which ``target`` has a date piece."""
+    return {row[0] for row in client.query(
+        f"SELECT period_start FROM build_state FINAL WHERE `table` = {quote_string(target)} AND kind = 'date'"
+    ).result_rows}
+
+
+def day_check_sql(target: str, start: date, end: date) -> str:
+    """For each day on which ``target`` or its row source has a row: the stocks the source has, those
+    of them the table lacks, and the rows of the table the source doesn't have. A row under a former
+    ticker, or of a stock no longer admitted, is one the source doesn't have."""
+    days = f"BETWEEN {_day(start)} AND {_day(end)}"
+    return f"""
+        SELECT day, countIf(is_source), countIf(is_source AND NOT is_stored), countIf(NOT is_source)
+        FROM (
+            SELECT day, id, name, max(source) AS is_source, max(stored) AS is_stored
+            FROM (
+                SELECT p.date AS day, toString(a.{STOCK_KEY}) AS id, toString(p.ticker) AS name, 1 AS source, 0 AS stored
+                FROM {ROW_SOURCES[target]} AS p FINAL INNER JOIN admitted_tickers AS a ON a.ticker = p.ticker
+                WHERE p.date {days}
+                UNION ALL
+                SELECT date, toString({STOCK_KEY}), toString(ticker), 0, 1 FROM {target} FINAL WHERE date {days}
+            )
+            GROUP BY day, id, name
+        )
+        GROUP BY day ORDER BY day"""
+
+
+def record_days(pop: Any, target: str, days: Sequence[Tuple[date, date]], settings: Dict[str, Any],
+                only: Optional[Set[date]] = None) -> Tuple[Set[date], List[str]]:
+    """Write the date piece of each day in the ranges ``days`` (of those in ``only``) on which its source
+    is loaded and ``target`` holds exactly the stocks the source has. Returns those days, and what is
+    wrong with the others.
+
+    The caller holds the populate lock and has removed the pieces these days had."""
+    held, specs = _with_schedule(pop, [target])
+    today = getattr(pop, "_lineage_today", None) or date.today()
+    driver = lineage.Driver(pop, held, specs, lineage.effective_today(pop.client, today), today, record_only=True)
+    driver.settings = settings
+    node = driver.nodes[0]
+    source = ROW_SOURCES[target]
+    loaded = recorded_days(driver.client, source)
+    recorded: Set[date] = set()
+    refused: List[str] = []
+    for first, last in days:
+        for lo, hi in lineage.split_range(first, last, lineage.DATE_PIECE_SLICE_DAYS, per_ticker=False,
+                                          today=driver.effective):
+            whole = set()
+            for day, stocks, lacking, other in driver.client.query(
+                    day_check_sql(target, lo, hi), settings=settings).result_rows:
+                if only is not None and day not in only:
+                    continue
+                if day not in loaded:
+                    refused.append(f"{target} {day}: {source} is not recorded as loaded")
+                elif lacking or other:
+                    refused.append(f"{target} {day}: {lacking:,} of {stocks:,} stocks have no row, "
+                                   f"and {other:,} rows are not expected")
+                else:
+                    whole.add(day)
+            if not whole:
+                continue
+            fresh = driver._fingerprint(node, f"date BETWEEN {_day(lo)} AND {_day(hi)}", "date")
+            rows = [[target, "date", *key, *found] for key, found in fresh.items() if key[1] in whole]
+            driver.client.insert("build_state", rows, column_names=list(fingerprints.FINGERPRINT_COLUMNS))
+            recorded |= whole
+    return recorded, refused
+
+
+def renew_days(pop: Any, target: str, before: Set[date], settings: Dict[str, Any]) -> None:
+    """Write again the date pieces a fill removed: ``before`` holds the days that had one."""
+    removed = before - recorded_days(pop.client, target)
+    if removed:
+        _, refused = record_days(pop, target, [(min(removed), max(removed))], settings, removed)
+        for line in refused:
+            print(f"No longer recorded as loaded: {line}", flush=True)
+
+
+def record_dates(pop: Any, targets: Sequence[str], start: date, end: date, settings: Dict[str, Any]) -> None:
+    """Record the days from ``start`` to ``end`` that are filled for every stock. Raises, after recording
+    those, when there is a day that is not."""
+    wrong: List[str] = []
+    for target in targets:
+        pop.client.command(f"DELETE FROM build_state WHERE `table` = {quote_string(target)} AND kind = 'date' "
+                           f"AND period_start BETWEEN {_day(start)} AND {_day(end)}")
+        recorded, refused = record_days(pop, target, [(start, end)], settings)
+        span = f", {min(recorded)} to {max(recorded)}" if recorded else ""
+        print(f"{target}: {len(recorded):,} days recorded as loaded{span}", flush=True)
+        wrong += refused or ([] if recorded else [f"{target}: no rows from {start} to {end}"])
+    if wrong:
+        more = f"\nand {len(wrong) - NAMED} more" if len(wrong) > NAMED else ""
+        raise FillError("Not recorded as loaded:\n" + "\n".join(wrong[:NAMED]) + more)
+
+
 class Recorder:
     """Records filled batches in ``build_state`` as a populate would have (ADR 0068 rule 7).
 
@@ -308,9 +418,8 @@ class Recorder:
 
     def __init__(self, pop: Any, targets: Sequence[str], build_id: int):
         pop.build_id = build_id  # a resumed run's rows carry that run's number
-        held = list(specs_of(targets).values())
         # With the schedule: a table that a scheduled transform writes keeps the state it has.
-        specs = [s for s in pop._get_transform_specs(None) if s.target not in targets] + held
+        held, specs = _with_schedule(pop, targets)
         client = pop._retrying_client()
         today = getattr(pop, "_lineage_today", None) or date.today()
         effective = lineage.effective_today(client, today)
@@ -318,6 +427,8 @@ class Recorder:
                                          log=lambda line: print(line, flush=True))
         self.driver = lineage.Driver(pop, held, specs, effective, today, bodies=pop._view_bodies(), record_only=True)
         self.nodes = {node.target: node for node in self.driver.nodes}
+        for node in self.driver.nodes:
+            node.date_pieces = False  # the driver takes a day with any row as built; record_days checks it
 
     def record(self, batch: Batch) -> None:
         """Record the pieces that lie wholly in the batch's dates; the rest stay without state."""
@@ -333,10 +444,7 @@ class Recorder:
                   flush=True)
         if start > end:
             return
-        written = self.driver._build_chunk(node, self.driver._inputs(node),
-                                           lineage.Chunk(start, end, batch.work, scoped=True))
-        if node.date_pieces:
-            self.driver._refresh_date_pieces(node, [(written.start, written.end)])
+        self.driver._build_chunk(node, self.driver._inputs(node), lineage.Chunk(start, end, batch.work, scoped=True))
 
 
 def fill_batch(client: Any, spec: TransformSpec, batch: Batch, build_id: int, settings: Dict[str, Any],
@@ -402,9 +510,13 @@ def _parser() -> argparse.ArgumentParser:
                        help="N stocks over full history, with splits, reverse splits, dividends, spinoffs and no event.")
     which.add_argument("--all", action="store_true", help="Every stock, from --start to --end.")
     which.add_argument("--resume", type=int, metavar="RUN", help="Build what this run left.")
-    parser.add_argument("--start", type=date.fromisoformat, help="First date, with --all.")
-    parser.add_argument("--end", type=date.fromisoformat, help="Last date, with --all.")
-    parser.add_argument("--table", action="append", choices=COMPONENTS, help="Only this table; repeat for more.")
+    which.add_argument("--record-dates", action="store_true",
+                       help="Fill nothing: record the days from --start to --end on which a table has every stock, "
+                            f"so that a paper session finds them loaded. Tables: {', '.join(ROW_SOURCES)}.")
+    parser.add_argument("--start", type=date.fromisoformat, help="First date, with --all or --record-dates.")
+    parser.add_argument("--end", type=date.fromisoformat, help="Last date, with --all or --record-dates.")
+    parser.add_argument("--table", action="append", choices=tuple(ROW_SOURCES),
+                        help="Only this table; repeat for more. daily_total_return goes with --record-dates only.")
     parser.add_argument("--max-memory-gb", type=float, default=MAX_MEMORY_GB,
                         help=f"The most memory a statement may use (default {MAX_MEMORY_GB:g}).")
     parser.add_argument("--approved", metavar="REASON",
@@ -461,6 +573,15 @@ def run(args: argparse.Namespace, pop: Any) -> int:
     """Plan and fill, or finish ``--resume``'s run; returns the run's number, 0 for ``--plan``."""
     client = pop.client
     settings = {**pop._populate_query_settings(), **memory_settings(args.max_memory_gb)}
+    if args.record_dates:
+        if args.plan or args.record or not (args.start and args.end) or args.start > args.end:
+            raise FillError("--record-dates needs --start and a later or equal --end, and takes no --plan or --record")
+        targets = [t for t in ROW_SOURCES if not args.table or t in args.table]
+        _checked_keys(client, targets, settings)
+        record_dates(pop, targets, args.start, args.end, settings)
+        return 0
+    if other := sorted(set(args.table or ()) - set(COMPONENTS)):
+        raise FillError(f"{', '.join(other)} is not filled here, only recorded with --record-dates")
     if args.resume is not None:
         if args.plan or args.table or args.start or args.end:
             raise FillError("--resume takes the run's own tables and dates")
@@ -496,8 +617,15 @@ def run(args: argparse.Namespace, pop: Any) -> int:
         record_planned(client, build_id_text(build_id), targets)
     print(f"Run {build_id}, at most {args.max_memory_gb:g} GB a statement. If it stops, finish it with "
           f"--resume {build_id}", flush=True)
-    recorder = Recorder(pop, stored_targets(client, build_id_text(build_id)), build_id) if args.record else None
+    filled = stored_targets(client, build_id_text(build_id))
+    before = {target: recorded_days(client, target) for target in filled}
+    recorder = Recorder(pop, filled, build_id) if args.record else None
     fill(client, build_id, settings, recorder)
+    if args.all and args.record:
+        record_dates(pop, filled, args.start, args.end, settings)
+    else:
+        for target in filled:
+            renew_days(pop, target, before[target], settings)
     return build_id
 
 
