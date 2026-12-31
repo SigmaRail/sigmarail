@@ -175,7 +175,7 @@ def test_every_stock_is_filled_only_inside_the_dates(db):
 
 @pytest.mark.parametrize("table, nth, expected", [
     (CORE, 2, [1, 2]),            # batch 1's markers
-    ("lineage_work", 3, [1, 2]),  # batch 1's record: the plan and its own record come first
+    ("lineage_work", 4, [1, 2]),  # batch 1's record: the admitted tickers, the plan and its record come first
     (CORE, 3, [2]),               # batch 2's rows
 ])
 def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
@@ -194,7 +194,7 @@ def test_a_stopped_run_is_finished_by_its_number(db, table, nth, expected):
     assert _count(db, CORE) - written == 4 * len(expected)
 
 
-@pytest.mark.parametrize("nth", [2, 3])  # the second table's plan, then the record that planning finished
+@pytest.mark.parametrize("nth", [2, 3, 4])  # each table's plan, then the record that planning finished
 def test_a_run_stopped_while_it_was_planned_is_refused(db, capsys, nth):
     with pytest.raises(ConnectionError):
         _fill(Fails(db, "lineage_work", nth, ConnectionError("gone")), "--tickers", "AAA,SPL")
@@ -368,26 +368,64 @@ def test_a_table_with_the_former_key_is_neither_filled_nor_compared(db, capsys):
     assert (_count(db, SPLIT), _count(db, CORE), _count(db, "lineage_work")) == (0, 4, planned)
 
 
-@pytest.mark.parametrize("change", ["renamed", "new permaticker", "not recorded"])
-def test_a_stopped_run_is_refused_when_the_admitted_tickers_changed(db, capsys, change):
+def _stopped(db) -> str:
+    """The number of a run for AAA and SPL that stopped before its first batch."""
     with pytest.raises(ConnectionError):
         _fill(Fails(db, CORE, 1, ConnectionError("gone")), "--tickers", "AAA,SPL")
-    run = db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+    return db.query("SELECT any(build_id) FROM lineage_work").result_rows[0][0]
+
+
+@pytest.mark.parametrize("change, said", [
+    ("renamed", "AAA (permaticker 1) is now NEW"),
+    ("new permaticker", "AAA (permaticker 1) now has permaticker 8"),
+    ("left the list", "AAA (permaticker 1) is no longer admitted"),
+    ("name passed on", "AAA (permaticker 1) now has permaticker 9"),
+])
+def test_a_stopped_run_is_refused_when_a_planned_ticker_changed(db, capsys, change, said):
+    run = _stopped(db)
     if change == "renamed":
         _rename(db)
     elif change == "new permaticker":
         _admit(db, "AAA", "8")
-    else:  # a run from before the tickers were recorded
-        db.command("ALTER TABLE lineage_work UPDATE cause = 'planned' WHERE round = 0 SETTINGS mutations_sync = 2")
+    elif change == "left the list":
+        _list(db, ("2", "DIV"), ("3", "SPL"))
+    else:  # AAA's security is NEW now, and another security took its ticker
+        _list(db, ("1", "NEW"), ("2", "DIV"), ("3", "SPL"), ("9", "AAA"))
     capsys.readouterr()
 
     assert cf.main(["--resume", run]) == 2
 
     assert capsys.readouterr().err == (
-        f"the admitted tickers are not known to be those run {run} was planned from, so a renamed stock "
-        "could be left out: start a new run\n")
+        f"run {run} can't be resumed, because tickers it planned have changed since: {said}. Start a new run\n")
     assert [_count(db, table) for table in cf.COMPONENTS] == [0, 0]
     assert len(cf.batches(db, run, CORE, done=False)) == 2
+
+
+def test_a_stopped_run_without_a_record_of_the_admitted_tickers_is_refused(db, capsys):
+    run = _stopped(db)
+    db.command("ALTER TABLE lineage_work DELETE WHERE round = 0 AND ticker != '' SETTINGS mutations_sync = 2")
+    capsys.readouterr()
+
+    assert cf.main(["--resume", run]) == 2
+
+    assert capsys.readouterr().err == (
+        f"run {run} has no record of the admitted tickers it was planned from, so a renamed stock could be "
+        "left out: start a new run\n")
+    assert [_count(db, table) for table in cf.COMPONENTS] == [0, 0]
+
+
+def test_a_stopped_run_is_finished_when_only_other_tickers_changed(db, capsys):
+    """DIV, which the run did not plan, is renamed, and IPO is a new listing."""
+    run = _stopped(db)
+    _list(db, ("1", "AAA"), ("2", "DVX"), ("3", "SPL"), ("4", "IPO"))
+    capsys.readouterr()
+
+    assert cf.main(["--resume", run]) == 0
+
+    assert (f"Admitted since run {run} was planned, and not covered by it: DVX, IPO. Fill them with --tickers\n"
+            in capsys.readouterr().out)
+    assert db.query(f"SELECT ticker, count() FROM {CORE} FINAL GROUP BY ticker ORDER BY ticker").result_rows == [
+        ("AAA", 4), ("SPL", 4)]
 
 
 def test_the_sample_takes_each_kind_of_stock(db):
