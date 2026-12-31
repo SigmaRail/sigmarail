@@ -10,7 +10,7 @@ screen returns.
 for:
 
 - Trend Template, all 8 conditions met;
-- Relative strength rating (percentile 0-100) is at least 80;
+- [Relative strength](../../concepts/relative-strength.md) rating (percentile 0-100) is at least 80;
 - Close within 25% of the 52-week high;
 - Close, unadjusted as traded (price) is at least 10;
 - Average daily dollar volume, 20 sessions (USD) is at least 10,000,000.

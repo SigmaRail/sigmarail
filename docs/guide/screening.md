@@ -31,7 +31,7 @@ to see which stocks passed on that day.
 ### Read the result
 
 The result lists each stock that passed, ranked as you chose, with columns such as price,
-relative strength, average true range and sector. **Columns** chooses which ones show, and
+[relative strength](../concepts/relative-strength.md), average true range and sector. **Columns** chooses which ones show, and
 the buttons beside **Keep top** switch between a list and a grid. When no stock passes, the
 Screener says so and offers to edit the filters.
 

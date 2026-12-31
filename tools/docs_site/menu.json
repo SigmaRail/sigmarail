@@ -1,0 +1,9 @@
+[
+  {"Home": "README.md"},
+  {"Start here": ["architecture/team-primer.md", "architecture/principles.md"]},
+  {"User guide": ["guide/README.md", "guide/getting-started.md", "guide/screening.md", {"Writing a strategy": "guide/writing-a-strategy/*"}, "guide/backtests.md", "guide/paper-trading.md", "guide/agents-and-mcp.md"]},
+  {"Concepts": ["concepts/README.md", "concepts/relative-strength.md", "guide/glossary.md"]},
+  {"Data model": ["data-model/README.md", "data-model/map.md", "data-model/recalculating.md", {"Tables": "@tables"}]},
+  {"Reference": ["spec/EXPRESSIONS.md", "spec/MODULE_ARCHITECTURE.md", "*"]},
+  {"Architecture": ["architecture/README.md", {"Pages": "architecture/*"}, {"Decisions": "adr/*"}]}
+]

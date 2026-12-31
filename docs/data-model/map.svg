@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1860 1860" font-family="sans-serif">
+<circle cx="930.0" cy="930.0" r="926.0" fill="#0f1a28"/>
+<path d="M931.3 718.0A212 212 0 0 1 1015.1 735.8L990.2 792.6A150 150 0 0 0 930.9 780.0Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="967.6" y="753.0" transform="rotate(12.0 967.6 753.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">actions</text>
+<path d="M1017.4 736.8A212 212 0 0 1 1086.7 787.2L1040.9 829.0A150 150 0 0 0 991.8 793.3Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1036.4" y="783.6" transform="rotate(36.0 1036.4 783.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="8.2">checked_actions</text>
+<path d="M1088.4 789.1A212 212 0 0 1 1131.2 863.3L1072.4 882.8A150 150 0 0 0 1042.1 830.3Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1086.8" y="839.5" transform="rotate(60.0 1086.8 839.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily</text>
+<path d="M1132.0 865.7A212 212 0 0 1 1141.0 950.9L1079.3 944.8A150 150 0 0 0 1072.9 884.5Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1110.0" y="911.1" transform="rotate(84.0 1110.0 911.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">events</text>
+<path d="M1140.7 953.4A212 212 0 0 1 1114.2 1034.9L1060.4 1004.2A150 150 0 0 0 1079.1 946.6Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1102.1" y="985.9" transform="rotate(288.0 1102.1 985.9)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">metrics</text>
+<path d="M1113.0 1037.1A212 212 0 0 1 1055.6 1100.8L1018.9 1050.8A150 150 0 0 0 1059.5 1005.8Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1064.5" y="1051.1" transform="rotate(312.0 1064.5 1051.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="7.2">security_type_map</text>
+<path d="M1053.6 1102.3A212 212 0 0 1 975.3 1137.1L962.1 1076.5A150 150 0 0 0 1017.4 1051.9Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="1003.6" y="1095.4" transform="rotate(336.0 1003.6 1095.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sep</text>
+<path d="M972.8 1137.6A212 212 0 0 1 887.2 1137.6L899.7 1076.9A150 150 0 0 0 960.3 1076.9Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="930.0" y="1111.0" transform="rotate(360.0 930.0 1111.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sf1</text>
+<path d="M884.7 1137.1A212 212 0 0 1 806.4 1102.3L842.6 1051.9A150 150 0 0 0 897.9 1076.5Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="856.4" y="1095.4" transform="rotate(384.0 856.4 1095.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sf2</text>
+<path d="M804.4 1100.8A212 212 0 0 1 747.0 1037.1L800.5 1005.8A150 150 0 0 0 841.1 1050.8Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="795.5" y="1051.1" transform="rotate(408.0 795.5 1051.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sf3</text>
+<path d="M745.8 1034.9A212 212 0 0 1 719.3 953.4L780.9 946.6A150 150 0 0 0 799.6 1004.2Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="757.9" y="985.9" transform="rotate(432.0 757.9 985.9)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sf3a</text>
+<path d="M719.0 950.9A212 212 0 0 1 728.0 865.7L787.1 884.5A150 150 0 0 0 780.7 944.8Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="750.0" y="911.1" transform="rotate(276.0 750.0 911.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sf3b</text>
+<path d="M728.8 863.3A212 212 0 0 1 771.6 789.1L817.9 830.3A150 150 0 0 0 787.6 882.8Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="773.2" y="839.5" transform="rotate(300.0 773.2 839.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sfp</text>
+<path d="M773.3 787.2A212 212 0 0 1 842.6 736.8L868.2 793.3A150 150 0 0 0 819.1 829.0Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="823.6" y="783.6" transform="rotate(324.0 823.6 783.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sp500</text>
+<path d="M844.9 735.8A212 212 0 0 1 928.7 718.0L929.1 780.0A150 150 0 0 0 869.8 792.6Z" fill="#4cc9f0" fill-opacity=".2" stroke="#4cc9f0"/>
+<text x="892.4" y="753.0" transform="rotate(348.0 892.4 753.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">tickers</text>
+<path d="M931.7 642.0A288 288 0 0 1 1084.2 686.8L1051.0 739.1A226 226 0 0 0 931.4 704.0Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="1002.4" y="683.4" transform="rotate(16.4 1002.4 683.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">arq</text>
+<path d="M1087.2 688.7A288 288 0 0 1 1191.3 808.8L1135.0 834.9A226 226 0 0 0 1053.3 740.6Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="1124.2" y="761.7" transform="rotate(49.1 1124.2 761.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">art</text>
+<path d="M1192.7 811.9A288 288 0 0 1 1215.3 969.3L1153.9 960.8A226 226 0 0 0 1136.1 837.4Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="1184.4" y="893.4" transform="rotate(81.8 1184.4 893.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ary</text>
+<path d="M1214.8 972.7A288 288 0 0 1 1148.8 1117.3L1101.7 1077.0A226 226 0 0 0 1153.5 963.5Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="1163.8" y="1036.8" transform="rotate(294.5 1163.8 1036.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="9.6">broad_market_constituents</text>
+<path d="M1146.5 1119.9A288 288 0 0 1 1012.8 1205.8L995.0 1146.5A226 226 0 0 0 1099.9 1079.0Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="1068.9" y="1146.2" transform="rotate(327.3 1068.9 1146.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="12.0">daily_price_sequence</text>
+<path d="M1009.5 1206.8A288 288 0 0 1 850.5 1206.8L867.6 1147.2A226 226 0 0 0 992.4 1147.2Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="930.0" y="1187.0" transform="rotate(360.0 930.0 1187.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_prices</text>
+<path d="M847.2 1205.8A288 288 0 0 1 713.5 1119.9L760.1 1079.0A226 226 0 0 0 865.0 1146.5Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="791.1" y="1146.2" transform="rotate(392.7 791.1 1146.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_valuation</text>
+<path d="M711.2 1117.3A288 288 0 0 1 645.2 972.7L706.5 963.5A226 226 0 0 0 758.3 1077.0Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="696.2" y="1036.8" transform="rotate(425.5 696.2 1036.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mrq</text>
+<path d="M644.7 969.3A288 288 0 0 1 667.3 811.9L723.9 837.4A226 226 0 0 0 706.1 960.8Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="675.6" y="893.4" transform="rotate(278.2 675.6 893.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mrt</text>
+<path d="M668.7 808.8A288 288 0 0 1 772.8 688.7L806.7 740.6A226 226 0 0 0 725.0 834.9Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="735.8" y="761.7" transform="rotate(310.9 735.8 761.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mry</text>
+<path d="M775.8 686.8A288 288 0 0 1 928.3 642.0L928.6 704.0A226 226 0 0 0 809.0 739.1Z" fill="#4b9fea" fill-opacity=".2" stroke="#4b9fea"/>
+<text x="857.6" y="683.4" transform="rotate(343.6 857.6 683.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="10.0">sp500_membership_periods</text>
+<path d="M932.2 566.0A364 364 0 0 1 1110.1 613.7L1079.4 667.6A302 302 0 0 0 931.8 628.0Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1016.2" y="608.3" transform="rotate(15.0 1016.2 608.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">arq_derived</text>
+<path d="M1113.9 615.9A364 364 0 0 1 1244.1 746.1L1190.6 777.4A302 302 0 0 0 1082.6 669.4Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1165.5" y="694.5" transform="rotate(45.0 1165.5 694.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">art_derived</text>
+<path d="M1246.3 749.9A364 364 0 0 1 1294.0 927.8L1232.0 928.2A302 302 0 0 0 1192.4 780.6Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1251.7" y="843.8" transform="rotate(75.0 1251.7 843.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ary_derived</text>
+<path d="M1294.0 932.2A364 364 0 0 1 1246.3 1110.1L1192.4 1079.4A302 302 0 0 0 1232.0 931.8Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1251.7" y="1016.2" transform="rotate(285.0 1251.7 1016.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="14.2">ary_derived_restated</text>
+<path d="M1244.1 1113.9A364 364 0 0 1 1113.9 1244.1L1082.6 1190.6A302 302 0 0 0 1190.6 1082.6Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1165.5" y="1165.5" transform="rotate(315.0 1165.5 1165.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_metrics</text>
+<path d="M1110.1 1246.3A364 364 0 0 1 932.2 1294.0L931.8 1232.0A302 302 0 0 0 1079.4 1192.4Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="1016.2" y="1251.7" transform="rotate(345.0 1016.2 1251.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_total_return</text>
+<path d="M927.8 1294.0A364 364 0 0 1 749.9 1246.3L780.6 1192.4A302 302 0 0 0 928.2 1232.0Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="843.8" y="1251.7" transform="rotate(375.0 843.8 1251.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ema_daily</text>
+<path d="M746.1 1244.1A364 364 0 0 1 615.9 1113.9L669.4 1082.6A302 302 0 0 0 777.4 1190.6Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="694.5" y="1165.5" transform="rotate(405.0 694.5 1165.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ema_weekly</text>
+<path d="M613.7 1110.1A364 364 0 0 1 566.0 932.2L628.0 931.8A302 302 0 0 0 667.6 1079.4Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="608.3" y="1016.2" transform="rotate(435.0 608.3 1016.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mrq_derived</text>
+<path d="M566.0 927.8A364 364 0 0 1 613.7 749.9L667.6 780.6A302 302 0 0 0 628.0 928.2Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="608.3" y="843.8" transform="rotate(285.0 608.3 843.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mrt_derived</text>
+<path d="M615.9 746.1A364 364 0 0 1 746.1 615.9L777.4 669.4A302 302 0 0 0 669.4 777.4Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="694.5" y="694.5" transform="rotate(315.0 694.5 694.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">mry_derived</text>
+<path d="M749.9 613.7A364 364 0 0 1 927.8 566.0L928.2 628.0A302 302 0 0 0 780.6 667.6Z" fill="#8276ed" fill-opacity=".2" stroke="#8276ed"/>
+<text x="843.8" y="608.3" transform="rotate(345.0 843.8 608.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">weekly_metrics</text>
+<path d="M932.6 490.0A440 440 0 0 1 1165.7 558.4L1132.5 610.8A378 378 0 0 0 932.3 552.0Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="1045.2" y="537.6" transform="rotate(16.4 1045.2 537.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="11.9">accumulation_distribution_rating</text>
+<path d="M1170.1 561.3A440 440 0 0 1 1329.1 744.8L1272.9 770.9A378 378 0 0 0 1136.3 613.2Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="1239.1" y="662.2" transform="rotate(49.1 1239.1 662.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">art_derived_restated</text>
+<path d="M1331.3 749.6A440 440 0 0 1 1365.9 990.0L1304.5 981.5A378 378 0 0 0 1274.8 775.0Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="1334.8" y="871.8" transform="rotate(81.8 1334.8 871.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">asset_returns_daily</text>
+<path d="M1365.1 995.2A440 440 0 0 1 1264.3 1216.1L1217.2 1175.8A378 378 0 0 0 1303.8 986.0Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="1302.0" y="1099.9" transform="rotate(294.5 1302.0 1099.9)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">broad_market_breadth</text>
+<path d="M1260.8 1220.1A440 440 0 0 1 1056.5 1351.4L1038.7 1292.0A378 378 0 0 0 1214.2 1179.2Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="1151.1" y="1274.1" transform="rotate(327.3 1151.1 1274.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="14.1">broad_market_breadth_weekly</text>
+<path d="M1051.4 1352.9A440 440 0 0 1 808.6 1352.9L825.7 1293.3A378 378 0 0 0 1034.3 1293.3Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="930.0" y="1339.0" transform="rotate(360.0 930.0 1339.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_fundamentals</text>
+<path d="M803.5 1351.4A440 440 0 0 1 599.2 1220.1L645.8 1179.2A378 378 0 0 0 821.3 1292.0Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="708.9" y="1274.1" transform="rotate(392.7 708.9 1274.1)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_metrics_derived</text>
+<path d="M595.7 1216.1A440 440 0 0 1 494.9 995.2L556.2 986.0A378 378 0 0 0 642.8 1175.8Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="558.0" y="1099.9" transform="rotate(425.5 558.0 1099.9)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">market_trend_template</text>
+<path d="M494.1 990.0A440 440 0 0 1 528.7 749.6L585.2 775.0A378 378 0 0 0 555.5 981.5Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="525.2" y="871.8" transform="rotate(278.2 525.2 871.8)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ownership_signals_daily</text>
+<path d="M530.9 744.8A440 440 0 0 1 689.9 561.3L723.7 613.2A378 378 0 0 0 587.1 770.9Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="620.9" y="662.2" transform="rotate(310.9 620.9 662.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="14.1">ticker_classification_daily</text>
+<path d="M694.3 558.4A440 440 0 0 1 927.4 490.0L927.7 552.0A378 378 0 0 0 727.5 610.8Z" fill="#ad79de" fill-opacity=".2" stroke="#ad79de"/>
+<text x="814.8" y="537.6" transform="rotate(343.6 814.8 537.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">weekly_metrics_derived</text>
+<path d="M933.1 414.0A516 516 0 0 1 1375.3 669.3L1321.8 700.6A454 454 0 0 0 932.7 476.0Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="1172.5" y="510.0" transform="rotate(30.0 1172.5 510.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">breadth_mcclellan_daily</text>
+<path d="M1378.4 674.7A516 516 0 0 1 1378.4 1185.3L1324.5 1154.6A454 454 0 0 0 1324.5 705.4Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="1415.0" y="930.0" transform="rotate(90.0 1415.0 930.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">daily_fundamentals_restated</text>
+<path d="M1375.3 1190.7A516 516 0 0 1 933.1 1446.0L932.7 1384.0A454 454 0 0 0 1321.8 1159.4Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="1172.5" y="1350.0" transform="rotate(330.0 1172.5 1350.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">enhanced_bear_market_signals</text>
+<path d="M926.9 1446.0A516 516 0 0 1 484.7 1190.7L538.2 1159.4A454 454 0 0 0 927.3 1384.0Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="687.5" y="1350.0" transform="rotate(390.0 687.5 1350.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">relative_strength_base</text>
+<path d="M481.6 1185.3A516 516 0 0 1 481.6 674.7L535.5 705.4A454 454 0 0 0 535.5 1154.6Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="445.0" y="930.0" transform="rotate(270.0 445.0 930.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_ownership_daily</text>
+<path d="M484.7 669.3A516 516 0 0 1 926.9 414.0L927.3 476.0A454 454 0 0 0 538.2 700.6Z" fill="#e5ad59" fill-opacity=".2" stroke="#e5ad59"/>
+<text x="687.5" y="510.0" transform="rotate(330.0 687.5 510.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sector_factor_residuals_daily</text>
+<path d="M933.6 338.0A592 592 0 0 1 1522.0 926.4L1460.0 926.8A530 530 0 0 0 933.2 400.0Z" fill="#ef806f" fill-opacity=".2" stroke="#ef806f"/>
+<text x="1326.7" y="533.3" transform="rotate(45.0 1326.7 533.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">factor_residuals</text>
+<path d="M1522.0 933.6A592 592 0 0 1 933.6 1522.0L933.2 1460.0A530 530 0 0 0 1460.0 933.2Z" fill="#ef806f" fill-opacity=".2" stroke="#ef806f"/>
+<text x="1326.7" y="1326.7" transform="rotate(315.0 1326.7 1326.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">market_regime_signals</text>
+<path d="M926.4 1522.0A592 592 0 0 1 338.0 933.6L400.0 933.2A530 530 0 0 0 926.8 1460.0Z" fill="#ef806f" fill-opacity=".2" stroke="#ef806f"/>
+<text x="533.3" y="1326.7" transform="rotate(405.0 533.3 1326.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">relative_strength_ranks</text>
+<path d="M338.0 926.4A592 592 0 0 1 926.4 338.0L926.8 400.0A530 530 0 0 0 400.0 926.8Z" fill="#ef806f" fill-opacity=".2" stroke="#ef806f"/>
+<text x="533.3" y="533.3" transform="rotate(315.0 533.3 533.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_fundamentals_daily</text>
+<path d="M934.0 262.0A668 668 0 0 1 1598.0 926.0L1536.0 926.4A606 606 0 0 0 933.6 324.0Z" fill="#4bc2b7" fill-opacity=".2" stroke="#4bc2b7"/>
+<text x="1380.4" y="479.6" transform="rotate(45.0 1380.4 479.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">group_strength_daily</text>
+<path d="M1598.0 934.0A668 668 0 0 1 934.0 1598.0L933.6 1536.0A606 606 0 0 0 1536.0 933.6Z" fill="#4bc2b7" fill-opacity=".2" stroke="#4bc2b7"/>
+<text x="1380.4" y="1380.4" transform="rotate(315.0 1380.4 1380.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">market_regime_signals_daily</text>
+<path d="M926.0 1598.0A668 668 0 0 1 262.0 934.0L324.0 933.6A606 606 0 0 0 926.4 1536.0Z" fill="#4bc2b7" fill-opacity=".2" stroke="#4bc2b7"/>
+<text x="479.6" y="1380.4" transform="rotate(405.0 479.6 1380.4)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">relative_strength</text>
+<path d="M262.0 926.0A668 668 0 0 1 926.0 262.0L926.4 324.0A606 606 0 0 0 324.0 926.4Z" fill="#4bc2b7" fill-opacity=".2" stroke="#4bc2b7"/>
+<text x="479.6" y="479.6" transform="rotate(315.0 479.6 479.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_factor_daily</text>
+<path d="M934.5 186.0A744 744 0 0 1 1508.9 462.6L1460.6 501.6A682 682 0 0 0 934.1 248.0Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="1239.4" y="287.6" transform="rotate(25.7 1239.4 287.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">industry_group_strength</text>
+<path d="M1514.5 469.6A744 744 0 0 1 1656.3 1091.2L1595.8 1077.8A682 682 0 0 0 1465.8 508.0Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="1625.1" y="771.3" transform="rotate(77.1 1625.1 771.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">market_context_daily</text>
+<path d="M1654.3 1099.9A744 744 0 0 1 1256.8 1598.4L1229.6 1542.7A682 682 0 0 0 1594.0 1085.7Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="1487.4" y="1374.5" transform="rotate(308.6 1487.4 1374.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">minervini_trend_template</text>
+<path d="M1248.8 1602.2A744 744 0 0 1 611.2 1602.2L637.8 1546.2A682 682 0 0 0 1222.2 1546.2Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="930.0" y="1643.0" transform="rotate(360.0 930.0 1643.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">sata_score</text>
+<path d="M603.2 1598.4A744 744 0 0 1 205.7 1099.9L266.0 1085.7A682 682 0 0 0 630.4 1542.7Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="372.6" y="1374.5" transform="rotate(411.4 372.6 1374.5)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">stage_analysis</text>
+<path d="M203.7 1091.2A744 744 0 0 1 345.5 469.6L394.2 508.0A682 682 0 0 0 264.2 1077.8Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="234.9" y="771.3" transform="rotate(282.9 234.9 771.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">symbol_technical_features_daily</text>
+<path d="M351.1 462.6A744 744 0 0 1 925.5 186.0L925.9 248.0A682 682 0 0 0 399.4 501.6Z" fill="#55d6a0" fill-opacity=".2" stroke="#55d6a0"/>
+<text x="620.6" y="287.6" transform="rotate(334.3 620.6 287.6)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">technical_ratings</text>
+<path d="M934.9 110.0A820 820 0 0 1 1637.7 515.7L1584.2 547.1A758 758 0 0 0 934.5 172.0Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="1324.5" y="246.7" transform="rotate(30.0 1324.5 246.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">regime_signals_canonical</text>
+<path d="M1642.6 524.3A820 820 0 0 1 1642.6 1335.7L1588.7 1305.1A758 758 0 0 0 1588.7 554.9Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="1719.0" y="930.0" transform="rotate(90.0 1719.0 930.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_core_daily</text>
+<path d="M1637.7 1344.3A820 820 0 0 1 934.9 1750.0L934.5 1688.0A758 758 0 0 0 1584.2 1312.9Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="1324.5" y="1613.3" transform="rotate(330.0 1324.5 1613.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_price_tech_daily</text>
+<path d="M925.1 1750.0A820 820 0 0 1 222.3 1344.3L275.8 1312.9A758 758 0 0 0 925.5 1688.0Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="535.5" y="1613.3" transform="rotate(390.0 535.5 1613.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_ratings</text>
+<path d="M217.4 1335.7A820 820 0 0 1 217.4 524.3L271.3 554.9A758 758 0 0 0 271.3 1305.1Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="141.0" y="930.0" transform="rotate(270.0 141.0 930.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_split_prices_daily</text>
+<path d="M222.3 515.7A820 820 0 0 1 925.1 110.0L925.5 172.0A758 758 0 0 0 275.8 547.1Z" fill="#d6c955" fill-opacity=".2" stroke="#d6c955"/>
+<text x="535.5" y="246.7" transform="rotate(330.0 535.5 246.7)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_stage_weekly_daily</text>
+<path d="M935.4 34.0A896 896 0 0 1 1780.5 648.0L1721.6 667.5A834 834 0 0 0 935.0 96.0Z" fill="#e07fb0" fill-opacity=".2" stroke="#e07fb0"/>
+<text x="1438.4" y="230.2" transform="rotate(36.0 1438.4 230.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_forecast_models_daily</text>
+<path d="M1783.8 658.2A896 896 0 0 1 1461.0 1651.7L1424.3 1601.8A834 834 0 0 0 1724.7 677.0Z" fill="#e07fb0" fill-opacity=".2" stroke="#e07fb0"/>
+<text x="1752.7" y="1197.3" transform="rotate(288.0 1752.7 1197.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_forward_returns_daily</text>
+<path d="M1452.3 1658.0A896 896 0 0 1 407.7 1658.0L443.8 1607.6A834 834 0 0 0 1416.2 1607.6Z" fill="#e07fb0" fill-opacity=".2" stroke="#e07fb0"/>
+<text x="930.0" y="1795.0" transform="rotate(360.0 930.0 1795.0)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_ratings_daily</text>
+<path d="M399.0 1651.7A896 896 0 0 1 76.2 658.2L135.3 677.0A834 834 0 0 0 435.7 1601.8Z" fill="#e07fb0" fill-opacity=".2" stroke="#e07fb0"/>
+<text x="107.3" y="1197.3" transform="rotate(432.0 107.3 1197.3)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">screener_vcp_pivot_daily</text>
+<path d="M79.5 648.0A896 896 0 0 1 924.6 34.0L925.0 96.0A834 834 0 0 0 138.4 667.5Z" fill="#e07fb0" fill-opacity=".2" stroke="#e07fb0"/>
+<text x="421.6" y="230.2" transform="rotate(324.0 421.6 230.2)" text-anchor="middle" dominant-baseline="middle" fill="#fff" font-size="15.0">ticker_rvab_daily</text>
+<text x="930.0" y="930.0" text-anchor="middle" fill="#fff" font-size="30" font-weight="700">SigmaRail</text></svg>

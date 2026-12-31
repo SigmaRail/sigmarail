@@ -1,0 +1,10 @@
+{
+  "sep": "Daily stock prices and volume, as Sharadar supplies them.",
+  "sfp": "Daily fund and ETF prices and volume, as Sharadar supplies them.",
+  "actions": "Corporate actions from Sharadar: splits, dividends, listings, delistings and ticker changes.",
+  "tickers": "Sharadar's list of securities, with each one's name, exchange, category and sector.",
+  "daily_prices": "One set of daily prices for every admitted stock and fund, combined from the two Sharadar price tables.",
+  "relative_strength_base": "Each security's price change over the past year and shorter periods, before any ranking.",
+  "relative_strength_ranks": "Every security's price changes ranked against all the others on the same day, and the relative strength rating made from them.",
+  "relative_strength": "The relative strength rating with its moving averages, its rating for each period, and the price changes behind it."
+}

@@ -1,0 +1,38 @@
+#model-map { --up: #ffc857; --down: #4fd6a5; }
+#model-map button { cursor: pointer; }
+.map-bar { display: flex; gap: .6rem; justify-content: space-between; margin-bottom: .5rem; }
+.map-bar input { flex: 1; max-width: 20rem; }
+.map-bar input, .map-bar button, .map-panel [data-clear] { padding: .25rem .6rem; border: 1px solid var(--md-default-fg-color--lighter); border-radius: .2rem; background: var(--md-default-bg-color); color: var(--md-default-fg-color); font: inherit; }
+#model-map { font-size: .7rem; }
+.map-draw { max-width: 85vh; }
+.map-body { display: grid; grid-template-columns: minmax(0, 85vh) minmax(12rem, 1fr); gap: 1rem; align-items: start; }
+.map-draw svg { display: block; width: 100%; aspect-ratio: 1; touch-action: pan-y; }
+.map-panel { max-height: 80vh; overflow: auto; font-size: .7rem; }
+.map-panel h2 { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.map-panel h3 { margin: .8rem 0 .2rem; }
+.map-panel h3::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: .35rem; border-radius: 50%; }
+.map-panel h3.up::before { background: var(--up); }
+.map-panel h3.down::before { background: var(--down); }
+.map-panel ul { margin: 0; padding: 0; list-style: none; }
+.map-panel li { margin: 0 !important; }
+.map-panel [data-table] { color: var(--md-typeset-a-color); overflow-wrap: anywhere; text-align: left; }
+.map-bed { fill: #0f1a28; }
+.map-core { fill: #fff; font-size: 30px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.map-table { cursor: pointer; }
+.map-table path { fill: var(--c); fill-opacity: .2; stroke: var(--c); }
+.map-table line { stroke: var(--c); stroke-opacity: .45; stroke-width: .7; }
+.map-table text { fill: #fff; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
+.map-table:hover path { fill-opacity: .45; }
+.map-table:focus-visible { outline: none; }
+.map-table:focus-visible path { stroke: #fff; stroke-width: 3; }
+.chosen .map-table { opacity: .22; }
+.chosen .is-this, .chosen .is-up, .chosen .is-down { opacity: 1; }
+.is-this path { fill: #fff; fill-opacity: 1; }
+.is-this text { fill: #0f1a28; font-weight: 700; }
+.is-up path { fill: var(--up); fill-opacity: .4; stroke: var(--up); }
+.is-down path { fill: var(--down); fill-opacity: .4; stroke: var(--down); }
+.map-lines path { fill: none; stroke-width: 1.8; pointer-events: none; opacity: .85; }
+.map-lines .up { stroke: var(--up); }
+.map-lines .down { stroke: var(--down); }
+@media (max-width: 60rem) { .map-body { grid-template-columns: 1fr; } }
+.md-typeset table:not([class]) thead:has(th:empty) { display: none; }
