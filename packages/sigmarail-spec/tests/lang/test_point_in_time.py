@@ -248,6 +248,25 @@ def test_a_gate_column_reached_from_an_unnamed_reader_still_fails():
         assert column_verdict("unnamed_view", "x", g, listed).failed_on == failed_on, held
 
 
+def test_four_views_look_up_an_identifier_in_the_gate_and_nothing_else_of_it_passes():
+    views = ["screener_fundamentals_daily", "screener_ownership_daily", "screener_ratings_daily",
+             "screener_stage_weekly_daily"]
+    listed = {k.partition(" for ")[0]: k.partition(" for ")[2].split(", ")
+              for k in POINT_IN_TIME if k.startswith("admitted_tickers")}
+    assert listed == {"admitted_tickers.permaticker": views, "admitted_tickers.ticker": views}
+
+    def verdict(view, columns):
+        g = graph(t(view, ["admitted_tickers", "sep"], {"admitted_tickers": columns, "sep": ["close"]}))
+        found = column_verdict(view, "x", g, POINT_IN_TIME)
+        return found.passes, found.failed_on
+
+    for view in views:
+        assert verdict(view, ["permaticker", "ticker"]) == (True, None), view
+        for column in ("category", "sector", "security_type"):
+            assert verdict(view, ["permaticker", column, "ticker"]) == (False, f"admitted_tickers.{column}"), view
+    assert verdict("some_new_view", ["permaticker", "ticker"]) == (False, "admitted_tickers.permaticker")
+
+
 DATA_SOURCES = Path(__file__).resolve().parents[4] / "docs" / "architecture" / "data-sources.md"
 
 

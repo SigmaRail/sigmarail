@@ -46,6 +46,15 @@ _GATE_READERS = (
 # ``broad_market_constituents`` reads ``category`` in its own SQL, so it is not a reader of that entry.
 _GATE_CATEGORY_READERS = _GATE_READERS.replace("broad_market_constituents, ", "")
 
+#: The four views keyed by ``permaticker`` (#1682), which take it from the gate's stored list by ticker.
+_IDENTIFIER_READERS = (
+    "screener_fundamentals_daily, screener_ownership_daily, screener_ratings_daily, screener_stage_weekly_daily"
+)
+_IDENTIFIER = (
+    "Not a dated fact: an identifier lookup. The ticker gate's stored list gives a row's ticker its permanent "
+    "identifier, the row's key. The gate is the one these views' rows already pass (ADR 0135). See The ticker gate."
+)
+
 POINT_IN_TIME: dict[str, str] = {
     "sep.*": "SEP session rows: a session's prices and volume, known at its close; `closeadj` on ADR 0015's basis.",
     "sfp.*": "SFP session rows, as SEP's, for funds.",
@@ -96,6 +105,8 @@ POINT_IN_TIME: dict[str, str] = {
     f"security_type_map.* for {_GATE_READERS}": _GATE,
     f"tickers.siccode for {_GATE_READERS}": _GATE,
     f"tickers.category for {_GATE_CATEGORY_READERS}": _GATE,
+    f"admitted_tickers.permaticker for {_IDENTIFIER_READERS}": _IDENTIFIER,
+    f"admitted_tickers.ticker for {_IDENTIFIER_READERS}": _IDENTIFIER,
 }
 """What is known by a session's close, and under what rule. Keys are ``table.column``,
 ``table.*`` for every column of a provider table, a transform's target table, or

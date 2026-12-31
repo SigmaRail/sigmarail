@@ -41,6 +41,12 @@ def old_key_text(text: str) -> str:
     return text
 
 
+def keyed_text(table: str, key: str) -> str:
+    """The table's schema file keyed by ``(key, date)``, whichever key the committed file has."""
+    old = old_key_text(FILES[table].read_text(encoding="utf-8"))
+    return {"ticker": old, "permaticker": key_copy.rekeyed(old)}[key]
+
+
 def old_key_schema(folder: Path) -> Path:
     """A copy of the schema folder in which the four tables have the old key."""
     shutil.copytree(SCHEMA, folder)
