@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import shutil
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from sigmarail import fingerprints, lineage, populate, stock_key, ticker_gate
 from sigmarail.replace_rows import replace_rows
 from sigmarail.sql_script import split_sql_statements
 from sigmarail.transform_sql import discover_transform_specs, view_call
+from sigmarail.v3_session_capture import loaded_marker
 from tests.support.clickhouse_server import copy_tables, own_database, private_server
 from tests.support.ticker_gate import gate_statements, raw_table_ddl
 
@@ -982,11 +984,19 @@ def test_the_ticker_gate_check_does_not_count_marked_rows(current):
 
 
 def _recorded(client, *argv: str) -> int:
-    """A fill with --record on 6 January 2025, while no transform is scheduled."""
+    """A fill with --record on 6 January 2025."""
+    return cf.run(cf._parser().parse_args([*argv, "--record"]), _scheduled(client))
+
+
+def _scheduled(client):
+    """A populator whose one scheduled transform reads daily_metrics and daily_prices by day, so both keep
+    date pieces, as in the real schedule."""
     pop = populate.DataPopulator()
     pop.client, pop._lineage_today = client, NEW_DAY
-    pop._get_transform_specs = lambda *args, **kwargs: []
-    return cf.run(cf._parser().parse_args([*argv, "--record"]), pop)
+    core = cf.specs_of([CORE])[CORE]
+    by_day = replace(core, target="by_day", config={**core.config, "target": "by_day", "grain": "date"})
+    pop._get_transform_specs = lambda *args, **kwargs: [by_day]
+    return pop
 
 
 def _state(client, table: str = CORE) -> list:
@@ -1074,3 +1084,115 @@ def test_the_year_s_rollover_does_not_wait_for_a_table_on_hold(db):
         (date(2024, 1, 1), date(2024, 12, 31)), (date(2025, 1, 1), date(2025, 1, 31))]
     assert [row[1] for row in _state(db, SPLIT) if row[0] == "AAA"] == [date(2025, 1, 1)]
     assert lineage.effective_today(db, new_year) == new_year
+
+
+# --- the days a paper session finds loaded ---------------------------------------------------
+
+RETURNS = "daily_total_return"
+DECEMBER = ("--start", "2024-12-30", "--end", "2025-01-03")
+
+
+def _loaded(client, day: date, *tables: str) -> set:
+    return set(loaded_marker(client, tables or (CORE, SPLIT, RETURNS), day))
+
+
+def _record_dates(client, *argv: str) -> int:
+    pop = _scheduled(client)
+    pop.fingerprint_sources(today=NEW_DAY)
+    return cf.run(cf._parser().parse_args(["--record-dates", *(argv or DECEMBER)]), pop)
+
+
+@pytest.fixture
+def returns(db):
+    """daily_total_return with a row for each stock and session."""
+    ddl = split_sql_statements((SCHEMA / "217-schema-daily_total_return.sql").read_text())
+    db.command(next(s for s in ddl if "CREATE TABLE" in s))
+    db.command(f"INSERT INTO {RETURNS} (permaticker, ticker, date, closeadj, lastupdated) "
+               "SELECT a.permaticker, p.ticker, p.date, p.close, p.lastupdated FROM daily_prices AS p FINAL "
+               "INNER JOIN admitted_tickers AS a ON a.ticker = p.ticker")
+    return db
+
+
+def test_a_recorded_fill_of_every_stock_makes_its_days_loaded(db):
+    _recorded(db, "--all", "--start", "2024-12-31", "--end", "2025-01-03")
+
+    assert [_loaded(db, day) for day in DAYS] == [set(), {CORE, SPLIT}, {CORE, SPLIT}, {CORE, SPLIT}]
+
+
+def test_days_filled_before_are_recorded_without_filling(returns):
+    _fill(returns, "--all", *DECEMBER)
+    rows = [_count(returns, table) for table in cf.ROW_SOURCES]
+    assert _loaded(returns, DAYS[3]) == set()
+
+    _record_dates(returns)
+
+    assert [_loaded(returns, day) for day in DAYS] == [{CORE, SPLIT, RETURNS}] * 4
+    assert _loaded(returns, date(2025, 1, 1)) == set()  # no session
+    assert [_count(returns, table) for table in cf.ROW_SOURCES] == rows == [12, 12, 12]
+
+
+def test_a_fill_of_some_stocks_makes_no_day_loaded(db):
+    _recorded(db, "--tickers", "AAA,DIV")
+    assert _loaded(db, DAYS[3]) == set()
+
+    with pytest.raises(cf.FillError, match=f"{CORE} 2024-12-30: 1 of 3 stocks have no row, and 0 rows are not expected"):
+        _record_dates(db, *DECEMBER, "--table", CORE)
+
+    assert _loaded(db, DAYS[3]) == set()
+
+
+def test_only_the_whole_days_of_a_range_are_recorded(db):
+    _fill(db, "--all", "--start", "2025-01-02", "--end", "2025-01-03", "--table", CORE)
+
+    with pytest.raises(cf.FillError, match="2024-12-31: 3 of 3 stocks have no row"):
+        _record_dates(db, *DECEMBER, "--table", CORE)
+
+    assert [_loaded(db, day) for day in DAYS] == [set(), set(), {CORE}, {CORE}]
+
+
+def test_a_range_without_rows_is_refused(db):
+    with pytest.raises(cf.FillError, match=f"{CORE}: no rows from 2023-01-01 to 2023-01-31"):
+        _record_dates(db, "--start", "2023-01-01", "--end", "2023-01-31", "--table", CORE)
+
+
+def test_a_day_its_source_is_not_loaded_for_is_not_recorded(db):
+    _fill(db, "--all", *DECEMBER, "--table", CORE)
+    pop = _scheduled(db)
+    pop.fingerprint_sources(today=NEW_DAY)
+    db.command(f"DELETE FROM build_state WHERE table = 'daily_metrics' AND kind = 'date' AND period_start = '{DAYS[3]}'")
+
+    with pytest.raises(cf.FillError, match=f"{CORE} 2025-01-03: daily_metrics is not recorded as loaded"):
+        cf.run(cf._parser().parse_args(["--record-dates", *DECEMBER, "--table", CORE]), pop)
+
+    assert [_loaded(db, day) for day in DAYS] == [{CORE}, {CORE}, {CORE}, set()]
+
+
+def test_a_later_fill_of_one_stock_renews_the_days_that_were_loaded(db):
+    _recorded(db, "--all", "--start", "2025-01-02", "--end", "2025-01-03", "--table", CORE)
+    before = [loaded_marker(db, [CORE], day) for day in DAYS]
+    _insert(db, "daily_metrics_derived", [{"ticker": "AAA", "date": DAYS[3], "perf_5d": 9.5}], "2025-01-04 18:00:00")
+
+    cf.run(cf._parser().parse_args(["--tickers", "AAA", "--table", CORE]), _scheduled(db))
+
+    after = [loaded_marker(db, [CORE], day) for day in DAYS]
+    assert after[:3] == before[:3] and before[:2] == [{}, {}]
+    assert set(after[3]) == {CORE} and after[3] != before[3]
+    _record_dates(db, "--start", "2025-01-02", "--end", "2025-01-03", "--table", CORE)
+    assert [loaded_marker(db, [CORE], day) for day in DAYS] == after
+
+
+def test_the_table_only_recorded_here_is_not_filled(db):
+    with pytest.raises(cf.FillError, match="daily_total_return is not filled here"):
+        _fill(db, "--tickers", "AAA", "--table", RETURNS)
+
+
+def test_off_hold_the_driver_keeps_the_date_pieces_too(db):
+    pop, specs = _populator(db)
+    for path in (SCHEMA / "214-schema-screener_core_daily.sql", SCHEMA / "215-schema-screener_split_prices_daily.sql"):
+        db.command(next(s for s in split_sql_statements(path.read_text()) if "CREATE VIEW" in s))
+    driver = _driver(pop, specs)
+
+    driver.run()
+
+    assert [node.date_pieces for node in driver.nodes] == [True, True]
+    assert _loaded(db, DAYS[3]) == {CORE, SPLIT}

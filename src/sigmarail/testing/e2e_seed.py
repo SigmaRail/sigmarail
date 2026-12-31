@@ -6,7 +6,7 @@
 `generate` writes the provider-free CSVs that deploy/compose.e2e.yml mounts as the
 ClickHouse container's user_files. `load` then builds `sigmarail_test` exactly as
 pytest's managed fixture does (conftest.py, `sigmarail_test_database`): schema, Studio
-schema, CSV load and the metric populate, or a restore of SIGMARAIL_TEST_DB_CACHE.
+schema, CSV load, the metric populate and the divided price tables, or a restore of SIGMARAIL_TEST_DB_CACHE.
 
 It refuses to run against any database but `sigmarail_test` on 127.0.0.1.
 """
@@ -113,6 +113,9 @@ def load(fixture_dir: Path, container: str, http_port: int, native_port: int) ->
         metrics_to_process=["all"],
     ):
         sys.exit("Could not populate the synthetic test database")
+    from sigmarail.testing.component_tables import fill_component_tables
+
+    fill_component_tables(populate_env["SIGMARAIL_TEST_POPULATE_START"], populate_env["SIGMARAIL_TEST_POPULATE_END"])
     if cache_root:
         save(client, "sigmarail_test", cache_root, key)
         print(f"Saved synthetic test database snapshot {key}", flush=True)

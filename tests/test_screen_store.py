@@ -10,6 +10,14 @@ from pathlib import Path
 import pytest
 
 from sigmarail import screen_store as ss
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 SCHEMA = (Path(__file__).resolve().parents[1] / "src" / "sigmarail" / "sql" / "schema" / "210-schema-screen_metrics.sql").read_text()
 

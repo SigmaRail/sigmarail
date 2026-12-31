@@ -615,6 +615,35 @@ def test_in_the_lineage_a_new_event_rebuilds_every_year_of_its_ticker_and_no_oth
     assert world.column("AAA", "closeadj") == close_to(100 * 99 / 101, 100 * 99 / 101, 99)
 
 
+def test_a_build_renews_the_days_that_were_loaded_and_makes_no_other_loaded(world):
+    from sigmarail import component_fill
+    from sigmarail.v3_session_capture import loaded_marker
+
+    def marks():
+        return [loaded_marker(world.client, [exact_returns.TARGET], day) for day in DAYS[:2]]
+
+    for ticker in ("AAA", "BBB"):
+        world.prices(ticker, [(DAYS[0], 100, 100, 100), (DAYS[1], 99, 99, 99)])
+    world.build("AAA")
+    assert marks() == [{}, {}]
+    world.fill("BBB")
+    assert marks() == [{}, {}]
+    # The transform that reads daily_prices by day, and so gives it date pieces, is not in this database.
+    world.client.insert("build_state", [["daily_prices", "date", "", DAYS[1], DAYS[1]]],
+                        column_names=["table", "kind", "ticker", "period_start", "period_end"])
+    component_fill.record_dates(world.populator, [exact_returns.TARGET], DAYS[1], DAYS[1], {})
+    before = marks()
+    assert before[0] == {} and set(before[1]) == {exact_returns.TARGET}
+
+    world.event("AAA", DAYS[1], "dividend", 1)
+    world.fill("AAA")
+
+    assert world.column("AAA") == close_to(None, 0.0)
+    after = marks()
+    assert after[0] == {} and set(after[1]) == {exact_returns.TARGET}
+    assert after != before
+
+
 def test_the_populate_leaves_the_table_out(world):
     world.prices("AAA", [(DAYS[0], 100, 100, 100)])
     assert "daily_total_return" not in {s.target for s in world.populator._get_transform_specs(None)}

@@ -11,6 +11,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 SPY_DOCUMENT = Path(__file__).resolve().parents[1] / "packages" / "sigmarail-spec" / "examples" / "v3" / "spy-buy-and-hold.json"
 

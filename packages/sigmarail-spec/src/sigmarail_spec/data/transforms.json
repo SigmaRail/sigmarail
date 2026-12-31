@@ -4295,11 +4295,12 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_fundamentals_daily",
       "inputs": [
+        "admitted_tickers",
         "daily_fundamentals",
         "daily_fundamentals_restated"
       ],
       "key": [
-        "ticker",
+        "permaticker",
         "date"
       ],
       "lineage_roots": [
@@ -4313,6 +4314,7 @@
       "lookahead_sessions": 0,
       "order": 121,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4476,6 +4478,10 @@
         "art_cash_posture_disagree"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "daily_fundamentals": [
           "arq_currentratio",
           "arq_datekey",
@@ -4641,7 +4647,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/177-schema-screener_fundamentals_daily.sql",
-      "sql_sha256": "9839c554d56a51fcb0ee2df64b38ed7e862156683429d408945968737d239da4",
+      "sql_sha256": "323dbfa8c4475145ec0835330167781eb78d7fa4aee64a6878f840efbf881acd",
       "target": "screener_fundamentals_daily",
       "view": "xform_screener_fundamentals_daily"
     },

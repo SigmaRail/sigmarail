@@ -36,6 +36,19 @@ distinct rename, in date order:
   ``price_history_backup``; each applied rename writes a ``price_rename_log``
   row, with its ACTIONS row, and is never applied twice.
 
+**Renames ACTIONS doesn't list.** The vendor can rename a company and file no
+ACTIONS row. TICKERS then holds one ``permaticker`` under two symbols: the new
+one on its price labels, and the old one on a fundamentals label not sent again
+yet. ``shared_permaticker_renames`` reads those pairs, dates each from the
+stored bars, and gives them to the same steps. They pass every check above, and
+three more: at least one shared day must prove the prices, no other company may
+have held the old symbol since the company's first price, and the vendor must
+not have sent the new symbol before the rename date. The log row then names the
+permaticker as its evidence instead of an ACTIONS row.
+
+A run moves such a rename only when ``--renames`` names it. The daily load, and
+``--apply`` without ``--renames``, report it with the rows it would move.
+
 A rename that fails a check moves nothing and is reported with the check.
 The default run is a dry run that only reads.
 """
@@ -148,6 +161,8 @@ APPLIED = "applied"
 REFUSED = "refused"
 NOTHING_TO_MOVE = "nothing_to_move"
 ALREADY_APPLIED = "already_applied"
+# It passes its checks, but only a shared permaticker shows it: a run moves it only when --renames names it.
+NEEDS_NAMING = "needs_naming"
 
 # Refusal checks, as reported.
 NO_TICKERS_ROW = "no_tickers_row"
@@ -164,6 +179,15 @@ NO_SCALE_FACTOR = "no_scale_factor"
 # An overlap rescale that the ACTIONS split ratios do not explain: a stale or
 # wrong overlap row would write a step into the new symbol's history.
 SPLITS_DISAGREE = "splits_disagree"
+# Only for a rename ACTIONS doesn't list (``shared_permaticker_renames``).
+UNLISTED_UNSETTLED = "unlisted_rename_unsettled"
+NO_SHARED_DAY = "no_shared_day"
+OWNER_UNPROVEN = "owner_unproven"
+
+# The evidence a move log's ``actions_row`` names for a rename ACTIONS doesn't list.
+SHARED_PERMATICKER = "shared_permaticker"
+# Every TICKERS label that lists companies. ``holdings_investor`` is left out: it lists investors.
+COMPANY_LABELS = ("SEP", "stocks", "SFP", "funds", "SF1", "fundamentals", "insiders")
 
 
 def schema_path() -> Path:
@@ -183,8 +207,19 @@ class Rename:
     # is applied once.
     name: str = field(default="", compare=False)
     contraname: str = field(default="", compare=False)
+    # Set only for a rename ACTIONS doesn't list: the permaticker both symbols share, the last day the old symbol
+    # changed hands before it (None if ACTIONS has none), and why the evidence can't settle it, if it can't.
+    permaticker: str = field(default="", compare=False)
+    old_taken: Optional[date] = field(default=None, compare=False)
+    problem: str = field(default="", compare=False)
 
     def actions_row(self) -> str:
+        """The rename's evidence, for the move logs: its ACTIONS row, or the permaticker both symbols share."""
+        if self.permaticker:
+            return json.dumps({
+                "date": self.date.isoformat(), "evidence": SHARED_PERMATICKER, "permaticker": self.permaticker,
+                "ticker": self.new, "contraticker": self.old,
+            }, sort_keys=True)
         return json.dumps({
             "date": self.date.isoformat(), "action": "tickerchangefrom",
             "ticker": self.new, "contraticker": self.old,
@@ -409,6 +444,8 @@ def plan_rename(
         result.status, result.check, result.detail = REFUSED, check, detail
         return result
 
+    if rename.problem:
+        return refuse(UNLISTED_UNSETTLED, rename.problem)
     if security is None or security.first is None:
         return refuse(NO_TICKERS_ROW, f"no TICKERS {table} row with a first price date for {rename.new}")
 
@@ -448,7 +485,20 @@ def plan_rename(
                 f"{rename.new} {new_bar.closeunadj}",
             )
 
+    if rename.permaticker and not overlap:
+        return refuse(NO_SHARED_DAY, f"ACTIONS doesn't list this rename, and no day has a row under both {rename.old} "
+                                     f"and {rename.new} to compare")
     to_move = [b for b in eligible if b.date not in new_by_date]
+    if rename.permaticker and rename.old_taken:
+        # The vendor files a symbol's rows under its holder of the day it sends them, so a row sent before the
+        # company took the symbol can be an earlier holder's. A shared day would have compared it.
+        unproven = [
+            b for b in to_move if b.date < rename.old_taken and (_stored_on(b.lastupdated) or b.date) < rename.old_taken
+        ]
+        if unproven:
+            return refuse(OWNER_UNPROVEN, f"{len(unproven)} row(s) from {unproven[0].date} were sent before "
+                                          f"{rename.old} changed hands on {rename.old_taken}, so nothing shows whose "
+                                          "they are")
     result.superseded = [b for b in eligible if b.date in new_by_date]
     if to_move:
         if overlap:
@@ -519,6 +569,7 @@ class RenameTables:
     actions: str = "actions"
     backup: str = "price_history_backup"
     log: str = "price_rename_log"
+    admitted: str = "admitted_tickers"
 
     def price(self, table: str) -> str:
         return {"sep": self.sep, "sfp": self.sfp}[table]
@@ -539,6 +590,25 @@ def chain_symbols(renames: Sequence[Rename], symbols: Set[str]) -> Set[str]:
                 out |= {rename.old, rename.new}
                 changed = True
     return out
+
+
+class NamedRenameError(ValueError):
+    """A run named a rename it can't take on its own."""
+
+
+def named_pairs(values: Optional[Iterable[str]]) -> Set[Tuple[str, str]]:
+    """``--renames OLD:NEW ...`` as (old, new) pairs. Raises NamedRenameError for one that isn't written so."""
+    pairs = set()
+    for text in (t.strip().upper() for v in (values or []) for t in v.split(",") if t.strip()):
+        old, _, new = (part.strip() for part in text.partition(":"))
+        if not old or not new or ":" in new or old == new:
+            raise NamedRenameError(f"{text} doesn't name a rename. Write it as OLD:NEW")
+        pairs.add((old, new))
+    return pairs
+
+
+def unknown_pairs(only: Set[Tuple[str, str]], renames: Iterable[Rename]) -> List[str]:
+    return [f"{old}:{new}" for old, new in sorted(only - {(r.old, r.new) for r in renames})]
 
 
 T = TypeVar("T")
@@ -594,6 +664,146 @@ def ensure_tables(client, tables: RenameTables = RenameTables()) -> None:
         client.command(statement)
 
 
+Read = Callable[[str, Mapping[str, Any]], Sequence[Sequence[Any]]]
+
+
+def _table_stored(read: Read, name: str) -> bool:
+    rows = read(
+        "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = {n:String}", {"n": name})
+    return bool(rows and int(rows[0][0]))
+
+
+def shared_permaticker_renames(read: Read, tables: RenameTables = RenameTables()) -> List[Rename]:
+    """The renames TICKERS shows and ACTIONS doesn't list, in date order.
+
+    TICKERS keeps one row for each label and permaticker, so a renamed company has its new symbol on the price
+    labels, and its old one on a fundamentals label the vendor hasn't sent again. A pair counts only when the price
+    labels give the permaticker one symbol, that symbol is admitted, and ACTIONS has the pair in neither direction.
+    The rename date is the first stored session after the old symbol's last bar; without one there is no rename yet.
+
+    The next TICKERS load can remove the old symbol, so an applied rename is read back from the move log.
+    """
+    found = {(r.old, r.new): r for r in _logged_shared(read, tables)}
+    # Without the ticker gate no symbol is known to be admitted, so there is no such rename.
+    pairs = _shared_pairs(read, tables) if _table_stored(read, tables.admitted) else []
+    for old, new, permaticker, first in pairs:
+        if (old, new) not in found:
+            rename = _dated(read, tables, old, new, permaticker, _as_date(first))
+            if rename is not None:
+                found[(old, new)] = rename
+    return sorted(found.values(), key=lambda r: (r.date, r.old, r.new))
+
+
+def _logged_shared(read: Read, tables: RenameTables) -> List[Rename]:
+    """The renames the price move log holds with a shared permaticker as evidence, unless ACTIONS lists them by now."""
+    if not _table_stored(read, tables.log):
+        return []
+    rows = read(
+        "SELECT DISTINCT rename_date, old_ticker, new_ticker, JSONExtractString(actions_row, 'permaticker') "
+        f"FROM {tables.log} WHERE JSONExtractString(actions_row, 'evidence') = {{evidence:String}} "
+        f"AND (old_ticker, new_ticker) NOT IN (SELECT contraticker, ticker FROM {tables.actions} FINAL "
+        "WHERE action = 'tickerchangefrom')",
+        {"evidence": SHARED_PERMATICKER},
+    )
+    return [Rename(_as_date(day), str(old), str(new), permaticker=str(company)) for day, old, new, company in rows]
+
+
+def _shared_pairs(read: Read, tables: RenameTables) -> Sequence[Sequence[Any]]:
+    """(old, new, permaticker, the new symbol's first price date) of each pair ACTIONS lists in neither direction."""
+    return read(
+        f"""
+        WITH listed AS (
+            SELECT toString(permaticker) AS company, toString(ticker) AS symbol,
+                `table` IN {{price_labels:Array(String)}} AS on_prices, firstpricedate AS first_price
+            FROM {tables.tickers} FINAL
+            WHERE `table` IN {{labels:Array(String)}} AND ticker != ''
+        ),
+        current AS (
+            SELECT company, any(symbol) AS new, min(first_price) AS first_price
+            FROM listed WHERE on_prices GROUP BY company HAVING uniqExact(symbol) = 1
+        )
+        SELECT DISTINCT l.symbol AS old, c.new AS new, c.company AS company, toString(c.first_price) AS first_price
+        FROM (SELECT company, symbol FROM listed WHERE NOT on_prices) AS l
+        INNER JOIN current AS c ON c.company = l.company
+        WHERE l.symbol != c.new
+          AND (c.company, c.new) IN (SELECT toString(permaticker), toString(ticker) FROM {tables.admitted})
+          AND (l.symbol, c.new) NOT IN (
+              SELECT toString(contraticker), toString(ticker) FROM {tables.actions} FINAL
+              WHERE action IN ('tickerchangefrom', 'tickerchangeto'))
+          AND (c.new, l.symbol) NOT IN (
+              SELECT toString(contraticker), toString(ticker) FROM {tables.actions} FINAL
+              WHERE action IN ('tickerchangefrom', 'tickerchangeto'))
+        ORDER BY old, new
+        """,
+        {"price_labels": [label for labels in TABLE_LABELS.values() for label in labels], "labels": list(COMPANY_LABELS)},
+    )
+
+
+def _dated(
+    read: Read, tables: RenameTables, old: str, new: str, permaticker: str, first: Optional[date],
+) -> Optional[Rename]:
+    """The pair as a rename, with its date and anything the evidence can't settle; None while no date shows it."""
+    ends = [
+        (_as_date(last), table) for table in PRICE_TABLES
+        for count, last in read(
+            f"SELECT count(), max(date) FROM {tables.price(table)} WHERE ticker = {{old:String}}", {"old": old})
+        if int(count)
+    ]
+    if not ends:
+        return None
+    last, table = max(ends)
+    count, session = read(
+        f"SELECT count(), min(date) FROM {tables.price(table)} WHERE date > {{last:Date}}", {"last": last})[0]
+    if not int(count):
+        return None
+    day = _as_date(session)
+    taken, given_up, others = _old_symbol_history(read, tables, old, new, permaticker, first)
+    sent, first_sent = read(
+        f"SELECT count(), min(toDate(lastupdated)) FROM {tables.price(table)} "
+        "WHERE ticker = {new:String} AND date >= {first:Date}", {"new": new, "first": first or date(1970, 1, 1)})[0]
+    problem = ""
+    if first is None:
+        problem = f"TICKERS has no first price date for {new}"
+    elif others:
+        problem = f"TICKERS also lists {old} under permaticker {', '.join(others)} since {first}"
+    elif given_up:
+        problem = f"ACTIONS has {old} changing hands on {given_up}, after {new}'s first price date {first}"
+    elif int(sent) and _as_date(first_sent) < day:
+        problem = f"{new} has rows sent on {_as_date(first_sent)}, before {old} stopped on {last}"
+    return Rename(day, old, new, permaticker=permaticker, old_taken=taken, problem=problem)
+
+
+def _old_symbol_history(
+    read: Read, tables: RenameTables, old: str, new: str, permaticker: str, first: Optional[date],
+) -> Tuple[Optional[date], Optional[date], List[str]]:
+    """What else is known of the old symbol.
+
+    Returns the last day this company took it, the last day since the company's first price that another change of
+    hands is listed, and the other permatickers TICKERS lists under it since then.
+    """
+    since = first or date(1970, 1, 1)
+    taken: Optional[date] = None
+    other: Optional[date] = None
+    for day, action, ticker in read(
+        f"SELECT date, action, ticker FROM {tables.actions} FINAL "
+        "WHERE action IN ('tickerchangefrom', 'tickerchangeto') AND contraticker = {old:String} ORDER BY date",
+        {"old": old},
+    ):
+        if str(action) == "tickerchangeto" and str(ticker) in (old, new):
+            taken = _as_date(day)
+        elif _as_date(day) >= since:
+            other = _as_date(day)
+    companies = {
+        str(company) for company, last in read(
+            f"SELECT toString(permaticker), lastpricedate FROM {tables.tickers} FINAL "
+            "WHERE ticker = {old:String} AND `table` IN {labels:Array(String)}",
+            {"old": old, "labels": list(COMPANY_LABELS)},
+        )
+        if str(company) != permaticker and (_as_date(last) is None or _as_date(last) >= since)
+    }
+    return taken, other, sorted(companies)
+
+
 class PriceRenamer:
     """Apply (or, by default, only plan) every distinct rename in date order."""
 
@@ -635,15 +845,17 @@ class PriceRenamer:
         ).result_rows
 
     def distinct_renames(self) -> List[Rename]:
+        """Every rename ACTIONS lists, then those only TICKERS shows (``shared_permaticker_renames``)."""
         rows = self._query(
             f"SELECT date, ticker, contraticker, min(name), min(contraname) FROM {self.tables.actions} FINAL "
             "WHERE action = 'tickerchangefrom' AND ticker != '' AND contraticker != '' "
             "AND ticker != contraticker GROUP BY date, ticker, contraticker ORDER BY date, ticker, contraticker"
         )
-        return [
+        listed = [
             Rename(date=_as_date(d), old=str(old), new=str(new), name=str(name or ""), contraname=str(cname or ""))
             for d, new, old, name, cname in rows
         ]
+        return listed + shared_permaticker_renames(self._query, self.tables)
 
     def _load_reference(self) -> None:
         for table in PRICE_TABLES:
@@ -677,11 +889,7 @@ class PriceRenamer:
         self._arrived[(table, new)] |= {old} | self._arrived[(table, old)]
 
     def _table_exists(self, name: str) -> bool:
-        rows = self._query(
-            "SELECT count() FROM system.tables WHERE database = currentDatabase() AND name = {n:String}",
-            {"n": name},
-        )
-        return bool(rows and int(rows[0][0]))
+        return _table_stored(self._query, name)
 
     def _bars_for(self, table: str, ticker: str) -> List[Bar]:
         key = (table, ticker)
@@ -745,6 +953,8 @@ class PriceRenamer:
         chain forward to the first symbol with a row.
         """
         listings = self._listings[table]
+        if rename.permaticker:
+            return next((l for l in listings.get(rename.new, []) if l.permaticker == rename.permaticker), None)
         symbol, after, seen = rename.new, rename.date, set()
         while symbol not in seen:
             seen.add(symbol)
@@ -805,7 +1015,39 @@ class PriceRenamer:
 
     # run
 
-    def run(self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None) -> List[RenameResult]:
+    def run(
+        self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None,
+        only: Optional[Set[Tuple[str, str]]] = None,
+    ) -> List[RenameResult]:
+        """Plan or apply the renames. ``only`` keeps the run to these (old, new) pairs, and adds no linked rename.
+
+        Without ``only``, a rename ACTIONS doesn't list is checked and reported, and never moved.
+        """
+        if only is not None:
+            return self._run(renames, tickers=tickers, only=only)
+        known = list(renames if renames is not None else self.distinct_renames())
+        results = self._run([r for r in known if not r.permaticker], tickers=tickers)
+        return results + self._report_unlisted(known, tickers)
+
+    def _report_unlisted(self, renames: Sequence[Rename], tickers: Optional[Set[str]]) -> List[RenameResult]:
+        """What a run that names them would do with the renames ACTIONS doesn't list. It only reads."""
+        named = chain_symbols(renames, tickers) if tickers else None
+        unlisted = {r for r in renames if r.permaticker and (named is None or {r.old, r.new} & named)}
+        if not unlisted:
+            return []
+        reader = PriceRenamer(self.client, tables=self.tables, settings=self.settings)
+        found = reader._run(renames, tickers={symbol for r in unlisted for symbol in (r.old, r.new)})
+        results = [r for r in found if r.rename in unlisted]
+        for result in results:
+            # ``detail`` on a logged one: a stopped run left its backed-up rows under the old symbol.
+            if result.status == APPLIED or (result.status == ALREADY_APPLIED and result.detail):
+                result.status = NEEDS_NAMING
+        return results
+
+    def _run(
+        self, renames: Optional[Sequence[Rename]] = None, *, tickers: Optional[Set[str]] = None,
+        only: Optional[Set[Tuple[str, str]]] = None,
+    ) -> List[RenameResult]:
         if self.apply:
             ensure_tables(self.client, self.tables)
             # An earlier run's DELETE may still be removing rows.
@@ -819,6 +1061,9 @@ class PriceRenamer:
         for rename in all_renames:
             self._renames_from[rename.old].append(rename)
 
+        if only is not None:
+            self._check_named(only, all_renames)
+
         # The renames that can find stored rows: the old symbol has rows, or
         # an earlier rename may have moved rows to it (a chain).
         if tickers:
@@ -827,6 +1072,8 @@ class PriceRenamer:
         reachable = {table: set(self._stored[table]) for table in PRICE_TABLES}
         for rename in all_renames:
             if tickers and not ({rename.old, rename.new} & tickers):
+                continue
+            if only is not None and (rename.old, rename.new) not in only:
                 continue
             for table in PRICE_TABLES:
                 if rename.old in reachable[table]:
@@ -853,6 +1100,57 @@ class PriceRenamer:
             self.wait_for_deletes()  # the report never calls a running removal done
         return results
 
+    def _check_named(self, only: Set[Tuple[str, str]], renames: Sequence[Rename]) -> None:
+        """Raise NamedRenameError for a named pair that is no rename, or that must wait for one that isn't named.
+
+        An earlier rename to a named one's old symbol would, run later, put its rows on a symbol that has moved on.
+        """
+        unknown = unknown_pairs(only, renames)
+        if unknown:
+            raise NamedRenameError(f"No rename is known for {', '.join(unknown)}")
+        for later in (r for r in renames if (r.old, r.new) in only):
+            earlier = self._waiting_before(later, only, renames)
+            if earlier:
+                raise NamedRenameError(
+                    f"{later.old}:{later.new} must follow {earlier.old}:{earlier.new}, which still has rows to move. "
+                    "Name both"
+                )
+
+    def _waiting_before(
+        self, later: Rename, only: Set[Tuple[str, str]], renames: Sequence[Rename],
+    ) -> Optional[Rename]:
+        """The unnamed rename, if any, that would bring rows to ``later``'s old symbol, at once or through others.
+
+        One that its checks refuse brings none, so it holds nothing back.
+        """
+        for earlier in (r for r in renames if r.new == later.old and r.date <= later.date and r != later):
+            if (earlier.old, earlier.new) in only:
+                continue  # it is checked as a named one
+            for table in PRICE_TABLES:
+                if (
+                    earlier.old in self._stored[table]
+                    and (table, earlier.date, earlier.old, earlier.new) not in self._applied
+                    and self._plan(table, earlier, renames).status == APPLIED
+                ):
+                    return earlier
+            further = self._waiting_before(earlier, only, [r for r in renames if r != earlier])
+            if further:
+                return further
+        return None
+
+    def _plan(self, table: str, rename: Rename, renames: Sequence[Rename]) -> RenameResult:
+        security = self._security(table, rename, renames)
+        return plan_rename(
+            rename,
+            table,
+            self._bars_for(table, rename.old),
+            self._bars_for(table, rename.new),
+            security,
+            self._listings[table].get(rename.old, []),
+            self._splits_for(table, rename, security),
+            one_split_a_date(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
+        )
+
     def _run_work(self, all_renames: Sequence[Rename], last_use: Dict[Tuple[str, str], int]) -> List[RenameResult]:
         results: List[RenameResult] = []
         for index, table, rename in self._work:
@@ -862,17 +1160,7 @@ class PriceRenamer:
             if (table, rename.date, rename.old, rename.new) in self._applied:
                 results.append(self._finish(table, rename))
                 continue
-            security = self._security(table, rename, all_renames)
-            result = plan_rename(
-                rename,
-                table,
-                self._bars_for(table, rename.old),
-                self._bars_for(table, rename.new),
-                security,
-                self._listings[table].get(rename.old, []),
-                self._splits_for(table, rename, security),
-                one_split_a_date(self._splits.get(rename.old, []) + self._splits.get(rename.new, [])),
-            )
+            result = self._plan(table, rename, all_renames)
             if result.status == APPLIED:
                 if self.apply:
                     self._write(result)
@@ -1184,10 +1472,23 @@ def report(results: Sequence[RenameResult], *, applied: bool, limit: int = 25) -
     if checks:
         lines.append("Refused by check: " + ", ".join(f"{k}={v}" for k, v in sorted(checks.items())))
         refused = [r for r in results if r.status == REFUSED]
-        for r in refused[:limit]:
+        # Each one ACTIONS doesn't list is a person's decision, so those are never cut short.
+        shown = refused[:limit] + [r for r in refused[limit:] if r.rename.permaticker]
+        for r in shown:
             lines.append(f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}): {r.check}: {r.detail}")
-        if len(refused) > limit:
-            lines.append(f"  ... {len(refused) - limit} more; --report FILE writes every result, or raise --limit")
+        if len(refused) > len(shown):
+            lines.append(f"  ... {len(refused) - len(shown)} more; --report FILE writes every result, or raise --limit")
+    unnamed = [r for r in results if r.status == NEEDS_NAMING]
+    if unnamed:  # never cut short: a person decides on each one
+        lines.append(
+            f"Not moved, because ACTIONS doesn't list the rename and only TICKERS shows it: {len(unnamed)}. "
+            "Check each one, then move it with sigmarail-price-renames --renames OLD:NEW --apply"
+        )
+        for r in unnamed:
+            lines.append(
+                f"  {r.table} {r.rename.old} -> {r.rename.new} ({r.rename.date}), permaticker {r.rename.permaticker}: "
+                + (r.detail or f"would move {len(r.moved)} row(s) and remove {len(r.superseded)} superseded")
+            )
     if done:
         lines.append("Largest moves:")
         for r in sorted(done, key=lambda r: len(r.moved), reverse=True)[:limit]:
@@ -1206,7 +1507,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     from sigmarail.price_adjustment import AdjustmentError, check_joins, check_open, finish_open_runs, price_writer
 
     parser = argparse.ArgumentParser(
-        description="Apply ACTIONS renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply.",
+        description=(
+            "Apply renames to stored SEP/SFP history (ADR 0024). Read-only unless --apply. A rename that ACTIONS "
+            "doesn't list is only reported, unless --renames names it."
+        ),
         parents=[create_shared_parser()],
     )
     parser.add_argument(
@@ -1220,11 +1524,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             "the lock file does not exist."
         ),
     )
-    parser.add_argument("--tickers", nargs="+", help="Only renames involving these symbols")
+    limit = parser.add_mutually_exclusive_group()
+    limit.add_argument("--tickers", nargs="+", help="Only renames involving these symbols, and those linked to them")
+    limit.add_argument("--renames", nargs="+", metavar="OLD:NEW", help=(
+        "Only these renames, and no linked one. A rename that ACTIONS doesn't list moves only when it is named here"
+    ))
     parser.add_argument("--report", type=Path, help="Also write every result as JSON lines to this file")
     parser.add_argument("--limit", type=int, default=25, help="Rows per section in the printed report")
     args = parser.parse_args(argv)
     process_shared_args(args)
+    try:
+        only = named_pairs(args.renames)
+    except NamedRenameError as error:
+        print(f"No row was moved. {error}.", file=sys.stderr)
+        return 2
 
     lock = None
     if args.apply:
@@ -1253,7 +1566,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.apply:  # a load that stopped part-way still has rows to rescale under the old symbols (ADR 0131)
                 for table in PRICE_TABLES:
                     finish_open_runs(client, table)
-            results = renamer.run(tickers=tickers or None)
+            results = renamer.run(tickers=tickers or None, only=only or None)
         print(report(results, applied=args.apply, limit=args.limit), flush=True)
         if args.report:
             with args.report.open("w", encoding="utf-8") as fh:
@@ -1268,6 +1581,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     print(joins.text(table), flush=True)
                 broken = broken or bool(joins.problems)
         return 1 if broken else 0  # a join on two bases, new or found before
+    except NamedRenameError as error:
+        print(f"No row was moved. {error}.", file=sys.stderr)
+        return 2
     except AdjustmentError as error:  # another price writer is at work, or a stopped load needs a person
         print(f"No row was moved. {error}.", file=sys.stderr)
         return 2

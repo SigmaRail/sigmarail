@@ -18,6 +18,14 @@ from sigmarail_spec.lang import parse_query, screener_field_tables, unsupported_
 from sigmarail.lang import SqlLoweringError
 from sigmarail.lang.query_range_sql import has_history, held_rows_range_to_sql, query_range_to_sql
 from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 DATES = [date(2024, 1, 1) + timedelta(days=i) for i in range(14) if (date(2024, 1, 1) + timedelta(days=i)).weekday() < 5]
 

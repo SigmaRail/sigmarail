@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.screener_rows import delete_screener_rows, insert_screener_rows
 from tests.test_universe_v3 import lit, ref
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "packages/sigmarail-spec/examples/v3/spy-buy-and-hold.json"
@@ -118,12 +119,9 @@ SEED = {
 
 @pytest.fixture
 def seeded(global_client):
-    table = "screener_price_tech_daily"
-
     def clear():
         for d in DAYS:
-            global_client.command(f"ALTER TABLE {table} DELETE WHERE date = %(d)s SETTINGS mutations_sync = 2",
-                                  parameters={"d": d})
+            delete_screener_rows(global_client, "date = %(d)s", {"d": d})
 
     clear()
     rows = []
@@ -133,8 +131,8 @@ def seeded(global_client):
                 continue  # joins on the second day
             rows.append((ticker, date.fromisoformat(d), "common_stock", sector, close, close, rs, atr,
                          datetime(2031, 2, 5, 18, 0)))
-    global_client.insert(table, rows, column_names=[
-        "ticker", "date", "security_type", "sector", "closeunadj", "close", "rs_rating", "atr_14_pct", "lastupdated"])
+    insert_screener_rows(global_client, [
+        "ticker", "date", "security_type", "sector", "closeunadj", "close", "rs_rating", "atr_14_pct", "lastupdated"], rows)
     yield global_client
     clear()
 

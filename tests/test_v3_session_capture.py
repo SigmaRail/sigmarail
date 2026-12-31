@@ -23,6 +23,14 @@ from tests.test_v3_capture import (
     _Result,
     liquidity_document,
 )
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 SCREENER = "screener_price_tech_daily"
 MARKET = "regime_signals_canonical"

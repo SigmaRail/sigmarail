@@ -38,7 +38,7 @@ class _Result:
 
 
 class _SpyScreener:
-    """The screener has SPY on every session."""
+    """The screener has SPY on every session, and each table it is divided into holds every session."""
 
     def __init__(self):
         self.calls = []
@@ -46,6 +46,9 @@ class _SpyScreener:
 
     def query(self, sql, parameters=None):
         self.calls.append((sql, parameters))
+        if sql.startswith("SELECT DISTINCT date FROM "):  # the days a table has (#1682)
+            days = [date.fromisoformat(d) for d in SESSIONS]
+            return _Result(["date"], [(d,) for d in days if parameters["first"] <= d <= parameters["last"]])
         if "classification_pit" in sql:
             return _Result(["d", "n"], [])  # ADR 0047 counts: every row point-in-time
         if "GROUP BY date" in sql:

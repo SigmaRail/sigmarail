@@ -199,11 +199,16 @@ def test_a_moved_field_keeps_its_name_meaning_and_hashes():
 
 
 @pytest.mark.parametrize("name", sorted(QUERIES))
-def test_the_switch_is_off_so_no_component_is_named(name):
+def test_no_component_is_named_with_the_switch_off(name):
     query = parse_query(QUERIES[name])
-    assert query_tables(query) == {SCREENER_TABLE}
-    for sql, _ in _statements(query).values():
-        assert "JOIN" not in sql and not any(table in sql for table in SCREENER_COMPONENTS)
+    with use_screener_components(False):
+        assert query_tables(query) == {SCREENER_TABLE}
+        for sql, _ in _statements(query).values():
+            assert "JOIN" not in sql and not any(table in sql for table in SCREENER_COMPONENTS)
+
+
+def test_the_deployed_switch_reads_the_divided_tables():
+    assert screener_row_table() == CORE and query_tables(parse_query(QUERIES["one_component"])) >= {CORE}
 
 
 # --- which tables are read ----------------------------------------------------------------------
@@ -420,10 +425,11 @@ def test_every_join_of_the_divided_tables_is_by_id():
         for sql in (sql for name, (sql, _) in _statements(query).items() if name != "period"):
             assert {t: _joined_on(sql, t) for t in (SPLIT, RETURN, RATINGS, STAGES)} == dict.fromkeys(
                 (SPLIT, RETURN, RATINGS, STAGES), STOCK_ID)
-    # Today's one table is keyed by ticker, so a sibling already keyed by ID still joins to it on ticker.
-    sql, _ = query_to_sql(query, as_of=DAYS[-1])
-    assert stock_key(screener_row_table()) == "ticker" and STOCK_ID not in sql
-    assert _joined_on(sql, STAGES) == "ticker"
+    # The former one table is keyed by ticker, so a sibling already keyed by ID still joins to it on ticker.
+    with use_screener_components(False):
+        sql, _ = query_to_sql(query, as_of=DAYS[-1])
+        assert stock_key(screener_row_table()) == "ticker" and STOCK_ID not in sql
+        assert _joined_on(sql, STAGES) == "ticker"
 
 
 @pytest.mark.parametrize("key", [["ticker", "date"], ["date", STOCK_ID], [STOCK_ID, "date", "action"]])
@@ -434,7 +440,8 @@ def test_the_divided_tables_refuse_a_table_with_another_key(monkeypatch, table, 
             rf"and must be \({STOCK_ID}, date\)$")
     with use_screener_components(True), pytest.raises(RuntimeError, match=said):
         screener_join_key(SPLIT if table == CORE else table)
-    assert screener_join_key(table) == "ticker"  # the switch is off
+    with use_screener_components(False):
+        assert screener_join_key(table) == "ticker"
 
 
 @pytest.mark.parametrize("table", [CORE, SPLIT, RETURN, RATINGS, STAGES])

@@ -428,7 +428,8 @@ def test_restated_figures_are_known_only_on_the_newest_loaded_session(store):
     store.prices("AAA", [THU, FRI])
     store.prices("OLD", [THU])
     for ticker, dated in (("AAA", (THU, FRI)), ("OLD", (THU,))):
-        store.add(FUNDAMENTALS, *({"ticker": ticker, "date": d, **RESTATED, **FILED} for d in dated))
+        store.add(FUNDAMENTALS, *({"ticker": ticker, "permaticker": ticker, "date": d, **RESTATED, **FILED}
+                                  for d in dated))
     unknown = dict.fromkeys(RESTATED)
     assert store.part("restated", THU) == unknown
     # Its own latest session, but not the newest loaded one.
@@ -610,7 +611,8 @@ def three_tickers(store) -> None:
                          "open": float(n), "high": float(n), "low": float(n), "close": float(n)} for row, n in daily))
     store.add(RATINGS, *({**row, "permaticker": row["ticker"], "technical_rating": float(n)} for row, n in daily))
     store.add("daily_valuation", *({**row, "marketcap": float(n)} for row, n in daily))
-    store.add(FUNDAMENTALS, *({**row, "arq_revenue_growth_yoy": float(n), "mrq_de": float(n)} for row, n in daily))
+    store.add(FUNDAMENTALS, *({**row, "permaticker": row["ticker"], "arq_revenue_growth_yoy": float(n),
+                               "mrq_de": float(n)} for row, n in daily))
     store.add(OWNERSHIP, *({**row, "permaticker": row["ticker"], "inst_shrholders": n, "inst_calendardate": Q1}
                            for row, n in daily))
     store.add("tickers", *({"table": "stocks", "permaticker": row["ticker"], "ticker": row["ticker"],

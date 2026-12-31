@@ -39,6 +39,7 @@ from sigmarail.fundamentals_renames import (
     OLD_ROWS_HELD,
     OLD_ROWS_UNEXPLAINED,
     OLD_SYMBOL_SHARED,
+    NEEDS_NAMING,
     REFUSED,
     ROWS_DIFFER,
     STARTED_UNFINISHED,
@@ -50,10 +51,11 @@ from sigmarail.fundamentals_renames import (
     report,
     waves,
 )
-from sigmarail.price_renames import Rename
+from sigmarail import ticker_gate
+from sigmarail.price_renames import NamedRenameError, PriceRenamer, Rename
 from tests.support.clickhouse_server import own_database, private_server
 from tests.support.fundamentals_local import needs_local
-from tests.support.ticker_gate import raw_table_ddl
+from tests.support.ticker_gate import install_gate, raw_table_ddl
 
 TODAY = date(2026, 12, 23)
 
@@ -140,7 +142,9 @@ def _main(monkeypatch, tmp_path, argv, *, backfilled, lock, fetch_error=None, re
         def backfilled(self):
             return backfilled
 
-        def run(self, *, tickers=None, approved=None):
+        def run(self, *, tickers=None, approved=None, only=None):
+            if only:
+                did.append(only)
             did.append((self.apply, tickers) if approved is None else (self.apply, tickers, sorted(approved)))
             return results
 
@@ -194,6 +198,16 @@ def test_the_first_apply_covers_every_rename(monkeypatch, tmp_path, capsys):
     assert "run it without --tickers" in capsys.readouterr().out
     done = _main(monkeypatch, tmp_path, argv, backfilled=True, lock=MagicMock())
     assert done == (0, ["fetched", (True, {"A"}, [_key(AB)])]), "a run over some renames is not the first move"
+
+
+def test_a_run_over_named_renames_is_not_the_first_move_and_is_not_recorded(monkeypatch, tmp_path, capsys):
+    argv = [*_apply_ab(tmp_path), "--renames", "a:b"]
+    assert _main(monkeypatch, tmp_path, argv, backfilled=False, lock=MagicMock()) == (2, [])
+    assert "run it without --tickers or --renames" in capsys.readouterr().out
+    done = _main(monkeypatch, tmp_path, argv, backfilled=True, lock=MagicMock())
+    assert done == (0, ["fetched", {("A", "B")}, (True, None, [_key(AB)])])
+    assert _main(monkeypatch, tmp_path, ["--renames", "A-B"], backfilled=True, lock=None) == (2, [])
+    assert capsys.readouterr().out.endswith("No row was moved. A-B doesn't name a rename. Write it as OLD:NEW.\n")
 
 
 def test_apply_without_an_approved_list_it_can_read_does_nothing(monkeypatch, tmp_path, capsys):
@@ -271,12 +285,14 @@ BEFORE_RENAME, ON_RENAME = "2023-04-28 00:00:00", "2023-05-01 23:00:00"  # most 
 
 
 class _World:
-    """A database with the seven covered tables, ACTIONS and TICKERS, and short ways to fill and read them."""
+    """A database with the covered and price tables, ACTIONS and TICKERS, and short ways to fill and read them."""
 
     def __init__(self, client):
         self.client = client
-        for table in ("actions", "tickers", *(t.name for t in COVERED_TABLES)):
+        for table in ("actions", "tickers", "sep", "sfp", *(t.name for t in COVERED_TABLES)):
             client.command(raw_table_ddl(table).strip().rstrip(";"))
+        install_gate(client, admit_all=True)
+        client.writes.clear()
 
     def put(self, table, *rows):
         for row in rows:
@@ -1800,6 +1816,180 @@ def test_only_the_named_symbols_are_checked(world):
     assert set(world.run(tickers={"Y"})) == {"X"}
 
 
+def _unlisted_company(world, old="OLD", new="NEW", company="X"):
+    """The company went from ``old`` to ``new`` on 2023-05-02; only its fundamentals label, still ``old``, shows it."""
+    world.listed(new, company)
+    world.listed(old, company, table="fundamentals")
+    ticker_gate.write_gate(world.client.client)
+    for ticker, day, sent in ((old, "2023-04-28", "2023-04-28"), (old, "2023-05-01", "2023-05-01"),
+                              (new, "2023-05-01", "2023-05-02"), (new, "2023-05-02", "2023-05-02")):
+        world.put("sep", {"ticker": ticker, "date": day, "close": 3.0, "closeadj": 3.0, "closeunadj": 3.0,
+                          "lastupdated": datetime.fromisoformat(f"{sent}T12:00")})
+    for ticker in (old, new):
+        world.filing(ticker, "2022-03-31", "2022-05-02", revenue=20.0)
+    world.filing(old, "2010-12-31", "2011-02-15", revenue=10.0)
+    world.cap(old, "2020-06-01", 2.0)
+
+
+UNLISTED = _rename("2023-05-02", "OLD", "NEW")
+
+
+@needs_local
+def test_a_rename_only_tickers_shows_moves_and_logs_the_permaticker(world):
+    _unlisted_company(world)
+    plan = world.run(only={("OLD", "NEW")})["OLD"]
+    assert (plan.rename, plan.status, plan.current) == (UNLISTED, APPLIED, "NEW")
+    assert (plan.moved, plan.superseded) == ({"sf1": 1, "daily": 1}, {"sf1": 1, "daily": 0})
+    assert FundamentalsRenamer(world.client, today=TODAY).stored_symbols() >= {"OLD"}
+
+    done = world.run(apply=True, only={("OLD", "NEW")})["OLD"]
+    assert (done.status, done.moved) == (APPLIED, {"sf1": 1, "daily": 1})
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 2.0)]
+    assert world.rows("SELECT ticker, reportperiod, toInt32(revenue) FROM sf1 FINAL ORDER BY reportperiod") == [
+        ("NEW", "2010-12-31", "10"), ("NEW", "2022-03-31", "20")]
+    evidence = world.rows("SELECT DISTINCT actions_row FROM fundamentals_rename_log")
+    assert [json.loads(row) for row, in evidence] == [
+        {"date": "2023-05-02", "evidence": "shared_permaticker", "permaticker": "X", "ticker": "NEW",
+         "contraticker": "OLD"}]
+
+
+@needs_local
+def test_the_price_log_keeps_an_unlisted_rename_after_tickers_is_loaded_again(world):
+    _unlisted_company(world)
+    [moved] = PriceRenamer(world.client, apply=True).run(only={("OLD", "NEW")})
+    assert (moved.rename, moved.status, [str(b.date) for b in moved.moved]) == (UNLISTED, APPLIED, ["2023-04-28"])
+    world.client.command("TRUNCATE TABLE tickers")
+    world.listed("NEW", "X")
+    world.listed("NEW", "X", table="fundamentals")
+    plan = world.run()["OLD"]
+    assert (plan.rename, plan.status, plan.moved) == (UNLISTED, NEEDS_NAMING, {"sf1": 1, "daily": 1})
+
+
+SIX = [("CPAC", "CPACY"), ("PULM", "MTXL"), ("HOWL", "AMBX"), ("BRAG", "BRGGF"), ("HTCO", "HTI"), ("SIXTH", "SIX")]
+
+
+def _six_and_an_event(world):
+    """Six companies only TICKERS shows as renamed, and A -> B, which ACTIONS lists."""
+    for number, (old, new) in enumerate(SIX):
+        _unlisted_company(world, old, new, f"X{number}")
+    _agreeing(world, ("2023-05-01", "A", "B"))
+
+
+def _nightly(world):
+    """The daily load's step with --apply-renames, after the first hand run."""
+    def no_download(*_, **__):
+        raise AssertionError("none of these renames is recent")
+
+    renamer = FundamentalsRenamer(world.client, apply=True, today=TODAY)
+    renamer._ensure_tables()
+    if not renamer.backfilled():
+        renamer.record_run([])
+    loader = SimpleNamespace(client=world.client, download_data=no_download)
+    return {(r.rename.old, r.rename.new): r for r in load.apply_fundamentals_renames(loader, apply=True, today=TODAY)}
+
+
+def _caps_under(world):
+    return world.rows("SELECT ticker FROM daily FINAL WHERE date = '2020-06-01' ORDER BY ticker")
+
+
+@needs_local
+def test_the_load_moves_the_renames_of_actions_and_only_reports_the_unlisted_ones(world, capsys):
+    _six_and_an_event(world)
+    found = _nightly(world)
+    assert {pair: r.status for pair, r in found.items()} == {("A", "B"): APPLIED, **{p: NEEDS_NAMING for p in SIX}}
+    assert world.rows("SELECT DISTINCT old_ticker FROM fundamentals_rename_log") == [("A",)]
+    assert _caps_under(world) == sorted((old,) for old, _ in SIX)
+    said = capsys.readouterr().out.splitlines()
+    [title] = [line for line in said if line.startswith("Not moved, because ACTIONS doesn't list the rename")]
+    assert title == (
+        "Not moved, because ACTIONS doesn't list the rename and only TICKERS shows it: 6. Check each one. To move it, "
+        "write its list with sigmarail-fundamentals-renames --renames OLD:NEW --report FILE, then run the same --renames "
+        "with --apply --approved FILE")
+    for number, (old, new) in enumerate(SIX):
+        assert (f"  2023-05-02 {old} -> {new}, permaticker X{number}: would move 1 in sf1, move 1 in daily, "
+                "remove 1 in sf1") in said
+
+
+@needs_local
+def test_a_hand_run_moves_only_the_unlisted_renames_it_names(world, tmp_path):
+    _six_and_an_event(world)
+    path = tmp_path / "approved.jsonl"
+    plans = [*world.results(only=set(SIX)), *world.results(only={("A", "B")})]
+    path.write_text("".join(json.dumps(r.summary()) + "\n" for r in plans), encoding="utf-8")
+    approved = fr.read_approved(path)
+    assert {key[1:] for key in approved} == {("A", "B"), *SIX}
+
+    everything = world.results(apply=True, approved=approved)
+    assert {(r.rename.old, r.rename.new): (r.status, r.left) for r in everything} == {
+        ("A", "B"): (APPLIED, ""), **{pair: (NEEDS_NAMING, "") for pair in SIX}}
+    assert _caps_under(world) == sorted((old,) for old, _ in SIX)
+    assert set(world.run(apply=True, tickers={"SIXTH"})) == {"SIXTH"}
+
+    named = world.results(apply=True, approved=approved, only=set(SIX[:5]))
+    assert {(r.rename.old, r.rename.new): r.status for r in named} == {pair: APPLIED for pair in SIX[:5]}
+    assert _caps_under(world) == sorted([("SIXTH",), *((new,) for _, new in SIX[:5])])
+
+
+@needs_local
+def test_a_refused_unlisted_rename_the_vendor_settles_later_is_still_only_reported(world, capsys):
+    _unlisted_company(world)
+    world.filing("NEW", "2022-03-31", "2022-05-02", revenue=21.0, updated="2026-12-21 23:00:00")
+    [refused] = _nightly(world).values()
+    assert (refused.rename, refused.status, refused.check) == (UNLISTED, REFUSED, VALUES_DISAGREE)
+    assert "  2023-05-02 OLD -> NEW: 0 of 1 periods agree, 3 rows stay" in capsys.readouterr().out.splitlines()
+    world.filing("NEW", "2022-03-31", "2022-05-02", revenue=20.0, updated="2026-12-22 23:00:00")
+    [settled] = _nightly(world).values()
+    assert (settled.rename, settled.status, settled.rows) == (UNLISTED, NEEDS_NAMING, 3)
+    assert world.daily("OLD", "NEW") == [("OLD", "2020-06-01", 2.0)]
+
+
+@needs_local
+def test_rows_left_after_a_logged_unlisted_rename_are_reported_and_not_removed(world):
+    _unlisted_company(world)
+    world.run(apply=True, only={("OLD", "NEW")})
+    world.cap("OLD", "2020-06-01", 2.0)  # as if the run had stopped before it removed the row
+    [result] = world.results(apply=True)
+    assert (result.rename, result.status, result.superseded) == (UNLISTED, NEEDS_NAMING, {"daily": 1})
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 2.0), ("OLD", "2020-06-01", 2.0)]
+    world.run(apply=True, only={("OLD", "NEW")})
+    assert world.daily("OLD", "NEW") == [("NEW", "2020-06-01", 2.0)]
+
+
+@needs_local
+def test_an_unlisted_rename_whose_filings_disagree_is_refused(world):
+    _unlisted_company(world)
+    world.filing("NEW", "2022-03-31", "2022-05-02", revenue=21.0, updated=LATER)
+    refused = world.run(apply=True)["OLD"]
+    assert (refused.rename, refused.status, refused.check) == (UNLISTED, REFUSED, VALUES_DISAGREE)
+    assert world.daily("OLD", "NEW") == [("OLD", "2020-06-01", 2.0)]
+
+
+@needs_local
+def test_a_run_can_be_kept_to_named_renames(world):
+    world.renames(("2023-05-01", "A", "B"), ("2023-05-01", "X", "Y"), ("2015-01-02", "K", "L"), ("2019-01-02", "L", "M"))
+    for ticker in ("A", "X", "K"):
+        world.cap(ticker, "2010-01-04")
+    assert set(world.run(only={("X", "Y")})) == {"X"}
+    with pytest.raises(NamedRenameError, match="No rename is known for Y:X"):
+        world.run(only={("Y", "X")})
+    with pytest.raises(NamedRenameError, match="K:L is linked to L:M, which still has rows to move. Name both"):
+        world.cap("L", "2017-01-03")
+        world.run(only={("K", "L")})
+    assert set(world.run(only={("K", "L"), ("L", "M")})) == {"K", "L"}
+
+
+@needs_local
+def test_a_refused_rename_holds_back_no_named_one(world):
+    world.renames(("2015-01-02", "K", "L"), ("2019-01-02", "L", "M"))
+    world.listed("M", "X")
+    world.filing("K", "2014-03-31", "2014-05-01", 100.0)
+    world.filing("L", "2014-03-31", "2014-05-01", 900.0)  # K:L is refused: the filings disagree
+    world.filing("M", "2014-03-31", "2014-05-01", 900.0)
+    world.cap("L", "2017-01-03")
+    results = world.run(only={("L", "M")})
+    assert {old: result.status for old, result in results.items()} == {"L": APPLIED}
+
+
 @pytest.mark.integration
 def test_a_rename_moves_once_on_the_server(sigmarail_clickhouse_service):
     if sigmarail_clickhouse_service is None:
@@ -1823,7 +2013,7 @@ def test_a_rename_moves_once_on_the_server(sigmarail_clickhouse_service):
     admin.command(f"CREATE DATABASE {database}")
     try:
         client = clickhouse_connect.get_client(**server, database=database)
-        _check_a_rename_moves_once(_World(client))
+        _check_a_rename_moves_once(_World(_Client(client)))
         client.close()
     finally:
         admin.command(f"DROP DATABASE IF EXISTS {database}")

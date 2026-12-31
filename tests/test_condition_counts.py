@@ -42,6 +42,14 @@ from sigmarail.lang.query_range_sql import (
 from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
 from sigmarail.universe_funnel import count_funnel, funnel_sql
 from sigmarail.universe_v3 import UniverseQueryError
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 SESSIONS = [d for d in (date(2024, 1, 1) + timedelta(days=i) for i in range(140)) if d.weekday() < 5][:96]
 NO_ROWS = SESSIONS[70]
