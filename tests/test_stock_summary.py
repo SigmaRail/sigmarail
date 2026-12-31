@@ -608,10 +608,11 @@ def three_tickers(store) -> None:
     daily = [({"ticker": ticker, "date": FRI, "lastupdated": loaded}, n) for ticker, n, loaded, _ in tickers]
     store.add(PRICES, *({**row, "company_name": row["ticker"], "rs_rating": float(n),
                          "open": float(n), "high": float(n), "low": float(n), "close": float(n)} for row, n in daily))
-    store.add(RATINGS, *({**row, "technical_rating": float(n)} for row, n in daily))
+    store.add(RATINGS, *({**row, "permaticker": row["ticker"], "technical_rating": float(n)} for row, n in daily))
     store.add("daily_valuation", *({**row, "marketcap": float(n)} for row, n in daily))
     store.add(FUNDAMENTALS, *({**row, "arq_revenue_growth_yoy": float(n), "mrq_de": float(n)} for row, n in daily))
-    store.add(OWNERSHIP, *({**row, "inst_shrholders": n, "inst_calendardate": Q1} for row, n in daily))
+    store.add(OWNERSHIP, *({**row, "permaticker": row["ticker"], "inst_shrholders": n, "inst_calendardate": Q1}
+                           for row, n in daily))
     store.add("tickers", *({"table": "stocks", "permaticker": row["ticker"], "ticker": row["ticker"],
                             "companysite": f"https://{n}.example"} for row, n in daily))
     filings = [({"ticker": ticker, "date": date(2024, 5, 1), "reportperiod": period, "calendardate": period}, n, loaded)
