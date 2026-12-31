@@ -20911,7 +20911,24 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "Stock ticker symbol",
+          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "id": "sigmarail.field.screener_ownership_daily.permaticker.permaticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "security_type_map",
+            "sep",
+            "sf2",
+            "sf3a",
+            "sfp",
+            "tickers"
+          ],
+          "name": "permaticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The security's current ticker, on every date",
           "id": "sigmarail.field.screener_ownership_daily.ticker.ticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -21269,7 +21286,10 @@
         }
       ],
       "direct_inputs": [
-        "ownership_signals_daily"
+        "ownership_signals_daily",
+        "tickers",
+        "security_type_map",
+        "actions"
       ],
       "kind": "derived",
       "name": "screener_ownership_daily",

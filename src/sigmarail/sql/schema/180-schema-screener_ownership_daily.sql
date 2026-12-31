@@ -9,7 +9,8 @@
 
 CREATE TABLE IF NOT EXISTS screener_ownership_daily
 (
-    `ticker` String COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` String COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `inst_calendardate` Nullable(Date) COMMENT '13F holdings as-of quarter end',
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS screener_ownership_daily
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (permaticker, date)
 SETTINGS index_granularity = 8192
 COMMENT 'L7 delivery_projection: ownership slice for daily_screener_v2 (Episode A2 M2)';
 
@@ -48,6 +49,7 @@ COMMENT 'L7 delivery_projection: ownership slice for daily_screener_v2 (Episode 
 DROP VIEW IF EXISTS xform_screener_ownership_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_ownership_daily (
+    `permaticker`,
     `ticker`,
     `date`,
     `lastupdated`,
@@ -70,10 +72,11 @@ CREATE VIEW IF NOT EXISTS xform_screener_ownership_daily (
     `insider_sentiment_90d`,
     `insider_last_filingdate`
 )
-COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"ownership_signals_daily":["inst_calendardate","inst_public_asof_date","inst_calendardate_complete","inst_data_lag_days","inst_holdings_lag_days","inst_shrholders","inst_shrholders_qoq_delta","inst_shrholders_qoq_pct","inst_sponsor_trend","insider_open_buys_90d","insider_open_sells_90d","insider_net_buy_value_90d","insider_officer_buys_90d","insider_officer_sells_90d","insider_cluster_buy_flag","insider_days_since_open_buy","insider_last_filingdate","insider_sentiment_90d"]}}'
+COMMENT '{"order":124,"target":"screener_ownership_daily","sources":["ownership_signals_daily","admitted_tickers"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"ownership_signals_daily":["inst_calendardate","inst_public_asof_date","inst_calendardate_complete","inst_data_lag_days","inst_holdings_lag_days","inst_shrholders","inst_shrholders_qoq_delta","inst_shrholders_qoq_pct","inst_sponsor_trend","insider_open_buys_90d","insider_open_sells_90d","insider_net_buy_value_90d","insider_officer_buys_90d","insider_officer_sells_90d","insider_cluster_buy_flag","insider_days_since_open_buy","insider_last_filingdate","insider_sentiment_90d"],"admitted_tickers":["permaticker","ticker"]}}'
 AS
 SELECT
-    os.ticker,
+    t.permaticker AS permaticker,
+    os.ticker AS ticker,
     os.date,
     now() AS lastupdated,
     os.inst_calendardate,
@@ -95,4 +98,5 @@ SELECT
     os.insider_sentiment_90d,
     os.insider_last_filingdate
 FROM ownership_signals_daily AS os FINAL
+INNER JOIN admitted_tickers AS t ON os.ticker = t.ticker
 WHERE os.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

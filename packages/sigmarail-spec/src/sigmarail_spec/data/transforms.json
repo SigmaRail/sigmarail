@@ -4853,10 +4853,11 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_ownership_daily",
       "inputs": [
+        "admitted_tickers",
         "ownership_signals_daily"
       ],
       "key": [
-        "ticker",
+        "permaticker",
         "date"
       ],
       "lineage_roots": [
@@ -4871,6 +4872,7 @@
       "lookahead_sessions": 0,
       "order": 124,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4894,6 +4896,10 @@
         "insider_last_filingdate"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "ownership_signals_daily": [
           "insider_cluster_buy_flag",
           "insider_days_since_open_buy",
@@ -4917,7 +4923,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/180-schema-screener_ownership_daily.sql",
-      "sql_sha256": "4aff702935a0894b3bc50bd8e3ba61f4e3cb3426159707a382fe1a2da371e187",
+      "sql_sha256": "f7e883f6142584dac5a0303138732c1c34d87faf119c37d5b3d06aa29db41b05",
       "target": "screener_ownership_daily",
       "view": "xform_screener_ownership_daily"
     },
