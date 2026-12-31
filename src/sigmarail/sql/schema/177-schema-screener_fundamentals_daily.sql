@@ -12,7 +12,8 @@
 
 CREATE TABLE IF NOT EXISTS screener_fundamentals_daily
 (
-    `ticker` String COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` String COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `company_name` String COMMENT 'Company name',
@@ -177,7 +178,7 @@ CREATE TABLE IF NOT EXISTS screener_fundamentals_daily
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (permaticker, date)
 SETTINGS index_granularity = 8192
 COMMENT 'L7 delivery_projection: fundamentals slice for daily_screener_v2 (Episode A2 M2)';
 
@@ -192,6 +193,7 @@ COMMENT 'L7 delivery_projection: fundamentals slice for daily_screener_v2 (Episo
 DROP VIEW IF EXISTS xform_screener_fundamentals_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_fundamentals_daily (
+    `permaticker`,
     `ticker`,
     `date`,
     `lastupdated`,
@@ -354,11 +356,12 @@ CREATE VIEW IF NOT EXISTS xform_screener_fundamentals_daily (
     `art_cash_posture`,
     `art_cash_posture_disagree`
 )
-COMMENT '{"order":121,"target":"screener_fundamentals_daily","sources":["daily_fundamentals","daily_fundamentals_restated"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["arq_datekey","arq_filings","arq_revenue","arq_gp","arq_ebit","arq_ebitda","arq_netinccmn","arq_epsdil","arq_fcf","arq_grossmargin","arq_netmargin","arq_ebitdamargin","arq_currentratio","arq_de","arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_netincome_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","arq_eps_acceleration_q2","arq_eps_acceleration_q3","arq_revenue_acceleration_q2","arq_revenue_acceleration_q3","arq_pmi_up_q2","arq_pmi_up_q3","ary_datekey","ary_filings","ary_revenue","ary_gp","ary_ebit","ary_ebitda","ary_netinccmn","ary_epsdil","ary_fcf","ary_dps","ary_grossmargin","ary_netmargin","ary_ebitdamargin","ary_currentratio","ary_de","ary_revenue_yoy_growth","ary_eps_growth_yoy","ary_eps_growth_3y_cagr","ary_eps_acceleration_fy","ary_revenue_growth_3y_cagr","ary_revenue_acceleration_fy","art_datekey","art_filings","art_ncfo","art_capex","art_depamor","art_fxusd","art_capex_abs","art_fcf","art_revenue","art_roic","art_ocf_margin","art_fcf_margin","art_capex_to_ocf","art_fcf_to_ocf","art_capex_to_da","art_fcf_recon_gap","art_capex_yoy_growth","art_capex_vs_5y","art_cash_posture"],"daily_fundamentals_restated":["company_name","sector","industry","mrt_roa","mrt_roe","mrt_roic","mrt_revenue","mrt_gp","mrt_ebit","mrt_ebitda","mrt_netinccmn","mrt_epsdil","mrt_fcf","mrt_assetsavg","mrt_equityavg","mrt_invcapavg","mrt_currentratio","mrt_de","mrt_grossmargin","mrt_netmargin","mrt_roa_yoy_growth","mrt_roe_yoy_growth","mrt_roic_yoy_growth","mrt_roa_industry_rank","mrt_roe_industry_rank","mrt_roic_industry_rank","mrt_roa_sector_rank","mrt_roe_sector_rank","mrt_roic_sector_rank","mrt_ncfo","mrt_capex","mrt_depamor","mrt_fxusd","mrt_capex_abs","mrt_ocf_margin","mrt_fcf_margin","mrt_capex_to_ocf","mrt_fcf_to_ocf","mrt_capex_to_da","mrt_fcf_recon_gap","mrt_capex_yoy_growth","mrt_capex_vs_5y","mrt_capex_to_ocf_industry_rank","mrt_capex_to_ocf_sector_rank","mrt_cash_posture","mrq_revenue","mrq_gp","mrq_ebit","mrq_ebitda","mrq_netinccmn","mrq_epsdil","mrq_grossmargin","mrq_netmargin","mrq_ebitdamargin","mrq_currentratio","mrq_de","mrq_fcf","mrq_grossmargin_industry_rank","mrq_grossmargin_sector_rank","mrq_netmargin_industry_rank","mrq_netmargin_sector_rank","mrq_ebitdamargin_industry_rank","mrq_ebitdamargin_sector_rank","mry_revenue","mry_gp","mry_ebit","mry_ebitda","mry_netinccmn","mry_epsdil","mry_fcf","mry_dps","mry_grossmargin","mry_netmargin","mry_ebitdamargin","mry_revenue_yoy_growth","mry_revenue_yoy_growth_industry_rank","mry_revenue_yoy_growth_sector_rank","mry_netmargin_industry_rank","mry_netmargin_sector_rank","mry_ebitdamargin_industry_rank","mry_ebitdamargin_sector_rank","ary_revenue_yoy_growth_industry_rank","ary_revenue_yoy_growth_sector_rank","ary_netmargin_industry_rank","ary_netmargin_sector_rank","ary_ebitdamargin_industry_rank","ary_ebitdamargin_sector_rank","art_capex_to_ocf_industry_rank","art_capex_to_ocf_sector_rank","art_cash_posture_disagree"]}}'
+COMMENT '{"order":121,"target":"screener_fundamentals_daily","sources":["daily_fundamentals","daily_fundamentals_restated","admitted_tickers"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"daily_fundamentals":["arq_datekey","arq_filings","arq_revenue","arq_gp","arq_ebit","arq_ebitda","arq_netinccmn","arq_epsdil","arq_fcf","arq_grossmargin","arq_netmargin","arq_ebitdamargin","arq_currentratio","arq_de","arq_revenue_growth_yoy","arq_eps_growth_yoy","arq_fcf_growth_yoy","arq_netincome_growth_yoy","arq_eps_growth_qoq","arq_eps_acceleration_qoq","arq_revenue_growth_qoq","arq_revenue_acceleration_qoq","arq_eps_acceleration_q2","arq_eps_acceleration_q3","arq_revenue_acceleration_q2","arq_revenue_acceleration_q3","arq_pmi_up_q2","arq_pmi_up_q3","ary_datekey","ary_filings","ary_revenue","ary_gp","ary_ebit","ary_ebitda","ary_netinccmn","ary_epsdil","ary_fcf","ary_dps","ary_grossmargin","ary_netmargin","ary_ebitdamargin","ary_currentratio","ary_de","ary_revenue_yoy_growth","ary_eps_growth_yoy","ary_eps_growth_3y_cagr","ary_eps_acceleration_fy","ary_revenue_growth_3y_cagr","ary_revenue_acceleration_fy","art_datekey","art_filings","art_ncfo","art_capex","art_depamor","art_fxusd","art_capex_abs","art_fcf","art_revenue","art_roic","art_ocf_margin","art_fcf_margin","art_capex_to_ocf","art_fcf_to_ocf","art_capex_to_da","art_fcf_recon_gap","art_capex_yoy_growth","art_capex_vs_5y","art_cash_posture"],"daily_fundamentals_restated":["company_name","sector","industry","mrt_roa","mrt_roe","mrt_roic","mrt_revenue","mrt_gp","mrt_ebit","mrt_ebitda","mrt_netinccmn","mrt_epsdil","mrt_fcf","mrt_assetsavg","mrt_equityavg","mrt_invcapavg","mrt_currentratio","mrt_de","mrt_grossmargin","mrt_netmargin","mrt_roa_yoy_growth","mrt_roe_yoy_growth","mrt_roic_yoy_growth","mrt_roa_industry_rank","mrt_roe_industry_rank","mrt_roic_industry_rank","mrt_roa_sector_rank","mrt_roe_sector_rank","mrt_roic_sector_rank","mrt_ncfo","mrt_capex","mrt_depamor","mrt_fxusd","mrt_capex_abs","mrt_ocf_margin","mrt_fcf_margin","mrt_capex_to_ocf","mrt_fcf_to_ocf","mrt_capex_to_da","mrt_fcf_recon_gap","mrt_capex_yoy_growth","mrt_capex_vs_5y","mrt_capex_to_ocf_industry_rank","mrt_capex_to_ocf_sector_rank","mrt_cash_posture","mrq_revenue","mrq_gp","mrq_ebit","mrq_ebitda","mrq_netinccmn","mrq_epsdil","mrq_grossmargin","mrq_netmargin","mrq_ebitdamargin","mrq_currentratio","mrq_de","mrq_fcf","mrq_grossmargin_industry_rank","mrq_grossmargin_sector_rank","mrq_netmargin_industry_rank","mrq_netmargin_sector_rank","mrq_ebitdamargin_industry_rank","mrq_ebitdamargin_sector_rank","mry_revenue","mry_gp","mry_ebit","mry_ebitda","mry_netinccmn","mry_epsdil","mry_fcf","mry_dps","mry_grossmargin","mry_netmargin","mry_ebitdamargin","mry_revenue_yoy_growth","mry_revenue_yoy_growth_industry_rank","mry_revenue_yoy_growth_sector_rank","mry_netmargin_industry_rank","mry_netmargin_sector_rank","mry_ebitdamargin_industry_rank","mry_ebitdamargin_sector_rank","ary_revenue_yoy_growth_industry_rank","ary_revenue_yoy_growth_sector_rank","ary_netmargin_industry_rank","ary_netmargin_sector_rank","ary_ebitdamargin_industry_rank","ary_ebitdamargin_sector_rank","art_capex_to_ocf_industry_rank","art_capex_to_ocf_sector_rank","art_cash_posture_disagree"],"admitted_tickers":["permaticker","ticker"]}}'
 AS
 -- The point-in-time columns from daily_fundamentals (ADR 0105 rules 1 to 4); the restated
 -- ones, which stay out of the catalog, from daily_fundamentals_restated (rule 5).
 SELECT
+    t.permaticker AS permaticker,
     d.ticker AS ticker,
     d.date AS date,
     now() AS lastupdated,
@@ -525,4 +528,5 @@ LEFT JOIN (
     SELECT * FROM daily_fundamentals_restated FINAL
     WHERE date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
 ) AS r ON d.ticker = r.ticker AND d.date = r.date
+INNER JOIN admitted_tickers AS t ON d.ticker = t.ticker
 WHERE d.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

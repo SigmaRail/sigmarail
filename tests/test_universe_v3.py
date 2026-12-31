@@ -5,6 +5,14 @@ from __future__ import annotations
 from datetime import date, datetime
 
 import pytest
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 AS_OF = "2031-01-02"  # outside the synthetic baseline, so only the rows seeded here exist
 

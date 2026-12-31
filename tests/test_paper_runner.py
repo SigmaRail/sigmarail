@@ -38,6 +38,7 @@ from sigmarail_lab.live.paper_runner import (
 from sigmarail_lab.v3 import account_file, morning_splits, paper_actions, paper_sale
 from sigmarail_lab.v3.run_package import canonical_json, parse_run_package
 from tests.test_v3_pyramiding import _pyramid_doc
+from sigmarail_spec.lang.screener import use_screener_components
 
 NOW = datetime(2026, 12, 11, 23, 0, tzinfo=timezone.utc)
 DEPLOYMENT = "3f2a9c41-5b6d-4e7f-8a9b-0c1d2e3f4a5b"
@@ -1605,6 +1606,7 @@ def test_splits_that_cant_be_read_leave_no_file_and_are_asked_for_again_next_min
     assert morning_splits.read_list(folder.project, date(2026, 12, 14), date(2026, 12, 14)) == morning_splits.MorningList()
 
 
+@use_screener_components(False)  # the former single table; test_screener_components.py covers the divided ones
 def test_late_dividends_are_looked_for_by_what_the_account_held_before_each_open(setup, monkeypatch):
     from sigmarail.v3_session_capture import LateAction
     from sigmarail_lab.live.paper_runner import check_late_actions

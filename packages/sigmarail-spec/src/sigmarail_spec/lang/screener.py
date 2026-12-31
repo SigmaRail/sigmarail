@@ -89,7 +89,7 @@ the assignment. Each table's key is its declared one (:func:`stock_key`). A fiel
 prefix, meaning and look-back support. Only the SQL that reads it differs, so a saved document never
 changes. A component may hold other columns; only the fields named here are the screener's."""
 
-SCREENER_COMPONENTS_ACTIVE = False
+SCREENER_COMPONENTS_ACTIVE = True
 """The switch: whether queries read the component tables. Off, they read ``screener_price_tech_daily``."""
 
 _components_active: ContextVar[bool | None] = ContextVar("screener_components_active", default=None)

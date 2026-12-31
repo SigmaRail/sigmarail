@@ -162,6 +162,7 @@
     "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth.mry_revenue_yoy_growth",
     "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth_industry_rank.mry_revenue_yoy_growth_industry_rank",
     "sigmarail.field.screener_fundamentals_daily.mry_revenue_yoy_growth_sector_rank.mry_revenue_yoy_growth_sector_rank",
+    "sigmarail.field.screener_fundamentals_daily.permaticker.permaticker",
     "sigmarail.field.screener_fundamentals_daily.sector.sector",
     "sigmarail.field.screener_fundamentals_daily.ticker.ticker"
   ],

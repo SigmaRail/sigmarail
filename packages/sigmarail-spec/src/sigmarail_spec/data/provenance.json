@@ -20,7 +20,7 @@
   },
   "sources": {
     "sigmarail": {
-      "content_sha256": "5111204b176a737ac08b3e7fd8e950b0b1cb433432eb34d20e1eea266bee984e",
+      "content_sha256": "d1d7d2a6b8ed862bec4235d3d0cfd86e4ea7b27db4640b49791b1048b09474ae",
       "hashed_paths": [
         "tools/generate_lineage_manifest.py",
         "src/sigmarail/query.py",

@@ -97,7 +97,8 @@ def test_a_session_whose_rows_are_all_marked_deleted_is_lacking():
 
 def test_nothing_is_read_while_the_one_table_answers():
     warehouse = _Warehouse(**{CORE: []})
-    assert unloaded_sessions(parse_query(WITH_PRICES), DAYS, warehouse.run) == {} and warehouse.read == []
+    with use_screener_components(False):
+        assert unloaded_sessions(parse_query(WITH_PRICES), DAYS, warehouse.run) == {} and warehouse.read == []
 
 
 # --- the Universe views -------------------------------------------------------------------------
@@ -112,7 +113,8 @@ def _members_on(monkeypatch, warehouse, as_of="2024-01-05"):
 
 def test_members_are_of_the_last_session_every_needed_table_holds(monkeypatch):
     late = {CORE: DAYS[:2]}
-    assert _members_on(monkeypatch, _Warehouse(**late))["as_of"] == "2024-01-05"
+    with use_screener_components(False):
+        assert _members_on(monkeypatch, _Warehouse(**late))["as_of"] == "2024-01-05"
     with use_screener_components(True):
         assert _members_on(monkeypatch, _Warehouse())["as_of"] == "2024-01-05"
         answer = _members_on(monkeypatch, _Warehouse(**late))

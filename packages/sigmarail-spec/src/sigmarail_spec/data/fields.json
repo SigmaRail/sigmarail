@@ -28019,6 +28019,24 @@
       "type": "Nullable(Float64)"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_fundamentals_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sf1",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_fundamentals_daily.permaticker",
+      "table": "screener_fundamentals_daily",
+      "type": "String"
+    },
+    {
       "column": "sector",
       "description": "Sector",
       "id": "sigmarail.field.screener_fundamentals_daily.sector.sector",
@@ -28045,7 +28063,7 @@
     },
     {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_fundamentals_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

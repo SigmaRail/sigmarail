@@ -16,6 +16,14 @@ from sigmarail_spec.lang import parse_query
 
 from sigmarail.lang.query_sql import query_to_sql
 from sigmarail.screen_components import components_sql, sector_components_sql
+from sigmarail_spec.lang.screener import use_screener_components
+
+
+@pytest.fixture(autouse=True)
+def _one_screener_table():
+    """These tables hold the former single screener table; test_screener_components.py covers the divided ones."""
+    with use_screener_components(False):
+        yield
 
 FIXTURE = """
 CREATE TABLE screener_price_tech_daily (
