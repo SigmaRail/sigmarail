@@ -197,7 +197,7 @@ export function MembershipOverTime({
 
       {!asOf && <PanelState size="inline" status={{ kind: "empty", text: "Pick a date to see the membership history." }} />}
       {waiting != null ? (
-        <PanelState size="inline" testId="membership-error" status={{ kind: "refused", message: waiting }} />
+        <PanelState size="inline" testId="membership-error" status={{ kind: "waits", message: waiting }} />
       ) : place.kind === "failed" ? (
         <PanelState
           size="inline"

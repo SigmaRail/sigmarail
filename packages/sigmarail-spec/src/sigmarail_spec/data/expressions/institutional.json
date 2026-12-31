@@ -23,6 +23,7 @@
     "sigmarail.field.screener_ownership_daily.inst_shrholders_qoq_pct.inst_shrholders_qoq_pct",
     "sigmarail.field.screener_ownership_daily.inst_sponsor_trend.inst_sponsor_trend",
     "sigmarail.field.screener_ownership_daily.lastupdated.lastupdated",
+    "sigmarail.field.screener_ownership_daily.permaticker.permaticker",
     "sigmarail.field.screener_ownership_daily.ticker.ticker"
   ],
   "scope": "Current consumer contract slice. SigmaRail SQL does not currently parse or evaluate this AST.",

@@ -25,6 +25,13 @@ describe("the monthly returns write values with the shared helper (#1003 step 4)
     expect(within(row).getByText("+1.2%")).toHaveAttribute("title", "Sep 2026: +1.2%");
   });
 
+  it("a year with no total reads — and keeps the months it has (#1459)", () => {
+    render(<MonthlyReturnsHeatmap data={{ ...DATA, matrix: { "2026": { "9": 0.01234, "11": 0 } } }} />);
+    const cells = within(screen.getByRole("row", { name: /^2026/ })).getAllByRole("cell");
+    expect(cells.map((c) => c.textContent)).toEqual(["2026", "", "", "", "", "", "", "", "", "+1.2%", "", "0.0%", "", "—"]);
+    expect(cells[13]).toHaveAttribute("title", "2026 total: —");
+  });
+
   it("names its heading and total in words and counts profitable months as a whole percent", () => {
     render(<MonthlyReturnsHeatmap data={DATA} />);
     expect(screen.getByRole("heading", { name: "Monthly returns" })).toBeTruthy();

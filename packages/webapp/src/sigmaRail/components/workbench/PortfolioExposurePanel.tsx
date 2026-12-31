@@ -7,14 +7,31 @@ export function exposurePercent(value: number | null | undefined): string {
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { runExposureQuery } from "../../lib/runDetailQueries";
+import { PanelState, panelStatus } from "../PanelState";
+
+const EXPOSURE_STEPS = [25, 50, 100, 200, 500];
+
+/**
+ * The chart's percent axis: 0 to 100, stretched on a round step when a session's stock was worth
+ * more than the equity (borrowed cash) or less than nothing (short positions).
+ */
+export function exposureTicks(shares: number[]): number[] {
+  const low = Math.min(0, ...shares);
+  const high = Math.max(100, ...shares);
+  const step = EXPOSURE_STEPS.find((s) => (high - low) / s <= 6) ?? Math.ceil((high - low) / 600) * 100;
+  const ticks: number[] = [];
+  for (let i = Math.floor(low / step); i <= Math.ceil(high / step); i += 1) ticks.push(i * step);
+  return ticks;
+}
 
 export function PortfolioExposurePanel({ runId }: { runId: string }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery({
+  const query = useQuery({
     ...runExposureQuery(runId),
     enabled: Boolean(runId),
   });
+  const data = query.data;
 
   const series = data?.series ?? [];
 
@@ -28,14 +45,17 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
     if (series.length < 2) return null;
 
     const scaleX = (i: number) => pad.left + (i / (series.length - 1)) * chartW;
-    const scaleY = (pct: number) => pad.top + chartH - (pct / 100) * chartH;
+    const ticks = exposureTicks(series.map((p) => p.long_pct));
+    const low = ticks[0]!;
+    const high = ticks[ticks.length - 1]!;
+    const scaleY = (pct: number) => pad.top + chartH - ((pct - low) / (high - low)) * chartH;
 
     // Long Exposure area path
-    let areaPath = `M ${scaleX(0)} ${pad.top + chartH}`;
+    let areaPath = `M ${scaleX(0)} ${scaleY(0)}`;
     series.forEach((p, i) => {
       areaPath += ` L ${scaleX(i)} ${scaleY(p.long_pct)}`;
     });
-    areaPath += ` L ${scaleX(series.length - 1)} ${pad.top + chartH} Z`;
+    areaPath += ` L ${scaleX(series.length - 1)} ${scaleY(0)} Z`;
 
     // Long line path
     let linePath = "";
@@ -44,6 +64,7 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
     });
 
     return {
+      ticks,
       scaleX,
       scaleY,
       areaPath,
@@ -51,18 +72,15 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
     };
   }, [series, chartW, chartH, pad.left, pad.top]);
 
-  if (isLoading) {
+  const status = panelStatus(query, {
+    what: "the portfolio exposure",
+    empty: (answer) => (answer.series.length === 0 ? { text: "Daily exposure isn't available for this run." } : null),
+  });
+  if (!data || status.kind !== "ready") {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-[12px] text-ink-muted">
-        Loading portfolio exposure & capacity…
-      </div>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <div className="rounded border border-line bg-surface p-4 text-[12px] text-danger">
-        {error ? (error as Error).message : "Failed to load exposure analytics"}
+      <div className="rounded border border-line bg-surface p-3.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Portfolio exposure</h3>
+        <PanelState size="inline" className="mt-2" testId="exposure-state" status={status} />
       </div>
     );
   }
@@ -75,24 +93,21 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
         <div>
           <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-            Portfolio Exposure & Strategy Capacity
+            Portfolio exposure
           </h3>
           <p className="mt-0.5 text-[11px] text-ink-muted">
-            Daily capital deployment (Long % vs Cash %) and institutional liquidity capacity
+            The share of equity in stocks and in cash after each session's close.
           </p>
         </div>
 
         <div className="flex items-center gap-4 font-mono text-[11px]">
           <div>
             <span className="text-ink-faint">Avg Exposure: </span>
-            <span className="font-semibold text-sky-400">{data.avg_long_pct}%</span>
+            <span className="font-semibold text-sky-400">{data.avg_long_pct == null ? "—" : `${data.avg_long_pct}%`}</span>
           </div>
           <div>
             <span className="text-ink-faint">Max Holdings: </span>
-            <span className="font-semibold text-ink">{data.max_holdings} pos</span>
-          </div>
-          <div className="rounded bg-accent/15 px-2 py-0.5 border border-accent/30 text-[10.5px]">
-            <span className="text-accent-ink font-bold">Est. Capacity: ${data.estimated_capacity_m}M</span>
+            <span className="font-semibold text-ink">{data.max_holdings == null ? "—" : `${data.max_holdings} pos`}</span>
           </div>
         </div>
       </div>
@@ -112,7 +127,7 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
             <span className="text-emerald-400 font-semibold">
               Cash: {exposurePercent(activePoint.cash_pct)} ({formatMoney(activePoint.cash_value)})
             </span>
-            <span>Holdings: {activePoint.holdings_count}</span>
+            <span>Holdings: {activePoint.holdings_count ?? "—"}</span>
           </div>
         </div>
       ) : null}
@@ -133,7 +148,7 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
             </defs>
 
             {/* Gridlines */}
-            {[0, 25, 50, 75, 100].map((pct) => {
+            {chartData.ticks.map((pct) => {
               const y = chartData.scaleY(pct);
               return (
                 <g key={pct}>

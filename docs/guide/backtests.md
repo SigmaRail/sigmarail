@@ -3,7 +3,8 @@
 A [backtest](glossary.md#backtest) replays the past one trading day at a time and shows what your
 strategy's rules would have done. Each day the strategy makes one decision, using only the data it
 would have had at that moment. Its orders fill against stored daily prices by fixed rules, and the
-costs you enter are taken from every fill. It's a model of trading, not a record of it.
+costs you enter are taken from every fill your rules cause (a stock that stops trading is sold for
+you, free of costs). It's a model of trading, not a record of it.
 
 Backtests live under **Backtests** in Studio's left menu: **Strategies** holds what you've written,
 and **Runs** holds every backtest of it.
@@ -109,8 +110,27 @@ and best while open, and days held. Filter it to wins or losses, or switch to th
 at the end. Profit on a trade is before commission; slippage is already in its prices.
 
 Click a trade to open it: its price chart with the buys and sells marked, every fill, and what the
-whole position in that stock made. Under **Strategy decisions** it lists the decisions the run
-recorded for those dates, when it recorded any.
+whole position in that stock made. Under **Why this trade**, the window explains the trade from what
+the run recorded, one step at a time:
+
+- **Why it was picked**: whether the stock was in the Universe, and the Alpha rule that matched, with
+  the values it read.
+- **How much to buy**: the size the rule asked for, the target it was given, and any limit that cut
+  it.
+- **Orders and fills**: each order, the rule behind it, and its fills, with fees and slippage.
+- **Stops**: each change to the stop in force, and the rule that made it.
+- **What closed the trade**: the stop or the rule that sold it, or that the trade is still open.
+
+**Not recorded** means the run didn't save that value. It doesn't mean the value was zero, or that
+nothing happened. When more than one rule could have closed the trade, the window says so and doesn't
+pick one. When it can't explain the trade at all, it gives the reason instead of the steps.
+
+If you added to the position later, each purchase has its own row in the table. Opening any of them
+explains the whole trade, from its first buy.
+
+Below the steps is a list headed with the ticker, such as **NVDA, session by session**. Click the
+heading to open it. It shows what each part of the strategy decided about that stock, and can include
+other trades in the same stock. Sessions where nothing changed are left out.
 
 The **Orders** table under the trades lists every order the run placed, its fill price and how it
 ended.
@@ -135,10 +155,10 @@ session of the run. Pick a session to see it stock by stock.
 - **Execution**: each order, what it was for (open, add, trim or close), its type, how it filled,
   its fees and slippage, and the rule that placed it.
 
-To trace one trade, take the session it was bought in and read across the tabs: the Alpha rule
-that picked the stock, the size Portfolio gave it, and the Execution order that bought it. The
-session it was sold in shows which Risk rule ended it. This is [why a trade
-happened](glossary.md#why).
+To trace one trade, open it from the [Trades](#trades) tab and read **Why this trade**. To see what
+else the strategy weighed that day, take the session it was bought in and read across the tabs here:
+the Alpha rule that picked the stock, the size Portfolio gave it, and the Execution order that bought
+it. This is [why a trade happened](glossary.md#why).
 
 When a rule stops the others for a stock, the trace names the rule it was [stopped
 by](glossary.md#stopped_by), and the later rules that were [also true](glossary.md#also_true).
@@ -173,7 +193,12 @@ It can't show what the market will do next, and its fills are a model:
 - Under Trade at the close, a backtest decides on the session's official close, and a market
   order at the close fills at that same close. Live trading can't see that close in time; [the 15:45
   stand-in](glossary.md#close_stand_in) explains the difference.
-- Slippage is the fixed amount you entered, on every fill.
+- Slippage is the fixed amount you entered, on every fill your rules cause.
+- **A stock that stops trading is sold for you.** When a stock you hold is delisted, the backtest
+  sells the whole position after the stock's last session, at the last price it had for that stock.
+  None of your rules places this sale. It pays no commission, fee or slippage, so **Trading costs**
+  count it as $0.00. That price can flatter the run. After a bankruptcy, the last price is usually a
+  few cents to a few dimes, because most of the fall has already happened by then.
 
 ### Before you believe a good result
 
@@ -195,9 +220,10 @@ It can't show what the market will do next, and its fills are a model:
 ### From a good result to paper
 
 A good backtest is not enough to trade a strategy on paper. [Promotion to
-paper](glossary.md#promotion) also needs two reviews of that exact version: Risk's sign-off on its
-limits, before the run is made, and the Validator's accept. A run made before Risk's sign-off doesn't
-count, so run a new backtest after it. [Getting started](getting-started.md#4-run-it-on-paper)
-explains both reviews, and what they mean when you work alone.
+paper](glossary.md#promotion) also needs a [Validator review](glossary.md#validator_review) that
+accepted that exact version or, if anyone rejected it, the workspace's owner's override of each
+rejection. [Getting
+started](getting-started.md#4-run-it-on-paper) explains the review, and what it means when you work
+alone.
 
 Next: [Paper trading](paper-trading.md).

@@ -6,7 +6,7 @@
 The words SigmaRail uses for strategies, backtests and paper trading. Studio's Learn panel
 and SigmaRail MCP serve the same definitions.
 
-[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
+[Account drawdown](#drawdown) · [Action](#action) · [Adjusted price](#adjusted_price) · [Allocation](#allocation) · [Allocation: Added](#allocation_added) · [Allocation: Capped at max weight](#allocation_capped_max_weight) · [Allocation: Capped by room](#allocation_capped_room) · [Allocation: Clipped](#allocation_clipped) · [Allocation: Exited](#allocation_exited) · [Allocation: Increased](#allocation_increased) · [Allocation: Kept](#allocation_kept) · [Allocation: Retargeted](#allocation_retargeted) · [Allocation: Scaled](#allocation_scaled) · [Allocation: Skipped](#allocation_skipped) · [Also true (in a trace)](#also_true) · [Beginning from a screen](#beginning_from_screen) · [Candidate](#candidate) · [Condition](#condition) · [Confirmed cancel](#confirmed_cancel) · [Cooldown](#cooldown) · [Data date](#data_date) · [Decision](#decision) · [Decision session](#decision_session) · [Definition](#def) · [Deployment alert](#deployment_alert) · [Deployment slots](#deployment_slots) · [Entry pause](#pause) · [Entry stop](#entry_stop) · [Field](#field) · [How a daily bar fills an order](#daily_bar_fill) · [Insight](#insight) · [Market regime](#regime) · [Max drawdown](#max_drawdown) · [Namespace](#namespace) · [Once](#once) · [Order](#order) · [Order side](#side) · [Orders in a skipped session](#skipped_session_orders) · [Paper runner](#paper_runner) · [Paper trading](#paper_trading) · [Parameter](#param) · [Percent or fraction](#percent_fraction) · [Position sizing](#position_sizing) · [Price basis](#price_basis) · [Priority](#priority) · [Promotion to paper](#promotion) · [R (R-multiple)](#r) · [Raw price](#raw_price) · [Reading a strategy](#reading_a_strategy) · [Ready to run](#ready_to_run) · [Revision](#revision) · [Rule](#rule) · [Runner status](#runner_status) · [Running a backtest](#run_backtest) · [Saving a strategy](#save_strategy) · [Setup](#setup) · [Setup trade](#setup_trade) · [Side changed](#side_changed) · [Skipped session](#skipped_session) · [Slot](#slot) · [Stop](#stop) · [Stop a deployment](#deployment_stop) · [Stop and sell everything](#stop_and_sell) · [Stopped by](#stopped_by) · [Strategy](#strategy) · [Strategy document](#document) · [Target](#target) · [Terminal action](#terminal) · [Test](#test) · [The 15:45 stand-in](#close_stand_in) · [Total return](#total_return) · [Trade](#trade) · [Universe member](#universe_member) · [Unknown](#unknown) · [Unsaved draft](#unsaved_draft) · [Unsized](#unsized) · [Validator review](#validator_review) · [Ways to begin](#beginning) · [What a backtest is](#backtest) · [What paper trading can't tell you](#paper_trading_limits) · [When it trades](#when_it_trades) · [When no rule matches](#no_match) · [Why a trade happened](#why) · [Win rate](#win_rate) · [Working example](#working_example)
 
 <a id="drawdown"></a>
 
@@ -336,7 +336,11 @@ Buy or sell, from the target compared with what is held: up is a buy, down or to
 
 ## Orders in a skipped session
 
-A skipped session means no *new* decision. It doesn't mean you're unprotected. Orders already resting at the broker, and the stops protecting your shares, stay in place and can still fill that day.
+A skipped session means no *new* decision. The stops protecting your shares stay in place, and can still sell that day while the trading engine is running. No other order is left waiting: in the simulated account, every order except a protective stop expires with its session.
+
+A stop can't sell while the engine is paused. If the price is still at or below the stop when the engine resumes, the shares sell then, at the stop price or lower. If the price reached the stop and recovered in the meantime, that sale is missed.
+
+If the engine stops or restarts, the account and its stops are kept, but no stop can sell until the engine runs again. A stop whose price was reached in that time sells at the first price after the restart, if the price is still at or below it, and an alert says it sold late.
 
 **See also:** [Skipped session](#skipped_session), [Stop](#stop)
 
@@ -352,11 +356,13 @@ Studio doesn't run the strategy itself. When you press Deploy or Stop, Studio re
 
 ## Paper trading
 
-A paper deployment runs one strategy version every trading day against today's market. It uses a paper account at the broker, so the account holds pretend cash and no real money moves.
+A paper deployment runs one strategy version every trading day against today's market, in a simulated account. The account holds pretend cash, and no real money moves. You state its starting cash and its type, Cash or Margin, when you deploy.
 
-Each morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. It then sends real orders to the broker's paper account. The broker fills them at real market prices and reports the fills back, the same way it would for real money.
+Each morning at 9:00 ET the strategy decides, using the data loaded through yesterday's close. The trading engine keeps the simulated account itself and places the strategy's orders in it. No order goes to a broker.
 
-**Example:** On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. At Tuesday's open the broker fills the order at that morning's real opening price.
+**Paper trading isn't available yet.** Studio records a start you ask for, but nothing runs until paper trading is turned on.
+
+**Example:** On Tuesday at 9:00 ET the strategy reads Monday's close and decides to buy 120 shares of a stock. The engine places that order in the simulated account. No broker receives it.
 
 **See also:** [What paper trading can't tell you](#paper_trading_limits), [Promotion to paper](#promotion), [Paper runner](#paper_runner), [Decision session](#decision_session)
 
@@ -410,16 +416,15 @@ A number on each rule. Within a slot, rules run from the highest number down (40
 
 ## Promotion to paper
 
-A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the backtest you deploy, has all of these:
-- **Risk** signed off this exact version's limits before the run was made, so the run counts as evidence, and hasn't withdrawn that sign-off. A run made before the sign-off doesn't count: run a new backtest of the version once Risk has signed off;
-- the **Validator** accepted this exact version. If the Validator rejected it, only the owner's override lets it through; an accept recorded later doesn't clear a rejection;
+A backtest that looks good isn't enough. A strategy version may be deployed to paper only when its approval run, the finished backtest you deploy, has both of these:
+- a **Validator review** accepted this exact version or, if anyone rejected it, the workspace's owner overrode each rejection;
 - its trading **costs** are stated.
 
 Creating the paper deployment is the promotion. The deployment runs the exact strategy document stored with the approval run, even if you have edited the strategy since. It also copies the approval run's benchmark and stated costs, so the paper record compares like with like.
 
-An edit makes a new version, which needs its own Risk sign-off, a new backtest made after it, and the Validator's accept.
+An edit makes a new version, which needs its own finished backtest and its own Validator review. Paper trading doesn't need Risk's sign-off.
 
-**See also:** [Paper trading](#paper_trading), [Deployment slots](#deployment_slots)
+**See also:** [Paper trading](#paper_trading), [Deployment slots](#deployment_slots), [Validator review](#validator_review)
 
 <a id="r"></a>
 
@@ -492,15 +497,16 @@ What the paper runner last said about a deployment, and whether you need to act:
 - **Starting:** the runner is setting up the engine. Nothing to do.
 - **Running:** the engine is running and decides each morning. Nothing to do.
 - **Waiting for a free slot:** two trading engines already run on this server, so the runner starts this one once one of them ends. Act only if it stays this way; stopping another deployment frees a slot.
-- **Running, but this server's clock is N seconds off the broker's:** the clock is more than 2 seconds from the broker's; the engine keeps running. Tell whoever runs the server.
-- **Refused for now: this server's clock is N seconds off the broker's:** the runner won't start the engine yet and tries again each minute. Tell whoever runs the server.
-- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. Act only if it repeats.
-- **Refused:** the runner couldn't set it up, or gave up after 3 restarts in one day. The slot is free. Read its alerts.
+- **Running, but this server's clock is N.NN seconds off the correct time:** the clock is more than 2 seconds off. The engine keeps running, but if it stops, it can't start again until the clock is corrected. Tell whoever runs the server.
+- **Waiting to start: this server's clock is N.NN seconds off the correct time. The runner tries again each minute:** the engine starts once the clock is corrected. Tell whoever runs the server.
+- **This server's clock couldn't be checked, or is more than 2 seconds off:** either line above says this when the runner has no measurement to show. The same limits apply. If it goes on, tell whoever runs the server.
+- **Restarting:** the engine didn't start, or stopped unexpectedly; the runner tries again, up to 3 times a day. It goes on from the saved account, with the same cash, shares, orders and stops. Nothing fills in between, and an open order whose time passed expires. Act only if it repeats.
+- **Refused:** the runner couldn't set it up, or its saved account can't be used, or it gave up after 3 restarts in one day. The slot is free. Read its alerts.
 - **No word from the runner since HH:MM:** the runner hasn't checked in for more than 5 minutes; the engine may still be trading. Tell whoever runs the server.
-- **Stopping / Stopping and selling everything:** your stop, or your stop and sale, is under way. Nothing to do.
-- **Stopped at HH:MM / Stopped and sold everything at HH:MM:** done; the slot is free.
+- **Stopping:** your stop is under way. Nothing to do.
+- **Stopped at HH:MM:** done; the slot is free.
 
-**Example:** "Restarting" at 9:02 and "Running" at 9:03 means the engine failed once and the runner brought it back. "Refused" after three restarts in one day means it has given up.
+**Example:** "Restarting" at 9:02 and "Running" at 9:03 means the engine failed once and the runner started it again from its saved account. "Refused" after three restarts in one day means it has given up.
 
 **See also:** [Paper runner](#paper_runner), [Deployment alert](#deployment_alert), [Deployment slots](#deployment_slots)
 
@@ -521,9 +527,9 @@ Every cost is required: enter 0 to leave one out. Press Queue backtest. The run 
 
 ## Saving a strategy
 
-Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. Risk's sign-off and the Validator's decision each name one saved version, so a change you save is a new version they haven't seen yet.
+Save keeps the strategy as it is now, as a new version. Until you save, your edits are a draft: Revert throws them away. A backtest always runs a saved version, so Run backtest waits until your edits are saved and the strategy has no problems. A Validator review and Risk's sign-off each belong to one saved version, so neither carries over when you save a change.
 
-**See also:** [Running a backtest](#run_backtest), [What a backtest is](#backtest)
+**See also:** [Running a backtest](#run_backtest), [What a backtest is](#backtest), [Validator review](#validator_review)
 
 <a id="setup"></a>
 
@@ -557,7 +563,7 @@ An order not placed because sizing it at its stop or limit price gave zero share
 
 Every night, after the market data loads, the runner writes that day's data to a file for each deployment: the stocks the Universe query picks and their values. The file is saved with a checksum and never changed.
 
-The next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. The session is *skipped*, and an alert names the date and the reason. It never decides on old or unchecked data instead.
+The next morning the strategy decides **only** from that file. If the file is missing, isn't listed, or doesn't match its checksum, the strategy doesn't decide that morning. It never decides on old or unchecked data instead. It also doesn't decide if the decision hasn't started before 09:25 ET, five minutes before the open, for example because the server was asleep. In each of these cases the session is *skipped*, and an alert names the date and the reason. A skipped decision isn't made later that day. If the engine is paused for several days, the sessions it misses in between get no record and no alert.
 
 **Example:** Monday's load runs late, so there is no file for Monday by Tuesday morning. Tuesday's session is skipped: no new buys or sells, and no stop price changes. On Wednesday the strategy decides again as normal, from Tuesday's file.
 
@@ -589,7 +595,7 @@ A price stored on a position, below which you mean to sell, in raw prices. Witho
 
 **Stop** shuts down the trading engine. It makes no more decisions, places no new orders, and moves no stops.
 
-Everything already at the broker stays as it is. Your shares stay in the account, and the orders resting there, including the stops, stay at their last price. Nothing adjusts those stops any more. Stop is useful when you want to look at the positions yourself or hand them to another deployment.
+Stop sells nothing. The deployment's cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either. If you start it again, it goes on from the saved account, and an open order whose time passed while it was stopped expires.
 
 **See also:** [Stop and sell everything](#stop_and_sell), [Deployment slots](#deployment_slots)
 
@@ -597,11 +603,9 @@ Everything already at the broker stays as it is. Your shares stay in the account
 
 ## Stop and sell everything
 
-**Stop and sell everything** shuts down the engine as Stop does. It then cancels every open order in this paper account and sells every position there at the market price. That includes the orders and shares of any other deployment trading the same account. It can't be undone: you have to buy the positions back yourself.
+**Stop and sell everything** means ending a deployment by selling every position it holds, instead of only shutting down the engine.
 
-The sales are market orders, so you get whatever price the market gives. The paper account fills them during market hours.
-
-**Example:** The deployment holds 288 shares of one stock and 134 of another, each with a stop. Stop and sell everything cancels both stops and sends two market sales, one for 288 shares and one for 134. The account ends up holding only cash.
+The deployment's waiting orders and protective stops are cancelled, and every position is sold at the next minute's price of a regular session. Asked for while the market is closed, the sale waits for the next regular session, and the strategy makes no new decisions in the meantime. A stock that gets no price before that session's close stays held, and the deployment reads partly sold.
 
 **See also:** [Stop a deployment](#deployment_stop)
 
@@ -723,6 +727,24 @@ A weight target the runtime couldn't turn into shares because the stock had no p
 
 **See also:** [Target](#target), [Raw price](#raw_price)
 
+<a id="validator_review"></a>
+
+## Validator review
+
+A Validator review is an attempt to prove one saved version's backtest wrong. A reviewer looks, for example, for a profit that rests on two or three trades, costs set too low, or rules tuned to the dates tested. It ends in one of two decisions:
+- **Accept:** the reviewer found no reason to distrust the result. It doesn't mean the strategy will make money.
+- **Reject:** the reviewer gives at least one reason to distrust it. The version can't start on paper unless the workspace's owner overrides the rejection. An accept doesn't clear a rejection, whether it was recorded before or after.
+
+A paper start needs a finished backtest of the version with its trading costs stated. It also needs an accept or, if anyone rejected the version, the owner's override of each rejection. It doesn't need Risk's sign-off. A rejection recorded after the start doesn't stop the deployment. Once that deployment has stopped, it can't be started again unless the owner overrides the rejection.
+
+SigmaRail stores the review. It doesn't do the review, or check that the reviewer is independent of the strategy's author. Anyone in the workspace who may use the strategy can record one; if you work alone, that can be you. It is recorded through an AI assistant connected to SigmaRail MCP, not in Studio. It must name at least one backtest of that version, which needn't be the one you deploy.
+
+A change you save makes a new version, which needs its own review. The review isn't one of the strategy's five slots.
+
+**Example:** A backtest made $30,000 over 60 trades. The reviewer finds that two of them made $24,000 of it, and records a reject with that reason. An accept recorded the next day changes nothing: the version still can't start on paper without the owner's override. The author changes the strategy, saves it, runs a new backtest and has the new version reviewed.
+
+**See also:** [Promotion to paper](#promotion), [Saving a strategy](#save_strategy), [What a backtest is](#backtest), [Slot](#slot)
+
 <a id="beginning"></a>
 
 ## Ways to begin
@@ -750,9 +772,9 @@ A backtest replays the past one trading day at a time. Each day the strategy mak
 
 ## What paper trading can't tell you
 
-Paper trading shows that the strategy behaves the same way live as it did in the backtest: the same rules, on the same kind of data, with orders that really reach a broker. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.
+Paper trading can show whether the strategy behaves the same way day by day as it did in the backtest: the same rules, on the same kind of data. It does **not** show that the strategy makes money. A few weeks of paper trading are too few trades to judge that.
 
-Paper fills can also be kinder than real ones. Your orders don't move the price, and the paper account's fees may differ from the costs the backtest stated.
+Paper fills can also be kinder than real ones. Your orders never reach a broker, so they don't move the price, and they can't show how a broker would have filled them. The account is charged the costs the backtest stated, which may differ from what a broker would charge.
 
 **See also:** [Paper trading](#paper_trading)
 

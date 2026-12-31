@@ -67,6 +67,33 @@ describe("failed runs in words (#567)", () => {
     ).toBe("The backtest finished, but its results could not be saved.");
   });
 
+  it("says a run without LEAN's own files was refused, and what to do (#1541)", () => {
+    const refusal =
+      "This backtest didn't start because LEAN's market hours file or symbol file is missing. Restart the backtest worker, then run the backtest again.";
+    expect(failureWords(refusal)).toEqual({
+      sentence: "This backtest didn't start because LEAN's market hours file or symbol file is missing.",
+      next: "Restart the backtest worker, then run the backtest again.",
+      details: refusal,
+    });
+  });
+
+  it("says a missing or changed data file is not the strategy's error (#1642)", () => {
+    for (const error of [
+      "lean exited rc=1: [Errno 2] No such file or directory: '/LeanCLI/capture/2024-01-03.json'",
+      "lean exited rc=1: capture/2024-01-03.json hashes to sha256:bb, but the index says sha256:aa",
+      "lean exited rc=1: capture/index.jsonl hashes to sha256:bb; the run was staged with sha256:aa",
+    ]) {
+      expect(failureWords(error)).toMatchObject({
+        sentence: "The backtest stopped because its data files were missing or did not match what was prepared.",
+        next: "Run it again.",
+      });
+    }
+    // Another missing file is not one of the run's data files.
+    expect(failureWords("lean exited rc=1: [Errno 2] No such file or directory: '/LeanCLI/other.json'").sentence).toBe(
+      "The backtest engine stopped with an error (exit code 1).",
+    );
+  });
+
   it("falls back to a plain sentence, and says when nothing was recorded", () => {
     expect(failureWords("something odd")).toEqual({
       sentence: "The run stopped with an error.",

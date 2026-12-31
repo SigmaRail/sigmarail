@@ -23,6 +23,7 @@ from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from sigmarail.features.backtest_runs import unknown_alpha_beta
 from sigmarail_lab.run_failure import failure_reason
 
 from apps.multitenancy.middleware import get_current_tenant_with_membership_check
@@ -36,9 +37,13 @@ from .models import (
 )
 from .in_process_api import InProcessDispatchError, dispatch_api_request
 from . import evidence, promotion_gate, stored_screens, strategy_store
-from .backtest_runs import run_phase, run_schedule, run_sessions
+from .backtest_runs import finished_since, instant, job_fields, run_phase, run_schedule, run_sessions
+from .deployments import START_KEYS, Reads, refusal_message, starting_account
 
 logger = logging.getLogger(__name__)
+
+# Set on the Django request by graphql._workspace_api_call; HTTP input can't reach it.
+INTERNAL_JOB_ID_ATTRIBUTE = "_sigmarail_job_id"
 
 
 class RuntimeIdentityView(APIView):
@@ -307,8 +312,7 @@ def v3_document_diagnostics(document) -> list[dict] | None:
 def _v3_run_spec(request_payload: dict, extra_env: dict, run_costs) -> tuple[dict | None, str | None]:
     """The run spec a version 3 job carries (ADR 0007): no field falls back to a default.
 
-    ``data_snapshot`` is completed by the worker once it has captured the Universe rows
-    (ADR 0014), because the capture hash is part of it.
+    The worker completes ``data_snapshot`` with the ClickHouse source it captures from (ADR 0159).
     """
     missing = [name for name in ("initial-cash", "benchmark") if name not in extra_env]
     if missing:
@@ -431,7 +435,8 @@ class WorkspaceBacktestRunsView(APIView):
         except RuntimeError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         try:
-            return Response(list_workspace_backtest_runs(workspace, client, search=query.get("search"), **filters))
+            return Response(list_workspace_backtest_runs(
+                workspace, client, user=request.user, search=query.get("search"), **filters))
         except Exception as exc:  # noqa: BLE001 - a warehouse failure must never read as an empty list
             logger.exception("Backtest run list failed")
             return Response({"detail": f"ClickHouse error: {exc}"}, status=status.HTTP_502_BAD_GATEWAY)
@@ -670,48 +675,52 @@ class DomainAPIRouteView(APIView):
             return workspace_error
 
         path = request.path_info.removeprefix("/api/").strip("/")
+        # HEAD answers for the same record as GET, so every GET check applies to it.
+        method = "GET" if request.method == "HEAD" else request.method
         forwarded_content = _forwarded_request_body(request)
 
         # AppTension/PostgreSQL owns job lifecycle state. ClickHouse is used
         # below only for completed analytical run data.
-        if request.method == "GET" and path == "backtests/jobs":
+        if method == "GET" and path == "backtests/jobs":
             try:
                 limit = max(1, min(int(request.query_params.get("limit") or 20), 200))
             except (TypeError, ValueError):
                 return Response({"detail": "limit must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
             jobs = WorkspaceBacktestReference.objects.filter(tenant=workspace)
+            # The count is over every job of the workspace, whatever ``limit`` and ``status`` say.
+            counted = {}
+            since_text = request.query_params.get("finished_since", "").strip()
+            if since_text:
+                since = instant(since_text)
+                if since is None:
+                    return Response({"detail": "finished_since must be an ISO 8601 time"}, status=status.HTTP_400_BAD_REQUEST)
+                counted = {"finished_since": finished_since(jobs, since)}
             status_filter = request.query_params.get("status", "").strip()
             if status_filter:
                 jobs = jobs.filter(status=status_filter)
             records = []
+            reads = Reads(workspace, request.user)
             for job in jobs[:limit]:
-                progress = job.progress if isinstance(job.progress, dict) else {}
+                fields = job_fields(job, reads)
+                progress = fields["progress"]
                 records.append({
-                    "job_id": job.job_id,
-                    "run_id": job.run_id or job.job_id,
-                    "ir_id": job.ir_id,
-                    "status": job.status,
-                    "start_date": job.configuration.get("start_date", ""),
-                    "end_date": job.configuration.get("end_date", ""),
-                    "submitted_at": job.created_at.isoformat() if job.created_at else None,
-                    "created_at": job.created_at.isoformat() if job.created_at else None,
-                    "updated_at": job.updated_at.isoformat() if job.updated_at else None,
-                    "progress": progress,
+                    **fields,
+                    "submitted_at": fields["created_at"],
+                    # The worker's progress keys are served flat too, as before; the lines after
+                    # them are the job's own and are never replaced by a progress key.
                     **progress,
-                    "error_message": job.error_message,
-                    "failure": failure_reason(job.status, job.error_message),
-                    "result_summary": job.result_summary,
+                    **{key: fields[key] for key in ("error_message", "failure", "schedule")},
+                    "result_summary": unknown_alpha_beta(job.result_summary),
                     "lean_output_path": progress.get("lean_output_path", ""),
                     "is_shared": False,
-                    "schedule": run_schedule(job.strategy_snapshot),
                     "phase": run_phase(job.status, progress),
                     "sessions": run_sessions(progress),
                     "evidence": evidence.run_evidence(job),
                 })
-            return Response({"jobs": records, "count": len(records)})
+            return Response({"jobs": records, "count": len(records), **counted})
 
         direct_job_match = re.fullmatch(r"backtests/jobs/([^/]+)", path)
-        if request.method == "GET" and direct_job_match:
+        if method == "GET" and direct_job_match:
             job = WorkspaceBacktestReference.objects.filter(
                 tenant=workspace,
             ).filter(
@@ -731,7 +740,7 @@ class DomainAPIRouteView(APIView):
                 "error_message": job.error_message,
                 "failure": failure_reason(job.status, job.error_message),
                 "strategy_content_hash": job.strategy_content_hash,
-                "result_summary": job.result_summary,
+                "result_summary": unknown_alpha_beta(job.result_summary),
                 "is_shared": False,
                 "schedule": run_schedule(job.strategy_snapshot),
                 "phase": run_phase(job.status, progress),
@@ -739,7 +748,7 @@ class DomainAPIRouteView(APIView):
                 "evidence": evidence.run_evidence(job),
             })
 
-        if request.method == "GET" and (head_match := re.fullmatch(r"backtests/specs/([^/]+)/head", path)):
+        if method == "GET" and (head_match := re.fullmatch(r"backtests/specs/([^/]+)/head", path)):
             reference = _accessible_strategy(workspace, request.user, head_match.group(1))
             if reference is None:
                 return Response({"detail": "Strategy spec not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -894,7 +903,7 @@ class DomainAPIRouteView(APIView):
                         },
                         status=status.HTTP_403_FORBIDDEN,
                     )
-        if request.method == "GET" and path == "backtests/compare":
+        if method == "GET" and path == "backtests/compare":
             requested_run_ids = [
                 item.strip() for item in request.query_params.get("run_ids", "").split(",") if item.strip()
             ]
@@ -905,7 +914,7 @@ class DomainAPIRouteView(APIView):
                 for run_id in requested_run_ids
             ):
                 return Response({"detail": "Backtest record not found."}, status=status.HTTP_404_NOT_FOUND)
-        if request.method == "GET" and path == "live/promotion-gate":
+        if method == "GET" and path == "live/promotion-gate":
             ir_id = request.query_params.get("ir_id", "").strip()
             run_id = request.query_params.get("approval_backtest_run_id", "").strip()
             strategy_reference = WorkspaceStrategyReference.objects.filter(ir_id=ir_id).first() if ir_id else None
@@ -1010,6 +1019,17 @@ class DomainAPIRouteView(APIView):
                     return Response({"detail": "The approval run has no stored copy of its strategy.",
                                      "code": "approval_run_without_snapshot"}, status=status.HTTP_409_CONFLICT)
                 approval_run_reference = run_reference
+                if is_v3_strategy(strategy_reference):
+                    # The same rules as the start mutation (ADR 0150 rule 2): both are stated, and
+                    # only the start itself writes the rest of the deployment's record.
+                    account, refused = starting_account(request_payload.get("starting_cash"),
+                                                        request_payload.get("account_type"))
+                    if refused is not None:
+                        code, detail = refused
+                        return Response({"detail": f"{code}: {detail}", "code": code,
+                                         "message": refusal_message(code)}, status=status.HTTP_400_BAD_REQUEST)
+                    request_payload = {key: value for key, value in request_payload.items()
+                                       if key not in {"account_profile_id", *START_KEYS}} | account
 
             if path == "backtests/optimize" and isinstance(request_payload, dict):
                 # ADR 0027 rule 3: optimization admission refuses a document with any diagnostic,
@@ -1094,8 +1114,9 @@ class DomainAPIRouteView(APIView):
                     # ADR 0025: schema 2 is retired; only a version 3 strategy runs (#1007).
                     return Response({"detail": SCHEMA_2_RETIRED, "code": "schema_2_retired"},
                                     status=status.HTTP_400_BAD_REQUEST)
-                job_id = str(request_payload.get("job_id") or "").strip() or str(uuid.uuid4())
-                request_payload["job_id"] = job_id
+                # The server names the run. Only an in-process caller can set this attribute;
+                # a job_id in the request body is ignored.
+                job_id = getattr(request._request, INTERNAL_JOB_ID_ATTRIBUTE, None) or str(uuid.uuid4())
                 algorithm_json = json.dumps(strategy.spec, separators=(",", ":"), sort_keys=True)
                 strategy_hash = strategy.content_hash or hashlib.sha256(
                     algorithm_json.encode("utf-8")
@@ -1342,7 +1363,7 @@ class DomainAPIRouteView(APIView):
         if not isinstance(response_payload, dict):
             return response
 
-        if path == "live/accounts" and request.method == "GET":
+        if path == "live/accounts" and method == "GET":
             accounts = {
                 item.profile_id: item
                 for item in WorkspaceBrokerAccountReference.objects.filter(tenant=workspace)
@@ -1362,7 +1383,7 @@ class DomainAPIRouteView(APIView):
                 response_payload["profiles"] = visible_profiles
                 response_payload["count"] = len(visible_profiles)
 
-        if path == "live/brokerages" and request.method == "GET":
+        if path == "live/brokerages" and method == "GET":
             brokerages = response_payload.get("brokerages")
             if isinstance(brokerages, list):
                 paper_brokerages = []
@@ -1489,7 +1510,7 @@ class DomainAPIRouteView(APIView):
         if deployment_match and isinstance(response_payload, dict):
             response_payload["is_shared"] = False
 
-        if request.method == "GET" and path in {"backtests/jobs", "backtests/runs"}:
+        if method == "GET" and path in {"backtests/jobs", "backtests/runs"}:
             list_key = "jobs" if path == "backtests/jobs" else "runs"
             records = response_payload.get(list_key)
             if isinstance(records, list):
@@ -1525,7 +1546,7 @@ class DomainAPIRouteView(APIView):
                     content_type="application/json",
                 )
 
-        if request.method == "GET" and path == "backtests/optimize/sessions":
+        if method == "GET" and path == "backtests/optimize/sessions":
             sessions = response_payload.get("sessions")
             if isinstance(sessions, list):
                 session_ids = [str(item.get("session_id") or "") for item in sessions if isinstance(item, dict)]
@@ -1546,7 +1567,7 @@ class DomainAPIRouteView(APIView):
                 response_payload["sessions"] = visible_sessions
                 response_payload["count"] = len(visible_sessions)
 
-        if request.method == "GET" and path == "live/deployments":
+        if method == "GET" and path == "live/deployments":
             deployments = response_payload.get("deployments")
             if isinstance(deployments, list):
                 deployment_ids = [
@@ -1569,7 +1590,7 @@ class DomainAPIRouteView(APIView):
                 response_payload["deployments"] = visible_deployments
                 response_payload["count"] = len(visible_deployments)
 
-        if request.method == "GET" and path == "live/local-runtime":
+        if method == "GET" and path == "live/local-runtime":
             response_payload["remote_start_supported"] = False
             response_payload["remote_stop_supported"] = bool(response_payload.get("enabled"))
             response_payload["remote_liquidation_supported"] = False

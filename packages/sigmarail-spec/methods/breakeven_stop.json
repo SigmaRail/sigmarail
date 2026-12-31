@@ -3,7 +3,7 @@
   "version": 1,
   "id": "breakeven_stop",
   "title": "Initial stop, raised to breakeven",
-  "summary": "Sets the initial stop and raises it to the entry price once the position reaches breakeven_stop_be_r R; it is never lowered.",
+  "summary": "Sets the initial stop, then raises it to the average entry price once the gain reaches a set multiple of R. It never lowers the stop.",
   "slots": [
     "risk"
   ],

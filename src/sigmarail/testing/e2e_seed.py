@@ -56,13 +56,14 @@ def wait_for_clickhouse(http_port: int, timeout: float = 90.0) -> None:
 def load(fixture_dir: Path, container: str, http_port: int, native_port: int) -> None:
     wait_for_clickhouse(http_port)
     manifest = json.loads((fixture_dir / "synthetic-manifest.json").read_text())
+    from sigmarail.testing.db_snapshot import build_env, restore, save, snapshot_key
+
+    populate_env = build_env(manifest["end_date"])
     os.environ.update({
         "SIGMARAIL_MODE": "test",
         "SIGMARAIL_TEST_CLICKHOUSE_CONTAINER": container,
         "SIGMARAIL_TEST_CLICKHOUSE_USER_FILES": "/var/lib/clickhouse/user_files",
-        "SIGMARAIL_POPULATE_MERGE_WAIT_SEC": "0",
-        "SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC": "0",
-        "SIGMARAIL_POPULATE_CHUNK_SIZE": os.environ.get("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m"),
+        **populate_env,
     })
 
     from sigmarail import config as config_module
@@ -86,7 +87,6 @@ def load(fixture_dir: Path, container: str, http_port: int, native_port: int) ->
     from sigmarail.database import get_client, initialize_database_command
     from sigmarail.load import DataLoader
     from sigmarail.populate import DataPopulator
-    from sigmarail.testing.db_snapshot import restore, save, snapshot_key
 
     client = get_client()
     active = client.query("SELECT currentDatabase()").result_rows[0][0]
@@ -108,7 +108,9 @@ def load(fixture_dir: Path, container: str, http_port: int, native_port: int) ->
     if not DataLoader().load_csv_files():
         sys.exit("Could not load the synthetic source CSVs")
     if not DataPopulator().populate_metrics(
-        start_date="2021-01-01", end_date=manifest["end_date"], metrics_to_process=["all"]
+        start_date=populate_env["SIGMARAIL_TEST_POPULATE_START"],
+        end_date=populate_env["SIGMARAIL_TEST_POPULATE_END"],
+        metrics_to_process=["all"],
     ):
         sys.exit("Could not populate the synthetic test database")
     if cache_root:

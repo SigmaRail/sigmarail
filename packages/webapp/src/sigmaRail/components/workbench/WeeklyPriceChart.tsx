@@ -1,8 +1,9 @@
 import { formatPercent } from "../../lib/format";
-import type { ChartCandlePoint } from "../../types";
+import { hasClose, type StockReviewBar } from "../../types";
 import { stockPath } from "../../routes";
 import { useGenerateLocalePath } from "@sb/webapp-core/hooks";
 import { Link } from "react-router-dom";
+import { RETURN_PERIODS, closesUpTo, periodReturn } from "../strategyV3/V3TickerQuickLook";
 
 type WeeklyClose = { week: string; close: number };
 
@@ -13,11 +14,11 @@ function weekStart(value: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function weeklyCloses(candles: ChartCandlePoint[], asOfDate: string): WeeklyClose[] {
+function weeklyCloses(candles: StockReviewBar[], asOfDate: string): WeeklyClose[] {
   const byWeek = new Map<string, number>();
-  for (const candle of [...candles].sort((a, b) => a.time.localeCompare(b.time))) {
+  for (const candle of candles.filter(hasClose).sort((a, b) => a.time.localeCompare(b.time))) {
     const date = candle.time.slice(0, 10);
-    if (date <= asOfDate && Number.isFinite(candle.close) && candle.close > 0) {
+    if (date <= asOfDate) {
       byWeek.set(weekStart(date), candle.close);
     }
   }
@@ -27,16 +28,31 @@ function weeklyCloses(candles: ChartCandlePoint[], asOfDate: string): WeeklyClos
     .map(([week, close]) => ({ week, close }));
 }
 
-function percent(current: number, prior: number | undefined): string {
-  if (!prior || prior <= 0) return "—";
-  const value = ((current / prior) - 1) * 100;
-  return formatPercent(value / 100, { sign: "always" });
+/** The quick look's periods under this chart's shorter labels, so both count the same sessions (#1466). */
+const SESSIONS = new Map(RETURN_PERIODS);
+const PERIODS = [
+  ["1W", SESSIONS.get("1 week")!],
+  ["1M", SESSIONS.get("1 month")!],
+  ["3M", SESSIONS.get("3 months")!],
+  ["6M", SESSIONS.get("6 months")!],
+  ["1Y", SESSIONS.get("1 year")!],
+] as const;
+
+function returnClass(value: number | null): string {
+  if (value === null || value === 0) return "text-ink-muted";
+  return value > 0 ? "text-emerald-500" : "text-rose-500";
 }
 
-function returnClass(value: string): string {
-  if (value.startsWith("+")) return "text-emerald-500";
-  if (value.startsWith("-")) return "text-rose-500";
-  return "text-ink-muted";
+/** The date of the last close on or before `asOfDate`; null when there is none. */
+function lastCloseDate(candles: StockReviewBar[], asOfDate: string): string | null {
+  const dates = candles.filter(hasClose).map((candle) => candle.time.slice(0, 10));
+  return dates.filter((date) => date <= asOfDate).sort().at(-1) ?? null;
+}
+
+function caption(lastDate: string | null, asOfDate: string): string {
+  if (lastDate === null) return `No known close on or before ${asOfDate}`;
+  if (lastDate === asOfDate) return `To the close of ${lastDate}`;
+  return `To the close of ${lastDate}, the last known close before ${asOfDate}`;
 }
 
 export function WeeklyPriceChart({
@@ -46,7 +62,7 @@ export function WeeklyPriceChart({
 }: {
   ticker: string;
   asOfDate: string;
-  candles: ChartCandlePoint[];
+  candles: StockReviewBar[];
 }) {
   const generateLocalePath = useGenerateLocalePath();
   const points = weeklyCloses(candles, asOfDate);
@@ -60,26 +76,19 @@ export function WeeklyPriceChart({
     return `${x.toFixed(1)},${y.toFixed(1)}`;
   });
   const last = values.at(-1);
-  const findPrior = (days: number) => {
-    const target = new Date(`${asOfDate}T00:00:00Z`);
-    target.setUTCDate(target.getUTCDate() - days);
-    const targetDate = target.toISOString().slice(0, 10);
-    return [...candles]
-      .filter((candle) => candle.time.slice(0, 10) <= targetDate)
-      .sort((a, b) => b.time.localeCompare(a.time))[0]?.close;
-  };
+  const lastDate = lastCloseDate(candles, asOfDate);
+  const closes = closesUpTo(candles, asOfDate);
   const yearStart = `${asOfDate.slice(0, 4)}-01-01`;
-  const ytdPrior = [...candles]
+  const ytdPrior = candles
+    .filter(hasClose)
     .filter((candle) => candle.time.slice(0, 10) < yearStart)
     .sort((a, b) => b.time.localeCompare(a.time))[0]?.close;
-  const returns = [
-    ["1W", findPrior(7)],
-    ["1M", findPrior(30)],
-    ["3M", findPrior(91)],
-    ["6M", findPrior(182)],
-    ["YTD", ytdPrior],
-    ["1Y", findPrior(365)],
-  ] as const;
+  // Percent. With no close in the as-of date's year, the year's return is unknown.
+  const ytd = last !== undefined && ytdPrior !== undefined && lastDate !== null && lastDate >= yearStart
+    ? (last / ytdPrior - 1) * 100
+    : null;
+  const periods = PERIODS.map(([label, sessions]) => [label, periodReturn(closes, sessions)] as const);
+  const returns = [...periods.slice(0, -1), ["YTD", ytd] as const, ...periods.slice(-1)];
   const chartPath = generateLocalePath(stockPath(ticker).replace(/^\/+/, ""));
   const chartHref = `${chartPath}?as_of=${encodeURIComponent(asOfDate)}`;
 
@@ -88,7 +97,7 @@ export function WeeklyPriceChart({
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-xs font-semibold text-ink">Price · weekly closes</h2>
-          <p className="text-[10px] text-ink-muted">52 available weeks through {asOfDate}</p>
+          <p className="text-[10px] text-ink-muted">{caption(lastDate, asOfDate)}</p>
         </div>
         <Link to={chartHref} className="shrink-0 rounded border border-line px-2.5 py-1.5 text-[10px] font-semibold text-ink hover:bg-surface-raised">
           Full chart <span aria-hidden="true">↗</span>
@@ -107,13 +116,14 @@ export function WeeklyPriceChart({
         </svg>
       )}
       <div className="grid grid-cols-3 gap-2 border-t border-line/60 pt-2 sm:grid-cols-6">
-        {returns.map(([label, prior]) => {
-          const value = last === undefined ? "—" : percent(last, prior);
-          return <div key={label} className="text-center">
+        {returns.map(([label, value]) => (
+          <div key={label} className="text-center">
             <div className="text-[9px] text-ink-muted">{label}</div>
-            <div className={`font-mono text-[11px] font-semibold tabular-nums ${returnClass(value)}`}>{value}</div>
-          </div>;
-        })}
+            <div className={`font-mono text-[11px] font-semibold tabular-nums ${returnClass(value)}`}>
+              {formatPercent(value === null ? null : value / 100, { sign: "always" })}
+            </div>
+          </div>
+        ))}
       </div>
     </section>
   );

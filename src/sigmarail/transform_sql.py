@@ -653,6 +653,24 @@ def _param_literal(value: Any, ptype: Optional[str]) -> str:
     return "'" + str(value).replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+def output_columns(spec: TransformSpec) -> List[str]:
+    """The columns the view returns, but for the version, which the write sets."""
+    return [name for name in (c.strip("`") for c in spec.columns) if name != "lastupdated"]
+
+
+def view_call(spec: TransformSpec, params: Dict[str, Any], *, view_name: Optional[str] = None) -> str:
+    """``<view>(name=literal, ...)``, for a ``FROM``. Only parameters declared in the view body are passed."""
+    vname = view_name or spec.view_name
+    if not vname:
+        raise ValueError(f"transform {spec.name} has no view to select from")
+    args = ", ".join(
+        f"{name}={_param_literal(params[name], spec.param_types.get(name))}"
+        for name in spec.param_names
+        if name in params
+    )
+    return f"{vname}({args})" if args else vname
+
+
 def chunk_insert_sql(
     spec: TransformSpec,
     params: Dict[str, Any],
@@ -671,15 +689,7 @@ def chunk_insert_sql(
     """
     if not spec.target:
         raise ValueError(f"transform {spec.name} has no target")
-    vname = view_name or spec.view_name
-    if not vname:
-        raise ValueError(f"transform {spec.name} has no view to select from")
-    args = ", ".join(
-        f"{name}={_param_literal(params[name], spec.param_types.get(name))}"
-        for name in spec.param_names
-        if name in params
-    )
-    invocation = f"{vname}({args})" if args else vname
+    invocation = view_call(spec, params, view_name=view_name)
     names = list(spec.columns or columns or [])
     if build_id is None:
         cols = f" ({', '.join(names)})" if names else ""

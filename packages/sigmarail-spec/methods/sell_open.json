@@ -3,7 +3,7 @@
   "version": 1,
   "id": "sell_open",
   "title": "Sells at the open",
-  "summary": "For a sell: a market order at the open (ADR 0050).",
+  "summary": "Places each sell as a market order at the next open. It covers sells only, so Execution also needs a rule for buys.",
   "slots": [
     "execution"
   ],

@@ -21,12 +21,6 @@ function num(value: unknown): number | null {
   return null;
 }
 
-function asPct(value: unknown): number | null {
-  const n = num(value);
-  if (n === null) return null;
-  return Math.abs(n) <= 1.5 ? n * 100 : n;
-}
-
 function formatNum(value: number | null, digits = 1): string {
   return formatNumber(value, { digits });
 }
@@ -77,11 +71,6 @@ export function FundamentalsRail({
   const cyRev = num(kpis.eps_cy_rev_pct_90d_display);
   const nyRev = num(kpis.eps_ny_rev_pct_90d_display);
   const salesNyRev = num(kpis.sales_ny_rev_pct_90d_display);
-
-  const roe = asPct(kpis.mrt_roe);
-  const roic = asPct(kpis.mrt_roic);
-  const netMgn = asPct(kpis.mrt_netmargin);
-  const grossMgn = asPct(kpis.mrt_grossmargin);
 
   if (!open) {
     return (
@@ -154,11 +143,11 @@ export function FundamentalsRail({
           <section className="space-y-0.5 border-t border-line pt-2">
             <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-ink-muted">Company metrics</div>
             {fundRow("TTM EPS", kpiNum(kpis, "mrt_epsdil") !== null ? `$${formatNum(kpiNum(kpis, "mrt_epsdil"), 2)}` : "—")}
-            {/* Levels, not changes: no "+" (#1003 step 7). */}
-            {fundRow("ROE", formatPercent(roe === null ? null : roe / 100))}
-            {fundRow("ROIC", formatPercent(roic === null ? null : roic / 100))}
-            {fundRow("Net mgn", formatPercent(netMgn === null ? null : netMgn / 100))}
-            {fundRow("Gross mgn", formatPercent(grossMgn === null ? null : grossMgn / 100))}
+            {/* Served as fractions (#1465). Levels, not changes: no "+" (#1003 step 7). */}
+            {fundRow("ROE", formatPercent(kpiNum(kpis, "mrt_roe")))}
+            {fundRow("ROIC", formatPercent(kpiNum(kpis, "mrt_roic")))}
+            {fundRow("Net mgn", formatPercent(kpiNum(kpis, "mrt_netmargin")))}
+            {fundRow("Gross mgn", formatPercent(kpiNum(kpis, "mrt_grossmargin")))}
             {fundRow("Liabilities to equity", formatNum(kpiNum(kpis, "mrq_de"), 2))}
             {fundRow("P/E", formatNum(kpiNum(kpis, "pe"), 1))}
             {fundRow("P/S", formatNum(kpiNum(kpis, "ps"), 1))}

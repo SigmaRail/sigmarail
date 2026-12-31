@@ -327,7 +327,7 @@ describe("Done, under an open expression", () => {
     await user.click(place(`${WHEN}:open`));
     const done = place(`${WHEN}:close`);
     expect(done).toHaveTextContent(/^Done$/);
-    expect(done.className.split(" ")).toEqual(expect.arrayContaining(["max-lg:min-h-11", "max-lg:min-w-11"]));
+    expect(done.className.split(" ")).toEqual(expect.arrayContaining(["max-[1024px]:min-h-11", "max-[1024px]:min-w-11"]));
   });
 });
 

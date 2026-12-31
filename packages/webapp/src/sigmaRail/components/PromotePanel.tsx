@@ -1,18 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchLiveAccountProfiles, fetchPromotionGate } from "../api/live";
+import { fetchPromotionGate } from "../api/live";
 import { READINESS_CHECKING, usePaperReadiness } from "../lib/paperReadiness";
 import {
+  ACCOUNT_TYPES,
   MAX_RUNNING,
+  accountTypeWords,
   ageWords,
   alertWords,
   canRestart,
-  hasActivePaperAccount,
   failingVersionCheck,
-  hasPaperAccount,
   versionCheckWords,
   type VersionCheck,
-  releasesAccount,
   fetchPaperDeployment,
   fetchPaperDeployments,
   orderWords,
@@ -27,27 +26,33 @@ import {
   type PaperDeployment,
   type RunnerState,
   sessionDay,
+  skipReasonOf,
+  skippedWords,
+  startingCashWords,
 } from "../api/paperDeployments";
 import { fetchBacktestRuns } from "../api/backtests";
-import type { BacktestRunSummary, LiveAccountProfile, PromotionGateResult } from "../types";
+import type { BacktestRunSummary, PromotionGateResult } from "../types";
+import { cn } from "../lib/utils";
 import { IdBadge } from "./IdBadge";
 import { versionName } from "../lib/versionWords";
 import { DecisionTimelineFor } from "./DecisionTimeline";
 import { StageBar } from "./StageBar";
-import { approvalChecks, nextFromChecks } from "../lib/runApproval";
+import { ReviewCheck } from "./ReviewCheck";
+import { approvalChecks } from "../lib/runApproval";
 import { deployVerdict } from "../lib/deployVerdict";
 import { runHeadline, runMeasures, runVersion, runStrategyName, runTiming, runTimeLabel } from "../lib/runListWords";
 import { MeasureRow } from "./MeasureRow";
 import { studioAgentBridge } from "../lib/studioAgentBridge";
 import { Learnable, learnAttrs, topicHasText } from "../learn/Learnable";
-import { skipReasonWords } from "../lib/skipReasonWords";
 import { formatMeasure } from "../lib/measures";
 import { useLearn } from "../learn/LearnProvider";
 import { DEPLOY_TOPICS } from "../learn/tours";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
+import { Input } from "@sb/webapp-core/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@sb/webapp-core/components/ui/select";
+import { ownText, usePrivate } from "../lib/privacy";
 import { PanelState, panelStatus } from "./PanelState";
 
 /**
@@ -91,6 +96,8 @@ const TONE: Record<RunnerState["tone"], string> = {
 
 /** Phone-sized controls are at least 44 px tall (#883 Done when 11). */
 const TOUCH = "max-sm:min-h-11";
+/** The start's two fields are that tall on a tablet too (#1576, layout). */
+const FIELD_TOUCH = "max-lg:min-h-11";
 
 export function RunnerBadge({ deployment }: { deployment: PaperDeployment }) {
   const state = runnerWords(deployment);
@@ -114,25 +121,28 @@ export function DeploymentRow({
   name,
   selected,
   onSelect,
+  wrapName = false,
 }: {
   deployment: PaperDeployment;
   /** The strategy's name, when the runs list knows it (#869). */
   name?: string;
   selected: boolean;
   onSelect: () => void;
+  /** The whole name, on a second line when the row has no room for it; otherwise it is cut short. */
+  wrapName?: boolean;
 }) {
   const heard = ageWords(deployment.heartbeat_at);
   const lapse = failingVersionCheck(deployment);
-  // A sale that gave up: its alert says why and what fixes it, so the row shows it (#942 point 1).
-  const saleFailed = deployment.runner_status === "liquidation_failed";
+  // A sale that gave up: its alert says what to do, so the row shows it (#942 point 1).
+  const saleFailed = ["liquidation_failed", "liquidation_unknown"].includes(deployment.runner_status ?? "");
   const detailQuery = useQuery({
     queryKey: ["paper-deployment", deployment.deployment_id],
     queryFn: () => fetchPaperDeployment(deployment.deployment_id),
     enabled: saleFailed,
   });
-  const failure = saleFailed
-    ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === "liquidation_failed")?.message
-    : null;
+  const said = saleFailed ? (detailQuery.data?.alerts ?? []).find((alert) => alert.kind === deployment.runner_status)?.message : null;
+  // The runner's own sentence, without any amount in it while Private is on.
+  const failure = said ? ownText(said) : said;
   return (
     <Button
       type="button"
@@ -140,9 +150,9 @@ export function DeploymentRow({
       variant={selected ? "secondary" : "ghost"}
       className="h-auto w-full flex-col items-start justify-start rounded-none border-b px-3 py-2.5 text-left"
     >
-      <div className="w-full truncate text-[12px] font-medium text-ink">{name ?? "Strategy not recorded"}</div>
+      <div title={name ?? undefined} className={`w-full text-[12px] font-medium text-ink ${wrapName ? "whitespace-normal break-words" : "truncate"}`}>{name ?? "Strategy not recorded"}</div>
       <div className="mt-0.5 text-[10px] text-ink-faint">
-        {[versionWords(deployment), "paper", heard ? `heard from ${heard}` : null]
+        {[versionWords(deployment), "paper", heard ? `last heard from ${heard}` : null]
           .filter(Boolean)
           .join(" · ")}
       </div>
@@ -186,22 +196,22 @@ function requestOutcome(
     return { ok: true, text: "Sale requested. The runner cancels the account's open orders and sells every position at market." };
   }
   if (action === "stop_and_liquidate") return { ok: true, text: "Stop requested. The runner stops it and sells every position at market." };
-  return { ok: true, text: "Stop requested. The runner stops it; its positions and orders stay at the broker." };
+  return { ok: true, text: "Stop requested. The runner stops it, and nothing is sold." };
 }
 
 type Choice = "stop" | "stop_and_liquidate" | "start";
 
 const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
   stop: {
-    ask: "Stop this deployment? Its positions and open orders stay at the broker as they are; nothing is sold. The paper account stays with this deployment until it sells everything.",
+    ask: "Stop this deployment? Nothing is sold, and its cash, positions and open orders are saved. While it is stopped nothing fills, so its stops don't sell either.",
     confirm: "Yes, stop it",
   },
   stop_and_liquidate: {
     ask: "Stop this deployment, then cancel every open order and sell every position in this paper account at market? This can't be undone.",
-    confirm: "Yes, stop and sell everything",
+    confirm: "Yes, stop and sell",
   },
   start: {
-    ask: "Start this deployment again, with the same strategy, run and paper account? It takes one of the 2 slots for deployments running at once.",
+    ask: "Start this deployment again, with the same strategy, run and saved account? An open order whose time passed while it was stopped expires. It takes one of the 2 slots for deployments running at once.",
     confirm: "Yes, start it again",
   },
 };
@@ -210,13 +220,6 @@ const STOP_CHOICES: Record<Choice, { ask: string; confirm: string }> = {
 const SELL_ENDED = {
   ask: "Cancel every open order and sell every position in this paper account at market? This can't be undone.",
   confirm: "Yes, sell everything",
-};
-
-/** An empty stopped deployment: the sale only frees its account, so it is asked calmly. */
-const RELEASE = {
-  label: "Release the account",
-  ask: "Release this deployment's paper account? The runner cancels any orders left and sells anything still held, then another deployment can use the account. This deployment last reported no positions of its own.",
-  confirm: "Yes, release it",
 };
 
 /** Starting again while a sale still waits: the start replaces the sale (#909 finding 3). */
@@ -232,7 +235,6 @@ function stopQuestion(action: Choice, deployment: PaperDeployment, running: bool
     return deployment.sale_pending ? `${STOP_CHOICES.start.ask} ${START_CANCELS_SALE}` : STOP_CHOICES.start.ask;
   }
   if (action !== "stop_and_liquidate") return STOP_CHOICES[action].ask;
-  if (releasesAccount(deployment)) return RELEASE.ask;
   const ask = running ? STOP_CHOICES.stop_and_liquidate.ask : SELL_ENDED.ask;
   const positions = deployment.open_positions;
   if (positions == null) return ask;
@@ -241,13 +243,12 @@ function stopQuestion(action: Choice, deployment: PaperDeployment, running: bool
   return `${ask} This deployment last reported ${own} of its own. The sale also sells any other position in the account.`;
 }
 
-function confirmWords(action: Choice, running: boolean, release: boolean): string {
-  if (action === "stop_and_liquidate" && release) return RELEASE.confirm;
+function confirmWords(action: Choice, running: boolean): string {
   return action === "stop_and_liquidate" && !running ? SELL_ENDED.confirm : STOP_CHOICES[action].confirm;
 }
 
-/** One session: decided (with its members and orders on demand) or skipped, with the reason. */
-function SessionLine({ deploymentId, line }: { deploymentId: string; line: PaperSessionLine }) {
+/** One session: decided (with its chosen stocks and orders on demand) or skipped, with `reason`, why it was. */
+function SessionLine({ deploymentId, line, reason }: { deploymentId: string; line: PaperSessionLine; reason: string | null | undefined }) {
   const [open, setOpen] = useState(false);
   const recordQuery = useQuery({
     queryKey: ["paper-session", deploymentId, line.record],
@@ -257,16 +258,17 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
   });
   const members = recordQuery.data?.members ?? [];
   const orders = recordQuery.data?.orders ?? [];
+  const day = sessionDay(line.session);
   return (
     <li data-testid="session-line" className="rounded bg-surface-sunk px-2 py-1">
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <span>
-          <span className="font-medium">{sessionDay(line.session)}</span>
-          {line.skipped ? `: skipped, ${skipReasonWords(line.reason, "paper")}` : ": decided"}
+          <span className="font-medium">{day}</span>
+          {line.skipped ? skippedWords(day, reason).slice(day.length) : ": decided"}
         </span>
         {line.record && !recordQuery.isError ? (
           <Button type="button" variant="ghost" size="sm" className={`h-7 px-2 text-[11px] ${TOUCH}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-            {open ? "Hide record" : "Members and orders"}
+            {open ? "Hide record" : "Stocks chosen and orders"}
           </Button>
         ) : null}
       </div>
@@ -281,11 +283,12 @@ function SessionLine({ deploymentId, line }: { deploymentId: string; line: Paper
               <p key={text} data-testid="session-unreadable" className="font-medium text-ink">{text}</p>
             ))}
             <p>
-              <span className="text-ink-muted">Members ({members.length}): </span>
+              <span className="text-ink-muted">{members.length ? `Stocks chosen (${members.length}): ` : "Stocks chosen: "}</span>
               {members.length ? members.join(", ") : "none"}
             </p>
             <div>
-              <span className="text-ink-muted">Orders ({orders.length}){orders.length ? ":" : ": none"}</span>
+              <span className="text-ink-muted">{orders.length ? `Orders placed (${orders.length})` : "Orders placed: "}</span>
+              {orders.length ? null : "none"}
               {orders.length ? (
                 <ul className="ml-3 list-disc">
                   {orders.map((order, index) => (
@@ -326,16 +329,20 @@ function AlertList({ alerts }: { alerts: PaperAlert[] }) {
   );
 }
 
-function DeploymentMonitor({
+/** What a skipped session leaves in place, behind the "?" on the sessions list. */
+export const SKIPPED_SESSION_ABOUT = "A skipped session places no new orders. Protective stops stay in place and can sell while the deployment is running.";
+
+export function DeploymentMonitor({
   deploymentId,
   summary,
   name,
-  accounts,
+  headed = true,
 }: {
   deploymentId: string;
   summary: PaperDeployment | undefined;
   name?: string;
-  accounts: LiveAccountProfile[];
+  /** False where the page above already names the strategy, so the card has no heading of its own. */
+  headed?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [outcome, setOutcome] = useState<{ ok: boolean; text: string } | null>(null);
@@ -385,21 +392,18 @@ function DeploymentMonitor({
   // A sale already asked for and still waiting adds nothing (#909); the server admits it anyway.
   const offersSale = deployment.can_sell && !deployment.sale_pending;
 
-  const accountId = deployment.configuration?.account_profile_id;
-  const account = accounts.find((item) => item.id === accountId);
   const heard = ageWords(deployment.heartbeat_at);
   const record = deployment.paper_record;
-  const skipped = deployment.skipped_sessions ?? [];
 
   return (
     <div data-testid="deployment-monitor" className="space-y-3 text-[12px]">
       <div>
-        <h4 className="text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-          {versionWords(deployment) ? <span data-testid="deployment-version">{versionWords(deployment)}</span> : null}
-          <IdBadge kind="version" id={deployment.strategy_content_hash} />
-          <IdBadge kind="deployment" id={deployment.deployment_id} />
-        </div>
+        {headed ? <h4 className="mb-1 text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4> : null}
+        {versionWords(deployment) ? (
+          <div data-testid="deployment-version" className="text-[11px] text-ink-muted">
+            {versionWords(deployment)}
+          </div>
+        ) : null}
       </div>
 
       {lapse ? <ApprovalLapsed check={lapse} /> : null}
@@ -410,17 +414,19 @@ function DeploymentMonitor({
         <dd data-testid="runner-heartbeat">
           {heard ? `${heard} (${runTimeLabel(deployment.heartbeat_at)})` : "Not yet"}
         </dd>
-        <dt className="text-ink-muted">Account</dt>
-        <dd>{account ? `${account.display_name}, paper` : "Paper account"}: no real money</dd>
+        <dt className="text-ink-muted">Starting cash</dt>
+        <dd data-testid="starting-cash">{startingCashWords(deployment.starting_cash)}</dd>
+        <dt className="text-ink-muted">Account type</dt>
+        <dd data-testid="account-type">{accountTypeWords(deployment.account_type)}</dd>
         <dt className="text-ink-muted">Open positions</dt>
         <dd data-testid="open-positions">{deployment.open_positions ?? "Not reported yet"}</dd>
         <dt className="text-ink-muted">Next decision</dt>
         <dd data-testid="next-session">
-          {deployment.next_session ? `${sessionDay(deployment.next_session)}, after that day's data loads` : "Not reported yet"}
+          {deployment.next_session ? `${sessionDay(deployment.next_session)}, 09:00 ET, on the data of the session before` : "Not reported yet"}
         </dd>
       </dl>
 
-      {/* Always shown: when nothing is offered, the note says why. */}
+      {/* When a sale isn't offered, the note says why. */}
       <div className="space-y-2" data-testid="deployment-controls">
         <div className="flex flex-wrap gap-2">
           {deployment.holds_slot ? (
@@ -443,11 +449,11 @@ function DeploymentMonitor({
                 type="button"
                 variant="outline"
                 size="sm"
-                className={releasesAccount(deployment) ? TOUCH : `${TOUCH} border-danger text-danger`}
+                className={`${TOUCH} border-danger text-danger`}
                 disabled={stopMutation.isPending}
                 onClick={() => setAsking("stop_and_liquidate")}
               >
-                {running ? "Stop and sell everything" : releasesAccount(deployment) ? RELEASE.label : "Sell its positions"}
+                {running ? "Stop and sell" : "Sell its positions"}
               </Button>
             </Learnable>
           ) : null}
@@ -464,38 +470,26 @@ function DeploymentMonitor({
             </Button>
           ) : null}
         </div>
-        <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
-          {!hasPaperAccount(deployment)
-            ? running
-              ? "Stop leaves its positions and orders at the broker. This deployment names no paper account, so Studio can't sell for it."
-              : "It no longer runs. It names no paper account, so anything it holds is managed at the broker."
-            : !hasActivePaperAccount(deployment, accounts)
-              ? running
-                ? "Stop leaves its positions and orders at the broker. Its paper account isn't active on this server, so Studio can't sell for it."
-                : "It no longer runs. Its paper account isn't active on this server, so anything it holds is managed at the broker."
-            : deployment.sale_pending
+        {deployment.sale_pending || deployment.sell_refused ? (
+          <p data-testid="deployment-controls-note" className="text-[11px] text-ink-muted">
+            {deployment.sale_pending
               ? "It no longer runs. The sale you asked for is with the runner; Start again cancels the sale."
-            : !deployment.holds_slot && !deployment.holds_account
-              ? "It no longer runs and has sold everything. Its paper account is free for another deployment."
-            : releasesAccount(deployment)
-              ? "It no longer runs and last reported no positions. Its paper account stays with it until you release it."
-            : running
-              ? "Stop leaves its positions and orders at the broker. Stop and sell everything also sells every position in this paper account at market."
-              : "It no longer runs. Its positions and orders stay at the broker, and its paper account stays with it, until you sell them."}
-        </p>
+              : deployment.sell_refused?.message}
+          </p>
+        ) : null}
         {asking ? (
-          <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
+          <div data-testid="stop-confirm" role="alertdialog" className={`rounded border p-2.5 ${asking === "stop_and_liquidate" ? "border-danger/50 bg-danger/5" : "border-line bg-surface-sunk"}`}>
             <p className="text-ink">{stopQuestion(asking, deployment, running)}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button
                 type="button"
                 size="sm"
-                variant={asking === "stop_and_liquidate" && !releasesAccount(deployment) ? "destructive" : "default"}
+                variant={asking === "stop_and_liquidate" ? "destructive" : "default"}
                 className={TOUCH}
                 disabled={stopMutation.isPending}
                 onClick={() => stopMutation.mutate(asking)}
               >
-                {stopMutation.isPending ? "Asking…" : confirmWords(asking, running, releasesAccount(deployment))}
+                {stopMutation.isPending ? "Asking…" : confirmWords(asking, running)}
               </Button>
               <Button type="button" size="sm" variant="ghost" className={TOUCH} onClick={() => setAsking(null)}>
                 Cancel
@@ -526,47 +520,34 @@ function DeploymentMonitor({
             </Learnable>
             <AlertList alerts={deployment.alerts ?? []} />
           </section>
-          <section data-testid="deployment-skipped" className="border-t border-line pt-2">
+          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
             <Learnable topic={DEPLOY_TOPICS.skipped} id="deploy:skipped">
-              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-                Skipped sessions ({skipped.length})
+              <h5 className="flex flex-wrap items-center gap-x-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+                Sessions, newest first ({(deployment.sessions ?? []).length})
+                <About what="skipped sessions">
+                  <span className="normal-case tracking-normal">{SKIPPED_SESSION_ABOUT}</span>
+                </About>
               </h5>
             </Learnable>
-            {skipped.length === 0 ? (
-              <p className="mt-1 text-ink-muted">No session was skipped.</p>
-            ) : (
-              <>
-                <Learnable topic={DEPLOY_TOPICS.skippedOrders} id="deploy:skipped-orders">
-                  <p className="mt-1 text-[11px] text-ink-muted">
-                    A skipped session places no new orders; its resting orders and stops keep working.
-                  </p>
-                </Learnable>
-                <ul className="mt-1 space-y-1">
-                  {skipped.map((item) => (
-                    <li key={item.session} className="rounded bg-surface-sunk px-2 py-1">
-                      <span className="font-medium">{sessionDay(item.session)}</span>: {skipReasonWords(item.reason, "paper")}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </section>
-          <section data-testid="deployment-sessions" className="border-t border-line pt-2">
-            <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
-              Sessions, newest first ({(deployment.sessions ?? []).length})
-            </h5>
             {(deployment.sessions ?? []).length === 0 ? (
               <p className="mt-1 text-ink-muted">No session has been decided yet.</p>
             ) : (
               <ul className="mt-1 space-y-1">
                 {(deployment.sessions ?? []).map((line) => (
-                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} />
+                  <SessionLine key={line.session} deploymentId={deployment.deployment_id} line={line} reason={skipReasonOf(line.session, line.reason, deployment.alerts)} />
                 ))}
               </ul>
             )}
           </section>
         </>
       ) : null}
+      <section data-testid="deployment-support" className="border-t border-line pt-2">
+        <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">For support</h5>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+          <IdBadge kind="version" id={deployment.strategy_content_hash} />
+          <IdBadge kind="deployment" id={deployment.deployment_id} />
+        </div>
+      </section>
     </div>
   );
 }
@@ -591,11 +572,17 @@ export function PromotePanel({
   const [selectedDeploymentId, setSelectedDeploymentId] = useState<string | null>(
     () => new URLSearchParams(window.location.search).get("deployment"),
   );
-  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  // Neither has a default: the person who starts it states both (ADR 0150 rule 2).
+  // Private draws the page again and leaves the form alone: what a person typed stays, and stays readable.
+  usePrivate();
+  const [startingCash, setStartingCash] = useState("");
+  const [accountType, setAccountType] = useState("");
   const [startOutcome, setStartOutcome] = useState<{ ok: boolean; text: string } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const selectedRunRef = useRef<HTMLDivElement>(null);
   const learn = useLearn();
+  // The open Learn panel leaves the detail about 60px beside the list below 1280px, so stack them (#1574).
+  const stackDeployments = learn?.enabled ?? false;
   // The slots line is two elements (plain or warning), so it takes Learnable's attributes directly.
   const learnTargetAttrs = (topic: string, id: string) =>
     !learn || topicHasText(learn.topic(topic)) ? learnAttrs(topic, null, id) : { "data-learn-id": id };
@@ -612,16 +599,7 @@ export function PromotePanel({
     refetchInterval: (query) => ((query.state.data ?? []).some((d) => d.holds_slot) ? MONITOR_EVERY_MS : false),
   });
 
-  // Paper accounts only: Studio never lists, asks for or stores keys (ADR 0100 rule 5).
-  const accountQuery = useQuery({
-    queryKey: ["live-account-profiles"],
-    queryFn: fetchLiveAccountProfiles,
-  });
-  const paperAccounts: LiveAccountProfile[] = useMemo(
-    () => (accountQuery.data ?? []).filter((item) => item.environment === "paper" && item.active),
-    [accountQuery.data],
-  );
-  const account = paperAccounts.find((item) => item.id === selectedAccountId) ?? paperAccounts[0];
+  const accountStated = Boolean(startingCash.trim() && accountType);
 
   const runs = runsQuery.data ?? [];
   // Each list's first-load state (#1000). A failed refetch keeps the list on screen: ready.
@@ -629,7 +607,6 @@ export function PromotePanel({
     what: "the finished runs",
     empty: (data) => (data.length === 0 ? { text: "No finished runs yet. Run a backtest from a strategy first." } : null),
   });
-  const accountsStatus = panelStatus(accountQuery, { what: "the paper accounts" });
   const deploymentsStatus = panelStatus(deploymentsQuery, { what: "your paper deployments" });
   const readiness = usePaperReadiness(runsQuery.data);
   const deployments = deploymentsQuery.data ?? [];
@@ -684,7 +661,7 @@ export function PromotePanel({
 
   const startMutation = useMutation({
     mutationFn: () =>
-      requestDeployment({ action: "start", irId, approvalRunId: selectedRunId!, accountProfileId: account!.id }),
+      requestDeployment({ action: "start", irId, approvalRunId: selectedRunId!, startingCash: startingCash.trim(), accountType }),
     onSuccess: (result) => {
       setReviewing(false);
       setStartOutcome(requestOutcome("start", result));
@@ -737,20 +714,16 @@ export function PromotePanel({
     // Below lg the page scrolls as one: no detail squeezed into a nested box under the runs (#948).
     <div data-testid="deploy-page" className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:overflow-hidden">
       <Learnable topic={DEPLOY_TOPICS.paperTrading} id="deploy:header">
-        <header className="shrink-0 border-b px-3 py-3 sm:px-4">
-          <PageHeadline
-            header="Deploy"
-            subheader="Runs a finished backtest's strategy on a paper account, and watches and stops it here."
-            className="space-y-1"
-          />
+        <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-1">
+          <About what="Deploy">Runs a finished backtest's strategy on paper, and watches and stops it here.</About>
           {/* Said once: not again when the chosen run's verdict already says the same (#923 review). */}
           {(readiness.kind === "closed" && readiness.text !== verdict?.text) ||
           (readiness.kind === "unknown" && verdict?.kind !== "check_failed") ? (
-            <p data-testid="paper-closed" role="status" className="mt-2 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] font-medium text-ink">
+            <p data-testid="paper-closed" role="status" className="rounded border border-warn bg-surface-sunk px-3 py-1 text-[12px] font-medium text-ink">
               {readiness.text}
             </p>
           ) : readiness.kind === "checking" ? (
-            <p data-testid="paper-checking" role="status" className="mt-2 text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
+            <p data-testid="paper-checking" role="status" className="text-[12px] text-ink-muted">{READINESS_CHECKING}</p>
           ) : null}
         </header>
       </Learnable>
@@ -822,11 +795,12 @@ export function PromotePanel({
               )}
               {selectedRun.ir_id ? (
                 <div className="mt-2">
-                  {/* The same chip and Next line as the run's own page (#949 point 1). */}
+                  {/* The same chip as the run's own page (#949 point 1). A failing check's next step is
+                      in the checklist below, so there is no Next line then (#999). */}
                   <StageBar
                     irId={selectedRun.ir_id}
                     current="paper"
-                    paper={verdict ? { verdict, next: nextFromChecks(approval) ?? undefined } : undefined}
+                    paper={verdict ? { verdict, next: approval?.some((check) => !check.passed) ? null : undefined } : undefined}
                   />
                 </div>
               ) : null}
@@ -862,10 +836,8 @@ export function PromotePanel({
                       <span aria-hidden="true" className={check.passed ? "text-accent" : "font-semibold text-danger"}>
                         {check.passed ? "✓" : "✕"}
                       </span>
-                      <span className={check.passed ? "text-ink-muted" : "text-ink"}>
-                        <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
-                        {check.message}
-                      </span>
+                      <span className="sr-only">{check.passed ? "Done: " : "Missing: "}</span>
+                      <ReviewCheck check={check} />
                     </li>
                   ))}
                 </ul>
@@ -894,31 +866,44 @@ export function PromotePanel({
               <h3 className="text-sm font-semibold">Deploy to paper</h3>
               <Learnable topic={DEPLOY_TOPICS.paperLimits} id="deploy:no-real-money">
                 <p className="mt-1 text-xs text-muted-foreground">
-                  It trades the strategy exactly as this run saved it, on a paper account: no real money.
+                  It runs the strategy this run saved, unchanged, in a simulated account: no real money.
                 </p>
               </Learnable>
-              {accountsStatus.kind !== "ready" ? (
-                <div className="mt-3">
-                  <PanelState size="inline" testId="paper-accounts-state" status={accountsStatus} />
+              <div className="mt-3 max-w-sm space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium" htmlFor="deploy-starting-cash">Starting cash (US dollars)</label>
+                  <Input
+                    id="deploy-starting-cash"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    className={`h-9 w-full text-sm ${FIELD_TOUCH}`}
+                    aria-describedby="deploy-starting-cash-hint"
+                    value={startingCash}
+                    onChange={(event) => { setStartingCash(event.target.value); setReviewing(false); }}
+                  />
+                  <p id="deploy-starting-cash-hint" className="mt-1.5 text-xs text-muted-foreground">
+                    The cash the simulated account holds when the deployment first starts.
+                  </p>
                 </div>
-              ) : paperAccounts.length === 0 ? (
-                <p data-testid="no-paper-account" className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
-                  There is no paper account on this server. A person must add the account's key file; Studio never
-                  asks for keys.
-                </p>
-              ) : (
-                <div className="mt-3 max-w-sm">
-                  <label className="mb-1.5 block text-sm font-medium" htmlFor="deploy-paper-account">Paper account</label>
-                  <Select value={account?.id} onValueChange={(value) => { setSelectedAccountId(value); setReviewing(false); }}>
-                    <SelectTrigger id="deploy-paper-account" className={`h-9 w-full text-sm ${TOUCH}`}><SelectValue /></SelectTrigger>
+                <div>
+                  <label className="mb-1.5 block text-sm font-medium" htmlFor="deploy-account-type">Account type</label>
+                  <Select value={accountType} onValueChange={(value) => { setAccountType(value); setReviewing(false); }}>
+                    <SelectTrigger id="deploy-account-type" aria-describedby="deploy-account-type-hint" className={`h-9 w-full text-sm ${FIELD_TOUCH}`}>
+                      <SelectValue placeholder="Choose an account type" />
+                    </SelectTrigger>
                     <SelectContent>
-                      {paperAccounts.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>{item.display_name}</SelectItem>
+                      {ACCOUNT_TYPES.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  <p id="deploy-account-type-hint" className="mt-1.5 text-xs text-muted-foreground">
+                    Neither type borrows to buy stock. They differ in when money from a sale can be spent: in a cash
+                    account, the next trading day; in a margin account, at once. A backtest always spends it at once, so a
+                    cash account may refuse a purchase that the backtest made.
+                  </p>
                 </div>
-              )}
+              </div>
               {slotsFull ? (
                 <div data-testid="deploy-slots" {...slotTarget} className="mt-3 rounded border border-warn bg-surface-sunk px-3 py-2 text-[12px] text-ink">
                   <p>{slotsHeld} of {MAX_RUNNING} paper deployments are running, the most this server runs at once. Stop one to deploy this:</p>
@@ -942,16 +927,18 @@ export function PromotePanel({
                   {slotsHeld} of {MAX_RUNNING} paper deployments running.
                 </p>
               )}
-              {reviewing && account && selectedRun ? (
+              {reviewing && accountStated && selectedRun ? (
                 <div data-testid="deploy-review" role="alertdialog" className="mt-3 rounded border border-accent/40 bg-surface p-3">
                   <h4 className="text-[12px] font-semibold text-ink">Start this on paper?</h4>
                   <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
                     <dt className="text-ink-muted">Strategy</dt>
                     <dd>{[runStrategyName(selectedRun), runVersion(selectedRun)].filter(Boolean).join(", ")}</dd>
-                    <dt className="text-ink-muted">Approved by</dt>
-                    <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the backtest run ${runTimeLabel(selectedRun.run_timestamp)}` : "this backtest run"}</dd>
-                    <dt className="text-ink-muted">Account</dt>
-                    <dd>{account.display_name}: paper account, no real money</dd>
+                    <dt className="text-ink-muted">Backtest</dt>
+                    <dd>{runTimeLabel(selectedRun.run_timestamp) ? `the run of ${runTimeLabel(selectedRun.run_timestamp)}` : "this run"}</dd>
+                    <dt className="text-ink-muted">Starting cash</dt>
+                    <dd>{startingCashWords(startingCash.trim(), true)}</dd>
+                    <dt className="text-ink-muted">Account type</dt>
+                    <dd>{accountTypeWords(accountType)}</dd>
                     <dt className="text-ink-muted">Trades</dt>
                     <dd>{runTiming(selectedRun.schedule) ?? "at the open"}</dd>
                     <dt className="text-ink-muted">First decision</dt>
@@ -976,12 +963,12 @@ export function PromotePanel({
                   </div>
                 </div>
               ) : (
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                   <Button
                     type="button"
                     size="sm"
                     className={TOUCH}
-                    disabled={!account || !irId || slotsFull}
+                    disabled={!accountStated || !irId || slotsFull}
                     onClick={() => {
                       setStartOutcome(null);
                       setReviewing(true);
@@ -989,6 +976,11 @@ export function PromotePanel({
                   >
                     Deploy to paper
                   </Button>
+                  {accountStated ? null : (
+                    <p data-testid="deploy-account-needed" className="text-[12px] text-ink-muted">
+                      Enter the starting cash and choose an account type to go on.
+                    </p>
+                  )}
                 </div>
               )}
               {startOutcome ? (
@@ -1000,15 +992,15 @@ export function PromotePanel({
           ) : null}
         </section>
 
-        <section className="flex flex-col border-t border-line pt-4 lg:min-h-0 lg:flex-1">
+        <section className={cn("flex flex-col border-t border-line pt-4", stackDeployments ? "xl:min-h-0 xl:flex-1" : "lg:min-h-0 lg:flex-1")}>
           <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
             <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
           </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 
           {/* Side by side from tablet width; on a phone the list sits above the status (#869). */}
-          <div data-testid="paper-deployments" className="mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row lg:min-h-0 lg:flex-1">
-            <div className="max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r">
+          <div data-testid="paper-deployments" className={cn("mt-3 flex flex-col gap-0 rounded border border-line bg-surface md:flex-row", stackDeployments ? "lg:flex-col xl:min-h-0 xl:flex-1 xl:flex-row" : "lg:min-h-0 lg:flex-1")}>
+            <div className={cn("max-h-[40vh] w-full shrink-0 overflow-y-auto border-b border-line md:max-h-none md:w-72 md:border-b-0 md:border-r", stackDeployments && "lg:max-h-[40vh] lg:w-full lg:border-b lg:border-r-0 xl:max-h-none xl:w-72 xl:border-b-0 xl:border-r")}>
               {deploymentsStatus.kind !== "ready" ? (
                 <div className="p-2">
                   <PanelState size="inline" testId="deployments-state" status={deploymentsStatus} />
@@ -1042,7 +1034,6 @@ export function PromotePanel({
                   deploymentId={selectedDeploymentId}
                   summary={selectedDeployment}
                   name={selectedDeployment?.ir_id ? strategyNames[selectedDeployment.ir_id] : undefined}
-                  accounts={accountQuery.data ?? []}
                 />
               ) : (
                 <p className="text-[12px] text-ink-muted">Select a deployment.</p>

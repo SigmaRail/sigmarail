@@ -7,7 +7,7 @@ import { type V3Authoring, type V3Diagnostic, type V3Document, type V3Expr, type
 /** Check's code for a screen that looks back and reads a field it can't read then (ADR 0080 rule 5). */
 const LOOK_BACK = "unsupported_look_back";
 
-export const isLookBack = (problem: V3Diagnostic) => problem.code === LOOK_BACK;
+export const isLookBack = (problem: { code?: string }) => problem.code === LOOK_BACK;
 
 /**
  * What each place of a query's results says when its own request was refused as not compilable

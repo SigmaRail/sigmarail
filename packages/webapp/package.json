@@ -40,6 +40,7 @@
     "@formatjs/cli": "^6.2.12",
     "@formatjs/intl-getcanonicallocales": "^2.3.0",
     "@formatjs/intl-pluralrules": "^5.2.14",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@originjs/vite-plugin-commonjs": "^1.0.3",
     "@playwright/test": "1.57.0",
     "@sb/core": "workspace:*",

@@ -3,7 +3,7 @@
  * years of bars; the whole history is a second request, made only for the chart's "ALL".
  */
 
-import { gql, type SigmaRailStockPageQuery } from "@sb/webapp-api-client/graphql";
+import { gql, type SigmaRailStockLinksQuery, type SigmaRailStockPageQuery } from "@sb/webapp-api-client/graphql";
 import { print, type DocumentNode } from "graphql/language";
 
 import { getActiveTenantId } from "../lib/tenantRequest";
@@ -25,6 +25,11 @@ const STOCK_PAGE = gql(/* GraphQL */ `
         exchange
         sector
         industry
+      }
+      listing {
+        isdelisted
+        companysite
+        secfilings
       }
       price {
         close
@@ -124,7 +129,25 @@ const WHOLE_HISTORY = gql(/* GraphQL */ `
   }
 `);
 
+/** What the links to other sites need, for a page that has no stock summary of its own. */
+const STOCK_LINKS = gql(/* GraphQL */ `
+  query SigmaRailStockLinks($tenantId: ID!, $ticker: String!, $asOfDate: String) {
+    sigmarailStockSummary(tenantId: $tenantId, ticker: $ticker, asOfDate: $asOfDate) {
+      names {
+        exchange
+      }
+      listing {
+        isdelisted
+        companysite
+        secfilings
+      }
+    }
+  }
+`);
+
 export type StockSummary = NonNullable<SigmaRailStockPageQuery["sigmarailStockSummary"]>;
+export type StockLinks = NonNullable<SigmaRailStockLinksQuery["sigmarailStockSummary"]>;
+export type Listing = NonNullable<StockSummary["listing"]>;
 export type StockBar = NonNullable<StockSummary["bars"]>[number];
 
 type Asked = { ticker: string; asOfDate: string | null; signal?: AbortSignal };
@@ -152,6 +175,11 @@ async function ask(document: DocumentNode, { ticker, asOfDate, signal }: Asked) 
 /** On a session, a part is null only when its read failed; a figure nobody knows is null inside it. */
 export async function fetchStockSummary(asked: Asked): Promise<StockSummary> {
   return (await ask(STOCK_PAGE, asked)).summary as StockSummary;
+}
+
+/** A part is null when its read failed. */
+export async function fetchStockLinks(asked: Asked): Promise<StockLinks> {
+  return (await ask(STOCK_LINKS, asked)).summary as StockLinks;
 }
 
 export async function fetchWholeHistory(asked: Asked): Promise<StockBar[]> {

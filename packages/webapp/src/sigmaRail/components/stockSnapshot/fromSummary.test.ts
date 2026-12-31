@@ -14,6 +14,7 @@ const EMPTY: StockSummary = {
   availabilityStatus: "latest_available",
   hasEarlierBars: false,
   names: null,
+  listing: null,
   price: null,
   strength: null,
   ratings: null,
@@ -48,6 +49,15 @@ test("the header says the company, its sector, industry and exchange, and the se
     status: "ready",
     data: { company: "Abcd Corp", sector: "Technology", industry: "Semiconductors", exchange: "NASDAQ", priceUsd: 105 },
   });
+});
+
+test("the links have the exchange and the listing, each still there when the price or the other fails", () => {
+  const names = { companyName: "Abcd Corp", exchange: "NASDAQ", sector: null, industry: null };
+  const listing = { isdelisted: false, companysite: "https://abcd.example", secfilings: "https://www.sec.gov/abcd" };
+  expect(page({ names, listing }).links).toEqual({ exchange: "NASDAQ", listing: { status: "ready", data: listing } });
+  expect(page({ names }).links).toEqual({ exchange: "NASDAQ", listing: { status: "failed", error: null } });
+  expect(page({ listing }).links).toEqual({ exchange: null, listing: { status: "ready", data: listing } });
+  expect(fromSummary(undefined, true).links).toEqual({ exchange: null, listing: { status: "loading" } });
 });
 
 const QUARTER = { reportperiod: "2026-09-30", datekey: "2026-11-01", revenueusd: 1_200_000_000, epsdilUsd: 1.25, grossmargin: 0.52, netmargin: 0.13 };

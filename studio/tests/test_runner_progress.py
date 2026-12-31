@@ -39,7 +39,7 @@ def test_after_the_last_session_lean_is_finishing(tmp_path):
 
 @pytest.mark.parametrize("phase, line", [
     ("members", "Preparing data: Universe rows, 12 of 42 sessions"),
-    ("others", "Preparing data: rows for tickers outside the Universe, 12 of 42 sessions"),
+    ("others", "Preparing data: rows for tickers the Universe lists during the run, 12 of 42 sessions"),
 ])
 def test_the_capture_reads_in_plain_words(phase, line):
     """#871: no phase codes in the status line."""
@@ -75,6 +75,13 @@ def test_a_half_written_progress_file_reads_as_none(tmp_path):
     assert runner._read_sim_progress(tmp_path) is None
 
 
+def _stub_short_database_use(monkeypatch):
+    """The backend's helper, for tests that stub Django; what it does is tested in the backend."""
+    monkeypatch.setitem(sys.modules, "common", types.ModuleType("common"))
+    monkeypatch.setitem(sys.modules, "common.database",
+                        types.SimpleNamespace(short_database_use=contextlib.nullcontext))
+
+
 def test_the_stored_progress_keeps_the_session_counts_and_the_report_stage(monkeypatch):
     """The backend serves ``sessions`` from these keys; the worker drops keys it doesn't list."""
     stored = {}
@@ -92,6 +99,7 @@ def test_the_stored_progress_keeps_the_session_counts_and_the_report_stage(monke
     monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(
         timezone=types.SimpleNamespace(now=lambda: "now")))
     monkeypatch.setitem(sys.modules, "apps", types.ModuleType("apps"))
+    _stub_short_database_use(monkeypatch)
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge", types.ModuleType("apps.sigmarail_bridge"))
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
 
@@ -110,6 +118,7 @@ def _stub_django(monkeypatch, models):
     monkeypatch.setitem(sys.modules, "django.db", db)
     monkeypatch.setitem(sys.modules, "django.utils", utils)
     monkeypatch.setitem(sys.modules, "apps", types.ModuleType("apps"))
+    _stub_short_database_use(monkeypatch)
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge", types.ModuleType("apps.sigmarail_bridge"))
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", models)
 
@@ -188,6 +197,7 @@ def _stored_job(monkeypatch, current):
     monkeypatch.setitem(sys.modules, "django.utils", types.SimpleNamespace(
         timezone=types.SimpleNamespace(now=lambda: "now")))
     monkeypatch.setitem(sys.modules, "apps", types.ModuleType("apps"))
+    _stub_short_database_use(monkeypatch)
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge", types.ModuleType("apps.sigmarail_bridge"))
     monkeypatch.setitem(sys.modules, "apps.sigmarail_bridge.models", types.SimpleNamespace(
         WorkspaceBacktestReference=types.SimpleNamespace(objects=_Jobs())))

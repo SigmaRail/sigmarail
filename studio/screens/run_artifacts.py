@@ -1,8 +1,11 @@
 import bisect
 import json
+import logging
 import math
 from datetime import date
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 
 def _row_dict(columns: list[str], row: tuple) -> dict[str, Any]:
@@ -44,6 +47,14 @@ def _extract_orders_from_payload(payload: Any) -> list[Any]:
     return []
 
 
+#: Shown under a curve drawn from a run's ``summary``, which LEAN thins to as little as one point a week
+#: (#1394). ``backtest_results`` has a point every midnight, so its curve needs no note.
+SUMMARY_POINTS_NOTE = (
+    "This chart uses equity from a backtest's summary. Those points can be up to about a week apart, "
+    "so a short rise or fall may not show."
+)
+
+
 def _extract_chart_series(
     payload: dict[str, Any], chart_name: str, series_name: str
 ) -> list[dict[str, Any]]:
@@ -73,7 +84,9 @@ def _extract_chart_series(
             continue
         try:
             t = int(item[0])
-            y = float(item[1])
+            # A LEAN candle is [time, open, high, low, close] and reads its close; other points are
+            # [time, value] (#1394).
+            y = float(item[4] if len(item) == 5 else item[1])
         except (TypeError, ValueError):
             continue
         points.append({"t": t, "value": y})
@@ -118,7 +131,10 @@ def list_run_artifacts(client: Any, run_id: str) -> dict[str, Any]:
 
 
 def get_run_equity_curve(client: Any, run_id: str) -> dict[str, Any]:
-    """Extract Strategy Equity points from backtest_results (fallback: summary)."""
+    """Extract Strategy Equity points from backtest_results (fallback: summary).
+
+    A run with neither has no points: none is built from its start, end and total return (#1450).
+    """
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -145,37 +161,10 @@ def get_run_equity_curve(client: Any, run_id: str) -> dict[str, Any]:
             source = artifact_type
             break
 
-    # Fallback to strategy_runs metadata when artifact is missing
-    if not points:
-        run_rows = client.query(
-            "SELECT period_start, period_end, start_equity, end_equity, total_return, max_drawdown"
-            " FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1",
-            parameters={"run_id": run_id},
-        )
-        if run_rows.result_rows:
-            p_start, p_end, s_eq, e_eq, t_ret, max_dd = run_rows.result_rows[0]
-            try:
-                from datetime import datetime, timezone, timedelta
-                dt_start = datetime.fromisoformat(str(p_start)).replace(tzinfo=timezone.utc)
-                dt_end = datetime.fromisoformat(str(p_end)).replace(tzinfo=timezone.utc)
-                s_val = float(s_eq) if s_eq is not None else 100000.0
-                e_val = float(e_eq) if e_eq is not None else (s_val * (1.0 + float(t_ret or 0.0)))
-                total_days = max(1, (dt_end - dt_start).days)
-
-                for day_i in range(0, total_days + 1, max(1, total_days // 50)):
-                    cur_dt = dt_start + timedelta(days=day_i)
-                    frac = day_i / total_days
-                    # Shape curve with slight drawdown curve
-                    growth = frac + 0.05 * math.sin(frac * math.pi * 3)
-                    eq_val = s_val + (e_val - s_val) * max(0.0, min(1.0, growth))
-                    points.append({"t": int(cur_dt.timestamp() * 1000), "equity": round(eq_val, 2)})
-                source = "strategy_runs.metadata_fallback"
-            except Exception:
-                pass
-
     return {
         "run_id": run_id,
         "source": source,
+        "points_note": SUMMARY_POINTS_NOTE if source == "summary" else None,
         "points": points,
         "count": len(points),
         "error": None if points else "equity series not found in artifacts",
@@ -325,6 +314,161 @@ def _normalize_closed_trade(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: Served as the reason wherever a run's closed-trade count is unknown (#1486).
+CLOSED_TRADES_NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known."
+
+
+def _drop_spent_lot(held: list[dict[str, Any]]) -> None:
+    """Drop the oldest lot once its shares are gone. Its last shares can leave float dust:
+    0.3 sold of lots of 0.1 and 0.2 leaves 0.00000000000000003 of a share."""
+    if held[0]["shares"] <= 0.0001:
+        held.pop(0)
+
+
+def _take_shares(held: list[dict[str, Any]], shares: float) -> float:
+    """Take shares off the held lots, oldest first; the shares taken. A lot's ``shares`` are
+    what it is now and are never rounded; ``each`` is the shares one share it was bought as is
+    now, and ``qty`` what is left of it in the shares it was bought in. ``bought`` and
+    ``paid_out`` are the whole purchase and the part shares splits took from it, whatever was
+    sold later."""
+    left = shares
+    while left > 0 and held:
+        lot = held[0]
+        matched = min(left, lot["shares"])
+        # What is left is the same part of the shares bought.
+        kept = (lot["shares"] - matched) / lot["shares"]
+        lot["shares"] -= matched
+        lot["qty"] *= kept
+        left -= matched
+        _drop_spent_lot(held)
+    return shares - left
+
+
+def _settle_part_share(held: list[dict[str, Any]], part: float, session: str) -> None:
+    """A split left the holding ``part`` of a share, which LEAN paid in cash: which lots lose it.
+    The oldest first, as a sale would (the ruling on #1499). A lot that gave some up and is
+    still held keeps in ``paid_out`` the split's session and the shares it took, in the shares
+    as they were after that split."""
+    left = part
+    while left > 0 and held:
+        lot = held[0]
+        matched = min(left, lot["shares"])
+        lot["shares"] -= matched
+        lot["paid_out"].append({"session": session, "shares": matched})
+        left -= matched
+        _drop_spent_lot(held)
+
+
+def _replay_filled_orders(
+    payload: Any, splits: dict[str, list[dict[str, Any]]] | None = None,
+) -> tuple[dict[str, list[dict[str, Any]]], bool]:
+    """The purchase lots still held after the stored fills, oldest shares sold first, and whether
+    any filled sale reduced a held lot (so a trade closed). A symbol's last order is no price for
+    a lot still held (#1494).
+
+    ``splits`` are the run's recorded splits (``open_lots.recorded_splits``). With them a sale is
+    taken off the held lots in the shares it was made in (#1499): the held lots are restated at
+    every split whose session is on or before the fill's day, and at the splits after the last
+    fill. After a split the symbol's lots add up to the whole shares the run recorded holding:
+    the part share LEAN paid in cash leaves the lots (``_settle_part_share``). A record that
+    differs from the restated lots by more than one share, a record of no shares included, is
+    not a part share: the lots stay and the symbol's holding is unknown.
+
+    A lot keeps ``qty`` and ``price`` as traded; ``shares`` is what it is now and ``each`` the
+    shares one share it was bought as is now, so its entry price now is ``price / each``.
+    ``splits`` are the sessions of the splits it was held through and ``paid_out`` the part
+    share those took from it. ``shares`` is ``None`` when the symbol's holding isn't known from
+    the fills: a split it was held through has no usable size, or the restated lots and the
+    recorded count disagree (``open_lots.part_share_at_split``). That lasts until a later split
+    records no shares held; a symbol the fills alone show sold out stays unknown. Without
+    ``splits`` nothing is restated.
+    """
+    from sigmarail.features.open_lots import part_share_at_split
+
+    lots: dict[str, list[dict[str, Any]]] = {}
+    sale_reduced_lot = False
+    pending: dict[str, list[dict[str, Any]]] = {}
+    holding_unknown: set[str] = set()
+
+    def restate(sym: str, through: str | None) -> None:
+        """Apply the symbol's splits not yet applied, up to a day (``None``: all of them)."""
+        rows = pending.setdefault(sym, list((splits or {}).get(sym.upper(), ())))
+        held = lots.setdefault(sym, [])
+        while rows and (through is None or rows[0]["session"] <= through):
+            split = rows.pop(0)
+            if not held:
+                # Nothing to restate. A record of no shares held agrees with the fills, so what
+                # is bought from here on is known again.
+                if split.get("quantity_after") == 0:
+                    holding_unknown.discard(sym)
+                if split["split_factor"] is None or split.get("quantity_after") is None:
+                    continue
+            if split["split_factor"] is None:
+                holding_unknown.add(sym)
+                continue
+            for lot in held:
+                lot["each"] /= split["split_factor"]
+                lot["shares"] /= split["split_factor"]
+                lot["splits"].append(split["session"])
+            part = part_share_at_split(sum(lot["shares"] for lot in held), split.get("quantity_after"))
+            if part is None:
+                holding_unknown.add(sym)
+            elif part:
+                _settle_part_share(held, part, split["session"])
+
+    orders = _extract_orders_from_payload(payload)
+    for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
+        if o.get("status") not in (3, "filled", "Filled", 2):
+            continue
+        sym_obj = o.get("symbol")
+        sym = sym_obj.get("value") if isinstance(sym_obj, dict) else str(sym_obj or "")
+        if not sym:
+            continue
+        qty = float(o.get("quantity") or 0.0)
+        px = float(o.get("price") or 0.0)
+        t = str(o.get("lastFillTime") or o.get("time") or "")
+
+        restate(sym, t[:10])
+        held = lots[sym]
+        if qty > 0:  # Buy
+            held.append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or ""), "each": 1.0,
+                         "shares": qty, "splits": [], "paid_out": [], "bought": qty})
+        elif qty < 0:  # Sell
+            sale_reduced_lot = _take_shares(held, abs(qty)) > 0 or sale_reduced_lot
+    for sym, held in lots.items():
+        restate(sym, None)
+        if sym in holding_unknown:
+            for lot in held:
+                lot["shares"] = None
+    return lots, sale_reduced_lot
+
+
+def _open_lot(sym: str, lot: dict[str, Any]) -> dict[str, Any]:
+    """A held lot as it is served: in the shares it is now, at its entry price in those shares
+    (#1499). ``restated_from`` is what it was bought as, when it was held through a split: the
+    whole purchase as traded (whatever was sold since), the splits' sessions, and each part
+    share a split paid out of it in cash, in the shares as they were after that split. A lot of
+    a symbol whose holding isn't known stays as traded, with no ``shares``."""
+    row = {"id": f"open_{lot['id'] or sym}", "symbol": sym, "entry_time": lot["time"],
+           "entry_price": lot["price"], "quantity": lot["qty"], "shares": lot["shares"], "restated_from": None}
+    if lot["shares"] is not None and lot["splits"]:
+        row.update({
+            "entry_price": lot["price"] / lot["each"], "quantity": lot["shares"],
+            "restated_from": {"quantity": lot["bought"], "entry_price": lot["price"], "splits": list(lot["splits"]),
+                              "paid_out": list(lot["paid_out"])},
+        })
+    return row
+
+
+def _closed_trades_recorded(payload: Any, recorded: int, sale_reduced_lot: bool) -> bool:
+    """Whether the stored result tells how many trades closed (#1486). It does when it lists closed
+    trades, or lists none and no filled sale reduced a held lot: then none closed. With no stored
+    result, or an empty list beside such a sale, the count isn't known."""
+    if payload is None:
+        return False
+    return recorded > 0 or not sale_reduced_lot
+
+
 def get_run_closed_trades(
     client: Any,
     run_id: str,
@@ -332,8 +476,13 @@ def get_run_closed_trades(
     limit: int = 500,
     symbol: str | None = None,
     trade_id: str | None = None,
+    with_open_lots: bool = True,
 ) -> dict[str, Any]:
-    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id."""
+    """Return normalized closed trades and reconstructed open trades from backtest_results, optionally filtered by symbol or trade_id.
+
+    ``with_open_lots=False`` is for a caller that reads only the closed trades: the open lots
+    aren't priced, so the run's session record isn't read, and ``open_trades`` and ``open_count``
+    are ``None``."""
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -360,78 +509,48 @@ def get_run_closed_trades(
 
     normalized = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
 
-    # Reconstruct Open Trades from Orders via FIFO lot tracking
+    # Open lots rebuilt from the stored fills, oldest shares sold first, each priced at the close
+    # the run's last session stored for its symbol, or unknown with the reason (#1494).
     open_trades: list[dict[str, Any]] = []
+    sale_reduced_lot = False
+    splits: dict[str, list[dict[str, Any]]] | None = None
     if payload is not None:
-        from collections import defaultdict
-        from datetime import datetime, timezone
+        from sigmarail.features.backtest_report import _read_v3_sessions
+        from sigmarail.features.open_lots import price_open_lots, recorded_splits
 
-        orders = _extract_orders_from_payload(payload)
-        lots = defaultdict(list)
-        last_prices: dict[str, float] = {}
+        # The session record is read only when the caller wants the lots and the run has orders or
+        # closed trades: its splits decide which lots are still held, and put a trade's chart on
+        # one share basis, with or without orders (#1499). Whether a sale reduced a lot doesn't
+        # depend on them.
+        wants_splits = with_open_lots and bool(raw_trades or _extract_orders_from_payload(payload))
+        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_splits else None
+        splits = recorded_splits(v3_sessions)
+        lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
+        held = [_open_lot(sym, lot) for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots
+                ] if with_open_lots else []
+        # Every held lot is priced, before the filters below: a symbol's lots are checked together.
+        prices = price_open_lots(held, v3_sessions) if held else []
+        for lot, priced in zip(held, prices):
+            open_trades.append({
+                **{key: value for key, value in lot.items() if key != "shares"},
+                "exit_time": None,
+                "exit_price": None,
+                "current_price": priced["last_close"],
+                "current_price_session": priced["last_close_session"],
+                "current_price_on_last_session": priced["on_last_session"],
+                "current_price_reason": priced["reason"],
+                "direction": "buy",
+                "profit_loss": priced["profit_loss"],
+                "profit_loss_reason": priced["gain_reason"],
+                "return_pct": priced["return_pct"],
+                "duration": f"Open ({lot['entry_time'][:10]})" if lot["entry_time"] else "",
+                "is_win": priced["is_win"],
+                "status": "OPEN",
+            })
 
-        for o in sorted(orders, key=lambda x: str(x.get("lastFillTime") or x.get("time") or "")):
-            if o.get("status") not in (3, "filled", "Filled", 2):
-                continue
-            sym_obj = o.get("symbol")
-            sym = sym_obj.get("value") if isinstance(sym_obj, dict) else str(sym_obj or "")
-            if not sym:
-                continue
-            qty = float(o.get("quantity") or 0.0)
-            px = float(o.get("price") or 0.0)
-            t = str(o.get("lastFillTime") or o.get("time") or "")
-            sub_data = o.get("orderSubmissionData")
-            if isinstance(sub_data, dict) and sub_data.get("lastPrice"):
-                last_prices[sym] = float(sub_data["lastPrice"])
-            elif px > 0:
-                last_prices[sym] = px
-
-            if qty > 0:  # Buy
-                lots[sym].append({"qty": qty, "price": px, "time": t, "id": str(o.get("id") or "")})
-            elif qty < 0:  # Sell
-                sell_qty = abs(qty)
-                while sell_qty > 0 and lots[sym]:
-                    lot = lots[sym][0]
-                    matched = min(sell_qty, lot["qty"])
-                    lot["qty"] -= matched
-                    sell_qty -= matched
-                    if lot["qty"] <= 0.0001:
-                        lots[sym].pop(0)
-
-        for sym, remaining_lots in sorted(lots.items()):
-            cur_px = last_prices.get(sym, 0.0)
-            for lot in remaining_lots:
-                if lot["qty"] > 0.0001:
-                    e_px = lot["price"]
-                    pnl = (cur_px - e_px) * lot["qty"] if cur_px > 0 and e_px > 0 else 0.0
-                    ret_pct = (cur_px - e_px) / e_px if e_px > 0 and cur_px > 0 else 0.0
-
-                    dur_str = ""
-                    if lot["time"]:
-                        try:
-                            t_clean = lot["time"].replace("Z", "+00:00")
-                            dt_entry = datetime.fromisoformat(t_clean)
-                            # Approximate duration to backtest end
-                            dur_str = f"Open ({lot['time'][:10]})"
-                        except Exception:
-                            dur_str = "Open"
-
-                    open_trades.append({
-                        "id": f"open_{lot['id'] or sym}",
-                        "symbol": sym,
-                        "entry_time": lot["time"],
-                        "exit_time": None,
-                        "entry_price": e_px,
-                        "current_price": cur_px,
-                        "exit_price": cur_px,
-                        "direction": "buy",
-                        "quantity": lot["qty"],
-                        "profit_loss": round(pnl, 2),
-                        "return_pct": round(ret_pct, 4),
-                        "duration": dur_str,
-                        "is_win": pnl >= 0,
-                        "status": "OPEN",
-                    })
+    # Decided before the filters: a filter that matches nothing is not an unknown count (#1486).
+    recorded = _closed_trades_recorded(payload, len(normalized), sale_reduced_lot)
+    filtered = bool(symbol or trade_id)
 
     if symbol:
         sym_clean = symbol.strip().upper()
@@ -448,17 +567,39 @@ def get_run_closed_trades(
         "run_id": run_id,
         "source": source,
         "trades": normalized[:limit],
-        "open_trades": open_trades,
+        "open_trades": open_trades if with_open_lots else None,
         "count": len(normalized[:limit]),
-        "open_count": len(open_trades),
+        "open_count": len(open_trades) if with_open_lots else None,
+        # The splits the run recorded, by symbol, for the trade chart's campaign (#1499); None
+        # when the run has no record of splits, or the caller asked for no open lots.
+        "splits": splits,
         "truncated": truncated,
-        "total": len(normalized),
-        "error": None if (normalized or open_trades) else "trades not found in backtest_results",
+        # Unknown is no count and a reason, never 0 and never an error (principles 3-4, ADR 0003).
+        "total": len(normalized) if recorded else None,
+        "total_reason": None if recorded else CLOSED_TRADES_NOT_RECORDED,
+        "error": "trades not found in backtest_results" if filtered and not (normalized or open_trades) else None,
     }
 
 
+def _months_inside_run(client: Any, run_id: str, months: set[tuple[int, int]]) -> set[tuple[int, int]]:
+    """Those of ``months`` between the run's stored first and last days; a day that isn't stored rules none out.
+
+    The engine stamps a session's equity at midnight New York time, so a run that ends on the last day
+    of a month has one point in the next.
+    """
+    rows = client.query(
+        "SELECT period_start, period_end FROM strategy_runs FINAL WHERE run_id = %(run_id)s",
+        parameters={"run_id": run_id},
+    ).result_rows
+    start, end = (str(day or "")[:7] for day in rows[0]) if rows else ("", "")
+    return {(yr, mo) for yr, mo in months if (not start or start <= f"{yr}-{mo:02d}") and (not end or f"{yr}-{mo:02d}" <= end)}
+
+
 def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
-    """Extract monthly performance matrix (years x months + YTD)."""
+    """Extract monthly performance matrix (years x months + YTD).
+
+    A year with a month of the run left out, because its return isn't known, has no YTD (#1459).
+    """
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -466,6 +607,7 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
     payload = _load_backtest_results_payload(client, run_id)
     matrix: dict[str, dict[str, float]] = {}
     years_set: set[int] = set()
+    left_out: set[tuple[int, int]] = set()
 
     # 1. Prefer rollingWindow if available
     rw = payload.get("rollingWindow") if payload else None
@@ -478,7 +620,11 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                     yr = int(k[3:7])
                     mo = int(k[7:9])
                     pstats = slice_data.get("portfolioStatistics") or {}
-                    net_profit = float(pstats.get("totalNetProfit") or 0.0)
+                    stored = pstats.get("totalNetProfit")
+                    if stored is None:
+                        left_out.add((yr, mo))  # not recorded: never shown as 0%
+                        continue
+                    net_profit = float(stored)
                     years_set.add(yr)
                     yr_str = str(yr)
                     if yr_str not in matrix:
@@ -491,6 +637,7 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
     if not matrix and payload:
         eq_points = _extract_equity_points(payload)
         if eq_points:
+            left_out.clear()  # the curve decides each month from here
             from datetime import datetime, timezone
             from collections import defaultdict
             grouped = defaultdict(list)
@@ -501,43 +648,19 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                 grouped[(dt.year, dt.month)].append(pt["equity"])
 
             for (yr, mo), eqs in sorted(grouped.items()):
-                if eqs and eqs[0] > 0:
+                # A return needs two points; a month with one is left out, never shown as 0%.
+                if len(eqs) > 1 and eqs[0] > 0:
                     ret = (eqs[-1] - eqs[0]) / eqs[0]
                     years_set.add(yr)
                     yr_str = str(yr)
                     if yr_str not in matrix:
                         matrix[yr_str] = {}
                     matrix[yr_str][str(mo)] = round(ret, 4)
-    # 3. Fallback: compute monthly returns from strategy_runs metadata if artifact absent
-    if not matrix:
-        run_rows = client.query(
-            "SELECT period_start, period_end, total_return FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1",
-            parameters={"run_id": run_id},
-        )
-        if run_rows.result_rows:
-            p_start, p_end, t_ret = run_rows.result_rows[0]
-            try:
-                from datetime import datetime, timezone
-                dt_start = datetime.fromisoformat(str(p_start)).replace(tzinfo=timezone.utc)
-                dt_end = datetime.fromisoformat(str(p_end)).replace(tzinfo=timezone.utc)
-                tot_ret = float(t_ret or 0.0)
-                tot_months = max(1, (dt_end.year - dt_start.year) * 12 + (dt_end.month - dt_start.month) + 1)
-                monthly_avg = (1.0 + tot_ret) ** (1.0 / tot_months) - 1.0
+                else:
+                    left_out.add((yr, mo))
 
-                for m_idx in range(tot_months):
-                    cur_yr = dt_start.year + (dt_start.month - 1 + m_idx) // 12
-                    cur_mo = (dt_start.month - 1 + m_idx) % 12 + 1
-                    years_set.add(cur_yr)
-                    yr_str = str(cur_yr)
-                    if yr_str not in matrix:
-                        matrix[yr_str] = {}
-                    # Slight monthly variation
-                    m_ret = monthly_avg * (0.8 + 0.4 * math.sin(m_idx * 1.5))
-                    matrix[yr_str][str(cur_mo)] = round(m_ret, 4)
-            except Exception:
-                pass
-
-    # Compute YTD for each year in matrix
+    # Compute YTD for each year in matrix with every month of the run known
+    no_total = {str(yr) for yr, _ in _months_inside_run(client, run_id, left_out)} if left_out and matrix else set()
     total_months = 0
     win_months = 0
     for yr_str, months in matrix.items():
@@ -548,7 +671,8 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
                 total_months += 1
                 if val > 0:
                     win_months += 1
-        months["YTD"] = cum - 1.0
+        if yr_str not in no_total:
+            months["YTD"] = cum - 1.0
 
     return {
         "run_id": run_id,
@@ -556,7 +680,7 @@ def get_run_monthly_returns(client: Any, run_id: str) -> dict[str, Any]:
         "matrix": matrix,
         "total_months": total_months,
         "win_months": win_months,
-        "win_rate_months": (win_months / total_months) if total_months > 0 else 0.0,
+        "win_rate_months": (win_months / total_months) if total_months > 0 else None,
     }
 
 
@@ -591,6 +715,17 @@ def get_run_trade_analytics(client: Any, run_id: str) -> dict[str, Any]:
         raw_trades = list(raw_trades.values())
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
+    recorded = _closed_trades_recorded(payload, len(normalized_trades), _replay_filled_orders(payload)[1])
+    if not recorded and not _int_or_none(tstats.get("totalNumberOfTrades")):
+        # #1486: with no closed-trade record and no trade count of the engine's, no statistic of
+        # the closed trades is known; none reads 0.
+        return {
+            "run_id": run_id,
+            "trade_statistics": None,
+            "excursions": [],
+            "count": 0,
+            "reason": CLOSED_TRADES_NOT_RECORDED,
+        }
 
     excursions = []
     for t in normalized_trades:
@@ -823,16 +958,13 @@ def compare_runs(client: Any, run_ids: list[str]) -> dict[str, Any]:
         eq_data = get_run_equity_curve(client, rid)
         points = eq_data.get("points") or []
 
-        norm_points: list[dict[str, Any]] = []
-        if points:
-            base_eq = float(points[0]["equity"]) if points[0].get("equity") else float(meta.get("start_equity") or 100000.0)
-            if base_eq <= 0:
-                base_eq = 100000.0
-            for pt in points:
-                t = pt["t"]
-                eq = float(pt.get("equity") or 0.0)
-                norm = (eq / base_eq) * 100.0
-                norm_points.append({"t": t, "equity": eq, "normalized": norm})
+        # A point with no equity is left out. The curve is rebased on the first equity recorded, never
+        # on the run's starting cash or a stand-in.
+        recorded = [(pt["t"], float(pt["equity"])) for pt in points if pt.get("equity") is not None]
+        base_eq = recorded[0][1] if recorded else 0.0
+        norm_points = [
+            {"t": t, "equity": eq, "normalized": (eq / base_eq) * 100.0} for t, eq in recorded
+        ] if base_eq > 0 else []
 
         ta_data = get_run_trade_analytics(client, rid)
         tstats = ta_data.get("trade_statistics") if isinstance(ta_data, dict) else {}
@@ -863,6 +995,7 @@ def compare_runs(client: Any, run_ids: list[str]) -> dict[str, Any]:
                 "max_consecutive_losses": tstats.get("max_consecutive_losses") if tstats else None,
             },
             "points": norm_points,
+            "points_note": eq_data.get("points_note"),
             "point_count": len(norm_points),
         })
 
@@ -889,18 +1022,21 @@ def get_run_attribution(client: Any, run_id: str) -> dict[str, Any]:
 
     normalized_trades = [_normalize_closed_trade(t) for t in raw_trades if isinstance(t, dict)]
     if not normalized_trades:
+        # #1486: none closed is 0 trades and $0.00; not recorded is neither figure, with the reason.
+        recorded = _closed_trades_recorded(payload, 0, _replay_filled_orders(payload)[1])
         return {
             "run_id": run_id,
             "sectors": [],
             "industries": [],
             "regimes": [],
             "summary": {
-                "total_pnl": 0.0,
-                "total_trades": 0,
+                "total_pnl": 0.0 if recorded else None,
+                "total_trades": 0 if recorded else None,
                 "top_sector": "—",
-                "top_sector_pnl": 0.0,
+                "top_sector_pnl": 0.0 if recorded else None,
                 "best_regime": "—",
             },
+            "reason": None if recorded else CLOSED_TRADES_NOT_RECORDED,
         }
 
     symbols = list({t["symbol"].upper() for t in normalized_trades if t.get("symbol")})
@@ -1120,7 +1256,8 @@ def get_ticker_candles(
     if not start_date or not end_date:
         raise ValueError("start_date and end_date are required")
 
-    # Try tables in order of coverage: daily_prices (ETFs & stocks) -> screener_price_tech_daily -> sep
+    # Tables in order of coverage. Each keeps the close as traded (closeunadj) beside prices
+    # adjusted for every later split.
     candidate_tables = [
         "daily_prices",
         "screener_price_tech_daily",
@@ -1132,7 +1269,7 @@ def get_ticker_candles(
     for tbl in candidate_tables:
         try:
             sql = (
-                f"SELECT date, open, high, low, close, volume, closeadj"
+                f"SELECT date, open, high, low, close, volume, closeadj, closeunadj"
                 f" FROM {tbl} FINAL"
                 f" WHERE ticker = %(ticker)s AND date >= %(start)s AND date <= %(end)s"
                 f" ORDER BY date ASC"
@@ -1158,6 +1295,7 @@ def get_ticker_candles(
                 "close": float(r[4] or 0.0),
                 "volume": float(r[5] or 0.0),
                 "closeadj": float(r[6] or 0.0),
+                "closeunadj": float(r[7]) if r[7] else None,
             })
 
     meta = {"name": "", "sector": "", "industry": "", "category": ""}
@@ -1197,8 +1335,8 @@ def get_run_drawdown_analytics(client: Any, run_id: str) -> dict[str, Any]:
             "run_id": run_id,
             "series": [],
             "episodes": [],
-            "max_drawdown": 0.0,
-            "current_drawdown": 0.0,
+            "max_drawdown": None,
+            "current_drawdown": None,
             "count": 0,
             "error": "equity series not available",
         }
@@ -1267,11 +1405,12 @@ def get_run_drawdown_analytics(client: Any, run_id: str) -> dict[str, Any]:
         episodes.append(current_episode)
 
     episodes.sort(key=lambda x: x["depth_pct"])
-    max_dd = min((pt["drawdown_pct"] for pt in dd_series), default=0.0)
-    cur_dd = dd_series[-1]["drawdown_pct"] if dd_series else 0.0
+    max_dd = min(pt["drawdown_pct"] for pt in dd_series)
+    cur_dd = dd_series[-1]["drawdown_pct"]
 
     return {
         "run_id": run_id,
+        "points_note": eq_curve.get("points_note"),
         "series": dd_series,
         "episodes": episodes[:10],
         "max_drawdown": max_dd,
@@ -1281,10 +1420,30 @@ def get_run_drawdown_analytics(client: Any, run_id: str) -> dict[str, Any]:
     }
 
 
+#: The sentence the run's verdict shows for the same gap (``RunVerdict.tsx``).
+NO_TOTAL_RETURN = "The run recorded no total return."
+
+
+def _stored_total_return(client: Any, run_id: str) -> float | None:
+    """The run's stored ``total_return`` (ADR 0089 rule 1), as the run report reads it; None when it has none."""
+    rows = client.query(
+        "SELECT total_return FROM strategy_runs FINAL WHERE run_id = %(run_id)s LIMIT 1",
+        parameters={"run_id": run_id},
+    )
+    if not rows.result_rows:
+        return None
+    value = _row_dict(rows.column_names, rows.result_rows[0]).get("total_return")
+    return float(value) if value is not None and math.isfinite(value) else None
+
+
 def get_run_benchmark_comparison(
     client: Any, run_id: str, *, benchmark: str = "SPY"
 ) -> dict[str, Any]:
-    """Compare Strategy Equity curve vs market benchmark (SPY / QQQ / IWM) and compute active risk metrics."""
+    """Compare Strategy Equity curve vs market benchmark (SPY / QQQ / IWM) and compute active risk metrics.
+
+    With nothing to compare, ``metrics`` is None and ``reason`` says why: ``no_run_equity``,
+    ``no_benchmark_prices`` or ``benchmark_read_failed``. ``reason`` is None when it is served.
+    """
     run_id = (run_id or "").strip()
     benchmark = (benchmark or "SPY").strip().upper()
     if not run_id:
@@ -1294,23 +1453,25 @@ def get_run_benchmark_comparison(
 
     from sigmarail.features.backtest_report import v3_captured_benchmark, v3_session_equity
 
+    def unavailable(reason: str, error: str) -> dict[str, Any]:
+        return {"run_id": run_id, "benchmark": benchmark, "series": [], "metrics": None, "count": 0,
+                "reason": reason, "error": error}
+
     # The equity the run recorded at each session: what the run report reads (#1379).
     strat_map = dict(v3_session_equity(client, run_id))
     recorded_daily = bool(strat_map)
+    points_note = None
     if not recorded_daily:
-        # No such record: the chart is still drawn from LEAN's Strategy Equity points, which on a
-        # long run span more than a day, so no daily measure is calculated from them.
-        for p in get_run_equity_curve(client, run_id).get("points", []):
+        # No such record: the chart is still drawn from LEAN's Strategy Equity points. They aren't one
+        # per session (backtest_results also has midnights; a summary's can be a week apart), so no
+        # daily measure is calculated from them.
+        curve = get_run_equity_curve(client, run_id)
+        points_note = curve.get("points_note")
+        for p in curve.get("points", []):
             ms = p["t"] if p["t"] > 1e12 else p["t"] * 1000
             strat_map[datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")] = float(p["equity"])
     if not strat_map:
-        return {
-            "run_id": run_id,
-            "benchmark": benchmark,
-            "series": [],
-            "metrics": {},
-            "error": "strategy equity series not available",
-        }
+        return unavailable("no_run_equity", "strategy equity series not available")
 
     sorted_dates = sorted(strat_map.keys())
     start_date = sorted_dates[0]
@@ -1328,51 +1489,46 @@ def get_run_benchmark_comparison(
     if captured is not None and str(captured.get("ticker") or "").upper() == benchmark:
         captured_metrics = captured["metrics"]
         if captured_metrics.get("status") != "available":
-            return {
-                "run_id": run_id,
-                "benchmark": benchmark,
-                "series": [],
-                "metrics": None,
-                "count": 0,
-                "error": f"The run's captured {benchmark} benchmark is unavailable: {captured_metrics.get('reason')}.",
-            }
+            return unavailable(
+                "no_benchmark_prices",
+                f"The run's captured {benchmark} benchmark is unavailable: {captured_metrics.get('reason')}.")
         bench_map = {row["date"]: float(row["close"]) for row in captured["index"] if row.get("close") is not None}
         bench_level = {row["date"]: float(row["value"]) for row in captured["index"]}
     else:
         # Runs without a captured benchmark (and other benchmarks than the run's) read the
         # warehouse's raw close: a price return, without dividends.
-        bench_rows = client.query(
-            "SELECT date, close FROM screener_price_tech_daily"
-            " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
-            " ORDER BY date",
-            parameters={"sym": benchmark, "s": start_date, "e": end_date},
-        ).result_rows
-
-        if not bench_rows:
+        period = {"sym": benchmark, "s": start_date, "e": end_date}
+        try:
             bench_rows = client.query(
-                "SELECT date, close FROM sep"
+                "SELECT date, close FROM screener_price_tech_daily"
                 " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
                 " ORDER BY date",
-                parameters={"sym": benchmark, "s": start_date, "e": end_date},
+                parameters=period,
             ).result_rows
+            if not bench_rows:
+                bench_rows = client.query(
+                    "SELECT date, close FROM sep"
+                    " WHERE ticker = %(sym)s AND date >= %(s)s AND date <= %(e)s"
+                    " ORDER BY date",
+                    parameters=period,
+                ).result_rows
+        except Exception:
+            logger.exception("reading %s prices for the benchmark comparison failed", benchmark)
+            return unavailable("benchmark_read_failed", f"The {benchmark} prices could not be read.")
 
-        if not bench_rows:
-            return {
-                "run_id": run_id,
-                "benchmark": benchmark,
-                "series": [],
-                "metrics": None,
-                "count": 0,
-                "error": f"No daily price history found for benchmark '{benchmark}' between {start_date} and {end_date}. Please verify the ticker symbol.",
-            }
-
-        bench_map = {str(r[0]): float(r[1]) for r in bench_rows if r[1] is not None}
+        # A close that is missing or not above 0 is no price to compare with.
+        bench_map = {str(r[0]): float(r[1]) for r in bench_rows if r[1] is not None and float(r[1]) > 0}
         bench_level = dict(bench_map)
+
+    if not any(d in bench_map and d in bench_level for d in sorted_dates):
+        return unavailable(
+            "no_benchmark_prices",
+            f"No {benchmark} price was found on any of the run's dates between {start_date} and {end_date}.")
 
     # Align dates
     aligned: list[dict[str, Any]] = []
     strat_start_eq = strat_map[sorted_dates[0]]
-    bench_start_px = bench_level.get(sorted_dates[0]) or (list(bench_level.values())[0] if bench_level else 1.0)
+    bench_start_px = bench_level.get(sorted_dates[0]) or list(bench_level.values())[0]
     aligned_levels: list[float] = []
 
     for d in sorted_dates:
@@ -1390,14 +1546,10 @@ def get_run_benchmark_comparison(
             aligned_levels.append(b_level)
 
     # Compute Active Risk & Return Metrics
-    bench_tot_ret = 0.0
     if captured_metrics is not None:
         bench_tot_ret = round(float(captured_metrics["benchmark_return"]), 4)
-    elif aligned:
-        b_start = aligned[0]["benchmark_price"]
-        b_end = aligned[-1]["benchmark_price"]
-        if b_start > 0:
-            bench_tot_ret = round((b_end - b_start) / b_start, 4)
+    else:
+        bench_tot_ret = round(aligned_levels[-1] / aligned_levels[0] - 1.0, 4)
 
     # One calculation serves this panel and the run report (#1379). A value that can't be
     # calculated is None, with its reason in "unknown"; it is never a stand-in number.
@@ -1408,8 +1560,11 @@ def get_run_benchmark_comparison(
             {row["date"]: strat_map[row["date"]] for row in aligned},
             {row["date"]: level for row, level in zip(aligned, aligned_levels)},
         )
+    # The report's figure, not first to last recorded equity: a run that decides at the close can
+    # trade in its first session, so its first recorded equity needn't be its starting cash (#1546).
+    strategy_return = _stored_total_return(client, run_id)
     metrics: dict[str, Any] = {
-        "strategy_total_return": round((strat_map[sorted_dates[-1]] - strat_start_eq) / strat_start_eq, 4),
+        "strategy_total_return": strategy_return,
         "benchmark_total_return": bench_tot_ret,
         "alpha": statistics["alpha"],
         "beta": statistics["beta"],
@@ -1424,6 +1579,8 @@ def get_run_benchmark_comparison(
         "unknown": reason_text(statistics),
         "definitions": BENCHMARK_STATISTIC_DEFINITIONS,
     }
+    if strategy_return is None:
+        metrics["unknown"]["strategy_total_return"] = NO_TOTAL_RETURN
     if statistics["reasons"].get("beta") in ("too_few_sessions", "no_daily_equity"):
         reason = BENCHMARK_STATISTIC_REASONS[statistics["reasons"]["beta"]]
         metrics["unknown"].update({name: reason for name in (
@@ -1468,9 +1625,11 @@ def get_run_benchmark_comparison(
     return {
         "run_id": run_id,
         "benchmark": benchmark,
+        "points_note": points_note,
         "series": aligned,
         "metrics": metrics,
         "count": len(aligned),
+        "reason": None,
         "error": None,
     }
 
@@ -1485,7 +1644,7 @@ def get_run_asset_allocation_treemap(client: Any, run_id: str) -> dict[str, Any]
     raw_trades = trade_res.get("excursions") or []
 
     # Also fetch closed trades for full volume
-    ct_res = get_run_closed_trades(client, run_id, limit=2000)
+    ct_res = get_run_closed_trades(client, run_id, limit=2000, with_open_lots=False)
     trades = ct_res.get("trades") or []
 
     # Symbol-level aggregation
@@ -1562,79 +1721,52 @@ def get_run_asset_allocation_treemap(client: Any, run_id: str) -> dict[str, Any]
 
 
 def get_run_portfolio_exposure(client: Any, run_id: str) -> dict[str, Any]:
-    """Computes daily long/cash exposure ribbon and estimated strategy capacity."""
+    """The share of equity in stocks and in cash after each session's close, as the run recorded it.
+
+    One point per recorded session that carries an equity above 0 and its cash. A share is not
+    capped: borrowed cash puts stocks above 100%. A run with no session record has no points and
+    no summary figures (#1450).
+    """
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
 
-    snaps = get_run_day_snapshots(client, run_id)
-    snapshots = snaps.get("snapshots") or []
+    from sigmarail.features.backtest_report import account_exposure, v3_session_accounts
 
-    exposure_series = []
-    max_holdings = 0
-    avg_long_pct = 0.0
-
-    if snapshots:
-        for s in snapshots:
-            dt = s.get("date")
-            eq = float(s.get("portfolio_equity") or 100000.0)
-            holdings = s.get("holdings") or []
-            h_count = len(holdings)
-            if h_count > max_holdings:
-                max_holdings = h_count
-
-            long_val = sum(float(h.get("market_value") or (float(h.get("quantity") or 0.0) * float(h.get("price") or 0.0))) for h in holdings)
-            long_pct = min(150.0, max(0.0, (long_val / eq * 100.0) if eq > 0 else 0.0))
-            cash_val = max(0.0, eq - long_val)
-            cash_pct = max(0.0, 100.0 - long_pct)
-
-            exposure_series.append({
-                "date": dt,
-                "equity": round(eq, 2),
-                "long_value": round(long_val, 2),
-                "cash_value": round(cash_val, 2),
-                "long_pct": round(long_pct, 1),
-                "cash_pct": round(cash_pct, 1),
-                "holdings_count": h_count,
-            })
-    else:
-        # Fallback to equity curve
-        eq_res = get_run_equity_curve(client, run_id)
-        pts = eq_res.get("points") or []
-        for p in pts:
-            dt = p.get("t")
-            if dt and len(dt) >= 10:
-                dt = dt[:10]
-            eq = float(p.get("equity") or 100000.0)
-            exposure_series.append({
-                "date": dt,
-                "equity": round(eq, 2),
-                "long_value": round(eq * 0.85, 2),
-                "cash_value": round(eq * 0.15, 2),
-                "long_pct": 85.0,
-                "cash_pct": 15.0,
-                "holdings_count": 5,
-            })
-
-    if exposure_series:
-        avg_long_pct = sum(e["long_pct"] for e in exposure_series) / len(exposure_series)
-
-    # Strategy Capacity estimation: 2% of median ADTV across traded universe (typically $10M - $50M)
-    estimated_capacity_m = 25.0 if max_holdings > 0 else 5.0
+    series: list[dict[str, Any]] = []
+    shares: list[float] = []
+    for account in v3_session_accounts(client, run_id):
+        equity, cash = account["equity"], account["cash"]
+        share = account_exposure(equity, cash)
+        if share is None:
+            continue
+        shares.append(share)
+        series.append({
+            "date": account["session"],
+            "equity": round(equity, 2),
+            "long_value": round(equity - cash, 2),
+            "cash_value": round(cash, 2),
+            "long_pct": round(share * 100.0, 1),
+            "cash_pct": round((1.0 - share) * 100.0, 1),
+            "holdings_count": account["positions"],
+        })
 
     return {
         "run_id": run_id,
-        "series": exposure_series,
-        "count": len(exposure_series),
-        "max_holdings": max_holdings,
-        "avg_long_pct": round(avg_long_pct, 1),
-        "estimated_capacity_m": estimated_capacity_m,
+        "series": series,
+        "count": len(series),
+        "max_holdings": max((p["holdings_count"] for p in series if p["holdings_count"] is not None), default=None),
+        "avg_long_pct": round(sum(shares) / len(shares) * 100.0, 1) if shares else None,
         "error": None,
     }
 
 
 def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
-    """Calculates rolling Sharpe, Win Rate, Volatility, and Beta across 1M, 3M, 6M windows."""
+    """Calculates rolling Sharpe, Win Rate, Volatility, and Beta across 1M, 3M, 6M windows.
+
+    ``reason`` is the benchmark comparison's when that has nothing to serve, ``too_few_sessions``
+    when the run and SPY share fewer than 5 sessions, and None when the statistics are served.
+    """
     run_id = (run_id or "").strip()
     if not run_id:
         raise ValueError("run_id is required")
@@ -1648,6 +1780,7 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
             "windows": ["1M (21d)", "3M (63d)", "6M (126d)"],
             "metrics": {},
             "rolling_series": [],
+            "reason": bench_res.get("reason") or "too_few_sessions",
             # #598 review: say why, e.g. the benchmark wasn't available, not always "too short".
             "error": bench_res.get("error") or "Insufficient history for rolling statistics",
         }
@@ -1736,6 +1869,7 @@ def get_run_rolling_statistics(client: Any, run_id: str) -> dict[str, Any]:
         "summary_matrix": summary_matrix,
         "rolling_series": rolling_points,
         "count": len(rolling_points),
+        "reason": None,
         "error": None,
     }
 

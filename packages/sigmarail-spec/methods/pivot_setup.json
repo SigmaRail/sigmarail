@@ -3,7 +3,7 @@
   "version": 1,
   "id": "pivot_setup",
   "title": "Pivot breakout setup",
-  "summary": "An up insight with setup breakout and conviction = RS percentile when the close is within pivot_setup_band below the pivot (the highest high of the base), the base's range is at most pivot_setup_max_range and its volume is drying up (10-day below pivot_setup_dryup_max times the 50-day). For an order that rests at the pivot (pivot_buy_stop_limit).",
+  "summary": "Signals a breakout setup when a stock you don't hold closes within a set percentage below its pivot, the highest high of its base, while its range is tight and its 10-day volume is below a set multiple of its 50-day volume. Made for an order that waits at the pivot, such as \"Buy stop-limit at the pivot\".",
   "slots": [
     "alpha"
   ],

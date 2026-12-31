@@ -63,4 +63,7 @@ export const DateNotLoaded = story(pages.dateNotLoaded);
 export const StoppedTrading = story(pages.stoppedTrading);
 export const AllLoading = story(pages.allLoading);
 export const AllFailed = story(pages.allFailed);
+export const ListingFailed = story(pages.listingFailed);
+export const Delisted = story(pages.delisted);
+export const PreferredShare = story(pages.preferredShare);
 export const LongName = story(pages.longName);

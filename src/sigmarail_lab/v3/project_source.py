@@ -4,7 +4,8 @@ A project gets the version 3 package and what it reads, nothing else: ``sigmarai
 an empty package root, the generated ``sigmarail_spec`` subset and the config template, plus the
 two scripts a backtest runs from the project: the LEAN CLI wrapper, and the script that records
 the run, with the ``sigmarail_lab/models`` it imports. ``v3/lean_main.py`` is the project's
-``main.py``.
+``main.py``. A paper run also asks for its prices, so the price source is copied with the Alpaca
+module it imports (ADR 0156); the rest of ``sigmarail_lab/live`` is the runner's and stays out.
 """
 
 from __future__ import annotations
@@ -16,9 +17,9 @@ from pathlib import Path
 #: the backtest runner launches from the project (the LEAN CLI wrapper, the run recorder).
 LAB_PATHS = ("sigmarail_spec", "config.json.template", "scripts/lean_backtest_composite.py",
              "scripts/insert_strategy_run.py")
-#: Copied from ``src/sigmarail_lab/``: the empty package root, the version 3 package, and the run
-#: records ``scripts/insert_strategy_run.py`` imports.
-PACKAGE_PATHS = ("__init__.py", "v3", "models")
+#: Copied from ``src/sigmarail_lab/``: the empty package root, the version 3 package, the run
+#: records ``scripts/insert_strategy_run.py`` imports, and the paper price source.
+PACKAGE_PATHS = ("__init__.py", "v3", "models", "live/__init__.py", "live/alpaca.py", "live/minute_prices.py")
 ENTRY_POINT = "v3/lean_main.py"
 
 _IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store")

@@ -6,6 +6,8 @@ import { ConditionCountsRefused, fetchConditionCounts, type ConditionCounts, typ
 import { formatDate, formatNumber } from "../../lib/format";
 import { RANGE_PRESETS, clampWindow, presetWindow } from "../../lib/rangePresets";
 import { TryAgainButton } from "../TryAgainButton";
+import { cn } from "../../lib/utils";
+import { PROBLEM_LOOK } from "../ruleFieldPicker/FieldNotice";
 import { hasEmptySortKey, isLookBack, placeShows } from "./LookBackProblems";
 import { V3ConditionChart, type ConditionChartState, type ConditionSeries } from "./V3ConditionChart";
 import { useQueryCheck } from "./V3UniverseFunnel";
@@ -123,83 +125,91 @@ export function ChartPeriodLine({
     onChange({ start: w.from, end: w.to });
   };
   return (
-    <span data-testid="condition-charts-period" className="relative">
-      <button
-        type="button"
-        data-learn-pass=""
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-testid="condition-charts-period-button"
-        className="rounded hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-        onClick={() => setOpen((o) => !o)}
-      >
-        Charts: {periodText(period)}
-        {source ? `, ${SOURCE[source]}` : ""} <span aria-hidden="true">▾</span>
-      </button>
-      {outside ? <span> · {day(date)} is outside this period</span> : null}
-      {message ? (
-        <span data-testid="condition-charts-message" className={status.kind === "counting" ? "text-ink-faint" : "text-warn"}>
-          {" · "}
-          {message}{" "}
-          {status.kind === "refused" ? (
-            <button type="button" data-learn-pass="" className={linkButton} onClick={() => setOpen(true)}>
-              Choose a shorter period
-            </button>
-          ) : status.kind === "failed" ? (
-            <TryAgainButton inText data-learn-pass="" className={linkButton} onClick={onRetry} />
-          ) : null}
-        </span>
-      ) : null}
-      {open ? (
-        <span
-          role="dialog"
-          aria-label="Charts period"
-          data-testid="condition-charts-period-picker"
-          className="absolute left-0 top-full z-30 mt-1 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-1.5 rounded border border-line bg-surface p-2 shadow-md"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
-          }}
+    <>
+      <span data-testid="condition-charts-period" className="relative">
+        <button
+          type="button"
+          data-learn-pass=""
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          data-testid="condition-charts-period-button"
+          className="rounded hover:text-ink hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
+          onClick={() => setOpen((o) => !o)}
         >
-          {RANGE_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              data-learn-pass=""
-              className="h-7 rounded border border-line px-1.5 text-[11px] text-ink-muted hover:bg-surface-raised hover:text-ink"
-              onClick={() => {
-                const w = presetWindow(preset.id, period.end, preset.id === "MAX" ? floor : undefined);
-                if (w) choose(w.from, w.to);
-                setOpen(false);
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-          <label className="inline-flex items-center gap-1">
-            from
-            <input
-              type="date"
-              aria-label="Charts from"
-              className="rounded border border-line bg-background px-1 py-0.5 font-mono text-[11px] text-ink"
-              value={period.start}
-              max={period.end}
-              onChange={(event) => event.target.value && choose(event.target.value, period.end)}
-            />
-          </label>
-          <label className="inline-flex items-center gap-1">
-            to
-            <input
-              type="date"
-              aria-label="Charts to"
-              className="rounded border border-line bg-background px-1 py-0.5 font-mono text-[11px] text-ink"
-              value={period.end}
-              min={period.start}
-              onChange={(event) => event.target.value && choose(period.start, event.target.value)}
-            />
-          </label>
+          Charts: {periodText(period)}
+          {source ? `, ${SOURCE[source]}` : ""} <span aria-hidden="true">▾</span>
+        </button>
+        {outside ? <span> · {day(date)} is outside this period</span> : null}
+        {message && status.kind !== "waits" ? (
+          <span data-testid="condition-charts-message" className={status.kind === "counting" ? "text-ink-faint" : "text-warn"}>
+            {" · "}
+            {message}{" "}
+            {status.kind === "refused" ? (
+              <button type="button" data-learn-pass="" className={linkButton} onClick={() => setOpen(true)}>
+                Choose a shorter period
+              </button>
+            ) : status.kind === "failed" ? (
+              <TryAgainButton inText data-learn-pass="" className={linkButton} onClick={onRetry} />
+            ) : null}
+          </span>
+        ) : null}
+        {open ? (
+          <span
+            role="dialog"
+            aria-label="Charts period"
+            data-testid="condition-charts-period-picker"
+            className="absolute left-0 top-full z-30 mt-1 flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-1.5 rounded border border-line bg-surface p-2 shadow-md"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setOpen(false);
+            }}
+          >
+            {RANGE_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                data-learn-pass=""
+                className="h-7 rounded border border-line px-1.5 text-[11px] text-ink-muted hover:bg-surface-raised hover:text-ink"
+                onClick={() => {
+                  const w = presetWindow(preset.id, period.end, preset.id === "MAX" ? floor : undefined);
+                  if (w) choose(w.from, w.to);
+                  setOpen(false);
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+            <label className="inline-flex items-center gap-1">
+              from
+              <input
+                type="date"
+                aria-label="Charts from"
+                className="rounded border border-line bg-background px-1 py-0.5 font-mono text-[11px] text-ink"
+                value={period.start}
+                max={period.end}
+                onChange={(event) => event.target.value && choose(event.target.value, period.end)}
+              />
+            </label>
+            <label className="inline-flex items-center gap-1">
+              to
+              <input
+                type="date"
+                aria-label="Charts to"
+                className="rounded border border-line bg-background px-1 py-0.5 font-mono text-[11px] text-ink"
+                value={period.end}
+                min={period.start}
+                onChange={(event) => event.target.value && choose(period.start, event.target.value)}
+              />
+            </label>
+          </span>
+        ) : null}
+      </span>
+      {status.kind === "waits" ? (
+        // Below the line, clear of the period picker, which opens under the button.
+        <span data-testid="condition-charts-message" className={cn("mt-1 block", PROBLEM_LOOK)}>
+          {status.message}
         </span>
       ) : null}
-    </span>
+    </>
   );
 }
 

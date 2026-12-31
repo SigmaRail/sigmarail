@@ -31,6 +31,7 @@ const SUMMARY: StockSummary = {
   availabilityStatus: "latest_available",
   hasEarlierBars: true,
   names: { companyName: "Abcd Corp", exchange: "NASDAQ", sector: "Technology", industry: "Semiconductors" },
+  listing: { isdelisted: false, companysite: "https://abcd.example", secfilings: "https://www.sec.gov/abcd" },
   price: { close: 120, sma50d: 110.5, sma200d: 98.25, high52w: 150, low52w: 80, avgVol50d: 2_500_000, atr14Pct: 3.4, priceVs52wHigh: 80 },
   strength: { perf5d: 0.011, perf1m: -0.022, perf3m: 0.033, perf6m: 0.044, perf1y: 0, rsRating: 91, industryGroupRank: 12 },
   ratings: { technicalRating: 81, setupQualityRating: 71, growthRating: 61, overallScore: 0 },
@@ -199,6 +200,38 @@ test("a thinly traded stock's average volume never reads as zero", async () => {
   expect(table("Key facts")[1]).toEqual(["Average volume, 50 days", "30k"]);
 });
 
+const outsideLinks = () => screen.queryAllByRole("link", { name: /opens in a new tab/ }).map((link) => [link.textContent, link.getAttribute("href")]);
+const MARKET_LINKS = [
+  ["Yahoo Finance", "https://finance.yahoo.com/quote/ABCD/"],
+  ["TradingView", "https://www.tradingview.com/chart/?symbol=NASDAQ%3AABCD"],
+  ["Finviz", "https://finviz.com/quote.ashx?t=ABCD"],
+  ["StockAnalysis", "https://stockanalysis.com/stocks/abcd/"],
+];
+
+test("the header links to the stock's pages on other sites", async () => {
+  server({ first: [summary] });
+  open();
+  await loaded();
+  expect(outsideLinks()).toEqual([...MARKET_LINKS, ["Company website", "https://abcd.example"], ["SEC filings", "https://www.sec.gov/abcd"]]);
+});
+
+test("a listing that fails takes only its own links, and the name stays", async () => {
+  server({ first: [() => summary({ listing: null }, [{ message: "no", path: ["sigmarailStockSummary", "listing"] }])] });
+  open();
+  await loaded();
+  expect(outsideLinks()).toEqual(MARKET_LINKS);
+  expect(screen.getByText("The company website and SEC filings links did not load.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("ABCDAbcd Corp");
+  expect(screen.queryAllByRole("alert")).toEqual([]);
+});
+
+test("a delisted stock links only to its stored addresses", async () => {
+  server({ first: [() => summary({ listing: { isdelisted: true, companysite: null, secfilings: "https://www.sec.gov/abcd" } })] });
+  open();
+  await loaded();
+  expect(outsideLinks()).toEqual([["SEC filings", "https://www.sec.gov/abcd"]]);
+});
+
 test("a part that fails says so in its panels, the others stay, and Try again asks again", async () => {
   const failure = { message: "Couldn't load the valuation. It isn't unknown: the read failed. Try again.", path: ["sigmarailStockSummary", "valuation"] };
   server({ first: [() => summary({ valuation: null }, [failure]), summary] });
@@ -231,10 +264,11 @@ test("a request that fails as a whole gives the server's reason once, and Try ag
 });
 
 test("a ticker nobody knows, and one with no prices yet, each say which", async () => {
-  const none = { asOfDate: null, names: null, price: null, strength: null, ratings: null, valuation: null, growth: null, restated: null, ownership: null, quarters: null, years: null, bars: null, hasEarlierBars: null };
+  const none = { asOfDate: null, names: null, listing: null, price: null, strength: null, ratings: null, valuation: null, growth: null, restated: null, ownership: null, quarters: null, years: null, bars: null, hasEarlierBars: null };
   server({ first: [() => summary({ ...none, latestAvailableDate: null, availabilityStatus: "no_data" })] });
   const { unmount } = open();
   expect(await screen.findByText("SigmaRail has no stock with the ticker ABCD. Check the spelling, then try again.")).toBeInTheDocument();
+  expect(outsideLinks()).toEqual([]);
   unmount();
   server({ first: [() => summary({ ...none, requestedAsOfDate: "1999-01-04", availabilityStatus: "no_data_on_or_before_as_of" })] });
   open({ date: "1999-01-04" });

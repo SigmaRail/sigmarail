@@ -4,6 +4,7 @@ from sentry_sdk.integrations.logging import ignore_logger
 from sentry_sdk.scope import add_global_event_processor
 from rest_framework_simplejwt.exceptions import InvalidToken
 
+# These two only add to lists that a started library reads, so they need no DSN check.
 ignore_logger("graphql.execution.utils")
 
 
@@ -15,6 +16,9 @@ def processor(event, hint):
 
 
 def init(dsn, environment_name, traces_sample_rate):
+    # Without a DSN, init would still patch Django, logging and database calls, and report nothing.
+    if not dsn:
+        return
     sentry_sdk.init(
         dsn=dsn,
         integrations=[DjangoIntegration()],

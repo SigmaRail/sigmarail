@@ -29,7 +29,10 @@ from rest_framework.throttling import UserRateThrottle
 from openai import OpenAI
 
 from apps.multitenancy.models import Tenant, TenantMembership, user_has_permission, get_user_permissions_for_tenant
+from common.database import give_back_connections
+from .app_access import APP_CLAIM, disconnected_message
 from .authentication import TailscaleMCPGatewayAuthentication
+from .models import ConnectedApp
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +40,51 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 # Tool Name Normalization - Convert PascalCase to snake_case
 # ============================================================================
+
+
+# How long the MCP server may take to finish an answer once it has started one. httpx's own
+# timeout is per read, so it never ends a stream that is held open and sent keep-alive bytes.
+UPSTREAM_ANSWER_SECONDS = 60.0
+
+
+class _BoundedBody(httpx.SyncByteStream):
+    """An answer's body that raises ``httpx.ReadTimeout`` when it is still arriving at ``ends``."""
+
+    def __init__(self, body, request, ends: float):
+        self._body, self._request, self._ends = body, request, ends
+
+    def __iter__(self):
+        for chunk in self._body:
+            yield chunk
+            if time.monotonic() >= self._ends:
+                raise httpx.ReadTimeout("The MCP server did not finish its answer in time", request=self._request)
+
+    def close(self):
+        self._body.close()
+
+
+def _bound_answer(response):
+    response.stream = _BoundedBody(response.stream, response.request, time.monotonic() + UPSTREAM_ANSWER_SECONDS)
+
+
+def _give_back_database(request):
+    """Close this thread's database connections before it waits on the MCP server.
+
+    The wait can last ``UPSTREAM_ANSWER_SECONDS``, and the MCP server answers by calling this
+    backend again on a connection of its own.
+    """
+    give_back_connections()
+
+
+def upstream_client(timeout: float = 60.0) -> httpx.Client:
+    """The client for every request to the MCP server: one whose answer always ends, and whose
+    thread holds no database connection while it waits.
+
+    The MCP server answers some requests with an event stream that it keeps open. A view that read
+    such an answer never returned, so its thread and that thread's database connection were never
+    given back, until PostgreSQL had none left (#1254).
+    """
+    return httpx.Client(timeout=timeout, event_hooks={"request": [_give_back_database], "response": [_bound_answer]})
 
 
 def normalize_tool_name(tool_name: str) -> str:
@@ -99,6 +147,10 @@ def get_required_permission(tool_name: str) -> str | None:
     """
     normalized = normalize_tool_name(tool_name)
     return TOOL_PERMISSIONS.get(normalized)
+
+
+# Apollo's tool for a request the app writes itself, as {query, variables}.
+OWN_REQUEST_TOOL = "execute"
 
 
 def check_tool_permission(user, tenant, tool_name: str) -> tuple[bool, str | None]:
@@ -294,7 +346,7 @@ class MCPClient:
             payload["params"] = params
 
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with upstream_client() as client:
                 response = client.post(
                     f"{self.mcp_server_url}/mcp",
                     json=payload,
@@ -425,6 +477,11 @@ class MCPClient:
         Returns:
             (can_access, error_message)
         """
+        # Studio's assistant acts with the person's whole session, which no app permission limits,
+        # so it keeps to the named tools (ADR 0146).
+        if tool_name == OWN_REQUEST_TOOL:
+            return False, "The assistant in SigmaRail Studio can only use its named tools. Use one of them instead."
+
         if not self.user or not self.tenant:
             # No user/tenant context - allow (will be validated by GraphQL layer)
             return True, None
@@ -867,17 +924,9 @@ class MCPProxyView(APIView):
                 "X-AI-Agent-Request": "true",
             }
 
-            # The gateway assertion is not forwarded to other services. Mint
-            # a short-lived AppTension JWT for the already-authenticated user.
-            # Apollo and GraphQL continue to validate normal AppTension tokens.
-            if isinstance(request.auth, dict) and request.auth.get("gateway") is True:
-                from rest_framework_simplejwt.tokens import AccessToken
-
-                headers["Authorization"] = f"Bearer {AccessToken.for_user(request.user)}"
-
             # Forward Authorization header if present
             auth_header = request.headers.get("Authorization")
-            if auth_header and "Authorization" not in headers:
+            if auth_header:
                 headers["Authorization"] = auth_header
 
             for protocol_header in ("Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID"):
@@ -886,7 +935,7 @@ class MCPProxyView(APIView):
                     headers[protocol_header] = value
 
             # Make the request to MCP server
-            with httpx.Client(timeout=60.0) as client:
+            with upstream_client() as client:
                 response = client.post(
                     mcp_url,
                     json=mcp_request,
@@ -933,7 +982,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
 
     GLOBAL_MCP_TOOLS = {
         "get_current_user", "get_user_tenants", "get_notifications", "get_documents",
-        "introspect", "search",
+        "introspect", "search", "show_sigma_rail_panel_test",
     }
     TENANT_ARGUMENT_KEYS = ("tenantContext", "tenant_context", "tenantId", "tenant_id")
     MCP_INSTRUCTIONS = (
@@ -973,6 +1022,34 @@ class ChatGPTMCPProxyView(MCPProxyView):
             },
         }, status=status.HTTP_200_OK)
 
+    @staticmethod
+    def _client_name(mcp_request) -> str:
+        """What the app calls itself, at ``initialize`` or in a sessionless request's metadata."""
+        params = mcp_request.get("params")
+        if not isinstance(params, dict):
+            return ""
+        meta = params.get("_meta")
+        info = params.get("clientInfo") or (
+            meta.get("io.modelcontextprotocol/clientInfo") if isinstance(meta, dict) else None
+        )
+        if not isinstance(info, dict):
+            return ""
+        name = info.get("title") or info.get("name")
+        return " ".join(name.split())[:100] if isinstance(name, str) else ""
+
+    @staticmethod
+    def _app_token(user, app):
+        """A short-lived token for this person that names the app using it (ADR 0146 rule 2).
+
+        The gateway assertion is not forwarded to other services. Apollo passes this token on, and
+        GraphQL checks each field against the app it names.
+        """
+        from rest_framework_simplejwt.tokens import AccessToken
+
+        token = AccessToken.for_user(user)
+        token[APP_CLAIM] = app.pk
+        return token
+
     def _memberships(self, user):
         return list(
             TenantMembership.objects.filter(user=user, is_accepted=True)
@@ -1009,6 +1086,8 @@ class ChatGPTMCPProxyView(MCPProxyView):
         for key in self.TENANT_ARGUMENT_KEYS:
             if key in arguments:
                 return arguments[key]
+        if self._tool_name(mcp_request) == OWN_REQUEST_TOOL:
+            return self._own_variables(arguments).get("tenantId")
         nested_input = arguments.get("input")
         if isinstance(nested_input, dict):
             for key in self.TENANT_ARGUMENT_KEYS:
@@ -1033,6 +1112,10 @@ class ChatGPTMCPProxyView(MCPProxyView):
             return membership, None
         if len(memberships) == 1:
             return memberships[0], None
+        if tool_name == OWN_REQUEST_TOOL:
+            # An app's own request may need no tenant, or name it inside the request.
+            # GraphQL checks membership either way.
+            return None, None
         if not memberships:
             message = "This user has no accepted tenant memberships, so tenant-scoped tools are unavailable."
         else:
@@ -1041,6 +1124,30 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 "the chosen tenant ID as tenantContext."
             )
         return None, self._tenant_error(request.data.get("id"), message)
+
+    @staticmethod
+    def _own_variables(arguments) -> dict:
+        """The variables of an app's own request, which arrive as an object or as JSON text."""
+        variables = arguments.get("variables")
+        if isinstance(variables, str):
+            try:
+                variables = json.loads(variables)
+            except ValueError:
+                return {}
+        return variables if isinstance(variables, dict) else {}
+
+    def inject_tenant_id(self, data: dict, tenant_id: str) -> dict:
+        """As for a named tool, except that an app's own request takes it as a variable."""
+        if self._tool_name(data) != OWN_REQUEST_TOOL:
+            return super().inject_tenant_id(data, tenant_id)
+        arguments = data["params"].get("arguments")
+        if isinstance(arguments, dict):
+            variables = arguments.get("variables")
+            own = self._own_variables(arguments)
+            # Text that is not a JSON object is left as sent, so the app is told about its own mistake.
+            if own or not variables or isinstance(variables, dict) or str(variables).strip() in ("{}", "null"):
+                arguments["variables"] = {**own, "tenantId": tenant_id}
+        return data
 
     def _strip_tenant_context(self, mcp_request):
         if not isinstance(mcp_request, dict):
@@ -1056,14 +1163,60 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 nested_input.pop("tenant_context", None)
         return mcp_request
 
-    def _adapt_tool_list(self, response, request_method: str):
-        """Advertise tenantContext as a proxy-only selector and explain discovery."""
-        is_sse = response.headers.get("content-type", "").lower().startswith("text/event-stream")
+    # The same rule as the gateway's ``_app_query`` (packages/mcp-gateway/app.py).
+    PANEL_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+
+    @classmethod
+    def _panel_query(cls, query_string: str) -> str:
+        """The one query parameter passed on to the MCP server: the chat panel this address names.
+
+        The MCP server lists a panel only at an address that names it. The name is never decoded, so
+        an encoded one is dropped, and so are two names. Every other parameter is dropped as before.
+        """
+        names = [part[4:] for part in query_string.split("&") if part.startswith("app=")]
+        if len(names) != 1 or not cls.PANEL_NAME.fullmatch(names[0]):
+            return ""
+        return "?app=" + names[0]
+
+    #: Each chat panel and the one tool that opens it. The MCP server shows a panel only at an address
+    #: that names it, and there it serves only the panel's own tools. An address that names no panel
+    #: keeps every ordinary tool, and the proxy adds these to it (#1502).
+    PANEL_OPENING_TOOLS = {
+        "panel-test": "ShowSigmaRailPanelTest",
+        "strategy-change": "TrySigmaRailStrategyEdit",
+    }
+    #: Seconds without an answer before one request that adds panels to a list is given up.
+    PANEL_REQUEST_TIMEOUT = 3.0
+    #: No further request to add panels to a list starts after this many seconds.
+    PANEL_LIST_BUDGET = 5.0
+
+    @staticmethod
+    def _panel_resource_prefix(panel: str) -> str:
+        return f"ui://widget/{panel}#"
+
+    @classmethod
+    def _called_panel(cls, mcp_request) -> str | None:
+        """The panel whose address answers this request: its opening tool's call, or its resource's read."""
+        params = mcp_request.get("params")
+        if not isinstance(params, dict):
+            return None
+        method = mcp_request.get("method")
+        for panel, tool in cls.PANEL_OPENING_TOOLS.items():
+            if method == "tools/call" and params.get("name") == tool:
+                return panel
+            uri, prefix = params.get("uri"), cls._panel_resource_prefix(panel)
+            if method == "resources/read" and isinstance(uri, str) and uri.startswith(prefix):
+                return panel
+        return None
+
+    @staticmethod
+    def _read_payload(response) -> dict | None:
+        """The JSON-RPC message in a JSON or SSE body, or None when it can't be read."""
         try:
             payload = response.json()
         except ValueError:
             payload = None
-            if is_sse:
+            if response.headers.get("content-type", "").lower().startswith("text/event-stream"):
                 for line in response.content.decode("utf-8", errors="replace").splitlines():
                     if line.startswith("data:") and line[5:].strip():
                         try:
@@ -1071,9 +1224,127 @@ class ChatGPTMCPProxyView(MCPProxyView):
                         except json.JSONDecodeError:
                             continue
                         break
-            if payload is None:
+        return payload if isinstance(payload, dict) else None
+
+    @staticmethod
+    def _write_payload(response, payload: dict):
+        is_sse = response.headers.get("content-type", "").lower().startswith("text/event-stream")
+        encoded = json.dumps(payload, separators=(",", ":"))
+        response._content = (f"data: {encoded}\n\n" if is_sse else encoded).encode("utf-8")
+        response.headers["content-type"] = "text/event-stream" if is_sse else "application/json"
+        return response
+
+    def _rest_of_list(self, client, url, mcp_request, headers, key, cursor, deadline) -> list:
+        """The entries of a list from ``cursor`` (None: the first page) to its end.
+
+        Raises ``httpx.HTTPError`` or ``ValueError`` when any page fails or can't be read.
+        """
+        entries, seen = [], set()
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise ValueError("no time left")
+            params = mcp_request.get("params")
+            params = {k: v for k, v in params.items() if k != "cursor"} if isinstance(params, dict) else {}
+            if cursor is not None:
+                params["cursor"] = cursor
+            response = client.post(
+                url, json={**mcp_request, "params": params}, headers=headers,
+                timeout=min(self.PANEL_REQUEST_TIMEOUT, left),
+            )
+            if response.status_code >= 400:
+                raise ValueError(f"status {response.status_code}")
+            payload = self._read_payload(response)
+            result = payload.get("result") if payload else None
+            page = result.get(key) if isinstance(result, dict) else None
+            if not isinstance(page, list):
+                raise ValueError("no readable list")
+            entries += page
+            cursor = result.get("nextCursor")
+            if cursor is None:
+                return entries
+            if not isinstance(cursor, str) or cursor in seen:
+                raise ValueError("a list that does not end")
+            seen.add(cursor)
+
+    def _panel_entry(self, panel: str, key: str, entries: list) -> dict:
+        """The panel's opening tool, or its resource. The panel's other tools never open it."""
+        prefix = self._panel_resource_prefix(panel)
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            uri = entry.get("uri")
+            if key == "tools":
+                if entry.get("name") != self.PANEL_OPENING_TOOLS[panel]:
+                    continue
+                meta = entry.get("_meta")
+                ui = meta.get("ui") if isinstance(meta, dict) else None
+                uri = ui.get("resourceUri") if isinstance(ui, dict) else None
+            if isinstance(uri, str) and uri.startswith(prefix):
+                return entry
+        raise ValueError("the panel is not in its own list")
+
+    def _add_panels(self, client, url: str, mcp_request: dict, headers: dict, response):
+        """Add every panel to a plain ``tools/list`` or ``resources/list`` answer.
+
+        A panel that can't be read is left out and logged. The pages of the plain list are joined, so
+        that an entry on a later page is replaced and not repeated; when they can't be, the answer is
+        returned as it came. A request for a later page is answered without panels.
+        """
+        key = mcp_request["method"].partition("/")[0]
+        identity = "name" if key == "tools" else "uri"
+        params = mcp_request.get("params")
+        if isinstance(params, dict) and params.get("cursor") is not None:
+            return response
+        payload = self._read_payload(response)
+        result = payload.get("result") if payload else None
+        if not isinstance(result, dict) or not isinstance(result.get(key), list):
+            return response
+
+        deadline = time.monotonic() + self.PANEL_LIST_BUDGET
+        panels = {}
+        for panel in self.PANEL_OPENING_TOOLS:
+            try:
+                entries = self._rest_of_list(client, f"{url}?app={panel}", mcp_request, headers, key, None, deadline)
+                entry = self._panel_entry(panel, key, entries)
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Chat panel %s left out of %s/list: %s: %s", panel, key, type(error).__name__, error)
+                continue
+            panels[entry[identity]] = entry
+        if not panels:
+            return response
+        entries = result[key]
+        if result.get("nextCursor") is not None:
+            try:
+                entries = entries + self._rest_of_list(
+                    client, url, mcp_request, headers, key, result["nextCursor"], deadline
+                )
+            except (httpx.HTTPError, ValueError) as error:
+                logger.warning("Chat panels left out of %s/list: %s: %s", key, type(error).__name__, error)
                 return response
-        if not isinstance(payload, dict):
+            del result["nextCursor"]
+        merged = []
+        for entry in entries:
+            name = entry.get(identity) if isinstance(entry, dict) else None
+            # An ordinary tool of the same name gives way to the entry that opens the panel.
+            merged.append(panels.pop(name) if isinstance(name, str) and name in panels else entry)
+        result[key] = merged + list(panels.values())
+        return self._write_payload(response, payload)
+
+    @classmethod
+    def _tool_not_found(cls, response) -> bool:
+        """Whether the MCP server answered that this address does not hold the called tool, so nothing ran."""
+        payload = cls._read_payload(response) if response.status_code < 400 else None
+        error = payload.get("error") if payload else None
+        return (
+            isinstance(error, dict) and error.get("code") == -32602
+            and str(error.get("message", "")).endswith("not found")
+        )
+
+    def _adapt_tool_list(self, response, request_method: str):
+        """Advertise tenantContext as a proxy-only selector and explain discovery."""
+        payload = self._read_payload(response)
+        if payload is None:
             return response
         result = payload.get("result")
         if isinstance(result, dict) and request_method in {"initialize", "server/discover"}:
@@ -1116,10 +1387,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
                         input_schema["required"] = [
                             key for key in input_schema["required"] if key not in {"tenantId", "tenant_id"}
                         ]
-        encoded = json.dumps(payload, separators=(",", ":"))
-        response._content = (f"data: {encoded}\n\n" if is_sse else encoded).encode("utf-8")
-        response.headers["content-type"] = "text/event-stream" if is_sse else "application/json"
-        return response
+        return self._write_payload(response, payload)
 
     def post(self, request):
         try:
@@ -1139,6 +1407,13 @@ class ChatGPTMCPProxyView(MCPProxyView):
         # client instead of forwarding it twice.
         if method == "notifications/initialized":
             return HttpResponse(status=202)
+
+        app = ConnectedApp.seen(
+            request.user, (request.auth or {}).get("client_id", ""), self._client_name(mcp_request)
+        )
+        # GraphQL refuses a disconnected app too; this also covers the tools that never reach it.
+        if method == "tools/call" and app.disconnected_at is not None:
+            return self._tenant_error(mcp_request.get("id"), disconnected_message(app.label))
 
         memberships = self._memberships(request.user)
         tenant_membership, error_response = self._prepare_tenant_call(mcp_request, memberships, request)
@@ -1164,13 +1439,7 @@ class ChatGPTMCPProxyView(MCPProxyView):
         }
         if authorized_tenant_id:
             headers["X-Tenant-ID"] = authorized_tenant_id
-        if isinstance(request.auth, dict) and request.auth.get("gateway") is True:
-            from rest_framework_simplejwt.tokens import AccessToken
-            headers["Authorization"] = f"Bearer {AccessToken.for_user(request.user)}"
-        else:
-            auth_header = request.headers.get("Authorization")
-            if auth_header:
-                headers["Authorization"] = auth_header
+        headers["Authorization"] = f"Bearer {self._app_token(request.user, app)}"
         protocol_headers = ("Mcp-Protocol-Version", "Last-Event-ID") if method == "initialize" else (
             "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-ID"
         )
@@ -1197,16 +1466,26 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 if isinstance(mcp_name, str) and mcp_name:
                     headers["Mcp-Name"] = mcp_name
 
+        plain_url = f"{self.get_mcp_server_url()}/mcp"
+        named_panel = self._panel_query(request.META.get("QUERY_STRING", ""))
+        called_panel = None if named_panel else self._called_panel(mcp_request)
+        upstream_url = plain_url + (f"?app={called_panel}" if called_panel else named_panel)
         try:
-            with httpx.Client(timeout=60.0) as client:
-                upstream = client.post(f"{self.get_mcp_server_url()}/mcp", json=mcp_request, headers=headers)
+            with upstream_client() as client:
+                upstream = client.post(upstream_url, json=mcp_request, headers=headers)
+                if called_panel and method == "tools/call" and self._tool_not_found(upstream):
+                    # The list then shows the ordinary tool of this name, if there is one, so call that.
+                    logger.warning("Chat panel %s does not hold its opening tool", called_panel)
+                    upstream = client.post(plain_url, json=mcp_request, headers=headers)
+                if not named_panel and upstream.status_code < 400 and method in {"tools/list", "resources/list"}:
+                    upstream = self._add_panels(client, plain_url, mcp_request, headers, upstream)
                 if method == "initialize" and upstream.status_code < 400:
                     initialized_headers = dict(headers)
                     session_id = upstream.headers.get("Mcp-Session-Id")
                     if session_id:
                         initialized_headers["Mcp-Session-Id"] = session_id
                     initialized = client.post(
-                        f"{self.get_mcp_server_url()}/mcp",
+                        upstream_url,
                         json={"jsonrpc": "2.0", "method": "notifications/initialized"},
                         headers=initialized_headers,
                     )
@@ -1245,7 +1524,9 @@ class ChatGPTMCPProxyView(MCPProxyView):
                 if protocol_header in upstream.headers:
                     proxied[protocol_header] = upstream.headers[protocol_header]
             return proxied
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as error:
+            # Names the request that the MCP server left unanswered or unfinished (#1254).
+            logger.warning("Apollo MCP request timed out: method=%s %s", method, type(error).__name__)
             return Response(
                 {"error": "AI assistant request timed out. Please try again."},
                 status=status.HTTP_504_GATEWAY_TIMEOUT,
@@ -1363,6 +1644,8 @@ class MCPChatView(APIView):
                 completion_kwargs["tools"] = openai_tools
                 completion_kwargs["tool_choice"] = "auto"
 
+            # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+            give_back_connections()
             response = openai_client.chat.completions.create(**completion_kwargs)
             assistant_message = response.choices[0].message
 
@@ -1480,6 +1763,8 @@ class MCPChatView(APIView):
                 yield self._sse_event("status", {"message": "Processing data..."})
 
                 # Get next response
+                # The permission checks above read the database; the wait for OpenAI needs no connection (#1254).
+                give_back_connections()
                 response = openai_client.chat.completions.create(**completion_kwargs)
                 assistant_message = response.choices[0].message
 

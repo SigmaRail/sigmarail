@@ -354,6 +354,8 @@ SIGMARAIL_CLICKHOUSE_USER = env("SIGMARAIL_CLICKHOUSE_USER", default="").strip()
 SIGMARAIL_CLICKHOUSE_PASSWORD = env("SIGMARAIL_CLICKHOUSE_PASSWORD", default="")
 SIGMARAIL_CLICKHOUSE_DATABASE = env("SIGMARAIL_CLICKHOUSE_DATABASE", default="sigmarail").strip()
 SIGMARAIL_CLICKHOUSE_SECURE = env.bool("SIGMARAIL_CLICKHOUSE_SECURE", default=False)
+# The one workspace whose owner may read the stored brokerage accounts; unset, nobody may (issue 1659).
+SIGMARAIL_ACCOUNTS_TENANT_ID = env("SIGMARAIL_ACCOUNTS_TENANT_ID", default="").strip()
 # Heavy screen and universe queries stop after this many seconds and return a
 # clear error (#420). Keep it well under the frontend proxy's 60 s read timeout:
 # a preview can run its query and a tenure query back to back.
@@ -375,7 +377,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.IsAuthenticated",),
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "apps.users.authentication.JSONWebTokenCookieAuthentication",
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.users.authentication.PersonJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ),
     # Global throttle classes - applied to all DRF views unless overridden
@@ -592,6 +594,8 @@ GRAPHENE = {
         "common.graphql.security.SanitizeErrorsMiddleware",
         "common.middleware.SentryMiddleware",
         "apps.multitenancy.middleware.TenantUserRoleMiddleware",
+        # SECURITY: a connected app gets only the fields its person allowed (ADR 0146)
+        "apps.integrations.ai_assistant.app_access.ConnectedAppMiddleware",
     ],
 }
 

@@ -70,6 +70,9 @@ export type MeasureKey = keyof typeof MEASURES;
  */
 export const NOT_RECORDED_HOVER = "Not recorded for this run";
 
+/** The hover on an open lot's last close: the close in the run's final session record. */
+export const LAST_CLOSE_HOVER = "The last close the run recorded for this symbol.";
+
 /** What a screen reader says for a measure shown as the missing mark: a sentence, not "dash" (#1003). */
 export function notRecordedLabel(label: string): string {
   return `${label}: not recorded for this run`;

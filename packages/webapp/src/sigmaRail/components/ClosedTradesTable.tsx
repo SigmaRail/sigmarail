@@ -19,12 +19,19 @@ import { TickerLink } from "./TickerLink";
 import { Learnable } from "../learn/Learnable";
 import { PanelState, type PanelStatus } from "./PanelState";
 import { formatDate, formatDuration, formatMoney, formatNumber, formatPercent, MISSING, parseLeanDuration, plural } from "../lib/format";
-import { BEST_WHILE_OPEN, WORST_WHILE_OPEN } from "../lib/measures";
+import { BEST_WHILE_OPEN, LAST_CLOSE_HOVER, NOT_RECORDED_HOVER, WORST_WHILE_OPEN } from "../lib/measures";
+import { restatedLotWords, shareCount } from "../lib/splitWords";
+
+/** A figure of a lot held through a split: underlined, and its hover says what it was bought as (#1499). */
+function Restated({ lot, children }: { lot: ClosedTradeItem; children: string }) {
+  const words = restatedLotWords(lot);
+  return words ? <span className="underline decoration-dotted underline-offset-2" title={words}>{children}</span> : <>{children}</>;
+}
 
 type ViewTab = "closed" | "open";
 type SortKey = "time" | "symbol" | "profit_loss" | "return_pct" | "duration";
 type ClosedFilterMode = "all" | "wins" | "losses";
-type OpenFilterMode = "all" | "gains" | "drawdowns";
+type OpenFilterMode = "all" | "gains" | "drawdowns" | "unpriced";
 
 /**
  * What the open rows count (#598): purchase lots still held, not positions. A position built by
@@ -54,6 +61,39 @@ export function signedMoney(value: number): string {
 }
 
 const price = (v: number) => formatMoney(v, { digits: 2 });
+
+/** An open lot with a gain to show. One that can't be priced counts as neither in profit nor in drawdown. */
+export const lotPriced = (t: ClosedTradeItem): t is ClosedTradeItem & { profit_loss: number } => t.profit_loss != null;
+
+/** The date of an open lot's last close when it is older than the run's last session, else null. */
+export function olderCloseDay(t: ClosedTradeItem): string | null {
+  return t.current_price != null && t.current_price_on_last_session === false && t.current_price_session
+    ? formatDate(t.current_price_session)
+    : null;
+}
+
+/** What hovering an open lot's last close says: why it has none, or that its close is an older one. */
+export function lastCloseHover(t: ClosedTradeItem): string | undefined {
+  if (t.current_price == null) return t.current_price_reason ?? undefined;
+  const day = olderCloseDay(t);
+  return day ? `${LAST_CLOSE_HOVER} The run has no bar for it after ${day}.` : LAST_CLOSE_HOVER;
+}
+
+/** What hovering an open lot's missing gain or return says: the served reason, never the last close's own hover. */
+export function gainHover(t: ClosedTradeItem): string | undefined {
+  if (t.profit_loss != null && t.return_pct != null) return undefined;
+  return t.profit_loss_reason ?? (t.current_price == null ? t.current_price_reason ?? undefined : undefined);
+}
+
+/** The open lots' total: the priced lots' sum and how many aren't in it; a dash when none is priced. */
+export function openTotalWords(pricedSum: number, priced: number, unpriced: number): string {
+  if (!priced) return MISSING;
+  return unpriced ? `${signedMoney(pricedSum)} (${plural(unpriced, "lot")} not priced)` : signedMoney(pricedSum);
+}
+
+/** The colour of a gain or loss; neutral when it isn't known. */
+const gainColour = (value: number | null | undefined, gain: string, loss: string) =>
+  value == null ? "text-ink-muted" : value >= 0 ? gain : loss;
 /** The recorded day of a trade's time, as the page writes dates. The time is the fill's UTC time, whose date is the US session's. */
 const tradeDay = (time: string | null | undefined) => (time ? formatDate(time.slice(0, 10)) : MISSING);
 const tradeReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -67,13 +107,14 @@ const heldFor = (duration: string | undefined) => {
 function tradeValue(t: ClosedTradeItem, closed: boolean): string {
   const entry = `${t.direction} ${formatNumber(Math.abs(t.quantity))} ${t.symbol}, entry ${price(t.entry_price)} on ${tradeDay(t.entry_time)}`;
   if (!closed || t.exit_price == null) return entry;
-  return `${entry}, exit ${price(t.exit_price)}${t.exit_time ? ` on ${tradeDay(t.exit_time)}` : ""}, ${signedMoney(t.profit_loss)}`;
+  return `${entry}, exit ${price(t.exit_price)}${t.exit_time ? ` on ${tradeDay(t.exit_time)}` : ""}${t.profit_loss != null ? `, ${signedMoney(t.profit_loss)}` : ""}`;
 }
 
 export function ClosedTradesTable({
   trades,
   openTrades = [],
   total,
+  totalReason,
   openTotal,
   status,
   onSelectTrade,
@@ -81,7 +122,10 @@ export function ClosedTradesTable({
 }: {
   trades: ClosedTradeItem[];
   openTrades?: ClosedTradeItem[];
-  total?: number;
+  /** The run's closed-trade count; null when the run didn't record it (#1486): unknown, never 0. */
+  total?: number | null;
+  /** The served sentence that says why the count isn't known. */
+  totalReason?: string | null;
   openTotal?: number;
   /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
   status?: PanelStatus;
@@ -102,14 +146,17 @@ export function ClosedTradesTable({
 
   // Open metrics: each row is a purchase lot still held; a position can hold several (#598).
   const openPositions = useMemo(() => new Set(openTrades.map((t) => t.symbol)).size, [openTrades]);
-  const openGainCount = useMemo(() => openTrades.filter((t) => t.profit_loss >= 0).length, [openTrades]);
-  const openLossCount = useMemo(() => openTrades.filter((t) => t.profit_loss < 0).length, [openTrades]);
-  const totalOpenPnL = useMemo(
-    () => openTrades.reduce((acc, t) => acc + (t.profit_loss || 0), 0),
-    [openTrades]
-  );
+  // A lot that can't be priced is in neither count and adds nothing to the total (#1494).
+  const pricedLots = useMemo(() => openTrades.filter(lotPriced), [openTrades]);
+  const openGainCount = useMemo(() => pricedLots.filter((t) => t.profit_loss >= 0).length, [pricedLots]);
+  const openLossCount = pricedLots.length - openGainCount;
+  const openUnpricedCount = openTrades.length - pricedLots.length;
+  const totalOpenPnL = useMemo(() => pricedLots.reduce((acc, t) => acc + t.profit_loss, 0), [pricedLots]);
 
   const currentList = activeTab === "closed" ? trades : openTrades;
+  // #1486: an unknown count is not an empty log; the closed view says why in place of its table.
+  const countUnknown = total === null;
+  const closedNotRecorded = countUnknown && activeTab === "closed";
 
   const filtered = useMemo(() => {
     let list = [...currentList];
@@ -126,9 +173,11 @@ export function ClosedTradesTable({
       }
     } else {
       if (openFilterMode === "gains") {
-        list = list.filter((t) => t.profit_loss >= 0);
+        list = list.filter((t) => lotPriced(t) && t.profit_loss >= 0);
       } else if (openFilterMode === "drawdowns") {
-        list = list.filter((t) => t.profit_loss < 0);
+        list = list.filter((t) => lotPriced(t) && t.profit_loss < 0);
+      } else if (openFilterMode === "unpriced") {
+        list = list.filter((t) => !lotPriced(t));
       }
     }
 
@@ -141,6 +190,8 @@ export function ClosedTradesTable({
         vA = new Date(tA || 0).getTime() || 0;
         vB = new Date(tB || 0).getTime() || 0;
       }
+      // An unknown gain or return sorts last, whichever way the column runs.
+      if (vA == null || vB == null) return vA == null ? (vB == null ? 0 : 1) : -1;
       if (vA < vB) return sortDesc ? 1 : -1;
       if (vA > vB) return sortDesc ? -1 : 1;
       return 0;
@@ -166,7 +217,7 @@ export function ClosedTradesTable({
     );
   }
 
-  if (trades.length === 0 && openTrades.length === 0) {
+  if (trades.length === 0 && openTrades.length === 0 && !countUnknown) {
     return null;
   }
 
@@ -180,8 +231,12 @@ export function ClosedTradesTable({
             <TabsList className="h-9">
             <TabsTrigger value="closed" className="gap-1.5 px-3 text-xs">
               <span>Closed Trades</span>
-              <span className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint">
-                {total ?? trades.length}
+              <span
+                data-testid="closed-trades-count"
+                className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint"
+                title={countUnknown ? NOT_RECORDED_HOVER : undefined}
+              >
+                {countUnknown ? MISSING : total ?? trades.length}
               </span>
             </TabsTrigger>
 
@@ -199,7 +254,7 @@ export function ClosedTradesTable({
           </Tabs>
 
           {/* Subfilters */}
-          {activeTab === "closed" ? (
+          {activeTab === "closed" && !countUnknown ? (
             <div className="flex gap-1 rounded bg-surface-sunk p-0.5 text-[10px]">
               <Button
                 type="button"
@@ -236,8 +291,8 @@ export function ClosedTradesTable({
             </span>
           ) : null}
           {activeTab !== "closed" ? (
-            <div className="flex items-center gap-2">
-              <div className="flex gap-1 rounded bg-surface-sunk p-0.5 text-[10px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1 rounded bg-surface-sunk p-0.5 text-[10px]">
                 <Button
                   type="button"
                   onClick={() => setOpenFilterMode("all")}
@@ -265,12 +320,26 @@ export function ClosedTradesTable({
                 >
                   In drawdown ({openLossCount})
                 </Button>
+                {openUnpricedCount > 0 ? (
+                  <Button
+                    type="button"
+                    onClick={() => setOpenFilterMode("unpriced")}
+                    variant={openFilterMode === "unpriced" ? "secondary" : "ghost"}
+                    size="sm"
+                    className="h-8 px-2 text-xs text-ink-muted"
+                  >
+                    Not priced ({openUnpricedCount})
+                  </Button>
+                ) : null}
               </div>
 
               <div className="rounded border border-line bg-surface px-2 py-0.5 text-[10.5px]">
                 <span className="text-ink-muted">Unrealized profit/loss: </span>
-                <span className={`font-mono font-bold ${totalOpenPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                  {signedMoney(totalOpenPnL)}
+                <span
+                  data-testid="open-lots-total"
+                  className={`font-mono font-bold ${gainColour(pricedLots.length ? totalOpenPnL : null, "text-emerald-400", "text-rose-400")}`}
+                >
+                  {openTotalWords(totalOpenPnL, pricedLots.length, openUnpricedCount)}
                 </span>
               </div>
               <span data-testid="open-lots-words" className="text-[10.5px] text-ink-muted">
@@ -291,6 +360,12 @@ export function ClosedTradesTable({
         />
       </div>
 
+      {closedNotRecorded ? (
+        <p data-testid="closed-trades-not-recorded" className="mt-2 rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
+          {totalReason}
+        </p>
+      ) : (
+      <>
       {/* Trades Table */}
       <div className="mt-2 space-y-2 md:hidden">
         <div className="flex items-center gap-2">
@@ -320,11 +395,11 @@ export function ClosedTradesTable({
           const displayDate = activeTab === "closed"
             ? trade.exit_time?.slice(0, 10) || "—"
             : trade.entry_time?.slice(0, 10) || "—";
-          const isProfit = trade.profit_loss >= 0;
+          const gainClass = gainColour(trade.profit_loss, "text-emerald-500", "text-rose-500");
           const isLong = trade.direction.toLowerCase() === "buy" || trade.direction.toLowerCase() === "long";
-          const targetPx = activeTab === "closed"
-            ? trade.exit_price ?? 0
-            : trade.current_price ?? trade.exit_price ?? trade.entry_price;
+          // An open lot's price is its last close or nothing: never its entry price (#1494).
+          const targetPx = activeTab === "closed" ? trade.exit_price ?? 0 : trade.current_price ?? null;
+          const olderDay = activeTab === "closed" ? null : olderCloseDay(trade);
           const side = isLong ? "LONG" : "SHORT";
           return (
             <Learnable key={trade.id || index} topic="glossary:trade" id={`trade-card:${trade.symbol}`} value={tradeValue(trade, activeTab === "closed")}>
@@ -343,17 +418,22 @@ export function ClosedTradesTable({
                 <Badge variant={isLong ? "info" : "secondary"} className="shrink-0">{side}</Badge>
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                <span className="text-muted-foreground">{activeTab === "closed" ? "Exit price" : "Mark price"}</span>
-                <span className="text-right tabular-nums">{price(targetPx)}</span>
+                <span className="text-muted-foreground" title={activeTab === "closed" ? undefined : LAST_CLOSE_HOVER}>
+                  {activeTab === "closed" ? "Exit price" : "Last close"}
+                </span>
+                <span className="text-right tabular-nums" title={activeTab === "closed" ? undefined : lastCloseHover(trade)}>
+                  {targetPx == null ? MISSING : price(targetPx)}
+                  {olderDay ? <span className="text-muted-foreground"> {olderDay}</span> : null}
+                </span>
                 <span className="text-muted-foreground">Shares</span>
-                <span className="text-right tabular-nums">{formatNumber(trade.quantity)}</span>
+                <span className="text-right tabular-nums"><Restated lot={trade}>{shareCount(trade.quantity)}</Restated></span>
                 <span className="text-muted-foreground">Profit/loss</span>
-                <span className={`text-right font-semibold tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                  {signedMoney(trade.profit_loss)}
+                <span className={`text-right font-semibold tabular-nums ${gainClass}`} title={trade.profit_loss == null ? gainHover(trade) : undefined}>
+                  {trade.profit_loss == null ? MISSING : signedMoney(trade.profit_loss)}
                 </span>
                 <span className="text-muted-foreground">Return</span>
-                <span className={`text-right tabular-nums ${isProfit ? "text-emerald-500" : "text-rose-500"}`}>
-                  {tradeReturn(trade.return_pct)}
+                <span className={`text-right tabular-nums ${gainClass}`} title={trade.return_pct == null ? gainHover(trade) : undefined}>
+                  {trade.return_pct == null ? MISSING : tradeReturn(trade.return_pct)}
                 </span>
                 {activeTab === "closed" ? (
                   <>
@@ -399,8 +479,8 @@ export function ClosedTradesTable({
               <WorkspaceTableHead className="px-2 py-1.5">Side</WorkspaceTableHead>
               <WorkspaceTableHead className="px-2 py-1.5">Shares</WorkspaceTableHead>
               <WorkspaceTableHead className="px-2 py-1.5">Entry price</WorkspaceTableHead>
-              <WorkspaceTableHead className="px-2 py-1.5">
-                {activeTab === "closed" ? "Exit price" : "Mark price"}
+              <WorkspaceTableHead className="px-2 py-1.5" title={activeTab === "closed" ? undefined : LAST_CLOSE_HOVER}>
+                {activeTab === "closed" ? "Exit price" : "Last close"}
               </WorkspaceTableHead>
               <WorkspaceTableHead
                 className="cursor-pointer px-2 py-1.5 hover:text-ink"
@@ -437,14 +517,13 @@ export function ClosedTradesTable({
                 activeTab === "closed"
                   ? t.exit_time ? t.exit_time.slice(0, 10) : "—"
                   : t.entry_time ? t.entry_time.slice(0, 10) : "—";
-              const isProfit = t.profit_loss >= 0;
+              const gainClass = gainColour(t.profit_loss, "text-emerald-400", "text-rose-400");
               const isLong =
                 t.direction.toLowerCase() === "buy" ||
                 t.direction.toLowerCase() === "long";
-              const targetPx =
-                activeTab === "closed"
-                  ? t.exit_price ?? 0
-                  : t.current_price ?? t.exit_price ?? t.entry_price;
+              // An open lot's price is its last close or nothing: never its entry price (#1494).
+              const targetPx = activeTab === "closed" ? t.exit_price ?? 0 : t.current_price ?? null;
+              const olderDay = activeTab === "closed" ? null : olderCloseDay(t);
 
               return (
                 <Learnable key={t.id || idx} topic="glossary:trade" id={`trade:${t.symbol}`} value={tradeValue(t, activeTab === "closed")}>
@@ -475,27 +554,30 @@ export function ClosedTradesTable({
                     </span>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink-muted">
-                    {formatNumber(t.quantity)}
+                    <Restated lot={t}>{shareCount(t.quantity)}</Restated>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">
-                    {price(t.entry_price)}
-                  </WorkspaceTableCell>
-                  <WorkspaceTableCell className="px-2 py-1 tabular-nums text-ink">
-                    {price(targetPx)}
+                    <Restated lot={t}>{price(t.entry_price)}</Restated>
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
-                    className={`px-2 py-1 font-mono font-semibold tabular-nums ${
-                      isProfit ? "text-emerald-400" : "text-rose-400"
-                    }`}
+                    data-testid={activeTab === "closed" ? undefined : `open-lot-last-close-${t.id}`}
+                    className={`whitespace-nowrap px-2 py-1 tabular-nums ${targetPx == null ? "text-ink-muted" : "text-ink"}`}
+                    title={activeTab === "closed" ? undefined : lastCloseHover(t)}
                   >
-                    {signedMoney(t.profit_loss)}
+                    {targetPx == null ? MISSING : price(targetPx)}
+                    {olderDay ? <span className="text-[10px] text-ink-muted"> {olderDay}</span> : null}
                   </WorkspaceTableCell>
                   <WorkspaceTableCell
-                    className={`px-2 py-1 font-mono font-medium tabular-nums ${
-                      isProfit ? "text-emerald-400" : "text-rose-400"
-                    }`}
+                    className={`px-2 py-1 font-mono font-semibold tabular-nums ${gainClass}`}
+                    title={t.profit_loss == null ? gainHover(t) : undefined}
                   >
-                    {tradeReturn(t.return_pct)}
+                    {t.profit_loss == null ? MISSING : signedMoney(t.profit_loss)}
+                  </WorkspaceTableCell>
+                  <WorkspaceTableCell
+                    className={`px-2 py-1 font-mono font-medium tabular-nums ${gainClass}`}
+                    title={t.return_pct == null ? gainHover(t) : undefined}
+                  >
+                    {t.return_pct == null ? MISSING : tradeReturn(t.return_pct)}
                   </WorkspaceTableCell>
                   {activeTab === "closed" ? (
                     <>
@@ -540,6 +622,8 @@ export function ClosedTradesTable({
           </WorkspaceTableBody>
         </WorkspaceTable>
       </div>
+      </>
+      )}
     </section>
   );
 }

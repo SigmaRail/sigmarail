@@ -3,13 +3,13 @@
   "version": 1,
   "id": "leaders",
   "title": "Growth leaders universe",
-  "summary": "Common stocks and ADRs at $10 or more with at least min_dollar_vol average traded dollars over 50 days, in a trend template (close above the 50, 150 and 200-day averages, 50 > 150 > 200, the 200-day rising, at least low_mult above the 52-week low and within high_frac of the 52-week high), RS at least min_rs and a known sector; the top 200 by RS. Each condition is one line of the query's where. Its fields include the pivot, base range and volume fields the breakout methods read.",
+  "summary": "Common stocks and American depositary receipts at or above a minimum price and average dollar volume, in a long-term uptrend, with a relative strength rating at or above a minimum and a known sector. Keeps the 200 with the highest rating. Its query also returns the pivot, base range, volume, ATR and 21-day EMA fields that the other methods read.",
   "slots": [
     "universe"
   ],
   "verification": "unverified",
   "sources": [],
-  "differs_from_sources": "The trend template is written out as explicit conditions instead of the screener's minervini_tt_* flags, which have no documented definition. Top 200 is a literal limit.",
+  "differs_from_sources": "The uptrend is written out as separate conditions. The limit of 200 stocks is fixed in the query.",
   "requires": [],
   "reads_fields": [],
   "provides_fields": [

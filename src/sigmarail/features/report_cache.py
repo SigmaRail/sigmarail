@@ -109,11 +109,16 @@ def _directory() -> Path | None:
     return path
 
 
-def _entry(kind: str, run_id: str) -> Path | None:
-    directory = _directory()
-    if directory is None:
-        return None
-    return directory / f"{kind}-{hashlib.sha256(run_id.encode('utf-8')).hexdigest()}.json"
+def kept_at(kind: str, client: Any, run_id: Any, suffix: str) -> tuple[Path | None, str | None]:
+    """Where a run's copy of this kind is kept and the fingerprint it must carry; Nones when none is."""
+    try:
+        directory = _directory() if isinstance(run_id, str) and run_id.strip() else None
+        if directory is None:
+            return None, None
+        name = f"{kind}-{hashlib.sha256(run_id.encode('utf-8')).hexdigest()}{suffix}"
+        return directory / name, _run_fingerprint(client, run_id)
+    except Exception:  # noqa: BLE001 - the cache never stops a value from being built
+        return None, None
 
 
 def _still_holds(client: Any, stored: dict[str, Any], fingerprint: str) -> bool:
@@ -132,21 +137,18 @@ def _still_holds(client: Any, stored: dict[str, Any], fingerprint: str) -> bool:
 def cached(kind: str, client: Any, run_id: str, build: Callable[[Any, str], Any],
            keep: Callable[[Any], bool]) -> Any:
     """``build(client, run_id)``, served from the stored copy while its inputs are unchanged."""
+    path, fingerprint = kept_at(kind, client, run_id, ".json")
+    if path is None or fingerprint is None:
+        return build(client, run_id)
     try:
-        path = _entry(kind, run_id) if isinstance(run_id, str) and run_id.strip() else None
-        fingerprint = _run_fingerprint(client, run_id) if path is not None else None
-    except Exception:  # noqa: BLE001 - the cache never stops a report from being built
-        path = fingerprint = None
-    if path is not None:
-        try:
-            stored = json.loads(path.read_text(encoding="utf-8"))
-            if _still_holds(client, stored, fingerprint):
-                return stored["value"]
-        except Exception:  # noqa: BLE001 - a missing, unreadable or stale copy is rebuilt
-            pass
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if _still_holds(client, stored, fingerprint):
+            return stored["value"]
+    except Exception:  # noqa: BLE001 - a missing, unreadable or stale copy is rebuilt
+        pass
     recording = _Recording(client, run_id)
     value = build(recording, run_id)
-    if path is None or not keep(value):
+    if not keep(value):
         return value
     try:
         text = json.dumps({"fingerprint": fingerprint, "dependencies": recording.dependencies,

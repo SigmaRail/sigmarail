@@ -82,6 +82,48 @@ describe("slot profiles as Learn topics (#810)", () => {
   });
 });
 
+describe("back-quoted words in the slot help (#1436)", () => {
+  const slotTopics = Object.keys(content.topics).filter((id) => id.startsWith("slot:"));
+
+  function openTopic(id: string) {
+    let api: ReturnType<typeof useLearn> = null;
+    function Grab() {
+      api = useLearn();
+      return null;
+    }
+    const view = render(
+      <LearnProvider content={content} storage={null} initialEnabled>
+        <Grab />
+        <LearnSidecar />
+      </LearnProvider>,
+    );
+    act(() => api!.open(id));
+    return view;
+  }
+  const codeIn = (id: string) => [...screen.getByTestId(id).querySelectorAll("strong code")].map((code) => code.textContent);
+
+  it("Buy once, then let it run: the guard is in code type inside its bold sentence", () => {
+    openTopic("slot:portfolio.buy_once");
+    expect(codeIn("learn-definition")).toEqual(["not pos.is_open"]);
+  });
+
+  it("The attached stop: the order types are in code type inside their bold sentence", () => {
+    openTopic("slot:execution.attached_stop");
+    expect(codeIn("learn-definition")).toEqual(["stop", "stop_limit"]);
+  });
+
+  it("no topic of any slot shows a back quote", () => {
+    expect(new Set(slotTopics.map((id) => id.split(/[:.]/)[1]))).toEqual(new Set(SLOTS));
+    const quoted = slotTopics.filter((id) => {
+      const { container, unmount } = openTopic(id);
+      const shows = container.ownerDocument.body.textContent!.includes("`");
+      unmount();
+      return shows;
+    });
+    expect(quoted).toEqual([]);
+  });
+});
+
 describe("SpecText", () => {
   it("renders paragraphs, lists, bold, italic and code, and no HTML", () => {
     const { container } = render(

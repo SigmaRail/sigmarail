@@ -91,6 +91,8 @@ def list_backtest_runs(
     include_jobs: bool = True,
 ) -> dict[str, Any]:
     """List enriched backtest runs from ``strategy_runs`` and ``backtest_jobs``."""
+    from sigmarail.features.backtest_runs import unknown_alpha_beta
+
     limit = max(1, min(int(limit), 500))
     status_filter = (status or "").strip().lower() if status else None
     run_type_filter = (run_type or "").strip().lower() if run_type else None
@@ -187,7 +189,7 @@ def list_backtest_runs(
             pass
         rows = client.query(sql, parameters=params)
         for row in rows.result_rows:
-            d = dict(zip(rows.column_names, row))
+            d = unknown_alpha_beta(dict(zip(rows.column_names, row)))
             algo_json = d.pop("algorithm_json", None)
             # `strategy_algorithm_specs` stores no hash column — derive the spec's
             # current hash from the algorithm_json already selected above, via the

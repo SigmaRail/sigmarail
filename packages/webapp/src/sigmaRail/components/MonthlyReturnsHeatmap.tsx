@@ -50,10 +50,13 @@ function monthCell(val: number | undefined): string {
 export function MonthlyReturnsHeatmap({
   data,
   status,
+  showHeading = true,
 }: {
   data: MonthlyReturnsResponse | undefined;
   /** The data's load state (#1000): loading, failed or refused shows here; empty is drawn below. */
   status?: PanelStatus;
+  /** False where the page around it already names the section. */
+  showHeading?: boolean;
 }) {
   const years = useMemo(() => {
     if (!data?.years || data.years.length === 0) return [];
@@ -68,21 +71,28 @@ export function MonthlyReturnsHeatmap({
     );
   }
 
+  const heading = showHeading ? (
+    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Monthly returns</h3>
+  ) : null;
+
   if (!data || years.length === 0) {
     return (
-      <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Monthly returns data unavailable for this run.
-      </div>
+      <section className="mb-4">
+        {heading}
+        <PanelState
+          size="inline"
+          className="mt-2 rounded border border-line bg-surface p-4"
+          testId="monthly-returns-state"
+          status={{ kind: "empty", text: "Monthly returns aren't available for this run." }}
+        />
+      </section>
     );
   }
-
 
   return (
     <section className="mb-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-          Monthly returns
-        </h3>
+        {heading}
         <span className="text-[11px] text-ink-muted">
           Profitable months:{" "}
           <span className="font-semibold text-emerald-400">

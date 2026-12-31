@@ -90,6 +90,8 @@ export const Layout = ({ children }: LayoutProps) => {
       '/backtests',
       '/optimize',
       '/deploy',
+      '/dashboard',
+      '/accounts',
       '/monitor',
     ].some((path) => routePath === path || routePath.startsWith(`${path}/`));
   }, [pathname]);

@@ -9,7 +9,8 @@
 
 CREATE TABLE IF NOT EXISTS screener_ratings_daily
 (
-    `ticker` String COMMENT 'Stock ticker symbol',
+    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `ticker` String COMMENT 'The security''s current ticker, on every date',
     `date` Date COMMENT 'Trading date',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'ReplacingMergeTree version column',
     `technical_rating` Nullable(Float32) COMMENT 'From technical_ratings',
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS screener_ratings_daily
 )
 ENGINE = ReplacingMergeTree(lastupdated)
 PARTITION BY toYYYYMM(date)
-ORDER BY (ticker, date)
+ORDER BY (permaticker, date)
 SETTINGS index_granularity = 8192
 COMMENT 'L7 delivery_projection: ratings slice for daily_screener_v2 (Episode A2 M2)';
 
@@ -66,6 +67,7 @@ COMMENT 'L7 delivery_projection: ratings slice for daily_screener_v2 (Episode A2
 DROP VIEW IF EXISTS xform_screener_ratings_daily;
 
 CREATE VIEW IF NOT EXISTS xform_screener_ratings_daily (
+    `permaticker`,
     `ticker`,
     `date`,
     `lastupdated`,
@@ -102,9 +104,10 @@ CREATE VIEW IF NOT EXISTS xform_screener_ratings_daily (
     `volume_ratio_score`,
     `obv_score`
 )
-COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating","market_regime_signals_daily"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_ratings":["growth_rating","valuation_rating","health_rating","profitability_rating","dividend_rating","high_growth_momentum_rating","fundamental_composite","weinstein_score","oneil_score","minervini_score","overall_score","classification","screen_eps_yearly","screen_eps_quarterly","screen_revenue_yearly","screen_revenue_quarterly","screen_combo_yearly","screen_combo_quarterly","screens_passed","has_vcp_setup","has_vcp_breakout","is_leading_industry","is_stage_2_advancing"],"technical_ratings":["technical_rating","setup_quality_rating","technical_composite"],"accumulation_distribution_rating":["volume_score","pocket_pivot_score","volume_ratio_score","obv_score","accumulation_distribution_rating"],"market_regime_signals_daily":["weekly_allocation_fraction"]}}'
+COMMENT '{"order":122,"target":"screener_ratings_daily","sources":["screener_ratings","technical_ratings","accumulation_distribution_rating","market_regime_signals_daily","admitted_tickers"],"chunk_size":"1w","grain":"date","lookback":0,"lookahead_sessions":0,"benchmarks":[],"reads":{"screener_ratings":["growth_rating","valuation_rating","health_rating","profitability_rating","dividend_rating","high_growth_momentum_rating","fundamental_composite","weinstein_score","oneil_score","minervini_score","overall_score","classification","screen_eps_yearly","screen_eps_quarterly","screen_revenue_yearly","screen_revenue_quarterly","screen_combo_yearly","screen_combo_quarterly","screens_passed","has_vcp_setup","has_vcp_breakout","is_leading_industry","is_stage_2_advancing"],"technical_ratings":["technical_rating","setup_quality_rating","technical_composite"],"accumulation_distribution_rating":["volume_score","pocket_pivot_score","volume_ratio_score","obv_score","accumulation_distribution_rating"],"market_regime_signals_daily":["weekly_allocation_fraction"],"admitted_tickers":["permaticker","ticker"]}}'
 AS
 SELECT
+    t.permaticker AS permaticker,
     sr.ticker AS ticker,
     sr.date AS date,
     now() AS lastupdated,
@@ -151,4 +154,5 @@ LEFT JOIN accumulation_distribution_rating AS adr FINAL
 LEFT JOIN market_regime_signals_daily AS mrs FINAL
     ON sr.date = mrs.date
    AND mrs.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String}
+INNER JOIN admitted_tickers AS t ON sr.ticker = t.ticker
 WHERE sr.date BETWEEN {chunk_start_date:String} AND {chunk_end_date:String};

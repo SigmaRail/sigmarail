@@ -137,7 +137,7 @@ def test_the_rest_run_list_serves_a_completed_runs_first_save_and_a_job_row_none
         {"run_id": "before-history", "ir_id": "leaders", "ir_content_hash": OLD, "status": "done"},
     ], "total": 2}
     with patch("apps.sigmarail_bridge.backtest_runs.list_backtest_runs", return_value=completed):
-        runs = list_workspace_backtest_runs(setup.tenant, client=None)["runs"]
+        runs = list_workspace_backtest_runs(setup.tenant, client=None, user=setup.user)["runs"]
 
     by_id = {r["run_id"]: r for r in runs}
     assert by_id["first-version"]["ir_content_saved_at"] == "2026-12-01T14:30:05+00:00"

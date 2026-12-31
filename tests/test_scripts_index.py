@@ -83,3 +83,34 @@ def test_status_reports_the_work_folder_containers_jobs_and_hold_and_changes_not
     assert "python -m sigmarail.populate --mode prod" in result.stdout
     assert "2026-01-01T00:00:00Z rebuild" in result.stdout
     assert set(log.read_text().splitlines()) <= {"docker ps", "docker exec", "gh pr"}
+
+
+def test_status_lists_a_job_running_in_the_rebuild_container(tmp_path: Path):
+    work = tmp_path / "work"
+    (work / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPTS / "status.sh", work / "scripts" / "status.sh")
+    subprocess.run(["git", "init", "-q", "-b", "staging"], cwd=work, check=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # Only the rebuild service has a container, and only that container has a job.
+    (bin_dir / "docker").write_text("""#!/usr/bin/env bash
+case "$1" in
+  ps) [[ "$*" == *service=data-rebuild* ]] && echo rebuild-1 ;;
+  exec) [[ "$2" == rebuild-1 ]] && echo "${@: -1} 9 python -m sigmarail.populate --mode prod --metrics" ;;
+esac
+exit 0
+""")
+    (bin_dir / "docker").chmod(0o755)
+
+    result = subprocess.run(
+        ["bash", str(work / "scripts" / "status.sh")], capture_output=True, text=True,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path),
+             "SIGMARAIL_DATA_UPDATER_HOLD": str(tmp_path / "no-hold")},
+    )
+
+    lines = result.stdout.splitlines()
+    start = lines.index("Running data jobs (service, pid, command)")
+    assert lines[start + 1:start + 3] == [
+        "  data-rebuild 9 python -m sigmarail.populate --mode prod --metrics",
+        "Updater hold",
+    ]

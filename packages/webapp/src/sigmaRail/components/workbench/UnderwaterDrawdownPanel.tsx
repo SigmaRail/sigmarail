@@ -25,6 +25,8 @@ import { useQuery } from "@tanstack/react-query";
 import { runDrawdownsQuery } from "../../lib/runDetailQueries";
 import { formatDate, formatDuration, formatMoney, formatPercent } from "../../lib/format";
 import { measureLabel, useMeasureTerms } from "../../lib/measures";
+import { PanelState, panelStatus } from "../PanelState";
+import { PointsNote } from "../PointsNote";
 
 /** A drawdown is a size: one decimal, no sign (#1003). */
 const depth = (fraction: number) => formatPercent(fraction, { sign: "none" });
@@ -39,8 +41,16 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
 
   const series = query.data?.series ?? [];
   const episodes = query.data?.episodes ?? [];
-  const maxDrawdown = query.data?.max_drawdown ?? 0;
-  const currentDrawdown = query.data?.current_drawdown ?? 0;
+  const maxDrawdown = query.data?.max_drawdown;
+  const currentDrawdown = query.data?.current_drawdown;
+  const status = panelStatus(query, {
+    what: "the drawdowns",
+    empty: (answer) =>
+      answer.series.length === 0
+        ? { text: "Drawdowns can't be calculated because this run's equity history isn't available." }
+        : null,
+  });
+  const ready = status.kind === "ready";
   const terms = useMeasureTerms();
 
   const chartData = useMemo(() => {
@@ -92,29 +102,23 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
           <span className="text-[13px] font-bold text-ink">
             Drawdowns and recoveries
           </span>
-          <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-rose-400">
-            {measureLabel("max_drawdown", terms ?? {})} {depth(maxDrawdown)}
-          </span>
-          <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10.5px] text-ink-muted">
-            Now {depth(currentDrawdown)} below the peak
-          </span>
+          {ready && maxDrawdown != null ? (
+            <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-rose-400">
+              {measureLabel("max_drawdown", terms ?? {})} {depth(maxDrawdown)}
+            </span>
+          ) : null}
+          {ready && currentDrawdown != null ? (
+            <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10.5px] text-ink-muted">
+              Now {depth(currentDrawdown)} below the peak
+            </span>
+          ) : null}
         </div>
       </div>
 
       {/* Underwater Area Chart */}
       <div className="p-3 border-b border-line">
-        {query.isLoading ? (
-          <div className="flex h-36 items-center justify-center text-[12px] text-ink-muted">
-            Calculating drawdown timeseries…
-          </div>
-        ) : query.isError ? (
-          <div className="flex h-36 items-center justify-center text-[12px] text-danger">
-            {(query.error as Error).message}
-          </div>
-        ) : !chartData || series.length === 0 ? (
-          <div className="flex h-36 items-center justify-center text-[12px] text-ink-muted">
-            No drawdown data available.
-          </div>
+        {!ready || !chartData ? (
+          <PanelState size="inline" className="min-h-[6rem] justify-center" testId="drawdowns-state" status={status} />
         ) : (
           <div className="relative">
             {/* Hover Legend Line */}
@@ -220,11 +224,13 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                 );
               })}
             </svg>
+            <PointsNote note={query.data?.points_note} />
           </div>
         )}
       </div>
 
       {/* Worst Drawdowns Table */}
+      {ready ? (
       <div className="p-3 bg-surface-sunk/30">
         <div className="text-[11px] font-bold text-ink pb-2">
           Worst drawdowns
@@ -278,6 +284,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
           </div>
         )}
       </div>
+      ) : null}
     </div>
   );
 }

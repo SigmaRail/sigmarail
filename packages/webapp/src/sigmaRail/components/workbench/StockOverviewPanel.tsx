@@ -13,31 +13,19 @@ function valueOf(source: Record<string, unknown>, key: string): number | null {
   return null;
 }
 
-function pct(value: number | null): string {
-  if (value === null) return MISSING;
-  const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return formatPercent(normalized / 100, { sign: "always" });
+// Each figure is written by the unit it is served in, never by its size (#1465): `perf_5d`,
+// `eps_last_surprise_pct` and the `mrt_` ratios are fractions; `atr_14_pct` is a percent.
+function pctLevel(percent: number | null): string {
+  return formatPercent(percent === null ? null : percent / 100);
 }
 
-function pctChange(value: number | null): string {
-  return formatPercent(value === null ? null : value / 100, { sign: "always" });
+function pctChange(percent: number | null): string {
+  return formatPercent(percent === null ? null : percent / 100, { sign: "always" });
 }
 
 /** Market cap as the payload carries it: `as_of_kpis.marketcap` is in USD millions (daily_valuation). */
 export function formatMarketCap(usdMillions: number | null): string {
   return formatCompactMoney(usdMillions === null ? null : usdMillions * 1e6);
-}
-
-function changePct(value: number | null): string {
-  if (value === null) return MISSING;
-  const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return formatPercent(normalized / 100, { sign: "always" });
-}
-
-function plainPct(value: number | null): string {
-  if (value === null) return "—";
-  const normalized = Math.abs(value) <= 1.5 ? value * 100 : value;
-  return formatPercent(normalized / 100);
 }
 
 function shortSales(value: number | null): string {
@@ -82,10 +70,10 @@ export function StockOverviewPanel({
   const fundamentals = [
     ["TTM EPS", formatMoney(valueOf(kpis, "mrt_epsdil"), { digits: 2 })],
     // Levels, not changes: no "+" (#1003 step 7).
-    ["ROE", plainPct(valueOf(kpis, "mrt_roe"))],
-    ["ROIC", plainPct(valueOf(kpis, "mrt_roic"))],
-    ["Net margin", plainPct(valueOf(kpis, "mrt_netmargin"))],
-    ["Gross margin", plainPct(valueOf(kpis, "mrt_grossmargin"))],
+    ["ROE", formatPercent(valueOf(kpis, "mrt_roe"))],
+    ["ROIC", formatPercent(valueOf(kpis, "mrt_roic"))],
+    ["Net margin", formatPercent(valueOf(kpis, "mrt_netmargin"))],
+    ["Gross margin", formatPercent(valueOf(kpis, "mrt_grossmargin"))],
     ["Liabilities to equity", formatNumber(valueOf(kpis, "mrq_de"), { digits: 2 })],
     ["P/E", formatNumber(valueOf(kpis, "pe"), { digits: 1 })],
     ["P/S", formatNumber(valueOf(kpis, "ps"), { digits: 1 })],
@@ -104,14 +92,14 @@ export function StockOverviewPanel({
             <div className="min-w-0">
               {metric("Price", formatMoney(close, { digits: 2 }))}
               <div className={change === null ? "" : change > 0 ? "text-emerald-500" : change < 0 ? "text-rose-500" : ""}>
-                {metric("5-day change", changePct(change))}
+                {metric("5-day change", formatPercent(change, { sign: "always" }))}
               </div>
               {metric("Avg volume (50d)", formatVolume(valueOf(kpis, "avg_vol_50d")))}
               {metric("Market cap", formatMarketCap(valueOf(kpis, "marketcap")))}
               <div className={off52wHigh === null ? "" : off52wHigh < 0 ? "text-rose-500" : "text-emerald-500"}>
-                {metric("From 52-week high", changePct(off52wHigh))}
+                {metric("From 52-week high", pctChange(off52wHigh))}
               </div>
-              {metric("ATR", plainPct(valueOf(kpis, "atr_14_pct")))}
+              {metric("ATR", pctLevel(valueOf(kpis, "atr_14_pct")))}
             </div>
           </div>
           <div>
@@ -122,7 +110,7 @@ export function StockOverviewPanel({
               {metric("Setup", valueOf(kpis, "setup_quality_rating")?.toFixed(0) ?? "—")}
               {metric("Growth", valueOf(kpis, "growth_rating")?.toFixed(0) ?? "—")}
               {metric("Overall", valueOf(kpis, "overall_score")?.toFixed(0) ?? "—")}
-              {metric("EPS surprise", pct(valueOf(kpis, "eps_last_surprise_pct_display") ?? valueOf(kpis, "eps_last_surprise_pct")))}
+              {metric("EPS surprise", formatPercent(valueOf(kpis, "eps_last_surprise_pct"), { sign: "always" }))}
             </div>
           </div>
           <div>

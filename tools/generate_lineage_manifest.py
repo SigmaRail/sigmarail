@@ -21,7 +21,12 @@ RAW_SCHEMA_FILE = "01-schema-data-tables.sql"
 #: mapping is a reference source beside the provider tables.
 GATE_SCHEMA_FILE = "011-schema-admitted_tickers.sql"
 GATE_RELATIONS = {"admitted_tickers": ["tickers", "security_type_map", "actions"]}
-REFERENCE_SOURCES = {"security_type_map": GATE_SCHEMA_FILE}
+REFERENCE_SOURCES = {
+    "security_type_map": GATE_SCHEMA_FILE,
+    "checked_actions": "216-schema-checked_actions.sql",  # recorded by sigmarail-exact-returns (#1682)
+}
+#: A plain view that transforms name as a source: it stands for the table it reads.
+SOURCE_VIEWS = {"checked_action_steps": "checked_actions"}
 
 CORE_OUTPUTS = [
     "screener_price_tech_daily",
@@ -35,13 +40,16 @@ ADDITIONAL_SHARADAR_OUTPUTS = [
     "breadth_mcclellan_daily",  # McClellan series per universe (ADR 0130)
     "ema_daily",  # EMA state table (ADR 0124)
     "ema_weekly",  # EMA state table (ADR 0124)
+    "daily_total_return",  # exact returns (#1682), on hold
     "daily_valuation",  # the stock summary reads it (ADR 0069); no transform does since #983
     "factor_residuals",
     "group_strength_daily",
     "sata_score",
+    "screener_core_daily",  # price screener component (#1682), on hold
     "screener_factor_daily",
     "screener_forecast_models_daily",
     "screener_forward_returns_daily",
+    "screener_split_prices_daily",  # price screener component (#1682), on hold
     "screener_vcp_pivot_daily",
     "sector_factor_residuals_daily",
     "ticker_rvab_daily",
@@ -433,10 +441,14 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
                 actual_sources = [
                     source for source in actual_sources if source != target and source not in WORK_RELATIONS
                 ]
+                # A view declares the gate as itself, or as the tables behind it (ADR 0135 rules 1 and 12).
+                gates = {source for source in config.get("sources") or [] if source in GATE_RELATIONS}
                 actual_sources = sorted({
-                    read for source in actual_sources for read in GATE_RELATIONS.get(source, [source])
+                    read for source in actual_sources
+                    for read in ([source] if source in gates else GATE_RELATIONS.get(source, [source]))
                 })
-                declared_sources = list(config.get("sources") or [])
+                actual_sources = sorted({SOURCE_VIEWS.get(source, source) for source in actual_sources})
+                declared_sources = [SOURCE_VIEWS.get(source, source) for source in config.get("sources") or []]
                 if set(actual_sources) != set(declared_sources):
                     raise ValueError(
                         f"Transform source metadata differs from SQL for {target}: "
@@ -470,7 +482,10 @@ def _load_objects() -> tuple[set[str], dict[str, dict[str, Any]], dict[str, Path
     for target, config in transforms.items():
         tables[target] = {
             "kind": "derived",
-            "direct_inputs": list(config.get("sources") or []),
+            "direct_inputs": list(dict.fromkeys(
+                SOURCE_VIEWS.get(read, read)
+                for source in config.get("sources") or [] for read in GATE_RELATIONS.get(source, [source])
+            )),
             "sharadar_roots": [],
             "path": transform_paths[target],
         }
@@ -531,6 +546,10 @@ def main() -> int:
                 column["classification"] = "operational_metadata"
                 column["lineage_roots"] = []
                 column["lineage_method"] = "written by the populate run that inserted the row (ADR 0068 rule 10)"
+            elif column["name"] == "is_deleted":
+                column["classification"] = "operational_metadata"
+                column["lineage_roots"] = []
+                column["lineage_method"] = "1 on the marker that hides a key the transform no longer returns (#1682)"
             elif entry["kind"] == "sharadar_source":
                 column["classification"] = "sharadar_source"
                 column["lineage_roots"] = [name]

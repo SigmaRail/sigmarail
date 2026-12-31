@@ -26,8 +26,14 @@ export function OptimizerRunsTable({
 }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [filterConstraintsOnly, setFilterConstraintsOnly] = useState(false);
-  const [sortKey, setSortKey] = useState<keyof OptimizerRunPoint>("sharpe_ratio");
-  const [sortAsc, setSortAsc] = useState(false);
+  const [chosenSortKey, setSortKey] = useState<keyof OptimizerRunPoint>("sharpe_ratio");
+  const [chosenSortAsc, setSortAsc] = useState(false);
+
+  // With no score in the sweep there is no Stability column, so nothing can stay sorted by it.
+  const hasStability = points.some((p) => p.stability_score != null);
+  const sortGone = chosenSortKey === "stability_score" && !hasStability;
+  const sortKey = sortGone ? "sharpe_ratio" : chosenSortKey;
+  const sortAsc = sortGone ? false : chosenSortAsc;
 
   function toggleSelectAll() {
     if (selectedIds.size === points.length) {
@@ -50,6 +56,10 @@ export function OptimizerRunsTable({
   const sortedPoints = [...points]
     .filter((p) => (filterConstraintsOnly ? p.passes_constraints ?? true : true))
     .sort((a, b) => {
+      if (sortKey === "stability_score" && (a.stability_score == null || b.stability_score == null)) {
+        // A run without a score goes last in both directions.
+        return Number(a.stability_score == null) - Number(b.stability_score == null);
+      }
       const va = Number(a[sortKey] ?? 0);
       const vb = Number(b[sortKey] ?? 0);
       return sortAsc ? va - vb : vb - va;
@@ -125,9 +135,11 @@ export function OptimizerRunsTable({
               <WorkspaceTableHead className="cursor-pointer px-2 py-1.5 hover:text-ink" onClick={() => handleSort("max_drawdown")}>
                 Drawdown {sortKey === "max_drawdown" ? (sortAsc ? "▲" : "▼") : ""}
               </WorkspaceTableHead>
-              <WorkspaceTableHead className="cursor-pointer px-2 py-1.5 hover:text-ink" onClick={() => handleSort("stability_score")}>
-                Stability {sortKey === "stability_score" ? (sortAsc ? "▲" : "▼") : ""}
-              </WorkspaceTableHead>
+              {hasStability ? (
+                <WorkspaceTableHead className="cursor-pointer px-2 py-1.5 hover:text-ink" onClick={() => handleSort("stability_score")}>
+                  Stability {sortKey === "stability_score" ? (sortAsc ? "▲" : "▼") : ""}
+                </WorkspaceTableHead>
+              ) : null}
               <WorkspaceTableHead className="px-2 py-1.5">Constraints</WorkspaceTableHead>
             </WorkspaceTableRow>
           </WorkspaceTableHeader>
@@ -171,13 +183,19 @@ export function OptimizerRunsTable({
                   <WorkspaceTableCell className="px-2 py-1.5 text-rose-400">
                     {formatPercent(Math.abs(pt.max_drawdown))}
                   </WorkspaceTableCell>
-                  <WorkspaceTableCell className="px-2 py-1.5">
-                    <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
-                      (pt.stability_score ?? 1.0) >= 0.7 ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
-                    }`}>
-                      {formatPercent(pt.stability_score ?? 1.0, { digits: 0 })}
-                    </span>
-                  </WorkspaceTableCell>
+                  {hasStability ? (
+                    <WorkspaceTableCell className="px-2 py-1.5">
+                      {pt.stability_score == null ? (
+                        <span className="text-ink-muted">Not available</span>
+                      ) : (
+                        <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
+                          pt.stability_score >= 0.7 ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
+                        }`}>
+                          {formatPercent(pt.stability_score, { digits: 0 })}
+                        </span>
+                      )}
+                    </WorkspaceTableCell>
+                  ) : null}
                   <WorkspaceTableCell className="px-2 py-1.5">
                     {passes ? (
                       <span className="text-emerald-400 font-bold text-[10px]">✓ PASS</span>

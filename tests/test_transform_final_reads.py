@@ -24,6 +24,10 @@ REVIEWED_WITHOUT_FINAL = {
         "each ticker's latest snapshot before the chunk is argMax by (date, lastupdated)",
     ("176-schema-screener_price_tech_daily.sql", "security_type_map"):
         "max(mapping_version) is unaffected by duplicates",
+    ("214-schema-screener_core_daily.sql", "ticker_classification_daily"):
+        "each ticker's latest snapshot before the chunk is argMax by (date, lastupdated)",
+    ("214-schema-screener_core_daily.sql", "security_type_map"):
+        "max(mapping_version) is unaffected by duplicates",
     ("205-schema-ticker_classification_daily.sql", "daily_metrics"): "max(date) is unaffected by duplicates",
     ("205-schema-ticker_classification_daily.sql", "ticker_classification_daily"):
         "DISTINCT date and the set of seeded tickers are unaffected by duplicates",

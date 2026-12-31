@@ -1,4 +1,5 @@
-# Sourced by scripts/data-updater.sh and scripts/data-dev.sh; expects REPO_ROOT.
+# Sourced by scripts/data-updater.sh, scripts/data-dev.sh, scripts/data-rebuild.sh and
+# scripts/paper-runner.sh; expects REPO_ROOT.
 # The settings Docker Compose needs for the data containers, the check that their route to
 # ClickHouse runs, and the Keychain reads that hand them their secrets. Compose grants the
 # secrets only as files under /run/secrets.
@@ -14,7 +15,7 @@ export SIGMARAIL_MARKETPARQUET_DIR="${SIGMARAIL_MARKETPARQUET_DIR:-$WORKSPACE_RO
 export SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS="${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-$EMPTY_JSON}"
 export SIGMARAIL_WORKSPACE_ROOT="$WORKSPACE_ROOT"
 
-# A data container reaches ClickHouse through the clickhouse-route service (#1269) unless
+# A data container, or the paper runner, reaches ClickHouse through the clickhouse-route service (#1269) unless
 # SIGMARAIL_CLICKHOUSE_ADDR names another address. Each script starts one service only, so the
 # route has to be running already. Compose is asked for the address, because the override may
 # come from this shell or from Compose's own .env file.
@@ -22,7 +23,7 @@ export SIGMARAIL_WORKSPACE_ROOT="$WORKSPACE_ROOT"
 refuse_without_route() {
   local config route
   config="$("$1" config "$2")"
-  grep -Eq '^ *SIGMARAIL_DATABASE_HOST: "?clickhouse-route"?$' <<<"$config" || return 0
+  grep -Eq '^ *SIGMARAIL_(DATABASE|CLICKHOUSE)_HOST: "?clickhouse-route"?$' <<<"$config" || return 0
   # status=running: a route in a crash loop is listed too, as restarting.
   route="$(docker ps -q --filter status=running \
       --filter label=com.docker.compose.project=sigmarail \

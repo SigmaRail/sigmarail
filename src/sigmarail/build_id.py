@@ -14,6 +14,8 @@ import time
 
 #: The column on every transform target.
 BUILD_ID_COLUMN = "build_id"
+#: The deletion marker of a table whose rows are replaced by inserts (:mod:`sigmarail.replace_rows`).
+MARKER_COLUMN = "is_deleted"
 
 #: The value of a row that no populate run wrote (the column's default).
 NO_BUILD = 0

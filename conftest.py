@@ -83,6 +83,7 @@ def sigmarail_synthetic_dataset(pytestconfig):
         return
 
     from sigmarail.testing import generate_synthetic_dataset
+    from sigmarail.testing.db_snapshot import build_env
 
     # ClickHouse changes ownership of its bind mount to its service account.
     # Cleanup is best-effort because CI uses a disposable runner and the mount
@@ -101,16 +102,7 @@ def sigmarail_synthetic_dataset(pytestconfig):
     generated_env = {
         "SIGMARAIL_TEST_FIXTURE_DIR": str(fixture_dir),
         "SIGMARAIL_TEST_SYNTHETIC_MANIFEST": str(fixture_dir / "synthetic-manifest.json"),
-        "SIGMARAIL_TEST_POPULATE_START": "2021-01-01",
-        "SIGMARAIL_TEST_POPULATE_END": manifest["end_date"],
-        # Ephemeral CI containers are discarded after the session; do not spend
-        # the populate command's production-oriented 300s waiting for background
-        # merges between every synthetic transform.
-        "SIGMARAIL_POPULATE_MERGE_WAIT_SEC": "0",
-        "SIGMARAIL_POPULATE_INTER_CHUNK_SLEEP_SEC": "0",
-        # The synthetic dataset is about 45 symbols; production-sized weekly and
-        # monthly chunks turned the baseline build into thousands of inserts.
-        "SIGMARAIL_POPULATE_CHUNK_SIZE": os.environ.get("SIGMARAIL_POPULATE_CHUNK_SIZE", "12m"),
+        **build_env(manifest["end_date"]),
     }
     previous_generated = {key: os.environ.get(key) for key in generated_env}
     os.environ.update(generated_env)

@@ -48,6 +48,7 @@ describe("mergeDocuments (design section 6.4)", () => {
       expect.arrayContaining([
         "merge-different-rules.json",
         "merge-edit-delete.json",
+        "merge-named-order.json",
         "merge-params-both.json",
         "merge-regime-added.json",
         "merge-regime-both.json",
@@ -62,6 +63,18 @@ describe("mergeDocuments (design section 6.4)", () => {
     const result = mergeDocuments(fixture.base, fixture.mine, fixture.theirs);
     expect(result.conflicts.map((c) => c.key)).toEqual(fixture.expected.conflicts);
     expect(result.document).toEqual(fixture.expected.document);
+  });
+
+  it("keeps a param, a def and a rule named order, with each side's edit (#1511)", () => {
+    const f = read<MergeFixture>(join(FIXTURES, "merge-named-order.json"));
+    const { document, conflicts } = mergeDocuments(f.base, f.mine, f.theirs);
+    expect(conflicts).toEqual([]);
+    expect(document.params.order).toEqual({ type: "number", value: 95, min: 50, max: 99 }); // mine: 90 → 95
+    expect(document.defs.order).toMatchObject({ type: "gt" }); // theirs: gte → gt
+    expect(document.alpha.rules.map((r) => [r.id, r.label])).toEqual([
+      ["a1", "Long while rated high enough and above the 200-day average"],
+      ["order", "Mine: long above the order parameter"],
+    ]);
   });
 
   it("sees a regime edit as the regime item (ADR 0033)", () => {

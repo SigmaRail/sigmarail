@@ -26,6 +26,18 @@ def _dates_as_text(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def unknown_alpha_beta(summary: Any) -> Any:
+    """A run's stored metrics with ``alpha`` and ``beta`` unknown (``None``), where it has them.
+
+    What is stored is LEAN's own Alpha and Beta, which read 0 on runs that had a benchmark
+    (#1238). The run report's figures are another calculation, made from the recorded sessions
+    (``benchmark_statistics``), so the stored ones are never served.
+    """
+    if not isinstance(summary, dict):
+        return summary
+    return {key: None if key in ("alpha", "beta") else value for key, value in summary.items()}
+
+
 def list_backtest_runs(
     client: Any,
     run_ids: Iterable[str] | None = None,
@@ -90,7 +102,7 @@ def list_backtest_runs(
     runs: list[dict[str, Any]] = []
     seen: set[str] = set()
     for values in result.result_rows:
-        row = dict(zip(result.column_names, values))
+        row = unknown_alpha_beta(dict(zip(result.column_names, values)))
         run_id = str(row.get("run_id") or "")
         if run_id and run_id in seen:
             continue
@@ -100,4 +112,4 @@ def list_backtest_runs(
     return {"runs": runs, "total": total}
 
 
-__all__ = ["list_backtest_runs"]
+__all__ = ["list_backtest_runs", "unknown_alpha_beta"]

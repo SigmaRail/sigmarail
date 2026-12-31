@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 
 import { formatDate, formatMoney, MISSING } from "../../lib/format";
 
+import { OutsideLinks } from "../OutsideLinks";
+
 import { CUE, Explain } from "./figures";
-import type { Header, Session } from "./types";
+import type { Header, Links, Session } from "./types";
 import { EXPLAIN, HEADER, sessionGap } from "./words";
 
 const SessionDate = ({ date }: { date: string }) => <span className="ml-auto whitespace-nowrap text-[13px] tabular-nums text-ink-muted">{formatDate(date)}</span>;
@@ -16,6 +18,7 @@ export function SnapshotHeader({
   date,
   session,
   header,
+  links,
   earlierDate,
   loading,
   narrow,
@@ -29,6 +32,8 @@ export function SnapshotHeader({
   date: string;
   session: Session | null;
   header: Header | null;
+  /** Null when there is no page to show for the ticker. */
+  links: Links | null;
   /** The names are today's, so on an earlier session the page says they may have been different. */
   earlierDate: boolean;
   /** The lines still to come keep their height, so nothing below moves when they arrive. */
@@ -71,6 +76,7 @@ export function SnapshotHeader({
       ) : loading ? (
         <div className="text-[13px]">&nbsp;</div>
       ) : null}
+      {links ? <OutsideLinks ticker={ticker} exchange={links.exchange} listing={links.listing} /> : null}
       {boxesBeside ? null : <Boxes ticker={ticker} date={date} onTicker={onTicker} onDate={onDate} spread />}
       {gap ? (
         <p role="status" className="text-right text-[13px] text-ink">

@@ -3,13 +3,13 @@
   "version": 1,
   "id": "ema21_trail",
   "title": "21-day EMA trail",
-  "summary": "Exits on a close below the 21-day EMA after ema21_trail_min_sessions sessions, while the position is below ema21_trail_until_r R.",
+  "summary": "Sells the position when it closes below its 21-day EMA, after a minimum holding time and while its gain is below a set multiple of R. An unknown gain counts as 0 R.",
   "slots": [
     "risk"
   ],
   "verification": "unverified",
   "sources": [],
-  "differs_from_sources": "The companion 50-day trail for bigger winners isn't in the catalog: its usual form needs a 50-day EMA (#269).",
+  "differs_from_sources": "The companion 50-day trail for bigger winners isn't in the catalog.",
   "requires": [],
   "reads_fields": [
     "close",

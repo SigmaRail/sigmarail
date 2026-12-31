@@ -195,7 +195,7 @@ export const RUN_REPORT: BacktestReport = {
 
 const trade = (t: Partial<ClosedTradeItem> & Pick<ClosedTradeItem, "id" | "symbol" | "entry_time" | "entry_price" | "quantity" | "profit_loss" | "return_pct">): ClosedTradeItem => ({
   direction: "Long",
-  is_win: t.profit_loss >= 0,
+  is_win: t.profit_loss == null ? null : t.profit_loss >= 0,
   status: t.exit_time ? "CLOSED" : "OPEN",
   ...t,
 });

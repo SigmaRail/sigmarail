@@ -14,6 +14,7 @@ Living design documents. Each states its status and the revision it describes. D
 | [strategy-expression-architecture.md](strategy-expression-architecture.md) | Historical analysis | expressions, metrics, queries, rules, slots, runs, MCP surface |
 | [strategy-editing.md](strategy-editing.md) | Accepted | saving, edit operations, merging, save history, admission of incomplete strategies (ADR 0026, 0027) |
 | [slot-authoring.md](slot-authoring.md) | Accepted; partly deferred by 0064 | slot jobs, structured conditions, funnels and ticker checks, requirements, method library, authoring help (ADR 0054) |
+| [chat-panels.md](chat-panels.md) | Plan; only panel 1 is decided | panels drawn in the chat from MCP tools: which are worth building, in what order, and what stays in Studio (ADR 0144) |
 | [spy-buy-and-hold-trace.md](spy-buy-and-hold-trace.md) | Analysis | SPY buy-and-hold traced through the current code |
 | [reference/spy-buy-and-hold.md](reference/spy-buy-and-hold.md) | Accepted | SPY expected results; acceptance test for the slot framework |
 | [reference/liquid-universe.md](reference/liquid-universe.md) | Accepted | screening, price basis, missing history, incomplete-strategy rejection |

@@ -8,14 +8,15 @@ import re
 import pytest
 
 from tests.support.fundamentals_local import SCHEMA, SF1_DDL, fill, needs_local, rows, sf1_row
+from tests.support.old_key import keyed_text
 from tests.support.ticker_gate import gate_sql
 
 AS_REPORTED = {"arq": "10-schema-arq.sql", "ary": "11-schema-ary.sql", "art": "174-schema-art.sql"}
 GATE_SOURCES = ["tickers", "security_type_map", "actions"]  # the ticker gate's own sources (ADR 0135)
 
 
-def _config(file_name: str) -> dict:
-    text = (SCHEMA / file_name).read_text(encoding="utf-8")
+def _config(file_name: str, text: str | None = None) -> dict:
+    text = text or (SCHEMA / file_name).read_text(encoding="utf-8")
     return json.loads(re.search(r"COMMENT '(\{.*\})'\nAS", text).group(1))
 
 
@@ -382,7 +383,8 @@ def test_art_derived_a_missing_quarter_leaves_its_comparisons_unknown():
 # --- rule 5: the restated ranks keep today's calendar-period values --------------
 
 TICKERS_DDL = (
-    "CREATE TABLE tickers (`table` String, ticker String, name String DEFAULT ticker, sector String, industry String, "
+    "CREATE TABLE tickers (`table` String, ticker String, permaticker String DEFAULT concat('id-', ticker), "
+    "name String DEFAULT ticker, sector String, industry String, "
     "category String DEFAULT '', siccode String DEFAULT '', lastupdated DateTime DEFAULT now()) "
     "ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (`table`, ticker);\n" + gate_sql(admit_all=True) +
     "INSERT INTO tickers (`table`, ticker, sector, industry) VALUES "
@@ -614,23 +616,27 @@ RESTATED = "15-schema-daily_fundamentals_restated.sql"
 ART_RATINGS_INPUTS = {"art_roe", "art_currentratio", "art_grossmargin", "art_netmargin"}
 
 
-def _table_columns(file_name, table):
-    text = (SCHEMA / file_name).read_text(encoding="utf-8")
+def _table_columns(file_name, table, text=None):
+    text = text or (SCHEMA / file_name).read_text(encoding="utf-8")
     body = text[text.index(f"CREATE TABLE IF NOT EXISTS {table}\n"):]
     return re.findall(r"^    `(\w+)` ", body[: body.index("\n)\n")], re.M)
 
 
-def test_the_delivery_reads_each_column_from_exactly_one_of_the_two_tables():
+@pytest.mark.parametrize("key, looked_up", [("ticker", {}), ("permaticker", {"admitted_tickers": ["permaticker", "ticker"]})])
+def test_the_delivery_reads_each_column_from_exactly_one_of_the_two_tables(key, looked_up):
+    text = keyed_text("screener_fundamentals_daily", key)
+    assert f"\nORDER BY ({key}, date)\n" in text
     pit = set(_table_columns(DAILY, "daily_fundamentals")) - {"build_id"}
     restated = set(_table_columns(RESTATED, "daily_fundamentals_restated")) - {"build_id"}
     keys = {"ticker", "date", "lastupdated"}
     assert len(restated - keys) == 90
     assert not (pit & restated) - keys
-    delivered = set(_table_columns(DELIVERY, "screener_fundamentals_daily")) - {"build_id"}
+    delivered = set(_table_columns(DELIVERY, "screener_fundamentals_daily", text)) - {"build_id"}
     # Every column of both tables is delivered, the six facts with them; the ratings' ART inputs are not (ADR 0106).
-    assert delivered == (pit - ART_RATINGS_INPUTS) | restated
-    config = _config(DELIVERY)
-    reads = config["reads"]
+    # The new key adds its own column, looked up by ticker in the gate, and nothing else.
+    assert delivered == (pit - ART_RATINGS_INPUTS) | restated | {key}
+    reads = dict(_config(DELIVERY, text)["reads"])
+    assert {t: reads.pop(t) for t in list(reads) if t == "admitted_tickers"} == looked_up
     assert set(reads) == {"daily_fundamentals", "daily_fundamentals_restated"}
     assert set(reads["daily_fundamentals"]) == pit - keys - ART_RATINGS_INPUTS
     assert set(reads["daily_fundamentals_restated"]) == restated - keys
@@ -647,7 +653,8 @@ def _create_tables(*file_names):
 
 
 @needs_local
-def test_the_restated_table_and_the_delivery_run_together():
+@pytest.mark.parametrize("key, value", [("ticker", "AAPL"), ("permaticker", "id-AAPL")])
+def test_the_restated_table_and_the_delivery_run_together(key, value):
     setup = [
         SF1_DDL, DAILY_METRICS_DDL, TICKERS_DDL.replace("'AAA'", "'AAPL'", 1), _sessions("AAPL", ["2024-11-01", "2024-11-04"]),
         *_create_tables("12-schema-mrq.sql", "13-schema-mrt.sql", "14-schema-mry.sql",
@@ -659,12 +666,12 @@ def test_the_restated_table_and_the_delivery_run_together():
         fill(ARQ_DERIVED), fill(ARY_DERIVED), fill(ART_DERIVED),
         fill("172-schema-ary_derived_restated.sql"), fill("173-schema-art_derived_restated.sql"),
         fill(DAILY), fill(RESTATED),
-        fill(DELIVERY),
+        fill(DELIVERY, text=keyed_text("screener_fundamentals_daily", key)),
     ]
-    got = rows(setup, "SELECT date, arq_revenue, arq_datekey, mrt_roe, sector, art_capex_to_ocf_industry_rank "
+    got = rows(setup, f"SELECT {key}, date, arq_revenue, arq_datekey, mrt_roe, sector, art_capex_to_ocf_industry_rank "
                       "FROM screener_fundamentals_daily FINAL ORDER BY date")
     # The restated MRT value shows from its period end, as before; the ARQ filing from the session after it.
     assert got == [
-        ("2024-11-01", "\\N", "\\N", "1.5", "Tech", "0"),
-        ("2024-11-04", "94.9", "2024-11-01", "1.5", "Tech", "0"),
+        (value, "2024-11-01", "\\N", "\\N", "1.5", "Tech", "0"),
+        (value, "2024-11-04", "94.9", "2024-11-01", "1.5", "Tech", "0"),
     ]

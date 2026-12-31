@@ -34,7 +34,7 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 1. **Author and save** in Studio or the MCP → GraphQL → `strategy_store` in the backend, which checks the document with the Spec and stores a revision ([system-architecture.md](system-architecture.md) §3).
 2. **Check and compile.** The Spec validates the document and refuses what the runtime can't run ([0080](../adr/0080-validate-refuses-what-the-runtime-cannot-run.md)).
-3. **Capture.** The backtest worker builds the run's inputs from ClickHouse (`sigmarail.v3_capture`) and a hashed run package ([0014](../adr/0014-run-input-capture.md)) with explicit run settings and costs ([0007](../adr/0007-explicit-run-settings.md), [0046](../adr/0046-cost-expressions.md)).
+3. **Capture.** The backtest worker builds the run's inputs from ClickHouse (`sigmarail.v3_capture`) as one file per date ([0159](../adr/0159-a-backtest-reads-one-file-per-date.md)), and a hashed run package ([0014](../adr/0014-run-input-capture.md)) with explicit run settings and costs ([0007](../adr/0007-explicit-run-settings.md), [0046](../adr/0046-cost-expressions.md)).
 4. **Run on LEAN.** The worker starts the LEAN container. Inside it, the Python v3 runtime (`src/sigmarail_lab/v3`: `lean_algorithm.py`, `runtime.py`, `state.py`) runs the five slots at each decision and places orders through LEAN; SigmaRail's own fill model fills them on daily bars.
 5. **Run record.** The runtime writes one session record per run (`v3_sessions`, the file `sigmarail-v3-sessions.json`): per decision, slot and ticker, the rule trace, the state values read, allocation statuses, orders and fills ([0061](../adr/0061-run-facts-and-tab-readers.md), [0084](../adr/0084-orders-name-their-rules.md)). Total return, max drawdown and win rate are LEAN's statistics ([0089](../adr/0089-report-metrics.md)); assumed-fill counts and setup-trade win rates are SigmaRail's own.
 6. **Readers.** The backend projects the record into run facts, and one GraphQL reader (`runFacts`) is meant to serve Studio and the MCP alike, so both show the same numbers (0061 rule 4). It is partly built: Studio's view doesn't use it yet (#330, #331).
@@ -51,7 +51,7 @@ Every slot also reads `param`, `def`, `mkt` and `regime` (`rules/slots.py`). Whe
 
 ## 3. The map
 
-**Records.** [`docs/adr/README.md`](../adr/README.md) is the index: each row says what to read it for and whether it is built. [contracts.md](contracts.md) lists each contract surface, its source of truth, its records and the known gaps. [principles.md](principles.md) is the owner's; only the owner changes it. Read only the records the index lists for your area. Accepted records bind; a build that conflicts with one stops and reports.
+**Records.** [`docs/adr/README.md`](../adr/README.md) is the index: each row says what to read it for. Open issues say what is not built yet. [contracts.md](contracts.md) lists each contract surface, its source of truth, its records and the known gaps. [principles.md](principles.md) is the owner's; only the owner changes it. Read only the records the index lists for your area. Accepted records bind; a build that conflicts with one stops and reports.
 
 **Change rules** ([0066](../adr/0066-contract-changes-and-principles.md)): adding to a surface needs an accepted record with an M3-path Need; removing, renaming or redefining needs the owner's yes, quoted; a build never reopens an accepted record.
 
@@ -72,12 +72,12 @@ Paths in the Spec's `SOURCES` list stay with their area, but a change to one ref
 
 1. **Owner direction** reaches the Lead (on an issue or in the Lead's session). The Lead routes it to the owning role within minutes.
 2. **Queue.** The Lead puts each candidate through the scope-critic ([0063](../adr/0063-scope-gate.md)), the spec-checker when it touches a contract, and the product designer in spec mode when a person will see it ("Done when").
-3. **Design record,** if a contract changes: the Architect writes one record, checks it with one spec-checker and one scope-critic, and the Lead accepts it (0065 rule 8) or sends it to the owner (0066).
-4. **Goal.** The Lead claims the goal's first issue (`scripts/agent-board.py claim`), switches the work folder `~/FinanceProjects/sigmarail` to the goal branch, and briefs each area developer on its part.
+3. **Design,** if a contract changes or a choice is costly to reverse: the Architect writes the proposal on the issue, checked by one spec-checker and one scope-critic. The Lead agrees it (0065 rule 8) or sends it to the owner (0066). The record is written in the pull request that builds it, and accepted before the merge.
+4. **Goal.** The Lead claims the goal's first issue (`scripts/agent-board.py claim`), keeps the work folder `~/FinanceProjects/sigmarail` on `staging`, and briefs each area developer on its part, in a secondary worktree on a branch cut from `staging`.
 5. **Build.** Each developer works in its own area's files, runs focused tests only, and commits only its own paths. Never push, merge, stash or switch the folder's branch.
-6. **Live review on 4300** (turnip:8445 on the tailnet): the work folder's Studio against the staging backend. The developer reports it to the Lead, which launches the product designer and, for Spec or teaching text, the Architect, and passes their findings back; the developer fixes live.
-7. **CI.** The Lead pushes at checkpoints; GitHub runs the full suite. `ci-ok` must pass.
-8. **Sign-off and merge.** The pull request's checklist: designer usable, Architect records and domain truth, a reviewer subagent, `ci-ok`. The Lead squash-merges.
+6. **Live review on 4300** (turnip:8445 on the tailnet): the work folder's Studio against the staging backend. The developer reports it to the Lead, which launches the product designer and, for Spec or teaching text, the Architect, and passes their findings back; the developer fixes on its branch. A change shows there once the Lead has merged it into `staging`.
+7. **CI.** GitHub runs the full suite on the pull request that promotes `staging` to `main`. `ci-ok` must pass there; a failed run is fixed by a side track.
+8. **Sign-off and merge.** The goal's checklist, on its issue: designer usable, Architect records and domain truth, a reviewer subagent. The Lead merges each finished branch into `staging` with a merge commit and deploys at once; `staging` is promoted to `main` with a merge commit, never a squash, once `ci-ok` is green ([ADR 0163](../adr/0163-staging-branch-two-stage.md)).
 9. **Staging rebuild.** The Lead rebuilds the staging services the goal touched from the work folder (never the data updater, built only from `origin/main`).
 10. **Verified.** A fresh verifier subagent and the designer's live check confirm the behaviour on the running stack. Done means verified live.
 
@@ -85,7 +85,7 @@ Every role runs as a background agent the Lead launches. Its final report is the
 
 ## 5. The roles
 
-**Lead.** Owns the one queue, the goal, its branch, the work folder, the pull request, pushes, merges and staging rebuilds; runs the `cycle` and `research-cycle` skills. Never builds or designs. Must understand: which area owns a path, which records an issue touches, and the Mac's load (about two builders at once).
+**Lead.** Owns the one queue, the goal, `staging`, the work folder, the promotion pull request, merges, pushes and staging deploys; runs the `cycle` and `research-cycle` skills. Never builds or designs. Must understand: which area owns a path, which records an issue touches, and the Mac's load (about two builders at once).
 - *Mistakes:* letting a role widen its own item instead of filing a new issue; merging before every sign-off is in.
 
 **Spec and backend developer** ([quant-developer.md](../../.claude/agents/quant-developer.md)). Owns the contract and its served text. Must understand: text says what the runtime does (0082 rule 5), so read the runtime before writing a meaning; the build tools (`build.py --write-lock`, then `build.py`, then `sync_lean_vendor.py --write`).
@@ -129,7 +129,7 @@ The served glossary is `packages/sigmarail-spec/glossary.json` ([0083](../adr/00
 | Decision session (D) | The session a decision's orders are for. |
 | Data date | The last completed session a decision reads. Trade at the open: D−1. Trade at the close: D. Every `row`, `mkt` and `regime` value is as of it. |
 | Revision | One saved state of a document, named by its content hash; a run keeps its own copy. |
-| Run package / capture | The hashed inputs of one run: document, settings, captured rows ([0014](../adr/0014-run-input-capture.md)). |
+| Run package / capture | The hashed inputs of one run: document and settings in the package, captured rows in one file per date ([0014](../adr/0014-run-input-capture.md), [0159](../adr/0159-a-backtest-reads-one-file-per-date.md)). |
 | Run record | The runtime's per-run session record (`v3_sessions`); the source for run facts and every reader. |
 | Trace | Per decision, slot and ticker: which rules matched, `stopped_by`, `also_true`, unknown paths, values read, effects. |
 | Insight | Alpha's note that a stock shows a named setup, with a life in sessions. |
@@ -144,6 +144,6 @@ The served glossary is `packages/sigmarail-spec/glossary.json` ([0083](../adr/00
 | Pilot | A recipe term, not a field: a first entry smaller than the full planned size, with adds later if the stock works (#773). |
 | Unknown | A value that can't be known. A test reading it is neither true nor false; facts fail closed. |
 | Setup trade | From first buy to flat, at average cost; what by-setup win rates count. LEAN's closed trades count each partial sale. |
-| Evidence | A run counts as evidence only with a Risk sign-off made before it ([0036](../adr/0036-risk-sign-off.md), not built yet); otherwise it is exploratory. |
-| Goal | One issue or group of issues the team lands as one pull request on one branch. |
-| 4300 | The primary Studio build: the work folder on the goal branch, against staging, at turnip:8445. |
+| Evidence | A run counts as evidence only with a Risk sign-off made before it ([0036](../adr/0036-risk-sign-off.md)); otherwise it is exploratory. Paper doesn't need evidence: it needs a finished run of that exact version with its costs stated, and the Validator's `accept` or the owner's override of a rejection ([0149](../adr/0149-paper-without-sign-off.md)). |
+| Goal | One issue or group of issues the team builds together and the Lead merges into `staging`. |
+| 4300 | The primary Studio build: the work folder on `staging`, against staging, at turnip:8445. |

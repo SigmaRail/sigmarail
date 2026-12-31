@@ -151,7 +151,7 @@ def _populator(client):
     pop.client = SizeGuard(client)  # ADR 0127 rule 9: no query grows with the work
     pop._refresh_client = lambda: None
     pop._refresh_screens = lambda: None
-    pop._check_ticker_gate = lambda: None  # the gate check is tested in tests/test_ticker_gate.py
+    pop._check_ticker_gate = lambda **run: None  # the gate check is tested in tests/test_ticker_gate.py
     pop._lineage_today = TODAY
     # ema_daily is not in schema-manifest.json yet: schedule it, and run the view the fixture made.
     pop.allowed_transform_targets = {*pop.allowed_transform_targets, "ema_daily"}

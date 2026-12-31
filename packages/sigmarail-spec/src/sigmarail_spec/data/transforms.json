@@ -9,6 +9,10 @@
         "sep",
         "tickers"
       ],
+      "key": [
+        "date",
+        "ticker"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -56,6 +60,9 @@
         "sep",
         "sfp"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "sep",
         "sfp"
@@ -85,6 +92,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -153,6 +164,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -209,6 +224,10 @@
         "sp500",
         "tickers"
       ],
+      "key": [
+        "permaticker",
+        "member_start_date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -258,6 +277,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -356,6 +379,10 @@
         "sfp",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -406,6 +433,81 @@
       "view": "xform_ema_daily"
     },
     {
+      "chunk_size": "12m",
+      "id": "sigmarail.transform.daily_total_return",
+      "inputs": [
+        "actions",
+        "checked_action_steps",
+        "daily_prices",
+        "security_type_map",
+        "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 2,
+      "outputs": [
+        "permaticker",
+        "ticker",
+        "date",
+        "total_return",
+        "openadj",
+        "highadj",
+        "lowadj",
+        "closeadj",
+        "total_return_5d",
+        "total_return_10d",
+        "total_return_1m",
+        "total_return_3m",
+        "total_return_6m",
+        "total_return_1y",
+        "lastupdated"
+      ],
+      "reads": {
+        "actions": [],
+        "checked_action_steps": [
+          "cash",
+          "date",
+          "is_known",
+          "permaticker",
+          "price_factor",
+          "split_ratio"
+        ],
+        "daily_prices": [
+          "close",
+          "closeunadj",
+          "high",
+          "low",
+          "open"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/217-schema-daily_total_return.sql",
+      "sql_sha256": "aa6fd6385dc7c6250cbd600937acef73ae3dfc29f658160d840c9cbcecb2e25f",
+      "target": "daily_total_return",
+      "view": "xform_daily_total_return"
+    },
+    {
       "chunk_size": "1m",
       "id": "sigmarail.transform.ticker_classification_daily",
       "inputs": [
@@ -413,6 +515,10 @@
         "daily_metrics",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -472,6 +578,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -534,6 +644,10 @@
         "sep",
         "sfp",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -620,6 +734,10 @@
       "inputs": [
         "ema_weekly",
         "weekly_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -712,6 +830,10 @@
       "id": "sigmarail.transform.daily_metrics_derived",
       "inputs": [
         "daily_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -849,6 +971,11 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -919,6 +1046,11 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
       ],
       "lineage_roots": [
         "actions",
@@ -993,6 +1125,10 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1059,6 +1195,10 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1159,6 +1299,10 @@
         "sf1",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1223,6 +1367,11 @@
         "security_type_map",
         "sf1",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date",
+        "reportperiod"
       ],
       "lineage_roots": [
         "actions",
@@ -1327,6 +1476,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1394,6 +1547,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1451,6 +1608,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1503,6 +1664,10 @@
         "mrt",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1564,7 +1729,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/170-schema-mrt_derived.sql",
-      "sql_sha256": "f8f3f2186e5f789e5f543e4653158a36a1cd2007f962a619a1e96a617463959a",
+      "sql_sha256": "7f3a6f23595e54ef67c2a50e85399d17ce532099176c64a8e3bb9ce2eb59d9c2",
       "target": "mrt_derived",
       "view": "xform_mrt_derived"
     },
@@ -1576,6 +1741,10 @@
         "mry",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1630,6 +1799,10 @@
         "art",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1695,6 +1868,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -1750,6 +1927,10 @@
         "mrt_derived",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -1807,6 +1988,10 @@
         "ary",
         "ary_derived",
         "daily_metrics"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2016,6 +2201,10 @@
         "mry_derived",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2257,6 +2446,10 @@
         "security_type_map",
         "tickers"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2320,6 +2513,10 @@
       "inputs": [
         "relative_strength_base"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2373,6 +2570,10 @@
       "inputs": [
         "relative_strength_base",
         "relative_strength_ranks"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2437,6 +2638,10 @@
         "daily_metrics",
         "daily_price_sequence",
         "sp500_membership_periods"
+      ],
+      "key": [
+        "universe",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2504,6 +2709,10 @@
         "relative_strength",
         "ticker_classification_daily"
       ],
+      "key": [
+        "industry",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2540,6 +2749,9 @@
         "daily_price_sequence",
         "sp500_membership_periods",
         "weekly_metrics"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2580,6 +2792,9 @@
         "daily_price_sequence",
         "weekly_metrics"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2609,6 +2824,10 @@
       "id": "sigmarail.transform.breadth_mcclellan_daily",
       "inputs": [
         "broad_market_breadth"
+      ],
+      "key": [
+        "universe",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2650,6 +2869,10 @@
       "inputs": [
         "daily_metrics",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2695,6 +2918,10 @@
         "ticker_classification_daily",
         "weekly_metrics",
         "weekly_metrics_derived"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2748,7 +2975,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/83-schema-stage_analysis.sql",
-      "sql_sha256": "8018e33d86d539003ed4346d705d9a33f9d0e2c9b87cdaa478500b02ed6be7c3",
+      "sql_sha256": "3bfba2c88fcc602a2e762d719646f69e508e1571d238d324475726d51f4c9999",
       "target": "stage_analysis",
       "view": "xform_stage_analysis"
     },
@@ -2759,6 +2986,10 @@
         "daily_metrics",
         "daily_metrics_derived",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2825,6 +3056,10 @@
       "inputs": [
         "daily_metrics"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2865,6 +3100,10 @@
       "inputs": [
         "daily_metrics_derived",
         "relative_strength"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -2930,6 +3169,9 @@
         "daily_metrics",
         "daily_metrics_derived"
       ],
+      "key": [
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -2980,6 +3222,9 @@
         "daily_price_sequence",
         "enhanced_bear_market_signals",
         "market_trend_template"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3039,6 +3284,9 @@
         "daily_metrics",
         "daily_price_sequence",
         "market_regime_signals"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3130,6 +3378,10 @@
         "stage_analysis",
         "technical_ratings",
         "ticker_classification_daily"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3225,6 +3477,10 @@
         "daily_metrics",
         "market_regime_signals_daily"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3268,6 +3524,10 @@
         "sf2",
         "sf3a"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3309,6 +3569,10 @@
       "inputs": [
         "daily_metrics"
       ],
+      "key": [
+        "ticker",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3346,6 +3610,10 @@
         "daily_metrics_derived",
         "daily_price_sequence",
         "stage_analysis"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3426,6 +3694,11 @@
       "inputs": [
         "asset_returns_daily"
       ],
+      "key": [
+        "etf_ticker",
+        "window",
+        "date"
+      ],
       "lineage_roots": [
         "actions",
         "security_type_map",
@@ -3464,6 +3737,11 @@
         "sector_factor_residuals_daily",
         "security_type_map",
         "tickers"
+      ],
+      "key": [
+        "date",
+        "ticker",
+        "window"
       ],
       "lineage_roots": [
         "actions",
@@ -3527,6 +3805,9 @@
         "market_regime_signals",
         "market_regime_signals_daily",
         "market_trend_template"
+      ],
+      "key": [
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -3723,6 +4004,10 @@
         "stage_analysis",
         "ticker_classification_daily",
         "tickers"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4012,6 +4297,10 @@
       "inputs": [
         "daily_fundamentals",
         "daily_fundamentals_restated"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4361,9 +4650,14 @@
       "id": "sigmarail.transform.screener_ratings_daily",
       "inputs": [
         "accumulation_distribution_rating",
+        "admitted_tickers",
         "market_regime_signals_daily",
         "screener_ratings",
         "technical_ratings"
+      ],
+      "key": [
+        "permaticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4378,6 +4672,7 @@
       "lookahead_sessions": 0,
       "order": 122,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4422,6 +4717,10 @@
           "volume_ratio_score",
           "volume_score"
         ],
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "market_regime_signals_daily": [
           "weekly_allocation_fraction"
         ],
@@ -4458,7 +4757,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/178-schema-screener_ratings_daily.sql",
-      "sql_sha256": "8b64c94acfea4eae96763286d2699bdce325b673e00861a857bc9c887be34a44",
+      "sql_sha256": "f078dd7cb09474049e19dddef04378fc80db0900b9ca563669460ddbbe84801b",
       "target": "screener_ratings_daily",
       "view": "xform_screener_ratings_daily"
     },
@@ -4466,7 +4765,12 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_stage_weekly_daily",
       "inputs": [
+        "admitted_tickers",
         "stage_analysis"
+      ],
+      "key": [
+        "permaticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4478,6 +4782,7 @@
       "lookahead_sessions": 0,
       "order": 123,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4513,6 +4818,10 @@
         "breakout_strength"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "stage_analysis": [
           "allocation_fraction",
           "breakout_strength",
@@ -4548,7 +4857,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/179-schema-screener_stage_weekly_daily.sql",
-      "sql_sha256": "09c617f19fb68d5789ca014344d6400c873bbf6e22dd887353d780cdaeb581ba",
+      "sql_sha256": "0ef82b4f0b068382ca3dbe757ea13ece928de49b763d758d119e904837d5bb10",
       "target": "screener_stage_weekly_daily",
       "view": "xform_screener_stage_weekly_daily"
     },
@@ -4556,7 +4865,12 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_ownership_daily",
       "inputs": [
+        "admitted_tickers",
         "ownership_signals_daily"
+      ],
+      "key": [
+        "permaticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4570,6 +4884,7 @@
       "lookahead_sessions": 0,
       "order": 124,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "lastupdated",
@@ -4593,6 +4908,10 @@
         "insider_last_filingdate"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "ownership_signals_daily": [
           "insider_cluster_buy_flag",
           "insider_days_since_open_buy",
@@ -4616,7 +4935,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/180-schema-screener_ownership_daily.sql",
-      "sql_sha256": "4aff702935a0894b3bc50bd8e3ba61f4e3cb3426159707a382fe1a2da371e187",
+      "sql_sha256": "f7e883f6142584dac5a0303138732c1c34d87faf119c37d5b3d06aa29db41b05",
       "target": "screener_ownership_daily",
       "view": "xform_screener_ownership_daily"
     },
@@ -4625,6 +4944,10 @@
       "id": "sigmarail.transform.screener_factor_daily",
       "inputs": [
         "factor_residuals"
+      ],
+      "key": [
+        "ticker",
+        "date"
       ],
       "lineage_roots": [
         "actions",
@@ -4670,10 +4993,351 @@
     },
     {
       "chunk_size": "1w",
+      "id": "sigmarail.transform.screener_core_daily",
+      "inputs": [
+        "actions",
+        "daily",
+        "daily_metrics",
+        "daily_metrics_derived",
+        "daily_prices",
+        "industry_group_strength",
+        "relative_strength",
+        "security_type_map",
+        "stage_analysis",
+        "ticker_classification_daily",
+        "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 126,
+      "outputs": [
+        "permaticker",
+        "ticker",
+        "date",
+        "lastupdated",
+        "company_name",
+        "sector",
+        "industry",
+        "exchange",
+        "currency",
+        "category",
+        "security_type",
+        "marketcap",
+        "famaindustry",
+        "sicsector",
+        "sicindustry",
+        "classification_pit",
+        "sma10d_trend",
+        "sma20d_trend",
+        "sma50d_trend",
+        "sma150d_trend",
+        "sma200d_trend",
+        "sma50d_slope_20d",
+        "sma200d_slope_20d",
+        "perf_5d",
+        "perf_10d",
+        "perf_1m",
+        "perf_3m",
+        "perf_6m",
+        "perf_1y",
+        "price_vs_sma50",
+        "price_vs_sma150",
+        "price_vs_sma200",
+        "price_vs_sma20",
+        "sma200d_rising_30d",
+        "sma200d_rising_150d",
+        "sma20d_crossover_up",
+        "price_above_sma20d",
+        "price_above_sma50d",
+        "price_above_sma150d",
+        "price_above_sma200d",
+        "sma50d_above_sma150d",
+        "sma50d_above_sma200d",
+        "sma150d_above_sma200d",
+        "stage_code",
+        "stage_duration",
+        "rs_rating",
+        "rs_rating_1m",
+        "rs_rating_3m",
+        "rs_rating_6m",
+        "rs_rating_12m",
+        "sma10d_rs_rating",
+        "sma21d_rs_rating",
+        "sma50d_rs_rating",
+        "sma200d_rs_rating",
+        "avg_rs_rating",
+        "industry_group_rank",
+        "closeunadj"
+      ],
+      "reads": {
+        "actions": [],
+        "daily": [
+          "marketcap"
+        ],
+        "daily_metrics": [],
+        "daily_metrics_derived": [
+          "perf_10d",
+          "perf_1m",
+          "perf_1y",
+          "perf_3m",
+          "perf_5d",
+          "perf_6m",
+          "price_above_sma150d",
+          "price_above_sma200d",
+          "price_above_sma20d",
+          "price_above_sma50d",
+          "price_vs_sma150",
+          "price_vs_sma20",
+          "price_vs_sma200",
+          "price_vs_sma50",
+          "sma10d_trend",
+          "sma150d_above_sma200d",
+          "sma150d_trend",
+          "sma200d_rising_150d",
+          "sma200d_rising_30d",
+          "sma200d_slope_20d",
+          "sma200d_trend",
+          "sma20d_crossover_up",
+          "sma20d_trend",
+          "sma50d_above_sma150d",
+          "sma50d_above_sma200d",
+          "sma50d_slope_20d",
+          "sma50d_trend"
+        ],
+        "daily_prices": [
+          "closeunadj"
+        ],
+        "industry_group_strength": [
+          "avg_rs_rating",
+          "industry_group_rank"
+        ],
+        "relative_strength": [
+          "rs_rating",
+          "rs_rating_12m",
+          "rs_rating_1m",
+          "rs_rating_3m",
+          "rs_rating_6m",
+          "sma10d_rs_rating",
+          "sma200d_rs_rating",
+          "sma21d_rs_rating",
+          "sma50d_rs_rating"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "stage_analysis": [
+          "stage_code",
+          "stage_duration"
+        ],
+        "ticker_classification_daily": [
+          "category",
+          "exchange",
+          "famaindustry",
+          "industry",
+          "lastupdated",
+          "observed_on",
+          "sector",
+          "sicindustry",
+          "sicsector"
+        ],
+        "tickers": [
+          "category",
+          "currency",
+          "name",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/214-schema-screener_core_daily.sql",
+      "sql_sha256": "f9b474943323ffa7f3030e4f22a32fba4a45181e21f8d2cd4c23238e623be3f2",
+      "target": "screener_core_daily",
+      "view": "xform_screener_core_daily"
+    },
+    {
+      "chunk_size": "1w",
+      "id": "sigmarail.transform.screener_split_prices_daily",
+      "inputs": [
+        "actions",
+        "daily_metrics",
+        "daily_metrics_derived",
+        "ema_daily",
+        "minervini_trend_template",
+        "security_type_map",
+        "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 127,
+      "outputs": [
+        "permaticker",
+        "ticker",
+        "date",
+        "lastupdated",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "sma10d",
+        "sma20d",
+        "sma50d",
+        "sma150d",
+        "sma200d",
+        "sma200_lag_30d",
+        "ema21d",
+        "ema50d",
+        "high_5d",
+        "high_30d",
+        "high_90d",
+        "high_52w",
+        "low_5d",
+        "low_30d",
+        "low_90d",
+        "low_52w",
+        "avg_vol_5d",
+        "avg_vol_20d",
+        "avg_vol_30d",
+        "avg_vol_50d",
+        "avg_vol_60d",
+        "avg_vol_90d",
+        "true_range",
+        "atr_5",
+        "atr_14",
+        "atr_21",
+        "atr_14_pct",
+        "stage_slope30_atr",
+        "price_vs_52w_high",
+        "price_within_25pct_52w_high",
+        "vcp_proximity_90d",
+        "price_vs_52w_low",
+        "price_30pct_above_52w_low",
+        "price_70pct_above_52w_low",
+        "breakout_signal",
+        "vcp_consolidation_days_5pct_30d",
+        "vcp_atr_compression_5d_90d",
+        "vcp_tightness_5d_90d",
+        "vcp_max_drawdown_90d",
+        "vcp_volume_dryup_5d_90d",
+        "minervini_tt_score_full",
+        "minervini_tt_score_light",
+        "minervini_tt_score_enhanced",
+        "minervini_tt_all_conditions_full",
+        "minervini_tt_all_conditions_light",
+        "minervini_tt_all_conditions_enhanced",
+        "adv20_dollar"
+      ],
+      "reads": {
+        "actions": [],
+        "daily_metrics": [
+          "atr_14",
+          "atr_14_pct",
+          "atr_21",
+          "atr_5",
+          "avg_vol_20d",
+          "avg_vol_30d",
+          "avg_vol_50d",
+          "avg_vol_5d",
+          "avg_vol_60d",
+          "avg_vol_90d",
+          "close",
+          "high",
+          "high_30d",
+          "high_52w",
+          "high_5d",
+          "high_90d",
+          "low",
+          "low_30d",
+          "low_52w",
+          "low_5d",
+          "low_90d",
+          "open",
+          "sma10d",
+          "sma150d",
+          "sma200d",
+          "sma20d",
+          "sma50d",
+          "true_range",
+          "volume"
+        ],
+        "daily_metrics_derived": [
+          "breakout_signal",
+          "price_30pct_above_52w_low",
+          "price_70pct_above_52w_low",
+          "price_vs_52w_high",
+          "price_vs_52w_low",
+          "price_within_25pct_52w_high",
+          "sma200_lag_30d",
+          "stage_slope30_atr",
+          "vcp_atr_compression_5d_90d",
+          "vcp_consolidation_days_5pct_30d",
+          "vcp_max_drawdown_90d",
+          "vcp_proximity_90d",
+          "vcp_tightness_5d_90d",
+          "vcp_volume_dryup_5d_90d"
+        ],
+        "ema_daily": [
+          "ema21d",
+          "ema50d"
+        ],
+        "minervini_trend_template": [
+          "tt_all_conditions_enhanced",
+          "tt_all_conditions_full",
+          "tt_all_conditions_light",
+          "tt_score_enhanced",
+          "tt_score_full",
+          "tt_score_light"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/215-schema-screener_split_prices_daily.sql",
+      "sql_sha256": "ed6b71b93cc4579da5108816312c1f35f76b893b7e8088a9b9e0efb743eac29f",
+      "target": "screener_split_prices_daily",
+      "view": "xform_screener_split_prices_daily"
+    },
+    {
+      "chunk_size": "1w",
       "id": "sigmarail.transform.ticker_rvab_daily",
       "inputs": [
         "screener_factor_daily",
         "screener_price_tech_daily"
+      ],
+      "key": [
+        "date",
+        "ticker"
       ],
       "lineage_roots": [
         "actions",
@@ -4719,8 +5383,14 @@
       "chunk_size": "1w",
       "id": "sigmarail.transform.screener_forecast_models_daily",
       "inputs": [
+        "admitted_tickers",
         "screener_fundamentals_daily",
         "screener_price_tech_daily"
+      ],
+      "key": [
+        "permaticker",
+        "date",
+        "model_type"
       ],
       "lineage_roots": [
         "actions",
@@ -4734,6 +5404,7 @@
       "lookahead_sessions": 0,
       "order": 129,
       "outputs": [
+        "permaticker",
         "ticker",
         "date",
         "model_type",
@@ -4749,10 +5420,15 @@
         "valuation_status"
       ],
       "reads": {
+        "admitted_tickers": [
+          "permaticker",
+          "ticker"
+        ],
         "screener_fundamentals_daily": [
           "ary_eps_growth_3y_cagr",
           "mrt_epsdil",
-          "mrt_roe"
+          "mrt_roe",
+          "ticker"
         ],
         "screener_price_tech_daily": [
           "close"
@@ -4760,7 +5436,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/186-schema-screener_forecast_models_daily.sql",
-      "sql_sha256": "e34b317686a664ac5ef61c9947e670bd8c1071d39e91b052930aaf611f1ba73c",
+      "sql_sha256": "821fa1d466ab417c21c8994c459b93f118ace7f01a28a14718d42ce76f243122",
       "target": "screener_forecast_models_daily",
       "view": "xform_screener_forecast_models_daily"
     },
@@ -4769,6 +5445,10 @@
       "id": "sigmarail.transform.screener_vcp_pivot_daily",
       "inputs": [
         "screener_price_tech_daily"
+      ],
+      "key": [
+        "date",
+        "ticker"
       ],
       "lineage_roots": [
         "actions",
@@ -4853,6 +5533,10 @@
       "inputs": [
         "screener_price_tech_daily"
       ],
+      "key": [
+        "date",
+        "ticker"
+      ],
       "lineage_roots": [
         "actions",
         "daily",
@@ -4893,6 +5577,12 @@
         "daily_prices",
         "relative_strength_ranks",
         "ticker_classification_daily"
+      ],
+      "key": [
+        "level",
+        "group_name",
+        "horizon",
+        "date"
       ],
       "lineage_roots": [
         "actions",

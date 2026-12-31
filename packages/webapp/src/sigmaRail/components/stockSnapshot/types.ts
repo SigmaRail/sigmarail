@@ -5,6 +5,8 @@
  * "Not yet available") is worked out in figures.tsx, so no caller chooses the words.
  */
 
+import type { Listing } from "../../api/stockSummary";
+
 export type Figure =
   | { state: "known"; value: number }
   /** Unknown for this stock on this date. */
@@ -26,6 +28,9 @@ export type Header = {
   exchange: string | null;
   priceUsd: number | null;
 };
+
+/** What the links to other sites are made from. They are today's, whichever session the page shows. */
+export type Links = { exchange: string | null; listing: PanelData<Listing> };
 
 /** The session the page shows, as an ISO date, and why it isn't the one a person would expect. */
 export type Session = {

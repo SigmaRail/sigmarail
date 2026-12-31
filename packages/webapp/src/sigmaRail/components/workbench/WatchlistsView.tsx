@@ -11,7 +11,7 @@ import { fetchStockIntrospection } from "../../api/screens";
 import { DataTable, type GridColumn } from "../../components/DataTable";
 import { cn } from "../../lib/utils";
 import type { StockIntrospectionData } from "../../types";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "../About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -215,8 +215,8 @@ export function WatchlistsView({
           return fwd ?? null;
         },
         cell: (_r, v) => {
-          const n = Number(v);
-          if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
+          const n = finiteNumber(v);
+          if (n === null) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 0 ? "text-emerald-500" : "text-rose-500")}>
               {formatPercent(n / 100, { sign: "always" })}
@@ -232,8 +232,8 @@ export function WatchlistsView({
         sortable: true,
         accessor: (r) => r.kpis.rs_rating ?? null,
         cell: (_r, v) => {
-          const n = Number(v);
-          if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
+          const n = finiteNumber(v);
+          if (n === null) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 80 ? "text-emerald-500" : n >= 60 ? "text-sky-500" : "text-rose-400")}>
               {formatNumber(n)}
@@ -290,14 +290,14 @@ export function WatchlistsView({
         align: "right",
         sortable: true,
         accessor: (r) => {
-          const avg = Number(r.kpis.avg_vol_50d);
-          const cur = Number(r.kpis.volume);
-          if (!Number.isFinite(avg) || !Number.isFinite(cur) || avg === 0) return null;
+          const avg = finiteNumber(r.kpis.avg_vol_50d);
+          const cur = finiteNumber(r.kpis.volume);
+          if (avg === null || cur === null || avg === 0) return null;
           return (cur / avg) * 100;
         },
         cell: (_r, v) => {
-          const n = Number(v);
-          if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
+          const n = finiteNumber(v);
+          if (n === null) return <span className="text-ink-faint">—</span>;
           return (
             <span className={cn("font-bold", n >= 140 ? "text-emerald-500" : n <= 80 ? "text-amber-500" : "text-ink")}>
               {formatPercent(n / 100, { digits: 0 })}
@@ -312,8 +312,8 @@ export function WatchlistsView({
         sortable: true,
         accessor: (r) => r.kpis.atr_14_pct ?? null,
         cell: (_r, v) => {
-          const n = Number(v);
-          if (!Number.isFinite(n)) return <span className="text-ink-faint">—</span>;
+          const n = finiteNumber(v);
+          if (n === null) return <span className="text-ink-faint">—</span>;
           return <span className="font-mono">{formatPercent(n / 100)}</span>;
         },
       },
@@ -419,13 +419,7 @@ export function WatchlistsView({
 
   return (
     <div className={cn("flex h-full min-h-0 w-full flex-col overflow-hidden bg-background", className)}>
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b bg-background px-3 py-3 sm:px-4">
-        <PageHeadline
-          header="Watchlists"
-          subheader="Keep a focused list of symbols and review their latest market context."
-          className="space-y-1"
-        />
-
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-background px-3 py-1.5">
         <div className="flex items-center gap-2">
           <Badge variant="muted">{watchlists.length} {watchlists.length === 1 ? "list" : "lists"}</Badge>
           <Button
@@ -447,6 +441,7 @@ export function WatchlistsView({
             Import symbols
           </Button>
         </div>
+        <About what="Watchlists">Keep a focused list of symbols and review their latest market context.</About>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">

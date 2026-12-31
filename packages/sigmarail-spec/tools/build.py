@@ -21,6 +21,7 @@ REPO_ROOT = ROOT.parents[1]
 LOCK_PATH = ROOT / "spec" / "sources.lock.json"
 OUTPUT_ROOT = ROOT / "src" / "sigmarail_spec" / "data"
 EXAMPLES = "examples/v3"
+METHODS = "methods"
 
 SOURCES: dict[str, dict[str, Any]] = {
     "sigmarail": {
@@ -282,6 +283,17 @@ def _declared_reads(reads: Any) -> dict[str, list[str]]:
     return dict(sorted(out.items()))
 
 
+def _declared_key(sql: str, table: str) -> list[str]:
+    """The columns of ``table``'s sort key, from its ``CREATE TABLE`` in ``sql``."""
+    # Drop comments and quoted text together: each may hold the other's marks, or a semicolon.
+    text = re.sub(r"--[^\n]*|'(?:''|\\.|[^'\\])*'", " ", sql)
+    created = re.search(rf"(?is)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?{re.escape(table)}`?[\s(][^;]*", text)
+    order = re.findall(r"(?i)\)\s*ENGINE\b[^;]*?\bORDER\s+BY\s*(\([^()]*\)|[A-Za-z0-9_`]+)", created.group(0)) if created else []
+    if len(order) != 1:
+        raise ValueError(f"{table}: expected one ORDER BY of plain columns in its CREATE TABLE")
+    return [item.strip().strip("`") for item in order[0].strip("()").split(",")]
+
+
 def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
     schema_root = workspace / "src/sigmarail/sql/schema"
     tables = {table["name"]: table for table in lineage.get("tables", [])}
@@ -307,6 +319,8 @@ def _transforms(workspace: Path, lineage: dict[str, Any]) -> dict[str, Any]:
                     "id": f"sigmarail.transform.{target}",
                     "view": view,
                     "target": target,
+                    # The compiler joins two tables on the key both declare (ADR 0071 rule 4).
+                    "key": _declared_key((workspace / table["schema_file"]).read_text(encoding="utf-8"), target),
                     "order": int(meta.get("order", 0)),
                     "inputs": sorted(set(meta.get("sources") or [])),
                     "outputs": columns,
@@ -404,6 +418,11 @@ def _served_examples() -> dict[str, bytes]:
     source = ROOT / EXAMPLES
     listed = [entry["id"] for entry in json.loads((source / "manifest.json").read_text(encoding="utf-8"))["examples"]]
     return {f"{EXAMPLES}/{name}.json": (source / f"{name}.json").read_bytes() for name in ["manifest", *listed]}
+
+
+def _served_methods() -> dict[str, bytes]:
+    """ADR 0054 rule 5: every method in the catalog, copied as it is written."""
+    return {f"{METHODS}/{path.name}": path.read_bytes() for path in sorted((ROOT / METHODS).glob("*.json"))}
 
 
 def _render_documents(workspace: Path, lock: dict[str, Any]) -> dict[str, bytes]:
@@ -582,7 +601,7 @@ def _render_documents(workspace: Path, lock: dict[str, Any]) -> dict[str, bytes]
         "annotations_sha256": hashlib.sha256(annotations_text.encode("utf-8")).hexdigest(),
     }
     data["provenance.json"] = provenance
-    return {name: _canonical_bytes(value) for name, value in data.items()} | _served_examples()
+    return {name: _canonical_bytes(value) for name, value in data.items()} | _served_examples() | _served_methods()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -610,15 +629,16 @@ def main(argv: list[str] | None = None) -> int:
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(body)
-    # An example dropped from the manifest must not stay in the package.
-    for leftover in sorted((OUTPUT_ROOT / EXAMPLES).glob("*.json")):
-        name = f"{EXAMPLES}/{leftover.name}"
-        if name in outputs:
-            continue
-        if args.check:
-            mismatches.append(name)
-        else:
-            leftover.unlink()
+    # An example dropped from the manifest, or a method removed from the catalog, must not stay in the package.
+    for folder in (EXAMPLES, METHODS):
+        for leftover in sorted((OUTPUT_ROOT / folder).glob("*.json")):
+            name = f"{folder}/{leftover.name}"
+            if name in outputs:
+                continue
+            if args.check:
+                mismatches.append(name)
+            else:
+                leftover.unlink()
     if args.check:
         if mismatches:
             print("Generated artifacts are stale, missing or left over:")

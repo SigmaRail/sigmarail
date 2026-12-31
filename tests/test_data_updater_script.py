@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKER_STUB = r"""#!/usr/bin/env bash
 # Records each compose call and the build context it was given. STUB_BUSY reports a running
 # populate; STUB_BUSY_AFTER_BUILD does so only once a compose build has run; STUB_FAIL_BUILD
-# makes compose build fail; STUB_RUNNING_REV is the scheduled container's revision label.
+# makes compose build fail; STUB_RUNNING_REV is the scheduled container's revision label;
+# STUB_REBUILD is a running rebuild container (scripts/data-rebuild.sh).
 # `compose config` names the ClickHouse address in STUB_ADDRESS and is not recorded, because it
 # only reads; STUB_ROUTE_DOWN stops clickhouse-route.
 log="$STUB_LOG"
@@ -29,9 +30,9 @@ case "$1" in
   ps)
     if [[ "$*" == *service=clickhouse-route* ]]; then
       [[ -n "${STUB_ROUTE_DOWN:-}" ]] || echo routecontainer
-      exit 0
-    fi
-    if busy || [[ -n "${STUB_RUNNING_REV:-}" ]]; then echo stubcontainer; fi
+    elif [[ "$*" == *service=data-rebuild* ]]; then
+      [[ -n "${STUB_REBUILD:-}" ]] && echo rebuildcontainer
+    elif busy || [[ -n "${STUB_RUNNING_REV:-}" ]]; then echo stubcontainer; fi
     exit 0 ;;
   exec)
     busy && echo "4242 python -m sigmarail.populate --metrics relative-strength"
@@ -273,3 +274,19 @@ def test_stop_and_status_use_the_work_folder_compose_and_export_nothing(repo, co
     assert any(step in c["args"] for c in calls)
     assert all(c["file"] == str(repo["work"] / "deploy" / "compose.primary.yml") for c in calls)
     assert list(repo["tmp"].iterdir()) == []
+
+
+@pytest.mark.parametrize("command", ["up", "run"])
+def test_the_nightly_is_not_started_or_run_while_a_rebuild_runs(repo, command):
+    result = _run(repo, command, STUB_REBUILD="1")
+
+    assert result.returncode == 3
+    assert "A staging rebuild is running" in result.stderr
+    assert not any(" up " in c["args"] or " run " in c["args"] for c in _compose_calls(repo))
+
+
+def test_a_rebuild_does_not_block_building_the_updater_image(repo):
+    result = _run(repo, "build", STUB_REBUILD="1")
+
+    assert result.returncode == 0, result.stderr
+    assert [" build data-updater" in c["args"] for c in _compose_calls(repo)] == [True]

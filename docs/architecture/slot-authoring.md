@@ -102,7 +102,9 @@ File: `packages/sigmarail-spec/methods/<id>.json`, validated by a Spec schema.
 | `deviations` | where the rules differ from the source, for example a proxy for a field we don't have |
 | `operations` | 0026 edit operations; rule ids `<id>__<name>` |
 
-The file writes ids and param names with the method prefix already applied, and its expressions refer to params by those names, so nothing is rewritten on insert. Insertion sends the operations to the edit endpoint with the base hash. Studio first shows the diff, and the person accepts it or not. A collision with an existing id or param is refused, with the names listed. That includes inserting the same method twice. A method that adds Risk rules sets `risk.mode` to `rules` and adds its rules after any that already exist.
+The file writes ids and param names with the method prefix already applied, and its expressions refer to params by those names, so nothing is rewritten on insert. Insertion is the edit operation `insert_method` (`{op: "insert_method", method: "<id>"}`), sent to the edit endpoint with the base hash; the MCP tool is `EditSigmaRailStrategy`, and `GetSigmaRailStrategyMethods` lists the catalog. Studio first shows the diff, and the person accepts it or not. It is refused when a rule, param or def it writes already exists, which includes inserting the same method twice; when the document already has a query, a regime or an allocation field it sets; and when a method it requires is not inserted. A method that adds Risk rules sets `risk.mode` to `rules`. New rules go first in their slot.
+
+`tools/build.py` copies the files into the package data, and every consumer reads the catalog from the installed package (`sigmarail_spec.methods`).
 
 Initial methods and the sources to verify while writing them. The builder checks each citation against the source before the method enters the catalog. A method with no verified source ships with an empty `sources` list and `"unverified": true`, and Studio shows it as unverified.
 

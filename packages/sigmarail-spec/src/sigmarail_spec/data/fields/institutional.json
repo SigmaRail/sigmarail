@@ -532,8 +532,27 @@
       "type": "DateTime('America/New_York')"
     },
     {
+      "column": "permaticker",
+      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "id": "sigmarail.field.screener_ownership_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sf2",
+        "sf3a",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {},
+      "name": "permaticker",
+      "sql": "screener_ownership_daily.permaticker",
+      "table": "screener_ownership_daily",
+      "type": "String"
+    },
+    {
       "column": "ticker",
-      "description": "Stock ticker symbol",
+      "description": "The security's current ticker, on every date",
       "id": "sigmarail.field.screener_ownership_daily.ticker.ticker",
       "lineage_roots": [
         "actions",

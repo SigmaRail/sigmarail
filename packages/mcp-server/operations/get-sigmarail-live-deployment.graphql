@@ -1,16 +1,23 @@
 # Inspect one tenant-owned deployment, its most recent analytical snapshot and, for a paper deployment, its monitor:
-# alerts, sessions (skipped ones with their reasons), open positions, the next session and the clock skew. ended,
+# alerts, sessions (skipped ones with their reasons), open positions, the next session and how far this server's
+# clock is off the correct time. ended,
 # holds_slot, holds_account, sale_pending, can_start and can_sell are the backend's own answers, from the checks
 # that admit requests (ADR 0103): whether the runner reported the deployment ended (no engine runs; a start opens it
-# again); whether it holds one of the deployment slots; whether it holds its paper account (until the runner reports
-# a full sale); whether a stop_and_liquidate is waiting for the runner; and whether a start or a stop_and_liquidate
-# would pass the request checks for the asking user (starts and stop-and-sell are done in Studio; the promotion
-# gate's verdict is separate). Read them as served; never rebuild them from runner_status. version_check is null, or
-# {code, message} when a new start of this deployment's version would now be refused (risk_sign_off_withdrawn,
-# validator_rejected or validator_accept_missing); the deployment keeps running until stopped. Decide by codes and
-# the fields above; show message as served and never match its text.
+# again); whether it holds one of the deployment slots; whether it holds a paper account at a broker (false for a
+# deployment with its own simulated account); whether a stop_and_liquidate is waiting for the runner; and whether a
+# start or a stop_and_liquidate would pass the request checks for the asking user (a person starts one in Studio;
+# the promotion gate's verdict is separate). sell_refused is null while can_sell is true, and otherwise
+# {code, message}: already_sold or not_allowed, and why in a sentence.
+# Read them as served; never rebuild them from runner_status. starting_cash (US dollars) and account_type (cash or
+# margin) are what the person who started it stated for its simulated account, not what it holds today; null when not
+# on record. configuration holds the rest of what it started with: start_session, benchmark, costs, code_revision and
+# lean_image. version_check is null, or
+# {code, message} when a new start of this deployment's version would now be refused (validator_rejected or
+# validator_accept_missing); the deployment keeps running until stopped. Decide by codes and the fields above; show
+# message as served and never match its text.
 # strategy_content_saved_at is when the deployment's version was first saved, in UTC, or null when no save of it is
 # on record; name the version by it and match versions by the hash (ADR 0026 rule 7).
+# strategy_title is the saved strategy's title, or null when it has none or the caller may not use the strategy.
 query GetSigmaRailLiveDeployment($tenantId: ID!, $deploymentId: String!) {
   sigmarailLiveDeployment(tenantId: $tenantId, deploymentId: $deploymentId)
 }

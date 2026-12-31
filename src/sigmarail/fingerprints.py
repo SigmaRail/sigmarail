@@ -25,8 +25,9 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 
 from sigmarail import ticker_gate
 
-#: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3).
-EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id"})
+#: Columns never fingerprinted: the load stamp and the writing run (ADR 0068 rule 3), and the deletion
+#: marker, which is 0 in every row a read with FINAL returns (#1682).
+EXCLUDED_COLUMNS = frozenset({"lastupdated", "build_id", "is_deleted"})
 
 #: Piece kinds, in the order of ``build_state.kind``'s enum.
 PIECE_KINDS = ("ticker_period", "date", "ticker", "table")
@@ -375,7 +376,11 @@ def table_columns(client, table: str, database: Optional[str] = None) -> list[Co
 
 
 def table_shape(client, table: str, database: Optional[str] = None) -> tuple[list[str], bool]:
-    """``table``'s key columns (its sorting key) and whether reading it needs ``FINAL``."""
+    """``table``'s key columns (its sorting key) and whether reading it needs ``FINAL``.
+
+    A view has no sorting key: its key is ``ticker``, so it is one piece per ticker and every
+    other column a reader declares, dates included, counts as a value.
+    """
     database_expr = "currentDatabase()" if database is None else quote_string(database)
     rows = client.query(
         "SELECT sorting_key, engine FROM system.tables "
@@ -384,6 +389,8 @@ def table_shape(client, table: str, database: Optional[str] = None) -> tuple[lis
     if not rows:
         raise ValueError(f"table {table!r} does not exist")
     sorting_key, engine = rows[0]
+    if engine == "View":
+        return ["ticker"], False
     sorting_key = sorting_key.strip()
     if sorting_key.startswith("(") and sorting_key.endswith(")"):
         sorting_key = sorting_key[1:-1]
@@ -532,7 +539,8 @@ def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
     A source is a declared ``sources`` entry that no transform writes. It gets one ``fp_cols``
     entry per distinct column set its readers declare in ``reads``, without ``lastupdated`` and
     ``build_id``, and (table, date) pieces
-    when a date-grain transform reads it or a reader declares ``by: date``.
+    when a date-grain transform reads it or a reader declares ``by: date``. The ticker gate is
+    not one of them: a run writes it, and its pieces are recorded by :func:`record_shell_days`.
     """
     specs = list(specs)
     targets = {spec.target for spec in specs if getattr(spec, "target", None)}
@@ -542,7 +550,7 @@ def source_plans(specs: Iterable[Any]) -> List[SourcePlan]:
         grain = str(config.get("grain") or "").strip().lower()
         reads = declared_reads(config)
         for source in spec.sources:
-            if source in targets:
+            if source in targets or source == ticker_gate.GATE_VIEW:
                 continue
             if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", source):
                 raise ValueError(f"{spec.target}: source {source!r} is not a table name")
@@ -865,7 +873,15 @@ def fingerprint_source(
     return stats
 
 
-# --- the ticker gate's shell days (ADR 0135 rule 11) ----------------------------------------
+# --- the ticker gate's shell days and IDs (ADR 0135 rule 11) ---------------------------------
+
+#: The ``table`` of the pieces that say which ID each admitted ticker has, by date. They have a name
+#: of their own, so the shell-day pieces and their readers stay as they are.
+ADMITTED_IDS = f"{ticker_gate.GATE_VIEW}:permaticker"
+#: The loaded tables a ticker's first price comes from. Not ``tickers.firstpricedate``: some tickers
+#: have rows before it.
+FIRST_PRICE_TABLES = ("sep", "sfp")
+
 
 def shell_day_pieces_sql(today: date) -> str:
     """One row per shell-day piece, in the columns of :data:`FINGERPRINT_COLUMNS`.
@@ -914,6 +930,14 @@ def fingerprint_shell_days(
         return stats
     sql = shell_day_pieces_sql(today)
     fresh = piece_fingerprints(client, sql, {**ticker_gate.QUERY_SETTINGS, **dict(settings or {})})
+    _replace_pieces(client, stats, fresh)
+    stats.seconds = time.monotonic() - started
+    return stats
+
+
+def _replace_pieces(client, stats: SourceStats, fresh: Mapping[tuple, tuple]) -> None:
+    """Make the stored pieces of ``stats.table`` equal ``fresh``, writing only what differs."""
+    table = stats.table
     stored = {
         (table, kind, *key): value
         for kind in PIECE_KINDS
@@ -932,6 +956,56 @@ def fingerprint_shell_days(
             column_names=list(FINGERPRINT_COLUMNS),
         )
     stats.checked, stats.changed, stats.removed = len(fresh), len(changed), len(removed)
+
+
+def admitted_ids_sql(price_tables: Sequence[str]) -> str:
+    """One row per admitted ticker with a price: the date its ID counts from, and the hash of the two.
+
+    This decides which dates a change of a ticker or its ID makes stale: those from ``since``, the
+    ticker's first price. A renamed ticker's rows carry the new ticker on every date, so a rename
+    counts from the old ticker's first price.
+    """
+    prices = " UNION ALL ".join(
+        f"SELECT ticker, min(date) AS first FROM {quote_identifier(t)} GROUP BY ticker" for t in price_tables)
+    return (
+        "SELECT p.since AS since, cityHash64(g.ticker, g.permaticker) AS pair "
+        f"FROM {ticker_gate.GATE_VIEW} AS g "
+        f"INNER JOIN (SELECT ticker, min(first) AS since FROM ({prices}) GROUP BY ticker) AS p "
+        "ON g.ticker = p.ticker"
+    )
+
+
+def admitted_id_pieces_sql(price_tables: Sequence[str]) -> str:
+    """One ``date`` piece per price date, in the columns of :data:`FINGERPRINT_COLUMNS`.
+
+    A piece's ``fp`` is the sum of the pairs (ticker, ID) that count on its date, so it changes with
+    the ID or admission of a ticker that had a price by then, and with nothing else in ``tickers``.
+    """
+    dates = " UNION DISTINCT ".join(f"SELECT DISTINCT date FROM {quote_identifier(t)}" for t in price_tables)
+    return (
+        f"SELECT {quote_string(ADMITTED_IDS)} AS `table`, 'date' AS kind, '' AS ticker, "
+        "since AS period_start, since AS period_end, sum(added) OVER (ORDER BY since) AS fp, "
+        "CAST(map(), 'Map(UInt64, UInt64)') AS fp_cols "
+        f"FROM (SELECT since, sum(pair) AS added FROM ({admitted_ids_sql(price_tables)} "
+        f"UNION ALL SELECT date AS since, toUInt64(0) AS pair FROM ({dates})) GROUP BY since)"
+    )
+
+
+def declares_admitted_ids(specs: Iterable[Any]) -> bool:
+    """Whether any transform in ``specs`` declares the ticker gate, and so takes its IDs by date."""
+    return any(ticker_gate.GATE_VIEW in (getattr(spec, "sources", None) or []) for spec in specs)
+
+
+def fingerprint_admitted_ids(client, *, settings: Optional[Mapping[str, object]] = None) -> SourceStats:
+    """Record the gate's IDs by date, as :func:`fingerprint_shell_days` records its shell days."""
+    started = time.monotonic()
+    stats = SourceStats(ADMITTED_IDS)
+    prices = [t for t in FIRST_PRICE_TABLES if table_exists(client, t)]
+    if not table_exists(client, ticker_gate.GATE_VIEW) or not prices:
+        stats.skipped = "table does not exist"
+        return stats
+    _replace_pieces(client, stats, piece_fingerprints(
+        client, admitted_id_pieces_sql(prices), {**ticker_gate.QUERY_SETTINGS, **dict(settings or {})}))
     stats.seconds = time.monotonic() - started
     return stats
 
@@ -980,12 +1054,17 @@ def record_shell_days(
     settings: Optional[Mapping[str, object]] = None,
     log: Callable[[str], None] = print,
 ) -> List[SourceStats]:
-    """Record the stored gate's shell days when a transform in ``specs`` reads the gate (rule 11)."""
-    if not reads_shell_days(specs):
-        return []
-    stats = fingerprint_shell_days(client, today, settings=settings)
-    log(f"{'⚠️' if stats.skipped else '🔏'} Shell days: {stats.line()}")
-    return [stats]
+    """Record the stored gate's shell days when a transform in ``specs`` reads the gate, and its IDs
+    by date when one declares it as a source (rule 11)."""
+    specs = list(specs)
+    results = []
+    if reads_shell_days(specs):
+        results.append(fingerprint_shell_days(client, today, settings=settings))
+        log(f"{'⚠️' if results[-1].skipped else '🔏'} Shell days: {results[-1].line()}")
+    if declares_admitted_ids(specs):
+        results.append(fingerprint_admitted_ids(client, settings=settings))
+        log(f"{'⚠️' if results[-1].skipped else '🔏'} IDs by date: {results[-1].line()}")
+    return results
 
 
 # --- quoting ---------------------------------------------------------------------------------

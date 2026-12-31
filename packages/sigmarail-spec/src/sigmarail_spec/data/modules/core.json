@@ -382,6 +382,24 @@
     {
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
+      "dataset_id": "sigmarail.core.daily_total_return",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
+        "actions",
+        "checked_actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "table": "daily_total_return",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
       "dataset_id": "sigmarail.core.daily_valuation",
       "entity_grain": [],
       "frequency": "unspecified",
@@ -816,6 +834,24 @@
     {
       "as_of_semantics": "unspecified",
       "completion": "unspecified",
+      "dataset_id": "sigmarail.core.screener_core_daily",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "table": "screener_core_daily",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
       "dataset_id": "sigmarail.core.screener_factor_daily",
       "entity_grain": [],
       "frequency": "unspecified",
@@ -971,6 +1007,23 @@
         "tickers"
       ],
       "table": "screener_ratings_daily",
+      "time_key": "date"
+    },
+    {
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "dataset_id": "sigmarail.core.screener_split_prices_daily",
+      "entity_grain": [],
+      "frequency": "unspecified",
+      "schema_ref": "sigmarail-spec://v1/data/schema",
+      "source_ids": [
+        "actions",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "table": "screener_split_prices_daily",
       "time_key": "date"
     },
     {

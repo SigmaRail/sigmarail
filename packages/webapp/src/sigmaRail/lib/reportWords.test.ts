@@ -1,5 +1,5 @@
 import { BACKTEST_SECTIONS } from "../routes";
-import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "./reportWords";
+import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS, splitWarnings } from "./reportWords";
 
 describe("report highlights in words (#536, #552)", () => {
   it("leaves the strategy line out: the run's heading already names it (#1003, designer on c824c60e)", () => {
@@ -47,13 +47,24 @@ describe("report sections, grouped (#552)", () => {
 });
 
 describe("developer warnings move to Technical details (#548)", () => {
-  it("turns the local-checkout line into a sentence for Technical details", () => {
-    expect(developerWarning("git_commit is local — MCP path did not record repo SHA")).toBe(
-      "The code version this run used wasn't recorded, so the run can't be tied to an exact build.",
-    );
+  const COMMIT = { code: "commit_not_recorded", message: "Served commit sentence." };
+  const DATA = { code: "quality_unverified", message: "Served data sentence." };
+
+  it("finds the commit warning by its code and shows the served sentence (#1562)", () => {
+    expect(splitWarnings({ warnings: [COMMIT.message, DATA.message], warning_details: [COMMIT, DATA] })).toEqual({
+      reader: ["Served data sentence."],
+      developer: ["Served commit sentence."],
+    });
   });
 
-  it("leaves every other warning in Warnings", () => {
-    expect(developerWarning("Benchmark data ends before the run's last session.")).toBeNull();
+  it("keeps a warning whose code wasn't served in Warnings", () => {
+    expect(splitWarnings({ warnings: ["Served data sentence."] })).toEqual({
+      reader: ["Served data sentence."],
+      developer: [],
+    });
+  });
+
+  it("shows nothing for a report without warnings", () => {
+    expect(splitWarnings({})).toEqual({ reader: [], developer: [] });
   });
 });

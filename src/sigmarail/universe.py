@@ -30,7 +30,7 @@ from sigmarail_spec.data_query import (
     QueryPredicate,
 )
 
-from sigmarail.query import _column_index, _core_tables, _datasets, _module_manifest, _quote_identifier, compile_query, query_dataset
+from sigmarail.query import _column_index, _core_tables, _datasets, _module_manifest, _quote_identifier, compile_query, offered_columns, query_dataset
 
 CORE_UNIVERSE = "sigmarail.core.screener_price_tech_daily"
 UNIVERSE_TABLES = {
@@ -114,7 +114,7 @@ def _resolve_field(name: str, *, prior_aliases: set[str] | None = None) -> tuple
         if record is None:
             continue
         dataset_id, _ = record
-        for col in tables[table_name]["columns"]:
+        for col in offered_columns(tables[table_name]):
             if col["name"] == canonical_name or col["id"] == canonical_name:
                 candidates.append((dataset_id, col["name"], col))
     if not candidates:
@@ -752,7 +752,7 @@ def universe_membership_samples(
 
 def metadata() -> dict[str, Any]:
     tables, _, by_table = _catalog()
-    field_count = sum(len(tables[table]["columns"]) for table in UNIVERSE_TABLES)
+    field_count = sum(len(offered_columns(tables[table])) for table in UNIVERSE_TABLES)
     return {
         "api_version": "1.0",
         "dialect": {"id": "C-SIGMARAIL-EXPR-V1", "version": "1"},
@@ -784,7 +784,7 @@ def source_fields(source: str) -> dict[str, Any]:
             "sql": f"{source}.{_quote_identifier(column['name'])}",
             "alias": column["name"],
         }
-        for column in table_row["columns"]
+        for column in offered_columns(table_row)
     ]
     return {
         "source": source,
@@ -804,7 +804,7 @@ def field_catalog() -> list[dict[str, Any]]:
             continue
         dataset_id, _ = registered
         titles = _field_titles(table_name)
-        for column in tables[table_name]["columns"]:
+        for column in offered_columns(tables[table_name]):
             rows.append(
                 {
                     "field_id": column["id"],

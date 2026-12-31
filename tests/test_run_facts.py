@@ -153,7 +153,7 @@ def test_slot_views_keep_only_the_requested_tickers():
     ({"view": "alpha", "from_session": "2024/01/01"}, "from must be a session date"),
     ({"view": "alpha", "to_session": "2024-13-45"}, "to must be a session date"),
     ({"view": "alpha", "from_session": DAYS[5], "to_session": DAYS[1]}, "from is after to"),
-    ({"view": "overview", "tickers": ["AAA"]}, "tickers apply to slot views"),
+    ({"view": "overview", "tickers": ["AAA"]}, "Tickers can't be used with the overview or series view"),
     ({"view": "alpha", "tickers": ["not a ticker"]}, "tickers must be"),
     ({"view": "alpha", "tickers": [f"T{i}" for i in range(201)]}, "tickers must be"),
 ])
@@ -206,3 +206,11 @@ def test_a_skip_without_a_recorded_reason_is_served_as_an_empty_reason():
     assert _skipped({"skipped": ""}, None) == ""
     assert _skipped({"skipped": None}, {"skipped": False}) is None
     assert _skipped(None, None) is None
+
+
+def test_the_overview_has_the_hash_of_the_files_a_finished_run_read_and_nothing_for_another_run():
+    """ADR 0159: a run that failed, or ran before the hash was recorded, has no such key."""
+    finished = get_run_facts(_Client({**RECORD, "capture_index_sha256": "sha256:i"}), RUN_ID, "overview")
+    assert finished["capture_index_sha256"] == "sha256:i"
+    assert finished["run_package"] == {"package": "sha256:p"}
+    assert "capture_index_sha256" not in get_run_facts(_Client(), RUN_ID, "overview")

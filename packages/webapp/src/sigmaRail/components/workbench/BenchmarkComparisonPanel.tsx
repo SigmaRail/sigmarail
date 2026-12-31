@@ -16,7 +16,9 @@ import { ChartContainer, ChartTooltip, Area, AreaChart, CartesianGrid, Line, Res
 import { runBenchmarkComparisonQuery } from "../../lib/runDetailQueries";
 import type { ActiveRiskMetrics } from "../../types";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent } from "../../lib/format";
+import { PanelState, panelStatus, type PanelStatus } from "../PanelState";
 import { TryAgainButton } from "../TryAgainButton";
+import { PointsNote } from "../PointsNote";
 
 /** Returns and alpha: signed, one decimal; ratios: two decimals; captures are served as percents (#1003). */
 const signedReturn = (fraction: number) => formatPercent(fraction, { sign: "always" });
@@ -32,13 +34,14 @@ const orDash = (value: number | null | undefined, format: (known: number) => str
   isNumber(value) ? format(value) : DASH;
 
 /**
- * The comparison's figures when it has both total returns, else null (#860). The other figures
- * may be null: one that can't be calculated is shown as a dash, with its reason under the tiles.
+ * The comparison's figures when it has the benchmark's return and an answer for the strategy's,
+ * else null (#860). The strategy's return (#1546) and the other figures may be null: one that can't be calculated is shown as a dash, with its reason under the tiles.
  */
 export function comparisonMetrics(metrics: unknown): ActiveRiskMetrics | null {
   if (!metrics || typeof metrics !== "object") return null;
   const m = metrics as Record<string, unknown>;
-  return isNumber(m.strategy_total_return) && isNumber(m.benchmark_total_return) ? (m as unknown as ActiveRiskMetrics) : null;
+  const strategyAnswered = m.strategy_total_return === null || isNumber(m.strategy_total_return);
+  return strategyAnswered && isNumber(m.benchmark_total_return) ? (m as unknown as ActiveRiskMetrics) : null;
 }
 
 /**
@@ -47,7 +50,7 @@ export function comparisonMetrics(metrics: unknown): ActiveRiskMetrics | null {
  * when alpha is a number.
  */
 export function unknownReasons(metrics: ActiveRiskMetrics): string[] {
-  const tiles = ["beta", "correlation", "up_market_capture", "down_market_capture", "annualized_excess_return", "information_ratio"] as const;
+  const tiles = ["strategy_total_return", "beta", "correlation", "up_market_capture", "down_market_capture", "annualized_excess_return", "information_ratio"] as const;
   const reasons = tiles.filter((name) => !isNumber(metrics[name])).map((name) => metrics.unknown?.[name]);
   return [...new Set(reasons.filter((reason): reason is string => Boolean(reason)))];
 }
@@ -197,10 +200,10 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const query = useQuery({
     ...runBenchmarkComparisonQuery(runId, benchmark),
     enabled: Boolean(runId),
-    // Right after a run finishes its equity may not be saved yet: the server answers with an error
-    // and no series. Ask again for about a minute instead of showing nothing (#860).
+    // Right after a run finishes its equity may not be saved yet: the server says it has no
+    // run equity. Ask again for about a minute (#860); no other reason changes by waiting.
     refetchInterval: (q) =>
-      q.state.data?.error && !q.state.data.series?.length && q.state.dataUpdateCount < BENCHMARK_NOT_READY_TRIES
+      q.state.data?.reason === "no_run_equity" && q.state.dataUpdateCount < BENCHMARK_NOT_READY_TRIES
         ? BENCHMARK_NOT_READY_RETRY_MS
         : false,
   });
@@ -208,7 +211,22 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
   const growthSpanDays = axisSpanDays(series[0]?.date, series[series.length - 1]?.date);
   // Figures show only when the server sent every one (#860): a partial answer has no numbers.
   const metrics = comparisonMetrics(query.data?.metrics);
-  const notReady = Boolean(query.data?.error) && series.length === 0;
+  const retry = () => void query.refetch();
+  const requested = panelStatus(query, { what: "the benchmark comparison" });
+  const status: PanelStatus =
+    requested.kind !== "ready" || series.length > 0
+      ? requested
+      : query.data?.reason === "no_benchmark_prices"
+        ? {
+            kind: "empty",
+            text: `This run can't be compared with ${benchmark} because there aren't enough usable ${benchmark} prices for the run's period. Choose another benchmark.`,
+          }
+        : query.data?.reason === "no_run_equity"
+          ? {
+              kind: "empty",
+              text: `This run's equity history isn't available, so it can't be compared with ${benchmark}. If the run has just finished, its daily values may still be saving.`,
+            }
+          : { kind: "failed", what: "the benchmark comparison", error: null, onRetry: retry, retrying: query.isFetching };
   const reasons = metrics ? unknownReasons(metrics) : [];
 
   return (
@@ -297,7 +315,11 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       {metrics ? (
         <div className="border-b border-border bg-muted/20 p-3">
         <div data-testid="benchmark-figures" className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
-          <Metric label="Strategy return" value={signedReturn(metrics.strategy_total_return)} positive={metrics.strategy_total_return >= 0} />
+          <Metric
+            label="Strategy return"
+            value={orDash(metrics.strategy_total_return, signedReturn)}
+            positive={isNumber(metrics.strategy_total_return) ? metrics.strategy_total_return >= 0 : undefined}
+          />
           <Metric label={`${currentOption.symbol} return`} value={signedReturn(metrics.benchmark_total_return)} positive={metrics.benchmark_total_return >= 0} />
           <Metric
             label={`Beta / correlation against ${currentOption.symbol}`}
@@ -332,28 +354,12 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       ) : null}
 
       <div className="p-3 sm:p-4">
-        {query.isLoading ? (
-          <div className="flex h-56 items-center justify-center text-sm text-muted-foreground">Loading benchmark series for {benchmark}…</div>
-        ) : query.isError ? (
-          <div role="alert" className="flex h-56 items-center justify-center text-sm text-destructive">{(query.error as Error).message}</div>
-        ) : series.length === 0 ? (
-          <div className="flex h-56 flex-col items-center justify-center px-4 text-center text-sm text-muted-foreground">
-            {notReady ? (
-              <>
-                <p data-testid="benchmark-not-ready" className="font-medium text-foreground">
-                  The comparison isn't ready yet: the run's daily values are still being saved.
-                </p>
-                <p className="mt-1 max-w-md text-xs">
-                  {query.isFetching ? "Checking again…" : "Try again in a moment."} ({query.data?.error})
-                </p>
-                <TryAgainButton className="mt-2" onClick={() => void query.refetch()} retrying={query.isFetching} />
-              </>
-            ) : (
-              <>
-                <p className="font-medium text-foreground">{`No comparative equity data for ${benchmark}.`}</p>
-                <p className="mt-1 max-w-md text-xs">Check that the symbol has price history during this backtest window.</p>
-              </>
-            )}
+        {status.kind !== "ready" ? (
+          <div className="flex min-h-[14rem] flex-col items-center justify-center px-4 text-center">
+            <PanelState size="inline" className="max-w-md justify-center" testId="benchmark-state" status={status} />
+            {status.kind === "empty" && query.data?.reason === "no_run_equity" ? (
+              <TryAgainButton className="mt-2" onClick={retry} retrying={query.isFetching} />
+            ) : null}
           </div>
         ) : (
           <ChartContainer
@@ -395,6 +401,7 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <PointsNote note={query.data?.points_note} />
           </ChartContainer>
         )}
       </div>

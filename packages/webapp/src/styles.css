@@ -81,6 +81,13 @@
     --accent-foreground: 0 0% 9%;
 
     --destructive: 0 84.2% 60.2%;
+    /* Danger as text: readable on the page, a card and the soft danger fill (#1396). */
+    --danger-text: 0 73.7% 41.8%;
+    /* Warning as text, and its soft fill: at least 4.5:1 on the page, a card and the fills (#885). */
+    --warn-text: 30 92% 30%;
+    --warn-soft: 48 96% 89%;
+    /* Info as text: at least 4.5:1 on the page and a card in both themes (#1491). */
+    --info-text: 224.3 76.3% 48%;
     --destructive-foreground: 0 0% 98%;
 
     --ring: 0 0% 63.9%;
@@ -114,6 +121,10 @@
     --accent-foreground: 0 0% 98%;
 
     --destructive: 0 62.8% 30.6%;
+    --danger-text: 0 90.6% 70.8%;
+    --warn-text: 43 96% 56%;
+    --warn-soft: 40 60% 14%;
+    --info-text: 213.1 93.9% 67.8%;
     --destructive-foreground: 0 0% 98%;
 
     --ring: 0 0% 83.1%;

@@ -141,3 +141,30 @@ def test_the_query_check_alone_still_passes_it():
     """The funnel and the condition counts check the whole query but compile only its conditions."""
     query = parse_query(strategy(fields={"picked": ref("arq_de")})["universe"]["query"])
     assert check_query(query, screener_catalog()) == []
+
+
+EMPTY_KEY = "This sort key is empty. Choose a field or a formula, or remove it."
+
+
+def test_an_empty_sort_key_does_not_hide_a_look_back_problem():
+    """#1385: an empty key reads nothing, so Check still says what else is wrong with the query."""
+    doc = strategy(fields={"debt": ref("arq_de")})
+    doc["universe"]["query"]["order_by"] = [{"expr": None, "direction": "desc"}]
+    found = [(d.code, d.path) for d in diagnose(doc)]
+    assert found == [("schema", "universe.query.order_by[0].expr"), (CODE, "universe.query.fields.debt")]
+
+
+def test_a_problem_after_an_empty_sort_key_is_at_the_key_as_written():
+    """The keys are numbered as the author wrote them, not as they are once the empty ones are left out."""
+    doc = strategy(order_by=(ref("marketcap"), ref("marketcap"), ref("arq_de")))
+    keys = doc["universe"]["query"]["order_by"]
+    keys[0]["expr"] = None
+    keys[1]["expr"] = {"type": "ref", "ns": "row", "field": None}
+    written = json.loads(json.dumps(doc))
+    found = [(d.code, d.path, d.message) for d in diagnose(doc)]
+    assert found == [
+        ("schema", "universe.query.order_by[0].expr", EMPTY_KEY),
+        ("schema", "universe.query.order_by[1].expr", EMPTY_KEY),
+        (CODE, "universe.query.order_by[2].expr", message(FIELDS["arq_de"][1])),
+    ]
+    assert doc == written  # Check changes nothing in the author's document.

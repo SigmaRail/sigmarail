@@ -14,9 +14,10 @@
       "requestedAsOfDate": "The date asked for. Null when no date was given.",
       "latestAvailableDate": "This stock's own latest session, even when it is after the date asked for. Null when no prices are stored for the ticker.",
       "latestLoadedDate": "The latest session stored for any stock. When asOfDate is earlier than this, the figures are not current. Null only when no prices are stored at all.",
-      "availabilityStatus": "How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part is null.",
+      "availabilityStatus": "How asOfDate relates to the date asked for. latest_available: no date was given, so this is the stock's own latest session, which can be long ago if it stopped trading. exact: the date asked for. prior_available: the stock has no session on the date asked for, so this is the latest one before it. no_data: no date was given and no prices are stored for the ticker. no_data_on_or_before_as_of: the stock has no session on or before the date asked for. With the last two, every part except listing is null.",
       "hasEarlierBars": "True when the stock has sessions earlier than the ones asked for in bars. False when it has none, or when the whole history was asked for. Null when there is no session or bars wasn't requested. Use this, not the number of bars, to tell whether the history is complete.",
       "names": "The company's name, exchange, sector and industry. On a past session, these may not be the ones it had on that date.",
+      "listing": "Whether the stock is delisted, and addresses for reading about the company elsewhere. All are today's, whichever session you ask for.",
       "price": "The closing price and what it is measured against. Prices and volumes are adjusted for splits up to the last data load, so on a past session they can differ from the prices traded that day. They are not adjusted for dividends.",
       "strength": "The stock's returns and how they rank. Returns are fractions: 0.05 means 5%. They are price change only. Dividends and spin-offs are not included.",
       "ratings": "SigmaRail's scores for the stock, from 0 to 100. Higher is better. They are scores, not ranks: 80 does not mean better than 80% of stocks.",
@@ -34,6 +35,11 @@
       "sector": "The company's sector. On a past session it may not be the one it had then. Null when none is stored.",
       "industry": "The company's industry. On a past session it may not be the one it had then. Null when none is stored.",
       "classificationPit": "False means the sector, industry and exchange were not recorded at the time of this session, so they may differ from the ones it had then. True does not prove that they were: many older sessions are marked true by mistake. Don't rely on true for a past session. It says nothing about companyName."
+    },
+    "SigmaRailStockSummaryListing": {
+      "isdelisted": "True when the stock is no longer listed on an exchange. Null when not known.",
+      "companysite": "The address of the company's website. Null when none is stored.",
+      "secfilings": "The address of the company's filings on the SEC's website. Null when none is stored."
     },
     "SigmaRailStockSummaryPrice": {
       "close": "The closing price, in US dollars, adjusted for splits.",

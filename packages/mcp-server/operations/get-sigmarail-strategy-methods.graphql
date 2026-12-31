@@ -1,0 +1,8 @@
+# List ready-made methods for filling a strategy's slots. Pass slot (universe, alpha, portfolio, risk or execution) to see the choices for one slot, or ids to see exactly what those methods would add, in operations.
+# Each method has a summary, its params with their starting values, requires (methods to insert first) and reads_fields (fields the strategy's Universe query must return; provides_fields shows which method's query returns them).
+# verification says whether the method's sources were checked. Tell the person when a method is unverified. A method is a starting point, not evidence that it makes money.
+# To add one, send {op: "insert_method", method: "<id>"} with EditSigmaRailStrategy. Don't send its operations yourself: that skips the checks that protect what the author already wrote.
+# Show the person the method and its starting values before you insert it. An inserted method doesn't make the strategy runnable by itself: read the edit's diagnostics and runnable afterwards.
+query GetSigmaRailStrategyMethods($tenantId: ID!, $slot: String, $ids: [String!]) {
+  sigmarailStrategyMethods(tenantId: $tenantId, slot: $slot, ids: $ids)
+}

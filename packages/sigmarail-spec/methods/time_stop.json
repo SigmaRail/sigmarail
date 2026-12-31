@@ -3,7 +3,7 @@
   "version": 1,
   "id": "time_stop",
   "title": "Time stop",
-  "summary": "Exits a position still below time_stop_r R after time_stop_sessions sessions.",
+  "summary": "Sells a position that has not reached a set gain in R after a set number of sessions. An unknown gain counts as 0 R.",
   "slots": [
     "risk"
   ],

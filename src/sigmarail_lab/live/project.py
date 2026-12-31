@@ -8,8 +8,8 @@ Each deployment has one folder under the runner's root, ``<root>/<deployment id>
 * ``output/``: LEAN's results folder, where the harness writes ``sessions/`` (rule 6).
 
 The project is staged and its package built once, at the first start. A restart reuses both,
-so the package hash, which names the deployment's state, never changes; the broker's cash is
-read only then (rule 5).
+so the package hash, which names the deployment's state, never changes. The cash and account type
+are the ones the person stated at the start (ADR 0150 rule 2).
 """
 
 from __future__ import annotations
@@ -37,7 +37,8 @@ ALGORITHM_TYPE = "SigmaRailV3Algorithm"
 
 
 class DeploymentSetupError(RuntimeError):
-    """A deployment can't be staged: its record lacks what the paper run spec needs."""
+    """A deployment can't be prepared to run: its record lacks what the paper run spec needs, or its
+    saved run package can't be read."""
 
 
 @dataclass(frozen=True)
@@ -67,9 +68,18 @@ class DeploymentFolder:
         return self.project / RUN_PACKAGE_FILE
 
     def package(self) -> dict[str, Any] | None:
+        """The run package the deployment was staged with, or None before that. Raises
+        :class:`DeploymentSetupError` for one that is there and isn't a run package any more."""
         if not self.package_path.is_file():
             return None
-        return json.loads(self.package_path.read_text(encoding="utf-8"))
+        try:
+            package = json.loads(self.package_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise DeploymentSetupError(f"{RUN_PACKAGE_FILE} can't be read: {exc}") from exc
+        hashes = package.get("hashes") if isinstance(package, dict) else None
+        if not isinstance(hashes, dict) or not isinstance(hashes.get("package"), str):
+            raise DeploymentSetupError(f"{RUN_PACKAGE_FILE} can't be read: it has no package hash")
+        return package
 
 
 def deployment_folder(root: Path, deployment_id: str) -> DeploymentFolder:
@@ -87,7 +97,9 @@ def first_session(today: date) -> date:
 
 
 def paper_run_spec(approval_spec: Mapping[str, Any], *, cash: float, account_type: str, start: date) -> dict[str, Any]:
-    """Rule 5: benchmark and costs from the approval run; cash and account type from the broker."""
+    """Benchmark and costs from the approval run; cash and account type as stated at the start.
+    The brokerage model is ``default``: with a broker's own model the algorithm ignores the
+    account type."""
     missing = [k for k in ("benchmark", "costs") if k not in approval_spec]
     if missing:
         raise DeploymentSetupError(f"the approval run's spec lacks {', '.join(missing)}")
@@ -97,7 +109,7 @@ def paper_run_spec(approval_spec: Mapping[str, Any], *, cash: float, account_typ
         "cash": float(cash),
         "benchmark": approval_spec["benchmark"],
         "costs": approval_spec["costs"],
-        "brokerage": {"model": "alpaca", "account_type": account_type},
+        "brokerage": {"model": "default", "account_type": account_type},
     }
 
 

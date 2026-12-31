@@ -76,9 +76,10 @@ export function TradeAnalyticsPanel({
   }
 
   if (!data || !stats) {
+    // #1486: when the run has no statistics the served reason says why; the page writes none of its own.
     return (
       <div className="rounded border border-line bg-surface p-4 text-center text-[12px] text-ink-muted">
-        Trade analytics unavailable for this run.
+        {data?.reason || "Trade analytics unavailable for this run."}
       </div>
     );
   }

@@ -17,7 +17,7 @@ import type {
   OptimizerRunPoint,
   OptimizerSessionSummary,
 } from "../types";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -165,14 +165,9 @@ export function OptimizerView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 pb-6">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b pb-3">
-        <PageHeadline
-          header="Parameter sweeps"
-          subheader="Explore how strategy parameters affect backtest performance."
-          className="space-y-1"
-        />
-
-        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 lg:flex-none">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b pb-2">
+        <About what="Optimize">Explore how strategy parameters affect backtest performance.</About>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {!sessionsQuery.isError ? (
             <Badge variant="muted">{sessions.length} {sessions.length === 1 ? "study" : "studies"}</Badge>
           ) : null}
@@ -269,7 +264,6 @@ export function OptimizerView({
                 onOpenInRunsTab={(runId) => onJumpToRun?.(runId)}
                 onPromoteRun={onPromoteRun}
                 onEditInComposer={onEditInComposer}
-                oosDays={heatmapData.session.oos_days}
               />
             </div>
           </div>

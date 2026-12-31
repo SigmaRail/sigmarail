@@ -42,6 +42,16 @@ function rulesOf(doc: V3Document, slot: V3SlotKey): V3Rule[] {
   return doc[slot].rules;
 }
 
+const RULE_ORDER_KEYS: ReadonlySet<string> = new Set(V3_SLOTS.map((slot) => `${slot}.order`));
+
+/**
+ * Whether an item key is a slot's rule order. A param, def or rule may itself be named `order`
+ * (`params.order`, `defs.order`, `<slot>.rule.order`); those are ordinary items.
+ */
+export function isRuleOrder(key: string): boolean {
+  return RULE_ORDER_KEYS.has(key);
+}
+
 /** The document as items, the smallest parts that change independently. */
 export function items(doc: V3Document): V3Items {
   const out: V3Items = { name: doc.name, schedule: doc.schedule, "universe.query": doc.universe.query };
@@ -145,7 +155,7 @@ export function mergeDocuments(base: V3Document, mine: V3Document, theirs: V3Doc
   const keys = [...new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(t)])].sort();
 
   for (const key of keys) {
-    if (key.endsWith(".order")) continue;
+    if (isRuleOrder(key)) continue;
     const bv = get(b, key);
     const mv = get(m, key);
     const tv = get(t, key);
@@ -226,7 +236,7 @@ export function resolveConflicts(
  */
 export function describeItemKey(key: string, allocationFields?: V3FieldMeta[]): string {
   const rule = /^(universe|alpha|portfolio|risk|execution)\.rule\.(.+)$/.exec(key);
-  if (rule) return `${rule[1]![0]!.toUpperCase()}${rule[1]!.slice(1)} rule ${rule[2]}`;
+  if (rule) return `${rule[1]![0]!.toUpperCase()}${rule[1]!.slice(1)} rule “${rule[2]}”`;
   if (key.startsWith("params.")) return `Parameter ${key.slice(7)}`;
   if (key.startsWith("defs.")) return `Definition ${key.slice(5)}`;
   if (key.startsWith("portfolio.allocation.")) {

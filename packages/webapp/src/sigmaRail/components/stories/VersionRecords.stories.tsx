@@ -37,12 +37,25 @@ const RECORDS: StrategyEvidence = {
       overrides: [{ override_id: "o1", rejection_id: "d1", reason: "The data date was checked by hand; the run is valid.", recorded_at: "2026-12-09T12:05:00Z" }],
     },
   ],
+  reviews: [
+    { area: "risk", title: "Risk review", passed: false, code: "risk_sign_off_withdrawn", message: "The sign-off was withdrawn.",
+      next: "Paper trading doesn't need one. A sign-off is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.",
+      actor: "risk_review", recorded: null },
+    { area: "validator", title: "Validator review", passed: false, code: "validator_rejected", message: "The Validator review rejected this version.",
+      next: "Change the strategy, run a new backtest and have the new version reviewed. Or, while this is still the strategy's saved version, the workspace's owner can override the rejection in the editor, under Sign-offs and decisions.",
+      actor: "you", recorded: { at: "2026-12-10T15:30:00Z", by: "Validator" } },
+  ],
 };
 
 const ACCEPTED: StrategyEvidence = {
   versions: [{ content_hash: HASH, standing_sign_off_id: "s0", standing_decision: "accept", standing_decision_id: "d3", rejection_overridden: false }],
   sign_offs: [{ sign_off_id: "s0", content_hash: HASH, withdrawn: false, label: "Risk desk", limits: { max_drawdown_pct: 15 }, rationale: "Limits fit the account.", recorded_at: "2026-12-11T08:00:00Z" }],
   decisions: [{ decision_id: "d3", content_hash: HASH, decision: "accept", reasons: [], label: "Validator", run_ids: ["4e0c5bef"], recorded_at: "2026-12-11T09:00:00Z", overrides: [] }],
+  reviews: [
+    { area: "risk", title: "Risk review", passed: true, code: null, message: "Signed off.", next: null, actor: null, recorded: { at: "2026-12-11T08:00:00Z", by: "Risk desk" } },
+    { area: "validator", title: "Validator review", passed: true, code: null, message: "The Validator review accepted this version.", next: null,
+      actor: null, recorded: { at: "2026-12-11T09:00:00Z", by: "Validator" } },
+  ],
 };
 
 function Frame({ records, owner, children }: { records: StrategyEvidence; owner: boolean; children: ReactNode }) {
@@ -65,14 +78,14 @@ export const StandingRejectionOwner = () => (
     <VersionRecords irId={IR_ID} contentHash={HASH} />
   </Frame>
 );
-StandingRejectionOwner.storyName = "Standing rejection, owner (override offered)";
+StandingRejectionOwner.storyName = "Withdrawn sign-off and a standing rejection, owner (override offered)";
 
 export const StandingRejectionMember = () => (
   <Frame records={RECORDS} owner={false}>
     <VersionRecords irId={IR_ID} contentHash={HASH} />
   </Frame>
 );
-StandingRejectionMember.storyName = "Standing rejection, not the owner";
+StandingRejectionMember.storyName = "Withdrawn sign-off and a standing rejection, not the owner";
 
 export const Accepted = () => (
   <Frame records={ACCEPTED} owner>

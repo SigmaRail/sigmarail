@@ -15,7 +15,9 @@ which every worktree on this machine shares and which is never pushed.
     agent-board.py hook                  session-start output; never fails
     agent-board.py project 88 --status Review [--waiting "owner: ..."]
 
-`claim` creates the branch on `origin` at `origin/main` and a worktree for it. It
+`claim` creates the branch on `origin` and a worktree for it. The branch is cut from
+`staging` (ADR 0163): the local branch if there is one, else `origin/staging`, and
+`origin/main` only when neither exists, which it says. It
 refuses a branch that already exists on `origin` unless this machine recorded the
 same session as its holder; the holder resuming on another machine passes `--resume`.
 `project` updates the private GitHub project "SigmaRail", the owner's planning
@@ -97,6 +99,23 @@ def set_note(issue: int, key: str, value: str | None) -> None:
         git("config", "--local", "--unset", f"claim.{issue}.{key}", check=False)
 
 
+def claim_base() -> tuple[str, str]:
+    """The ref a new claim branch is cut from, and its commit (ADR 0163).
+
+    `staging` is where builders' branches start: the local branch if there is one, else
+    `origin/staging`. `origin/main` is the base only when neither exists.
+    """
+    local = git("rev-parse", "--verify", "--quiet", "refs/heads/staging^{commit}", check=False)
+    if local:
+        return "staging", local
+    run("git", "fetch", "--quiet", "origin", "staging", check=False)
+    remote = git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/staging^{commit}", check=False)
+    if remote:
+        return "origin/staging", remote
+    git("fetch", "--quiet", "origin", "main")
+    return "origin/main", git("rev-parse", "origin/main")
+
+
 def primary_checkout() -> Path:
     return Path(git("worktree", "list", "--porcelain").splitlines()[0].split(" ", 1)[1])
 
@@ -112,6 +131,7 @@ def claim(issue: int, branch: str, session: str, area: str, cycle: str | None, r
         raise RuntimeError(f"the branch must be named <type>/{issue}-<slug>, in lower case")
     if area not in AREAS:
         raise RuntimeError("area must be one of: " + ", ".join(AREAS))
+    base_ref = ""
     held = remote_claims().get(issue)
     if held and held != branch:
         print(f"#{issue} is already claimed by branch {held}" + holder_text(issue) + ".", file=sys.stderr)
@@ -130,8 +150,7 @@ def claim(issue: int, branch: str, session: str, area: str, cycle: str | None, r
                   "with --resume.", file=sys.stderr)
             return 1
     else:
-        git("fetch", "--quiet", "origin", "main")
-        base = git("rev-parse", "origin/main")
+        base_ref, base = claim_base()
         # Creating the branch is the lock. The lease says "only if the branch does not
         # exist", and the report must say the branch is new ("*"): a branch that already
         # exists at the same commit reports "=" and is someone else's claim.
@@ -148,6 +167,10 @@ def claim(issue: int, branch: str, session: str, area: str, cycle: str | None, r
     if not path.exists():
         add_worktree(branch, path)
     print(f"#{issue} claimed on {branch}\nworktree: {path}")
+    if base_ref:
+        print(f"cut from {base_ref} at {base[:8]}")
+    if base_ref == "origin/main":
+        print("note: there is no staging branch here or on origin, so the branch starts from origin/main.")
     return 0
 
 
@@ -177,9 +200,10 @@ def release(issue: int, session: str | None, force: bool) -> int:
         return 1
     branch = remote_claims().get(issue)
     if branch:
-        git("fetch", "--quiet", "origin", "main", branch)
+        git("fetch", "--quiet", "origin", branch)
         tip = git("rev-parse", f"origin/{branch}")
-        if tip == git("merge-base", f"origin/{branch}", "origin/main"):
+        # Unused means it holds nothing its base lacks; the base is the one `claim` cuts from.
+        if tip == git("merge-base", f"origin/{branch}", claim_base()[0]):
             pulls = rest(f"repos/{REPO}/pulls?state=all&head={OWNER}:{branch}")
             if not pulls:
                 # Leased on the commit just checked: if the holder pushed since, this fails.

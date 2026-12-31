@@ -2,14 +2,16 @@
 Command-line interface for loading data into ClickHouse.
 """
 
+import json
 import logging
 import argparse
 import os
 import re
 import zipfile
 from datetime import datetime, timedelta, date
+from functools import partial
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Sequence, Tuple
+from typing import Optional, Callable, Dict, Any, List, Sequence, Set, Tuple
 import pandas as pd
 
 from sigmarail.database import load_single_csv
@@ -30,8 +32,15 @@ from sigmarail.sharadar_client import (
     read_vendor_csv,
     write_vendor_csv,
 )
-from sigmarail.heal_price_breaks import edges_in_downloads, heal_load_edges
-from sigmarail.splice_price_history import HOLD_DIR, PRICE_TABLES
+from sigmarail.price_adjustment import (
+    PRICE_TABLES,
+    Report,
+    check_joins,
+    check_recent,
+    finish_open_runs,
+    load_prices,
+    price_writer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +50,10 @@ logger = logging.getLogger(__name__)
 # refused rename is reported again until it ages out.
 RENAME_LOOKBACK_DAYS = 30
 RENAME_TABLES = {"actions", "sep", "sfp"}
+# ADR 0132: the same step for the stored fundamentals. The vendor serves about
+# the last five years, so an older rename's new symbol has nothing to fetch.
+FUNDAMENTALS_RENAME_TABLES = {"actions", "sf1", "daily", "metrics", "sf2", "sf3", "sf3a", "events"}
+FUNDAMENTALS_SERVED_DAYS = 5 * 365
 
 
 def _redact_sensitive_text(value: object) -> str:
@@ -192,6 +205,25 @@ def get_incremental_download_params(table_name: str) -> Dict[str, Any]:
         return {}
 
 
+#: The downloaded files of each table, plain or gzipped, in the order they load. ``actions`` comes before the prices,
+#: whose adjustments are checked against it (ADR 0131).
+FILE_PATTERNS = {
+    "SHARADAR_ACTIONS_*.csv*": "actions",
+    "SHARADAR_DAILY_*.csv*": "daily",
+    "SHARADAR_EVENTS_*.csv*": "events",
+    "SHARADAR_METRICS_*.csv*": "metrics",
+    "SHARADAR_SEP_*.csv*": "sep",
+    "SHARADAR_SF1_*.csv*": "sf1",
+    "SHARADAR_SF2_*.csv*": "sf2",
+    "SHARADAR_SF3_*.csv*": "sf3",
+    "SHARADAR_SF3A_*.csv*": "sf3a",
+    "SHARADAR_SF3B_*.csv*": "sf3b",
+    "SHARADAR_SFP_*.csv*": "sfp",
+    "SHARADAR_SP500_*.csv*": "sp500",
+    "SHARADAR_TICKERS_*.csv*": "tickers",
+}
+
+
 class DataLoader:
     """A class to handle data loading operations for ClickHouse."""
 
@@ -225,6 +257,9 @@ class DataLoader:
         data_cfg = get_data_config()
         relative_data_dir = data_cfg.root or "data"
         self.data_dir = project_root / relative_data_dir
+        # ADR 0131: what each sep/sfp file did to the older rows, and whether its steps are checked.
+        self.price_reports: List[Tuple[str, Report]] = []
+        self.check_prices = True
         sharadar = get_sharadar_config()
         self.api_key = sharadar.api_key
         self.base_url = sharadar.base_url
@@ -530,24 +565,6 @@ class DataLoader:
             # Normalize requested table filters to lowercase for case-insensitive matching
             allowed_tables: Optional[set] = set(t.lower() for t in tables) if tables else None
 
-            # Define file patterns and their corresponding table names
-            # Support both regular CSV and gzipped CSV files
-            file_patterns = {
-                "SHARADAR_ACTIONS_*.csv*": "actions",
-                "SHARADAR_DAILY_*.csv*": "daily",
-                "SHARADAR_EVENTS_*.csv*": "events",
-                "SHARADAR_METRICS_*.csv*": "metrics",
-                "SHARADAR_SEP_*.csv*": "sep",
-                "SHARADAR_SF1_*.csv*": "sf1",
-                "SHARADAR_SF2_*.csv*": "sf2",
-                "SHARADAR_SF3_*.csv*": "sf3",
-                "SHARADAR_SF3A_*.csv*": "sf3a",
-                "SHARADAR_SF3B_*.csv*": "sf3b",
-                "SHARADAR_SFP_*.csv*": "sfp",
-                "SHARADAR_SP500_*.csv*": "sp500",
-                "SHARADAR_TICKERS_*.csv*": "tickers"
-            }
-
             # Track overall progress
             total_files = 0
             loaded_files = 0
@@ -560,7 +577,7 @@ class DataLoader:
             }
 
             # First pass: count total files and detect tables with many partitions
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -576,8 +593,17 @@ class DataLoader:
                 logger.info("Tables with many partitions detected - will adjust ClickHouse settings for optimal performance")
                 adjust_clickhouse_settings_for_large_imports()
 
+            # What a stopped load left is finished even when no price file came today.
+            for table in sorted(PRICE_TABLES):
+                if allowed_tables is None or table in allowed_tables:
+                    try:
+                        _keep(self, table, finish_open_runs(self.client, table, check=self.check_prices))
+                    except Exception as e:
+                        logger.error("The stopped load of %s could not be finished: %s", table, _redact_sensitive_text(e))
+                        failed_files += 1
+
             # Load each file pattern
-            for file_pattern, table_name_lower in file_patterns.items():
+            for file_pattern, table_name_lower in FILE_PATTERNS.items():
                 if allowed_tables and table_name_lower not in allowed_tables:
                     continue
 
@@ -615,7 +641,8 @@ class DataLoader:
 
                     try:
                         logger.info(f"  - Starting database load for {rel_path}")
-                        if not load_single_csv(str(rel_path), table_name_lower):
+                        load_file = partial(load_price_file, self) if table_name_lower in PRICE_TABLES else load_single_csv
+                        if not load_file(str(rel_path), table_name_lower):
                             logger.error(f"Failed to load {rel_path}")
                             failed_files += 1
                             # Continue with other files but track the failure
@@ -767,6 +794,179 @@ def symbols_to_fetch(renames: Sequence[Any], logged: set, first_stored: Dict[str
     })
 
 
+# The symbols whose served window a rename step downloaded, with the day, until ``ticker_identity`` has them
+# (ADR 0142 rule 2). It isn't a CSV, so the backup of the day's downloads leaves it in place.
+WINDOWS_FETCHED = "renamed_windows_fetched.json"
+
+
+def windows_fetched(loader: "DataLoader") -> Dict[str, str]:
+    """The fetched windows ``ticker_identity`` doesn't have yet: symbol to ISO day."""
+    path = loader.data_dir / WINDOWS_FETCHED
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _write_windows_fetched(loader: "DataLoader", fetched: Dict[str, str]) -> None:
+    path = loader.data_dir / WINDOWS_FETCHED
+    if not fetched:
+        path.unlink(missing_ok=True)
+        return
+    # Replaced whole, so a crash leaves the old file or the new one.
+    partial = path.with_suffix(".partial")
+    partial.write_text(json.dumps(fetched, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    partial.replace(path)
+
+
+def _record_windows(loader: "DataLoader", path: Path, today: date) -> None:
+    """Note the symbols a loaded file has rows for.
+
+    It is called as each file loads: the next night skips a symbol whose rows are stored, even if this night's
+    next download fails. The rows are stored by now, so a failure here is only logged.
+    """
+    try:
+        symbols = {str(s) for s in read_vendor_csv(path, usecols=["ticker"], dtype=str)["ticker"].dropna()}
+        if symbols:
+            known = windows_fetched(loader)
+            day = today.isoformat()
+            _write_windows_fetched(loader, {**known, **{s: max(day, known.get(s, day)) for s in symbols}})
+    except Exception as e:
+        logger.error("The renamed symbols' fetched windows were not recorded: %s", _redact_sensitive_text(e))
+
+
+def _fetch(loader: "DataLoader", table: str, tickers: Optional[Sequence[str]]) -> Tuple[Optional[Path], int]:
+    """Download one table's full history for a rename step. A failure says which download it was."""
+    try:
+        path, count, _ = loader.download_data(table, incremental=False, tickers=tickers)
+    except Exception as e:
+        names = f" for {', '.join(tickers)}" if tickers else ""
+        raise RuntimeError(f"the download of {table}{names} failed: {e}") from e
+    return path, count
+
+
+def ticker_identity_not_due(args: argparse.Namespace, failed: Sequence[str]) -> str:
+    """Why this load doesn't build ``ticker_identity``, or nothing: only a full daily download whose every table arrived does.
+
+    ``failed`` are the tables whose download failed.
+    """
+    if not args.download:
+        return "nothing was downloaded"
+    narrowed = [
+        f"--{name.replace('_', '-')}" for name in ("tables", "tickers", "years", "start_date", "end_date") if getattr(args, name)
+    ]
+    if narrowed:
+        return f"it isn't a full daily load: it has {' and '.join(narrowed)}"
+    return f"the download of {' and '.join(failed)} failed" if failed else ""
+
+
+def build_ticker_identity(loader: "DataLoader", today: Optional[date] = None) -> bool:
+    """Bring ``ticker_identity`` up to date (ADR 0142 rule 2). A failure is reported and leaves the rows before it.
+
+    The build runs in a process of its own with a time limit. No transform reads the table, so a failure doesn't
+    fail the load. The recorded windows are cleared only once the new rows are in place; one whose name has no row
+    there stays recorded.
+    """
+    from sigmarail.ticker_identity import build_in_own_process
+
+    try:
+        built = build_in_own_process(app_config.mode, today or date.today(), windows_fetched(loader))
+        _write_windows_fetched(loader, built["not_kept"])
+    except Exception as e:
+        print(f"TICKER IDENTITY FAILED: {_redact_sensitive_text(e)}", flush=True)
+        logger.error("ticker_identity was not brought up to date: %s", _redact_sensitive_text(e))
+        return False
+    print(
+        f"TICKER IDENTITY: {built['rows']:,} rows for {built['securities']:,} securities; {built['carried_on']:,} with prices "
+        f"after their last price in TICKERS; {built['windows_fetched']:,} with a fetched window",
+        flush=True,
+    )
+    if built["not_kept"]:
+        logger.warning(
+            "No security held %s, whose window was fetched; kept for the next build", ", ".join(sorted(built["not_kept"]))
+        )
+    return True
+
+
+def rows_moved(results: Sequence[Any]) -> Dict[str, int]:
+    """How many rows the finished renames say they moved, by table."""
+    from sigmarail.price_renames import APPLIED
+
+    moved: Dict[Tuple[str, str, str], int] = {}
+    for r in results:
+        if r.status == APPLIED:
+            for table, rows in (r.moved if isinstance(r.moved, dict) else {r.table: len(r.moved)}).items():
+                # A name given twice to one symbol can move the same row twice.
+                key = (table, r.rename.old, r.rename.new)
+                moved[key] = max(rows, moved.get(key, 0))
+    total: Dict[str, int] = {}
+    for (table, _, _), rows in moved.items():
+        total[table] = total.get(table, 0) + rows
+    return total
+
+
+def report_row_owners(
+    loader: "DataLoader", renames: Dict[str, List[Any]], failed: str = "", today: Optional[date] = None,
+) -> bool:
+    """Say which known security owns each row this load wrote, and whether the load counts (ADR 0142 rule 9 step 2).
+
+    ``renames`` are the rename steps' results, for ``prices`` and ``fundamentals``. A load in
+    which one of them ``failed`` is reported and does not count. The step only reads. It runs in a
+    process of its own with a time limit, and a failure is reported and doesn't fail the load.
+    """
+    from sigmarail.populate_runs import runs_path
+    from sigmarail.price_renames import APPLIED
+    from sigmarail.row_owners import report_load
+
+    try:
+        files: Dict[str, List[str]] = {}
+        for pattern, table in FILE_PATTERNS.items():
+            files.setdefault(table, []).extend(str(path) for path in sorted(loader.data_dir.glob(pattern)))
+        finished = {
+            group: sorted({(r.rename.old, r.rename.new, r.rename.date.isoformat()) for r in results if r.status == APPLIED})
+            for group, results in renames.items()
+        }
+        folder = runs_path().parent / "identity"
+        moved = rows_moved([r for results in renames.values() for r in results])
+        print(report_load(folder, app_config.mode, today or date.today(), files, finished, moved, failed), flush=True)
+    except Exception as e:
+        print(f"NEW ROWS' OWNERS FAILED, so this load does not count: {_redact_sensitive_text(e)}", flush=True)
+        logger.error("The owners of the load's rows were not worked out: %s", _redact_sensitive_text(e))
+        return False
+    return True
+
+
+def _keep(loader: "DataLoader", table: str, report: Report) -> None:
+    """Print what happened to the table's older rows, and keep it for the exit code."""
+    if report.adjusted or report.problems:
+        print(report.text(table), flush=True)
+    loader.price_reports.append((table, report))
+
+
+def load_price_file(loader: "DataLoader", path: str, table: str) -> bool:
+    """Load one SEP or SFP file and put its tickers' older rows on the vendor's basis (ADR 0131)."""
+    report = load_prices(loader.client, table, path, load_single_csv, check=loader.check_prices)
+    _keep(loader, table, report)
+    return report.loaded
+
+
+def price_problems(loader: "DataLoader") -> Dict[str, Report]:
+    """Check the last days' steps, and give each table's held tickers and open breaks, earlier loads' too."""
+    found: Dict[str, Report] = {}
+    for table in sorted({table for table, _ in loader.price_reports}):
+        total = Report()
+        for kept, report in loader.price_reports:
+            if kept == table:
+                total.add(report)
+        now = check_recent(loader.client, table)
+        # What this load found and has since closed, as a later file or a rename did, is no longer a problem.
+        standing = set(now.problems)
+        total.held = [x for x in total.held if x in standing]
+        total.new_breaks = [x for x in total.new_breaks if x in standing]
+        total.open_breaks = []
+        total.add(now)
+        if total.problems:
+            found[table] = total
+    return found
+
+
 def apply_new_renames(
     loader: "DataLoader",
     *,
@@ -786,7 +986,7 @@ def apply_new_renames(
     are reported, not forced. Any failure raises RenameStepError, saying
     whether rows had started loading.
     """
-    from sigmarail.price_renames import PriceRenamer, report
+    from sigmarail.price_renames import PriceRenamer, last_moved_dates, report
 
     inserted = False
     try:
@@ -803,13 +1003,14 @@ def apply_new_renames(
             logger.info("Fetching the served window of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
             fetched = 0
             for table in ("SEP", "SFP"):
-                path, count, _ = loader.download_data(table, incremental=False, tickers=to_fetch)
+                path, count = _fetch(loader, table, to_fetch)
                 if not count or path is None:
                     continue
                 fetched += count
                 inserted = True
-                if not load_single_csv(str(path.relative_to(loader.data_dir)), table.lower()):
+                if not load_price_file(loader, str(path.relative_to(loader.data_dir)), table.lower()):
                     raise RuntimeError(f"loading {path.name} into {table.lower()} failed")
+                _record_windows(loader, path, today)
             if not fetched:
                 logger.warning(
                     "The vendor served no SEP or SFP rows for renamed symbol(s) %s; their renames are checked "
@@ -818,7 +1019,15 @@ def apply_new_renames(
         symbols = {r.old for r in renames} | {r.new for r in renames}
         if apply:
             inserted = True  # the renamer writes from here on
-        results = renamer.run(renames=renames, tickers=symbols)
+            with price_writer(loader.client):
+                for table in sorted(PRICE_TABLES):  # a run left open would write its saved rows back over the moved ones
+                    _keep(loader, table, finish_open_runs(loader.client, table, check=loader.check_prices))
+                results = renamer.run(renames=renames, tickers=symbols)
+        else:
+            results = renamer.run(renames=renames, tickers=symbols)
+        if apply and loader.check_prices:
+            for table in sorted(PRICE_TABLES):
+                _keep(loader, table, check_joins(loader.client, table, last_moved_dates(results, table)))
     except RenameStepError:
         raise
     except Exception as e:
@@ -826,6 +1035,124 @@ def apply_new_renames(
     print(rename_step_summary(results, applied=apply, window=lookback_days), flush=True)
     print(report(results, applied=apply), flush=True)
     return results
+
+
+def fundamentals_symbols_to_fetch(
+    candidates: Sequence[Any],
+    first_daily: Dict[str, date],
+    today: date,
+    lookback_days: int = RENAME_LOOKBACK_DAYS,
+) -> List[str]:
+    """Current symbols of renamed companies whose served fundamentals are not stored yet.
+
+    ``candidates`` are the unlogged renames whose old symbol still holds rows.
+    The vendor files a company under its current symbol only. One with a
+    ``daily`` row dated before the rename has been fetched. One with no
+    ``daily`` row at all is tried while its rename is recent, and then left:
+    the vendor serves nothing for it.
+    """
+    served_from = today - timedelta(days=FUNDAMENTALS_SERVED_DAYS)
+    recent_from = today - timedelta(days=lookback_days)
+    found = set()
+    for c in candidates:
+        symbol, day = c.symbols[-1], c.rename.date
+        first = first_daily.get(symbol)
+        if served_from <= day <= today and (day >= recent_from if first is None else first >= day):
+            found.add(symbol)
+    return sorted(found)
+
+
+def _load_download(
+    loader: "DataLoader", table: str, *, tickers: Optional[Sequence[str]] = None, loading: Optional[List[str]] = None,
+    loaded: Optional[Callable[[Path], None]] = None,
+) -> int:
+    """Download one source table and load the file. Returns its row count.
+
+    ``loading`` collects the tables whose load began, so a caller that fails knows rows may be written.
+    ``loaded`` is called with the file once it has loaded.
+    """
+    path, count = _fetch(loader, table.upper(), tickers)
+    if not count or path is None:
+        return 0
+    if loading is not None:
+        loading.append(table)
+    if not load_single_csv(str(path.relative_to(loader.data_dir)), table):
+        raise RuntimeError(f"loading {path.name} into {table} failed")
+    if loaded is not None:
+        loaded(path)
+    return count
+
+
+def fetch_renamed_fundamentals(
+    loader: "DataLoader", renamer: Any, today: date, loading: Optional[List[str]] = None,
+) -> None:
+    """Download and load the served fundamentals of renamed companies that are not stored yet."""
+    from sigmarail.fundamentals_renames import COVERED_TABLES
+
+    to_fetch = fundamentals_symbols_to_fetch(renamer.unlogged(), renamer.first_daily(), today)
+    if not to_fetch:
+        return
+    logger.info("Fetching the served fundamentals of %d renamed symbol(s): %s", len(to_fetch), ", ".join(to_fetch))
+    fetched = sum(
+        _load_download(
+            loader, table.name, tickers=to_fetch, loading=loading, loaded=lambda path: _record_windows(loader, path, today),
+        )
+        for table in COVERED_TABLES
+    )
+    if not fetched:
+        logger.warning("The vendor served no fundamentals for renamed symbol(s) %s; their renames are "
+                       "checked against stored rows only", ", ".join(to_fetch))
+
+
+def fetch_for_fundamentals_renames(loader: "DataLoader", today: Optional[date] = None) -> None:
+    """The downloads a hand run of ``sigmarail-fundamentals-renames --apply`` starts with (ADR 0132, rule 2).
+
+    ACTIONS and TICKERS say whose the stored rows are, so both must arrive. The
+    daily load has downloaded them by the time it reaches its rename step.
+    """
+    from sigmarail.fundamentals_renames import FundamentalsRenamer
+
+    for table in ("actions", "tickers"):
+        if not _load_download(loader, table):
+            raise RuntimeError(f"The vendor served no {table.upper()} rows, so no rename was applied")
+    today = today or date.today()
+    fetch_renamed_fundamentals(loader, FundamentalsRenamer(loader.client, today=today), today)
+
+
+def apply_fundamentals_renames(
+    loader: "DataLoader",
+    *,
+    apply: bool = False,
+    today: Optional[date] = None,
+) -> List[Any]:
+    """Fetch renamed companies' served fundamentals, then check or apply the unlogged renames (ADR 0132).
+
+    With ``apply`` rows move only once ``sigmarail-fundamentals-renames --apply``
+    has completed by hand: until then the step fetches and reports but moves
+    nothing, so the first move of the stored history is never made by a nightly
+    load. The answer is the results of a step that moved rows, and empty for one
+    that only checked. A failure raises RenameStepError, saying whether the step may have
+    written rows.
+    """
+    from sigmarail.fundamentals_renames import FundamentalsRenamer, report
+
+    writing: List[str] = []
+    try:
+        today = today or date.today()
+        waiting = apply and not FundamentalsRenamer(loader.client).backfilled()
+        apply = apply and not waiting
+        renamer = FundamentalsRenamer(loader.client, apply=apply, today=today)
+        fetch_renamed_fundamentals(loader, renamer, today, writing)
+        if apply:
+            writing.append("renames")  # the renamer writes from here on
+        results = renamer.run()
+    except Exception as e:
+        raise RenameStepError(_redact_sensitive_text(e), inserted=bool(writing)) from e
+    if waiting:
+        print("Stored fundamentals were not moved: the first move is made by hand with "
+              "sigmarail-fundamentals-renames --apply --approved FILE.", flush=True)
+    print(report(results, applied=apply, limit=5), flush=True)
+    return results if apply else []
 
 
 def rename_step_failure_exits(error: RenameStepError, applied: bool) -> bool:
@@ -862,18 +1189,20 @@ def rename_step_summary(results: Sequence[Any], *, applied: bool, window: int = 
     )
 
 
-def should_check_renames(args: argparse.Namespace, successful_downloads: bool) -> bool:
+def should_check_renames(
+    args: argparse.Namespace, successful_downloads: bool, step_tables: Set[str] = RENAME_TABLES,
+) -> bool:
     """Only a full, successful daily download checks renames.
 
     A scoped (``--tickers``) or bulk (``--years``) load, a load without
-    ACTIONS, SEP or SFP, or one whose downloads failed leaves renames for the
+    any of the step's tables, or one whose downloads failed leaves renames for the
     next full load.
     """
     if args.no_renames or not args.download or not successful_downloads:
         return False
     if args.tickers or args.years:
         return False
-    return not args.tables or bool(RENAME_TABLES & {t.lower() for t in args.tables})
+    return not args.tables or bool(step_tables & {t.lower() for t in args.tables})
 
 
 # Actions that imply historical price restatement / metrics recalculation.
@@ -966,8 +1295,8 @@ def main() -> int:
         '--no-heal',
         action='store_true',
         help=(
-            'Skip the post-load heal: sep/sfp rows older than each ticker\'s oldest loaded row '
-            'stay on their stored basis'
+            'Skip the check for unexplained price steps after the load. The older sep/sfp rows are always '
+            'put on the vendor\'s basis (ADR 0131)'
         ),
     )
 
@@ -984,9 +1313,9 @@ def main() -> int:
         '--no-renames',
         action='store_true',
         help=(
-            'Skip the ACTIONS rename step after the load (ADR 0024). By default a full --download load '
-            f'fetches the symbols renamed in the last {RENAME_LOOKBACK_DAYS} days and reports what '
-            'their renames would move.'
+            'Skip the ACTIONS rename steps after the load (ADR 0024, ADR 0132). By default a full '
+            f'--download load fetches the symbols renamed in the last {RENAME_LOOKBACK_DAYS} days and '
+            'reports what their renames would move, then does the same for stored fundamentals.'
         ),
     )
     parser.add_argument(
@@ -994,7 +1323,8 @@ def main() -> int:
         action='store_true',
         help=(
             'Apply those renames to stored SEP/SFP history: back up, move, log and remove rows. '
-            'Without it the rename step only reads and reports.'
+            'Stored fundamentals move too, once a hand run of sigmarail-fundamentals-renames --apply has completed. '
+            'Without it the rename steps only read and report.'
         ),
     )
     parser.add_argument('--start-date', help='Start date for data download/population (YYYY-MM-DD)')
@@ -1014,6 +1344,7 @@ def main() -> int:
 
         # Create data loader instance
         loader = DataLoader()
+        loader.check_prices = not args.no_heal
 
         if args.tables:
             requested = {part.upper() for value in args.tables for part in value.split(',') if part.strip()}
@@ -1042,6 +1373,7 @@ def main() -> int:
         # partial provider failure cannot return success and let a scheduled
         # populate publish derived tables from stale inputs.
         successful_downloads = True
+        failed_downloads: List[str] = []
         if args.download:
             # If no tables specified, use all SHARADAR tables
             tables_to_download = args.tables if args.tables else list(loader.SHARADAR_TABLES.keys())
@@ -1091,6 +1423,7 @@ def main() -> int:
                         "has_date_field": bool(date_field),
                     }
                     successful_downloads = False
+                    failed_downloads.append(table_upper)
 
             # Print download summary
             print("\n" + "="*80)
@@ -1123,6 +1456,8 @@ def main() -> int:
             return 1
         logger.info("CSV file loading completed.")
 
+        renames: Dict[str, List[Any]] = {}
+        failed_steps: List[str] = []  # the rename steps the load goes on without
         # ADR 0024: fetch newly renamed symbols and check (or, with
         # --apply-renames, apply) the recent renames, before backup so the
         # fetched files are archived with the rest.
@@ -1130,39 +1465,54 @@ def main() -> int:
             verb = "Applying" if args.apply_renames else "Checking (read-only)"
             logger.info("%s recent ACTIONS renames against stored price history...", verb)
             try:
-                apply_new_renames(loader, apply=args.apply_renames)
+                found = apply_new_renames(loader, apply=args.apply_renames)
+                renames["prices"] = found if args.apply_renames else []
                 logger.info("Rename step completed.")
             except RenameStepError as e:
                 print(f"RENAME STEP FAILED: {e}", flush=True)
                 logger.error("RENAME STEP FAILED: %s", e)
                 if rename_step_failure_exits(e, args.apply_renames):
                     return 1
+                failed_steps.append(f"the price rename step failed: {e}")
                 logger.warning("The read-only rename step changed nothing; continuing so populate runs.")
 
-        # The one rescale of stored bars, after every sep/sfp download (the renamed
-        # symbols' too) is loaded and before populate: at each ticker's oldest row in
-        # the load, a seam to the stored rows before it is closed by scaling only
-        # those older rows. A failure stops here, so populate does not run.
-        if not args.no_heal:
+        # ADR 0132: the same for stored fundamentals. A failure before any row was
+        # written changed nothing, so it does not stop populate.
+        if should_check_renames(args, successful_downloads, FUNDAMENTALS_RENAME_TABLES):
+            logger.info("Checking ACTIONS renames against stored fundamentals...")
             try:
-                load_edges = edges_in_downloads(loader.data_dir, tables=args.tables)
-            except Exception as e:
-                print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
-                logger.error("Could not read the sep/sfp downloads' edges; the load stops: %s",
-                             _redact_sensitive_text(e))
-                return 1
-            for table, edges in load_edges.items():
-                if not edges:
-                    continue
-                try:
-                    heal_load_edges(loader.client, table, edges, hold_dir=loader.data_dir / HOLD_DIR)
-                except Exception as e:
-                    print(f"POST-LOAD HEAL FAILED: {_redact_sensitive_text(e)}", flush=True)
-                    logger.error(
-                        "Healing %s after the load failed; rows older than the load may be on the "
-                        "previous basis: %s", table, _redact_sensitive_text(e),
-                    )
+                renames["fundamentals"] = apply_fundamentals_renames(loader, apply=args.apply_renames)
+                logger.info("Fundamentals rename step completed.")
+            except RenameStepError as e:
+                print(f"FUNDAMENTALS RENAME STEP FAILED: {e}", flush=True)
+                logger.error("FUNDAMENTALS RENAME STEP FAILED: %s", e)
+                if e.inserted:
                     return 1
+                failed_steps.append(f"the fundamentals rename step failed: {e}")
+                logger.warning("The fundamentals rename step changed nothing; continuing so populate runs.")
+
+        # ADR 0131: the older rows were rescaled as each sep/sfp file loaded. This looks for a step no event
+        # explains. One ticker's problem is reported and does not stop the others' night: the exit code stays 0.
+        price_check = price_summary = ""
+        if loader.check_prices:
+            try:
+                problems = price_problems(loader)
+                price_check = "\n".join(r.text(table) for table, r in problems.items())
+                tickers = sorted({t for r in problems.values() for t in r.tickers})
+                price_summary = f"{len(tickers)} ticker(s) need a person: {', '.join(tickers)}"
+            except Exception as e:
+                price_check = f"The check itself failed: {_redact_sensitive_text(e)}"
+                price_summary = "the check itself failed: see the load's output"
+
+        # ADR 0142 rule 2: which security held which ticker, from the lists and prices just loaded.
+        not_due = ticker_identity_not_due(args, failed_downloads)
+        if not_due:
+            print(f"TICKER IDENTITY: not built, because {not_due}", flush=True)
+            print(f"NEW ROWS' OWNERS: this load does not count, because {not_due}", flush=True)
+        elif build_ticker_identity(loader):
+            report_row_owners(loader, renames, "; ".join(failed_steps))
+        else:
+            print("NEW ROWS' OWNERS: this load does not count, because TICKER IDENTITY failed", flush=True)
 
         # Backup files if requested
         if args.backup:
@@ -1187,6 +1537,16 @@ def main() -> int:
                 "successful files were loaded, but downstream populate must not run."
             )
             return 1
+
+        if price_check:
+            message = (
+                "PRICE CHECK: these tickers need a person. The load is complete and populate goes on; every load reports "
+                "them until each is repaired (sigmarail-repair-price-steps) or accepted (sigmarail-price-runs --accept).\n"
+                + price_check)
+            print(message, flush=True)
+            logger.error(message)
+            # scripts/daily-update.sh repeats this line in the night's final summary.
+            print(f"PRICE CHECK SUMMARY: {price_summary}", flush=True)
 
         logger.info("SigmaRail load process completed successfully!")
         return 0

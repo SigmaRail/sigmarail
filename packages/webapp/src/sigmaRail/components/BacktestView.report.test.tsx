@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { fetchBacktestReport, fetchBacktestRuns } from "../api/backtests";
+import { fetchBacktestReport, fetchBacktestRuns, fetchRunClosedTrades, fetchRunOrders, fetchTickerCandles } from "../api/backtests";
 import { ApiError } from "../api/httpErrors";
 import { fetchPromotionGate } from "../api/live";
 import { BacktestView } from "./BacktestView";
@@ -17,6 +17,7 @@ jest.mock("../api/backtests", () => {
   return mocked;
 });
 jest.mock("../api/live");
+jest.mock("../api/paperDeployments", () => ({ ...jest.requireActual("../api/paperDeployments"), fetchPaperDeployments: jest.fn(async () => []) }));
 // The glossary that names the measures (#1003): served with no entries, names read as words.
 jest.mock("../api/glossary", () => ({ fetchGlossary: jest.fn(async () => []) }));
 jest.mock("../api/evidence");
@@ -84,6 +85,27 @@ describe("the run page when a run finishes (#860)", () => {
   });
 });
 
+describe("a report's warnings (#1562)", () => {
+  it("shows a missing code version once, under Technical details and not under Warnings", async () => {
+    const commit = "Served commit sentence.";
+    const data = "Served data sentence.";
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({
+      ...REPORT,
+      warnings: [commit, data],
+      warning_details: [
+        { code: "commit_not_recorded", message: commit, meaning: null, change: null },
+        { code: "quality_unverified", message: data, meaning: null, change: null },
+      ],
+    });
+    renderRun("done");
+    const notes = await screen.findByTestId("report-developer-notes");
+    expect(within(notes).getAllByRole("listitem", { hidden: true }).map((li) => li.textContent)).toEqual([commit]);
+    expect(screen.getAllByText(commit)).toHaveLength(1);
+    const warnings = screen.getByRole("heading", { name: "Warnings" }).closest("section")!;
+    expect(within(warnings).getAllByRole("listitem").map((li) => li.textContent)).toEqual([data]);
+  });
+});
+
 describe("a phone opens a run's report first (#870)", () => {
   it("shows the run, its name and result first; the list is one tap away", async () => {
     (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
@@ -129,16 +151,16 @@ describe("the run page's way to paper (#923)", () => {
     );
   }
 
-  const RISK_NEXT = "Ask Risk to sign off on this version, then run a new backtest of it.";
-  const VALIDATOR_NEXT = "Ask the Validator to review this version.";
+  const VALIDATOR_NEXT =
+    "Have someone try to prove this version's backtest wrong, then record an accept or a reject. If you work alone, that can be you. It is recorded outside Studio, through an AI assistant connected to SigmaRail MCP.";
+  const COSTS_NEXT = "Run a new backtest of this version; every new run states its trading costs.";
   const refusal = {
     ok: false,
-    code: "risk_sign_off_missing",
-    message: "Not approved for paper: this run wasn't made under a Risk sign-off on its version.",
+    code: "validator_accept_missing",
+    message: `Not approved for paper yet: this version has no Validator review. ${VALIDATOR_NEXT}`,
     checks: [
-      { area: "risk", passed: false, code: "risk_sign_off_missing", message: "Risk", next: RISK_NEXT },
-      { area: "validator", passed: false, code: "validator_accept_missing", message: "Validator", next: VALIDATOR_NEXT },
-      { area: "costs", passed: true, code: null, message: "Costs", next: null },
+      { area: "validator", title: "Validator review", passed: false, code: "validator_accept_missing", message: "This version has no Validator review yet.", next: VALIDATOR_NEXT, actor: "validator_review", recorded: null },
+      { area: "costs", title: "Trading costs", passed: false, code: "costs_not_stated", message: "This run's trading costs haven't been stated.", next: COSTS_NEXT, actor: "you", recorded: null },
     ],
   };
 
@@ -149,7 +171,7 @@ describe("the run page's way to paper (#923)", () => {
     // The same chip word as Deploy's for the same run (#949 point 1).
     await waitFor(() => expect(screen.getByTestId("stage-paper-state")).toHaveTextContent("Not approved"));
     // Next says every failing check's step, in the gate's order and words (ADR 0103 rule 3).
-    expect(screen.getByTestId("stage-next")).toHaveTextContent(`Next: ${RISK_NEXT} ${VALIDATOR_NEXT}`);
+    expect(screen.getByTestId("stage-next")).toHaveTextContent(`Next: ${VALIDATOR_NEXT} ${COSTS_NEXT}`);
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Promote to paper/ })).toBeNull();
   });
@@ -167,7 +189,7 @@ describe("the run page's way to paper (#923)", () => {
     expect(screen.queryByRole("button", { name: "Deploy to paper" })).toBeNull();
   });
 
-  it("sign-off records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
+  it("approval records that couldn't be read (not_promoted) say Studio couldn't check (#904)", async () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: false, code: "not_promoted" });
     renderWithPromote(jest.fn());
     await waitFor(() => expect(screen.getByTestId("stage-next")).toHaveTextContent("Studio couldn't check"));
@@ -184,7 +206,10 @@ describe("the run page's way to paper (#923)", () => {
     (fetchPromotionGate as jest.Mock).mockResolvedValue({ ok: true });
     const onTabChange = jest.fn();
     renderWithPromote(onTabChange);
-    fireEvent.click(await screen.findByRole("button", { name: "Deploy to paper" }));
+    const deploy = await screen.findByRole("button", { name: "Deploy to paper" });
+    // Beside it, the run isn't told to get what it already has (#1602).
+    await waitFor(() => expect(screen.getByTestId("stage-next").textContent).toBe("Next: This run is approved for paper. A person starts it on Deploy."));
+    fireEvent.click(deploy);
     expect(onTabChange).toHaveBeenCalledWith("deploy");
   });
 });
@@ -262,5 +287,74 @@ describe("a run outside the list's rows still names its version by save time (#1
     expect(await screen.findByText(/version saved 10 Dec 2026/)).toBeInTheDocument();
     expect(screen.queryByText(/save time not on record/)).toBeNull();
     expect(fetchBacktestRuns).toHaveBeenCalledWith({ limit: 1, irId: "ir-1", irContentHash: "abc12345def" });
+  });
+});
+
+describe("a run that didn't record its closed trades (#1486)", () => {
+  const NOT_RECORDED = "Closed trades weren't recorded for this run, so their count isn't known.";
+  const LOT = { id: "open_1", symbol: "BBB", direction: "Long", entry_time: "2024-03-01T00:00:00Z", exit_time: null, entry_price: 10, exit_price: null, quantity: 5, pnl: 0, pnl_pct: 0, status: "OPEN" };
+  const UNKNOWN = { trades: [], open_trades: [LOT], total: null, total_reason: NOT_RECORDED, open_count: 1 };
+  const NONE_CLOSED = { trades: [], open_trades: [LOT], total: 0, total_reason: null, open_count: 1 };
+  function renderRunTab(tab: "overview" | "trades", closed: Record<string, unknown>) {
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue(REPORT);
+    (fetchRunClosedTrades as jest.Mock).mockResolvedValue({ run_id: "run-1", limit: 50, offset: 0, error: null, ...closed });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[`/en/backtests/run-1/${tab}`]}>
+          <BacktestView activeTab={"runs" as never} onTabChange={jest.fn()} savedScreens={[]} savedScreenId={null} liveSpec={null} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const headerTrades = async () => {
+    const verdict = await screen.findByTestId("run-verdict");
+    return within(verdict).getByText("Trades").closest("[data-testid=verdict-metric]") as HTMLElement;
+  };
+
+  it("shows no count in the header, with the hover other unrecorded figures have", async () => {
+    renderRunTab("overview", UNKNOWN);
+    const trades = await headerTrades();
+    await waitFor(() => expect(trades).toHaveTextContent(/^Tradesⓘ—$/));
+    expect(within(trades).getByText("—")).toHaveAttribute("title", "Not recorded for this run");
+  });
+
+  it("says why in place of the closed-trades table, and still shows the open lots", async () => {
+    renderRunTab("trades", UNKNOWN);
+    expect(await screen.findByTestId("closed-trades-not-recorded")).toHaveTextContent(NOT_RECORDED);
+    expect(screen.getByRole("tab", { name: /Open lots\s*1/ })).toBeInTheDocument();
+  });
+
+  it("shows Trades 0 when no trade closed", async () => {
+    renderRunTab("overview", NONE_CLOSED);
+    const trades = await headerTrades();
+    await waitFor(() => expect(trades).toHaveTextContent(/^Tradesⓘ0$/));
+  });
+});
+
+describe("the trade window opened from a report (#1593)", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("carries a sold campaign's gain past its last sale, to the run's last session", async () => {
+    // Bought on 6 Feb, sold on 21 Feb; the run's last session is 28 Feb and the chart runs to 1 Mar.
+    const trade = { id: "closed_1", symbol: "NVDA", direction: "Long", entry_time: "2024-02-06T15:00:00Z", exit_time: "2024-02-21T15:00:00Z", entry_price: 50, exit_price: 70, quantity: 40, profit_loss: 800, return_pct: 0.4, is_win: true, status: "CLOSED" };
+    const fill = (date: string, quantity: number, price: number) => ({ symbolValue: "NVDA", time: Date.parse(`${date}T15:00:00Z`) / 1000, status: "filled", direction: quantity > 0 ? "buy" : "sell", fillQuantity: quantity, fillPrice: price, quantity });
+    const candles = ["2024-02-06", "2024-02-21", "2024-02-28", "2024-03-01"].map((date) => ({ date, open: 60, high: 75, low: 45, close: 60, closeunadj: 60, volume: 1000 }));
+    (fetchBacktestRuns as jest.Mock).mockReset().mockResolvedValue([{ run_id: "run-1", ir_id: "ir-1", spec_title: "RS", status: "done" }]);
+    (fetchBacktestReport as jest.Mock).mockResolvedValue({ ...REPORT, v3_sessions: { inline: false, first_session: "2024-01-02", last_session: "2024-02-28" } });
+    (fetchRunClosedTrades as jest.Mock).mockResolvedValue({ run_id: "run-1", trades: [trade], open_trades: [], splits: {}, count: 1, open_count: 0 });
+    (fetchRunOrders as jest.Mock).mockResolvedValue({ run_id: "run-1", orders: [fill("2024-02-06", 40, 50), fill("2024-02-21", -40, 70)], count: 2 });
+    (fetchTickerCandles as jest.Mock).mockResolvedValue({ ticker: "NVDA", source: "daily_prices", candles });
+    window.history.replaceState({}, "", "/?trade=closed_1");
+    renderRun("done");
+    await waitFor(() => expect(document.querySelectorAll("svg g.cursor-pointer")).toHaveLength(4));
+    const hover = (i: number) => fireEvent.mouseEnter(document.querySelectorAll("svg g.cursor-pointer")[i]!);
+    // 40 x (70 - 50) = $800, 40%.
+    await waitFor(() => {
+      hover(2);
+      expect(screen.getByText("Campaign gain:").parentElement).toHaveTextContent(/^Campaign gain:\+\$800\.00\(\+40\.0%\)· no shares held$/);
+    });
+    hover(3);
+    expect(screen.queryByText("Campaign gain:")).not.toBeInTheDocument();
   });
 });

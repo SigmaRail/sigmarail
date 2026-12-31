@@ -18,6 +18,14 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The slowest unit test files, space-separated and listed only here: `unit-clickhouse` runs
+  # them and `unit` runs everything else, so a new test file lands in `unit`.
+  UNIT_CLICKHOUSE_FILES: >-
+    tests/test_ticker_identity.py
+    tests/test_recent_first_populate_clickhouse.py
+    tests/test_fundamentals_renames.py
+
 jobs:
   # Stage 0: decide which areas a pull request touches. Pushes to main, tags and
   # manual runs test everything.
@@ -43,25 +51,50 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             printf 'python=true\nwebapp=true\nlean=true\ne2e=true\ne2e_lean=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # --no-renames lists both names of a renamed file, so a .py renamed to .md still counts.
-          git diff --no-renames --name-only "$BASE_SHA"...HEAD > changed.txt
+          # HEAD is the pull request's merge commit and HEAD^1 the main it was built on. The event's
+          # recorded base can be older, which would count what main gained since (#1080).
+          git diff --no-renames --name-only HEAD^1 HEAD > changed.txt
           echo "Changed files:"; cat changed.txt
           # Areas and their paths: scripts/ci_changed_areas.py (issue #177).
           python3 scripts/ci_changed_areas.py changed.txt >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
-  # Stage 1: fast checks on GitHub-hosted runners.
+  # A pull request the App opened holds only the App's commits (ADR 0151, rule 7). A job of its
+  # own that only ci-ok needs: when it fails, ci-ok fails and the test jobs still run.
+  authorship:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Who opened the pull request, and through which app, is in its issue record (#1590).
+      issues: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The App wrote what it opened
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/check_pr_authorship.py
+
+  # Stage 1: every test job starts together once stage 0 has the areas. None waits for
+  # another (ADR 0157, #1634); `ci-ok` waits for them all.
   unit:
     needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Estimated 13 to 23 minutes from past runs, depending on the runner (#1539).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -105,7 +138,40 @@ jobs:
           clickhouse local --query "SELECT 'clickhouse local ' || version()"
       - name: Run tests that need no database
         # -rs lists every skip with its reason, so a SQL test skipped for a missing binary shows.
-        run: python -m pytest -rs
+        run: |
+          selection=$(printf -- '--ignore=%s ' ${UNIT_CLICKHOUSE_FILES:?})
+          echo "pytest selection: $selection"
+          python -m pytest -rs $selection
+
+  # The unit tests that keep a private ClickHouse server busy for minutes, on a runner of their
+  # own: in one job with the rest they reached the 45-minute limit.
+  unit-clickhouse:
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    # Estimated 15 to 26 minutes from past runs, depending on the runner.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail and Studio test dependencies
+        run: python -m pip install -e 'packages/sigmarail-spec[build,test]' -e ".[dev]" -e "./studio[dev]"
+      # The same pinned binary as the unit job's.
+      - name: Install the ClickHouse binary for the SQL tests
+        run: |
+          image=clickhouse/clickhouse-server:26.5@sha256:84d05b9c205e8de9d8e471fc8fbb3aaf0c07a8bec1bd57ac3a4a4ac2399abe38
+          id=$(docker create "$image")
+          sudo docker cp "$id:/usr/bin/clickhouse" /usr/local/bin/clickhouse
+          docker rm "$id" >/dev/null
+          clickhouse local --query "SELECT 'clickhouse local ' || version()"
+      - name: Run the slowest ClickHouse tests
+        # pytest fails on a listed file that is missing or renamed.
+        run: python -m pytest -rs ${UNIT_CLICKHOUSE_FILES:?}
 
   webapp:
     needs: changes
@@ -206,14 +272,13 @@ jobs:
           deselect=$(grep -v '^#' tests/known_failures.txt | sed '/^$/d; s/^/--deselect=/')
           uv run --frozen pytest -p no:cacheprovider --create-db -o addopts="" -q $deselect
 
-  # Stage 2: heavy checks, only after stage 1 passes.
   # Two legs on separate runners, each under the 45-minute limit (#1327). The `lineage` leg
   # runs the files in INTEGRATION_LINEAGE_FILES; the `rest` leg runs the whole suite with those
   # same paths ignored, so a new test file lands in `rest` and none can fall between the two.
   # One job id keeps ci-ok and publish-spec needing both legs: a failed or cancelled leg
   # makes the job's result failure or cancelled.
   integration:
-    needs: [changes, unit]
+    needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -255,17 +320,12 @@ jobs:
           echo "pytest selection: $selection"
           python -m pytest --sigmarail-clickhouse $selection
 
-  # Jobs below use !cancelled(), not always(), so a run replaced by a newer push stops
-  # them too (#479).
   lean-smoke:
     # GitHub-hosted since the slim LEAN image (#180, #214): it pulls in about a minute, so
     # the LEAN jobs no longer run on the staging workstation. A fresh VM per job, so there is
     # no Docker slot to take and no leftover test container to remove.
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.lean == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -306,7 +366,7 @@ jobs:
       - name: Pull public, digest-pinned LEAN image
         run: docker pull "$LEAN_IMAGE"
 
-      - name: Run the version 3 LEAN smoke (SPY reference, corporate actions, trend breakout, resting orders, expression costs) on synthetic ClickHouse
+      - name: Run the version 3 LEAN smoke (SPY reference, corporate actions, trend breakout, resting orders, expression costs, paper broker) on synthetic ClickHouse
         env:
           SIGMARAIL_LEAN_SMOKE: "1"
           SIGMARAIL_TRADING_LAB_SOURCE: ${{ github.workspace }}/trading_lab
@@ -318,7 +378,7 @@ jobs:
           # LEAN's containers reach the test ClickHouse at host.docker.internal, which the LEAN
           # CLI maps to 172.17.0.1 on Linux; publish it beyond loopback on this VM only.
           SIGMARAIL_TEST_CLICKHOUSE_BIND: 0.0.0.0
-        run: python -m pytest -s -q tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
+        run: python -m pytest -s -q tests/test_v3_lean_spy_reference.py tests/test_v3_lean_corporate_actions.py tests/test_v3_lean_trend_breakout.py tests/test_v3_lean_resting_orders.py tests/test_v3_lean_expression_costs.py tests/test_v3_lean_paper_broker.py --sigmarail-clickhouse --basetemp="$RUNNER_TEMP/lean-smoke"
 
       - name: Upload LEAN smoke logs
         if: failure()
@@ -333,14 +393,55 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  lean-paper-minutes:
+    # Our paper algorithm on one-minute prices in the pinned image (#1579), and a restart from the
+    # saved account (#1580): three runs in real time, about 30 minutes. It runs beside `unit`, apart
+    # from lean-smoke and its time limit. It reaches no ClickHouse: the prices are made up and LEAN's
+    # container has no network.
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
+    runs-on: ubuntu-24.04
+    # At most 50 minutes of runs, and up to 16 of waiting for midnight in New York to pass.
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    env:
+      LEAN_IMAGE: ghcr.io/sigmarail/lean/lean-clickhouse@sha256:31c1ff2b105f36150f92d47672d907d82b869c738b7ba4173a08aec29b265cdb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install SigmaRail and pytest
+        run: python -m pip install -e 'packages/sigmarail-spec[test]' -e .
+      - name: Pull public, digest-pinned LEAN image
+        run: docker pull "$LEAN_IMAGE"
+      - name: Run the paper algorithm on one-minute prices, with a cash and a margin account, and restart it
+        env:
+          SIGMARAIL_LEAN_SMOKE: "1"
+          SIGMARAIL_LEAN_IMAGE: ${{ env.LEAN_IMAGE }}
+        # A skipped test proves nothing, so here it fails the job.
+        run: |
+          python -m pytest -s -q -rs tests/test_v3_lean_paper_minutes.py --basetemp="$RUNNER_TEMP/lean-paper-minutes" --junitxml="$RUNNER_TEMP/lean-paper-minutes.xml"
+          grep -q ' skipped="0"' "$RUNNER_TEMP/lean-paper-minutes.xml" || { echo "A test was skipped: the proof did not run in full."; exit 1; }
+      - name: Upload LEAN's logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-paper-minutes-logs
+          # Only LEAN's own output: the folders beside it hold the engine's config and the data key.
+          path: ${{ runner.temp }}/lean-paper-minutes/*/lean-backtest.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   e2e:
     # Playwright against the Docker stack built from this commit, with the
     # synthetic ClickHouse test database (strategy-editing.md, section 7.4).
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.e2e == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -389,11 +490,8 @@ jobs:
   e2e-lean:
     # Scenario 6 of section 7.4: a backtest queued from Studio runs in the custom LEAN
     # image. GitHub-hosted like the e2e job since the slim LEAN image (#180, #214).
-    needs: [changes, unit]
-    if: >-
-      !cancelled()
-      && needs.changes.outputs.e2e_lean == 'true'
-      && (needs.unit.result == 'success' || needs.unit.result == 'skipped')
+    needs: changes
+    if: needs.changes.outputs.e2e_lean == 'true'
     # Pinned: Playwright 1.57 can't install Chromium on ubuntu-latest (26.04).
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -446,9 +544,11 @@ jobs:
           retention-days: 7
 
   # One check to require on main: passes when every job either passed or was
-  # skipped because its area did not change.
+  # skipped because its area did not change. A manual run has no pull request, so it skips the
+  # author check; under its own name it can't stand in for the pull request's result (#1590).
   ci-ok:
-    needs: [changes, unit, webapp, backend, integration, lean-smoke, e2e, e2e-lean]
+    name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (manual run)' || 'ci-ok' }}
+    needs: [changes, authorship, unit, unit-clickhouse, webapp, backend, integration, lean-smoke, lean-paper-minutes, e2e, e2e-lean]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -467,7 +567,7 @@ jobs:
 
   publish-spec:
     if: startsWith(github.ref, 'refs/tags/sigmarail-spec-v')
-    needs: [unit, integration, lean-smoke]
+    needs: [unit, unit-clickhouse, integration, lean-smoke]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

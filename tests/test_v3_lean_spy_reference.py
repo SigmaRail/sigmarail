@@ -13,14 +13,15 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from sigmarail_lab.v3.run_package import build_run_package, parse_run_package
-from tests.support.lean_v3 import clickhouse, run_v3_package, seed_database, session_record, trade_at_the_open
+from tests.support.lean_v3 import (
+    clickhouse, lean_workspace, run_lean, run_v3_package, seed_database, session_record, trade_at_the_open,
+)
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("SIGMARAIL_LEAN_SMOKE") != "1",
@@ -142,16 +143,6 @@ def test_spy_buy_and_hold_at_the_close_in_lean(pytestconfig, sigmarail_clickhous
         assert session["positions"]["SPY"]["quantity"] == quantity, (day, session)
 
 
-def _lean_workspace(tmp_path: Path) -> Path:
-    workspace = tmp_path / "lean-workspace"
-    (workspace / "data").mkdir(parents=True)
-    (workspace / "lean.json").write_text(
-        json.dumps({"organization-id": "00000000000000000000000000000000", "data-folder": "data", "id": "sigmarail-v3-spy"}),
-        encoding="utf-8",
-    )
-    return workspace
-
-
 def _lean_config(workspace: Path, ch: dict) -> Path:
     lean_config = {
         "data-folder": "data",
@@ -180,22 +171,6 @@ def _lean_paths() -> tuple[Path, Path, str]:
     image = os.environ.get("SIGMARAIL_LEAN_IMAGE", "lean-local:latest")
     assert lean_python.is_file(), f"LEAN CLI Python not found: {lean_python}"
     return trading_lab_root, lean_python, image
-
-
-def _run_lean(command: list[str], workspace: Path, tmp_path: Path) -> tuple[dict, str]:
-    run = subprocess.run(
-        command, cwd=workspace, env={**os.environ, "PYTHONUNBUFFERED": "1"},
-        capture_output=True, text=True, timeout=1200, check=False,
-    )
-    log = run.stdout + "\n" + run.stderr
-    (tmp_path / "lean-backtest.log").write_text(log, encoding="utf-8")
-    assert run.returncode == 0, f"LEAN run failed (see {tmp_path / 'lean-backtest.log'}):\n{log[-12000:]}"
-    output = workspace / command[command.index("--output") + 1]
-    engine_log = output / "log.txt"
-    engine_text = engine_log.read_text(encoding="utf-8", errors="replace") if engine_log.is_file() else ""
-    artifact_path = output / "sigmarail-v3-sessions.json"
-    assert artifact_path.is_file(), f"no session artifact; engine log:\n{engine_text[-12000:]}\n{log[-6000:]}"
-    return json.loads(artifact_path.read_text(encoding="utf-8")), engine_text
 
 
 def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
@@ -276,23 +251,25 @@ def test_spy_buy_and_hold_case_1_through_the_v3_job_path(sigmarail_clickhouse_se
     client = clickhouse_connect.get_client(host="127.0.0.1", port=ch["http_port"], username="default",
                                            database=DATABASE)
     try:
-        package = v3_jobs.build_v3_run_package(strategy, stated, client=client,
-                                               source=f"clickhouse:test/{DATABASE}")
+        package, capture = v3_jobs.build_v3_run_package(strategy, stated, client=client,
+                                                        source=f"clickhouse:test/{DATABASE}")
     finally:
         client.close()
     # Session D0 has no earlier screener session, so the capture covers D0..D2.
-    assert package["capture"]["members"] == {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}
-    assert package["run_spec"]["data_snapshot"] == (
-        f"clickhouse:test/{DATABASE};capture={package['hashes']['capture']}")
+    assert capture["members"] == {day: [{"ticker": "SPY"}] for day in (D0, D1, D2)}
+    # ADR 0159: LEAN reads them from one file per date; the package has none.
+    assert package["capture"]["members"] == {}
+    assert package["run_spec"]["data_snapshot"] == f"clickhouse:test/{DATABASE}"
     package_hash = package["hashes"]["package"]
 
-    workspace = _lean_workspace(tmp_path)
-    staged = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3", package=package)
+    workspace = lean_workspace(tmp_path, "sigmarail-v3-spy")
+    staged, index_hash = v3_jobs.stage_v3_project(workspace, job_id="sigmarail-v3-job", ir_id="spy-v3",
+                                                  package=package, capture=capture)
     trading_lab_root, lean_python, image = _lean_paths()
     command = v3_jobs.build_v3_lean_cmd(
         python=str(lean_python), wrapper=trading_lab_root / "scripts/lean_backtest_composite.py",
         project=str(staged.root), output_rel="backtests/sigmarail-v3-job", image=image,
-        lean_config=_lean_config(workspace, ch), package_hash=package_hash,
+        lean_config=_lean_config(workspace, ch), package_hash=package_hash, index_hash=index_hash,
     )
-    artifact, engine_text = _run_lean(command, workspace, tmp_path)
-    _assert_case_1(artifact, engine_text, package_hash)
+    run = run_lean(command, workspace, tmp_path)
+    _assert_case_1(run.artifact, run.engine_log, package_hash)

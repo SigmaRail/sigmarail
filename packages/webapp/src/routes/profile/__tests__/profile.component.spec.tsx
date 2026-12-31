@@ -29,4 +29,14 @@ describe('Profile: Component', () => {
     const roleBadges = screen.getAllByText(/user/i);
     expect(roleBadges.length).toBeGreaterThan(0);
   });
+
+  it('puts the Connected apps card above Active Sessions, after Passkeys', async () => {
+    render(<Component />, { apolloMocks: [fillCommonQueryWithUser(currentUserFactory())] });
+    await screen.findByText('Connected apps');
+    const titles = ['Passkeys', 'Connected apps', 'Active Sessions'].map((title) => screen.getByText(title));
+    const inPageOrder = [...titles].sort((one, other) =>
+      one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+    );
+    expect(inPageOrder.map((title) => title.textContent)).toEqual(['Passkeys', 'Connected apps', 'Active Sessions']);
+  });
 });

@@ -28,8 +28,24 @@ from sigmarail_studio_mcp.backtest_runner.project_registry import (
 )
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
 from sigmarail_studio_mcp.backtest_runner import v3 as v3_jobs
+from sigmarail_lab.run_failure import LEAN_FILES_MISSING, LEAN_FILES_MISSING_NEXT
 
 logger = logging.getLogger(__name__)
+
+#: LEAN's own files, in its data folder; the worker's image brings them (#1541).
+LEAN_DATA_FILES = (
+    "symbol-properties/symbol-properties-database.csv",
+    "market-hours/market-hours-database.json",
+)
+
+
+class BacktestRefused(Exception):
+    """The run didn't start; the message is what the person reads, stored as it is."""
+
+
+def _require_lean_data_files(lean_root: Path) -> None:
+    if not all((lean_root / "data" / name).is_file() for name in LEAN_DATA_FILES):
+        raise BacktestRefused(f"{LEAN_FILES_MISSING} {LEAN_FILES_MISSING_NEXT}")
 
 
 def _cleanup_lean_config_after_job(func):
@@ -353,7 +369,10 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
     """Update AppTension's authoritative job record for pinned strategy runs.
 
     Each update replaces the job's ``progress``; with ``merge_progress`` the given keys are
-    laid over the stored ones instead, so what the update doesn't restate is kept."""
+    laid over the stored ones instead, so what the update doesn't restate is kept.
+
+    A run waits minutes to hours on its capture, on Docker and on LEAN between these updates, so
+    the database connection is given back after each one (#1254)."""
     try:
         import django
         from django.utils import timezone
@@ -361,6 +380,7 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
         django.setup()
         from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+        from common.database import short_database_use
 
         progress = {
             key: telemetry[key]
@@ -393,17 +413,18 @@ def _update_postgres_job(job_id: str, *, status: str, merge_progress: bool = Fal
         }.get(status)
         if not allowed_current_statuses:
             return False
-        jobs = WorkspaceBacktestReference.objects.filter(job_id=job_id)
-        if merge_progress and "progress" in updates:
-            current = jobs.values_list("progress", flat=True).first()
-            if isinstance(current, dict):
-                updates["progress"] = {**current, **updates["progress"]}
-        updated = jobs.filter(status__in=allowed_current_statuses).update(**updates)
-        if updated == 1:
-            return True
-        # Cancellation is idempotent: the user-facing cancel operation may
-        # have committed the terminal state before this runner observes it.
-        return status == "cancelled" and jobs.filter(status="cancelled").exists()
+        with short_database_use():
+            jobs = WorkspaceBacktestReference.objects.filter(job_id=job_id)
+            if merge_progress and "progress" in updates:
+                current = jobs.values_list("progress", flat=True).first()
+                if isinstance(current, dict):
+                    updates["progress"] = {**current, **updates["progress"]}
+            updated = jobs.filter(status__in=allowed_current_statuses).update(**updates)
+            if updated == 1:
+                return True
+            # Cancellation is idempotent: the user-facing cancel operation may
+            # have committed the terminal state before this runner observes it.
+            return status == "cancelled" and jobs.filter(status="cancelled").exists()
     except Exception:
         logger.exception("Could not update AppTension backtest record %s", job_id)
         return False
@@ -416,10 +437,12 @@ def _postgres_job_status(job_id: str) -> str | None:
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
     django.setup()
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+    from common.database import short_database_use
 
-    return WorkspaceBacktestReference.objects.filter(job_id=job_id).values_list(
-        "status", flat=True
-    ).first()
+    with short_database_use():
+        return WorkspaceBacktestReference.objects.filter(job_id=job_id).values_list(
+            "status", flat=True
+        ).first()
 
 
 # ---------------------------------------------------------------------------
@@ -508,7 +531,7 @@ def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
 
 
 #: What each capture phase reads, in plain words (#871); see sigmarail.v3_capture.
-CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers outside the Universe"}
+CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers the Universe lists during the run"}
 
 
 def _capture_progress_line(phase: str, done: int, total: int) -> str:
@@ -987,7 +1010,8 @@ def _read_strategy_run_summary(job_id: str) -> dict[str, int | float | None] | N
             return None
         row = result.result_rows[0]
         return {
-            key: (float(value) if isinstance(value, (float, int)) else None)
+            # The stored alpha and beta are LEAN's own, not the run report's calculation (#1238).
+            key: (float(value) if isinstance(value, (float, int)) and key not in ("alpha", "beta") else None)
             for key, value in zip(columns, row)
         }
     finally:
@@ -1035,8 +1059,10 @@ def _read_lean_result_summary(output_path: Path) -> dict[str, int | float | None
         "total_fees": number("Total Fees"),
         "start_equity": number("Start Equity"),
         "end_equity": number("End Equity"),
-        "alpha": number("Alpha"),
-        "beta": number("Beta"),
+        # LEAN's Alpha and Beta read 0 on runs that had a benchmark, and are not the
+        # run report's calculation (#1238).
+        "alpha": None,
+        "beta": None,
         "volatility": number("Annual Standard Deviation"),
         "information_ratio": number("Information Ratio"),
     }
@@ -1183,17 +1209,18 @@ def run_job(
     lean_project = str(project["id"])
 
     lean_root = lean_workspace_root()
+    _require_lean_data_files(lean_root)
     v3_package: dict[str, Any] | None = None
     capture_started_at: datetime | None = None
     if v3_jobs.is_v3_job(extra_env):
         if detach:
             raise ValueError("Version 3 jobs run only in the blocking backtest worker.")
-        # ADR 0014: capture the Universe rows before LEAN starts; the package pins them.
+        # ADR 0014: capture the Universe rows before LEAN starts.
         strategy_document, stated_run_spec = v3_jobs.v3_job_inputs(extra_env or {})
         capture_started_at = datetime.utcnow()
         capture_client = get_client()
         try:
-            v3_package = v3_jobs.build_v3_run_package(
+            v3_package, v3_capture = v3_jobs.build_v3_run_package(
                 strategy_document, stated_run_spec, client=capture_client,
                 source=_clickhouse_source_name(),
                 progress=_v3_capture_progress(job_id, extra_env, started_at=capture_started_at),
@@ -1205,10 +1232,12 @@ def run_job(
         finally:
             capture_client.close()
         try:
-            staged = v3_jobs.stage_v3_project(lean_root, job_id=job_id, ir_id=ir_id, package=v3_package)
+            staged, v3_index_hash = v3_jobs.stage_v3_project(
+                lean_root, job_id=job_id, ir_id=ir_id, package=v3_package, capture=v3_capture)
         finally:
-            v3_jobs.close_v3_run_package(v3_package)
-        # Issue #1234: LEAN reads the package from disk; the worker keeps only what it passes on.
+            v3_jobs.close_v3_capture(v3_capture)
+            del v3_capture  # LEAN reads the rows from disk; the worker keeps none (issue #1234)
+        # The worker keeps only what it passes on.
         v3_package = {"run_spec": v3_package["run_spec"], "hashes": v3_package["hashes"]}
     else:
         staged = stage_lean_project(
@@ -1280,6 +1309,7 @@ def run_job(
             image=image,
             lean_config=lean_config_path,
             package_hash=v3_package["hashes"]["package"],
+            index_hash=v3_index_hash,
         )
     else:
         cmd = _build_lean_cmd(
@@ -1488,6 +1518,8 @@ def run_job(
     result_summary = None
     if succeeded and not is_cancelled:
         try:
+            if v3_package is not None and (output_path / v3_jobs.SESSIONS_ARTIFACT).is_file():
+                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT, v3_index_hash)
             if postgres_control:
                 # PostgreSQL owns tenant-scoped job state and the compact
                 # summary. ClickHouse remains the analytical store for the
@@ -1749,10 +1781,12 @@ def _run_lean_process(
                     try:
                         if postgres_control:
                             from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+                            from common.database import short_database_use
 
-                            cancelled = WorkspaceBacktestReference.objects.filter(
-                                job_id=job_id, status="cancelled"
-                            ).exists()
+                            with short_database_use():
+                                cancelled = WorkspaceBacktestReference.objects.filter(
+                                    job_id=job_id, status="cancelled"
+                                ).exists()
                         else:
                             status_rows = client_t.query(
                                 "SELECT status FROM backtest_jobs FINAL WHERE job_id = %(jid)s LIMIT 1",

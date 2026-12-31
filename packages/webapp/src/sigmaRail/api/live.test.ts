@@ -9,16 +9,16 @@ const respond = (status: number, body: unknown) =>
 
 describe("the promotion gate's answer (#923 review)", () => {
   it("returns a coded 403 refusal as an answer, so it is kept like a pass", async () => {
-    respond(403, { ok: false, code: "validator_rejected", error: "x", message: "Not approved for paper: the Validator rejected this version of the strategy." });
+    respond(403, { ok: false, code: "validator_rejected", error: "x", message: "Not approved for paper: the Validator review rejected this version." });
     await expect(fetchPromotionGate("s1", "r1")).resolves.toEqual({
       ok: false,
       code: "validator_rejected",
       error: "x",
-      message: "Not approved for paper: the Validator rejected this version of the strategy.",
+      message: "Not approved for paper: the Validator review rejected this version.",
       checks: [],
     });
     // The gate's served checks come with the refusal (ADR 0103 rule 3).
-    const checks = [{ area: "risk", passed: true, code: null, message: "Signed off.", next: null }];
+    const checks = [{ area: "costs", title: "Trading costs", passed: true, code: null, message: "This run's trading costs are stated.", next: null, actor: null, recorded: null }];
     respond(403, { ok: false, code: "validator_rejected", message: "m", checks });
     await expect(fetchPromotionGate("s1", "r1")).resolves.toMatchObject({ checks });
   });

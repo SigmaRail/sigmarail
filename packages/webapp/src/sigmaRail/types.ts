@@ -1,6 +1,6 @@
 import type { RunCosts } from "./lib/runCosts";
 export type StudioMode = "screen" | "research" | "deploy" | "monitor";
-export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "market";
+export type WorkbenchTab = "screens" | "charts" | "watchlists" | "compose" | "runs" | "optimize" | "deploy" | "monitor" | "accounts" | "market";
 export type BacktestSubTab = "compose" | "runs" | "optimize" | "paper";
 
 export type ScreenSource = "preset" | "ir";
@@ -379,7 +379,8 @@ export type BacktestReport = {
     commission_minimum?: number;
     slippage_bps?: number;
     terms?: Record<string, unknown>;
-    totals?: { slippage?: number; commission?: number; fees?: number };
+    /** A term is null when a fill left it out: its total isn't known (#1486). */
+    totals?: { slippage?: number | null; commission?: number | null; fees?: number | null };
   } | null;
   metric_metadata?: {
     benchmark?: { ticker?: string | null; status?: string | null; reason?: string | null; observation_count?: number | null };
@@ -389,6 +390,8 @@ export type BacktestReport = {
   summary_statistics_keys?: string[];
   highlights?: string[];
   warnings?: string[];
+  /** The same warnings in the same order, each with its code, meaning and what to change. */
+  warning_details?: Array<{ code: string; message: string; meaning?: string | null; change?: string | null }>;
   artifact_refs?: Array<{ artifact_type?: string; json_bytes?: number | null }>;
   provenance?: {
     git_commit?: string | null;
@@ -429,6 +432,8 @@ export type EquityCurvePoint = {
 };
 
 export type EquityCurveResponse = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   source?: string | null;
   points: EquityCurvePoint[];
@@ -694,6 +699,8 @@ export type ExecutionProjectsResponse = {
 
 export type BacktestJobListItem = {
   job_id: string;
+  /** The saved strategy's title; null or absent when the strategy is gone or untitled. */
+  strategy_title?: string | null;
   phase?: RunPhase | null;
   sessions?: RunSessions | null;
   is_shared?: boolean;
@@ -925,21 +932,27 @@ export type LocalRuntimeActionResponse = { deployment: LocalRuntimeDeployment };
 
 /**
  * One approval area's check, as the gate serves it (ADR 0103 rule 3): code and next are null when
- * it passes; message and next are sentences to show, never to match.
+ * it passes; title, message and next are words to show, never to match. A version's reviews have the
+ * same shape (rule 7).
  */
 export type PromotionCheck = {
   area: "risk" | "validator" | "costs";
+  title: string;
   passed: boolean;
   code: string | null;
   message: string;
   next: string | null;
+  /** Who takes the next step; null when it passes. */
+  actor: "risk_review" | "validator_review" | "you" | null;
+  /** The sign-off, decision or override that stands on the version, or null. */
+  recorded: { at: string; by: string } | null;
 };
 
 export type PromotionGateResult = {
   ok: boolean;
   /**
-   * Every approval area in the order risk, validator, costs, once the run's own checks pass; empty
-   * when one of those refused first (ADR 0103 rule 3).
+   * Every approval area a paper start needs, in the order validator, costs, once the run's own checks
+   * pass; empty when one of those refused first (ADR 0103 rule 3). Risk is for live only (ADR 0149).
    */
   checks?: PromotionCheck[];
   run_id?: string;
@@ -1007,7 +1020,8 @@ export type AppliedFilterGroup = {
   children?: AppliedFilterGroup[];
 };
 
-export type MonthlyReturnsMatrix = Record<string, Record<string, number>>;
+/** By year, then month ("1" to "12") or "YTD". A month with no known return is missing, and then so is its year's "YTD". */
+export type MonthlyReturnsMatrix = Record<string, Partial<Record<string, number>>>;
 
 export type MonthlyReturnsResponse = {
   run_id: string;
@@ -1015,7 +1029,8 @@ export type MonthlyReturnsResponse = {
   matrix: MonthlyReturnsMatrix;
   total_months: number;
   win_months: number;
-  win_rate_months: number;
+  /** Null when the run recorded no month. */
+  win_rate_months: number | null;
   error?: string | null;
 };
 
@@ -1054,9 +1069,11 @@ export type TradeExcursionPoint = {
 
 export type TradeAnalyticsResponse = {
   run_id: string;
-  trade_statistics: TradeStatistics;
+  /** Null when the run recorded no closed trades to take statistics from (#598, #1486). */
+  trade_statistics: TradeStatistics | null;
   excursions: TradeExcursionPoint[];
   count: number;
+  reason?: string | null;
   error?: string | null;
 };
 
@@ -1067,16 +1084,32 @@ export type ClosedTradeItem = {
   exit_time?: string | null;
   entry_price: number;
   exit_price?: number | null;
+  /** An open lot's last close: the close in the run's final session record for its symbol. Null when it has none. */
   current_price?: number | null;
+  /** The date of that close, when the run recorded it. */
+  current_price_session?: string | null;
+  /** False when the close is older than the run's last session: the run has no bar for the symbol after it. */
+  current_price_on_last_session?: boolean | null;
+  /** The served sentence that says why an open lot has no price. */
+  current_price_reason?: string | null;
   direction: string;
   quantity: number;
-  profit_loss: number;
-  return_pct: number;
+  /**
+   * For an open lot held through a split and shown in the shares it is now (#1499): the whole
+   * purchase as traded, whatever was sold since; the sessions of the splits since, oldest first;
+   * and each part share a split paid out of it in cash, in the shares as they were after that split.
+   */
+  restated_from?: { quantity: number; entry_price: number; splits: string[]; paid_out: { session: string; shares: number }[] } | null;
+  /** Null, with return_pct and is_win, for an open lot that can't be priced: unknown, never 0 or a win. */
+  profit_loss: number | null;
+  /** The served sentence that says why an open lot has no gain or return: it has no price, or no entry price to compare. */
+  profit_loss_reason?: string | null;
+  return_pct: number | null;
   total_fees?: number;
   mae?: number;
   mfe?: number;
   duration?: string;
-  is_win: boolean;
+  is_win: boolean | null;
   status?: "CLOSED" | "OPEN";
 };
 
@@ -1087,10 +1120,19 @@ export type ClosedTradesResponse = {
   source?: string | null;
   trades: ClosedTradeItem[];
   open_trades?: ClosedTradeItem[];
+  /**
+   * The splits the run recorded, by symbol, oldest first (#1499). `split_factor` is the factor on
+   * the price: 0.5 for a 2-for-1; null when the run recorded no usable one. Null when the run
+   * has no record of splits: unknown, not none.
+   */
+  splits?: Record<string, { session: string; split_factor: number | null; quantity_after: number | null; reference_price?: number | null; part_share_price: number | null }[]> | null;
   count: number;
   open_count?: number;
   truncated: boolean;
-  total: number;
+  /** Null when the run didn't record its closed trades (#1486): unknown, never 0. */
+  total: number | null;
+  /** Why the count isn't known; null when it is. */
+  total_reason?: string | null;
   error?: string | null;
 };
 
@@ -1119,6 +1161,8 @@ export type MultiRunComparePoint = {
 };
 
 export type MultiRunCompareRunItem = {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   ir_id?: string | null;
   period_start?: string | null;
@@ -1173,13 +1217,15 @@ export type AttributionResponse = {
   sectors: SectorAttribution[];
   industries: IndustryAttribution[];
   regimes: RegimeAttribution[];
+  /** The figures are null when the run didn't record its closed trades (#1486); `reason` says so. */
   summary: {
-    total_pnl: number;
-    total_trades: number;
+    total_pnl: number | null;
+    total_trades: number | null;
     top_sector: string;
-    top_sector_pnl: number;
+    top_sector_pnl: number | null;
     best_regime: string;
   };
+  reason?: string | null;
   error?: string | null;
 };
 
@@ -1191,6 +1237,8 @@ export type CandleBar = {
   close: number;
   volume: number;
   closeadj?: number;
+  /** The close as it traded; the other prices are adjusted for every later split. Null when the source has none. */
+  closeunadj?: number | null;
 };
 
 export type TickerCandlesResponse = {
@@ -1250,10 +1298,9 @@ export type OptimizerRunPoint = {
   score: number;
   parameters: Record<string, unknown>;
   euler_generation?: number;
-  stability_score?: number;
+  /** How alike the nearby runs' Sharpe ratios are, scaled by this run's own; null when it can't be worked out. */
+  stability_score?: number | null;
   passes_constraints?: boolean;
-  oos_sharpe_ratio?: number | null;
-  oos_efficiency?: number | null;
 };
 
 export type OptimizerHeatmapData = {
@@ -1483,7 +1530,7 @@ export interface ForecastCalibrationData {
   has_realized_history: boolean;
   forward_sessions_evaluated: number;
   origin_date: string;
-  origin_price: number;
+  origin_price: number | null;
   projected_eps_1y: number;
   actual_eps_1y: number | null;
   eps_beat_1y_pct: number | null;
@@ -1516,6 +1563,16 @@ export interface IndustryPeerComp {
   valuation_status: string;
 }
 
+type BarPrice = "open" | "high" | "low" | "close" | "volume";
+
+/** A stock review day: a price or volume that isn't stored is null, never 0 (#1102). */
+export type StockReviewBar = Omit<ChartCandlePoint, BarPrice> & Record<BarPrice, number | null>;
+
+/** Whether the day has a close to draw or measure from. */
+export function hasClose<T extends { close: number | null }>(bar: T): bar is T & { close: number } {
+  return bar.close !== null && Number.isFinite(bar.close) && bar.close > 0;
+}
+
 export interface StockIntrospectionData {
   ticker: string;
   as_of: string;
@@ -1526,14 +1583,15 @@ export interface StockIntrospectionData {
   historical_median_pe?: number;
   valuation_forecast?: ValuationForecastSummary;
   as_of_kpis: Record<string, any>;
-  trend_template: TrendTemplateChecklist;
+  /** null when the day has no close to compare. */
+  trend_template: TrendTemplateChecklist | null;
   forward_stats: ForwardOutcomeStats;
   forecast_calibration?: ForecastCalibrationData;
   quarterly_growth: QuarterlyGrowthPoint[];
   annual_growth?: AnnualGrowthPoint[];
   earnings_events?: EarningsReportEvent[];
   industry_peers?: IndustryPeerComp[];
-  chart_series: ChartCandlePoint[];
+  chart_series: StockReviewBar[];
 }
 
 export type StrategyDecisionStage = "universe" | "alpha" | "portfolio" | "risk" | "execution";
@@ -1573,11 +1631,14 @@ export interface DrawdownEpisode {
 }
 
 export interface DrawdownAnalyticsResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   series: DrawdownPoint[];
   episodes: DrawdownEpisode[];
-  max_drawdown: number;
-  current_drawdown: number;
+  /** Both null when the run's equity isn't available. */
+  max_drawdown: number | null;
+  current_drawdown: number | null;
   count: number;
   error?: string | null;
 }
@@ -1595,7 +1656,8 @@ export interface BenchmarkDataPoint {
  * the sentence that says why; it is never a stand-in number.
  */
 export interface ActiveRiskMetrics {
-  strategy_total_return: number;
+  /** The run's stored total return, the run report's figure; null when it has none. */
+  strategy_total_return: number | null;
   benchmark_total_return: number;
   /** Yearly return left after beta and the risk-free rate are taken out. */
   alpha: number | null;
@@ -1615,11 +1677,17 @@ export interface ActiveRiskMetrics {
   definitions?: Record<string, string>;
 }
 
+/** Why a comparison with a benchmark has no figures; null when it has them. */
+export type BenchmarkMissingReason = "no_run_equity" | "no_benchmark_prices" | "benchmark_read_failed";
+
 export interface BenchmarkComparisonResponse {
+  /** Shown under the curve when its points come from the run's summary (#1394). */
+  points_note?: string | null;
   run_id: string;
   benchmark: string;
   series: BenchmarkDataPoint[];
-  metrics: ActiveRiskMetrics;
+  metrics: ActiveRiskMetrics | null;
+  reason: BenchmarkMissingReason | null;
   count: number;
   error?: string | null;
 }
@@ -1652,16 +1720,17 @@ export interface PortfolioExposurePoint {
   cash_value: number;
   long_pct: number;
   cash_pct: number;
-  holdings_count: number;
+  /** Null when the session's positions weren't recorded. */
+  holdings_count: number | null;
 }
 
 export interface PortfolioExposureResponse {
   run_id: string;
   series: PortfolioExposurePoint[];
   count: number;
-  max_holdings: number;
-  avg_long_pct: number;
-  estimated_capacity_m: number;
+  /** Both null when the run recorded no daily exposure. */
+  max_holdings: number | null;
+  avg_long_pct: number | null;
   error?: string | null;
 }
 
@@ -1681,6 +1750,7 @@ export interface RollingStatsResponse {
   run_id: string;
   summary_matrix?: RollingStatsSummaryMatrix;
   rolling_series: RollingStatsPoint[];
+  reason: BenchmarkMissingReason | "too_few_sessions" | null;
   count: number;
   error?: string | null;
 }

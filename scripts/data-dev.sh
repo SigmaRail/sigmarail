@@ -12,7 +12,7 @@
 #   scripts/data-dev.sh status                                # is it up, and what would run
 #
 # Only the Lead runs it, from the work folder, one job at a time: `run` refuses while a load or
-# populate runs in this container or in the nightly updater. Rows it writes are stamped
+# populate runs in this container, in the nightly updater or in a rebuild container. Rows it writes are stamped
 # dev-<commit>, with -dirty for uncommitted work. The image holds the installed dependencies;
 # after a dependency change on main, rebuild it (scripts/data-updater.sh build) and `up` again.
 set -euo pipefail
@@ -86,7 +86,7 @@ refuse_if_busy() {
 import os
 import sys
 me = os.getpid()
-keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "daily-update.sh")
+keys = ("sigmarail.populate", "sigmarail-populate", "sigmarail.load", "sigmarail-load", "sigmarail.intraday_bars", "sigmarail.broker_sync", "sigmarail.exact_returns", "sigmarail-exact-returns", "sigmarail.component_fill", "daily-update.sh")
 for pid in os.listdir("/proc"):
     if not pid.isdigit() or int(pid) == me:
         continue
@@ -139,9 +139,13 @@ case "${1:-}" in
     work_folder_only
     refuse_if_behind_main
     id="$(container)"
-    refuse_if_busy data-dev data-updater
+    # A rebuild (scripts/data-rebuild.sh) is a writer too: no development write runs under it.
+    refuse_if_busy data-dev data-updater data-rebuild
     echo "Running the work folder's code as $(revision)." >&2
-    exec docker exec -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
+    # An argument that is just "-" means the module reads standard input.
+    stdin=""
+    for argument in "$@"; do [[ "$argument" != "-" ]] || stdin=1; done
+    exec docker exec ${stdin:+-i} -e "SIGMARAIL_BUILD_REVISION=$(revision)" "$id" python -m "$@"
     ;;
   status)
     id="$(service_container data-dev)"

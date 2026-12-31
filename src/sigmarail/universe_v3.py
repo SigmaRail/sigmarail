@@ -24,7 +24,13 @@ from sigmarail_spec.lang import (
     screener_catalog,
 )
 
-from sigmarail.lang.query_sql import held_rows_to_sql, query_to_sql
+from sigmarail.lang.query_range_sql import (
+    HELD_DATE,
+    held_rows_range_to_sql,
+    query_range_to_sql,
+    why_range_can_differ,
+)
+from sigmarail.lang.query_sql import HELD_TICKER, held_rows_to_sql, query_to_sql
 from sigmarail.lang.sql import SqlLoweringError
 
 
@@ -122,8 +128,10 @@ def _json_value(value: Any) -> Any:
     return value
 
 
-def _rows(query: Query, params: dict[str, Any] | None, result: Any) -> list[dict[str, Any]]:
-    names = list(query.fields)
+def _rows(query: Query, params: dict[str, Any] | None, result: Any,
+          keys: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """The result as one dict per row; ``keys`` are the columns the statement returns before the fields."""
+    names = [*keys, *query.fields]
     # An empty result carries no column names: a day with no Universe members is not an error.
     if (result.result_rows or result.column_names) and list(result.column_names) != names:
         raise RuntimeError(f"ClickHouse returned columns {list(result.column_names)}, expected {names}")
@@ -167,6 +175,62 @@ def run_held_rows_query(
 
         client = get_client()
     return _rows(query, params, client.query(sql, parameters=values))
+
+
+def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] | None = None) -> str | None:
+    """Why the query's rows can't be read for many sessions in one statement; ``None`` when they can.
+
+    The range statements must return exactly what the per-date ones do (ADR 0158). A query they
+    can't be written for, or whose values could differ, is read per date.
+    """
+    params = dict(params or {})
+    query = _checked_query(query_json, params)
+    reason = why_range_can_differ(query)
+    if reason is not None:
+        return reason
+    day = date(2000, 1, 3)  # the statements' text doesn't depend on the dates
+    try:
+        query_range_to_sql(query, start=day, end=day, params=params)
+        held_rows_range_to_sql(query, start=day, end=day, tickers=["A"], params=params)
+    except SqlLoweringError as exc:
+        return str(exc)
+    return None
+
+
+def run_universe_range(
+    query_json: dict[str, Any] | Query, start: date | str, end: date | str, params: dict[str, Any] | None = None,
+    *, client: Any,
+) -> dict[str, list[str]]:
+    """``{date: tickers}``: the Universe of every session in ``[start, end]``, each in query order.
+
+    On every date the tickers are those :func:`run_universe_query` returns. A date with none is absent.
+    """
+    params = dict(params or {})
+    query = _checked_query(query_json, params)
+    sql, values = query_range_to_sql(query, start=_as_date(start), end=_as_date(end), params=params)
+    found: dict[str, list[str]] = {}
+    for day, ticker, _position in client.query(sql, parameters=values).result_rows:
+        found.setdefault(str(day), []).append(str(ticker))
+    return found
+
+
+def run_held_rows_range(
+    query_json: dict[str, Any] | Query, start: date | str, end: date | str, tickers: list[str],
+    params: dict[str, Any] | None = None, *, client: Any,
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """``{date: {ticker: row}}``: the query's fields for ``tickers`` on every session in ``[start, end]``.
+
+    On every date the rows are those :func:`run_held_rows_query` returns, and a listed ticker that
+    is in the Universe has the row :func:`run_universe_query` returns.
+    """
+    params = dict(params or {})
+    query = _checked_query(query_json, params)
+    sql, values = held_rows_range_to_sql(
+        query, start=_as_date(start), end=_as_date(end), tickers=list(tickers), params=params)
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in _rows(query, params, client.query(sql, parameters=values), keys=(HELD_DATE, HELD_TICKER)):
+        found.setdefault(str(row.pop(HELD_DATE)), {})[str(row.pop(HELD_TICKER))] = row
+    return found
 
 
 def run_universe_query(
@@ -218,7 +282,10 @@ __all__ = [
     "compile_universe_query",
     "execute_universe_query",
     "run_held_rows_query",
+    "run_held_rows_range",
     "run_universe_query",
+    "run_universe_range",
     "sql_hash",
     "universe_query_request",
+    "why_not_by_range",
 ]

@@ -29,7 +29,7 @@ mcp-server/
 | `OPENAI_API_KEY`        | OpenAI API key                                              | Required                           |
 | `MCP_TELEMETRY_ENABLED` | Enable OpenTelemetry                                        | `false`                            |
 | `MCP_LOG_LEVEL`         | Log level                                                   | `info`                             |
-| `MUTATION_MODE`         | Mutation mode: `none` or `explicit` (allowlisted only)      | `explicit` in primary Compose     |
+| `MUTATION_MODE`         | Mutation mode: `none`, `explicit` or `all` (see below)       | `all` in primary Compose          |
 
 ### SigmaRail AST tools
 
@@ -106,7 +106,10 @@ persist a screen or strategy, call `SaveSigmaRailScreen` or `SaveSigmaRailStrate
 user asks to save it. These write only tenant-owned AppTension PostgreSQL records. To change a saved
 strategy, read it with `GetSigmaRailSavedStrategy`, then send `EditSigmaRailStrategy` operations
 addressed by rule ID with its `ir_content_hash` as `expectedHash`; on `conflict`, read it again and
-retry. Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
+retry. To see what operations would do before saving them, send them to `TrySigmaRailStrategyEdit`
+first: it saves nothing, lists each part that would change with its value before and after, and gives
+the checks for the strategy as it is and as it would be. To fill a slot from a ready-made method, read `GetSigmaRailStrategyMethods` and send an
+`insert_method` operation with `EditSigmaRailStrategy`: it is refused when it would replace a rule, setting or definition of the same name, a Universe query, a market regime or an allocation setting the strategy already has, or when a method it requires is not inserted yet. If the strategy's Risk is none, a method that adds Risk rules switches it to Risk rules; no rule or setting is lost ([ADR 0054](../../docs/adr/0054-slot-authoring-facts.md) rule 5). Saves and edits return the strategy's diagnostics and whether it is runnable. Validate, save and
 edit also return `requirements`, which never block; their texts are in `GetSigmaRailStrategyAuthoring`.
 For backtests, use
 `SubmitSigmaRailBacktest` with an explicit date range and stable idempotency key; the strategy
@@ -139,9 +142,12 @@ explanations, entry-gate evaluation, transition weighting, candidate ranking, an
 between two bounded periods. These resolve through the existing SigmaRail feature functions;
 they do not write strategy state or orders.
 
-Apollo's generic ad hoc GraphQL `execute` tool is disabled. Agents can shape query results
-through the AST's `select` list without receiving arbitrary execution over the full
-AppTension GraphQL schema.
+Apollo's `execute` tool sends a GraphQL request the app writes itself, a query or a mutation. The
+backend checks each field of every request, named or not, against what the person allows that app
+to do in their profile under **Connected apps** ([ADR 0146](../../docs/adr/0146-connected-app-permissions.md)).
+A new GraphQL field is refused to every app until `apps/integrations/ai_assistant/app_access.py`
+places it, and a test fails while a field has no place. The assistant inside SigmaRail Studio is not
+a connected app and does not get `execute`.
 
 ### Adding New Operations
 
@@ -170,8 +176,9 @@ query MyToolName($tenantId: ID!, $otherParam: String) {
 - Every SigmaRail operation requires a tenant ID and checks the authenticated user's
   accepted membership on the backend. A supplied tenant ID is never trusted without that
   membership check.
+- Every GraphQL field a connected app uses is checked against the permissions the person gave it
 - Rate limiting is configured at both proxy and MCP server levels
-- Mutation mode defaults to `none`; primary Compose opts into the explicit allowlist
+- Mutation mode defaults to `none`; primary Compose sets `all`
 - To change mutation behavior, set `MUTATION_MODE` environment variable or update `config.yaml`
 
 ### Mutation Modes
@@ -179,8 +186,8 @@ query MyToolName($tenantId: ID!, $otherParam: String) {
 | Mode       | Description                             | Recommended For            |
 | ---------- | --------------------------------------- | -------------------------- |
 | `none`     | Mutations disabled                      | High security environments |
-| `explicit` | Only allowlisted operation files loaded | Primary Compose; exposes named SigmaRail writes |
-| `all`      | Not supported for SigmaRail deployment  | Do not use |
+| `explicit` | Only the named writes in `mutation-allowlist.txt`; `execute` can only read | Turning off writes an app makes up itself |
+| `all`      | The same named writes, and `execute` can also change data | Primary Compose |
 
 ## Deployment
 
@@ -333,3 +340,29 @@ Example response when user lacks access:
    executor or an older AppTension tool set, check the configured server URL and refresh/recreate
    the client's cached tool catalog; do not assume a successful OAuth login means tool discovery
    succeeded.
+
+## Chat panels
+
+`apps/` holds the panels a chat app can draw (ADR 0144). Each folder is one panel: its manifest
+(`.application-manifest.json`) names the tools it may call, and `index.html` is the whole panel in
+one file that loads nothing else. The server serves a panel only at an address that names it,
+`/mcp?app=<folder name>`, one panel per address; the plain `/mcp` address is unchanged. Only the
+panel's own tools can be called at that address, so a person's connector keeps the plain one: the
+backend's proxy adds each panel's opening tool and page to what it lists there, and sends their
+calls to the panel's address. A new panel needs a row in `PANEL_OPENING_TOOLS`
+(`packages/backend/apps/integrations/ai_assistant/views.py`).
+
+Do not edit `apps/*/index.html` or a manifest's `hash` by hand. They are built from
+`packages/webapp/src/sigmaRail/chatPanels/` by `node scripts/build-chat-panels.mjs`, run in
+`packages/webapp`; `--check` fails when a committed file is not what the source builds.
+
+`apps/panel-test` is a throwaway test: it draws, one button calls a read tool, one calls a save
+tool that names a strategy that does not exist, and one asks the chat app to post a message into the
+chat. It also draws two charts of made-up lines, and says whether the chat app gave it the field its
+opening query marks `@private`. The server leaves such a field out of the answer the model reads and
+puts the whole answer in the result's `_meta.structuredContent`.
+
+`apps/strategy-change` is the strategy change panel. The assistant opens it with
+`TrySigmaRailStrategyEdit`, and the panel can call only that tool and `EditSigmaRailStrategy`.
+
+Each panel saves through a mutation, so with `MUTATION_MODE=none` the server serves no panel.

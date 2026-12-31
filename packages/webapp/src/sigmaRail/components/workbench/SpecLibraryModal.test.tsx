@@ -360,6 +360,25 @@ describe("where focus goes when the library closes (#1402)", () => {
     await waitFor(() => expect(place).toHaveFocus());
   });
 
+  it("opening it focuses the dialog itself; Tab and Shift+Tab then stay inside it (#1412)", async () => {
+    render(<Host editor />);
+    screen.getByRole("button", { name: "Strategy library" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: /^Strategies/ });
+    expect(dialog).toHaveFocus();
+    // The rows arriving doesn't move it.
+    await screen.findByText("Breakout leaders");
+    expect(dialog).toHaveFocus();
+    await userEvent.tab();
+    const first = document.activeElement as HTMLElement;
+    expect(first).toBe(dialog.querySelector("button:not([disabled]), input:not([disabled]), [href]"));
+    await userEvent.tab({ shift: true });
+    const last = document.activeElement as HTMLElement;
+    expect(last).toBe(screen.getByRole("button", { name: "Close" }));
+    await userEvent.tab();
+    expect(first).toHaveFocus();
+  });
+
   it("closing a strategy's Details returns it to that card's Details", async () => {
     specs.mockResolvedValue([{ ...V3, algorithm_json: "{}" }]);
     render(<Host />);

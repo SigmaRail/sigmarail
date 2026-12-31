@@ -5,10 +5,11 @@
  */
 import { readFileSync } from "fs";
 import { join } from "path";
+import { useState, type ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 
 import {
   fetchBacktestReport,
@@ -22,6 +23,7 @@ import { fetchStrategyExamples } from "../api/strategyExamples";
 import { fetchV3Authoring, validateV3Document } from "../api/strategyV3";
 import { writeLastStrategy } from "../lib/lastStrategy";
 import { strategyIrIdFromPath } from "../routes";
+import type { ScreenHandoff } from "../types";
 import { BacktestView } from "./BacktestView";
 import { draftKey, readDraft, writeDraft } from "./strategyV3/v3Draft";
 import { blankV3Document, documentForSave } from "./strategyV3/v3Document";
@@ -53,7 +55,12 @@ const detail = fetchBacktestSpecDetail as jest.Mock;
 const startFromScreen = jest.fn();
 const tabChange = jest.fn();
 
+/** Hands a screen to the page, as the app does once a screen is chosen. */
+let sendScreen: (screen: ScreenHandoff | null) => void;
+
 function Page() {
+  const [screenHandoff, setScreenHandoff] = useState<ScreenHandoff | null>(null);
+  sendScreen = setScreenHandoff;
   const location = useLocation();
   const navigate = useNavigate();
   return (
@@ -65,6 +72,8 @@ function Page() {
         liveSpec={null}
         routeStrategyIrId={strategyIrIdFromPath(location.pathname)}
         onStartFromScreen={startFromScreen}
+        screenHandoff={screenHandoff}
+        onScreenHandoffDone={() => setScreenHandoff(null)}
       />
       <div data-testid="address">{location.pathname + location.search}</div>
       <button type="button" onClick={() => navigate(-1)}>
@@ -78,13 +87,24 @@ function Page() {
   );
 }
 
+const page = (router: ReactElement) =>
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{router}</QueryClientProvider>);
+
 function open(...entries: string[]) {
-  return render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={entries}>
-        <Page />
-      </MemoryRouter>
-    </QueryClientProvider>,
+  return page(
+    <MemoryRouter initialEntries={entries}>
+      <Page />
+    </MemoryRouter>,
+  );
+}
+
+/** At the browser's own address, which the page reads while a navigation is under way. */
+function openInBrowser(entry: string) {
+  window.history.replaceState(null, "", entry);
+  return page(
+    <BrowserRouter>
+      <Page />
+    </BrowserRouter>,
   );
 }
 
@@ -293,6 +313,8 @@ describe.each([
     await userEvent.click(await screen.findByRole("button", { name: NEW }));
     await waitFor(() => expect(address()).toBe(CHOOSE));
     await beginPage();
+    // The button that asked is gone: the page's heading has focus (#1412).
+    expect(screen.getByRole("heading", { name: "How do you want to begin?" })).toHaveFocus();
     noQuestion();
     expect(stored()).toBe(before);
     expect(draftCard().textContent).toBe(
@@ -437,19 +459,253 @@ it("edits held back from another tab's are written when New strategy leaves the 
   expect(readDraft("strat-1")?.doc.name).toBe("Mine");
 });
 
-it("typing while a new strategy is being saved leaves no never-saved draft behind (#1359)", async () => {
-  let saved!: () => void;
-  (saveBacktestSpec as jest.Mock).mockImplementationOnce(
-    ({ ir_id }) => new Promise((resolve) => (saved = () => resolve({ ir_id, ir_content_hash: "h2", schema_status: "v3" }))),
-  );
-  open(BLANK);
-  fireEvent.change(await nameField(), { target: { value: "Being saved" } });
-  await press("Save");
-  await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
-  fireEvent.change(await nameField(), { target: { value: "Typed meanwhile" } });
-  await act(async () => saved());
-  await waitFor(() => expect(address()).not.toBe(BLANK));
-  expect(stored()).toBeNull();
+describe("typing while a new strategy is being saved (#1373)", () => {
+  const settleDraft = () => act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+  const badge = (text: string) => within(screen.getByTestId("strategy-header")).getByText(text);
+  let irId = "";
+
+  /** The server keeps what is saved, and gives it back when it is opened. */
+  async function saveWhileOpen(typedDuringSave: string | null, wait = false, beforeAnswer?: () => Promise<void>, before?: () => Promise<void>, stays = false) {
+    let answer!: () => void;
+    let hash = 1;
+    let kept: unknown = null;
+    (saveBacktestSpec as jest.Mock).mockImplementation(({ ir_id, spec }) => {
+      const reply = () => {
+        irId = ir_id;
+        kept = spec;
+        hash += 1;
+        return { ir_id, spec, ir_content_hash: `h${hash}`, schema_status: "v3" };
+      };
+      return hash === 1 ? new Promise((resolve) => (answer = () => resolve(reply()))) : Promise.resolve(reply());
+    });
+    detail.mockImplementation(async (id: string) => ({ ir_id: id, schema_status: "v3", spec: kept, ir_content_hash: `h${hash}` }));
+    (fetchBacktestSpecHead as jest.Mock).mockImplementation(async (id: string) => ({ ir_id: id, ir_content_hash: `h${hash}` }));
+    const view = open(BLANK);
+    await before?.();
+    fireEvent.change(await nameField(), { target: { value: "Being saved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    const field = await nameField();
+    field.focus();
+    if (typedDuringSave) fireEvent.change(field, { target: { value: typedDuringSave } });
+    if (wait) await settleDraft();
+    await beforeAnswer?.();
+    const at = address();
+    await act(async () => answer());
+    await waitFor(() => expect(address()).toBe(stays ? at : `/en/strategies/${irId}`));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    return { ...view, field };
+  }
+
+  it.each([
+    ["just before the answer", false],
+    ["long enough to be kept as a draft first", true],
+  ])("the later edit, typed %s, stays as an unsaved change on the saved strategy", async (_when, wait) => {
+    const { field, unmount } = await saveWhileOpen("Typed meanwhile", wait);
+    // The same field, still in use: nothing was loaded over it.
+    expect(await nameField()).toBe(field);
+    expect(field).toHaveFocus();
+    expect(field.value).toBe("Typed meanwhile");
+    badge("Unsaved changes");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(stored()).toBeNull();
+    await settleDraft();
+    expect(stored()).toBeNull();
+    expect(readDraft(irId)).toMatchObject({ doc: { name: "Typed meanwhile" }, base: { name: "Being saved" }, baseHash: "h2" });
+
+    // A reload before the second Save offers it back.
+    unmount();
+    const again = open(`/en/strategies/${irId}`);
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameField()).value).toBe("Typed meanwhile");
+    await press("Save");
+    await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(2));
+    expect((saveBacktestSpec as jest.Mock).mock.calls[1][0]).toMatchObject({ ir_id: irId, title: "Typed meanwhile", expected_hash: "h2" });
+    await waitFor(() => badge("Saved"));
+    again.unmount();
+    open(`/en/strategies/${irId}`);
+    expect((await nameField()).value).toBe("Typed meanwhile");
+    expect(screen.queryByTestId("draft-offer")).toBeNull();
+  }, 15_000);
+
+  /** Leaves the editor for Runs while the save is under way. */
+  const openRuns = async () => {
+    go("/en/backtests");
+    await waitFor(() => expect(screen.queryByTestId("strategy-header")).toBeNull());
+  };
+
+  it("the later edit is kept under the saved strategy when the editor was left before the answer", async () => {
+    await saveWhileOpen("Typed meanwhile", false, async () => {
+      await openRuns();
+      expect(readDraft(null)?.doc.name).toBe("Typed meanwhile");
+    });
+    expect(readDraft(irId)).toMatchObject({ doc: { name: "Typed meanwhile" }, base: { name: "Being saved" }, baseHash: "h2" });
+    expect(stored()).toBeNull();
+    fireEvent.click(within(await screen.findByTestId("draft-offer")).getByRole("button", { name: "Restore" }));
+    expect((await nameField()).value).toBe("Typed meanwhile");
+    badge("Unsaved changes");
+  });
+
+  it("an earlier version kept before the save isn't left behind when the editor was left before the answer", async () => {
+    const earlier = async () => {
+      fireEvent.change(await nameField(), { target: { value: "Earlier name" } });
+      await settleDraft();
+      expect(readDraft(null)?.doc.name).toBe("Earlier name");
+    };
+    await saveWhileOpen(null, false, openRuns, earlier);
+    expect(stored()).toBeNull();
+    expect(readDraft(irId)).toBeNull();
+  });
+
+  it("a second new strategy being written when the answer comes stays on the page, new and kept", async () => {
+    await saveWhileOpen(null, false, async () => {
+      await press(NEW);
+      await beginPage();
+      await press(BLANK_BUTTON);
+      await question();
+      await press(START_BLANK);
+      fireEvent.change(await nameField(), { target: { value: "Second" } });
+      await settleDraft();
+    }, undefined, true);
+    expect((await nameField()).value).toBe("Second");
+    expect(readDraft(null)?.doc.name).toBe("Second");
+    expect(readDraft(irId)).toBeNull();
+    expect((saveBacktestSpec as jest.Mock).mock.calls[0][0]).toMatchObject({ ir_id: irId, title: "Being saved" });
+  });
+
+  it("the same draft continued before the answer comes becomes the saved strategy, not a second copy", async () => {
+    await saveWhileOpen(null, false, async () => {
+      await press(NEW);
+      await beginPage();
+      await press("Continue");
+      expect((await nameField()).value).toBe("Being saved");
+      await settleDraft();
+    });
+    expect((await nameField()).value).toBe("Being saved");
+    badge("Saved");
+    expect(stored()).toBeNull();
+  });
+
+  it("another new strategy begun after leaving stays kept as its own when the answer comes", async () => {
+    let begun: string | null = null;
+    await saveWhileOpen("Typed meanwhile", false, async () => {
+      await openRuns();
+      writeDraft(null, { doc: documentForSave(blankV3Document("Begun since")), base: null, baseHash: null, savedAt: "2026-12-07T10:05:00.000Z" });
+      begun = stored();
+    });
+    expect(stored()).toBe(begun);
+    expect(readDraft(irId)?.doc.name).toBe("Typed meanwhile");
+  });
+
+  it("with nothing typed meanwhile it reads Saved and keeps no draft", async () => {
+    await saveWhileOpen(null);
+    expect((await nameField()).value).toBe("Being saved");
+    badge("Saved");
+    await settleDraft();
+    expect(stored()).toBeNull();
+    expect(readDraft(irId)).toBeNull();
+  });
+
+  it("a save that fails leaves everything typed, and keeps it in the browser", async () => {
+    let fail!: () => void;
+    (saveBacktestSpec as jest.Mock).mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error("offline")))));
+    open(BLANK);
+    fireEvent.change(await nameField(), { target: { value: "Being saved" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saveBacktestSpec).toHaveBeenCalledTimes(1));
+    await act(async () => fail());
+    expect((await nameField()).value).toBe("Being saved");
+    await settleDraft();
+    expect(readDraft(null)?.doc.name).toBe("Being saved");
+  });
+});
+
+describe("two tabs, each with a new strategy of its own (#1366)", () => {
+  const settleDraft = () => act(async () => new Promise((resolve) => setTimeout(resolve, 600)));
+  const NOTICE =
+    "This browser is already keeping another unsaved new strategy, “Tab A's idea”, and it can keep only one. " +
+    "Your edits here will be lost if you reload or close this tab. Save this strategy to keep them.";
+
+  /** This is tab B: open and blank before tab A kept its strategy, then edited. */
+  async function typedInB(openPage: (address: string) => ReturnType<typeof open> = open) {
+    const view = openPage(BLANK);
+    await nameField();
+    store("Tab A's idea");
+    const kept = stored();
+    fireEvent.change(await nameField(), { target: { value: "Tab B's idea" } });
+    await settleDraft();
+    return { ...view, kept };
+  }
+
+  it.each([
+    ["starting blank", BLANK_BUTTON, START_BLANK],
+    ["copying an example", COPY_BUTTON, COPY_EXAMPLE],
+  ])("B's own edits discarded by %s: A's strategy stays kept", async (_how, button, agree) => {
+    const { kept } = await typedInB();
+    await press(NEW);
+    await beginPage();
+    expect(draftCard().textContent).toContain("“Tab B's idea”");
+    await press(button);
+    expect((await question()).textContent).toContain("“Tab B's idea” isn't saved.");
+    await press(agree);
+    if (button === COPY_BUTTON)
+      await userEvent.click(within(await screen.findByRole("dialog", { name: "Name your copy" })).getByRole("button", { name: "Create copy" }));
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await settleDraft();
+    expect(stored()).toBe(kept);
+  });
+
+  it("a draft edited in its own tab after the question named it is not discarded", async () => {
+    store("Tab A's idea");
+    open(LANDING);
+    await beginPage();
+    await press(COPY_BUTTON);
+    await question();
+    await press(COPY_EXAMPLE);
+    const dialog = await screen.findByRole("dialog", { name: "Name your copy" });
+    store("Tab A went on");
+    const kept = stored();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Strategy name" }), " 2");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create copy" }));
+    await waitFor(() => expect(address()).toBe(BLANK));
+    await settleDraft();
+    expect(stored()).toBe(kept);
+  });
+
+  it("opening a saved strategy from B, B's edits still wait on how to begin", async () => {
+    const { kept } = await typedInB();
+    go(SAVED);
+    await waitFor(async () => expect((await nameField()).value).toBe("Saved one"));
+    expect(stored()).toBe(kept);
+    await press(NEW);
+    await beginPage();
+    expect(draftCard().textContent).toContain("“Tab B's idea”");
+    await press("Continue");
+    await waitFor(async () => expect((await nameField()).value).toBe("Tab B's idea"));
+    expect((await screen.findByTestId("new-draft-elsewhere")).textContent).toBe(NOTICE);
+  });
+
+  it("B's own edits discarded for a screen: A's strategy stays kept", async () => {
+    const { kept } = await typedInB(openInBrowser);
+    await press(NEW);
+    await beginPage();
+    await press("Choose a screen");
+    const dialog = await screen.findByRole("dialog", { name: "Choose a screen" });
+    await userEvent.click(await within(dialog).findByRole("radio", { name: "Leaders above 80" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use this screen" }));
+    expect((await question()).textContent).toContain("“Tab B's idea” isn't saved.");
+    startFromScreen.mockImplementation((query, name, answer) => {
+      sendScreen({ id: 1, query, name, draft: answer });
+      go(LANDING);
+    });
+    await press("Discard it and start a new one");
+    await waitFor(async () => expect((await nameField()).value).toBe("Leaders above 80"));
+    await settleDraft();
+    expect(stored()).toBe(kept);
+    startFromScreen.mockReset();
+    window.history.replaceState(null, "", "/");
+  });
 });
 
 describe("Discard answers one question, about the draft it named (#1359)", () => {

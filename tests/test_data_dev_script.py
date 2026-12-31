@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import io
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +23,7 @@ case "$1" in
   ps)
     # A one-off container is listed only when the caller did not filter one-off ones out.
     # A restarting one is listed unless the caller asked for running ones only.
-    for service in data-dev data-updater clickhouse-route; do
+    for service in data-dev data-updater data-rebuild clickhouse-route; do
       if [[ "$*" == *"service=$service"* ]]; then
         [[ "${RESTARTING:-}" == "$service" && "$*" != *status=running* ]] && echo "id-$service"
         [[ " $RUNNING " == *" $service "* ]] && echo "id-$service"
@@ -127,14 +130,45 @@ def test_run_executes_the_module_in_the_development_container_only(work: Path, t
     assert not any(call.startswith("cp ") for call in calls)
 
 
-@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater"])
-def test_run_refuses_while_a_job_runs_in_either_container(work: Path, tmp_path: Path, busy):
-    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", **{busy: "sigmarail-populate --rebuild"})
+def test_run_passes_standard_input_only_to_a_module_told_to_read_it(work: Path, tmp_path: Path):
+    _, calls = _run(work, tmp_path, "run", "sigmarail.broker_sync", "load", "--from", "-")
+
+    (module_run,) = [call for call in calls if " python -m " in call]
+    assert module_run.startswith("exec -i -e SIGMARAIL_BUILD_REVISION=dev-")
+    assert module_run.endswith(" id-data-dev python -m sigmarail.broker_sync load --from -")
+
+
+@pytest.mark.parametrize("busy", ["BUSY_id_data_dev", "BUSY_id_data_updater", "BUSY_id_data_rebuild"])
+def test_run_refuses_while_a_job_runs_in_any_data_container(work: Path, tmp_path: Path, busy):
+    result, calls = _run(work, tmp_path, "run", "sigmarail.populate", running="data-dev data-updater data-rebuild",
+                         **{busy: "sigmarail-populate --rebuild"})
 
     assert result.returncode == 3
     assert "one writer at a time" in result.stderr
     assert "sigmarail-populate --rebuild" in result.stderr
     assert not any(" python -m " in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "command, busy",
+    [
+        ("python -m sigmarail.broker_sync load --from -", True),
+        ("python -m sigmarail.populate --mode prod", True),
+        ("python -m sigmarail.exact_returns build --tickers SPLT", True),
+        ("sigmarail-exact-returns build --tickers SPLT", True),
+        ("python -m sigmarail.component_fill --tickers SPLT", True),
+        ("sleep infinity", False),
+    ],
+)
+def test_the_probe_sees_every_kind_of_data_job(monkeypatch, capsys, command, busy):
+    script = (SCRIPTS / "data-dev.sh").read_text()
+    probe = re.search(r"python -c '\n(.*?)\n' \"\$service\"", script, re.DOTALL)[1]
+    monkeypatch.setattr(os, "listdir", lambda path: ["7", "uptime"])
+    monkeypatch.setattr(sys, "argv", ["-c", "data-dev"])
+
+    exec(probe, {"open": lambda path, mode: io.BytesIO(command.replace(" ", "\0").encode())})
+
+    assert capsys.readouterr().out == (f"data-dev 7 {command}\n" if busy else "")
 
 
 def test_run_needs_the_development_container(work: Path, tmp_path: Path):
@@ -225,6 +259,6 @@ def test_every_script_that_looks_for_a_running_job_looks_for_the_same_ones():
     scripts = Path(__file__).resolve().parents[1] / "scripts"
     lists = {
         name: next(line for line in (scripts / name).read_text().splitlines() if line.startswith("keys = ("))
-        for name in ("data-dev.sh", "data-updater.sh", "status.sh")
+        for name in ("data-dev.sh", "data-rebuild.sh", "data-updater.sh", "status.sh")
     }
     assert len(set(lists.values())) == 1, lists

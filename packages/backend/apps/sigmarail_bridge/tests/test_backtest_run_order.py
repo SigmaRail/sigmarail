@@ -33,13 +33,21 @@ class _Manager:
         self.rows = rows
 
     def filter(self, **_kwargs):
-        return list(self.rows)
+        return _Rows(self.rows)
+
+
+class _Rows(list):
+    def first(self):
+        return self[0] if self else None
+
+
+READER = SimpleNamespace(id=1)
 
 
 def _job(job_id: str, status: str, created: str):
     return SimpleNamespace(
         job_id=job_id, run_id="", ir_id="ir-1", status=status, error_message="",
-        configuration={}, progress={}, created_at=datetime.fromisoformat(created),
+        configuration={}, progress={}, created_at=datetime.fromisoformat(created), updated_at=None,
         strategy_content_hash="", strategy_snapshot=None,
     )
 
@@ -64,7 +72,7 @@ def test_list_orders_mixed_forms_by_time_before_taking_the_newest():
         patch.object(backtest_runs.WorkspaceStrategyReference, "objects", _Manager([])),
         patch.object(backtest_runs, "list_backtest_runs", return_value=finished),
     ):
-        result = backtest_runs.list_workspace_backtest_runs(object(), object(), limit=2)
+        result = backtest_runs.list_workspace_backtest_runs(object(), object(), user=READER, limit=2)
 
     assert [run["run_id"] for run in result["runs"]] == ["run-evening", "job-morning"]
     assert result["total"] == 3
@@ -79,7 +87,7 @@ def test_a_failed_job_row_in_the_run_list_carries_its_reason():
         patch.object(backtest_runs.WorkspaceStrategyReference, "objects", _Manager([])),
         patch.object(backtest_runs, "list_backtest_runs", return_value={"runs": [], "total": 0}),
     ):
-        result = backtest_runs.list_workspace_backtest_runs(object(), object(), limit=5)
+        result = backtest_runs.list_workspace_backtest_runs(object(), object(), user=READER, limit=5)
 
     (row,) = result["runs"]
     assert row["failure"]["code"] == "worker_restarted"

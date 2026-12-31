@@ -31,20 +31,21 @@ def test_no_job_but_the_gate_runs_after_its_run_is_cancelled() -> None:
         assert "always()" not in condition, f"{name}: use !cancelled(), not always()"
 
 
-def test_lean_jobs_run_on_github_hosted_runners_when_unit_is_skipped() -> None:
+def test_the_test_jobs_start_together() -> None:
+    # None waits for another: a slow unit job once held the heavy jobs back (ADR 0157).
+    jobs = _jobs()
+    for name in (
+        "unit", "unit-clickhouse", "webapp", "backend", "integration",
+        "lean-smoke", "lean-paper-minutes", "e2e", "e2e-lean",
+    ):
+        assert jobs[name]["needs"] == "changes", name
+
+
+def test_lean_jobs_run_on_github_hosted_runners() -> None:
     # Since the slim LEAN image (#214) the LEAN jobs leave the staging workstation.
     jobs = _jobs()
     for name in ("lean-smoke", "e2e-lean"):
         assert jobs[name]["runs-on"] == "ubuntu-24.04", name
-        condition = " ".join(str(jobs[name].get("if", "")).split())
-        assert "!cancelled()" in condition, name
-        assert "needs.unit.result == 'success' || needs.unit.result == 'skipped'" in condition, name
-
-
-def test_self_hosted_jobs_still_run_when_unit_is_skipped() -> None:
-    for name, job in _jobs().items():
-        if _self_hosted(job):
-            assert "!cancelled()" in str(job.get("if", "")), name
 
 
 def test_a_cancelled_lean_job_gives_back_the_docker_slot() -> None:
@@ -54,13 +55,6 @@ def test_a_cancelled_lean_job_gives_back_the_docker_slot() -> None:
         for step in job.get("steps", []):
             if "docker-slot.sh release" in str(step.get("run", "")):
                 assert step.get("if") == "always()", f"{name}: {step.get('name')}"
-
-
-def test_self_hosted_jobs_run_after_a_skipped_unit_only() -> None:
-    for name, job in _jobs().items():
-        if _self_hosted(job):
-            condition = " ".join(str(job.get("if", "")).split())
-            assert "needs.unit.result == 'success' || needs.unit.result == 'skipped'" in condition, name
 
 
 def test_e2e_lean_gives_back_the_slot_when_cancelled() -> None:

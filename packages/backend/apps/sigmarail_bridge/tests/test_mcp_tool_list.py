@@ -5,9 +5,12 @@ as the tool description, so these tests read those files.
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from graphql import parse, validate
 
 from config.schema import schema
@@ -123,6 +126,38 @@ def test_the_mcp_instructions_name_only_served_tools():
     assert named <= served, named - served
 
 
+def test_the_server_config_loads_the_named_writes_and_the_apps_own_requests(tmp_path):
+    """ADR 0146: in ``all`` mode the allowlisted tools stay, demo writes stay out and ``execute`` is on."""
+    app = tmp_path / "app"
+    shutil.copytree(MCP / "operations", app / "operations")
+    (app / "operations" / "Demo.graphql").write_text("mutation CreateCrudDemoItem {\n  x\n}\n")
+    shutil.copy(MCP / "mutation-allowlist.txt", app)
+    (tmp_path / "bin").mkdir()
+    server = tmp_path / "bin" / "apollo-mcp-server"
+    server.write_text("#!/bin/sh\n")
+    server.chmod(0o755)
+    script = (MCP / "docker-entrypoint.sh").read_text().replace("/app/", f"{app}/")
+
+    def config(mode):
+        env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "MUTATION_MODE": mode}
+        subprocess.run(["sh", "-c", script], env=env, check=True, capture_output=True)  # noqa: S603
+        return yaml.safe_load((app / "runtime-config.yaml").read_text())
+
+    tools = _tools()
+    writes = {name for name, (kind, _, _) in tools.items() if kind == "mutation"}
+    everything = {mode: config(mode) for mode in ("none", "explicit", "all")}
+    loaded = {
+        mode: {
+            re.search(r"^(?:query|mutation)\s+(\w+)", Path(path).read_text(), re.MULTILINE).group(1)
+            for path in served["operations"]["paths"]
+        }
+        for mode, served in everything.items()
+    }
+    assert loaded == {"none": set(tools) - writes, "explicit": set(tools), "all": set(tools)}
+    assert everything["all"]["overrides"]["mutation_mode"] == "all"
+    assert everything["all"]["introspection"]["execute"]["enabled"] is True
+
+
 def test_the_authoring_tool_returns_and_describes_the_decision_timeline(user, tenant, tenant_membership_factory):
     """ADR 0101 rule 6: the authoring tool's own operation returns the timeline, and its description says what it is."""
     from graphql_relay import to_global_id
@@ -156,7 +191,8 @@ def test_the_deployment_tools_return_and_describe_the_served_states(tool, user, 
 
     from apps.sigmarail_bridge.models import WorkspaceDeploymentReference
 
-    states = ("ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "version_check")
+    states = ("ended", "holds_slot", "holds_account", "sale_pending", "can_start", "can_sell", "sell_refused",
+              "version_check")
     _, description, source = _tools()[tool]
     assert all(state in description for state in states) and "never rebuild them from runner_status" in description
     tenant_membership_factory(user=user, tenant=tenant)

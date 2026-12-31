@@ -3,7 +3,7 @@
   "version": 1,
   "id": "regime_gate",
   "title": "Market regime gate",
-  "summary": "Declares the confirmed market regime (ADR 0033): the weighted mean of the 200-day macro trend, 200-day breadth and 50-day breadth scores, on after 3 days at or above 0.5 and off after 1 day below; no market row counts as off. Rules read it as regime.on.",
+  "summary": "Declares a market regime from the weighted average of three scores: the market's distance above its 200-day average, and the shares of stocks above their 200-day and 50-day averages. The regime turns on after 3 decisions in a row with that average at or above 0.5, and off after 1 decision below it. A decision with no market data counts as off. It adds no rule; the sizing methods read it.",
   "slots": [
     "portfolio"
   ],

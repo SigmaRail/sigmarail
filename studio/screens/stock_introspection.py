@@ -190,46 +190,47 @@ def get_stock_introspection(
         else:
             as_of_dict[k] = v
 
-    # Ensure 21 EMA falls back to 20 SMA if None
-    if as_of_dict.get("ema21d") is None and as_of_dict.get("sma20d") is not None:
-        as_of_dict["ema21d"] = as_of_dict["sma20d"]
+    # Without a close, nothing is compared with one (#1102).
+    close_val = as_of_dict.get("close")
+    priced = close_val is not None and close_val > 0
 
-    close_val = as_of_dict.get("close") or 0.0
-    high_52w = as_of_dict.get("high_52w") or close_val
-    low_52w = as_of_dict.get("low_52w") or close_val
-    sma50 = as_of_dict.get("sma50d") or 0.0
-    sma150 = as_of_dict.get("sma150d") or 0.0
-    sma200 = as_of_dict.get("sma200d") or 0.0
-    rs_rating = as_of_dict.get("rs_rating") or 0.0
+    trend_template = None
+    if priced:
+        high_52w = as_of_dict.get("high_52w") or close_val
+        low_52w = as_of_dict.get("low_52w") or close_val
+        sma50 = as_of_dict.get("sma50d") or 0.0
+        sma150 = as_of_dict.get("sma150d") or 0.0
+        sma200 = as_of_dict.get("sma200d") or 0.0
+        rs_rating = as_of_dict.get("rs_rating") or 0.0
 
-    # 2. Minervini 8-Point Trend Template Scorecard
-    c1 = bool(close_val > sma150 and close_val > sma200)
-    c2 = bool(sma150 > sma200)
-    c3 = bool(as_of_dict.get("sma200d_rising_30d") == 1 or sma200 > 0)
-    c4 = bool(sma50 > sma150 and sma50 > sma200)
-    c5 = bool(close_val > sma50)
-    c6 = bool(low_52w > 0 and close_val >= low_52w * 1.30)
-    c7 = bool(high_52w > 0 and close_val >= high_52w * 0.75)
-    c8 = bool(rs_rating >= 70)
+        # 2. Minervini 8-Point Trend Template Scorecard
+        c1 = bool(close_val > sma150 and close_val > sma200)
+        c2 = bool(sma150 > sma200)
+        c3 = bool(as_of_dict.get("sma200d_rising_30d") == 1)
+        c4 = bool(sma50 > sma150 and sma50 > sma200)
+        c5 = bool(close_val > sma50)
+        c6 = bool(low_52w > 0 and close_val >= low_52w * 1.30)
+        c7 = bool(high_52w > 0 and close_val >= high_52w * 0.75)
+        c8 = bool(rs_rating >= 70)
 
-    checklist_items = [
-        {"id": "c1", "label": f"Close ${close_val:.2f} > 150 SMA (${sma150:.2f}) & 200 SMA (${sma200:.2f})", "passed": c1, "desc": "Price above the long-term trend averages"},
-        {"id": "c2", "label": f"150 SMA (${sma150:.2f}) > 200 SMA (${sma200:.2f})", "passed": c2, "desc": "Shorter moving average is above the longer trend line"},
-        {"id": "c3", "label": "200 SMA Trending Up", "passed": c3, "desc": "200-day moving average is advancing"},
-        {"id": "c4", "label": f"50 SMA (${sma50:.2f}) > 150 SMA (${sma150:.2f}) & 200 SMA (${sma200:.2f})", "passed": c4, "desc": "The trend stack is aligned with the intermediate direction"},
-        {"id": "c5", "label": f"Close ${close_val:.2f} > 50 SMA (${sma50:.2f})", "passed": c5, "desc": "Price remains above the 50-day baseline"},
-        {"id": "c6", "label": f"Close ${close_val:.2f} is {((close_val/low_52w)-1)*100:.1f}% above 52W low (${low_52w:.2f})", "passed": c6, "desc": "+30% above the 52-week low threshold"},
-        {"id": "c7", "label": f"Close ${close_val:.2f} is {((1 - close_val/high_52w))*100:.1f}% from 52W high (${high_52w:.2f})", "passed": c7, "desc": "Within 25% of the 52-week high"},
-        {"id": "c8", "label": f"RS Rating Leader ({rs_rating:.0f}/99)", "passed": c8, "desc": "Relative strength score is at or above the leader threshold"},
-    ]
-    total_passed = sum(1 for item in checklist_items if item["passed"])
+        checklist_items = [
+            {"id": "c1", "label": f"Close ${close_val:.2f} > 150 SMA (${sma150:.2f}) & 200 SMA (${sma200:.2f})", "passed": c1, "desc": "Price above the long-term trend averages"},
+            {"id": "c2", "label": f"150 SMA (${sma150:.2f}) > 200 SMA (${sma200:.2f})", "passed": c2, "desc": "Shorter moving average is above the longer trend line"},
+            {"id": "c3", "label": "200 SMA Trending Up", "passed": c3, "desc": "200-day moving average is advancing"},
+            {"id": "c4", "label": f"50 SMA (${sma50:.2f}) > 150 SMA (${sma150:.2f}) & 200 SMA (${sma200:.2f})", "passed": c4, "desc": "The trend stack is aligned with the intermediate direction"},
+            {"id": "c5", "label": f"Close ${close_val:.2f} > 50 SMA (${sma50:.2f})", "passed": c5, "desc": "Price remains above the 50-day baseline"},
+            {"id": "c6", "label": f"Close ${close_val:.2f} is {((close_val/low_52w)-1)*100:.1f}% above 52W low (${low_52w:.2f})", "passed": c6, "desc": "+30% above the 52-week low threshold"},
+            {"id": "c7", "label": f"Close ${close_val:.2f} is {((1 - close_val/high_52w))*100:.1f}% from 52W high (${high_52w:.2f})", "passed": c7, "desc": "Within 25% of the 52-week high"},
+            {"id": "c8", "label": f"RS Rating Leader ({rs_rating:.0f}/99)", "passed": c8, "desc": "Relative strength score is at or above the leader threshold"},
+        ]
+        total_passed = sum(1 for item in checklist_items if item["passed"])
 
-    trend_template = {
-        "score": f"{total_passed}/8",
-        "passed_count": total_passed,
-        "all_passed": total_passed == 8,
-        "items": checklist_items,
-    }
+        trend_template = {
+            "score": f"{total_passed}/8",
+            "passed_count": total_passed,
+            "all_passed": total_passed == 8,
+            "items": checklist_items,
+        }
 
     # 3. Query historical and future chart candle series with partition-pruned subqueries & ANY JOIN
     # The ticker and the first date are bound parameters, never SQL text (#531).
@@ -297,9 +298,8 @@ def get_stock_introspection(
         d_str = d_val.isoformat() if hasattr(d_val, "isoformat") else str(d_val)
         is_fut = d_str > as_of_date
 
-        close_p = round(float(r[4] or 0), 2)
         sma20_val = r[7]
-        ema21_val = r[10] if r[10] is not None else sma20_val
+        ema21_val = r[10]
         rs_score = r[12]
         spy_close_raw = r[13]
         rs_ratio = r[14]
@@ -336,11 +336,11 @@ def get_stock_introspection(
 
         candle = {
             "time": d_str,
-            "open": round(float(r[1] or 0), 2),
-            "high": round(float(r[2] or 0), 2),
-            "low": round(float(r[3] or 0), 2),
-            "close": close_p,
-            "volume": float(r[5] or 0),
+            "open": round(float(r[1]), 2) if r[1] is not None else None,
+            "high": round(float(r[2]), 2) if r[2] is not None else None,
+            "low": round(float(r[3]), 2) if r[3] is not None else None,
+            "close": round(float(r[4]), 2) if r[4] is not None else None,
+            "volume": float(r[5]) if r[5] is not None else None,
             "sma10": round(float(r[6]), 2) if r[6] is not None else None,
             "sma20": round(float(sma20_val), 2) if sma20_val is not None else None,
             "sma50": round(float(r[8]), 2) if r[8] is not None else None,
@@ -449,9 +449,9 @@ def get_stock_introspection(
     current_ttm_eps = as_of_dict.get("mrt_epsdil")
     has_earnings = current_ttm_eps is not None and current_ttm_eps > 0
 
-    def _cagr_pct(target_price: float | None, close_price: float) -> float | None:
+    def _cagr_pct(target_price: float | None, close_price: float | None) -> float | None:
         """Annualized CAGR from close to target over 2 years. None if undefined (negative ratio)."""
-        if target_price is None or close_price <= 0:
+        if target_price is None or close_price is None or close_price <= 0:
             return None
         ratio = target_price / close_price
         if ratio <= 0:
@@ -475,7 +475,7 @@ def get_stock_introspection(
     cagr_15x_2y = _cagr_pct(target_price_15x, close_val)
     current_fair_value = _times(current_ttm_eps, median_pe) if has_earnings else None
     val_spread = val_status = None
-    if current_fair_value is not None:
+    if current_fair_value is not None and priced:
         val_spread = round(((close_val - current_fair_value) / max(0.01, current_fair_value)) * 100, 2)
         if val_spread <= -20.0:
             val_status = "Significantly Undervalued"
@@ -529,6 +529,7 @@ def get_stock_introspection(
 
         # Anchor day zero
         forecast_days_map[as_of_date] = {
+            "day": 0,
             "forecast_eps": round(base_eps, 3),
             "forecast_pe_norm": _times(base_eps, median_pe),
             "forecast_pe_15": round(base_eps * 15.0, 2),
@@ -560,6 +561,7 @@ def get_stock_introspection(
             is_fy2 = day_i == 500
 
             forecast_days_map[fut_d_str] = {
+                "day": day_i,
                 "forecast_eps": round(projected_eps, 3),
                 "forecast_pe_norm": pe_norm,
                 "forecast_pe_15": pe_15,
@@ -632,7 +634,7 @@ def get_stock_introspection(
                 "fv_band_p10": _times(fc_info["forecast_pe_norm"], 1.10),
                 "fv_band_m10": _times(fc_info["forecast_pe_norm"], 0.90),
                 "fv_band_m30": _times(fc_info["forecast_pe_norm"], 0.70),
-                "fwd_track_1y": fc_info["forecast_pe_norm"] if day_i <= 252 else None,
+                "fwd_track_1y": fc_info["forecast_pe_norm"] if fc_info["day"] <= 252 else None,
                 "fwd_track_2y": fc_info["forecast_pe_norm"],
                 "is_earnings_report": bool(fc_info["is_fy1"] or fc_info["is_fy2"]),
                 "earnings_growth_yoy": growth_rate_pct if (fc_info["is_fy1"] or fc_info["is_fy2"]) else None,
@@ -652,27 +654,29 @@ def get_stock_introspection(
         "max_loss_pct": None,
     }
 
-    if forward_candles and close_val > 0:
+    def _change_pct(price: float | None) -> float | None:
+        """Percent change from the as-of close; None when the later price is unknown."""
+        return None if price is None else round(((price / close_val) - 1) * 100, 2)
+
+    if forward_candles and priced:
         if len(forward_candles) >= 5:
-            forward_stats["return_5d_pct"] = round(((forward_candles[4]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_5d_pct"] = _change_pct(forward_candles[4]["close"])
         if len(forward_candles) >= 20:
-            forward_stats["return_20d_pct"] = round(((forward_candles[19]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_20d_pct"] = _change_pct(forward_candles[19]["close"])
         if len(forward_candles) >= 60:
-            forward_stats["return_60d_pct"] = round(((forward_candles[59]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_60d_pct"] = _change_pct(forward_candles[59]["close"])
         elif len(forward_candles) > 0:
-            forward_stats["return_60d_pct"] = round(((forward_candles[-1]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_60d_pct"] = _change_pct(forward_candles[-1]["close"])
 
         if len(forward_candles) >= 250:
-            forward_stats["return_250d_pct"] = round(((forward_candles[249]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_250d_pct"] = _change_pct(forward_candles[249]["close"])
         elif len(forward_candles) > 60:
-            forward_stats["return_250d_pct"] = round(((forward_candles[-1]["close"] / close_val) - 1) * 100, 2)
+            forward_stats["return_250d_pct"] = _change_pct(forward_candles[-1]["close"])
 
         # MFE / MAE over the forward horizon
         horizon_slice = forward_candles[:250] if len(forward_candles) >= 250 else forward_candles
-        max_high = max(c["high"] for c in horizon_slice)
-        min_low = min(c["low"] for c in horizon_slice)
-        forward_stats["max_gain_pct"] = round(((max_high / close_val) - 1) * 100, 2)
-        forward_stats["max_loss_pct"] = round(((min_low / close_val) - 1) * 100, 2)
+        forward_stats["max_gain_pct"] = _change_pct(max((c["high"] for c in horizon_slice if c["high"] is not None), default=None))
+        forward_stats["max_loss_pct"] = _change_pct(min((c["low"] for c in horizon_slice if c["low"] is not None), default=None))
 
     # 5b. Point-in-Time Historical Forecast Calibration Scorecard (Evaluating Forecast vs Reality)
     forecast_calibration: dict[str, Any] = {
@@ -697,12 +701,12 @@ def get_stock_introspection(
         "max_loss_mae_pct": forward_stats.get("max_loss_pct"),
     }
 
-    if forward_candles and close_val > 0:
-        actual_peak = max(c["high"] for c in forward_candles if c.get("high") is not None)
+    if forward_candles and priced:
+        actual_peak = max((c["high"] for c in forward_candles if c["high"] is not None), default=None)
         actual_latest = forward_candles[-1]["close"]
         forecast_calibration["actual_peak_price"] = actual_peak
         forecast_calibration["actual_latest_price"] = actual_latest
-        if target_price_normal_pe is not None and target_price_normal_pe > 0:
+        if actual_peak is not None and target_price_normal_pe is not None and target_price_normal_pe > 0:
             forecast_calibration["target_achieved_pct"] = round((actual_peak / target_price_normal_pe) * 100, 1)
 
         # Actual EPS ~1Y (252 bars) and ~2Y (500 bars) forward
@@ -722,7 +726,7 @@ def get_stock_introspection(
 
         # Realized CAGR
         days_span = len(forward_candles)
-        if days_span >= 60 and actual_latest > 0:
+        if days_span >= 60 and actual_latest is not None and actual_latest > 0:
             years_span = days_span / 252.0
             realized_cagr = round(((actual_latest / close_val) ** (1.0 / max(0.1, years_span)) - 1) * 100, 1)
             forecast_calibration["realized_cagr"] = realized_cagr

@@ -11,6 +11,7 @@ import { backtestRunFromPath, backtestRunPath, strategyPath, type BacktestSectio
 import { isPlainClick } from "../lib/plainClick";
 import { defaultRunId, failureWords } from "../lib/runFailureWords";
 import { byRunTime, isLiveRun, runHeadline, runMeasures, runVersion, runsAlike, runStatusWord, runProgressLine, runStrategyName, runTimeLabel, runTiming } from "../lib/runListWords";
+import { runLastSession } from "../lib/campaignFills";
 import { IdBadge } from "./IdBadge";
 import { latestOrderEvents } from "../lib/orderEvents";
 import {
@@ -35,7 +36,8 @@ import { StageBar } from "./StageBar";
 import { approvalChecks, nextFromChecks } from "../lib/runApproval";
 import { StrategiesLanding } from "./strategyV3/StrategiesLanding";
 import { useUnsavedDraftQuestion, type DraftAnswer } from "./strategyV3/useUnsavedDraftQuestion";
-import { clearDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
+import { clearNewDraft, neverSavedDraftInHand, type KeptDraft } from "./strategyV3/v3Draft";
+import { canonical } from "./strategyV3/v3Merge";
 import type { V3Query } from "./strategyV3/v3Document";
 import { EXAMPLE_WALK_STRATEGY } from "../learn/tours";
 import { BacktestRunSetupDialog } from "./BacktestRunSetupDialog";
@@ -63,7 +65,7 @@ import { BenchmarkComparisonPanel } from "./workbench/BenchmarkComparisonPanel";
 import { DayZeroShiftedTimelinePanel } from "./workbench/DayZeroShiftedTimelinePanel";
 import { RecommendationsPanel } from "./RecommendationsPanel";
 import { isVersion3Run } from "../lib/recommendations";
-import { developerWarning, highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS } from "../lib/reportWords";
+import { highlightWords, provenanceName, provenanceValue, RESULT_SECTIONS, SECTION_NAMES, SLOT_SECTIONS, splitWarnings } from "../lib/reportWords";
 import { UnderwaterDrawdownPanel } from "./workbench/UnderwaterDrawdownPanel";
 import { AssetAllocationTreemap } from "./workbench/AssetAllocationTreemap";
 import { PortfolioExposurePanel } from "./workbench/PortfolioExposurePanel";
@@ -75,7 +77,7 @@ import { MetricsGrid } from "./MetricsGrid";
 import { RunFilterBar, type RunFilters, INITIAL_RUN_FILTERS } from "./RunFilterBar";
 import { PanelState, panelStatus, type WholePanelStatus } from "./PanelState";
 import { RunScreenerTable } from "./RunScreenerTable";
-import { PageHeadline } from "@sb/webapp-core/components/pageHeadline";
+import { About } from "./About";
 import { Button } from "@sb/webapp-core/components/ui/button";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { Badge } from "@sb/webapp-core/components/ui/badge";
@@ -106,6 +108,7 @@ import {
   runTradeAnalyticsQuery,
 } from "../lib/runDetailQueries";
 import { DecisionTimelineFor } from "./DecisionTimeline";
+import { SECTION_NAMES as TAB_NAMES } from "../tabs/tabModel";
 
 
 function localePath(generateLocalePath: (path: string) => string, path: string) {
@@ -400,8 +403,7 @@ function ReportPanel({
   });
   const timing = runTiming(report.schedule ?? schedule);
   // Warnings for the reader stay in Warnings; developer lines go to Technical details (#548).
-  const readerWarnings = (report.warnings ?? []).filter((w) => developerWarning(w) === null);
-  const developerNotes = (report.warnings ?? []).flatMap((w) => developerWarning(w) ?? []);
+  const { reader: readerWarnings, developer: developerNotes } = splitWarnings(report);
 
   const artifactsQuery = useQuery({
     ...runArtifactsQuery(report.run_id),
@@ -626,9 +628,8 @@ function ReportPanel({
             trades={
               closedTradesQuery.isLoading
                 ? "loading"
-                : closedTradesQuery.data && !closedTradesQuery.data.error
-                  ? closedTradesQuery.data.total
-                  : null
+                : // #1486: null when the run didn't record the count, or it couldn't be read: unknown, not 0.
+                  (closedTradesQuery.data?.total ?? null)
             }
           />
 
@@ -658,7 +659,11 @@ function ReportPanel({
 
           {/* Shifted Timeline Matrix (Day 0 Baseline) */}
           <section className="mb-4">
-            <DayZeroShiftedTimelinePanel runId={report.run_id} isV3={isVersion3Run(report)} />
+            <DayZeroShiftedTimelinePanel
+              runId={report.run_id}
+              isV3={isVersion3Run(report)}
+              totalOrders={report.metrics?.total_orders}
+            />
           </section>
 
           {/* Asset Volume Treemap & Capital Concentration */}
@@ -666,7 +671,7 @@ function ReportPanel({
             <AssetAllocationTreemap runId={report.run_id} />
           </section>
 
-          {/* Portfolio Exposure Ribbon & Strategy Capacity */}
+          {/* Portfolio exposure */}
           <section className="mb-4">
             <PortfolioExposurePanel runId={report.run_id} />
           </section>
@@ -700,6 +705,7 @@ function ReportPanel({
             trades={closedTradesQuery.data?.trades ?? []}
             openTrades={closedTradesQuery.data?.open_trades ?? []}
             total={closedTradesQuery.data?.total}
+            totalReason={closedTradesQuery.data?.total_reason}
             openTotal={closedTradesQuery.data?.open_count}
             status={panelStatus(closedTradesQuery, { what: "the trade log" })}
             onSelectTrade={(t) => handleSelectTrade(t)}
@@ -1022,6 +1028,7 @@ function ReportPanel({
           <TradeCandlestickModal
             trade={selectedTradeModal}
             runId={report.run_id}
+            runLastSession={runLastSession(report)}
             decisionEvents={snapshotsQuery.data?.decision_events ?? []}
             strategyHash={report.provenance?.ir_content_hash}
             v3={isV3}
@@ -1316,13 +1323,9 @@ function RunsTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <header className={`space-y-3 border-b bg-background p-3 sm:p-4 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeadline
-            header="Backtest runs"
-            subheader="Review results, compare runs, and continue a strategy into deployment."
-            className="space-y-1"
-          />
+      <header className={`space-y-2 border-b bg-background px-3 py-1.5 ${narrowShowsRun ? "hidden lg:block" : ""}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <About what="Backtests">Review results, compare runs, and continue a strategy into deployment.</About>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" onClick={() => setNewBacktestOpen(true)}>
@@ -1803,14 +1806,21 @@ export function BacktestView({
     draftToOpen.current = kept;
     navigateToStrategy(null);
   };
+  /** The draft the last question named, as `canonical` text: agreeing discards that one only (#1366). */
+  const namedDraft = useRef<string | null>(null);
+  const discardForScreen = useRef<string | null>(null);
   /** Runs `then` at once, or when the person agrees to discard the waiting draft (#1359); keeping it changes nothing. */
   const beforeReplacingDraft = (from: "copy" | "blank", then: () => void) =>
-    beforeReplacing(draftInHand, { from }, () => then());
+    beforeReplacing(draftInHand, { from }, () => {
+      namedDraft.current = draftInHand && canonical(draftInHand.doc);
+      then();
+    });
   /** A screen chosen on the page: asked about the same draft in hand, and sent on with the answer. */
   const startFromScreen = (query: V3Query, name: string) =>
     beforeReplacing(draftInHand, { from: "screen", screenName: name || "Screen" }, (answer) => {
       // "Use the screen in this draft" for a draft the browser couldn't store: the editor opens it, then takes the screen.
       if (answer === "use" && heldDraft && draftInHand === heldDraft) draftToOpen.current = heldDraft;
+      discardForScreen.current = answer === "discard" && draftInHand ? canonical(draftInHand.doc) : null;
       setHeldDraft(null);
       onStartFromScreen?.(query, name, answer);
     });
@@ -1845,6 +1855,8 @@ export function BacktestView({
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-surface">
       {draftQuestion}
+      {/* An open strategy has no first heading of its own, and the landing has one (#1654). */}
+      {activeTab === "compose" && !showLanding ? <h1 className="sr-only">{TAB_NAMES.compose}</h1> : null}
       {showLanding ? (
         <StrategiesLanding
           onOpen={navigateToStrategy}
@@ -1857,13 +1869,13 @@ export function BacktestView({
           beforeReplacingDraft={beforeReplacingDraft}
           onOpenCopy={(doc) => {
             // The copy takes the place of the draft the person agreed to discard, only now that it is made.
-            clearDraft(null);
+            clearNewDraft(namedDraft.current);
             openAsDraft({ doc, savedAt: null });
           }}
           onUseScreen={startFromScreen}
           onOpenScreener={() => onTabChange("screens")}
           onStartBlank={() => {
-            clearDraft(null);
+            clearNewDraft(namedDraft.current);
             setHeldDraft(null);
             navigateToStrategy(null);
           }}
@@ -1879,6 +1891,7 @@ export function BacktestView({
           onLeaveWithUnstoredDraft={holdUnstoredDraft}
           exampleStart={(location.state as { exampleStart?: number } | null)?.exampleStart ?? null}
           discardForExample={discardForExample}
+          discardForScreen={discardForScreen}
           draftToOpen={draftToOpen}
           screenHandoff={screenHandoff}
           onScreenHandoffDone={onScreenHandoffDone}

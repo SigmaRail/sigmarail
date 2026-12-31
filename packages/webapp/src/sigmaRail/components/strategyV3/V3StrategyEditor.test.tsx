@@ -75,6 +75,24 @@ describe("V3StrategyEditor (design section 6.5)", () => {
     expect(documentForSave(editable)).toEqual(doc);
   });
 
+  it.each([
+    [1, "1 problem"],
+    [2, "2 problems"],
+  ])("with %i problem(s), the folded query and the tab's name say so (#1396)", async (n, words) => {
+    const diagnostics = Array.from({ length: n }, (_, i) => ({ code: "x", path: `universe.query.where.items[${i}]`, message: `Problem ${i}` }));
+    renderEditor(example("liquid-rs-leaders"), { activeTab: "universe", diagnostics });
+    expect(screen.getByRole("tab", { name: `Universe ${words}` })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Query" }));
+    expect(within(screen.getByTestId("query-summary")).getByText(/problem/).textContent).toBe(words);
+  });
+
+  it("with no problems, neither the folded query nor a tab has a badge (#1396)", async () => {
+    renderEditor(example("liquid-rs-leaders"), { activeTab: "universe" });
+    await userEvent.click(screen.getByRole("button", { name: "Query" }));
+    expect(screen.getByTestId("query-summary").textContent).not.toMatch(/problem/);
+    expect(screen.getAllByRole("tab").map((tab) => tab.querySelector("[aria-label]"))).toEqual([null, null, null, null, null, null]);
+  });
+
   it("shows each rule's description", () => {
     renderEditor(example("liquid-rs-leaders"), {
       activeTab: "portfolio",
@@ -345,7 +363,7 @@ describe("V3ConflictPanel (design section 6.3)", () => {
       theirs: { label: "Theirs" },
     };
     render(<V3ConflictPanel conflicts={[conflict]} onResolve={onResolve} />);
-    expect(screen.getByText("Alpha rule a1")).toBeTruthy();
+    expect(screen.getByText("Alpha rule “a1”")).toBeTruthy();
     expect(screen.getByText(/mine: “Mine” · theirs: “Theirs”/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
     expect(onResolve).toHaveBeenCalledWith(conflict, "mine");

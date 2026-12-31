@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("sigmarail.backtest.worker")
+_LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 _STOP = False
 
 
@@ -49,6 +50,22 @@ def _django_setup() -> None:
     import django
 
     django.setup()
+
+
+def _add_log_file() -> None:
+    """Also write log messages to SIGMARAIL_BACKTEST_WORKER_LOG, which outlives the container (#195).
+
+    Call it after _django_setup(): Django's logging settings remove the handlers added before it (#1334).
+    """
+    log_file = os.environ.get("SIGMARAIL_BACKTEST_WORKER_LOG", "").strip()
+    if not log_file:
+        return
+    from logging.handlers import RotatingFileHandler
+
+    Path(log_file).parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(log_file, maxBytes=20_000_000, backupCount=5)
+    handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    logging.getLogger().addHandler(handler)
 
 
 def _heartbeat_path() -> Path:
@@ -227,9 +244,11 @@ def _claim_pending_job() -> dict[str, Any] | None:
     from django.utils import timezone as django_timezone
 
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
+    from common.database import short_database_use
 
     logger.debug("beginning PostgreSQL queue claim")
-    with transaction.atomic():
+    # Neither the wait for the next poll nor the run that follows needs the connection (#1254).
+    with short_database_use(), transaction.atomic():
         logger.debug("querying pending backtest records")
         reference = (
             WorkspaceBacktestReference.objects.select_for_update(skip_locked=True)
@@ -307,7 +326,7 @@ def _claim_pending_job() -> dict[str, Any] | None:
 
 def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
     from apps.sigmarail_bridge.models import WorkspaceBacktestReference
-    from sigmarail_studio_mcp.backtest_runner.runner import cancel_job, run_job
+    from sigmarail_studio_mcp.backtest_runner.runner import BacktestRefused, cancel_job, run_job
 
     job_id = str(job["job_id"])
     extra_env = {
@@ -344,7 +363,8 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
         logger.exception("job %s failed before the LEAN runner could complete", job_id)
         WorkspaceBacktestReference.objects.filter(job_id=job_id, status="running").update(
             status="failed",
-            error_message=f"Backtest worker failed: {type(exc).__name__}: {exc}"[:4000],
+            error_message=(str(exc) if isinstance(exc, BacktestRefused)
+                           else f"Backtest worker failed: {type(exc).__name__}: {exc}")[:4000],
             updated_at=datetime.now(timezone.utc),
         )
         return {"job_id": job_id, "status": "failed", "error": str(exc)}
@@ -355,6 +375,7 @@ def _run_claimed_job(job: dict[str, Any]) -> dict[str, Any]:
 
 def run_worker(*, poll_seconds: float = 5.0, once: bool = False) -> int:
     _django_setup()
+    _add_log_file()
     from sigmarail_studio_mcp.backtest_runner.runner import preflight
 
     _touch_heartbeat()
@@ -409,15 +430,7 @@ def main() -> int:
     parser.add_argument("--poll-seconds", type=float, default=5.0)
     parser.add_argument("--once", action="store_true", help="claim at most one queued job and exit")
     args = parser.parse_args()
-    handlers: list[logging.Handler] = [logging.StreamHandler()]
-    log_file = os.environ.get("SIGMARAIL_BACKTEST_WORKER_LOG", "").strip()
-    if log_file:
-        # #195: a log that outlives the container, so the cause of a restart can be read later.
-        from logging.handlers import RotatingFileHandler
-
-        Path(log_file).parent.mkdir(parents=True, exist_ok=True)
-        handlers.append(RotatingFileHandler(log_file, maxBytes=20_000_000, backupCount=5))
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+    logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
     signal.signal(signal.SIGTERM, _signal_stop)
     signal.signal(signal.SIGINT, _signal_stop)
     return run_worker(poll_seconds=args.poll_seconds, once=args.once)
