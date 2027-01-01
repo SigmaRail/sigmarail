@@ -32,13 +32,10 @@ const IDENTITY_COLOURS = [
   "components/workbench/sectorColors.ts", // sectors
 ];
 
-// The Market page is being rewritten on these names in its own change.
-const studio = FILES.filter(({ name }) => !name.startsWith("market/") && name !== "components/workbench/MarketView.tsx");
-
 const RAW = /-(emerald|green|lime|rose|red|amber|yellow|orange)-\d/;
 
 it("says good, bad and warning only with the shared colours", () => {
-  const raw = studio.filter(({ text }) => RAW.test(text));
+  const raw = FILES.filter(({ text }) => RAW.test(text));
   expect(raw.map(({ name }) => name).sort()).toEqual([...IDENTITY_COLOURS].sort());
 });
 
@@ -49,7 +46,7 @@ it.each(["webapp-core", "webapp-backup"])("says good, bad and warning only with 
 });
 
 const HEADING = /<(?:h[1-6]|DialogTitle|AlertDialogTitle|CardTitle)\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})*>/g;
-const headings = studio.flatMap(({ name, text }) => (text.match(HEADING) ?? []).map((tag) => `${name}: ${tag}`));
+const headings = FILES.flatMap(({ name, text }) => (text.match(HEADING) ?? []).map((tag) => `${name}: ${tag}`));
 
 it("gives every heading the heading colour", () => {
   expect(headings.length).toBeGreaterThan(100);
@@ -63,6 +60,6 @@ it("sets every heading semibold and at 12 px or more", () => {
 });
 
 it("keeps muted text at its full strength", () => {
-  const faded = studio.filter(({ text }) => /text-(ink-muted|ink-faint|muted-foreground)\/\d/.test(text));
+  const faded = FILES.filter(({ text }) => /text-(ink-muted|ink-faint|muted-foreground)\/\d/.test(text));
   expect(faded.map(({ name }) => name)).toEqual([]);
 });

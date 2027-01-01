@@ -120,7 +120,7 @@ export type GroupDay = {
   newLows: number | null;
 };
 
-const GROUP_DAY_COLUMNS = ["level", "group_name", "date", "member_count", "pct_above_ema21d", "pct_above_sma50d", "pct_above_sma200d", "new_52w_highs", "new_52w_lows"] as const;
+const GROUP_DAY_COLUMNS = ["level", "group_name", "date", "member_count", "pct_above_ema21d", "pct_above_sma50d", "pct_above_sma200d", "new_highs_52w", "new_lows_52w"] as const;
 
 export const groupSeriesQuery = (level: GroupLevel, name: string, startDate: string, endDate: string) =>
   tableQuery(
@@ -140,8 +140,8 @@ const groupDay = (row: Record<string, unknown>): GroupDay => ({
   date: dateOf(row),
   members: numberOrNull(row.member_count),
   above: { ema21d: numberOrNull(row.pct_above_ema21d), sma50d: numberOrNull(row.pct_above_sma50d), sma200d: numberOrNull(row.pct_above_sma200d) },
-  newHighs: numberOrNull(row.new_52w_highs),
-  newLows: numberOrNull(row.new_52w_lows),
+  newHighs: numberOrNull(row.new_highs_52w),
+  newLows: numberOrNull(row.new_lows_52w),
 });
 
 export async function fetchGroupSeries(level: GroupLevel, name: string, startDate: string, endDate: string): Promise<GroupDay[]> {
@@ -194,11 +194,11 @@ const LEADER_DOLLAR_VOLUME = 100_000_000;
 export const leaderStocksQuery = (date: string) =>
   tableQuery(
     "market_stock_daily",
-    ["permaticker", "above_sma50d", "ema21d_distance_atr"],
+    ["permaticker", "above_sma50d", "ext21d_atr"],
     (id) => [
       { op: "eq", field_id: id("date"), value: date },
       { op: "gte", field_id: id("rs_rating"), value: LEADER_RATING },
-      { op: "gte", field_id: id("average_dollar_volume_20d"), value: LEADER_DOLLAR_VOLUME },
+      { op: "gte", field_id: id("adv20_dollar"), value: LEADER_DOLLAR_VOLUME },
     ],
     "permaticker",
   );
@@ -207,7 +207,7 @@ export const leaderStocksQuery = (date: string) =>
 export async function fetchLeaderStocks(date: string): Promise<string[]> {
   const rows = await coreQueryRows(tenant(), leaderStocksQuery(date));
   return rows
-    .filter((row) => row.above_sma50d != null && (!row.above_sma50d || numberOrNull(row.ema21d_distance_atr) !== null))
+    .filter((row) => row.above_sma50d != null && (!row.above_sma50d || numberOrNull(row.ext21d_atr) !== null))
     .map((row) => String(row.permaticker));
 }
 
@@ -314,7 +314,7 @@ export async function fetchRotation(asOfDate: string, level: RotationLevel): Pro
           level === "stock"
             ? {
                 rating: numberOrNull(row.rs_rating),
-                rangesFromEma21d: numberOrNull(row.ema21d_distance_atr),
+                rangesFromEma21d: numberOrNull(row.ext21d_atr),
                 dayReturn: numberOrNull(row.total_return),
                 leaderState: LEADER_STATES.includes(String(row.leader_state)) ? (row.leader_state as LeaderState) : null,
               }

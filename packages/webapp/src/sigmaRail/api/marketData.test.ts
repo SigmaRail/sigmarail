@@ -42,15 +42,15 @@ test("the share of earlier leaders still holding is worked out from the two stor
 
 test("a stock whose place against its averages is unknown isn't among the leaders", async () => {
   rows([
-    { permaticker: 1, above_sma50d: true, ema21d_distance_atr: 2 },
-    { permaticker: 2, above_sma50d: false, ema21d_distance_atr: null },
-    { permaticker: 3, above_sma50d: null, ema21d_distance_atr: 2 },
-    { permaticker: 4, above_sma50d: 1, ema21d_distance_atr: null },
+    { permaticker: 1, above_sma50d: true, ext21d_atr: 2 },
+    { permaticker: 2, above_sma50d: false, ext21d_atr: null },
+    { permaticker: 3, above_sma50d: null, ext21d_atr: 2 },
+    { permaticker: 4, above_sma50d: 1, ext21d_atr: null },
   ]);
   expect(await fetchLeaderStocks("2026-12-22")).toEqual(["1", "2"]);
   expect(sent().query.where.items.slice(1)).toEqual([
     { op: "gte", field_id: field("market_stock_daily", "rs_rating"), value: 90 },
-    { op: "gte", field_id: field("market_stock_daily", "average_dollar_volume_20d"), value: 100_000_000 },
+    { op: "gte", field_id: field("market_stock_daily", "adv20_dollar"), value: 100_000_000 },
   ]);
 });
 
@@ -61,7 +61,7 @@ test("the five index funds are read in one query", async () => {
 });
 
 describe("rotation", () => {
-  const stock = { id: 7, ticker: "ABCD", name: "Abcd Inc", sector: "Energy", industry: "Drilling", member_count: null, strength: [null, 1.5], change: [0, -2], rs_rating: 95, average_dollar_volume_20d: 2e8, ema21d_distance_atr: 1.2, above_sma50d: true, total_return: 0.02, leader_state: "trending" };
+  const stock = { id: 7, ticker: "ABCD", name: "Abcd Inc", sector: "Energy", industry: "Drilling", member_count: null, strength: [null, 1.5], change: [0, -2], rs_rating: 95, adv20_dollar: 2e8, ext21d_atr: 1.2, above_sma50d: true, total_return: 0.02, leader_state: "trending" };
 
   it("keeps missing weeks null, names a stock by its ticker and keys it by its id", async () => {
     replies({ sigmarailMarketRotation: { as_of: "2026-12-30", level: "stock", sessions: ["2026-12-22", "2026-12-30"], rows: [stock, { ...stock, id: 8, strength: [1], leader_state: "something else" }] } });

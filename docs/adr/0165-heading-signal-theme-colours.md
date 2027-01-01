@@ -24,5 +24,5 @@ Headings had the body text's colour and dozens of separate styles, and about 50 
 
 - New Studio code uses these tokens for headings and for good, caution and bad. A raw green, red or amber fails the test unless the file is on its list with a reason.
 - A new theme needs its light and dark blocks in `styles.css`, a name in `ThemePreset` on the server and in `webapp-core`, and a passing contrast test.
-- The Market page's own files move to these colours with their rewrite ([#1654](https://github.com/SigmaRail/sigmarail/issues/1654)).
+- The Market page uses these colours ([#1654](https://github.com/SigmaRail/sigmarail/issues/1654)).
 - Chart series colours, fonts and free colour pickers are not part of this.

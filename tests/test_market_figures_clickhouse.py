@@ -235,7 +235,7 @@ def test_breadth_counts_closes_above_known_averages_and_new_highs_and_lows(marke
     market.on("C", 61, close=8.0, low=5.0)
     market.load()
     market.fill(61, 61)
-    columns = ("pct_above_ema21d", "pct_above_sma50d", "pct_above_sma200d", "new_52w_highs", "new_52w_lows")
+    columns = ("pct_above_ema21d", "pct_above_sma50d", "pct_above_sma200d", "new_highs_52w", "new_lows_52w")
     assert market.group("market", "Broad market", 61, *columns) == (0.75, 0.5, pytest.approx(2 / 3), 2, 1)
     assert market.group("sector", "Technology", 61, *columns) == (1.0, 0.5, 1.0, 2, 0)
     assert market.group("industry", "Widgets", 61, "member_count") == 4
@@ -246,7 +246,7 @@ def test_a_stocks_row_holds_its_figures_of_the_session(market) -> None:
     market.on("B", 61, rs_rating=None, atr_14=None)
     market.load()
     market.fill(61, 61)
-    columns = ("permaticker", "sector", "industry", "rs_rating", "average_dollar_volume_20d", "ema21d_distance_atr",
+    columns = ("permaticker", "sector", "industry", "rs_rating", "adv20_dollar", "ext21d_atr",
                "above_sma50d")
     assert market.held("A", 61, *columns) == ("10A", "Technology", "Widgets", 97.0, 3e8, 1.25, None)
     assert market.held("B", 61, *columns) == ("10B", "Technology", "Widgets", None, 5e7, None, True)
@@ -304,9 +304,9 @@ def test_leaders_of_20_sessions_earlier_are_followed_wherever_they_went(market) 
     assert market.leaders(21, "leaders_20d_ago", "held_sma50d") == (5, 5)
 
 
-@pytest.mark.parametrize("unknown", ["rs_rating", "adv20_dollar"])
+@pytest.mark.parametrize("unknown", ["rs_rating", "adv20_dollar", "sma50d", "ema21d", "atr_14"])
 def test_leaders_are_unknown_when_no_stock_can_be_judged_and_none_when_all_fall_short(market, unknown) -> None:
-    """Session 40 has figures and no leader: 0. On session 41 one of the two figures is unknown for every stock."""
+    """Session 40 has figures and no leader: 0. On session 41 one of the figures is unknown for every stock."""
     for ticker in SECTORS:
         market.on(ticker, 41, **{unknown: None})
     market.load()
@@ -503,7 +503,7 @@ def test_the_reader_gives_an_industry_its_sector_and_a_stock_its_figures(market)
     now, change = market.held("E", 61, "rotation_strength", "rotation_change")
     assert answer["rows"][4] == {
         "id": "10E", "ticker": "E", "name": "E Company", "sector": "Energy", "industry": "Oil", "member_count": None,
-        "rs_rating": 95.0, "average_dollar_volume_20d": 2e8, "ema21d_distance_atr": 1.0, "above_sma50d": True,
+        "rs_rating": 95.0, "adv20_dollar": 2e8, "ext21d_atr": 1.0, "above_sma50d": True,
         "total_return": pytest.approx(0.02), "leader_state": "near_ema21d",
         "strength": [None, now], "change": [None, change]}
     assert now > 0

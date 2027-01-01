@@ -5,7 +5,7 @@
 CREATE TABLE IF NOT EXISTS market_leaders_daily
 (
     `date` Date COMMENT 'Trading date',
-    `leaders` Nullable(UInt32) COMMENT 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating or dollar volume is known.',
+    `leaders` Nullable(UInt32) COMMENT 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating, dollar volume or place against its averages is known.',
     `below_sma50d` Nullable(UInt32) COMMENT 'How many leaders did not close above their 50-day average',
     `near_ema21d` Nullable(UInt32) COMMENT 'How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it',
     `trending` Nullable(UInt32) COMMENT 'How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average',
@@ -78,7 +78,8 @@ placed AS (
                    p.distance IS NULL, NULL,
                    p.distance > 3, 'extended',
                    p.distance > 1, 'trending',
-                   'near_ema21d') AS state
+                   'near_ema21d') AS state,
+           p.distance AS distance
     FROM members AS m
     INNER JOIN prices AS p ON p.permaticker = m.permaticker AND p.date = m.date
     INNER JOIN (
@@ -93,12 +94,14 @@ leading AS (
     FROM placed
     WHERE rs_rating >= 90 AND adv20_dollar >= 100000000 AND state IS NOT NULL
 ),
--- The sessions on which a leader could be told: with no rating or no dollar volume known, the counts are unknown.
+-- The sessions on which leaders could be told and placed: with no rating, no dollar volume, no 50-day average or
+-- no distance from the 21-day average known, the counts are unknown.
 rated AS (
     SELECT n
     FROM placed
     GROUP BY n
-    HAVING countIf(rs_rating IS NOT NULL AND adv20_dollar IS NOT NULL) > 0
+    HAVING countIf(rs_rating IS NOT NULL AND adv20_dollar IS NOT NULL AND state IS NOT NULL) > 0
+       AND countIf(distance IS NOT NULL) > 0
 ),
 counted AS (
     SELECT r.n AS n,

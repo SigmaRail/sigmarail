@@ -11160,10 +11160,10 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "new_52w_highs",
+          "name": "new_highs_52w",
           "type": "UInt32",
           "comment": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
-          "id": "sigmarail.field.market_group_daily.new_52w_highs.new_52w_highs",
+          "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "actions",
@@ -11177,10 +11177,10 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "new_52w_lows",
+          "name": "new_lows_52w",
           "type": "UInt32",
           "comment": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
-          "id": "sigmarail.field.market_group_daily.new_52w_lows.new_52w_lows",
+          "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "actions",
@@ -11314,7 +11314,7 @@
         {
           "name": "leaders",
           "type": "Nullable(UInt32)",
-          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
+          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
           "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12545,7 +12545,7 @@
         {
           "name": "sector",
           "type": "Nullable(String)",
-          "comment": "The stock's sector as classified on that date",
+          "comment": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
           "id": "sigmarail.field.market_stock_daily.sector.sector",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12562,7 +12562,7 @@
         {
           "name": "industry",
           "type": "Nullable(String)",
-          "comment": "The stock's industry as classified on that date",
+          "comment": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
           "id": "sigmarail.field.market_stock_daily.industry.industry",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -12628,10 +12628,10 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "average_dollar_volume_20d",
+          "name": "adv20_dollar",
           "type": "Nullable(Float64)",
           "comment": "Average daily dollar volume over the last 20 sessions, in dollars",
-          "id": "sigmarail.field.market_stock_daily.average_dollar_volume_20d.average_dollar_volume_20d",
+          "id": "sigmarail.field.market_stock_daily.adv20_dollar.adv20_dollar",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "actions",
@@ -12645,10 +12645,10 @@
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted"
         },
         {
-          "name": "ema21d_distance_atr",
+          "name": "ext21d_atr",
           "type": "Nullable(Float64)",
           "comment": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
-          "id": "sigmarail.field.market_stock_daily.ema21d_distance_atr.ema21d_distance_atr",
+          "id": "sigmarail.field.market_stock_daily.ext21d_atr.ext21d_atr",
           "classification": "sharadar_derived",
           "lineage_roots": [
             "actions",

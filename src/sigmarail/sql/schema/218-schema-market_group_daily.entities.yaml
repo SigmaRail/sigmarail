@@ -64,22 +64,22 @@ entities:
     column: pct_above_sma200d
     table: market_group_daily
   computability: sigmarail_native
-- id: sigmarail.mart.market_group_daily.new_52w_highs
+- id: sigmarail.mart.market_group_daily.new_highs_52w
   kind: concept
   title: New 52-week highs
   unit: count
   definition: How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included
   binds:
-    column: new_52w_highs
+    column: new_highs_52w
     table: market_group_daily
   computability: sigmarail_native
-- id: sigmarail.mart.market_group_daily.new_52w_lows
+- id: sigmarail.mart.market_group_daily.new_lows_52w
   kind: concept
   title: New 52-week lows
   unit: count
   definition: How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included
   binds:
-    column: new_52w_lows
+    column: new_lows_52w
     table: market_group_daily
   computability: sigmarail_native
 - id: sigmarail.mart.market_group_daily.average_return

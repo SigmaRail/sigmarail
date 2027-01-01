@@ -144,8 +144,8 @@ def test_a_stock_carries_its_figures_of_the_session(add, ask):
                 "industry": "Widgets",
                 "rotation_strength": 1.25,
                 "rs_rating": 95.0,
-                "average_dollar_volume_20d": 2e8,
-                "ema21d_distance_atr": 3.5,
+                "adv20_dollar": 2e8,
+                "ext21d_atr": 3.5,
                 "above_sma50d": True,
             }
             for day in DAYS
@@ -165,8 +165,8 @@ def test_a_stock_carries_its_figures_of_the_session(add, ask):
         "strength": [1.25, 1.25],
         "change": [None, None],
         "rs_rating": 95.0,
-        "average_dollar_volume_20d": 2e8,
-        "ema21d_distance_atr": 3.5,
+        "adv20_dollar": 2e8,
+        "ext21d_atr": 3.5,
         "above_sma50d": True,
         "total_return": 0.25,
         "leader_state": "extended",
