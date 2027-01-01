@@ -26,7 +26,15 @@ export const PRESETS = [
  * A theme's heading colour on its own page colour. Naming the theme on the swatch gives it that
  * theme's tokens from the stylesheet, so the swatch can't differ from the theme.
  */
-export const ThemeSwatch = ({ preset, theme, className }: { preset: ThemePreset; theme: Themes; className?: string }) => (
+export const ThemeSwatch = ({
+  preset,
+  theme,
+  className,
+}: {
+  preset: ThemePreset;
+  theme: Themes;
+  className?: string;
+}) => (
   <span
     aria-hidden
     data-theme-preset={preset}

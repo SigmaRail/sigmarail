@@ -1,10 +1,6 @@
 import { currentUserFactory, fillCommonQueryWithUser } from '@sb/webapp-api-client/tests/factories';
 import { composeMockedQueryResult } from '@sb/webapp-api-client/tests/utils';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@sb/webapp-core/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@sb/webapp-core/components/ui/dropdown-menu';
 import { ThemeProvider } from '@sb/webapp-core/providers/themeProvider';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
@@ -44,7 +40,11 @@ describe('AppearanceSettings', () => {
     render(<Settings />, { apolloMocks: [fillCommonQueryWithUser(user)] });
 
     const themes = await screen.findByRole('radiogroup', { name: 'Color theme' });
-    expect(within(themes).getAllByRole('radio').map((radio) => radio.closest('label')?.textContent)).toEqual(NAMES);
+    expect(
+      within(themes)
+        .getAllByRole('radio')
+        .map((radio) => radio.closest('label')?.textContent)
+    ).toEqual(NAMES);
     await waitFor(() => expect(within(themes).getByRole('radio', { name: 'Copper' })).toBeChecked());
     expect(shownTheme()).toBe('copper');
     const modes = screen.getByRole('radiogroup', { name: 'Light or dark' });
