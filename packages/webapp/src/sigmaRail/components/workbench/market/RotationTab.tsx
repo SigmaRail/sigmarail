@@ -186,14 +186,23 @@ const Moves = memo(function Moves({ items, week, picked, none, onPick }: { items
   );
 });
 
-function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[]; asOf: string; sessions: string[]; view: RotationView; onView: (view: RotationView) => void }) {
+type RotationProps = {
+  rows: RotationRow[];
+  sessions: string[];
+  asOf: string;
+  view: RotationView;
+  onView: (view: RotationView) => void;
+  /** Weeks before the latest one under the slider while playing, or null; the table waits for the end. */
+  passing: number | null;
+  onPassing: (back: number | null) => void;
+};
+
+function Rotation({ rows, sessions, asOf, view, onView, passing, onPassing }: RotationProps) {
   const last = sessions.length - 1;
   const first = Math.min(1, last);
   const settled = Math.max(first, last - view.back);
-  const [playing, setPlaying] = useState(false);
-  /** The week under the slider while playing; the table waits for the end. */
-  const [passing, setPassing] = useState(settled);
-  const week = playing ? passing : settled;
+  const playing = passing !== null;
+  const week = playing ? last - passing : settled;
   const position = useRef(settled);
   const chart = useRef<RotationChartHandle>(null);
   const reduced = useMediaQuery(REDUCED_MOTION);
@@ -225,7 +234,7 @@ function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[];
 
   /** Changes the view; a chart that was playing stops at the week it had reached. */
   const change = (patch: Partial<RotationView>) => {
-    setPlaying(false);
+    onPassing(null);
     onView({ ...view, back: last - week, ...patch });
   };
   const latest = useRef({ view, onView });
@@ -247,17 +256,20 @@ function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[];
       before = time;
       // With reduced motion the points step from week to week instead of gliding.
       chart.current?.draw(reduced ? Math.floor(position.current) : position.current);
-      setPassing(reduced ? Math.floor(position.current) : Math.round(position.current));
+      onPassing(last - (reduced ? Math.floor(position.current) : Math.round(position.current)));
       if (position.current < last) {
         frame = requestAnimationFrame(step);
         return;
       }
-      setPlaying(false);
+      onPassing(null);
       latest.current.onView({ ...latest.current.view, back: 0 });
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [playing, last, reduced]);
+  }, [playing, last, reduced, onPassing]);
+
+  // Leaving the chart stops it.
+  useEffect(() => () => onPassing(null), [onPassing]);
 
   // At rest the chart sits exactly on the week, wherever between two it was paused.
   useEffect(() => {
@@ -270,8 +282,7 @@ function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[];
       return;
     }
     position.current = settled >= last ? first : settled;
-    setPassing(position.current);
-    setPlaying(true);
+    onPassing(last - position.current);
   };
 
   const open = (level: RotationLevel) => {
@@ -282,7 +293,7 @@ function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[];
 
   return (
     <>
-      <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-2 [@container_market_(min-width:800px)]:grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)]">
         <Card className="min-w-0 p-0 shadow-none">
           <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
             <Toggle label="Shown" value={view.level} options={LEVELS} onChange={(level) => change({ level, sector: "", industry: "", leadersOnly: false, picked: null })} />
@@ -375,13 +386,20 @@ const nothing = (answer: { rows: unknown[]; sessions: unknown[] }, asOf: string)
 export function RotationTab({ asOf, view, onView }: { asOf: string; view: RotationView; onView: (view: RotationView) => void }) {
   const sectors = useRotation(asOf, "sector");
   const current = useRotation(asOf, view.level);
+  const [passing, setPassing] = useState<number | null>(null);
+  const back = passing ?? view.back;
+  const lead = ({ rows, sessions }: NonNullable<typeof sectors.data>) => {
+    const last = sessions.length - 1;
+    const week = Math.max(Math.min(1, last), last - back);
+    return rotationLead(rows, week, week < last ? formatDate(sessions[week]) : undefined);
+  };
   return (
     <>
       <Loaded query={sectors} what="the sectors' rotation" empty={(answer) => nothing(answer, asOf)}>
         {(answer) => (
           <>
             <SessionNote asOf={asOf} read={answer.sessions[answer.sessions.length - 1]} testId="rotation-session-note" />
-            <Lead title={rotationLead(answer.rows, answer.sessions.length - 1)}>
+            <Lead title={lead(answer)}>
               <p className="text-[12px] text-ink-muted">
                 Groups usually move clockwise: Improving, Leading, Weakening, Lagging. Choose one to follow its path, then open its industries and stocks.
               </p>
@@ -401,7 +419,7 @@ export function RotationTab({ asOf, view, onView }: { asOf: string; view: Rotati
       </Loaded>
       {view.level === "sector" && !sectors.data ? null : (
         <Loaded query={current} what={`the ${LEVEL_WORDS[view.level]} rotation`} empty={(answer) => (view.level === "sector" ? null : nothing(answer, asOf))}>
-          {(answer) => (answer.sessions.length ? <Rotation rows={answer.rows} sessions={answer.sessions} asOf={asOf} view={view} onView={onView} /> : null)}
+          {(answer) => (answer.sessions.length ? <Rotation rows={answer.rows} sessions={answer.sessions} asOf={asOf} view={view} onView={onView} passing={passing} onPassing={setPassing} /> : null)}
         </Loaded>
       )}
     </>
