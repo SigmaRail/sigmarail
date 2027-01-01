@@ -73,7 +73,7 @@ beforeEach(() => {
       leaders_20d_ago: 8, held_sma50d: date === SESSIONS[49] ? 6 : 5,
     })),
     market_stock_daily: (query) => (query.includes(`"${LAST}"`) ? [1, 2, 4] : [2, 4, 8, 9]).map((permaticker) => ({ permaticker, above_sma50d: true, ema21d_distance_atr: 1 })),
-    breadth_mcclellan_daily: (query) => SESSIONS.map((date) => ({ date, mco: 12, mcsi: query.includes('"sp500"') ? 500 : 300, mcsi_sma10: 400 })),
+    breadth_mcclellan_daily: (query) => SESSIONS.map((date) => ({ date, mco: 0.0424, mcsi: query.includes('"sp500"') ? 5.25 : 3.25, mcsi_sma10: 4.1 })),
   };
   jest.mocked(authenticatedFetch).mockImplementation(async (_url, init) => {
     const { variables } = JSON.parse(String(init?.body));
@@ -186,6 +186,19 @@ describe("Breadth", () => {
     await waitFor(() => expect(card).toHaveTextContent("The summation index is below its 10-day average"));
     expect(card).toHaveTextContent("CautionFavors holding, and being selective");
   });
+
+  it("keeps the decimals of the McClellan figures, which are stored as small ratios", async () => {
+    open("breadth");
+    const tables = await screen.findAllByText("The same figures in a table");
+    for (const summary of tables.slice(-2)) {
+      const details = summary.closest("details")!;
+      details.open = true;
+      fireEvent(details, new Event("toggle"));
+    }
+    const newest = (summary: HTMLElement) => within(summary.closest("details")!).getAllByRole("row")[1];
+    await waitFor(() => expect(newest(tables[tables.length - 2])).toHaveTextContent(/^29 Nov 2026(3|5)\.254\.10$/));
+    expect(newest(tables[tables.length - 1])).toHaveTextContent(/^29 Nov 20260\.042$/);
+  });
 });
 
 describe("Rotation", () => {
@@ -221,6 +234,26 @@ describe("Rotation", () => {
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Industry" })).toHaveValue("Drilling"));
     expect(table().querySelectorAll("tbody tr")).toHaveLength(3);
     fireEvent.click(screen.getByRole("checkbox", { name: "Leaders only" }));
+    expect(table().querySelectorAll("tbody tr")).toHaveLength(2);
+  });
+
+  it("says when a chosen sector leaves out an industry that has no single sector, and opens all of that one's stocks", async () => {
+    rotationRows.industry.push(path("Equipment", "Equipment", [1, 1, 1, 3], [1, 1, 1, 1], { sector: null }));
+    rotationRows.stock.push(stock(5, "EEEE", null, { industry: "Equipment" }), stock(6, "FFFF", null, { sector: "Utilities", industry: "Equipment" }));
+    open("rotation");
+    await screen.findByTestId("rotation-table");
+    fireEvent.click(screen.getByRole("button", { name: "Industries" }));
+    const sector = await screen.findByRole("combobox", { name: "Sector" });
+    await waitFor(() => expect(within(table()).getByRole("button", { name: "Equipment" })).toBeInTheDocument());
+    expect(screen.queryByTestId("rotation-spanning")).toBeNull();
+    fireEvent.change(sector, { target: { value: "Energy" } });
+    expect(within(table()).queryByRole("button", { name: "Equipment" })).toBeNull();
+    expect(screen.getByTestId("rotation-spanning")).toHaveTextContent(/^1 industry with stocks in more than one sector is shown only under All sectors\.$/);
+    fireEvent.change(sector, { target: { value: "" } });
+    fireEvent.click(within(table()).getByRole("button", { name: "Equipment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Its stocks" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Industry" })).toHaveValue("Equipment"));
+    expect(screen.getByRole("combobox", { name: "Sector" })).toHaveValue("");
     expect(table().querySelectorAll("tbody tr")).toHaveLength(2);
   });
 

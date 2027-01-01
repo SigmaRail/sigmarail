@@ -151,8 +151,8 @@ const against = (value: number, level: number) => (value > level ? "above" : val
 function Mcclellan({ days }: { days: McclellanDay[] }) {
   const now = days[days.length - 1];
   const data = days.slice(-CHART_SESSIONS);
-  const format = (value: number) => formatNumber(value, { digits: 1 });
-  const tick = (value: number) => formatNumber(value, { digits: 0 });
+  // Both are stored as ratios: the oscillator is a few hundredths, the summation index their running sum.
+  const to = (digits: number) => (value: number) => formatNumber(value, { digits });
   return (
     <>
       <div className="px-3 pt-2">
@@ -169,13 +169,13 @@ function Mcclellan({ days }: { days: McclellanDay[] }) {
             name="McClellan summation index"
             data={data}
             series={[{ key: "mcsi", name: "Summation index", color: LINE.main }, { key: "mcsi_sma10", name: "10-day average", color: LINE.second, dash: "5 4" }]}
-            format={format}
-            tick={tick}
+            format={to(2)}
+            tick={to(1)}
           />
         </div>
         <div className="min-w-0">
           <Statement title={now.mco === null ? "The oscillator is unknown" : `The oscillator is ${against(now.mco, 0)} zero`}>This is the faster reading, and it turns first.</Statement>
-          <SeriesChart name="McClellan oscillator" data={data} series={[{ key: "mco", name: "Oscillator", color: LINE.main }]} format={format} tick={tick} level={0} />
+          <SeriesChart name="McClellan oscillator" data={data} series={[{ key: "mco", name: "Oscillator", color: LINE.main }]} format={to(3)} tick={to(2)} level={0} />
         </div>
       </div>
     </>

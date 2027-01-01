@@ -204,6 +204,9 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
   const sectors = useMemo(() => unique(rows.map((row) => row.sector)), [rows]);
   const industries = useMemo(() => unique(rows.filter((row) => !view.sector || row.sector === view.sector).map((row) => row.industry)), [rows, view.sector]);
 
+  /** Industries stored without a sector because their stocks sit in several; choosing a sector leaves them out. */
+  const spanning = view.level === "industry" && view.sector ? rows.filter((row) => row.sector === null).length : 0;
+
   /** Changes the view; a chart that was playing stops at the week it had reached. */
   const change = (patch: Partial<RotationView>) => {
     setPlaying(false);
@@ -321,6 +324,11 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
               </select>
             </label>
           </div>
+          {spanning > 0 ? (
+            <p data-testid="rotation-spanning" className="px-3 pb-2 text-[11px] text-ink-muted">
+              {plural(spanning, "industry", "industries")} with stocks in more than one sector {spanning === 1 ? "is" : "are"} shown only under All sectors.
+            </p>
+          ) : null}
           <p className="px-3 pb-2 text-[11px] text-ink-muted">
             Across: how far the group is ahead of or behind the average stock, against its own last 50 sessions. Up: how that changed over two weeks. A hollow dot sits
             beyond the edge. &quot;Close to the line&quot; means within 0.3 of changing zone. Group averages count no single day&apos;s move as more than 30%.
