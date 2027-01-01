@@ -139,7 +139,7 @@ function Indexes({ days, session }: { days: IndexDay[]; session: string }) {
 function ChangeRow({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="px-3 py-2 text-[12px]">
-      <h4 className="font-semibold text-ink">{title}</h4>
+      <h4 className="font-semibold text-heading">{title}</h4>
       <div>{children}</div>
     </div>
   );

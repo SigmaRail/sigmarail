@@ -14892,9 +14892,9 @@
       "type": "UInt32"
     },
     {
-      "column": "new_52w_highs",
+      "column": "new_highs_52w",
       "description": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
-      "id": "sigmarail.field.market_group_daily.new_52w_highs.new_52w_highs",
+      "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
       "lineage_roots": [
         "actions",
         "checked_actions",
@@ -14907,20 +14907,20 @@
       "metadata": {
         "computability": "sigmarail_native",
         "definition": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
-        "id": "sigmarail.mart.market_group_daily.new_52w_highs",
+        "id": "sigmarail.mart.market_group_daily.new_highs_52w",
         "kind": "concept",
         "title": "New 52-week highs",
         "unit": "count"
       },
-      "name": "new_52w_highs",
-      "sql": "market_group_daily.new_52w_highs",
+      "name": "new_highs_52w",
+      "sql": "market_group_daily.new_highs_52w",
       "table": "market_group_daily",
       "type": "UInt32"
     },
     {
-      "column": "new_52w_lows",
+      "column": "new_lows_52w",
       "description": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
-      "id": "sigmarail.field.market_group_daily.new_52w_lows.new_52w_lows",
+      "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
       "lineage_roots": [
         "actions",
         "checked_actions",
@@ -14933,13 +14933,13 @@
       "metadata": {
         "computability": "sigmarail_native",
         "definition": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
-        "id": "sigmarail.mart.market_group_daily.new_52w_lows",
+        "id": "sigmarail.mart.market_group_daily.new_lows_52w",
         "kind": "concept",
         "title": "New 52-week lows",
         "unit": "count"
       },
-      "name": "new_52w_lows",
-      "sql": "market_group_daily.new_52w_lows",
+      "name": "new_lows_52w",
+      "sql": "market_group_daily.new_lows_52w",
       "table": "market_group_daily",
       "type": "UInt32"
     },
@@ -15208,7 +15208,7 @@
     },
     {
       "column": "leaders",
-      "description": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
+      "description": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
       "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
       "lineage_roots": [
         "actions",
@@ -15220,7 +15220,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
+        "definition": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
         "id": "sigmarail.mart.market_leaders_daily.leaders",
         "kind": "concept",
         "title": "Leading stocks",
@@ -16775,9 +16775,9 @@
       "type": "Nullable(Bool)"
     },
     {
-      "column": "average_dollar_volume_20d",
+      "column": "adv20_dollar",
       "description": "Average daily dollar volume over the last 20 sessions, in dollars",
-      "id": "sigmarail.field.market_stock_daily.average_dollar_volume_20d.average_dollar_volume_20d",
+      "id": "sigmarail.field.market_stock_daily.adv20_dollar.adv20_dollar",
       "lineage_roots": [
         "actions",
         "checked_actions",
@@ -16790,13 +16790,13 @@
       "metadata": {
         "computability": "sigmarail_native",
         "definition": "Average daily dollar volume over the last 20 sessions, in dollars",
-        "id": "sigmarail.mart.market_stock_daily.average_dollar_volume_20d",
+        "id": "sigmarail.mart.market_stock_daily.adv20_dollar",
         "kind": "concept",
         "title": "Average daily dollar volume, 20 sessions",
         "unit": "dollars"
       },
-      "name": "average_dollar_volume_20d",
-      "sql": "market_stock_daily.average_dollar_volume_20d",
+      "name": "adv20_dollar",
+      "sql": "market_stock_daily.adv20_dollar",
       "table": "market_stock_daily",
       "type": "Nullable(Float64)"
     },
@@ -16838,9 +16838,9 @@
       "type": "Date"
     },
     {
-      "column": "ema21d_distance_atr",
+      "column": "ext21d_atr",
       "description": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
-      "id": "sigmarail.field.market_stock_daily.ema21d_distance_atr.ema21d_distance_atr",
+      "id": "sigmarail.field.market_stock_daily.ext21d_atr.ext21d_atr",
       "lineage_roots": [
         "actions",
         "checked_actions",
@@ -16853,19 +16853,19 @@
       "metadata": {
         "computability": "sigmarail_native",
         "definition": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
-        "id": "sigmarail.mart.market_stock_daily.ema21d_distance_atr",
+        "id": "sigmarail.mart.market_stock_daily.ext21d_atr",
         "kind": "concept",
         "title": "Distance from the 21-day average",
         "unit": "atr"
       },
-      "name": "ema21d_distance_atr",
-      "sql": "market_stock_daily.ema21d_distance_atr",
+      "name": "ext21d_atr",
+      "sql": "market_stock_daily.ext21d_atr",
       "table": "market_stock_daily",
       "type": "Nullable(Float64)"
     },
     {
       "column": "industry",
-      "description": "The stock's industry as classified on that date",
+      "description": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
       "id": "sigmarail.field.market_stock_daily.industry.industry",
       "lineage_roots": [
         "actions",
@@ -16878,7 +16878,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The stock's industry as classified on that date",
+        "definition": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
         "id": "sigmarail.mart.market_stock_daily.industry",
         "kind": "concept",
         "title": "Industry",
@@ -17017,7 +17017,7 @@
     },
     {
       "column": "sector",
-      "description": "The stock's sector as classified on that date",
+      "description": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
       "id": "sigmarail.field.market_stock_daily.sector.sector",
       "lineage_roots": [
         "actions",
@@ -17030,7 +17030,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The stock's sector as classified on that date",
+        "definition": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
         "id": "sigmarail.mart.market_stock_daily.sector",
         "kind": "concept",
         "title": "Sector",

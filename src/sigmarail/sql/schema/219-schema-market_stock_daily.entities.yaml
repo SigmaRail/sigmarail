@@ -32,7 +32,7 @@ entities:
   kind: concept
   title: Sector
   unit: text
-  definition: The stock's sector as classified on that date
+  definition: The stock's sector as classified on that date. On past dates this is mostly the label given later.
   binds:
     column: sector
     table: market_stock_daily
@@ -41,7 +41,7 @@ entities:
   kind: concept
   title: Industry
   unit: text
-  definition: The stock's industry as classified on that date
+  definition: The stock's industry as classified on that date. On past dates this is mostly the label given later.
   binds:
     column: industry
     table: market_stock_daily
@@ -73,22 +73,22 @@ entities:
     column: rs_rating
     table: market_stock_daily
   computability: sigmarail_native
-- id: sigmarail.mart.market_stock_daily.average_dollar_volume_20d
+- id: sigmarail.mart.market_stock_daily.adv20_dollar
   kind: concept
   title: Average daily dollar volume, 20 sessions
   unit: dollars
   definition: Average daily dollar volume over the last 20 sessions, in dollars
   binds:
-    column: average_dollar_volume_20d
+    column: adv20_dollar
     table: market_stock_daily
   computability: sigmarail_native
-- id: sigmarail.mart.market_stock_daily.ema21d_distance_atr
+- id: sigmarail.mart.market_stock_daily.ext21d_atr
   kind: concept
   title: Distance from the 21-day average
   unit: atr
   definition: How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.
   binds:
-    column: ema21d_distance_atr
+    column: ext21d_atr
     table: market_stock_daily
   computability: sigmarail_native
 - id: sigmarail.mart.market_stock_daily.above_sma50d

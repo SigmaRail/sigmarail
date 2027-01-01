@@ -28,22 +28,22 @@ LEADER_DOLLAR_VOLUME = 100_000_000
 
 def leader_state(
     rs_rating: float | None,
-    average_dollar_volume_20d: float | None,
+    adv20_dollar: float | None,
     above_sma50d: bool | None,
-    ema21d_distance_atr: float | None,
+    ext21d_atr: float | None,
 ) -> str | None:
     """Where a leading stock stands; ``None`` for one that does not lead or whose place is unknown."""
-    if rs_rating is None or average_dollar_volume_20d is None or above_sma50d is None:
+    if rs_rating is None or adv20_dollar is None or above_sma50d is None:
         return None
-    if rs_rating < LEADER_RS_RATING or average_dollar_volume_20d < LEADER_DOLLAR_VOLUME:
+    if rs_rating < LEADER_RS_RATING or adv20_dollar < LEADER_DOLLAR_VOLUME:
         return None
     if not above_sma50d:
         return "below_sma50d"
-    if ema21d_distance_atr is None:
+    if ext21d_atr is None:
         return None
-    if ema21d_distance_atr > 3:
+    if ext21d_atr > 3:
         return "extended"
-    return "trending" if ema21d_distance_atr > 1 else "near_ema21d"
+    return "trending" if ext21d_atr > 1 else "near_ema21d"
 
 
 _GROUPS = """
@@ -64,8 +64,8 @@ ORDER BY id
 _STOCKS = """
 SELECT s.permaticker AS id, s.ticker AS ticker, if(ifNull(c.company_name, '') = '', s.ticker, c.company_name) AS name,
        s.sector AS sector, s.industry AS industry, CAST(NULL, 'Nullable(UInt32)') AS member_count,
-       s.rs_rating AS rs_rating, s.average_dollar_volume_20d AS average_dollar_volume_20d,
-       s.ema21d_distance_atr AS ema21d_distance_atr, s.above_sma50d AS above_sma50d, r.total_return AS total_return
+       s.rs_rating AS rs_rating, s.adv20_dollar AS adv20_dollar,
+       s.ext21d_atr AS ext21d_atr, s.above_sma50d AS above_sma50d, r.total_return AS total_return
 FROM market_stock_daily AS s FINAL
 LEFT JOIN (
     SELECT permaticker, company_name FROM screener_core_daily FINAL WHERE date = {as_of:Date}
@@ -121,7 +121,7 @@ def market_rotation(client: Any, *, as_of_date: date, level: str, weeks: int = M
         row = dict(zip(rows.column_names, values))
         if level == "stock":
             row["leader_state"] = leader_state(
-                row["rs_rating"], row["average_dollar_volume_20d"], row["above_sma50d"], row["ema21d_distance_atr"])
+                row["rs_rating"], row["adv20_dollar"], row["above_sma50d"], row["ext21d_atr"])
         answer["rows"].append({**row, "strength": [None] * len(sessions), "change": [None] * len(sessions)})
 
     by_id = {row["id"]: row for row in answer["rows"]}

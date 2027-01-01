@@ -14,7 +14,7 @@ entities:
   kind: concept
   title: Leading stocks
   unit: count
-  definition: 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating or dollar volume is known.'
+  definition: 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating, dollar volume or place against its averages is known.'
   binds:
     column: leaders
     table: market_leaders_daily

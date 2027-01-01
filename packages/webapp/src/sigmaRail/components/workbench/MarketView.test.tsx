@@ -18,7 +18,7 @@ const WEEKS = [SESSIONS[44], SESSIONS[49], SESSIONS[54], LAST];
 type Row = Record<string, unknown>;
 const groupRow = (level: string, name: string, date: string, above: number | null): Row => ({
   level, group_name: name, date, member_count: 40, pct_above_ema21d: above, pct_above_sma50d: above, pct_above_sma200d: above,
-  new_52w_highs: date === SESSIONS[54] ? 30 : 12, new_52w_lows: date === SESSIONS[54] ? 10 : 20,
+  new_highs_52w: date === SESSIONS[54] ? 30 : 12, new_lows_52w: date === SESSIONS[54] ? 10 : 20,
 });
 /** 46% now, 50% a week ago, 55% a month (21 sessions) ago. */
 const marketShare: Record<string, number> = { [LAST]: 0.46, [SESSIONS[38]]: 0.55 };
@@ -28,7 +28,7 @@ const path = (id: string, name: string, strength: Array<number | null>, change: 
 });
 const stock = (id: number, ticker: string, state: string | null, more: Row = {}) =>
   path(String(id), `${ticker} Corporation`, [1, 1, 1, 2], [1, 1, 1, 2], {
-    ticker, sector: "Energy", industry: "Drilling", leader_state: state, rs_rating: 90 + id, ema21d_distance_atr: 1.5, total_return: 0.021, ...more,
+    ticker, sector: "Energy", industry: "Drilling", leader_state: state, rs_rating: 90 + id, ext21d_atr: 1.5, total_return: 0.021, ...more,
   });
 
 let rotationRows: Record<string, Row[]>;
@@ -82,7 +82,7 @@ beforeEach(() => {
       date, leaders: 3, below_sma50d: 1, near_ema21d: 0, trending: 1, extended: date === SESSIONS[49] ? 7 : 1,
       leaders_20d_ago: 8, held_sma50d: date === SESSIONS[49] ? 6 : 5,
     })),
-    market_stock_daily: (query) => (query.includes(`"${LAST}"`) ? [1, 2, 4] : [2, 4, 8, 9]).map((permaticker) => ({ permaticker, above_sma50d: true, ema21d_distance_atr: 1 })),
+    market_stock_daily: (query) => (query.includes(`"${LAST}"`) ? [1, 2, 4] : [2, 4, 8, 9]).map((permaticker) => ({ permaticker, above_sma50d: true, ext21d_atr: 1 })),
     breadth_mcclellan_daily: (query) => SESSIONS.map((date) => ({ date, mco: 0.0424, mcsi: query.includes('"sp500"') ? 5.25 : 3.25, mcsi_sma10: 4.1 })),
   };
   jest.mocked(authenticatedFetch).mockImplementation(async (_url, init) => {

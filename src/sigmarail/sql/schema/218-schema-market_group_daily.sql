@@ -11,8 +11,8 @@ CREATE TABLE IF NOT EXISTS market_group_daily
     `pct_above_ema21d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
     `pct_above_sma50d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
     `pct_above_sma200d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
-    `new_52w_highs` UInt32 COMMENT 'How many of the group''s stocks traded at or above their highest high of the last 252 trading days, the session included',
-    `new_52w_lows` UInt32 COMMENT 'How many of the group''s stocks traded at or below their lowest low of the last 252 trading days, the session included',
+    `new_highs_52w` UInt32 COMMENT 'How many of the group''s stocks traded at or above their highest high of the last 252 trading days, the session included',
+    `new_lows_52w` UInt32 COMMENT 'How many of the group''s stocks traded at or below their lowest low of the last 252 trading days, the session included',
     `average_return` Nullable(Float64) COMMENT 'The day''s plain average total return of the stocks that were in the group the session before, as a fraction. One stock''s move counts as at most 30% up or down, and a stock without a known return is not counted.',
     `rotation_strength` Nullable(Float64) COMMENT 'The 5-session average of a running line of daily returns against the market, as a percentage above or below the line''s own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.',
     `rotation_change` Nullable(Float64) COMMENT 'The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.',
@@ -38,8 +38,8 @@ CREATE VIEW IF NOT EXISTS xform_market_group_daily (
     pct_above_ema21d,
     pct_above_sma50d,
     pct_above_sma200d,
-    new_52w_highs,
-    new_52w_lows,
+    new_highs_52w,
+    new_lows_52w,
     average_return,
     rotation_strength,
     rotation_change,
@@ -101,8 +101,8 @@ breadth AS (
         countIf(s.close > s.ema21d) / nullIf(countIf(s.close IS NOT NULL AND s.ema21d IS NOT NULL), 0) AS pct_above_ema21d,
         countIf(s.close > s.sma50d) / nullIf(countIf(s.close IS NOT NULL AND s.sma50d IS NOT NULL), 0) AS pct_above_sma50d,
         countIf(s.close > s.sma200d) / nullIf(countIf(s.close IS NOT NULL AND s.sma200d IS NOT NULL), 0) AS pct_above_sma200d,
-        toUInt32(countIf(s.high >= s.high_52w)) AS new_52w_highs,
-        toUInt32(countIf(s.low <= s.low_52w)) AS new_52w_lows
+        toUInt32(countIf(s.high >= s.high_52w)) AS new_highs_52w,
+        toUInt32(countIf(s.low <= s.low_52w)) AS new_lows_52w
     FROM placed AS p
     LEFT JOIN (
         SELECT permaticker, date, high, low, close, sma50d, sma200d, ema21d, high_52w, low_52w
@@ -164,8 +164,8 @@ SELECT
     b.pct_above_ema21d AS pct_above_ema21d,
     b.pct_above_sma50d AS pct_above_sma50d,
     b.pct_above_sma200d AS pct_above_sma200d,
-    b.new_52w_highs AS new_52w_highs,
-    b.new_52w_lows AS new_52w_lows,
+    b.new_highs_52w AS new_highs_52w,
+    b.new_lows_52w AS new_lows_52w,
     if(r.level = '', NULL, r.average_return) AS average_return,
     r.strength AS rotation_strength,
     r.change AS rotation_change,
