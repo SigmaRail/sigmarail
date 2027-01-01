@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, ChartTooltip, Line, LineChart, ResponsiveContainer, XAxis, YAxis, axisDefaults, gridDefaults } from "@sb/webapp-core/components/ui/chart";
 import { axisSpanDays, formatAxisDate, formatDate, MISSING } from "../../../lib/format";
 import { DataTable, type GridColumn } from "../../DataTable";
+import { fitPhone } from "./parts";
 
 /** The chart colors, from the theme: the line read first, the one it is read against, and a third. */
 export const LINE = { main: "hsl(var(--info-text))", second: "hsl(var(--muted-foreground))", third: "hsl(var(--foreground))" };
@@ -75,7 +76,7 @@ export function SeriesChart<K extends string>({ name, data, series, format, tick
           <div className="mt-1 flex h-64 flex-col">
             <DataTable
               rows={newestFirst}
-              columns={columns}
+              columns={fitPhone(columns)}
               viewId="market-series"
               getRowId={(row) => row.date}
               showColumnToggle={false}

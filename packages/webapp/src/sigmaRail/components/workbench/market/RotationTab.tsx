@@ -11,7 +11,7 @@ import { rotationLead, signed } from "../../../market/words";
 import { About } from "../../About";
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
-import { CardTitle, Lead, Loaded, NameButton, SessionNote, Toggle } from "./parts";
+import { CardTitle, Lead, Loaded, NameButton, SessionNote, Toggle, fitPhone } from "./parts";
 import { RotationChart, type RotationChartHandle } from "./RotationChart";
 
 /** What the Rotation tab shows, kept by the page so another tab can open it on a sector or an industry. */
@@ -89,7 +89,7 @@ const RotationTable = memo(function RotationTable({ items, week, date, picked, o
       <div className={placed.length > 15 ? "flex h-[28rem] flex-col" : ""}>
         <DataTable
           rows={placed.slice(0, MOST_ROWS)}
-          columns={columns}
+          columns={fitPhone(columns)}
           viewId="market-rotation"
           getRowId={(row) => row.key}
           onRowClick={(row) => onPick(row.key)}

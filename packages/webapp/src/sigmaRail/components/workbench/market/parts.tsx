@@ -5,6 +5,7 @@ import { formatDate } from "../../../lib/format";
 import { DIRECTION, READINGS_ABOUT } from "../../../market/signals";
 import { signed } from "../../../market/words";
 import { About } from "../../About";
+import type { GridColumn } from "../../DataTable";
 import { PanelState, panelStatus, type QueryState } from "../../PanelState";
 import { Signal, type SignalTone } from "../../Signal";
 
@@ -113,4 +114,13 @@ export function Change({ value, digits = 1, unit = "" }: { value: number | null 
   const rounded = value == null ? 0 : Number(value.toFixed(digits));
   const color = rounded > 0 ? "text-positive" : rounded < 0 ? "text-negative" : "text-ink-muted";
   return <span className={`tabular-nums ${color}`}>{`${signed(value, digits)}${value == null ? "" : unit}`}</span>;
+}
+
+/** The columns of a table that also fits a phone: there, headers wrap and cells sit closer together. */
+export function fitPhone<T>(columns: GridColumn<T>[]): GridColumn<T>[] {
+  return columns.map((column) => ({
+    ...column,
+    headerClass: `whitespace-normal px-1.5 tracking-normal sm:whitespace-nowrap sm:px-2.5 sm:tracking-wider ${column.headerClass ?? ""}`,
+    cellClass: `px-1.5 sm:px-2.5 ${column.cellClass ?? ""}`,
+  }));
 }

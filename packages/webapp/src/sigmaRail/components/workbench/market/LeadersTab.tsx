@@ -9,7 +9,7 @@ import { ago, leaderChanges, leadersLead, TWO_WEEKS } from "../../../market/word
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
 import { TickerLink } from "../../TickerLink";
-import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote } from "./parts";
+import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, fitPhone } from "./parts";
 import type { RotationView } from "./RotationTab";
 import { LINE, SeriesChart } from "./SeriesChart";
 
@@ -29,7 +29,7 @@ function States({ now, before, state, onState }: { now: LeaderDay; before: Leade
       <div data-testid="leader-states" className="grid grid-cols-2 gap-2 xl:grid-cols-4" role="group" aria-label="Show the leaders that are">
         {STATES.map(({ id, label, means }) => (
           <Card key={id} className={`min-w-0 p-0 shadow-none ${state === id ? "border-ink bg-surface-sunk" : ""}`}>
-            <button type="button" aria-pressed={state === id} onClick={() => onState(state === id ? null : id)} className="block h-full w-full px-3 py-2 text-left text-[12px]">
+            <button type="button" aria-pressed={state === id} onClick={() => onState(state === id ? null : id)} className="flex h-full w-full flex-col items-start px-3 py-2 text-left text-[12px]">
               <span className="block text-xl font-semibold tabular-nums text-ink">{now[id] === null ? "Unknown" : formatNumber(now[id])}</span>
               <Signal tone={leaderSignal(id)}>{label}</Signal>
               <span className="block text-[11px] text-ink-muted">
@@ -86,7 +86,7 @@ function ByIndustry({ rows, onRotation }: { rows: RotationRow[]; onRotation: (vi
       <div className={industries.length > 10 ? "flex h-[20rem] flex-col" : ""}>
         <DataTable
           rows={industries.slice(0, MOST_INDUSTRIES)}
-          columns={columns}
+          columns={fitPhone(columns)}
           viewId="market-leader-industries"
           getRowId={(row) => row.name}
           onRowClick={open}
@@ -155,7 +155,7 @@ function Stocks({ rows, week, asOf, state, joined }: { rows: RotationRow[]; week
       <div className={leaders.length > 15 ? "flex h-[32rem] flex-col" : ""}>
         <DataTable
           rows={leaders}
-          columns={columns}
+          columns={fitPhone(columns)}
           viewId="market-leader-stocks"
           getRowId={(row) => row.key}
           height={leaders.length > 15 ? "fill" : "natural"}

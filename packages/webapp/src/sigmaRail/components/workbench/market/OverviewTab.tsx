@@ -11,7 +11,7 @@ import type { MarketSection } from "../../../routes";
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
 import { Measures } from "./Measures";
-import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, Statement } from "./parts";
+import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, Statement, fitPhone } from "./parts";
 import type { RotationView } from "./RotationTab";
 import { LINE, SeriesChart } from "./SeriesChart";
 
@@ -118,7 +118,7 @@ function Indexes({ days }: { days: IndexDay[] }) {
         <CardTitle title="Distance from average" />
         <DataTable
           rows={funds}
-          columns={columns}
+          columns={fitPhone(columns)}
           viewId="market-indexes"
           getRowId={(f) => f.ticker}
           onRowClick={(f) => setTicker(f.ticker)}
