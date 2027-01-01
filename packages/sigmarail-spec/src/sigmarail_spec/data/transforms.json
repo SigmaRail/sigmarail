@@ -5644,6 +5644,229 @@
       "sql_sha256": "58d9deecd01ead8794fad8659604a451fc95c9a93af060209a3035511a8561c5",
       "target": "group_strength_daily",
       "view": "xform_group_strength_daily"
+    },
+    {
+      "chunk_size": "1m",
+      "id": "sigmarail.transform.market_group_daily",
+      "inputs": [
+        "actions",
+        "broad_market_constituents",
+        "daily_total_return",
+        "screener_core_daily",
+        "screener_split_prices_daily",
+        "security_type_map",
+        "tickers"
+      ],
+      "key": [
+        "level",
+        "group_name",
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 136,
+      "outputs": [
+        "level",
+        "group_name",
+        "date",
+        "member_count",
+        "pct_above_ema21d",
+        "pct_above_sma50d",
+        "pct_above_sma200d",
+        "new_52w_highs",
+        "new_52w_lows",
+        "average_return",
+        "rotation_strength",
+        "rotation_change",
+        "lastupdated"
+      ],
+      "reads": {
+        "actions": [],
+        "broad_market_constituents": [],
+        "daily_total_return": [
+          "total_return"
+        ],
+        "screener_core_daily": [
+          "industry",
+          "marketcap",
+          "sector"
+        ],
+        "screener_split_prices_daily": [
+          "close",
+          "ema21d",
+          "high",
+          "high_52w",
+          "low",
+          "low_52w",
+          "sma200d",
+          "sma50d"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/218-schema-market_group_daily.sql",
+      "sql_sha256": "6f9cb5c09beb593640014e283dfc42f6c79eee0267a8a4ed8b1bf8ca5ff9e511",
+      "target": "market_group_daily",
+      "view": "xform_market_group_daily"
+    },
+    {
+      "chunk_size": "1m",
+      "id": "sigmarail.transform.market_stock_daily",
+      "inputs": [
+        "actions",
+        "broad_market_constituents",
+        "daily_total_return",
+        "screener_core_daily",
+        "screener_split_prices_daily",
+        "security_type_map",
+        "tickers"
+      ],
+      "key": [
+        "permaticker",
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 137,
+      "outputs": [
+        "permaticker",
+        "date",
+        "ticker",
+        "sector",
+        "industry",
+        "rotation_strength",
+        "rotation_change",
+        "rs_rating",
+        "average_dollar_volume_20d",
+        "ema21d_distance_atr",
+        "above_sma50d",
+        "lastupdated"
+      ],
+      "reads": {
+        "actions": [],
+        "broad_market_constituents": [],
+        "daily_total_return": [
+          "total_return"
+        ],
+        "screener_core_daily": [
+          "industry",
+          "rs_rating",
+          "sector",
+          "ticker"
+        ],
+        "screener_split_prices_daily": [
+          "adv20_dollar",
+          "atr_14",
+          "close",
+          "ema21d",
+          "sma50d"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/219-schema-market_stock_daily.sql",
+      "sql_sha256": "e7817c0e5ac67125db944f67636322b790442b2d9e294a900f94d7cb22d474b9",
+      "target": "market_stock_daily",
+      "view": "xform_market_stock_daily"
+    },
+    {
+      "chunk_size": "1m",
+      "id": "sigmarail.transform.market_leaders_daily",
+      "inputs": [
+        "actions",
+        "broad_market_constituents",
+        "screener_core_daily",
+        "screener_split_prices_daily",
+        "security_type_map",
+        "tickers"
+      ],
+      "key": [
+        "date"
+      ],
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "lookahead_sessions": 0,
+      "order": 138,
+      "outputs": [
+        "date",
+        "leaders",
+        "below_sma50d",
+        "near_ema21d",
+        "trending",
+        "extended",
+        "leaders_20d_ago",
+        "held_sma50d",
+        "lastupdated"
+      ],
+      "reads": {
+        "actions": [],
+        "broad_market_constituents": [],
+        "screener_core_daily": [
+          "rs_rating"
+        ],
+        "screener_split_prices_daily": [
+          "adv20_dollar",
+          "atr_14",
+          "close",
+          "ema21d",
+          "sma50d"
+        ],
+        "security_type_map": [
+          "admitted",
+          "security_type"
+        ],
+        "tickers": [
+          "category",
+          "permaticker",
+          "siccode",
+          "ticker"
+        ]
+      },
+      "source_list_verified_by_sigmarail_generator": true,
+      "sql_file": "src/sigmarail/sql/schema/220-schema-market_leaders_daily.sql",
+      "sql_sha256": "641ac5817df0cdf29a29e9d037afba4f93fd88f4477dda8f0562924779d54c6f",
+      "target": "market_leaders_daily",
+      "view": "xform_market_leaders_daily"
     }
   ],
   "version": 1

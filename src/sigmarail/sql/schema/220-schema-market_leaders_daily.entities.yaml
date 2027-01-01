@@ -1,0 +1,75 @@
+version: 1
+source: 220-schema-market_leaders_daily.sql
+entities:
+- id: sigmarail.mart.market_leaders_daily.date
+  kind: concept
+  title: Date
+  unit: date
+  definition: Trading date
+  binds:
+    column: date
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.leaders
+  kind: concept
+  title: Leading stocks
+  unit: count
+  definition: 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating or dollar volume is known.'
+  binds:
+    column: leaders
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.below_sma50d
+  kind: concept
+  title: Leaders below their 50-day average
+  unit: count
+  definition: How many leaders did not close above their 50-day average
+  binds:
+    column: below_sma50d
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.near_ema21d
+  kind: concept
+  title: Leaders near their 21-day average
+  unit: count
+  definition: How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it
+  binds:
+    column: near_ema21d
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.trending
+  kind: concept
+  title: Leaders trending
+  unit: count
+  definition: How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average
+  binds:
+    column: trending
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.extended
+  kind: concept
+  title: Leaders extended
+  unit: count
+  definition: How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average
+  binds:
+    column: extended
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.leaders_20d_ago
+  kind: concept
+  title: Leaders 20 sessions earlier
+  unit: count
+  definition: How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.
+  binds:
+    column: leaders_20d_ago
+    table: market_leaders_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_leaders_daily.held_sma50d
+  kind: concept
+  title: Earlier leaders still above their 50-day average
+  unit: count
+  definition: How many of the leaders of 20 sessions earlier closed above their 50-day average on this session, whether or not they still lead
+  binds:
+    column: held_sma50d
+    table: market_leaders_daily
+  computability: sigmarail_native

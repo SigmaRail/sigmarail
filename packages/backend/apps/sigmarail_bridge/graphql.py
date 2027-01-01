@@ -743,6 +743,21 @@ class Query(graphene.ObjectType):
         tenant_id=graphene.ID(required=True),
         description="Read the market-regime and allocation context for one session date.",
     )
+    sigmarail_market_rotation = GenericScalar(
+        as_of_date=graphene.String(required=True),
+        level=graphene.String(required=True),
+        weeks=graphene.Int(),
+        tenant_id=graphene.ID(required=True),
+        description=(
+            "Read how the market's sectors, industries or stocks have done against the whole market, week by week. "
+            "level is sector, industry or stock. weeks is how many weekly points to return, from 1 to 28; 28 when "
+            "left out. sessions lists the trading days, oldest first, one every 5 trading days back from as_of, the "
+            "latest stored day on or before asOfDate. Each row has one strength and one change for each of them. "
+            "strength is a percentage above or below the row's own 50-day level, and change is its change over 10 "
+            "trading days, in percentage points. An unknown figure is null. Groups with fewer than 5 stocks on "
+            "as_of are left out."
+        ),
+    )
     sigmarail_regime_allocation = GenericScalar(
         as_of_date=graphene.String(required=True),
         policy_name=graphene.String(),
@@ -2001,6 +2016,26 @@ class Query(graphene.ObjectType):
         client = _clickhouse_client()
         try:
             return get_market_regime(client, date=parsed.isoformat())
+        finally:
+            client.close()
+
+    @staticmethod
+    def resolve_sigmarail_market_rotation(root, info, as_of_date, level, tenant_id, weeks=None):
+        _authorize_tenant(info, tenant_id)
+        from sigmarail.market_rotation import LEVELS, MAX_WEEKS, market_rotation
+
+        try:
+            parsed = date.fromisoformat(str(as_of_date))
+        except (TypeError, ValueError) as exc:
+            raise ValidationError("asOfDate must be an ISO date (YYYY-MM-DD).") from exc
+        if level not in LEVELS:
+            raise ValidationError("level must be sector, industry or stock.")
+        weeks = MAX_WEEKS if weeks is None else weeks
+        if not 1 <= weeks <= MAX_WEEKS:
+            raise ValidationError(f"weeks must be from 1 to {MAX_WEEKS}.")
+        client = _clickhouse_client()
+        try:
+            return market_rotation(client, as_of_date=parsed, level=level, weeks=weeks)
         finally:
             client.close()
 

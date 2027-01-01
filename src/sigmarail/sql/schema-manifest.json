@@ -76,6 +76,9 @@
     "214-schema-screener_core_daily.sql",
     "215-schema-screener_split_prices_daily.sql",
     "216-schema-checked_actions.sql",
-    "217-schema-daily_total_return.sql"
+    "217-schema-daily_total_return.sql",
+    "218-schema-market_group_daily.sql",
+    "219-schema-market_stock_daily.sql",
+    "220-schema-market_leaders_daily.sql"
   ]
 }
