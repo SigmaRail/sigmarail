@@ -63,17 +63,55 @@ describe('AppearanceSettings', () => {
     await waitFor(() => expect(mutation.result).toHaveBeenCalledTimes(1));
   });
 
-  it('says so when the theme was not saved', async () => {
+  it('keeps the last choice on screen and on the server when the first save answers late', async () => {
+    const server: string[] = [];
+    const slow = (preset: string, delay: number) => {
+      const mock = saved({ themePreset: preset });
+      const answer = mock.result as () => unknown;
+      return {
+        ...mock,
+        delay,
+        result: () => {
+          server.push(preset);
+          return answer();
+        },
+      };
+    };
+    const shown: (string | null)[] = [];
+    render(<Settings />, { apolloMocks: [fillCommonQueryWithUser(user), slow('forest', 150), slow('plum', 20)] });
+    await waitFor(() => expect(shownTheme()).toBe('copper'));
+    const watcher = new MutationObserver(() => shown.push(shownTheme()));
+    watcher.observe(document.documentElement, { attributeFilter: ['data-theme-preset'] });
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Forest' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Plum' }));
+    await waitFor(() => expect(server).toHaveLength(2));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    watcher.disconnect();
+
+    expect(server).toEqual(['forest', 'plum']);
+    expect(shown.filter((preset, i) => preset !== shown[i - 1])).toEqual(['forest', 'plum']);
+    expect(screen.getByRole('radio', { name: 'Plum' })).toBeChecked();
+  });
+
+  it.each([
+    [{ themePreset: 'plum' }, 'Plum', 'Copper'],
+    [{ appearance: 'dark' }, 'Dark', 'Light'],
+  ])('goes back to the saved choice and says so when %j was not saved', async (input, chosen, kept) => {
     const refused = {
-      request: { query: authUpdateUserProfileMutation, variables: { input: { themePreset: 'plum' } } },
+      request: { query: authUpdateUserProfileMutation, variables: { input } },
       result: { errors: [new GraphQLError('The server is not answering.')] },
     };
     render(<Settings />, { apolloMocks: [fillCommonQueryWithUser(user), refused] });
     await waitFor(() => expect(shownTheme()).toBe('copper'));
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Plum' }));
+    await userEvent.click(screen.getByRole('radio', { name: chosen }));
 
     expect(await screen.findByText('Appearance was not saved')).toBeInTheDocument();
+    expect(screen.getByText('SigmaRail went back to your last saved choice. Please try again.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: kept })).toBeChecked();
+    expect(shownTheme()).toBe('copper');
+    expect(document.documentElement).toHaveClass('light');
   });
 });
 
