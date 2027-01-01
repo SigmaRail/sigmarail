@@ -17,7 +17,7 @@ export const THEMES = [':root', '.dark'].flatMap((mode) => [
 function color(theme: string, name: string): Rgb {
   const base = theme.startsWith('.dark') ? '.dark' : ':root';
   const value = [theme, base].map((selector) => {
-    const start = CSS.indexOf(`\n  ${selector} {`);
+    const start = CSS.search(new RegExp(`\n  ${selector.replace(/[.[\]]/g, '\\$&')}(,| \\{)`));
     if (start < 0) throw new Error(`styles.css has no ${selector} block`);
     const block = CSS.slice(start, CSS.indexOf('\n  }', start));
     return block.match(new RegExp(`--${name}: ([\\d.]+) ([\\d.]+)% ([\\d.]+)%;`));

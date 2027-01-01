@@ -58,7 +58,8 @@
    * The ocean theme is the default. The other themes change the heading, page, card and border colours only.
    * Light themes come before `.dark`, so dark mode wins over them; the dark ones follow it (#1691).
    */
-  :root {
+  :root,
+  [data-theme-preset='ocean'] {
     --font-sans: 'Inter Regular, sans-serif';
     --background: 210 50% 98%;
     --foreground: 0 0% 9%;

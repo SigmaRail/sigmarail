@@ -15,6 +15,7 @@ import {
   Lock,
   Mail,
   Monitor,
+  Palette,
   Plug,
   Shield,
   ShieldCheck,
@@ -25,6 +26,7 @@ import { useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { FormattedMessage, useIntl } from 'react-intl';
 
+import { AppearanceSettings } from '../../shared/components/appearanceMenu/appearanceSettings.component';
 import { ActiveSessions } from '../../shared/components/auth/activeSessions';
 import { ConnectedApps } from '../../shared/components/auth/connectedApps';
 import { AvatarForm } from '../../shared/components/auth/avatarForm';
@@ -126,7 +128,7 @@ export const Profile = () => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <User className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="User profile" id="Auth / Profile details / Header" />
             </h1>
           </div>
@@ -245,7 +247,7 @@ export const Profile = () => {
                           <div className="rounded-lg border bg-muted/50 p-4 space-y-4">
                             {Object.entries(permissionsByCategory).map(([category, permissions]) => (
                               <div key={category}>
-                                <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+                                <h4 className="text-xs font-semibold text-heading uppercase tracking-wider mb-2">
                                   {CATEGORY_LABELS[category] || category}
                                 </h4>
                                 <div className="flex flex-wrap gap-1.5">
@@ -296,6 +298,25 @@ export const Profile = () => {
           </CardHeader>
           <CardContent>
             <EditProfileForm />
+          </CardContent>
+        </Card>
+
+        {/* Appearance Card */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Palette className="h-5 w-5" />
+              <FormattedMessage defaultMessage="Appearance" id="Auth / Profile details / Appearance header" />
+            </CardTitle>
+            <CardDescription>
+              <FormattedMessage
+                defaultMessage="Choose how SigmaRail looks on every device you sign in to"
+                id="Auth / Profile details / Appearance label"
+              />
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <AppearanceSettings />
           </CardContent>
         </Card>
 
