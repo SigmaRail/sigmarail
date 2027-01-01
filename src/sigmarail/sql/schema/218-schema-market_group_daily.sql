@@ -11,10 +11,10 @@ CREATE TABLE IF NOT EXISTS market_group_daily
     `pct_above_ema21d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
     `pct_above_sma50d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
     `pct_above_sma200d` Nullable(Float64) COMMENT 'Share of the group''s stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.',
-    `new_highs_52w` UInt32 COMMENT 'How many of the group''s stocks traded at or above their highest high of the last 252 trading days, the session included',
-    `new_lows_52w` UInt32 COMMENT 'How many of the group''s stocks traded at or below their lowest low of the last 252 trading days, the session included',
+    `new_highs_52w` Nullable(UInt32) COMMENT 'How many of the group''s stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.',
+    `new_lows_52w` Nullable(UInt32) COMMENT 'How many of the group''s stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.',
     `average_return` Nullable(Float64) COMMENT 'The day''s plain average total return of the stocks that were in the group the session before, as a fraction. One stock''s move counts as at most 30% up or down, and a stock without a known return is not counted.',
-    `rotation_strength` Nullable(Float64) COMMENT 'The 5-session average of a running line of daily returns against the market, as a percentage above or below the line''s own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.',
+    `rotation_strength` Nullable(Float64) COMMENT 'The 5-session average of a running line of daily returns against the market, as a percentage above or below the line''s own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.',
     `rotation_change` Nullable(Float64) COMMENT 'The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'When the row was written; the version of the row',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate',
@@ -101,8 +101,8 @@ breadth AS (
         countIf(s.close > s.ema21d) / nullIf(countIf(s.close IS NOT NULL AND s.ema21d IS NOT NULL), 0) AS pct_above_ema21d,
         countIf(s.close > s.sma50d) / nullIf(countIf(s.close IS NOT NULL AND s.sma50d IS NOT NULL), 0) AS pct_above_sma50d,
         countIf(s.close > s.sma200d) / nullIf(countIf(s.close IS NOT NULL AND s.sma200d IS NOT NULL), 0) AS pct_above_sma200d,
-        toUInt32(countIf(s.high >= s.high_52w)) AS new_highs_52w,
-        toUInt32(countIf(s.low <= s.low_52w)) AS new_lows_52w
+        if(countIf(s.high IS NOT NULL AND s.high_52w IS NOT NULL) = 0, NULL, toUInt32(countIf(s.high >= s.high_52w))) AS new_highs_52w,
+        if(countIf(s.low IS NOT NULL AND s.low_52w IS NOT NULL) = 0, NULL, toUInt32(countIf(s.low <= s.low_52w))) AS new_lows_52w
     FROM placed AS p
     LEFT JOIN (
         SELECT permaticker, date, high, low, close, sma50d, sma200d, ema21d, high_52w, low_52w

@@ -241,6 +241,17 @@ def test_breadth_counts_closes_above_known_averages_and_new_highs_and_lows(marke
     assert market.group("industry", "Widgets", 61, "member_count") == 4
 
 
+def test_new_highs_and_lows_are_unknown_when_no_stock_has_the_figures(market) -> None:
+    for ticker in "ABCD":
+        market.on(ticker, 61, 62, high_52w=None, low_52w=None)
+    market.on("A", 62, high_52w=20.0, low_52w=5.0)
+    market.load()
+    market.fill(61, 62)
+    columns = ("new_highs_52w", "new_lows_52w")
+    assert market.group("market", "Broad market", 61, *columns) == (None, None)
+    assert market.group("market", "Broad market", 62, *columns) == (0, 0)
+
+
 def test_a_stocks_row_holds_its_figures_of_the_session(market) -> None:
     market.on("A", 61, rs_rating=97.0, close=12.5, ema21d=10.0, atr_14=2.0, adv20_dollar=3e8, sma50d=None)
     market.on("B", 61, rs_rating=None, atr_14=None)

@@ -7,10 +7,10 @@
 export type Zone = "Leading" | "Weakening" | "Lagging" | "Improving";
 export const ZONES: readonly Zone[] = ["Leading", "Weakening", "Lagging", "Improving"];
 export const ZONE_WORDS: Record<Zone, string> = {
-  Leading: "Ahead of the market and gaining",
-  Weakening: "Ahead of the market but losing ground",
-  Lagging: "Behind the market and losing ground",
-  Improving: "Behind the market but gaining",
+  Leading: "Ahead of the market, and stronger than two weeks ago",
+  Weakening: "Ahead of the market, but weaker than two weeks ago",
+  Lagging: "Behind the market, and weaker than two weeks ago",
+  Improving: "Behind the market, but stronger than two weeks ago",
 };
 
 export type RotationLevel = "sector" | "industry" | "stock";

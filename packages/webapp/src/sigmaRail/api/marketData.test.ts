@@ -37,7 +37,7 @@ test("the share of earlier leaders still holding is worked out from the two stor
     { date: "2026-12-29", ...counts, leaders_20d_ago: 0, held_sma50d: 0 },
     { date: "2026-12-28", ...counts, leaders_20d_ago: null, held_sma50d: null },
   ]);
-  expect((await fetchLeaderDays("2026-12-01", "2026-12-30")).map((d) => [d.date, d.held])).toEqual([["2026-12-28", null], ["2026-12-29", null], ["2026-12-30", 0.625]]);
+  expect((await fetchLeaderDays("2026-12-01", "2026-12-30")).map((d) => [d.date, d.held, d.leadersBefore])).toEqual([["2026-12-28", null, null], ["2026-12-29", null, 0], ["2026-12-30", 0.625, 8]]);
 });
 
 test("a stock whose place against its averages is unknown isn't among the leaders", async () => {

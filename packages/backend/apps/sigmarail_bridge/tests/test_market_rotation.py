@@ -193,10 +193,10 @@ def test_nothing_stored_by_that_date_is_an_empty_answer(add, ask):
 @pytest.mark.parametrize(
     ("asked", "reason"),
     [
-        ({"asOfDate": "13 June"}, "asOfDate must be an ISO date (YYYY-MM-DD)."),
-        ({"level": "size"}, "level must be sector, industry or stock."),
-        ({"weeks": 0}, "weeks must be from 1 to 28."),
-        ({"weeks": 29}, "weeks must be from 1 to 28."),
+        ({"asOfDate": "13 June"}, "The rotation wasn't read: 13 June is not a date. Write asOfDate as YYYY-MM-DD."),
+        ({"level": "size"}, "The rotation wasn't read: size is not a level. Use sector, industry or stock."),
+        ({"weeks": 0}, "The rotation wasn't read: 0 weeks is out of range. Use 1 to 28."),
+        ({"weeks": 29}, "The rotation wasn't read: 29 weeks is out of range. Use 1 to 28."),
     ],
 )
 def test_an_argument_out_of_range_is_refused(add, ask, asked, reason):

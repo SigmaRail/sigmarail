@@ -48,9 +48,12 @@ it("names the chosen group and average at the top of Breadth", () => {
 it("names the leading and the improving sectors, and those close to a line", () => {
   const sector = (name: string, strength: number | null, change: number | null) => ({ key: name, label: name, name, ticker: null, sector: name, industry: null, strength: [strength], change: [change] });
   expect(rotationLead([sector("Energy", 2, 0.2), sector("Utilities", 3, 3), sector("Materials", -2, 1), sector("Gone", null, 1)], 0)).toBe(
-    "Energy (close to the line) and Utilities are leading. Materials is behind the market but gaining.",
+    "Energy (close to the line) and Utilities are leading. Materials is behind the market but stronger than two weeks ago. Unknown for 1 of 4 sectors.",
   );
-  expect(rotationLead([sector("Materials", -2, -1)], 0)).toBe("No sector is leading. None is behind the market but gaining.");
+  expect(rotationLead([sector("Materials", -2, -1)], 0)).toBe("No sector is leading. None is behind the market but stronger than two weeks ago.");
+  expect(rotationLead([sector("Materials", -2, -1), { ...sector("Energy", 0, 0), strength: [null] }], 0)).toBe(
+    "No sector is leading. None is behind the market but stronger than two weeks ago. Unknown for 1 of 2 sectors.",
+  );
   // With no zone known there is nothing to say none of.
   expect([rotationLead([], 0), rotationLead([sector("Gone", null, 1)], 0)]).toEqual(Array(2).fill("Which sectors are leading is unknown."));
 });

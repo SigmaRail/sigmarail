@@ -162,6 +162,8 @@ export type LeaderDay = {
   extended: number | null;
   /** Of the leaders 20 sessions earlier, the fraction above their 50-day average now. */
   held: number | null;
+  /** How many led 20 sessions earlier. */
+  leadersBefore: number | null;
 };
 
 const LEADER_COLUMNS = ["date", "leaders", "below_sma50d", "near_ema21d", "trending", "extended", "leaders_20d_ago", "held_sma50d"] as const;
@@ -182,6 +184,7 @@ export async function fetchLeaderDays(startDate: string, endDate: string): Promi
         trending: numberOrNull(row.trending),
         extended: numberOrNull(row.extended),
         held: earlier && held !== null ? held / earlier : null,
+        leadersBefore: earlier,
       };
     }),
   );

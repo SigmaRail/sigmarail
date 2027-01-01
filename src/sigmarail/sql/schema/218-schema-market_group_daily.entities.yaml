@@ -68,7 +68,7 @@ entities:
   kind: concept
   title: New 52-week highs
   unit: count
-  definition: How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included
+  definition: How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.
   binds:
     column: new_highs_52w
     table: market_group_daily
@@ -77,7 +77,7 @@ entities:
   kind: concept
   title: New 52-week lows
   unit: count
-  definition: How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included
+  definition: How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.
   binds:
     column: new_lows_52w
     table: market_group_daily
@@ -95,7 +95,7 @@ entities:
   kind: concept
   title: Rotation strength
   unit: percent
-  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.
+  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.
   binds:
     column: rotation_strength
     table: market_group_daily

@@ -89,13 +89,15 @@ export function inZone(items: RotationItem[], zone: Zone, week: number): string[
 export const zonesKnown = (items: RotationItem[], ...weeks: number[]): number => items.filter((item) => weeks.every((week) => zoneAt(item, week) !== null)).length;
 
 export function rotationLead(sectors: RotationItem[], week: number): string {
-  if (!zonesKnown(sectors, week)) return "Which sectors are leading is unknown.";
+  const unknown = sectors.length - zonesKnown(sectors, week);
+  if (unknown === sectors.length) return "Which sectors are leading is unknown.";
   const leading = inZone(sectors, "Leading", week);
   const improving = inZone(sectors, "Improving", week);
-  return `${joinWords(leading) || "No sector"} ${leading.length > 1 ? "are" : "is"} leading. ${joinWords(improving) || "None"} ${improving.length > 1 ? "are" : "is"} behind the market but gaining.`;
+  return `${joinWords(leading) || "No sector"} ${leading.length > 1 ? "are" : "is"} leading. ${joinWords(improving) || "None"} ${improving.length > 1 ? "are" : "is"} behind the market but stronger than two weeks ago.${unknown ? ` Unknown for ${unknown} of ${sectors.length} sectors.` : ""}`;
 }
 
 export function leadersLead(now: LeaderDay | undefined, twoWeeksAgo: LeaderDay | undefined): string {
+  if (now?.leadersBefore === 0) return "No stock led 20 sessions ago.";
   if (now?.held == null) return "How many of the leaders of 20 sessions ago are still above their 50-day average is unknown.";
   return `${share(now.held)} of the leaders of 20 sessions ago are still above their 50-day average${twoWeeksAgo?.held == null ? "" : `, against ${share(twoWeeksAgo.held)} two weeks ago`}.`;
 }

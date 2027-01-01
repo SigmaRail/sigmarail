@@ -6,8 +6,8 @@ import { formatDate, formatNumber, plural } from "../../../lib/format";
 import { REDUCED_MOTION, useMediaQuery } from "../../../lib/useMediaQuery";
 import { chartRange, positionAt, weeksInZone, ZONE_WORDS, zoneAt, zoneMoves, ZONES, type RotationItem, type RotationLevel, type Zone } from "../../../market/rotation";
 import { READINGS_ABOUT, zoneSignal } from "../../../market/signals";
-import { useRotation } from "../../../market/useMarketData";
-import { rotationLead, signed, zonesKnown } from "../../../market/words";
+import { useLeaderDays, useRotation } from "../../../market/useMarketData";
+import { leadersUnknownOn, rotationLead, signed, zonesKnown } from "../../../market/words";
 import { About } from "../../About";
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
@@ -52,7 +52,7 @@ const ZoneCell = ({ item, week }: { item: RotationItem; week: number }) => {
   return <Signal tone={zoneSignal(zone)}>{zone ?? undefined}</Signal>;
 };
 
-const RotationTable = memo(function RotationTable({ items, week, date, picked, onPick }: { items: RotationRow[]; week: number; date: string; picked: string | null; onPick: (key: string) => void }) {
+const RotationTable = memo(function RotationTable({ items, week, date, picked, none, onPick }: { items: RotationRow[]; week: number; date: string; none: string | null; picked: string | null; onPick: (key: string) => void }) {
   const placed = useMemo(
     () => items.filter((item) => positionAt(item, week)).sort((a, b) => b.strength[week]! - a.strength[week]!),
     [items, week],
@@ -81,7 +81,7 @@ const RotationTable = memo(function RotationTable({ items, week, date, picked, o
       cellClass: "hidden sm:table-cell",
     },
     { id: "strength", label: "Strength", align: "right", accessor: (row) => row.strength[week], cell: (row) => `${signed(row.strength[week])}%` },
-    { id: "change", label: "Two-week change", align: "right", accessor: (row) => row.change[week], cell: (row) => signed(row.change[week]) },
+    { id: "change", label: "Two-week change, points", align: "right", accessor: (row) => row.change[week], cell: (row) => signed(row.change[week]) },
   ];
   return (
     <Card data-testid="rotation-table" className="p-0 shadow-none">
@@ -99,7 +99,7 @@ const RotationTable = memo(function RotationTable({ items, week, date, picked, o
           showDensityToggle={false}
           persistColumns={false}
           enableSorting={false}
-          emptyLabel="Nothing here has figures for this week."
+          emptyLabel={none ?? "Nothing here has figures for this week."}
         />
       </div>
       {placed.length > MOST_ROWS ? (
@@ -129,11 +129,10 @@ function Selected({ item, week, level, onOpen }: { item: RotationItem; week: num
       {zone && at && run ? (
         <p>
           {zone} for {run.atLeast ? "at least " : ""}
-          {plural(run.weeks, "week")}. {ZONE_WORDS[zone]}. {formatNumber(Math.abs(at.strength), { digits: 1 })}% {at.strength >= 0 ? "above" : "below"} its usual strength,{" "}
-          {signed(at.change)} points over two weeks.
+          {plural(run.weeks, "week")}. {ZONE_WORDS[zone]}. Strength {signed(at.strength)}%, {signed(at.change)} points over two weeks.
         </p>
       ) : (
-        <p>Not enough history that week.</p>
+        <p>Its figures for this week are unknown.</p>
       )}
       {level === "stock" ? null : (
         <div className="flex flex-wrap gap-2">
@@ -151,13 +150,13 @@ function Selected({ item, week, level, onOpen }: { item: RotationItem; week: num
   );
 }
 
-const Moves = memo(function Moves({ items, week, picked, onPick }: { items: RotationItem[]; week: number; picked: string | null; onPick: (key: string) => void }) {
+const Moves = memo(function Moves({ items, week, picked, none, onPick }: { items: RotationItem[]; week: number; picked: string | null; none: string | null; onPick: (key: string) => void }) {
   const moves = useMemo(() => zoneMoves(items, week), [items, week]);
   const compared = useMemo(() => zonesKnown(items, week - 1, week), [items, week]);
   return (
     <Card data-testid="rotation-moves" className="p-0 shadow-none">
       <CardTitle title="Changed zone that week" note={compared ? `${formatNumber(moves.length)} of ${formatNumber(compared)}` : null} />
-      {compared ? null : <p className="px-3 py-2 text-[12px] text-ink-muted">Unknown: nothing here has figures for this week and the week before.</p>}
+      {compared ? null : <p className="px-3 py-2 text-[12px] text-ink-muted">{none ?? "Unknown: nothing here has figures for this week and the week before."}</p>}
       <div className="max-h-[24rem] divide-y overflow-y-auto">
         {(compared ? ZONES : []).map((zone) => {
           const into = moves.filter((move) => move.to === zone);
@@ -187,7 +186,7 @@ const Moves = memo(function Moves({ items, week, picked, onPick }: { items: Rota
   );
 });
 
-function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessions: string[]; view: RotationView; onView: (view: RotationView) => void }) {
+function Rotation({ rows, sessions, asOf, view, onView }: { rows: RotationRow[]; asOf: string; sessions: string[]; view: RotationView; onView: (view: RotationView) => void }) {
   const last = sessions.length - 1;
   const first = Math.min(1, last);
   const settled = Math.max(first, last - view.back);
@@ -211,6 +210,15 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
   );
   const filter = view.industry || view.sector;
   const nothingIn = filter && shown(rows, { ...view, leadersOnly: false }).length === 0 ? filter : null;
+  const leaderDays = useLeaderDays(asOf);
+  const leadersTold = rows.some((row) => row.stock?.leaderState != null) || leadersUnknownOn(leaderDays.data ?? [], [sessions[last]]) === null;
+  /** Why "Leaders only" leaves nothing: none match, or who leads isn't known. */
+  const noLeaders =
+    view.leadersOnly && !nothingIn && items.length === 0 && !leaderDays.isPending
+      ? leadersTold
+        ? "No leaders match these choices."
+        : `Which stocks lead on ${formatDate(sessions[last])} is unknown.`
+      : null;
 
   /** Industries stored without a sector because their stocks sit in several; choosing a sector leaves them out. */
   const spanning = view.level === "industry" && view.sector ? rows.filter((row) => row.sector === null).length : 0;
@@ -303,7 +311,8 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
           </div>
           {nothingIn ? (
             <p data-testid="rotation-filter-empty" className="px-3 pt-2 text-[12px] text-ink-muted">
-              No {view.level === "stock" ? "stocks" : "industries"} in {nothingIn} are stored for this session.
+              No {view.level === "stock" ? "stocks" : "industries"} in {nothingIn} can be shown for this session.
+              {view.level === "stock" ? null : " Industries with fewer than 5 stocks are left out."}
             </p>
           ) : null}
           <RotationChart ref={chart} items={items} level={view.level} week={settled} range={range} trail={view.trail} picked={picked} onPick={pick} />
@@ -343,16 +352,16 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
             </p>
           ) : null}
           <p className="px-3 pb-2 text-[11px] text-ink-muted">
-            Across: how far the group is ahead of or behind the average stock, against its own last 50 sessions. Up: how that changed over two weeks. A hollow dot sits
-            beyond the edge. &quot;Close to the line&quot; means within 0.3 of changing zone. Group averages count no single day&apos;s move as more than 30%.
+            Across is strength: the 5-session average of its running return against the average stock, as a percentage above or below its own 50-session average. Up is the
+            change in strength over 10 sessions, in points. A hollow dot sits beyond the edge. &quot;Close to the line&quot; means within 0.3 of changing zone. Group averages count no single day&apos;s move as more than 30%.
           </p>
         </Card>
         <div className="min-w-0 space-y-2">
           {selected ? <Selected item={selected} week={week} level={view.level} onOpen={open} /> : null}
-          <Moves items={items} week={week} picked={picked} onPick={pick} />
+          <Moves items={items} week={week} picked={picked} none={noLeaders} onPick={pick} />
         </div>
       </div>
-      <RotationTable items={items} week={settled} date={sessions[settled]} picked={picked} onPick={pick} />
+      <RotationTable items={items} week={settled} date={sessions[settled]} picked={picked} none={noLeaders} onPick={pick} />
     </>
   );
 }
@@ -374,7 +383,7 @@ export function RotationTab({ asOf, view, onView }: { asOf: string; view: Rotati
             <SessionNote asOf={asOf} read={answer.sessions[answer.sessions.length - 1]} testId="rotation-session-note" />
             <Lead title={rotationLead(answer.rows, answer.sessions.length - 1)}>
               <p className="text-[12px] text-ink-muted">
-                Groups usually move clockwise: Improving, Leading, Weakening, Lagging. Click one to follow its path, then open its industries and stocks.
+                Groups usually move clockwise: Improving, Leading, Weakening, Lagging. Choose one to follow its path, then open its industries and stocks.
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <ul data-testid="zone-key" aria-label="What each zone favors" className="flex flex-wrap gap-x-4 gap-y-1">
@@ -392,7 +401,7 @@ export function RotationTab({ asOf, view, onView }: { asOf: string; view: Rotati
       </Loaded>
       {view.level === "sector" && !sectors.data ? null : (
         <Loaded query={current} what={`the ${LEVEL_WORDS[view.level]} rotation`} empty={(answer) => (view.level === "sector" ? null : nothing(answer, asOf))}>
-          {(answer) => (answer.sessions.length ? <Rotation rows={answer.rows} sessions={answer.sessions} view={view} onView={onView} /> : null)}
+          {(answer) => (answer.sessions.length ? <Rotation rows={answer.rows} sessions={answer.sessions} asOf={asOf} view={view} onView={onView} /> : null)}
         </Loaded>
       )}
     </>

@@ -5722,7 +5722,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/218-schema-market_group_daily.sql",
-      "sql_sha256": "d1711b64f395c1f3fd16e0a41cd962345f60aa192106df9e8a7a4c50f7171958",
+      "sql_sha256": "a2cd8b21afc9330e7cd08a7f6968db457f0337824e36f3ed5496231e628b8267",
       "target": "market_group_daily",
       "view": "xform_market_group_daily"
     },
@@ -5799,7 +5799,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/219-schema-market_stock_daily.sql",
-      "sql_sha256": "1b41fdd95bf60e686d4eee0089d37943c4f812be5f3266966b12b7e0b0268c2e",
+      "sql_sha256": "bb815b72c78153f14e0412741094ea2556387b8b123c4bdb0c55fcc812a68418",
       "target": "market_stock_daily",
       "view": "xform_market_stock_daily"
     },

@@ -753,8 +753,8 @@ class Query(graphene.ObjectType):
             "level is sector, industry or stock. weeks is how many weekly points to return, from 1 to 28; 28 when "
             "left out. sessions lists the trading days, oldest first, one every 5 trading days back from as_of, the "
             "latest stored day on or before asOfDate. Each row has one strength and one change for each of them. "
-            "strength is a percentage above or below the row's own 50-day level, and change is its change over 10 "
-            "trading days, in percentage points. An unknown figure is null. Groups with fewer than 5 stocks on "
+            "strength is the 5-day average of the row's running return against the market, as a percentage above or "
+            "below its own 50-day average, and change is its change over 10 trading days, in percentage points. An unknown figure is null. Groups with fewer than 5 stocks on "
             "as_of are left out."
         ),
     )
@@ -2027,12 +2027,12 @@ class Query(graphene.ObjectType):
         try:
             parsed = date.fromisoformat(str(as_of_date))
         except (TypeError, ValueError) as exc:
-            raise ValidationError("asOfDate must be an ISO date (YYYY-MM-DD).") from exc
+            raise ValidationError(f"The rotation wasn't read: {as_of_date} is not a date. Write asOfDate as YYYY-MM-DD.") from exc
         if level not in LEVELS:
-            raise ValidationError("level must be sector, industry or stock.")
+            raise ValidationError(f"The rotation wasn't read: {level} is not a level. Use sector, industry or stock.")
         weeks = MAX_WEEKS if weeks is None else weeks
         if not 1 <= weeks <= MAX_WEEKS:
-            raise ValidationError(f"weeks must be from 1 to {MAX_WEEKS}.")
+            raise ValidationError(f"The rotation wasn't read: {weeks} weeks is out of range. Use 1 to {MAX_WEEKS}.")
         client = _clickhouse_client()
         try:
             return market_rotation(client, as_of_date=parsed, level=level, weeks=weeks)
