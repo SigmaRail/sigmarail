@@ -124,7 +124,7 @@ function Stocks({ rows, week, asOf, state, joined, onOpenStock }: { rows: Rotati
           {row.ticker ? <TickerLink ticker={row.ticker} asOf={asOf} onOpen={onOpenStock} /> : row.name}{" "}
           <span className="text-ink-muted">
             <span className="hidden sm:inline">{row.ticker ? row.name : null}</span>
-            {joined?.has(row.key) ? <span className="whitespace-nowrap"> · joined this week</span> : null}
+            {joined?.has(row.label) ? <span className="whitespace-nowrap"> · joined this week</span> : null}
           </span>
         </span>
       ),
@@ -204,7 +204,7 @@ export function LeadersTab({ asOf, onRotation, onOpenStock }: { asOf: string; on
                 <Reading first tone={shareSignal(today.held)} threshold={THRESHOLDS.share} />
                 <p className="text-[12px] text-ink-muted">
                   A leader has a relative strength rating of 90 or more and trades at least $100 million a day on average.{" "}
-                  {today.leaders === null ? "How many there are now is unknown." : `There are ${formatNumber(today.leaders)} now${changes ? `: ${changes.joined.size} joined this week and ${changes.left} left` : ""}.${unknownOn ? ` Who joined and who left this week is unknown: the leaders of ${formatDate(unknownOn)} aren't known.` : ""}`}
+                  {today.leaders === null ? "How many there are now is unknown." : `There are ${formatNumber(today.leaders)} now${changes ? `: ${changes.joined.size} joined this week and ${changes.left} left` : ""}.${unknownOn ? ` Who joined and who left this week is unknown: the leaders of ${formatDate(unknownOn)} aren't known.` : now.isError || before.isError ? " Couldn't load who joined and who left this week." : ""}`}
                 </p>
               </Lead>
               <States now={today} before={earlier} state={state} onState={setState} />

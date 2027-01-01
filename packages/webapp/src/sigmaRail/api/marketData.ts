@@ -197,21 +197,21 @@ const LEADER_DOLLAR_VOLUME = 100_000_000;
 export const leaderStocksQuery = (date: string) =>
   tableQuery(
     "market_stock_daily",
-    ["permaticker", "above_sma50d", "ext21d_atr"],
+    ["ticker", "above_sma50d", "ext21d_atr"],
     (id) => [
       { op: "eq", field_id: id("date"), value: date },
       { op: "gte", field_id: id("rs_rating"), value: LEADER_RATING },
       { op: "gte", field_id: id("adv20_dollar"), value: LEADER_DOLLAR_VOLUME },
     ],
-    "permaticker",
+    "ticker",
   );
 
-/** The leaders on one session, by their permanent number. One whose place against its averages is unknown isn't counted, as in the stored counts. */
+/** The leaders on one session, by ticker: the table stores a stock's current ticker on every date, so two sessions compare. One whose place against its averages is unknown isn't counted, as in the stored counts. */
 export async function fetchLeaderStocks(date: string): Promise<string[]> {
   const rows = await coreQueryRows(tenant(), leaderStocksQuery(date));
   return rows
     .filter((row) => row.above_sma50d != null && (!row.above_sma50d || numberOrNull(row.ext21d_atr) !== null))
-    .map((row) => String(row.permaticker));
+    .map((row) => String(row.ticker));
 }
 
 export type McclellanUniverse = "sp500" | "broad_market";
