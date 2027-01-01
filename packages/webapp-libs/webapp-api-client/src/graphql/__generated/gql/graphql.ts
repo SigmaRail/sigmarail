@@ -3156,6 +3156,8 @@ export type Query = {
   sigmarailLivePerformance?: Maybe<Scalars['GenericScalar']['output']>;
   /** Read the market-regime and allocation context for one session date. */
   sigmarailMarketRegime?: Maybe<Scalars['GenericScalar']['output']>;
+  /** Read how the market's sectors, industries or stocks have done against the whole market, week by week. level is sector, industry or stock. weeks is how many weekly points to return, from 1 to 28; 28 when left out. sessions lists the trading days, oldest first, one every 5 trading days back from as_of, the latest stored day on or before asOfDate. Each row has one strength and one change for each of them. strength is a percentage above or below the row's own 50-day level, and change is its change over 10 trading days, in percentage points. An unknown figure is null. Groups with fewer than 5 stocks on as_of are left out. */
+  sigmarailMarketRotation?: Maybe<Scalars['GenericScalar']['output']>;
   /** Count a version 3 query's conditions on every session from start to end. For each condition: left, the rows that pass it and every condition before it; alone, the rows only it removes; unknown, the rows where it can't be judged. For the query: scanned, matched, members (matched, capped by its limit) and cut (the rows the limit removes). The answer opens with a summary over the range, then a series in bucket (session to year; by default the finest with at most 260 points), each point with its mean, least and most and its sessions. Give params and defs, a strategy's parameter values and definitions, when the query reads them. Give base, another query, to count it on the same sessions. With groupBy sector, matched and members are also counted per sector on each session. A range that can't be counted within the time or memory limit is refused, and nothing partial is returned: choose a shorter range. */
   sigmarailQueryConditionCounts?: Maybe<Scalars['GenericScalar']['output']>;
   /** Run a version 3 Universe query (type query, version 3) for the session asOf, as a run does. Returns rows (exactly the query's fields, members after its limit), count (the rows returned), total (the rows that pass where, before the limit, so counts compare across sessions without paging) and sql_hash. params gives the query's param values. An invalid query returns code invalid_universe_query with diagnostics, each a code, path and message. Read-only. The schema 1 and 2 forms stay on sigmarailScreenPreview's spec, read-only (ADR 0025). */
@@ -3702,6 +3704,14 @@ export type QuerySigmarailLivePerformanceArgs = {
 export type QuerySigmarailMarketRegimeArgs = {
   asOfDate: Scalars['String']['input'];
   tenantId: Scalars['ID']['input'];
+};
+
+
+export type QuerySigmarailMarketRotationArgs = {
+  asOfDate: Scalars['String']['input'];
+  level: Scalars['String']['input'];
+  tenantId: Scalars['ID']['input'];
+  weeks?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
