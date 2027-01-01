@@ -67,9 +67,9 @@ describe('passwordStrength.utils', () => {
   describe('getStrengthColor', () => {
     it('should return correct colors for each strength', () => {
       expect(getStrengthColor('weak')).toBe('bg-destructive');
-      expect(getStrengthColor('fair')).toBe('bg-amber-500');
+      expect(getStrengthColor('fair')).toBe('bg-caution');
       expect(getStrengthColor('good')).toBe('bg-blue-500');
-      expect(getStrengthColor('strong')).toBe('bg-green-500');
+      expect(getStrengthColor('strong')).toBe('bg-positive');
     });
   });
 

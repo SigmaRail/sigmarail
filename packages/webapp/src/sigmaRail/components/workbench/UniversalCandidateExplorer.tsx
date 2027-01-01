@@ -112,7 +112,7 @@ export function UniversalCandidateExplorer({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-3.5 py-2.5">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-[13px] font-bold text-ink">
+            <span className="text-[13px] font-semibold text-heading">
               {title || (mode === "historical" ? "Point-in-Time Candidates" : mode === "live" ? "Live Candidate Feed" : "Universe Candidates")}
             </span>
             <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10.5px] font-bold text-accent">
@@ -157,10 +157,10 @@ export function UniversalCandidateExplorer({
         <div className="flex flex-wrap items-center gap-3 border-b border-line/60 bg-surface-sunk/40 px-3.5 py-1.5 text-[10px] text-ink-muted">
           <span className="font-semibold text-ink">Historical Model Decisions:</span>
           <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400"></span> Bought / Active
+            <span className="h-1.5 w-1.5 rounded-full bg-positive"></span> Bought / Active
           </span>
           <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400"></span> Rejected (Risk / Cap)
+            <span className="h-1.5 w-1.5 rounded-full bg-caution"></span> Rejected (Risk / Cap)
           </span>
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-ink-faint"></span> Passed Rank
@@ -208,7 +208,7 @@ export function UniversalCandidateExplorer({
                           </Button>
                         </TableCell>
                         <TableCell className="px-2 py-1.5 font-mono tabular-nums">{candidate.price != null ? `$${candidate.price.toFixed(2)}` : "—"}</TableCell>
-                        <TableCell className="px-2 py-1.5 font-mono font-bold tabular-nums text-emerald-500">{candidate.rs_rating != null ? Math.round(candidate.rs_rating) : "—"}</TableCell>
+                        <TableCell className="px-2 py-1.5 font-mono font-bold tabular-nums text-ink">{candidate.rs_rating != null ? Math.round(candidate.rs_rating) : "—"}</TableCell>
                         <TableCell className="px-2 py-1.5 font-mono tabular-nums">{candidate.technical_rating != null ? Math.round(candidate.technical_rating) : "—"}</TableCell>
                         <TableCell className="max-w-[100px] truncate px-2 py-1.5 text-[10px] text-ink-muted">{candidate.sector || "—"}</TableCell>
                         {mode === "historical" && (

@@ -5,11 +5,26 @@ import { join } from 'path';
 const CSS = readFileSync(join(__dirname, '../../styles.css'), 'utf-8');
 type Rgb = [number, number, number];
 
-export const THEMES = [':root', '.dark'];
+const PRESETS = ['forest', 'plum', 'copper', 'neutral'];
 
+/** Every theme in light and dark, as its selector. `:root` and `.dark` are the default theme, ocean. */
+export const THEMES = [':root', '.dark'].flatMap((mode) => [
+  mode,
+  ...PRESETS.map((preset) => `${mode === '.dark' ? mode : ''}[data-theme-preset='${preset}']`),
+]);
+
+/** The token as the theme paints it: its own value, or the one it takes from the light or dark default. */
 function color(theme: string, name: string): Rgb {
-  const block = CSS.slice(CSS.indexOf(`${theme} {`));
-  const [, h, s, l] = block.match(new RegExp(`--${name}: ([\\d.]+) ([\\d.]+)% ([\\d.]+)%;`))!.map(Number);
+  const base = theme.startsWith('.dark') ? '.dark' : ':root';
+  const value = [theme, base].map((selector) => {
+    const start = CSS.search(new RegExp(`\n  ${selector.replace(/[.[\]]/g, '\\$&')}(,| \\{)`));
+    if (start < 0) throw new Error(`styles.css has no ${selector} block`);
+    const block = CSS.slice(start, CSS.indexOf('\n  }', start));
+    return block.match(new RegExp(`--${name}: ([\\d.]+) ([\\d.]+)% ([\\d.]+)%;`));
+  });
+  const match = value[0] ?? value[1];
+  if (!match) throw new Error(`styles.css has no --${name} in ${base}`);
+  const [, h, s, l] = match.map(Number);
   const a = (s / 100) * Math.min(l / 100, 1 - l / 100);
   const channel = (n: number) => {
     const k = (n + h / 30) % 12;
@@ -23,8 +38,17 @@ const luminance = (rgb: Rgb) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-/** `theme` is `:root` (light) or `.dark`; `one` and `other` are token names without the leading `--`. */
+/** The token as painted; `positive/25` is that token at 25% over the page. */
+function painted(theme: string, paint: string): Rgb {
+  const [name, percent] = paint.split('/');
+  const top = color(theme, name);
+  if (!percent) return top;
+  const under = color(theme, 'background');
+  return top.map((channel, i) => under[i] + (channel - under[i]) * (Number(percent) / 100)) as Rgb;
+}
+
+/** `theme` is one of `THEMES`; `one` and `other` are token names without the leading `--`, or `token/percent`. */
 export function tokenContrast(theme: string, one: string, other: string): number {
-  const [low, high] = [luminance(color(theme, one)), luminance(color(theme, other))].sort((x, y) => x - y);
+  const [low, high] = [luminance(painted(theme, one)), luminance(painted(theme, other))].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }

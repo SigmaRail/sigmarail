@@ -134,7 +134,7 @@ function Step({ title, session, children }: { title: string; session?: string | 
   return (
     <section className="rounded border border-line/70 px-2.5 py-2 text-[10px] text-ink-muted" data-testid="trade-step">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <h3 className="font-semibold text-ink">{title}</h3>
+        <h3 className="text-xs font-semibold text-heading">{title}</h3>
         {session ? <time className="text-[9px]" dateTime={session}>{formatDate(session)}</time> : null}
       </div>
       <div className="mt-1 min-w-0 space-y-1">{children}</div>
@@ -146,7 +146,7 @@ function Part({ title, session, children }: { title: string; session: string | n
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-        <h4 className="font-semibold text-ink">{title}</h4>
+        <h4 className="text-xs font-semibold text-heading">{title}</h4>
         {session ? <time className="text-[9px]" dateTime={session}>{formatDate(session)}</time> : null}
       </div>
       {children}

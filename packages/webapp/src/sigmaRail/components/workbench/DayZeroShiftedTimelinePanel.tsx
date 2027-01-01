@@ -393,7 +393,7 @@ export function DayZeroShiftedTimelinePanel({
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <span id={titleId} className="text-[13px] font-bold text-ink">
+          <span id={titleId} className="text-[13px] font-semibold text-heading">
             Returns since the first buy
           </span>
           {timelineData ? (
@@ -441,7 +441,7 @@ export function DayZeroShiftedTimelinePanel({
           </div>
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
             <div className="text-[10px] text-ink-muted font-medium">Best return since first buy</div>
-            <div className="font-mono text-[13px] font-bold text-emerald-400">
+            <div className="font-mono text-[13px] font-bold text-positive">
               {pct(timelineData.peakDay?.cumulativeReturnPct)}
               <span className="text-[10px] font-normal text-ink-faint ml-1">
                 (day {timelineData.peakDay?.dayIndex})
@@ -451,7 +451,7 @@ export function DayZeroShiftedTimelinePanel({
           <div className="rounded border border-line/60 bg-surface px-2.5 py-1.5">
             <div className="text-[10px] text-ink-muted font-medium">Return at day {timelineData.finalDay?.dayIndex}</div>
             <div className={`font-mono text-[13px] font-bold ${
-              (timelineData.finalDay?.cumulativeReturnPct ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
+              (timelineData.finalDay?.cumulativeReturnPct ?? 0) >= 0 ? "text-positive" : "text-negative"
             }`}>
               {pct(timelineData.finalDay?.cumulativeReturnPct)}
             </div>
@@ -477,12 +477,12 @@ export function DayZeroShiftedTimelinePanel({
                     Day {hoverDay.dayIndex} ({formatDate(hoverDay.date)})
                   </span>
                   <span className="text-ink">
-                    Day's return: <span className={hoverDay.dailyReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                    Day's return: <span className={hoverDay.dailyReturnPct >= 0 ? "text-positive font-bold" : "text-negative font-bold"}>
                       {pct(hoverDay.dailyReturnPct)}
                     </span>
                   </span>
                   <span className="text-ink">
-                    Return since first buy: <span className={hoverDay.cumulativeReturnPct >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                    Return since first buy: <span className={hoverDay.cumulativeReturnPct >= 0 ? "text-positive font-bold" : "text-negative font-bold"}>
                       {pct(hoverDay.cumulativeReturnPct)}
                     </span>
                   </span>
@@ -707,12 +707,12 @@ export function DayZeroShiftedTimelinePanel({
                         {formatDate(d.date)}
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1">
-                        <span className={`font-semibold ${d.dailyReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        <span className={`font-semibold ${d.dailyReturnPct >= 0 ? "text-positive" : "text-negative"}`}>
                           {pct(d.dailyReturnPct)}
                         </span>
                       </WorkspaceTableCell>
                       <WorkspaceTableCell className="px-3 py-1">
-                        <span className={`font-semibold ${d.cumulativeReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                        <span className={`font-semibold ${d.cumulativeReturnPct >= 0 ? "text-positive" : "text-negative"}`}>
                           {pct(d.cumulativeReturnPct)}
                         </span>
                       </WorkspaceTableCell>
@@ -725,11 +725,11 @@ export function DayZeroShiftedTimelinePanel({
                             First buy
                           </span>
                         ) : d.isPeak ? (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400 border border-emerald-500/40">
+                          <span className="rounded bg-positive-soft px-1.5 py-0.5 text-[9.5px] font-bold text-positive border border-positive/40">
                             Best
                           </span>
                         ) : !isV3 && d.dayIndex === 10 ? (
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 border border-amber-500/40">
+                          <span className="rounded bg-caution-soft px-1.5 py-0.5 text-[9.5px] font-semibold text-caution border border-caution/40">
                             Time-Stop Window
                           </span>
                         ) : d.dayIndex === timelineData.finalDay?.dayIndex ? (

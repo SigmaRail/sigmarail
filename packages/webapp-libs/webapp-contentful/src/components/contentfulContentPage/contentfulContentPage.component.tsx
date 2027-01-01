@@ -62,7 +62,7 @@ const NotConfiguredState: FC<NotConfiguredStateProps> = ({ config, onRetry, isRe
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Icon className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage {...config.title} />
             </h1>
           </div>
@@ -86,7 +86,7 @@ const NotConfiguredState: FC<NotConfiguredStateProps> = ({ config, onRetry, isRe
 
               <div className="w-full max-w-lg text-left space-y-4">
                 <div className="space-y-2">
-                  <h4 className="text-sm font-medium">
+                  <h4 className="text-sm font-semibold">
                     <FormattedMessage {...config.quickSetupTitle} />
                   </h4>
                   <ol className="text-sm text-muted-foreground space-y-3 list-decimal list-inside">
@@ -186,7 +186,7 @@ const ErrorState: FC<ErrorStateProps> = ({ config, error, onRetry, isRefetching 
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Icon className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage {...config.title} />
             </h1>
           </div>
@@ -249,7 +249,7 @@ const ContentState: FC<ContentStateProps> = ({ config, markdown }) => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Icon className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage {...config.title} />
             </h1>
           </div>
@@ -285,7 +285,7 @@ const EmptyContentState: FC<EmptyContentStateProps> = ({ config }) => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Icon className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage {...config.title} />
             </h1>
           </div>

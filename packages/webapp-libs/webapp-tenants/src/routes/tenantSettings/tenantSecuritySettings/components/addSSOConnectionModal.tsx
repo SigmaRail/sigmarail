@@ -405,7 +405,7 @@ export const AddSSOConnectionModal = ({ closeModal, onSuccess, tenantId }: AddSS
                 1
               </div>
               <div className="flex-1 space-y-3">
-                <h3 className="text-sm font-medium">
+                <h3 className="text-sm font-semibold">
                   <FormattedMessage defaultMessage="Connection Details" id="Add SSO Modal / Step 1 Title" />
                 </h3>
                 <div className="space-y-2">
@@ -484,7 +484,7 @@ export const AddSSOConnectionModal = ({ closeModal, onSuccess, tenantId }: AddSS
                 2
               </div>
               <div className="flex-1 space-y-3">
-                <h3 className="text-sm font-medium">
+                <h3 className="text-sm font-semibold">
                   <FormattedMessage defaultMessage="Identity Provider Settings" id="Add SSO Modal / Step 2 Title" />
                 </h3>
                 <div className="space-y-3">
@@ -575,7 +575,7 @@ export const AddSSOConnectionModal = ({ closeModal, onSuccess, tenantId }: AddSS
                 1
               </div>
               <div className="flex-1 space-y-3">
-                <h3 className="text-sm font-medium">
+                <h3 className="text-sm font-semibold">
                   <FormattedMessage defaultMessage="Connection Details" id="Add SSO Modal / OIDC Step 1 Title" />
                 </h3>
                 <div className="space-y-2">
@@ -654,7 +654,7 @@ export const AddSSOConnectionModal = ({ closeModal, onSuccess, tenantId }: AddSS
                 2
               </div>
               <div className="flex-1 space-y-3">
-                <h3 className="text-sm font-medium">
+                <h3 className="text-sm font-semibold">
                   <FormattedMessage defaultMessage="OAuth 2.0 / OIDC Settings" id="Add SSO Modal / OIDC Step 2 Title" />
                 </h3>
                 <div className="space-y-3">
@@ -708,7 +708,7 @@ export const AddSSOConnectionModal = ({ closeModal, onSuccess, tenantId }: AddSS
                 <CheckCircle2 className="h-12 w-12 text-green-600 dark:text-green-400" />
               </div>
               <div className="text-center space-y-2">
-                <h3 className="text-lg font-semibold text-green-700 dark:text-green-300">
+                <h3 className="text-lg font-semibold text-heading">
                   <FormattedMessage
                     defaultMessage="SSO Connection Created!"
                     id="Add SSO Modal / Success Title"

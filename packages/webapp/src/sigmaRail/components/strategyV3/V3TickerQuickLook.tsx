@@ -68,7 +68,7 @@ function Sparkline({ closes }: { closes: number[] }) {
         points={points}
         fill="none"
         strokeWidth={1.5}
-        className={up ? "stroke-emerald-500" : "stroke-rose-500"}
+        className={up ? "stroke-positive" : "stroke-negative"}
       />
     </svg>
   );
@@ -249,7 +249,7 @@ export function V3TickerQuickLook({
         {/* Keyed by ticker, so stepping starts the next ticker at its top. */}
         <div key={ticker} className="min-h-0 flex-1 overflow-y-auto">
           <header className="border-b border-line px-3 py-2">
-            <h2 className="text-[14px] font-bold text-ink">{ticker}</h2>
+            <h2 className="text-[14px] font-semibold text-heading">{ticker}</h2>
             {overview.data?.company_name ? (
               <p className="text-[11px] text-ink-muted">
                 {[overview.data.company_name, overview.data.sector, overview.data.industry].filter(Boolean).join(" · ")}
@@ -262,7 +262,7 @@ export function V3TickerQuickLook({
             aria-label="Why it is in"
             className="border-b border-line px-3 py-2 text-[12px]"
           >
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Why it is in</h3>
+            <h3 className="mb-1 text-[12px] uppercase tracking-wide font-semibold text-heading">Why it is in</h3>
             <p className="text-ink">
               {index >= 0 && row
                 ? `In the query's results on ${asOf}, row ${index + 1} of ${tickers.length}.`
@@ -308,7 +308,7 @@ export function V3TickerQuickLook({
           ) : (
             <>
               <section aria-label="Price" className="border-b border-line px-3 py-2 text-[12px]">
-                <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+                <h3 className="mb-1 text-[12px] uppercase tracking-wide font-semibold text-heading">
                   Price to {asOf}
                   {lastSession && lastSession < asOf ? ` (last close ${lastSession})` : ""}
                 </h3>
@@ -324,8 +324,8 @@ export function V3TickerQuickLook({
                             value === null
                               ? "text-ink-muted"
                               : value >= 0
-                                ? "font-mono text-emerald-500"
-                                : "font-mono text-rose-500"
+                                ? "font-mono text-positive"
+                                : "font-mono text-negative"
                           }
                         >
                           {formatPercent(value === null ? null : value / 100, { sign: "always" })}

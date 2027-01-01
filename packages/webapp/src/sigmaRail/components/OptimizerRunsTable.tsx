@@ -79,7 +79,7 @@ export function OptimizerRunsTable({
       {/* Table Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-[12px] font-bold text-ink">Optimization Runs Leaderboard</span>
+          <span className="text-[12px] font-semibold text-heading">Optimization Runs Leaderboard</span>
           <span className="rounded bg-surface-sunk px-2 py-0.5 font-mono text-[10.5px] text-ink-muted">
             {sortedPoints.length} of {points.length} variants
           </span>
@@ -174,13 +174,13 @@ export function OptimizerRunsTable({
                       .map(([k, v]) => `${k}=${v}`)
                       .join(", ")}
                   </WorkspaceTableCell>
-                  <WorkspaceTableCell className="px-2 py-1.5 font-bold text-emerald-400">
+                  <WorkspaceTableCell className="px-2 py-1.5 font-bold text-ink">
                     {formatNumber(pt.sharpe_ratio, { digits: 2 })}
                   </WorkspaceTableCell>
-                  <WorkspaceTableCell className={`px-2 py-1.5 ${pt.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                  <WorkspaceTableCell className={`px-2 py-1.5 ${pt.total_return >= 0 ? "text-positive" : "text-negative"}`}>
                     {formatPercent(pt.total_return, { sign: "always" })}
                   </WorkspaceTableCell>
-                  <WorkspaceTableCell className="px-2 py-1.5 text-rose-400">
+                  <WorkspaceTableCell className="px-2 py-1.5 text-negative">
                     {formatPercent(Math.abs(pt.max_drawdown))}
                   </WorkspaceTableCell>
                   {hasStability ? (
@@ -189,7 +189,7 @@ export function OptimizerRunsTable({
                         <span className="text-ink-muted">Not available</span>
                       ) : (
                         <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
-                          pt.stability_score >= 0.7 ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
+                          pt.stability_score >= 0.7 ? "bg-positive-soft text-positive" : "bg-caution-soft text-caution"
                         }`}>
                           {formatPercent(pt.stability_score, { digits: 0 })}
                         </span>
@@ -198,9 +198,9 @@ export function OptimizerRunsTable({
                   ) : null}
                   <WorkspaceTableCell className="px-2 py-1.5">
                     {passes ? (
-                      <span className="text-emerald-400 font-bold text-[10px]">✓ PASS</span>
+                      <span className="text-positive font-bold text-[10px]">✓ PASS</span>
                     ) : (
-                      <span className="text-rose-400 text-[10px]">✗ VIOLATES</span>
+                      <span className="text-negative text-[10px]">✗ VIOLATES</span>
                     )}
                   </WorkspaceTableCell>
                 </WorkspaceTableRow>

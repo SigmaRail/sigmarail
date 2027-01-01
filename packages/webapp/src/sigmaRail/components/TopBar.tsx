@@ -43,7 +43,7 @@ export function TopBar({
       {/* Brand & Unified Lifecycle Navigation */}
       <div className="flex items-center gap-4 sm:gap-6">
         <div className="flex items-baseline gap-1.5 shrink-0">
-          <h1 className="text-[14px] sm:text-[15px] font-bold tracking-tight text-ink">
+          <h1 className="text-[14px] sm:text-[15px] tracking-tight font-semibold text-heading">
             Screening Studio
           </h1>
           <span className="hidden sm:inline font-mono text-[9px] uppercase tracking-wider text-ink-faint">
@@ -77,14 +77,14 @@ export function TopBar({
       <div className="flex items-center gap-2 shrink-0">
         {h && (
           <div className="hidden md:flex items-center gap-1.5 rounded border border-line bg-surface px-2 py-0.5 text-[10.5px] font-mono text-ink-muted">
-            <span className={cn("inline-block h-2 w-2 rounded-full", h.ready ? "bg-emerald-500" : "bg-warn")} />
-            <span className={h.docker ? "text-emerald-400" : "text-ink-faint"}>docker</span>
+            <span className={cn("inline-block h-2 w-2 rounded-full", h.ready ? "bg-positive" : "bg-warn")} />
+            <span className={h.docker ? "text-positive" : "text-ink-faint"}>docker</span>
             <span>·</span>
-            <span className={h.lean_cli ? "text-emerald-400" : "text-ink-faint"}>lean</span>
+            <span className={h.lean_cli ? "text-positive" : "text-ink-faint"}>lean</span>
             <span>·</span>
-            <span className={h.clickhouse ? "text-emerald-400" : "text-ink-faint"}>ch</span>
+            <span className={h.clickhouse ? "text-positive" : "text-ink-faint"}>ch</span>
             <span>·</span>
-            <span className={h.worker_recent ? "text-emerald-400" : "text-ink-faint"}>worker</span>
+            <span className={h.worker_recent ? "text-positive" : "text-ink-faint"}>worker</span>
           </div>
         )}
 

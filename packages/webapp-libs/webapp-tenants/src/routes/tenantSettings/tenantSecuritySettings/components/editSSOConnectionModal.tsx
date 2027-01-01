@@ -204,7 +204,7 @@ export const EditSSOConnectionModal = ({
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-6">
         {/* SP Configuration Values (like success step) */}
         <div className="space-y-4">
-          <h3 className="text-sm font-medium">
+          <h3 className="text-sm font-semibold">
             <FormattedMessage defaultMessage="Service Provider Configuration" id="Edit SSO Modal / SP Config Title" />
           </h3>
 
@@ -379,7 +379,7 @@ export const EditSSOConnectionModal = ({
 
         {/* Edit Configuration */}
         <div className="space-y-4 border-t pt-6">
-          <h3 className="text-sm font-medium">
+          <h3 className="text-sm font-semibold">
             <FormattedMessage defaultMessage="Connection Settings" id="Edit SSO Modal / Edit Title" />
           </h3>
 

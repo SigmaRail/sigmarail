@@ -44,7 +44,7 @@ describe("the Optimize runs table's Stability column (#1459)", () => {
     render(<OptimizerRunsTable points={[run("none", null), run("zero", 0)]} />);
     const missing = screen.getByText("Not available");
     expect(missing).toHaveClass("text-ink-muted", { exact: true });
-    expect(screen.getByText("0%")).toHaveClass("text-amber-400");
+    expect(screen.getByText("0%")).toHaveClass("text-caution");
   });
 
   it("sorting by Stability keeps runs without a score last in both directions", () => {

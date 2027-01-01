@@ -3,8 +3,13 @@ import { useEffect, useMemo, useReducer } from 'react';
 import { reportError } from '../../utils/reportError';
 import { ThemeContext, themeInitialState } from './themeProvider.context';
 import { themeReducer } from './themeProvider.reducer';
-import { THEME_DEFAULT_STORAGE_KEY, ThemeMode, ThemeProviderProps } from './themeProvider.types';
-import { getSystemTheme, setThemeInDOM } from './themeProvider.utils';
+import {
+  THEME_DEFAULT_STORAGE_KEY,
+  THEME_PRESET_STORAGE_KEY,
+  ThemeMode,
+  ThemeProviderProps,
+} from './themeProvider.types';
+import { getSystemTheme, setThemeInDOM, setThemePresetInDOM } from './themeProvider.utils';
 
 export const ThemeProvider = ({ children, storageKey = THEME_DEFAULT_STORAGE_KEY }: ThemeProviderProps) => {
   const [themeState, dispatch] = useReducer(themeReducer, themeInitialState);
@@ -19,8 +24,20 @@ export const ThemeProvider = ({ children, storageKey = THEME_DEFAULT_STORAGE_KEY
   }, [themeState.preference, storageKey]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(THEME_PRESET_STORAGE_KEY, themeState.preset);
+    } catch (e) {
+      reportError(e);
+    }
+  }, [themeState.preset]);
+
+  useEffect(() => {
     setThemeInDOM(themeState.theme);
   }, [themeState.theme]);
+
+  useEffect(() => {
+    setThemePresetInDOM(themeState.preset);
+  }, [themeState.preset]);
 
   useEffect(() => {
     if (themeState.preference !== ThemeMode.SYSTEM || typeof window === 'undefined' || !window.matchMedia) return;

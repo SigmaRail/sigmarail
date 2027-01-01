@@ -160,7 +160,7 @@ export function MiniSparklineCard({
                 <span
                   className={cn(
                     "text-[9px] font-bold px-1 py-0.5 rounded",
-                    rs >= 80 ? "bg-emerald-500/20 text-emerald-400" :
+                    rs >= 80 ? "bg-positive-soft text-positive" :
                     rs >= 70 ? "bg-sky-500/20 text-sky-400" :
                     "bg-surface-sunk text-ink-muted"
                   )}
@@ -181,7 +181,7 @@ export function MiniSparklineCard({
               data-testid="card-verdict"
               className={cn(
                 "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none",
-                verdict ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-surface-sunk text-ink",
+                verdict ? "bg-positive-soft text-positive" : "bg-surface-sunk text-ink",
               )}
             >
               {verdict ? "Included" : "Excluded"}
@@ -251,8 +251,8 @@ export function MiniSparklineCard({
         {/* Stage badge */}
         <span className={cn(
           "text-[10px] font-bold",
-          stageNumber === 2 ? "text-emerald-400" :
-          stageNumber === 4 ? "text-rose-400" : "text-amber-400"
+          stageNumber === 2 ? "text-positive" :
+          stageNumber === 4 ? "text-negative" : "text-caution"
         )}>
           {typeof stage === "string" && stage.length > 0 ? stage : "—"}
         </span>
@@ -261,9 +261,9 @@ export function MiniSparklineCard({
         {cagr !== null ? (
           <span className={cn(
             "text-[10px] font-bold",
-            cagr >= 20 ? "text-emerald-400" :
+            cagr >= 20 ? "text-positive" :
             cagr >= 0 ? "text-ink" :
-            "text-rose-400"
+            "text-negative"
           )}>
             {formatPercent(cagr / 100, { sign: "always" })}
           </span>
@@ -276,8 +276,8 @@ export function MiniSparklineCard({
       {valStatus && (
         <div className={cn(
           "px-3 py-1 text-[9.5px] font-bold border-t border-line",
-          isUndervalued ? "bg-emerald-500/10 text-emerald-400" :
-          isOvervalued ? "bg-rose-500/10 text-rose-400" :
+          isUndervalued ? "bg-positive-soft text-positive" :
+          isOvervalued ? "bg-negative-soft text-negative" :
           "bg-surface-sunk/50 text-ink-muted"
         )}>
           {valStatus}

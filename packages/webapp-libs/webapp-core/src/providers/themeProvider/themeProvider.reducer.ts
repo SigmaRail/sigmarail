@@ -1,17 +1,21 @@
 import { assertUnreachable } from '../../utils';
 import { ThemeAction, ThemeMode, ThemeState, Themes } from './themeProvider.types';
-import { resolveTheme, setThemeInDOM } from './themeProvider.utils';
+import { resolveTheme, setThemeInDOM, setThemePresetInDOM } from './themeProvider.utils';
 
 export const themeReducer = (state: ThemeState, { type, payload }: ThemeAction) => {
   switch (type) {
     case 'SET_THEME': {
-      const next = { preference: payload, theme: resolveTheme(payload) };
+      const next = { ...state, preference: payload, theme: resolveTheme(payload) };
       setThemeInDOM(next.theme);
       return next;
     }
+    case 'SET_THEME_PRESET': {
+      setThemePresetInDOM(payload);
+      return { ...state, preset: payload };
+    }
     case 'TOGGLE_THEME': {
       const preference = state.theme === Themes.LIGHT ? ThemeMode.DARK : ThemeMode.LIGHT;
-      const next = { preference, theme: resolveTheme(preference) };
+      const next = { ...state, preference, theme: resolveTheme(preference) };
       setThemeInDOM(next.theme);
       return next;
     }

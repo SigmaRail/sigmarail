@@ -226,7 +226,7 @@ export const Home = () => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <LayoutDashboard className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Dashboard" id="Home / header" />
             </h1>
           </div>

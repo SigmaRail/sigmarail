@@ -40,7 +40,7 @@ const PERIODS = [
 
 function returnClass(value: number | null): string {
   if (value === null || value === 0) return "text-ink-muted";
-  return value > 0 ? "text-emerald-500" : "text-rose-500";
+  return value > 0 ? "text-positive" : "text-negative";
 }
 
 /** The date of the last close on or before `asOfDate`; null when there is none. */
@@ -96,7 +96,7 @@ export function WeeklyPriceChart({
     <section className="min-w-0 border-b border-line bg-surface px-3 py-3 sm:px-4" aria-label={`${ticker} 52-week price chart`}>
       <div className="mb-2 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xs font-semibold text-ink">Price · weekly closes</h2>
+          <h2 className="text-xs font-semibold text-heading">Price · weekly closes</h2>
           <p className="text-[10px] text-ink-muted">{caption(lastDate, asOfDate)}</p>
         </div>
         <Link to={chartHref} className="shrink-0 rounded border border-line px-2.5 py-1.5 text-[10px] font-semibold text-ink hover:bg-surface-raised">
@@ -110,7 +110,7 @@ export function WeeklyPriceChart({
           <line x1="0" x2="1000" y1="20" y2="20" stroke="currentColor" opacity="0.12" />
           <line x1="0" x2="1000" y1="95" y2="95" stroke="currentColor" opacity="0.12" />
           <line x1="0" x2="1000" y1="170" y2="170" stroke="currentColor" opacity="0.18" />
-          <polyline points={coords.join(" ")} fill="none" stroke="currentColor" strokeWidth="3" vectorEffect="non-scaling-stroke" className={last !== undefined && values[0] !== undefined && last >= values[0] ? "text-emerald-500" : "text-rose-500"} />
+          <polyline points={coords.join(" ")} fill="none" stroke="currentColor" strokeWidth="3" vectorEffect="non-scaling-stroke" className={last !== undefined && values[0] !== undefined && last >= values[0] ? "text-positive" : "text-negative"} />
           <text x="0" y="187" fill="currentColor" opacity="0.55" fontSize="22">{points[0]?.week.slice(0, 7)}</text>
           <text x="1000" y="187" fill="currentColor" opacity="0.55" fontSize="22" textAnchor="end">{points.at(-1)?.week.slice(0, 7)}</text>
         </svg>

@@ -65,7 +65,7 @@ export function OptimizerParetoChart({
     <div className="rounded border border-line bg-surface p-4">
       <div className="flex items-center justify-between border-b border-line pb-3">
         <div>
-          <h3 className="text-[13px] font-semibold text-ink">
+          <h3 className="text-[13px] font-semibold text-heading">
             Pareto Frontier (Risk vs Return)
           </h3>
           <p className="text-[11px] text-ink-muted">

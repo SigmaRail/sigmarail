@@ -112,7 +112,7 @@ const ConnectedApp = ({ app }: { app: App }) => {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h4 className="min-w-0 break-words text-sm font-medium">{app.name}</h4>
+            <h4 className="min-w-0 break-words text-sm font-semibold">{app.name}</h4>
             {!app.connected && (
               <Badge variant="secondary" className="text-xs">
                 <FormattedMessage defaultMessage="Disconnected" id="Connected apps / Disconnected badge" />
@@ -150,7 +150,7 @@ const ConnectedApp = ({ app }: { app: App }) => {
       {app.connected ? (
         groups.map(({ kind, heading }) => (
           <div key={kind} className="space-y-3">
-            <h5 className="text-xs font-medium text-muted-foreground">{heading}</h5>
+            <h5 className="text-xs font-semibold text-heading">{heading}</h5>
             {app.permissions
               .filter((permission) => permission.kind === kind)
               .map((permission) => {

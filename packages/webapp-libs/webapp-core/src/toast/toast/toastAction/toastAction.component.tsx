@@ -14,11 +14,11 @@ export const ToastAction = React.forwardRef<
       // Default variant
       'ring-offset-background hover:bg-secondary focus:ring-ring',
       // Success variant
-      'group-[.success]:border-green-300 group-[.success]:hover:bg-green-100 group-[.success]:focus:ring-green-500 dark:group-[.success]:border-green-700 dark:group-[.success]:hover:bg-green-900',
+      'group-[.success]:border-positive/40 group-[.success]:hover:bg-positive/10 group-[.success]:focus:ring-positive',
       // Destructive variant
-      'group-[.destructive]:border-red-300 group-[.destructive]:hover:bg-red-100 group-[.destructive]:focus:ring-red-500 dark:group-[.destructive]:border-red-700 dark:group-[.destructive]:hover:bg-red-900',
+      'group-[.destructive]:border-negative/40 group-[.destructive]:hover:bg-negative/10 group-[.destructive]:focus:ring-negative',
       // Warning variant
-      'group-[.warning]:border-amber-300 group-[.warning]:hover:bg-amber-100 group-[.warning]:focus:ring-amber-500 dark:group-[.warning]:border-amber-700 dark:group-[.warning]:hover:bg-amber-900',
+      'group-[.warning]:border-caution/40 group-[.warning]:hover:bg-caution/10 group-[.warning]:focus:ring-caution',
       // Info variant
       'group-[.info]:border-blue-300 group-[.info]:hover:bg-blue-100 group-[.info]:focus:ring-blue-500 dark:group-[.info]:border-blue-700 dark:group-[.info]:hover:bg-blue-900',
       className

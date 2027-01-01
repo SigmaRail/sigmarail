@@ -244,7 +244,7 @@ export function UniverseSectorSummaryTable({
       data-testid="universe-sector-mix"
     >
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id="universe-sector-mix-title" className="text-xs font-semibold">
+        <h3 id="universe-sector-mix-title" className="text-xs font-semibold text-heading">
           {title}
         </h3>
         <p className="font-mono text-[10px] text-muted-foreground">

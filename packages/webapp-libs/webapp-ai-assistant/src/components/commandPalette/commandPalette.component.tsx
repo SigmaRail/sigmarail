@@ -712,12 +712,12 @@ const StreamingCursor = () => (
 
 // Factory function for Markdown components - allows passing callbacks and streaming state
 const createMarkdownComponents = (onNavigate?: () => void, isStreaming?: boolean) => ({
-  h1: ({ children }: any) => <h1 className="text-xl font-bold mt-4 mb-2 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h1>,
+  h1: ({ children }: any) => <h1 className="text-xl font-semibold mt-4 mb-2 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h1>,
   h2: ({ children }: any) => <h2 className="text-lg font-semibold mt-4 mb-2 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h2>,
   h3: ({ children }: any) => <h3 className="text-base font-semibold mt-3 mb-1.5 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h3>,
   h4: ({ children }: any) => <h4 className="text-sm font-semibold mt-2 mb-1 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h4>,
-  h5: ({ children }: any) => <h5 className="text-sm font-medium mt-2 mb-1 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h5>,
-  h6: ({ children }: any) => <h6 className="text-xs font-medium mt-2 mb-1 first:mt-0 text-muted-foreground">{children}{isStreaming && <StreamingCursor />}</h6>,
+  h5: ({ children }: any) => <h5 className="text-sm font-semibold mt-2 mb-1 first:mt-0">{children}{isStreaming && <StreamingCursor />}</h5>,
+  h6: ({ children }: any) => <h6 className="text-xs font-semibold mt-2 mb-1 first:mt-0 text-heading">{children}{isStreaming && <StreamingCursor />}</h6>,
   p: ({ children }: any) => <p className="mb-2 last:mb-0 leading-relaxed">{children}{isStreaming && <StreamingCursor />}</p>,
   br: () => <br className="block h-2" />,
   ul: ({ children }: any) => (

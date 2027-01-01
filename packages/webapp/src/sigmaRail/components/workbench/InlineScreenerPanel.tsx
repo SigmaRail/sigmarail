@@ -352,7 +352,7 @@ function StartScreen({
 }) {
   return (
     <section className="rounded-lg border border-dashed border-line p-4 text-sm" data-testid="screen-start">
-      <h3 className="font-semibold text-ink">Start a screen</h3>
+      <h3 className="font-semibold text-heading">Start a screen</h3>
       <p className="mt-1 text-xs text-ink-muted">Results appear once the screen has a condition.</p>
       {presets.length > 0 ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="screen-start-examples">

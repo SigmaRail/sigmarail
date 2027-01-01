@@ -1364,7 +1364,7 @@ export function V3StrategyPanel({
                 />
               </Learnable>
             ) : isLegacy && showBody && loaded ? (
-              <h2 {...focusHome("page")} tabIndex={-1} data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-ink">
+              <h2 {...focusHome("page")} tabIndex={-1} data-testid="strategy-name" className="min-w-0 truncate px-1.5 text-[15px] font-semibold text-heading">
                 {loaded.title || loaded.ir_id}
               </h2>
             ) : null}

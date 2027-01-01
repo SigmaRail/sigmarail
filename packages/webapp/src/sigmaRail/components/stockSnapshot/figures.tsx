@@ -168,8 +168,8 @@ export function ShownFigure({
         <span
           className={cn(
             "whitespace-nowrap",
-            tone && shown.value > 0 && "text-emerald-700 dark:text-emerald-400",
-            tone && shown.value < 0 && "text-rose-700 dark:text-rose-400",
+            tone && shown.value > 0 && "text-positive",
+            tone && shown.value < 0 && "text-negative",
           )}
         >
           {format(shown.value)}

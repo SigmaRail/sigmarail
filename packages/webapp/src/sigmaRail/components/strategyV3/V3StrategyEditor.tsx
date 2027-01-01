@@ -334,7 +334,7 @@ function UniverseQueryEditor({
   if (!query) {
     return (
       <section aria-label="Universe query" className="space-y-2">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Query</h3>
+        <h3 className="text-[12px] uppercase tracking-wide font-semibold text-heading">Query</h3>
         <p className="text-[11px] italic text-ink-muted">No query yet.</p>
         <Button
           type="button"
@@ -357,7 +357,7 @@ function UniverseQueryEditor({
   return (
     <section aria-label="Universe query" className="space-y-3">
       <Learnable topic="namespace:row" id="query" value={`from ${query.from}`}>
-      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">
+      <h3 className="text-[12px] uppercase tracking-wide font-semibold text-heading">
         <button
           type="button"
           aria-expanded={!hidden}
@@ -473,7 +473,7 @@ function AllocationEditor({
   const overflowField = authoring.allocation.fields.find((f) => f.name === "overflow");
   return (
     <section aria-label="Allocation" className="space-y-2 border-t border-line pt-3">
-      <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Allocation</h3>
+      <h3 className="text-[12px] uppercase tracking-wide font-semibold text-heading">Allocation</h3>
       <p className="text-[11px] text-ink-muted">
         Turns desired targets into final targets: holdings first, then new candidates in this order while the
         limits allow. Every field is required; there are no defaults.
@@ -635,7 +635,7 @@ function SettingsEditor({
       </fieldset>
 
       <section aria-label="Parameters" className="space-y-1.5">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Parameters</h3>
+        <h3 className="text-[12px] uppercase tracking-wide font-semibold text-heading">Parameters</h3>
         <p className="text-[11px] text-ink-muted">
           {authoring.param.summary ?? <>Declared values rules read as <code>param.name</code>; optimization varies only these.</>}
         </p>
@@ -702,7 +702,7 @@ function SettingsEditor({
       </section>
 
       <section aria-label="Definitions" className="space-y-1.5">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wide text-ink-muted">Definitions</h3>
+        <h3 className="text-[12px] uppercase tracking-wide font-semibold text-heading">Definitions</h3>
         <p className="text-[11px] text-ink-muted">Named expressions rules reuse as <code>def.name</code>.</p>
         {Object.entries(doc.defs).map(([name, expr]) => (
           <Learnable key={name} topic="glossary:def" id={`def:${name}`} value={`def.${name}`}>

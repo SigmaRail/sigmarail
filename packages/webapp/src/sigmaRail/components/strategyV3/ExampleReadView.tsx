@@ -60,7 +60,7 @@ export function ExampleReadView({
         </Button>
         <header className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-ink [overflow-wrap:anywhere]">
+            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] [overflow-wrap:anywhere] font-semibold text-heading">
               {example.name}
             </h1>
             <Learnable topic="glossary:working_example">
@@ -91,7 +91,7 @@ export function ExampleReadView({
                   {/* A plain element, so a keyboard reaches the slot while Learn is on. */}
                   <div className="rounded-lg">
                     <Card className="isolate space-y-2 px-4 py-3 shadow-none" data-testid={`example-slot-${slot}`}>
-                      <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+                      <h2 className="text-[15px] font-semibold text-heading">{title}</h2>
                       {query && queryServed(query, expressions) ? (
                         <p className="text-[14px] text-ink [overflow-wrap:anywhere]" data-testid="example-query">
                           <DescribedText text={querySummary(query, expressions)} params={doc.params} defs={definitionsRead(query, expressions)} />

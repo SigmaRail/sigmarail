@@ -619,7 +619,7 @@ function WatchlistRow({
               <span
                 className={cn(
                   "px-1 rounded text-[9px] font-bold",
-                  rs >= 80 ? "bg-emerald-500/20 text-emerald-400" :
+                  rs >= 80 ? "bg-positive-soft text-positive" :
                   rs >= 70 ? "bg-sky-500/20 text-sky-400" :
                   "bg-surface-sunk text-ink-muted"
                 )}
@@ -647,8 +647,8 @@ function WatchlistRow({
             <span
               className={cn(
                 "text-[9px] font-semibold",
-                valuation.fwd_cagr_2y_normal_pe >= 15 ? "text-emerald-400" :
-                valuation.fwd_cagr_2y_normal_pe > 0 ? "text-sky-300" : "text-rose-400"
+                valuation.fwd_cagr_2y_normal_pe >= 15 ? "text-positive" :
+                valuation.fwd_cagr_2y_normal_pe > 0 ? "text-sky-300" : "text-negative"
               )}
               title="2Y Expected CAGR %"
             >

@@ -22,8 +22,8 @@ export const RestoreCompleted = ({
   return (
     <Notification
       {...restProps}
-      icon={<RotateCcw className="h-4 w-4 text-emerald-600" />}
-      iconClassName="bg-emerald-100"
+      icon={<RotateCcw className="h-4 w-4 text-positive" />}
+      iconClassName="bg-positive-soft"
       title={
         <FormattedMessage
           defaultMessage={isPartiallyCompleted ? 'Restore Partially Completed' : 'Restore Completed'}
@@ -77,7 +77,7 @@ export const RestoreCompleted = ({
             )}
           </div>
           {isPartiallyCompleted && (
-            <div className="mt-2 text-xs text-yellow-600">
+            <div className="mt-2 text-xs text-caution">
               <FormattedMessage
                 defaultMessage="Some records failed to restore. Check the restore history for details."
                 id="Notifications / Restore Completed / Partial Warning"

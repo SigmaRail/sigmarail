@@ -27,13 +27,13 @@ const MONTH_NAMES = [
 ];
 
 function getCellColor(val: number | undefined): string {
-  if (val == null) return "text-ink-faint/40 bg-surface/30";
-  if (val >= 0.05) return "bg-emerald-500/25 text-emerald-300 font-bold";
-  if (val >= 0.02) return "bg-emerald-500/18 text-emerald-300 font-medium";
-  if (val > 0) return "bg-emerald-500/10 text-emerald-400";
-  if (val <= -0.05) return "bg-rose-500/25 text-rose-300 font-bold";
-  if (val <= -0.02) return "bg-rose-500/18 text-rose-300 font-medium";
-  if (val < 0) return "bg-rose-500/10 text-rose-400";
+  if (val == null) return "text-ink-faint bg-surface/30";
+  if (val >= 0.05) return "bg-positive text-background font-bold";
+  if (val >= 0.02) return "bg-positive-soft text-positive font-semibold ring-1 ring-inset ring-positive/40";
+  if (val > 0) return "bg-positive-soft text-positive";
+  if (val <= -0.05) return "bg-negative text-background font-bold";
+  if (val <= -0.02) return "bg-negative-soft text-negative font-semibold ring-1 ring-inset ring-negative/40";
+  if (val < 0) return "bg-negative-soft text-negative";
   return "text-ink-muted bg-surface/40";
 }
 
@@ -72,7 +72,7 @@ export function MonthlyReturnsHeatmap({
   }
 
   const heading = showHeading ? (
-    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Monthly returns</h3>
+    <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Monthly returns</h3>
   ) : null;
 
   if (!data || years.length === 0) {
@@ -95,7 +95,7 @@ export function MonthlyReturnsHeatmap({
         {heading}
         <span className="text-[11px] text-ink-muted">
           Profitable months:{" "}
-          <span className="font-semibold text-emerald-400">
+          <span className="font-semibold text-positive">
             {formatNumber(data.win_months)} of {formatNumber(data.total_months)} ({formatPercent(data.win_rate_months, { digits: 0 })})
           </span>
         </span>

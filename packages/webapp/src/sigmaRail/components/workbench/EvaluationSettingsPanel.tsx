@@ -109,7 +109,7 @@ export function EvaluationSettingsPanel({
       {/* Header & Protocol Segmented Control */}
       {!baselineOnly ? <div className={`flex flex-col justify-between gap-3 sm:flex-row sm:items-center ${compact ? "" : "border-b border-line pb-3"}`}>
         {!compact ? <div>
-          <h3 className="text-xs font-bold uppercase tracking-wider text-ink flex items-center gap-1.5">
+          <h3 className="text-xs uppercase tracking-wider flex items-center gap-1.5 font-semibold text-heading">
             <span>🔬</span>
             <span>Evaluation & Simulation Protocol</span>
           </h3>
@@ -200,7 +200,7 @@ export function EvaluationSettingsPanel({
         <div className="rounded-lg border border-line bg-surface-raised p-3.5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-xs font-bold text-ink flex items-center gap-1.5">
+              <span className="text-xs flex items-center gap-1.5 font-semibold text-heading">
                 <span>⚡</span>
                 <span>Hyperparameter Search Space</span>
               </span>

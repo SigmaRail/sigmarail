@@ -116,7 +116,7 @@ export function StockIntrospectionPanel({
             <PanelState testId="weekly-history-state" status={{ kind: "loading", what: "the weekly price history" }} />
           </div>
         ) : overviewQuery.isError ? (
-          <div className="flex h-36 items-center justify-center px-4 text-center font-mono text-xs text-rose-500">
+          <div className="flex h-36 items-center justify-center px-4 text-center font-mono text-xs text-negative">
             {overviewQuery.error instanceof Error ? overviewQuery.error.message : "Failed to load stock context"}
           </div>
         ) : data ? (

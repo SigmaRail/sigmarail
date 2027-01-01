@@ -233,6 +233,7 @@ class CurrentUserType(DjangoObjectType):
     last_name = graphene.String()
     language = graphene.String()
     appearance = graphene.String()
+    theme_preset = graphene.String()
     chart_preferences = graphene.JSONString()
     watchlist_preferences = graphene.JSONString()
     table_preferences = graphene.JSONString()
@@ -250,6 +251,7 @@ class CurrentUserType(DjangoObjectType):
             "last_name",
             "language",
             "appearance",
+            "theme_preset",
             "chart_preferences",
             "watchlist_preferences",
             "table_preferences",
@@ -276,6 +278,10 @@ class CurrentUserType(DjangoObjectType):
     @staticmethod
     def resolve_appearance(parent, info):
         return get_user_from_resolver(info).profile.appearance
+
+    @staticmethod
+    def resolve_theme_preset(parent, info):
+        return get_user_from_resolver(info).profile.theme_preset
 
     @staticmethod
     def resolve_chart_preferences(parent, info):
@@ -315,6 +321,7 @@ class UserProfileType(DjangoObjectType):
     email = graphene.String()
     avatar = graphene.String()
     appearance = graphene.String()
+    theme_preset = graphene.String()
     user_id = graphene.String(description="The hashid of the associated user")
 
     class Meta:
@@ -355,6 +362,7 @@ class UpdateCurrentUserMutation(mutations.UpdateModelMutation):
             "avatar",
             "language",
             "appearance",
+            "theme_preset",
             "chart_preferences",
             "watchlist_preferences",
             "table_preferences",

@@ -101,7 +101,7 @@ export function MultiEquityCurveChart({
   if (!seriesData) {
     return (
       <div className="rounded border border-line bg-surface p-3.5">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink">{title}</h4>
+        <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">{title}</h4>
         <PanelState
           size="inline"
           className="mt-2"
@@ -118,7 +118,7 @@ export function MultiEquityCurveChart({
     <div className="rounded border border-line bg-surface p-3.5">
       {/* Title & Legend Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
+        <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           {title}
         </h4>
         <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -133,7 +133,7 @@ export function MultiEquityCurveChart({
                 {p.d ? "" : " · equity not available"}
               </span>
               {p.d && p.run.metrics.total_return != null ? (
-                <span className={p.run.metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                <span className={p.run.metrics.total_return >= 0 ? "text-positive" : "text-negative"}>
                   ({formatPercent(p.run.metrics.total_return, { sign: "always" })})
                 </span>
               ) : null}

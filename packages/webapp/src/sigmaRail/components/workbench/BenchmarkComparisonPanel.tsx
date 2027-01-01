@@ -234,7 +234,7 @@ export function BenchmarkComparisonPanel({ runId }: { runId: string }) {
       <header className="space-y-3 border-b border-border px-3 py-3 sm:px-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-foreground">Benchmark comparison &amp; active risk</h2>
+            <h2 className="text-sm font-semibold text-heading">Benchmark comparison &amp; active risk</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               $100 normalized starting value · comparing {currentOption.symbol} ({currentOption.name})
             </p>
@@ -442,7 +442,7 @@ function Metric({
   return (
     <div className="min-w-0 rounded-md border border-border/70 bg-card px-2.5 py-2" title={hover}>
       <div className="text-[10px] leading-tight text-muted-foreground">{label}</div>
-      <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${positive === undefined ? "text-foreground" : positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+      <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${positive === undefined ? "text-foreground" : positive ? "text-positive" : "text-negative"}`}>
         {value}
       </div>
     </div>

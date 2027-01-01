@@ -218,7 +218,7 @@ export function WatchlistsView({
           const n = finiteNumber(v);
           if (n === null) return <span className="text-ink-faint">—</span>;
           return (
-            <span className={cn("font-bold", n >= 0 ? "text-emerald-500" : "text-rose-500")}>
+            <span className={cn("font-bold", n >= 0 ? "text-positive" : "text-negative")}>
               {formatPercent(n / 100, { sign: "always" })}
             </span>
           );
@@ -235,7 +235,7 @@ export function WatchlistsView({
           const n = finiteNumber(v);
           if (n === null) return <span className="text-ink-faint">—</span>;
           return (
-            <span className={cn("font-bold", n >= 80 ? "text-emerald-500" : n >= 60 ? "text-sky-500" : "text-rose-400")}>
+            <span className={cn("font-bold", n >= 80 ? "text-positive" : n >= 60 ? "text-sky-500" : "text-negative")}>
               {formatNumber(n)}
             </span>
           );
@@ -253,7 +253,7 @@ export function WatchlistsView({
             <span
               className={cn(
                 "rounded px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                r.trend.all_passed ? "bg-emerald-500/15 text-emerald-600" : "bg-surface-sunk text-ink-muted",
+                r.trend.all_passed ? "bg-positive-soft text-positive" : "bg-surface-sunk text-ink-muted",
               )}
               title={r.trend.all_passed ? "Trend Template passed" : "Trend Template not met"}
             >
@@ -276,7 +276,7 @@ export function WatchlistsView({
             <span
               className={cn(
                 "font-mono font-bold",
-                stage === 2 ? "text-emerald-500" : stage === 4 ? "text-rose-500" : "text-amber-500",
+                stage === 2 ? "text-positive" : stage === 4 ? "text-negative" : "text-caution",
               )}
             >
               {code}
@@ -299,7 +299,7 @@ export function WatchlistsView({
           const n = finiteNumber(v);
           if (n === null) return <span className="text-ink-faint">—</span>;
           return (
-            <span className={cn("font-bold", n >= 140 ? "text-emerald-500" : n <= 80 ? "text-amber-500" : "text-ink")}>
+            <span className={cn("font-bold", n >= 140 ? "text-positive" : n <= 80 ? "text-caution" : "text-ink")}>
               {formatPercent(n / 100, { digits: 0 })}
             </span>
           );
@@ -615,7 +615,7 @@ export function WatchlistsView({
                       </div>
                       <div className="mt-3 grid grid-cols-3 gap-2 border-y py-2">
                         <WatchlistMetric label="Price" value={formatMoney(price, { digits: 2 })} />
-                        <WatchlistMetric label="Change" value={formatPercent(change == null ? null : change / 100, { sign: "always" })} valueClass={change !== null ? change >= 0 ? "text-emerald-600" : "text-rose-600" : undefined} />
+                        <WatchlistMetric label="Change" value={formatPercent(change == null ? null : change / 100, { sign: "always" })} valueClass={change !== null ? change >= 0 ? "text-positive" : "text-negative" : undefined} />
                         <WatchlistMetric label="RS" value={formatNumber(rs)} />
                       </div>
                       <details className="group pt-2">

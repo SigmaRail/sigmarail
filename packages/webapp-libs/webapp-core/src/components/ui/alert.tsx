@@ -10,7 +10,7 @@ const alertVariants = cva(
       variant: {
         default: 'bg-background text-foreground',
         destructive: 'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
-        // In Studio's Tailwind theme `text-destructive` and `text-info` paint with `--danger-text` and
+        // In Studio's Tailwind theme `text-destructive` and `text-info` paint with `--negative` and
         // `--info-text`, which read at 4.5:1 in both themes; `--destructive` itself is a fill (#1491).
         info: 'text-info border-blue-700/50 dark:border-blue-700 [&>svg]:text-info',
       },
@@ -31,7 +31,7 @@ Alert.displayName = 'Alert';
 
 const AlertTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLHeadingElement>>(
   ({ className, ...props }, ref) => (
-    <h5 ref={ref} className={cn('mb-1 font-medium leading-none tracking-tight', className)} {...props} />
+    <h5 ref={ref} className={cn('mb-1 font-semibold leading-none tracking-tight text-inherit', className)} {...props} />
   )
 );
 AlertTitle.displayName = 'AlertTitle';

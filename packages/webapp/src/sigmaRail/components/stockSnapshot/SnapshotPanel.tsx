@@ -62,7 +62,7 @@ export function SnapshotPanel<T>({
       className={cn("flex min-w-0 flex-col rounded border border-line bg-surface-raised", className)}
     >
       <header className={cn("relative z-10 flex items-center gap-2 px-3", toggles || action ? "min-h-11" : "min-h-8 pt-1")}>
-        <h2 id={titleId} className="text-[13px] font-semibold text-ink">
+        <h2 id={titleId} className="text-[13px] font-semibold text-heading">
           {toggles ? (
             // Its area covers the whole header, arrow and figure included; only "Restated" sits above it.
             <button

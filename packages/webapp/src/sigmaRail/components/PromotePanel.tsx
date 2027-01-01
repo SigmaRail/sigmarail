@@ -398,7 +398,7 @@ export function DeploymentMonitor({
   return (
     <div data-testid="deployment-monitor" className="space-y-3 text-[12px]">
       <div>
-        {headed ? <h4 className="mb-1 text-sm font-semibold text-ink">{name ?? "Strategy not recorded"}</h4> : null}
+        {headed ? <h4 className="mb-1 text-sm font-semibold text-heading">{name ?? "Strategy not recorded"}</h4> : null}
         {versionWords(deployment) ? (
           <div data-testid="deployment-version" className="text-[11px] text-ink-muted">
             {versionWords(deployment)}
@@ -516,13 +516,13 @@ export function DeploymentMonitor({
         <>
           <section data-testid="deployment-alerts" className="border-t border-line pt-2">
             <Learnable topic={DEPLOY_TOPICS.alert} id="deploy:alerts">
-              <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Alerts, newest first</h5>
+              <h5 className="text-[12px] uppercase tracking-wide font-semibold text-heading">Alerts, newest first</h5>
             </Learnable>
             <AlertList alerts={deployment.alerts ?? []} />
           </section>
           <section data-testid="deployment-sessions" className="border-t border-line pt-2">
             <Learnable topic={DEPLOY_TOPICS.skipped} id="deploy:skipped">
-              <h5 className="flex flex-wrap items-center gap-x-1 text-[11px] font-semibold uppercase tracking-wide text-ink-faint">
+              <h5 className="flex flex-wrap items-center gap-x-1 text-[12px] uppercase tracking-wide font-semibold text-heading">
                 Sessions, newest first ({(deployment.sessions ?? []).length})
                 <About what="skipped sessions">
                   <span className="normal-case tracking-normal">{SKIPPED_SESSION_ABOUT}</span>
@@ -542,7 +542,7 @@ export function DeploymentMonitor({
         </>
       ) : null}
       <section data-testid="deployment-support" className="border-t border-line pt-2">
-        <h5 className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">For support</h5>
+        <h5 className="text-[12px] uppercase tracking-wide font-semibold text-heading">For support</h5>
         <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
           <IdBadge kind="version" id={deployment.strategy_content_hash} />
           <IdBadge kind="deployment" id={deployment.deployment_id} />
@@ -731,7 +731,7 @@ export function PromotePanel({
       {/* On a phone the runs stack in a list about half the screen tall, not one sideways row (#869). */}
       <aside data-testid="deploy-runs" className="flex max-h-[45vh] w-full shrink-0 flex-col border-b bg-background lg:max-h-none lg:w-72 lg:border-b-0 lg:border-r">
         <div className="border-b px-3 py-2.5">
-          <h2 className="text-sm font-semibold">Backtest runs</h2>
+          <h2 className="text-sm font-semibold text-heading">Backtest runs</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Choose a run to see whether it can be deployed.</p>
         </div>
         <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overflow-x-hidden p-2">
@@ -780,7 +780,7 @@ export function PromotePanel({
         <section className="mb-6 max-w-5xl space-y-3">
           {selectedRun ? (
             <div ref={selectedRunRef} data-testid="deploy-selected-run" className="scroll-mt-2 rounded border border-line bg-surface p-3">
-              <h2 className="text-base font-semibold text-ink">{runStrategyName(selectedRun)}</h2>
+              <h2 className="text-base font-semibold text-heading">{runStrategyName(selectedRun)}</h2>
               {runMeasures(selectedRun) ? (
                 <MeasureRow
                   testIdPrefix="deploy-selected"
@@ -863,7 +863,7 @@ export function PromotePanel({
 
           {canDeploy ? (
             <Card data-testid="deploy-paper" className="p-3 shadow-none sm:p-4">
-              <h3 className="text-sm font-semibold">Deploy to paper</h3>
+              <h3 className="text-sm font-semibold text-heading">Deploy to paper</h3>
               <Learnable topic={DEPLOY_TOPICS.paperLimits} id="deploy:no-real-money">
                 <p className="mt-1 text-xs text-muted-foreground">
                   It runs the strategy this run saved, unchanged, in a simulated account: no real money.
@@ -929,7 +929,7 @@ export function PromotePanel({
               )}
               {reviewing && accountStated && selectedRun ? (
                 <div data-testid="deploy-review" role="alertdialog" className="mt-3 rounded border border-accent/40 bg-surface p-3">
-                  <h4 className="text-[12px] font-semibold text-ink">Start this on paper?</h4>
+                  <h4 className="text-[12px] font-semibold text-heading">Start this on paper?</h4>
                   <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-[12px]">
                     <dt className="text-ink-muted">Strategy</dt>
                     <dd>{[runStrategyName(selectedRun), runVersion(selectedRun)].filter(Boolean).join(", ")}</dd>
@@ -994,7 +994,7 @@ export function PromotePanel({
 
         <section className={cn("flex flex-col border-t border-line pt-4", stackDeployments ? "xl:min-h-0 xl:flex-1" : "lg:min-h-0 lg:flex-1")}>
           <Learnable topic={DEPLOY_TOPICS.runner} id="deploy:monitor">
-            <h3 className="text-sm font-semibold text-ink">Paper deployments</h3>
+            <h3 className="text-sm font-semibold text-heading">Paper deployments</h3>
           </Learnable>
           <p className="mt-0.5 text-[11px] text-ink-muted">What the paper runner last said about each deployment, refreshed every 10 seconds while one runs.</p>
 

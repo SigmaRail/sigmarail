@@ -209,11 +209,9 @@ describe("the Expression editor dialog edits a version 3 condition as text (ADR 
     expect(list.className).toContain("text-ink");
     expect(list.className).toContain("bg-surface");
     expect(list.className).not.toMatch(/\btext-warn\b|\bbg-warn-soft\b/);
-    // The edge and the underline: amber-700 is 5.0:1 on the light surface, amber-400 11.9:1 on the dark.
-    expect(list.className.split(" ")).toEqual(expect.arrayContaining(["border-l-amber-700", "dark:border-l-amber-400"]));
-    expect(within(list).getByTestId("diagnostic-span").querySelector("mark")!.className.split(" ")).toEqual(
-      expect.arrayContaining(["decoration-amber-700", "dark:decoration-amber-400"]),
-    );
+    // The edge and the underline take the shared warning colour.
+    expect(list.className.split(" ")).toContain("border-l-caution");
+    expect(within(list).getByTestId("diagnostic-span").querySelector("mark")!.className.split(" ")).toContain("decoration-caution");
     expect(textBox().value).toBe("rs_rating >= 85");
     expect(textBox().getAttribute("aria-invalid")).toBe("true");
     expect(saveButton().disabled).toBe(true);

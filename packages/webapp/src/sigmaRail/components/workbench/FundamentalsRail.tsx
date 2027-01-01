@@ -31,8 +31,8 @@ function formatSignedPct(value: number | null, digits = 1): string {
 
 function chgClass(value: number | null): string {
   if (value === null) return "text-ink";
-  if (value > 0) return "text-emerald-500";
-  if (value < 0) return "text-rose-500";
+  if (value > 0) return "text-positive";
+  if (value < 0) return "text-negative";
   return "text-ink";
 }
 
@@ -94,7 +94,7 @@ export function FundamentalsRail({
   return (
     <section data-testid="fundamentals-panel" className="flex w-full min-w-0 flex-shrink-0 flex-col border-t border-border bg-card text-card-foreground text-[11px] font-mono">
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-2 py-1">
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           {showOverviewTab ? "Company data" : "Earnings & estimates"}
         </span>
         <div className="flex items-center gap-1.5">
@@ -120,7 +120,7 @@ export function FundamentalsRail({
         </TabsList>
         {showOverviewTab ? <TabsContent value="overview" className="grid gap-x-8 gap-y-4 px-3 py-3 md:grid-cols-2">
           <section className="space-y-0.5">
-            <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-ink-muted">Ratings</div>
+            <div className="mb-1 text-[12px] uppercase tracking-wider font-semibold text-heading">Ratings</div>
             {ratingRow("RS", kpiNum(kpis, "rs_rating"))}
             {ratingRow("Tech", kpiNum(kpis, "technical_rating"))}
             {ratingRow("Setup", kpiNum(kpis, "setup_quality_rating"))}
@@ -141,7 +141,7 @@ export function FundamentalsRail({
           </section>
 
           <section className="space-y-0.5 border-t border-line pt-2">
-            <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-ink-muted">Company metrics</div>
+            <div className="mb-1 text-[12px] uppercase tracking-wider font-semibold text-heading">Company metrics</div>
             {fundRow("TTM EPS", kpiNum(kpis, "mrt_epsdil") !== null ? `$${formatNum(kpiNum(kpis, "mrt_epsdil"), 2)}` : "—")}
             {/* Served as fractions (#1465). Levels, not changes: no "+" (#1003 step 7). */}
             {fundRow("ROE", formatPercent(kpiNum(kpis, "mrt_roe")))}

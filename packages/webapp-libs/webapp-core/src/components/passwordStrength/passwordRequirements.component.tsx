@@ -24,7 +24,7 @@ const RequirementItem = ({ met, label, hasInput }: RequirementItemProps) => {
     <li className="flex items-center gap-2 text-xs">
       <span
         className={cn('flex-shrink-0', {
-          'text-green-500': showMet,
+          'text-positive': showMet,
           'text-muted-foreground/40': showPending,
           'text-muted-foreground/60': hasInput && !met,
         })}

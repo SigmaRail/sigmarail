@@ -79,7 +79,7 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
   if (!data || status.kind !== "ready") {
     return (
       <div className="rounded border border-line bg-surface p-3.5">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Portfolio exposure</h3>
+        <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Portfolio exposure</h3>
         <PanelState size="inline" className="mt-2" testId="exposure-state" status={status} />
       </div>
     );
@@ -92,7 +92,7 @@ export function PortfolioExposurePanel({ runId }: { runId: string }) {
       {/* Header & KPI Row */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+          <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Portfolio exposure
           </h3>
           <p className="mt-0.5 text-[11px] text-ink-muted">

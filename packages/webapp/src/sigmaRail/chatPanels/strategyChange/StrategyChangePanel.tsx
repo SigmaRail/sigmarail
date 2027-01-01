@@ -318,7 +318,7 @@ function Checkbox({
   );
 }
 
-const GROUP_HEADING = "text-xs font-semibold uppercase tracking-wide text-ink-muted";
+const GROUP_HEADING = "text-xs font-semibold uppercase tracking-wide text-heading";
 
 /** An error that came back in place of an answer, in full under its label. It may not be SigmaRail's. */
 function CameBack({ error }: { error: string | null }) {
@@ -695,7 +695,7 @@ export function StrategyChangePanel({ request, host }: StrategyChangePanelProps)
       data-testid="strategy-change-panel"
     >
       <header className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 break-words text-[15px] font-semibold leading-tight">{title}</h2>
+        <h2 className="min-w-0 break-words text-[15px] font-semibold leading-tight text-heading">{title}</h2>
         {status ? <span role="status" className="shrink-0 text-ink-muted">{status}</span> : null}
       </header>
       {body}

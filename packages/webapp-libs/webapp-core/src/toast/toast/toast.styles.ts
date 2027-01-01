@@ -19,11 +19,11 @@ export const toastVariants = cva(
       variant: {
         default: 'bg-background border border-border',
         success:
-          'group success border-l-4 border-l-green-500 border-y border-r border-green-200 bg-green-50 text-green-900 dark:border-green-800 dark:bg-green-950/50 dark:text-green-100',
+          'group success border-l-4 border-l-positive border-y border-r border-positive/40 bg-positive-soft text-positive',
         destructive:
-          'group destructive border-l-4 border-l-destructive border-y border-r border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100',
+          'group destructive border-l-4 border-l-negative border-y border-r border-negative/40 bg-negative-soft text-negative',
         warning:
-          'group warning border-l-4 border-l-amber-500 border-y border-r border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100',
+          'group warning border-l-4 border-l-caution border-y border-r border-caution/40 bg-caution-soft text-caution',
         info: 'group info border-l-4 border-l-blue-500 border-y border-r border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100',
       },
     },

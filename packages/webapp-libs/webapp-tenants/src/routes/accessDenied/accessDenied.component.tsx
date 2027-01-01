@@ -26,7 +26,7 @@ export const AccessDenied = () => {
         </div>
       </div>
 
-      <h1 className="mb-4 text-3xl font-bold tracking-tight text-foreground">
+      <h1 className="mb-4 text-3xl font-semibold tracking-tight text-heading">
         <FormattedMessage defaultMessage="Access Denied" id="Access Denied / Title" />
       </h1>
 

@@ -99,11 +99,11 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-surface-raised px-4 py-2.5">
         <div className="flex items-center gap-2">
-          <span className="text-[13px] font-bold text-ink">
+          <span className="text-[13px] font-semibold text-heading">
             Drawdowns and recoveries
           </span>
           {ready && maxDrawdown != null ? (
-            <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono text-[10.5px] font-bold text-rose-400">
+            <span className="rounded bg-negative-soft px-2 py-0.5 font-mono text-[10.5px] font-bold text-negative">
               {measureLabel("max_drawdown", terms ?? {})} {depth(maxDrawdown)}
             </span>
           ) : null}
@@ -125,7 +125,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
             {activePt ? (
               <div data-testid="drawdown-legend" className="flex flex-wrap items-center gap-4 pb-1.5 text-[11px] font-mono">
                 <span className="font-bold text-ink">{formatDate(activePt.date)}</span>
-                <span className="font-bold text-rose-400">
+                <span className="font-bold text-negative">
                   Drawdown {depth(activePt.drawdown_pct)}
                 </span>
                 <span className="text-ink-muted">
@@ -232,7 +232,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
       {/* Worst Drawdowns Table */}
       {ready ? (
       <div className="p-3 bg-surface-sunk/30">
-        <div className="text-[11px] font-bold text-ink pb-2">
+        <div className="text-[12px] pb-2 font-semibold text-heading">
           Worst drawdowns
         </div>
         {episodes.length === 0 ? (
@@ -255,7 +255,7 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                 {episodes.map((ep, idx) => (
                   <WorkspaceTableRow key={`${ep.peak_date}-${idx}`} className="hover:bg-surface-sunk/60">
                     <WorkspaceTableCell className="px-3 py-1.5 font-bold text-ink font-mono">#{idx + 1}</WorkspaceTableCell>
-                    <WorkspaceTableCell className="px-3 py-1.5 font-bold font-mono text-rose-400">
+                    <WorkspaceTableCell className="px-3 py-1.5 font-bold font-mono text-negative">
                       {depth(ep.depth_pct)}
                     </WorkspaceTableCell>
                     <WorkspaceTableCell className="whitespace-nowrap px-3 py-1.5 text-ink">{formatDate(ep.peak_date)}</WorkspaceTableCell>
@@ -270,8 +270,8 @@ export function UnderwaterDrawdownPanel({ runId }: { runId: string }) {
                       <span
                         className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold ${
                           ep.status === "Recovered"
-                            ? "bg-emerald-500/20 text-emerald-400"
-                            : "bg-amber-500/20 text-amber-400"
+                            ? "bg-positive-soft text-positive"
+                            : "bg-caution-soft text-caution"
                         }`}
                       >
                         {ep.status}

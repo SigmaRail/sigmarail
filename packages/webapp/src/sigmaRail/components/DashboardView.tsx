@@ -174,7 +174,7 @@ function AccountHoldings({ account, synced, pricedOn, asOf, heading }: { account
 function DeploymentHeading({ strategy, state, heading }: { strategy: string; state: string; heading: Heading }) {
   return (
     <div data-testid="deployment-heading">
-      <h2 ref={heading} tabIndex={-1} data-testid="opened-heading" className="text-base font-semibold text-ink outline-none">
+      <h2 ref={heading} tabIndex={-1} data-testid="opened-heading" className="text-base outline-none font-semibold text-heading">
         {strategy}
       </h2>
       <p className="text-[12px] text-ink-muted">{state} on paper</p>

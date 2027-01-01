@@ -122,7 +122,7 @@ export function FieldEvaluatorDrawer({
       )}
 
       {error && (
-        <div className="rounded border border-red-500/30 bg-red-500/10 p-2 text-[10px] text-red-400">
+        <div className="rounded border border-negative/40 bg-negative-soft p-2 text-[10px] text-negative">
           {error}
         </div>
       )}
@@ -191,7 +191,7 @@ export function FieldEvaluatorDrawer({
                   </div>
                 </div>
               </div>
-              <div className="flex justify-between text-[8.5px] font-mono text-ink-muted/80 pt-0.5">
+              <div className="flex justify-between text-[8.5px] font-mono text-ink-muted pt-0.5">
                 <span>Min: {formatNumber(dist.min, { digits: 1 })}</span>
                 <span>P25: {formatNumber(dist.p25, { digits: 1 })}</span>
                 <span className="font-semibold text-ink">Med: {formatNumber(dist.median, { digits: 1 })}</span>

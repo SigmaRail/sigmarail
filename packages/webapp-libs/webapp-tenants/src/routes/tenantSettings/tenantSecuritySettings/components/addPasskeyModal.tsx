@@ -335,7 +335,7 @@ export const AddPasskeyModal = ({ closeModal, onSuccess }: AddPasskeyModalProps)
               <CheckCircle2 className="h-12 w-12 text-green-600 dark:text-green-400" />
             </div>
             <div className="text-center space-y-2">
-              <h3 className="text-lg font-semibold text-green-700 dark:text-green-300">
+              <h3 className="text-lg font-semibold text-heading">
                 <FormattedMessage
                   defaultMessage="Passkey Registered!"
                   id="Add Passkey Modal / Success Title"
@@ -361,7 +361,7 @@ export const AddPasskeyModal = ({ closeModal, onSuccess }: AddPasskeyModalProps)
               <XCircle className="h-12 w-12 text-red-600 dark:text-red-400" />
             </div>
             <div className="text-center space-y-2">
-              <h3 className="text-lg font-semibold text-red-700 dark:text-red-300">
+              <h3 className="text-lg font-semibold text-heading">
                 <FormattedMessage
                   defaultMessage="Registration Failed"
                   id="Add Passkey Modal / Error Title"

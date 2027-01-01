@@ -242,8 +242,8 @@ export function ClosedTradesTable({
 
             <TabsTrigger value="open" className="gap-1.5 px-3 text-xs">
               <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-positive opacity-75"></span>
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-positive"></span>
               </span>
               <span>Open lots</span>
               <span className="rounded-full bg-surface-sunk px-1.5 py-0.2 font-mono text-[10px] text-ink-faint">
@@ -270,7 +270,7 @@ export function ClosedTradesTable({
                 onClick={() => setClosedFilterMode("wins")}
                 variant={closedFilterMode === "wins" ? "secondary" : "ghost"}
                 size="sm"
-                className="h-8 px-2 text-xs text-emerald-500"
+                className="h-8 px-2 text-xs text-positive"
               >
                 Wins ({winCount})
               </Button>
@@ -279,7 +279,7 @@ export function ClosedTradesTable({
                 onClick={() => setClosedFilterMode("losses")}
                 variant={closedFilterMode === "losses" ? "secondary" : "ghost"}
                 size="sm"
-                className="h-8 px-2 text-xs text-rose-500"
+                className="h-8 px-2 text-xs text-negative"
               >
                 Losses ({lossCount})
               </Button>
@@ -307,7 +307,7 @@ export function ClosedTradesTable({
                   onClick={() => setOpenFilterMode("gains")}
                   variant={openFilterMode === "gains" ? "secondary" : "ghost"}
                   size="sm"
-                  className="h-8 px-2 text-xs text-emerald-500"
+                  className="h-8 px-2 text-xs text-positive"
                 >
                   In profit ({openGainCount})
                 </Button>
@@ -316,7 +316,7 @@ export function ClosedTradesTable({
                   onClick={() => setOpenFilterMode("drawdowns")}
                   variant={openFilterMode === "drawdowns" ? "secondary" : "ghost"}
                   size="sm"
-                  className="h-8 px-2 text-xs text-rose-500"
+                  className="h-8 px-2 text-xs text-negative"
                 >
                   In drawdown ({openLossCount})
                 </Button>
@@ -337,7 +337,7 @@ export function ClosedTradesTable({
                 <span className="text-ink-muted">Unrealized profit/loss: </span>
                 <span
                   data-testid="open-lots-total"
-                  className={`font-mono font-bold ${gainColour(pricedLots.length ? totalOpenPnL : null, "text-emerald-400", "text-rose-400")}`}
+                  className={`font-mono font-bold ${gainColour(pricedLots.length ? totalOpenPnL : null, "text-positive", "text-negative")}`}
                 >
                   {openTotalWords(totalOpenPnL, pricedLots.length, openUnpricedCount)}
                 </span>
@@ -395,7 +395,7 @@ export function ClosedTradesTable({
           const displayDate = activeTab === "closed"
             ? trade.exit_time?.slice(0, 10) || "—"
             : trade.entry_time?.slice(0, 10) || "—";
-          const gainClass = gainColour(trade.profit_loss, "text-emerald-500", "text-rose-500");
+          const gainClass = gainColour(trade.profit_loss, "text-positive", "text-negative");
           const isLong = trade.direction.toLowerCase() === "buy" || trade.direction.toLowerCase() === "long";
           // An open lot's price is its last close or nothing: never its entry price (#1494).
           const targetPx = activeTab === "closed" ? trade.exit_price ?? 0 : trade.current_price ?? null;
@@ -517,7 +517,7 @@ export function ClosedTradesTable({
                 activeTab === "closed"
                   ? t.exit_time ? t.exit_time.slice(0, 10) : "—"
                   : t.entry_time ? t.entry_time.slice(0, 10) : "—";
-              const gainClass = gainColour(t.profit_loss, "text-emerald-400", "text-rose-400");
+              const gainClass = gainColour(t.profit_loss, "text-positive", "text-negative");
               const isLong =
                 t.direction.toLowerCase() === "buy" ||
                 t.direction.toLowerCase() === "long";
@@ -581,10 +581,10 @@ export function ClosedTradesTable({
                   </WorkspaceTableCell>
                   {activeTab === "closed" ? (
                     <>
-                      <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-rose-400/80">
+                      <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-negative">
                         {t.mae != null ? signedMoney(-Math.abs(t.mae)) : "—"}
                       </WorkspaceTableCell>
-                      <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-emerald-400/80">
+                      <WorkspaceTableCell className="px-2 py-1 text-right font-mono text-[10px] tabular-nums text-positive">
                         {t.mfe != null ? signedMoney(t.mfe) : "—"}
                       </WorkspaceTableCell>
                     </>
@@ -595,7 +595,7 @@ export function ClosedTradesTable({
                         {heldFor(t.duration)}
                       </span>
                     ) : (
-                      <span className="inline-block rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
+                      <span className="inline-block rounded border border-line bg-surface-sunk px-1.5 py-0.5 text-[9px] font-bold text-ink-muted">
                         ACTIVE OPEN
                       </span>
                     )}

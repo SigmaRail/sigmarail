@@ -121,11 +121,11 @@ export const getStrengthColor = (strength: PasswordStrength): string => {
     case 'weak':
       return 'bg-destructive';
     case 'fair':
-      return 'bg-amber-500';
+      return 'bg-caution';
     case 'good':
       return 'bg-blue-500';
     case 'strong':
-      return 'bg-green-500';
+      return 'bg-positive';
   }
 };
 

@@ -15,7 +15,7 @@ export const PageHeadline = ({ hasBackButton = false, header, subheader, ...prop
     <>
       <div {...props}>
         {hasBackButton ? <BackButton className="float-right" /> : null}
-        <H3 className="text-lg font-medium">{header}</H3>
+        <H3 className="text-lg font-semibold">{header}</H3>
 
         {subheader && (
           <Paragraph firstChildMargin={false} className="text-muted-foreground text-sm">

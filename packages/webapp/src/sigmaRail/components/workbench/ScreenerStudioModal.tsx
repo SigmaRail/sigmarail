@@ -102,7 +102,7 @@ export function ScreenerStudioModal({
         <div className="flex items-center justify-between border-b border-line bg-surface-raised px-4 py-2.5 shadow-sm">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
-              <span className="text-base font-bold text-ink">
+              <span className="text-base font-semibold text-heading">
                 Screener Studio & Universe Lab
               </span>
               <span className="rounded bg-accent/15 px-2 py-0.5 font-mono text-[10.5px] font-bold text-accent-ink">

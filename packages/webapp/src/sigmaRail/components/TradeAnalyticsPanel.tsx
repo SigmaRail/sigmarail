@@ -92,7 +92,7 @@ export function TradeAnalyticsPanel({
           <div className="text-[10px] text-ink-muted">{EXPECTANCY_LABEL}</div>
           <div
             data-testid="expectancy-value"
-            className={`mt-0.5 text-[14px] font-bold tabular-nums ${stats.expectancy < 0 ? "text-rose-400" : "text-emerald-400"}`}
+            className={`mt-0.5 text-[14px] font-bold tabular-nums ${stats.expectancy < 0 ? "text-negative" : "text-positive"}`}
           >
             {expectancyWords(stats.expectancy)}
           </div>
@@ -101,18 +101,18 @@ export function TradeAnalyticsPanel({
         <div className="rounded border border-line bg-surface px-3 py-2">
           <div className="text-[10px] text-ink-muted">Average closed-trade win / loss, before fees</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">{gain(stats.average_profit)}</span>
+            <span className="text-positive">{gain(stats.average_profit)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-rose-400">{loss(stats.average_loss)}</span>
+            <span className="text-negative">{loss(stats.average_loss)}</span>
           </div>
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
           <div className="text-[10px] text-ink-muted">Largest win / loss</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">{gain(stats.largest_profit)}</span>
+            <span className="text-positive">{gain(stats.largest_profit)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-rose-400">{loss(stats.largest_loss)}</span>
+            <span className="text-negative">{loss(stats.largest_loss)}</span>
           </div>
         </div>
 
@@ -130,18 +130,18 @@ export function TradeAnalyticsPanel({
         >
           <div className="text-[10px] text-ink-muted">Longest streaks</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-emerald-400">{streakWords(stats.max_consecutive_wins, "won")}</span>
+            <span className="text-positive">{streakWords(stats.max_consecutive_wins, "won")}</span>
             <span className="text-ink-faint"> · </span>
-            <span className="text-rose-400">{streakWords(stats.max_consecutive_losses, "lost")}</span>
+            <span className="text-negative">{streakWords(stats.max_consecutive_losses, "lost")}</span>
           </div>
         </div>
 
         <div className="rounded border border-line bg-surface px-3 py-2">
           <div className="text-[10px] text-ink-muted">Average worst / best while open</div>
           <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-ink">
-            <span className="text-rose-400">{loss(stats.average_mae)}</span>
+            <span className="text-negative">{loss(stats.average_mae)}</span>
             <span className="text-ink-faint"> / </span>
-            <span className="text-emerald-400">{gain(stats.average_mfe)}</span>
+            <span className="text-positive">{gain(stats.average_mfe)}</span>
           </div>
         </div>
       </div>
@@ -151,7 +151,7 @@ export function TradeAnalyticsPanel({
         <div className="rounded border border-line bg-surface p-3">
           <div className="flex items-center justify-between">
             <div>
-              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink">
+              <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
                 How far each trade went against you and for you
               </h4>
               <p className="text-[10px] text-ink-faint">
@@ -161,7 +161,7 @@ export function TradeAnalyticsPanel({
             {hoveredTrade ? (
               <div className="rounded border border-line bg-surface-sunk px-2.5 py-1 text-[11px] font-mono">
                 <span className="font-bold text-ink">{hoveredTrade.symbol}</span> ·{" "}
-                <span className={hoveredTrade.profit_loss >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                <span className={hoveredTrade.profit_loss >= 0 ? "text-positive" : "text-negative"}>
                   {formatMoney(hoveredTrade.profit_loss, { digits: 2, sign: "always" })} ({formatPercent(hoveredTrade.return_pct, { sign: "always" })})
                 </span>{" "}
                 · worst {formatPercent(hoveredTrade.mae_pct, { sign: "always" })} · best {formatPercent(hoveredTrade.mfe_pct, { sign: "always" })}
@@ -251,8 +251,8 @@ export function TradeAnalyticsPanel({
                     r={isHovered ? 5 : 3}
                     className={`cursor-pointer transition-all ${
                       t.is_win
-                        ? "fill-emerald-400/80 stroke-emerald-600 hover:fill-emerald-300"
-                        : "fill-rose-400/80 stroke-rose-600 hover:fill-rose-300"
+                        ? "fill-positive/80 stroke-positive hover:fill-positive"
+                        : "fill-negative/80 stroke-negative hover:fill-negative"
                     }`}
                     strokeWidth={isHovered ? 2 : 0.5}
                     onMouseEnter={() => setHoveredTrade(t)}

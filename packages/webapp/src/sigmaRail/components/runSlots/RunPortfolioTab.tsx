@@ -30,7 +30,7 @@ function PortfolioSession({ row }: { row: SlotRow }) {
   const targets = Object.entries(allocation?.targets ?? {}).sort((a, b) => b[1] - a[1]);
   return (
     <section data-testid="portfolio-session" aria-label={`Portfolio on ${row.session}`} className="space-y-2 rounded border border-line bg-surface px-3 py-2">
-      <h4 className="text-[12px] font-semibold text-ink">Portfolio on {formatDate(row.session)}</h4>
+      <h4 className="text-[12px] font-semibold text-heading">Portfolio on {formatDate(row.session)}</h4>
       {row.skipped != null ? <p className="text-ink-muted">The session decided nothing: {skipReasonWords(row.skipped, "backtest")}.</p> : null}
       {row.skipped == null && !allocation ? <p className="text-ink-muted">No allocation was recorded this session.</p> : null}
       {limits.length ? (

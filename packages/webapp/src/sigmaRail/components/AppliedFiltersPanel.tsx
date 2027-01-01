@@ -41,7 +41,7 @@ export function AppliedFiltersPanel({
     <div className="flex max-h-[45%] min-h-0 flex-col border-b border-line">
       <div className="flex shrink-0 items-center justify-between border-b border-line px-3 py-2">
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+          <div className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Applied filters
           </div>
           <div className="text-[11px] text-ink-muted">

@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 
 /**
  * Status badge styling aligned with /management/documents list (DocumentStatusBadge).
- * Uses same color pattern: bg-*-100 text-*-700 dark:bg-*-900/40 dark:text-*-300
+ * Completed, failed and partly completed use the shared positive, negative and caution colors.
  */
 const BACKUP_STATUS_CONFIG: Record<
   string,
@@ -13,12 +13,12 @@ const BACKUP_STATUS_CONFIG: Record<
   COMPLETED: {
     label: 'Completed',
     icon: CheckCircle2,
-    color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
+    color: 'bg-positive-soft text-positive',
   },
   FAILED: {
     label: 'Failed',
     icon: AlertCircle,
-    color: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300',
+    color: 'bg-negative-soft text-negative',
   },
   PROCESSING: {
     label: 'Processing',
@@ -28,7 +28,7 @@ const BACKUP_STATUS_CONFIG: Record<
   PARTIALLY_COMPLETED: {
     label: 'Partially completed',
     icon: CheckCircle2,
-    color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+    color: 'bg-caution-soft text-caution',
   },
 };
 

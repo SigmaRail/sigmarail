@@ -11,6 +11,7 @@ export const commonQueryCurrentUserFragment = gql(/* GraphQL */ `
     lastName
     language
     appearance
+    themePreset
     roles
     avatar
     otpVerified
