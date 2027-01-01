@@ -230,7 +230,7 @@ export function BacktestRunSetupDialog({
         className="fixed left-4 right-[23rem] top-16 z-40 mx-auto max-h-[calc(100dvh-5rem)] max-w-xl overflow-y-auto rounded-lg border border-line bg-surface p-4 shadow-xl"
       >
         <Learnable topic={formTopic} id="backtest-form">
-          <h2 id="backtest-setup-inline-title" className="mb-3 text-base font-semibold text-ink">New backtest</h2>
+          <h2 id="backtest-setup-inline-title" className="mb-3 text-base font-semibold text-heading">New backtest</h2>
         </Learnable>
         {body}
       </section>

@@ -74,7 +74,7 @@ export function FilterTreeSlotEditor({ filters, fields, onChange }: FilterTreeSl
   return (
     <div className="space-y-2">
       {refusal && (
-        <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10.5px] text-amber-200">
+        <div className="rounded border border-caution/40 bg-caution-soft px-2 py-1 text-[10.5px] text-caution">
           {refusal}
         </div>
       )}

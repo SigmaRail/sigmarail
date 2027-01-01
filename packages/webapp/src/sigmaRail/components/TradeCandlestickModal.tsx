@@ -541,7 +541,7 @@ export function TradeCandlestickModal({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-raised px-5 py-3.5 pr-12">
           <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <DialogTitle className="font-mono text-lg font-bold text-ink">
+              <DialogTitle className="font-mono text-lg">
                 {trade.symbol}
               </DialogTitle>
               <span
@@ -561,8 +561,8 @@ export function TradeCandlestickModal({
                 <span
                   className={`rounded px-2 py-0.5 font-mono text-[11px] font-bold ${
                     trade.is_win
-                      ? "bg-emerald-500/20 text-emerald-400"
-                      : "bg-rose-500/20 text-rose-400"
+                      ? "bg-positive-soft text-positive"
+                      : "bg-negative-soft text-negative"
                   }`}
                 >
                   {trade.is_win ? "WIN" : "LOSS"}
@@ -613,7 +613,7 @@ export function TradeCandlestickModal({
               className="flex items-center gap-1.5 font-mono text-xs"
             >
               {copiedLink ? (
-                <span className="text-emerald-400 font-bold">✓ Copied</span>
+                <span className="text-positive font-bold">✓ Copied</span>
               ) : (
                 <>
                   <span>🔗</span>
@@ -681,7 +681,7 @@ export function TradeCandlestickModal({
             <p className="font-mono font-semibold text-danger">
               {trade.mae != null ? formatCurrency(-Math.abs(trade.mae)) : MISSING}
             </p>
-            <span className="font-mono text-[9.5px] text-danger/80">
+            <span className="font-mono text-[9.5px] text-danger">
               {/* A share of what the position cost: MAE is the whole position's dollars, not a share's. */}
               {trade.mae != null && cost > 0 ? formatPct(-Math.abs(trade.mae) / cost) : MISSING}
             </span>
@@ -692,14 +692,14 @@ export function TradeCandlestickModal({
             <p className="font-mono font-semibold text-accent">
               {trade.mfe != null ? formatCurrency(Math.max(0, trade.mfe)) : MISSING}
             </p>
-            <span className="font-mono text-[9.5px] text-accent/80">
+            <span className="font-mono text-[9.5px] text-accent">
               {trade.mfe != null && cost > 0 ? formatPct(Math.max(0, trade.mfe) / cost) : MISSING}
             </span>
           </div>
         </div>
         {showCampaign ? (
           <section data-testid="campaign-details" aria-label={`Whole ${trade.symbol} campaign`} className="border-b border-line/60 px-5 py-2.5 text-[11px]">
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-faint">
+            <h3 className="mb-1 text-[12px] uppercase tracking-wide font-semibold text-heading">
               Whole {trade.symbol} campaign: every fill, of which this trade is one part
             </h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
@@ -792,7 +792,7 @@ export function TradeCandlestickModal({
 
         {/* Notice for Mock / Synthetic Price Divergence */}
         {candles.length > 0 && entryLevel != null && (entryLevel < Math.min(...candles.map(c => c.low)) * 0.85 || entryLevel > Math.max(...candles.map(c => c.high)) * 1.15) ? (
-          <div className="mx-5 mt-2 rounded border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+          <div className="mx-5 mt-2 rounded border border-caution/40 bg-caution-soft px-3 py-1.5 text-[11px] text-caution">
             <span className="font-semibold">⚠️ Synthetic Test Record:</span> This trade record is from an earlier simulated/mock sweep with test prices ({atPrice(entryLevel)} → {atPrice(exitLevel)}) that differ from the market's daily prices ({atPrice(Math.min(...candles.map(c => c.low)))}–{atPrice(Math.max(...candles.map(c => c.high)))}). Real backtests fill at those daily prices.
           </div>
         ) : null}
@@ -828,8 +828,8 @@ export function TradeCandlestickModal({
                   <span
                     className={
                       activeCandle.close >= activeCandle.open
-                        ? "text-emerald-400 font-semibold"
-                        : "text-rose-400 font-semibold"
+                        ? "text-positive font-semibold"
+                        : "text-negative font-semibold"
                     }
                   >
                     {formatPct((activeCandle.close - activeCandle.open) / activeCandle.open)}
@@ -838,8 +838,8 @@ export function TradeCandlestickModal({
                     <span
                       className={`inline-flex items-center gap-1.5 rounded px-2.5 py-0.5 font-bold ${
                         hoverGainLoss.dollars >= 0
-                          ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                          : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
+                          ? "bg-positive-soft text-positive border border-positive/40"
+                          : "bg-negative-soft text-negative border border-negative/40"
                       }`}
                     >
                       <span>{hoverGainLoss.label}</span>

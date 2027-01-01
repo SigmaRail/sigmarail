@@ -355,7 +355,7 @@ export function AlphaMeasuresPanel({ document, onChange, fields }: Props) {
 
   return (
     <div className="space-y-3 rounded-lg border border-line bg-surface p-3">
-      <h3 className="border-b border-line/60 pb-2 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+      <h3 className="border-b border-line/60 pb-2 text-[12px] uppercase tracking-wider font-semibold text-heading">
         Measures
       </h3>
 

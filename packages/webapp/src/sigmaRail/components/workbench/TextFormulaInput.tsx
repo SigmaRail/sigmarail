@@ -315,7 +315,7 @@ export function TextFormulaInput({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-2xl max-h-[85vh] overflow-hidden rounded-xl border border-line bg-surface-sunk flex flex-col">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <h3 className="text-[12px] font-bold text-ink">Manage Formula Presets</h3>
+              <h3 className="text-[12px] font-semibold text-heading">Manage Formula Presets</h3>
               <button
                 type="button"
                 onClick={() => { setShowManageDialog(false); setEditingPreset(null); }}
@@ -327,7 +327,7 @@ export function TextFormulaInput({
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {/* Add/Edit Form */}
               <div className="border border-line/60 rounded-lg p-4 space-y-3">
-                <h4 className="text-[11px] font-bold text-ink">{editingPreset ? "Edit Preset" : "Add New Preset"}</h4>
+                <h4 className="text-[12px] font-semibold text-heading">{editingPreset ? "Edit Preset" : "Add New Preset"}</h4>
                 <div className="space-y-2">
                   <div>
                     <label className="block text-[10px] font-bold text-ink-muted mb-1">Label</label>
@@ -423,7 +423,7 @@ export function TextFormulaInput({
 
               {/* Presets List */}
               <div className="space-y-2">
-                <h4 className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">Your Presets</h4>
+                <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Your Presets</h4>
                 <div className="divide-y divide-line/40">
                   {presets.map((p) => (
                     <div
@@ -466,7 +466,7 @@ export function TextFormulaInput({
                                   console.error("Failed to delete preset:", e);
                                 }
                               }}
-                              className="rounded border border-amber-500/50 bg-surface p-1.5 text-[10px] text-amber-500 hover:bg-amber-500/10"
+                              className="rounded border border-negative/40 bg-surface p-1.5 text-[10px] text-negative hover:bg-negative-soft"
                               title="Delete"
                             >
                               🗑️
@@ -497,8 +497,8 @@ export function TextFormulaInput({
         className={cn(
           "rounded border px-2.5 py-1.5 text-[10.5px] font-mono flex items-center justify-between gap-2 transition-all",
           validation.valid
-            ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-500"
-            : "border-amber-500/30 bg-amber-500/5 text-amber-500"
+            ? "border-positive/40 bg-positive-soft text-positive"
+            : "border-caution/40 bg-caution-soft text-caution"
         )}
       >
         <div className="truncate">

@@ -204,7 +204,7 @@ function RunListItem({
           ) : null}
           {run.revision_stale ? (
             <span
-              className="rounded bg-amber-500/15 px-1 py-0.2 text-[8.5px] text-amber-400 border border-amber-500/30"
+              className="rounded bg-caution-soft px-1 py-0.2 text-[8.5px] text-caution border border-caution/40"
               title={`Ran an earlier version of the strategy than the one saved now (version ids ${String(run.ir_content_hash ?? "")} and ${String(run.spec_ir_content_hash ?? "")}).`}
             >
               ⚠ older version
@@ -222,7 +222,7 @@ function RunListItem({
           <MeasureRow testIdPrefix="run" measures={measures} className="mt-1 text-[10.5px]" />
         ) : headline ? (
           <div
-            className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-rose-400" : "text-ink"}`}
+            className={`mt-1 truncate text-[10.5px] ${isFailed ? "text-negative" : "text-ink"}`}
             title={headline}
           >
             {headline}
@@ -267,10 +267,10 @@ function RunListItem({
 const CHOOSE = "choose";
 
 const RUN_STATUS_STYLE: Record<string, string> = {
-  done: "border-emerald-500/40 text-emerald-500",
+  done: "border-positive/40 text-positive",
   running: "border-sky-500/40 text-sky-500",
-  pending: "border-amber-500/40 text-amber-500",
-  failed: "border-rose-500/40 text-rose-500",
+  pending: "border-caution/40 text-caution",
+  failed: "border-negative/40 text-negative",
   cancelled: "border-line text-ink-muted",
 };
 
@@ -512,7 +512,7 @@ function ReportPanel({
     <div className="flex min-h-0 flex-1 flex-col p-4">
       {/* Header Info */}
       <div className="mb-4">
-        <h2 data-testid="report-strategy-name" className="text-base font-semibold text-ink">
+        <h2 data-testid="report-strategy-name" className="text-base font-semibold text-heading">
           {run?.spec_title || strategyTitle || "Strategy not recorded"}
         </h2>
         {run && runMeasures(run) ? (
@@ -609,9 +609,9 @@ function ReportPanel({
       </div>
 
       {zeroOrders ? (
-        <Card className="mb-4 space-y-1 border-amber-500/30 bg-amber-50/50 px-3 py-2.5 shadow-none dark:bg-amber-950/20">
+        <Card className="mb-4 space-y-1 border-caution/40 bg-caution-soft px-3 py-2.5 shadow-none">
           <Badge variant="warning" className="w-fit">No orders recorded</Badge>
-          <p className="mt-1 text-[11px] text-warn/90">
+          <p className="mt-1 text-[11px] text-warn">
             Check that the market data service is available and the universe returned rows for the backtest window.
           </p>
         </Card>
@@ -719,7 +719,7 @@ function ReportPanel({
           {/* Execution Orders */}
           {ordersQuery.data && ordersQuery.data.count > 0 ? (
             <section className="mb-4">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+              <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
                 Orders ({orderRows.length})
               </h3>
               {ordersQuery.data.truncated ? (
@@ -844,7 +844,7 @@ function ReportPanel({
           <section className="mb-4 space-y-3">
             <Card className="space-y-3.5 p-3.5 shadow-none">
               <div className="flex items-center justify-between">
-                <h3 className="text-[12px] font-bold text-ink">
+                <h3 className="text-[12px] font-semibold text-heading">
                   Point-in-Time Day Scrubber
                 </h3>
                 <span className="font-mono text-[11px] text-accent font-semibold">
@@ -872,7 +872,7 @@ function ReportPanel({
                   </div>
                   <div>
                     <span className="text-[9.5px] text-ink-faint block uppercase font-bold">Portfolio Equity</span>
-                    <span className="font-mono font-bold text-emerald-400">
+                    <span className="font-mono font-bold text-ink">
                       {activeSnapshot.equity != null ? `$${Number(activeSnapshot.equity).toLocaleString()}` : "—"}
                     </span>
                   </div>
@@ -905,7 +905,7 @@ function ReportPanel({
 
       {highlights.length > 0 ? (
         <section className="mb-4">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+          <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Highlights
           </h3>
           <ul className="mt-2 space-y-1">
@@ -920,7 +920,7 @@ function ReportPanel({
 
       {readerWarnings.length > 0 ? (
         <section className="mb-4">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-warn">
+          <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Warnings
           </h3>
           <ul className="mt-2 space-y-1">
@@ -951,7 +951,7 @@ function ReportPanel({
           ) : null}
           {report.provenance ? (
             <section className="mt-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Where this run came from</h3>
+              <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Where this run came from</h3>
               <dl className="mt-2 grid grid-cols-1 gap-1.5 text-[12px] sm:grid-cols-2">
                 {Object.entries(report.provenance)
                   .filter(([, v]) => v != null && v !== "")
@@ -966,7 +966,7 @@ function ReportPanel({
           ) : null}
           {artifactsQuery.data && artifactsQuery.data.count > 0 ? (
             <section className="mt-3">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+              <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
                 Artifacts
               </h3>
               <ul className="mt-2 space-y-1">
@@ -1512,7 +1512,7 @@ function RunsTab({
                 <Card className="max-w-lg space-y-3 p-6 text-left shadow-none">
                   <div className="flex items-center justify-center gap-2">
                     <Badge variant="destructive">Failed</Badge>
-                    <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
+                    <h3 className="text-base font-semibold text-heading">Backtest run</h3>
                   </div>
                   {(() => {
                     const failed = runs.find((r) => r.run_id === selectedRunId);
@@ -1527,7 +1527,7 @@ function RunsTab({
                           <div className="mt-2 space-y-1 rounded border border-line bg-surface p-3 font-mono text-[11px]">
                             <div>Run ID: {selectedRunId}</div>
                             {words.details ? (
-                              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-rose-300">{words.details}</pre>
+                              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-negative">{words.details}</pre>
                             ) : (
                               <div>No error message was recorded.</div>
                             )}
@@ -1560,7 +1560,7 @@ function RunsTab({
                 <Card data-testid="run-in-progress" className="max-w-lg space-y-3 p-6 text-left shadow-none">
                   <div className="flex items-center justify-center gap-2">
                     <Badge variant="info">{runStatusWord(selectedRunStatus)}</Badge>
-                    <h3 className="text-base font-semibold text-foreground">Backtest run</h3>
+                    <h3 className="text-base font-semibold text-heading">Backtest run</h3>
                   </div>
                   {selectedRun && runProgressLine(selectedRun) ? (
                     <p data-testid="run-in-progress-phase" className="mt-2 text-center text-[13px] font-medium text-ink">

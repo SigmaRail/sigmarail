@@ -59,7 +59,7 @@ export function LeftRail({
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-line bg-surface-raised">
       <div className="border-b border-line px-3 py-2">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        <div className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Screen library
         </div>
         <div className="mt-0.5 text-[11px] text-ink-muted">
@@ -256,7 +256,7 @@ export function LeftRail({
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+    <div className="px-2 pb-1 pt-1 text-[12px] uppercase tracking-wider font-semibold text-heading">
       {children}
     </div>
   );

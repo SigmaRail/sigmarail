@@ -257,7 +257,7 @@ export function FilterChipBar({
           {linterWarnings.map((w) => (
             <div
               key={w.id}
-              className="flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-300"
+              className="flex items-center justify-between gap-2 rounded-md border border-caution/40 bg-caution-soft px-2.5 py-1 text-[10px] text-caution"
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-xs flex-shrink-0">!</span>
@@ -269,7 +269,7 @@ export function FilterChipBar({
                   onClick={w.quickFix.action}
                   variant="outline"
                   size="sm"
-                  className="h-auto flex-shrink-0 border-amber-500/40 bg-amber-500/20 px-2 py-0.5 text-[9.5px] font-semibold text-amber-200 hover:bg-amber-500/30 hover:text-amber-100"
+                  className="h-auto flex-shrink-0 border-caution/40 bg-surface px-2 py-0.5 text-[9.5px] font-semibold text-caution hover:bg-caution-soft hover:text-caution"
                 >
                   Quick Fix: {w.quickFix.label}
                 </Button>

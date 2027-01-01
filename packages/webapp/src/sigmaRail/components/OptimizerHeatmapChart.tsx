@@ -18,27 +18,27 @@ function getCellColor(metric: MetricChoice, val: number | null | undefined): str
   if (val == null) return "bg-surface-raised border-line text-ink-faint";
 
   if (metric === "sharpe") {
-    if (val >= 2.5) return "bg-emerald-500/80 text-white font-bold border-emerald-400";
-    if (val >= 1.8) return "bg-emerald-600/60 text-emerald-100 font-semibold border-emerald-500/50";
-    if (val >= 1.2) return "bg-emerald-700/40 text-emerald-200 border-emerald-600/40";
-    if (val >= 0.5) return "bg-emerald-900/30 text-emerald-300 border-emerald-800/30";
+    if (val >= 2.5) return "bg-positive text-background font-bold border-positive";
+    if (val >= 1.8) return "bg-positive-soft text-positive font-semibold border-positive";
+    if (val >= 1.2) return "bg-positive-soft text-positive border-positive/40";
+    if (val >= 0.5) return "bg-positive-soft text-positive border-positive/40";
     if (val >= 0) return "bg-surface-raised text-ink-muted border-line";
-    return "bg-rose-950/40 text-rose-300 border-rose-800/40";
+    return "bg-negative-soft text-negative border-negative/40";
   }
 
   if (metric === "return") {
-    if (val >= 0.3) return "bg-emerald-500/80 text-white font-bold border-emerald-400";
-    if (val >= 0.15) return "bg-emerald-600/60 text-emerald-100 font-semibold border-emerald-500/50";
-    if (val >= 0.05) return "bg-emerald-700/40 text-emerald-200 border-emerald-600/40";
+    if (val >= 0.3) return "bg-positive text-background font-bold border-positive";
+    if (val >= 0.15) return "bg-positive-soft text-positive font-semibold border-positive";
+    if (val >= 0.05) return "bg-positive-soft text-positive border-positive/40";
     if (val >= 0) return "bg-surface-raised text-ink-muted border-line";
-    return "bg-rose-900/50 text-rose-200 border-rose-700/50";
+    return "bg-negative-soft text-negative border-negative/40";
   }
 
   // Drawdown (lower is better)
-  if (val <= 0.04) return "bg-emerald-600/60 text-emerald-100 font-semibold border-emerald-500/50";
-  if (val <= 0.08) return "bg-emerald-800/40 text-emerald-200 border-emerald-700/30";
-  if (val <= 0.15) return "bg-amber-900/40 text-amber-200 border-amber-700/40";
-  return "bg-rose-900/60 text-rose-200 font-bold border-rose-700/60";
+  if (val <= 0.04) return "bg-positive-soft text-positive font-semibold border-positive";
+  if (val <= 0.08) return "bg-positive-soft text-positive border-positive/40";
+  if (val <= 0.15) return "bg-caution-soft text-caution border-caution/40";
+  return "bg-negative-soft text-negative font-bold border-negative/40";
 }
 
 function formatVal(metric: MetricChoice, val: number | null | undefined): string {
@@ -71,7 +71,7 @@ export function OptimizerHeatmapChart({
     <div className="rounded border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
         <div>
-          <h3 className="text-[13px] font-semibold text-ink">
+          <h3 className="text-[13px] font-semibold text-heading">
             2D Hyperparameter Response Heatmap
           </h3>
           <p className="text-[11px] text-ink-muted">
@@ -160,10 +160,10 @@ export function OptimizerHeatmapChart({
       <div className="mt-3 flex items-center justify-between text-[10.5px] text-ink-muted border-t border-line/60 pt-2.5">
         <div className="flex items-center gap-2">
           <span>Scale:</span>
-          <span className="inline-block h-2.5 w-6 rounded bg-rose-900/50" />
+          <span className="inline-block h-2.5 w-6 rounded bg-negative-soft" />
           <span>Lower / Risk</span>
-          <span className="inline-block h-2.5 w-6 rounded bg-emerald-700/50" />
-          <span className="inline-block h-2.5 w-6 rounded bg-emerald-500/80" />
+          <span className="inline-block h-2.5 w-6 rounded bg-positive-soft" />
+          <span className="inline-block h-2.5 w-6 rounded bg-positive" />
           <span>Optimal / Peak</span>
         </div>
         <span className="font-mono text-[10px] text-ink-faint">

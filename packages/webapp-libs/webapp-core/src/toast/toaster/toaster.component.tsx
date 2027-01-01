@@ -19,15 +19,15 @@ const variantIcons: Record<ToastVariant, ToastIconConfig> = {
   },
   success: {
     icon: CheckCircle2,
-    className: 'text-green-600 dark:text-green-400',
+    className: 'text-positive',
   },
   destructive: {
     icon: AlertCircle,
-    className: 'text-red-600 dark:text-red-400',
+    className: 'text-negative',
   },
   warning: {
     icon: AlertTriangle,
-    className: 'text-amber-600 dark:text-amber-400',
+    className: 'text-caution',
   },
   info: {
     icon: Info,
@@ -37,23 +37,17 @@ const variantIcons: Record<ToastVariant, ToastIconConfig> = {
 
 const variantStyles: Record<ToastVariant, string> = {
   default: 'bg-background border border-border',
-  success:
-    'border-l-4 border-l-green-500 border-y border-r border-green-200 bg-green-50 text-green-900 dark:border-green-800 dark:bg-green-950/50 dark:text-green-100',
-  destructive:
-    'border-l-4 border-l-destructive border-y border-r border-red-200 bg-red-50 text-red-900 dark:border-red-800 dark:bg-red-950/50 dark:text-red-100',
-  warning:
-    'border-l-4 border-l-amber-500 border-y border-r border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100',
+  success: 'border-l-4 border-l-positive border-y border-r border-positive/40 bg-positive-soft text-foreground',
+  destructive: 'border-l-4 border-l-negative border-y border-r border-negative/40 bg-negative-soft text-foreground',
+  warning: 'border-l-4 border-l-caution border-y border-r border-caution/40 bg-caution-soft text-foreground',
   info: 'border-l-4 border-l-blue-500 border-y border-r border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-100',
 };
 
 const closeButtonStyles: Record<ToastVariant, string> = {
   default: 'text-muted-foreground hover:text-foreground hover:bg-muted focus:ring-ring',
-  success:
-    'text-green-600 hover:text-green-700 hover:bg-green-100 focus:ring-green-500 dark:text-green-400 dark:hover:text-green-300 dark:hover:bg-green-900',
-  destructive:
-    'text-red-600 hover:text-red-700 hover:bg-red-100 focus:ring-red-500 dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900',
-  warning:
-    'text-amber-600 hover:text-amber-700 hover:bg-amber-100 focus:ring-amber-500 dark:text-amber-400 dark:hover:text-amber-300 dark:hover:bg-amber-900',
+  success: 'text-positive hover:bg-positive/10 focus:ring-positive',
+  destructive: 'text-negative hover:bg-negative/10 focus:ring-negative',
+  warning: 'text-caution hover:bg-caution/10 focus:ring-caution',
   info: 'text-blue-600 hover:text-blue-700 hover:bg-blue-100 focus:ring-blue-500 dark:text-blue-400 dark:hover:text-blue-300 dark:hover:bg-blue-900',
 };
 
@@ -102,7 +96,7 @@ function ToastItem({
       aria-live="polite"
       className={cn(
         // Base styles
-        'relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg py-4 px-4 pr-10 shadow-lg',
+        'relative flex w-full items-center justify-between gap-3 overflow-hidden rounded-lg px-4 py-4 pr-10 shadow-lg',
         // Variant styles
         variantStyles[variant]
       )}
@@ -121,8 +115,8 @@ function ToastItem({
       }}
     >
       <div className="flex items-start gap-3">
-        <IconComponent className={cn('h-5 w-5 shrink-0 mt-0.5', iconConfig.className)} aria-hidden="true" />
-        <div className="grid gap-1 min-w-0">
+        <IconComponent className={cn('mt-0.5 h-5 w-5 shrink-0', iconConfig.className)} aria-hidden="true" />
+        <div className="grid min-w-0 gap-1">
           {title && <div className="text-sm font-semibold">{title}</div>}
           {description && <div className="text-sm opacity-90">{description}</div>}
         </div>
@@ -170,17 +164,20 @@ export function Toaster() {
     defaultMessage: 'Something went wrong.',
   });
 
-  const triggerExit = useCallback((id: number) => {
-    setExitingToasts((prev) => new Set(prev).add(id));
-    setTimeout(() => {
-      hideToast(id);
-      setExitingToasts((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }, EXIT_ANIMATION_DURATION);
-  }, [hideToast]);
+  const triggerExit = useCallback(
+    (id: number) => {
+      setExitingToasts((prev) => new Set(prev).add(id));
+      setTimeout(() => {
+        hideToast(id);
+        setExitingToasts((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }, EXIT_ANIMATION_DURATION);
+    },
+    [hideToast]
+  );
 
   // Handle auto-dismiss with pause on hover
   useEffect(() => {
@@ -280,22 +277,19 @@ export function Toaster() {
     <div
       ref={containerRef}
       data-testid="toaster"
-      className="fixed bottom-0 right-0 z-[100] flex flex-col p-4 w-full sm:max-w-[420px] pointer-events-none"
+      className="pointer-events-none fixed bottom-0 right-0 z-[100] flex w-full flex-col p-4 sm:max-w-[420px]"
     >
       {/* 
         Inner wrapper handles hover - pointer-events-auto so gaps between 
         toasts also trigger hover (prevents flickering when moving between toasts)
       */}
-      <div 
-        className="relative pointer-events-auto"
+      <div
+        className="pointer-events-auto relative"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
         {/* Toast list - use CSS to handle stacking */}
-        <div
-          className="flex flex-col transition-all duration-300 ease-out"
-          style={{ gap: shouldStack ? 0 : 8 }}
-        >
+        <div className="flex flex-col transition-all duration-300 ease-out" style={{ gap: shouldStack ? 0 : 8 }}>
           {toasts.map((toast, index) => {
             const { id, title, variant = 'default', action } = toast;
             let { description } = toast;
@@ -305,7 +299,7 @@ export function Toaster() {
             }
 
             const isExiting = exitingToasts.has(id);
-            
+
             // Calculate stacking - only for visible toasts when collapsed
             const isHidden = !isExpanded && index >= MAX_VISIBLE_TOASTS;
             const stackIndex = shouldStack ? Math.min(index, MAX_VISIBLE_TOASTS - 1) : 0;
@@ -346,10 +340,10 @@ export function Toaster() {
         {!isExpanded && hiddenCount > 0 && (
           <div
             className={cn(
-              'absolute -top-2 left-1/2 -translate-x-1/2 z-[200]',
-              'px-2.5 py-0.5 text-xs font-medium rounded-full',
+              'absolute -top-2 left-1/2 z-[200] -translate-x-1/2',
+              'rounded-full px-2.5 py-0.5 text-xs font-medium',
               'bg-primary text-primary-foreground shadow-md',
-              'transition-all duration-200 pointer-events-auto cursor-default',
+              'pointer-events-auto cursor-default transition-all duration-200',
               'animate-in fade-in-0 zoom-in-95'
             )}
           >

@@ -343,7 +343,7 @@ export function StageBlock({
   return (
     <div className={`rounded border p-3 ${STAGE_MODE_COLORS[mode]}`}>
       {isSecondaryBlend ? (
-        <div className="mb-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-100/90 leading-tight">
+        <div className="mb-2 rounded border border-caution/40 bg-caution-soft px-2 py-1.5 text-[10px] text-caution leading-tight">
           Secondary blend — does not drive Champion shortlist. Rank is <code className="font-mono">screens_hit</code> → tie-break (ORDER BY from Measures Insight ✓). Factors frozen under{" "}
           <code className="font-mono">gate_combine=count</code>.
         </div>

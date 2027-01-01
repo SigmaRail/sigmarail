@@ -96,7 +96,7 @@ export function AlphaInsightsPanel({ document, onPatchBinding }: Props) {
   return (
     <div className="space-y-3 rounded-lg border border-line bg-surface p-3">
       <div className="flex items-center justify-between border-b border-line/60 pb-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+        <span className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Insights
         </span>
         <span className="font-mono text-[10px] text-ink-faint">Insight.Price ← measure lookup</span>
@@ -109,7 +109,7 @@ export function AlphaInsightsPanel({ document, onPatchBinding }: Props) {
       </p>
 
       <div className="space-y-2">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+        <div className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Insight.Price properties
         </div>
 

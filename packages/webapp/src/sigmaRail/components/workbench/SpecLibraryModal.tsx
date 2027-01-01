@@ -246,7 +246,7 @@ export function SpecLibraryModal({
               📚
             </div>
             <div className="min-w-0">
-              <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-bold text-ink">
+              <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
                 Strategies
                 {chSpecsQuery.data ? (
                   <span
@@ -403,11 +403,11 @@ export function SpecLibraryModal({
                           </span>
                         ) : null}
                         {spec.schema_status === "v3" ? (
-                          <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-400">
+                          <span className="rounded border border-positive/40 bg-positive-soft px-1.5 py-0.5 text-[9.5px] font-medium text-positive">
                             Version 3
                           </span>
                         ) : (
-                          <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-medium text-amber-400">
+                          <span className="rounded border border-caution/40 bg-caution-soft px-1.5 py-0.5 text-[9.5px] font-medium text-caution">
                             {spec.catalog_template_id ? "Older template · read-only" : "Older strategy · read-only"}
                           </span>
                         )}
@@ -416,7 +416,7 @@ export function SpecLibraryModal({
                       {/* The full name, wrapped: never cut off (issue #471). */}
                       <h3
                         data-testid="library-row-name"
-                        className="font-semibold text-[13.5px] leading-snug text-ink [overflow-wrap:anywhere] group-hover:text-accent transition-colors"
+                        className="text-[13.5px] leading-snug [overflow-wrap:anywhere] group-hover:text-accent transition-colors font-semibold text-heading"
                       >
                         {spec.title}
                       </h3>
@@ -435,7 +435,7 @@ export function SpecLibraryModal({
                         <div className="mb-3" />
                       )}
                       {blocked ? (
-                        <p data-testid="legacy-reason" className="mb-3 rounded border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-[11px] text-amber-400">
+                        <p data-testid="legacy-reason" className="mb-3 rounded border border-caution/40 bg-caution-soft px-2 py-1 text-[11px] text-caution">
                           {blocked}
                         </p>
                       ) : null}

@@ -123,7 +123,7 @@ export function MultiRunCompareView({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-[14px] font-bold text-ink">Compare {runs.length} runs</h2>
+            <h2 className="text-[14px] font-semibold text-heading">Compare {runs.length} runs</h2>
           </div>
           <p className="mt-0.5 text-[11px] text-ink-muted">
             Each run's equity from the same start, and its results side by side.
@@ -142,7 +142,7 @@ export function MultiRunCompareView({
       ) : null}
 
       <Card className="p-3.5 shadow-none" data-testid="compare-differences">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">What differs</h4>
+        <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">What differs</h4>
         {differences.length === 0 ? (
           <p className="mt-2 text-[12px] text-ink-muted">Same strategy, revision, timing, period, starting capital and costs.</p>
         ) : (
@@ -168,7 +168,7 @@ export function MultiRunCompareView({
 
       {/* Side-by-Side Comparative Scorecard Table */}
       <Card className="p-3.5 shadow-none">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+        <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Results
         </h4>
 
@@ -271,7 +271,7 @@ export function MultiRunCompareView({
                   const isBest = r.metrics.total_return != null && r.metrics.total_return === bests.maxRet;
                   return (
                     <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 font-bold tabular-nums ${
-                      isBest ? "text-emerald-400 bg-emerald-500/10" : r.metrics.total_return && r.metrics.total_return >= 0 ? "text-emerald-300" : "text-rose-400"
+                      isBest ? "text-positive bg-positive-soft" : r.metrics.total_return && r.metrics.total_return >= 0 ? "text-positive" : "text-negative"
                     }`}>
                       {formatMeasure("total_return", r.metrics.total_return)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
@@ -318,7 +318,7 @@ export function MultiRunCompareView({
                 {runs.map((r) => {
                   const isBest = r.metrics.max_drawdown != null && Math.abs(r.metrics.max_drawdown) === bests.minDd;
                   return (
-                    <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-warn"}`}>
+                    <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-positive bg-positive-soft" : "text-warn"}`}>
                       {formatMeasure("max_drawdown", r.metrics.max_drawdown)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
@@ -331,7 +331,7 @@ export function MultiRunCompareView({
                 {runs.map((r) => {
                   const isBest = r.metrics.win_rate != null && r.metrics.win_rate === bests.maxWinRate;
                   return (
-                    <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-emerald-400 bg-emerald-500/10" : "text-ink"}`}>
+                    <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${isBest ? "font-bold text-positive bg-positive-soft" : "text-ink"}`}>
                       {formatMeasure("win_rate", r.metrics.win_rate)} {isBest ? "★" : ""}
                     </WorkspaceTableCell>
                   );
@@ -352,7 +352,7 @@ export function MultiRunCompareView({
               <WorkspaceTableRow className="hover:bg-surface-sunk/40">
                 <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">{EXPECTANCY_LABEL}</WorkspaceTableCell>
                 {runs.map((r) => (
-                  <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${(r.metrics.expectancy ?? 0) < 0 ? "text-rose-400" : "text-emerald-400"}`}>
+                  <WorkspaceTableCell key={r.run_id} className={`px-3 py-1.5 tabular-nums ${(r.metrics.expectancy ?? 0) < 0 ? "text-negative" : "text-positive"}`}>
                     {r.metrics.expectancy != null ? expectancyWords(r.metrics.expectancy) : "—"}
                   </WorkspaceTableCell>
                 ))}
@@ -383,9 +383,9 @@ export function MultiRunCompareView({
                 <WorkspaceTableCell className="px-3 py-1.5 font-sans font-medium text-ink-muted">Max Win / Loss Streak</WorkspaceTableCell>
                 {runs.map((r) => (
                   <WorkspaceTableCell key={r.run_id} className="px-3 py-1.5 tabular-nums text-ink">
-                    <span className="text-emerald-400">{r.metrics.max_consecutive_wins ?? "—"}W</span>
+                    <span className="text-positive">{r.metrics.max_consecutive_wins ?? "—"}W</span>
                     <span className="text-ink-faint"> · </span>
-                    <span className="text-rose-400">{r.metrics.max_consecutive_losses ?? "—"}L</span>
+                    <span className="text-negative">{r.metrics.max_consecutive_losses ?? "—"}L</span>
                   </WorkspaceTableCell>
                 ))}
               </WorkspaceTableRow>

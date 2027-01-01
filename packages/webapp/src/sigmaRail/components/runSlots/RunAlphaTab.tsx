@@ -51,7 +51,7 @@ function AlphaSession({ row }: { row: SlotRow }) {
   const traces = row.traces ?? [];
   return (
     <section data-testid="alpha-session" aria-label={`Alpha on ${row.session}`} className="space-y-1 rounded border border-line bg-surface px-3 py-2 text-[12px]">
-      <h4 className="text-[12px] font-semibold text-ink">
+      <h4 className="text-[12px] font-semibold text-heading">
         Alpha on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {formatDate(row.data_through)}</span> : null}
       </h4>

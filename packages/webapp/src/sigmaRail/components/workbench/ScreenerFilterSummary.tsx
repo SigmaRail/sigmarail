@@ -87,7 +87,7 @@ export function ScreenerFilterSummary({
     <section className="min-w-0 border-b border-line bg-surface">
       <div className="flex min-w-0 items-start gap-2 px-3 py-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">
+          <div className="flex items-center gap-1.5 text-[12px] uppercase tracking-wide font-semibold text-heading">
             <span>Filters</span>
             <span className="font-mono tabular-nums">{count}</span>
           </div>

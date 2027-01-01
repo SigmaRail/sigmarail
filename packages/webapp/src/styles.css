@@ -225,6 +225,15 @@
       'rlig' 1,
       'calt' 1;
   }
+  /* A heading with no colour of its own takes the theme's (#1691). */
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply text-heading;
+  }
 }
 
 ::-webkit-scrollbar {

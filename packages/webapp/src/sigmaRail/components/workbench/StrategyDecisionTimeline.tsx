@@ -59,7 +59,7 @@ export function StrategyDecisionTimeline({
   return (
     <section className="border-b border-line bg-surface px-3 py-3 sm:px-4" aria-label="Strategy decision timeline">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold text-ink">Strategy decisions</h2>
+        <h2 className="text-xs font-semibold text-heading">Strategy decisions</h2>
         <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-ink-muted">
           <span>{sourceLabel}</span>
           {strategyHash ? <IdBadge kind="version" id={strategyHash} /> : <span>version not recorded</span>}

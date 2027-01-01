@@ -18,11 +18,11 @@ export const ToastClose = React.forwardRef<
         // Default variant
         'text-muted-foreground hover:text-foreground hover:bg-muted focus:ring-ring',
         // Success variant
-        'group-[.success]:text-green-600 group-[.success]:hover:text-green-700 group-[.success]:hover:bg-green-100 group-[.success]:focus:ring-green-500 dark:group-[.success]:text-green-400 dark:group-[.success]:hover:text-green-300 dark:group-[.success]:hover:bg-green-900',
+        'group-[.success]:text-positive group-[.success]:hover:bg-positive/10 group-[.success]:focus:ring-positive',
         // Destructive variant
-        'group-[.destructive]:text-red-600 group-[.destructive]:hover:text-red-700 group-[.destructive]:hover:bg-red-100 group-[.destructive]:focus:ring-red-500 dark:group-[.destructive]:text-red-400 dark:group-[.destructive]:hover:text-red-300 dark:group-[.destructive]:hover:bg-red-900',
+        'group-[.destructive]:text-negative group-[.destructive]:hover:bg-negative/10 group-[.destructive]:focus:ring-negative',
         // Warning variant
-        'group-[.warning]:text-amber-600 group-[.warning]:hover:text-amber-700 group-[.warning]:hover:bg-amber-100 group-[.warning]:focus:ring-amber-500 dark:group-[.warning]:text-amber-400 dark:group-[.warning]:hover:text-amber-300 dark:group-[.warning]:hover:bg-amber-900',
+        'group-[.warning]:text-caution group-[.warning]:hover:bg-caution/10 group-[.warning]:focus:ring-caution',
         // Info variant
         'group-[.info]:text-blue-600 group-[.info]:hover:text-blue-700 group-[.info]:hover:bg-blue-100 group-[.info]:focus:ring-blue-500 dark:group-[.info]:text-blue-400 dark:group-[.info]:hover:text-blue-300 dark:group-[.info]:hover:bg-blue-900',
         className

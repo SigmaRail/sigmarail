@@ -404,7 +404,7 @@ export function TradeDecisionsPanel({
   return (
     <section className="border-b border-line bg-surface px-3 py-3 sm:px-4" aria-label="Why this trade" data-testid="trade-decisions">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-xs font-semibold text-ink">Why this trade</h2>
+        <h2 className="text-xs font-semibold text-heading">Why this trade</h2>
         <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-ink-muted">
           <span>Recorded backtest decisions</span>
           {strategyHash ? <IdBadge kind="version" id={strategyHash} /> : <span>version not recorded</span>}
@@ -434,7 +434,7 @@ export function TradeDecisionsPanel({
       {view ? (
         <div className="mt-3" data-testid="trade-session-list">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-xs font-semibold text-ink">
+            <h2 className="text-xs font-semibold text-heading">
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 text-left hover:underline max-lg:min-h-11"

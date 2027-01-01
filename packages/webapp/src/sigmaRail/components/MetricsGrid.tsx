@@ -30,7 +30,7 @@ export function MetricsGrid({ report }: { report: BacktestReport }) {
   if (entries.length === 0) return null;
   return (
     <section className="mb-4">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Metrics</h3>
+      <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Metrics</h3>
       {terms == null ? (
         <PanelState size="inline" testId="metrics-state" status={{ kind: "loading", what: "the metrics" }} />
       ) : (

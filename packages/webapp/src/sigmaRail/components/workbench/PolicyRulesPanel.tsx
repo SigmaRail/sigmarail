@@ -115,7 +115,7 @@ export function PolicyRulesPanel({ rules, fields, onChange }: Props) {
   return (
     <div className="space-y-3 rounded-lg border border-line bg-surface p-3.5 shadow-sm">
       <div className="flex items-center justify-between border-b border-line pb-2">
-        <h4 className="text-[12.5px] font-bold text-ink">Gates &amp; scale</h4>
+        <h4 className="text-[12.5px] font-semibold text-heading">Gates &amp; scale</h4>
         <span className="font-mono text-[10px] text-ink-muted">policy_rules SSOT</span>
       </div>
       <p className="text-[10px] text-ink-muted leading-tight">

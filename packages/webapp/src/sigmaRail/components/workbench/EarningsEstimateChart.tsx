@@ -139,7 +139,7 @@ function SingleForecastPane({
   return (
     <div className="flex flex-col flex-1 rounded border border-line bg-surface-sunk/40 p-2.5">
       <div className="flex items-center justify-between pb-1.5 border-b border-line/60">
-        <span className="text-xs font-bold text-ink uppercase tracking-wide">{title}</span>
+        <span className="text-xs uppercase tracking-wide font-semibold text-heading">{title}</span>
         <span className="text-[10px] text-ink-muted">{unitLabel}</span>
       </div>
 
@@ -427,7 +427,7 @@ export function EarningsEstimateChart({
       {/* Header with Title, Period Switcher, and Legend */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 mb-2 border-b border-line">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold text-ink">
+          <span className="text-sm font-semibold text-heading">
             {ticker} Forecasts & Estimates Accuracy
           </span>
           {asOfDate && (
@@ -442,19 +442,19 @@ export function EarningsEstimateChart({
           <div className="flex items-center gap-1.5">
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-sky-600 border border-white" />
             <span className="text-ink">Reported</span>
-            <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 border border-white" />
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-positive border border-white" />
             <span className="text-ink">Beat</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="inline-block w-2.5 h-2.5 rounded-full border-2 border-sky-400 bg-surface" />
             <span className="text-ink-muted">Estimate</span>
-            <span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 border border-white" />
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-negative border border-white" />
             <span className="text-ink">Miss</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-emerald-400 font-bold">▲ Beat</span>
+            <span className="text-positive font-bold">▲ Beat</span>
             <span className="text-ink-muted">/</span>
-            <span className="text-rose-400 font-bold">▼ Miss</span>
+            <span className="text-negative font-bold">▼ Miss</span>
             <span className="inline-block w-2.5 h-2.5 rounded-full bg-zinc-400 border border-white" />
             <span className="text-ink-muted">Reported</span>
           </div>
@@ -545,9 +545,9 @@ export function EarningsEstimateChart({
                   className={cn(
                     "rounded px-1.5 py-0.2 text-[9.5px] font-bold",
                     activeRevPoint.surprisePct > 0
-                      ? "bg-emerald-500/15 text-emerald-400"
+                      ? "bg-positive-soft text-positive"
                       : activeRevPoint.surprisePct < 0
-                      ? "bg-rose-500/15 text-rose-400"
+                      ? "bg-negative-soft text-negative"
                       : "text-ink-muted"
                   )}
                 >
@@ -572,9 +572,9 @@ export function EarningsEstimateChart({
                   className={cn(
                     "rounded px-1.5 py-0.2 text-[9.5px] font-bold",
                     activeEpsPoint.surprisePct > 0
-                      ? "bg-emerald-500/15 text-emerald-400"
+                      ? "bg-positive-soft text-positive"
                       : activeEpsPoint.surprisePct < 0
-                      ? "bg-rose-500/15 text-rose-400"
+                      ? "bg-negative-soft text-negative"
                       : "text-ink-muted"
                   )}
                 >

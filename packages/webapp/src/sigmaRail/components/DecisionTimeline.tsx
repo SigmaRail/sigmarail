@@ -67,7 +67,7 @@ function Entry({
       <p className="text-ink">{entry.text}</p>
       <Cites cites={entry.cites} />
       {named.length ? (
-        <ul className="space-y-1 border-l-2 border-amber-400 pl-2" aria-label="How paper differs from the backtest">
+        <ul className="space-y-1 border-l-2 border-caution/40 pl-2" aria-label="How paper differs from the backtest">
           {named.map((difference) => {
             // Each difference is told in full once, at its own step; elsewhere a line points there.
             const home = difference.step !== stepId ? steps.get(difference.step) : undefined;
@@ -79,7 +79,7 @@ function Entry({
               </li>
             ) : (
               <li key={difference.id} data-testid="timeline-difference" className="text-ink">
-                <span className="font-semibold text-amber-700 dark:text-amber-300">Differs: </span>
+                <span className="font-semibold text-caution">Differs: </span>
                 {difference.summary ? (
                   <>
                     {difference.summary}
@@ -174,7 +174,7 @@ export function DecisionTimelineView({
       </summary>
       <div className="mt-2 space-y-3">
         {paper && !paper.available ? (
-          <p data-testid="timeline-paper-unavailable" className="rounded border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <p data-testid="timeline-paper-unavailable" className="rounded border border-caution/40 bg-caution-soft px-2 py-1.5 text-[11px] text-caution">
             {paper.text} <Cites cites={paper.cites} />
           </p>
         ) : null}
@@ -202,7 +202,7 @@ export function DecisionTimelineView({
         <ol className="space-y-3">
           {timeline.steps.map((step, index) => (
             <li key={step.id} data-testid={`timeline-step-${step.id}`} className="space-y-1.5">
-              <h4 className="text-[12px] font-semibold text-ink">
+              <h4 className="text-[12px] font-semibold text-heading">
                 {index + 1}. {step.title}
               </h4>
               {step.slots?.length ? <div className="text-[11px] text-ink-muted">{step.slots.join(" → ")}</div> : null}

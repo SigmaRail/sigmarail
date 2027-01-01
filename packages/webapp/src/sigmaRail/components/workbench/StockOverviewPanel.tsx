@@ -43,7 +43,7 @@ function metric(label: string, value: string) {
 }
 
 function growthClass(value: number | null | undefined): string {
-  return value == null ? "text-ink-muted" : value > 0 ? "text-emerald-500" : value < 0 ? "text-rose-500" : "text-ink";
+  return value == null ? "text-ink-muted" : value > 0 ? "text-positive" : value < 0 ? "text-negative" : "text-ink";
 }
 
 export function StockOverviewPanel({
@@ -82,28 +82,28 @@ export function StockOverviewPanel({
   return (
     <aside className="stock-overview-container min-w-0 border-y border-line bg-surface text-xs font-mono">
       <section aria-labelledby={`${headingId}-overview`} className="px-3 py-3 sm:px-4">
-        <h2 id={`${headingId}-overview`} className="mb-3 text-sm font-bold text-ink">Overview</h2>
+        <h2 id={`${headingId}-overview`} className="mb-3 text-sm font-semibold text-heading">Overview</h2>
         <div className="stock-overview-grid min-w-0 gap-x-6 gap-y-4">
           <div className="min-w-0">
             <div className="mb-1 flex min-w-0 items-center justify-between gap-2">
-              <h3 className="truncate text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Trading</h3>
+              <h3 className="truncate text-[12px] uppercase tracking-wide font-semibold text-heading">Trading</h3>
               {symbol ? <BookmarkButton ticker={symbol} /> : null}
             </div>
             <div className="min-w-0">
               {metric("Price", formatMoney(close, { digits: 2 }))}
-              <div className={change === null ? "" : change > 0 ? "text-emerald-500" : change < 0 ? "text-rose-500" : ""}>
+              <div className={change === null ? "" : change > 0 ? "text-positive" : change < 0 ? "text-negative" : ""}>
                 {metric("5-day change", formatPercent(change, { sign: "always" }))}
               </div>
               {metric("Avg volume (50d)", formatVolume(valueOf(kpis, "avg_vol_50d")))}
               {metric("Market cap", formatMarketCap(valueOf(kpis, "marketcap")))}
-              <div className={off52wHigh === null ? "" : off52wHigh < 0 ? "text-rose-500" : "text-emerald-500"}>
+              <div className={off52wHigh === null ? "" : off52wHigh < 0 ? "text-negative" : "text-positive"}>
                 {metric("From 52-week high", pctChange(off52wHigh))}
               </div>
               {metric("ATR", pctLevel(valueOf(kpis, "atr_14_pct")))}
             </div>
           </div>
           <div>
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Ratings</h3>
+            <h3 className="mb-1 text-[12px] uppercase tracking-wide font-semibold text-heading">Ratings</h3>
             <div className="min-w-0">
               {metric("RS", valueOf(kpis, "rs_rating")?.toFixed(0) ?? "—")}
               {metric("Technical", valueOf(kpis, "technical_rating")?.toFixed(0) ?? "—")}
@@ -114,7 +114,7 @@ export function StockOverviewPanel({
             </div>
           </div>
           <div>
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Company metrics</h3>
+            <h3 className="mb-1 text-[12px] uppercase tracking-wide font-semibold text-heading">Company metrics</h3>
             <div className="min-w-0">
               {fundamentals.map(([label, value]) => <div key={label}>{metric(label, value)}</div>)}
             </div>
@@ -123,7 +123,7 @@ export function StockOverviewPanel({
       </section>
 
       {showYearlyEarnings ? <section aria-labelledby={`${headingId}-yearly`} className="border-t border-line px-3 py-3 sm:px-4">
-        <h2 id={`${headingId}-yearly`} className="mb-1.5 text-xs font-bold text-ink">Yearly earnings</h2>
+        <h2 id={`${headingId}-yearly`} className="mb-1.5 text-xs font-semibold text-heading">Yearly earnings</h2>
         {annual.length === 0 ? (
           <p className="py-2 text-ink-muted">No annual series</p>
         ) : (

@@ -53,7 +53,7 @@ export function ActiveBacktestBanner({
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
             <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent" />
           </span>
-          <h3 className="text-[12px] font-bold text-ink">
+          <h3 className="text-[12px] font-semibold text-heading">
             Runs in progress ({activeJobs.length})
           </h3>
         </div>

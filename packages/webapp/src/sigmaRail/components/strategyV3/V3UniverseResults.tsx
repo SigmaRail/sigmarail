@@ -376,7 +376,7 @@ export function V3UniverseResults({
   const shownSession = session || (noSession ? null : asOf);
 
   const sessionHeading = (
-    <h3 data-testid="v3-universe-session" className={cn("text-xs font-semibold text-ink", !pageSession && "mr-auto")}>
+    <h3 data-testid="v3-universe-session" className={cn("text-xs font-semibold text-heading", !pageSession && "mr-auto")}>
       {shownSession ? `Query rows on ${longDate(shownSession)}` : "Query rows"}
       {pinnedDate ? <span className="font-normal text-ink-muted"> (picked)</span> : null}
     </h3>
@@ -431,7 +431,7 @@ export function V3UniverseResults({
         }
         return (
           <section aria-label="Membership over time" data-testid="v3-universe-membership" className="min-w-0 space-y-1.5">
-            <h3 className="text-xs font-semibold">Membership over time</h3>
+            <h3 className="text-xs font-semibold text-heading">Membership over time</h3>
             {chart}
             {/* With an empty sort key no preview is asked for, so an earlier one's note is not about this query (#1436). */}
             {showAfterRules && !emptySortKey ? (

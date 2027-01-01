@@ -13,7 +13,7 @@ describe('Badge: Component', () => {
     render(<Badge variant="success">Success</Badge>);
     const badge = screen.getByText('Success');
     expect(badge).toBeInTheDocument();
-    expect(badge).toHaveClass('bg-green-100');
+    expect(badge).toHaveClass('bg-positive-soft', 'text-positive');
   });
 
   it('should render with destructive variant', async () => {
@@ -27,7 +27,7 @@ describe('Badge: Component', () => {
     render(<Badge variant="warning">Warning</Badge>);
     const badge = screen.getByText('Warning');
     expect(badge).toBeInTheDocument();
-    expect(badge).toHaveClass('bg-amber-100');
+    expect(badge).toHaveClass('bg-caution-soft', 'text-caution');
   });
 
   it('should render with info variant', async () => {

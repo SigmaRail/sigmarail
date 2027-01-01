@@ -395,7 +395,7 @@ describe("a screen that looks back over past sessions", () => {
     const { user } = open(backwards(), { diagnostics: check });
     await pick(user, STAGE_2);
     const problem = screen.getByText(problemOf(STAGE_2));
-    expect(problem.closest(".border-l-amber-700")).toHaveTextContent(`${problemOf(STAGE_2)} Go to Universe`);
+    expect(problem.closest(".border-l-caution")).toHaveTextContent(`${problemOf(STAGE_2)} Go to Universe`);
     expect(screen.getByText(`Added ${STAGE_2} to Universe.`)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Go to Universe" }));
     expect(tabNamed(/^Universe/)).toHaveAttribute("aria-selected", "true");
