@@ -29,6 +29,7 @@ TABLES = {
     "market_stock_daily": "219-schema-market_stock_daily.sql",
     "screener_core_daily": None,
     "daily_total_return": None,
+    "daily_price_sequence": "06-schema-daily_price-sequence.sql",
 }
 ASK = """query($tenantId: ID!, $asOfDate: String!, $level: String!, $weeks: Int) {
   sigmarailMarketRotation(tenantId: $tenantId, asOfDate: $asOfDate, level: $level, weeks: $weeks)
@@ -52,6 +53,8 @@ def add(server):  # noqa: F811
     client = clickhouse_connect.get_client(host="127.0.0.1", port=server, username="default", database="rotation")
     for table, file in TABLES.items():
         client.command(create(table, file))
+    calendar = [[date(2024, 6, 13) - timedelta(days=n), 200 - n] for n in range(200)]
+    client.insert("daily_price_sequence", calendar, column_names=["date", "trade_day_num"])
 
     def add(table, *rows):
         columns = list(dict.fromkeys(name for row in rows for name in row))

@@ -11313,8 +11313,8 @@
         },
         {
           "name": "leaders",
-          "type": "UInt32",
-          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.",
+          "type": "Nullable(UInt32)",
+          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
           "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
           "classification": "sharadar_derived",
           "lineage_roots": [
@@ -11329,7 +11329,7 @@
         },
         {
           "name": "below_sma50d",
-          "type": "UInt32",
+          "type": "Nullable(UInt32)",
           "comment": "How many leaders did not close above their 50-day average",
           "id": "sigmarail.field.market_leaders_daily.below_sma50d.below_sma50d",
           "classification": "sharadar_derived",
@@ -11345,7 +11345,7 @@
         },
         {
           "name": "near_ema21d",
-          "type": "UInt32",
+          "type": "Nullable(UInt32)",
           "comment": "How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it",
           "id": "sigmarail.field.market_leaders_daily.near_ema21d.near_ema21d",
           "classification": "sharadar_derived",
@@ -11361,7 +11361,7 @@
         },
         {
           "name": "trending",
-          "type": "UInt32",
+          "type": "Nullable(UInt32)",
           "comment": "How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average",
           "id": "sigmarail.field.market_leaders_daily.trending.trending",
           "classification": "sharadar_derived",
@@ -11377,7 +11377,7 @@
         },
         {
           "name": "extended",
-          "type": "UInt32",
+          "type": "Nullable(UInt32)",
           "comment": "How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average",
           "id": "sigmarail.field.market_leaders_daily.extended.extended",
           "classification": "sharadar_derived",
@@ -11394,7 +11394,7 @@
         {
           "name": "leaders_20d_ago",
           "type": "Nullable(UInt32)",
-          "comment": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.",
+          "comment": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
           "id": "sigmarail.field.market_leaders_daily.leaders_20d_ago.leaders_20d_ago",
           "classification": "sharadar_derived",
           "lineage_roots": [

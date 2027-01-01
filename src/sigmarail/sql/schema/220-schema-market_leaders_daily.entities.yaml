@@ -14,7 +14,7 @@ entities:
   kind: concept
   title: Leading stocks
   unit: count
-  definition: 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.'
+  definition: 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating or dollar volume is known.'
   binds:
     column: leaders
     table: market_leaders_daily
@@ -59,7 +59,7 @@ entities:
   kind: concept
   title: Leaders 20 sessions earlier
   unit: count
-  definition: How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.
+  definition: How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.
   binds:
     column: leaders_20d_ago
     table: market_leaders_daily

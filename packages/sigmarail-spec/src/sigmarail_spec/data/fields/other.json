@@ -15096,7 +15096,7 @@
       "name": "below_sma50d",
       "sql": "market_leaders_daily.below_sma50d",
       "table": "market_leaders_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "build_id",
@@ -15157,7 +15157,7 @@
       "name": "extended",
       "sql": "market_leaders_daily.extended",
       "table": "market_leaders_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "held_sma50d",
@@ -15208,7 +15208,7 @@
     },
     {
       "column": "leaders",
-      "description": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.",
+      "description": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
       "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
       "lineage_roots": [
         "actions",
@@ -15220,7 +15220,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.",
+        "definition": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
         "id": "sigmarail.mart.market_leaders_daily.leaders",
         "kind": "concept",
         "title": "Leading stocks",
@@ -15229,11 +15229,11 @@
       "name": "leaders",
       "sql": "market_leaders_daily.leaders",
       "table": "market_leaders_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "leaders_20d_ago",
-      "description": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.",
+      "description": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
       "id": "sigmarail.field.market_leaders_daily.leaders_20d_ago.leaders_20d_ago",
       "lineage_roots": [
         "actions",
@@ -15245,7 +15245,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.",
+        "definition": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
         "id": "sigmarail.mart.market_leaders_daily.leaders_20d_ago",
         "kind": "concept",
         "title": "Leaders 20 sessions earlier",
@@ -15279,7 +15279,7 @@
       "name": "near_ema21d",
       "sql": "market_leaders_daily.near_ema21d",
       "table": "market_leaders_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "trending",
@@ -15304,7 +15304,7 @@
       "name": "trending",
       "sql": "market_leaders_daily.trending",
       "table": "market_leaders_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "allocation_fraction",

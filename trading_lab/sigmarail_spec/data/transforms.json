@@ -5864,7 +5864,7 @@
       },
       "source_list_verified_by_sigmarail_generator": true,
       "sql_file": "src/sigmarail/sql/schema/220-schema-market_leaders_daily.sql",
-      "sql_sha256": "9a59ba6dcb2f9d488e931f043fe5b2790e551729b38627cca33d19baedde9fe8",
+      "sql_sha256": "641ac5817df0cdf29a29e9d037afba4f93fd88f4477dda8f0562924779d54c6f",
       "target": "market_leaders_daily",
       "view": "xform_market_leaders_daily"
     }

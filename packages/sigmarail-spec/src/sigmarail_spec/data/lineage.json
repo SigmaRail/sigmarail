@@ -11497,7 +11497,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.",
+          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating or dollar volume is known.",
           "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -11509,7 +11509,7 @@
             "tickers"
           ],
           "name": "leaders",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -11525,7 +11525,7 @@
             "tickers"
           ],
           "name": "below_sma50d",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -11541,7 +11541,7 @@
             "tickers"
           ],
           "name": "near_ema21d",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -11557,7 +11557,7 @@
             "tickers"
           ],
           "name": "trending",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -11573,11 +11573,11 @@
             "tickers"
           ],
           "name": "extended",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.",
+          "comment": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
           "id": "sigmarail.field.market_leaders_daily.leaders_20d_ago.leaders_20d_ago",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [

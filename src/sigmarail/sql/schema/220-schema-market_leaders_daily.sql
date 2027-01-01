@@ -5,12 +5,12 @@
 CREATE TABLE IF NOT EXISTS market_leaders_daily
 (
     `date` Date COMMENT 'Trading date',
-    `leaders` UInt32 COMMENT 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted.',
-    `below_sma50d` UInt32 COMMENT 'How many leaders did not close above their 50-day average',
-    `near_ema21d` UInt32 COMMENT 'How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it',
-    `trending` UInt32 COMMENT 'How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average',
-    `extended` UInt32 COMMENT 'How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average',
-    `leaders_20d_ago` Nullable(UInt32) COMMENT 'How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier.',
+    `leaders` Nullable(UInt32) COMMENT 'How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock''s rating or dollar volume is known.',
+    `below_sma50d` Nullable(UInt32) COMMENT 'How many leaders did not close above their 50-day average',
+    `near_ema21d` Nullable(UInt32) COMMENT 'How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it',
+    `trending` Nullable(UInt32) COMMENT 'How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average',
+    `extended` Nullable(UInt32) COMMENT 'How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average',
+    `leaders_20d_ago` Nullable(UInt32) COMMENT 'How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session''s leaders are unknown.',
     `held_sma50d` Nullable(UInt32) COMMENT 'How many of the leaders of 20 sessions earlier closed above their 50-day average on this session, whether or not they still lead',
     `lastupdated` DateTime('America/New_York') DEFAULT now() COMMENT 'When the row was written; the version of the row',
     `build_id` UInt64 DEFAULT 0 COMMENT 'Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate',
@@ -69,8 +69,10 @@ prices AS (
     FROM screener_split_prices_daily FINAL
     WHERE date >= (SELECT min(date) FROM sessions) AND date <= toDate({chunk_end_date:String})
 ),
-leading AS (
+-- Each member with its rating and dollar volume, and where it stands.
+placed AS (
     SELECT m.n AS n, m.date AS date, m.permaticker AS permaticker,
+           c.rs_rating AS rs_rating, p.adv20_dollar AS adv20_dollar,
            multiIf(p.above IS NULL, NULL,
                    p.above = 0, 'below_sma50d',
                    p.distance IS NULL, NULL,
@@ -84,27 +86,41 @@ leading AS (
         FROM screener_core_daily FINAL
         WHERE date >= (SELECT min(date) FROM sessions) AND date <= toDate({chunk_end_date:String})
     ) AS c ON c.permaticker = m.permaticker AND c.date = m.date
-    WHERE c.rs_rating >= 90 AND p.adv20_dollar >= 100000000
+),
+-- The leaders, both those counted on a session and those followed 20 sessions later.
+leading AS (
+    SELECT n, permaticker, state
+    FROM placed
+    WHERE rs_rating >= 90 AND adv20_dollar >= 100000000 AND state IS NOT NULL
+),
+-- The sessions on which a leader could be told: with no rating or no dollar volume known, the counts are unknown.
+rated AS (
+    SELECT n
+    FROM placed
+    GROUP BY n
+    HAVING countIf(rs_rating IS NOT NULL AND adv20_dollar IS NOT NULL) > 0
 ),
 counted AS (
-    SELECT date,
-           toUInt32(countIf(state IS NOT NULL)) AS leaders,
-           toUInt32(countIf(state = 'below_sma50d')) AS below_sma50d,
-           toUInt32(countIf(state = 'near_ema21d')) AS near_ema21d,
-           toUInt32(countIf(state = 'trending')) AS trending,
-           toUInt32(countIf(state = 'extended')) AS extended
-    FROM leading
-    GROUP BY date
+    SELECT r.n AS n,
+           toNullable(toUInt32(countIf(l.state != ''))) AS leaders,
+           toNullable(toUInt32(countIf(l.state = 'below_sma50d'))) AS below_sma50d,
+           toNullable(toUInt32(countIf(l.state = 'near_ema21d'))) AS near_ema21d,
+           toNullable(toUInt32(countIf(l.state = 'trending'))) AS trending,
+           toNullable(toUInt32(countIf(l.state = 'extended'))) AS extended
+    FROM rated AS r
+    LEFT JOIN leading AS l ON l.n = r.n
+    GROUP BY n
 ),
 -- The leaders of 20 sessions earlier, on this session's prices.
 followed AS (
-    SELECT s.date AS date,
-           toUInt32(countIf(p.above IS NOT NULL)) AS leaders_20d_ago,
-           toUInt32(countIf(p.above = 1)) AS held_sma50d
+    SELECT s.n AS n,
+           toNullable(toUInt32(countIf(p.above IS NOT NULL))) AS leaders_20d_ago,
+           toNullable(toUInt32(countIf(p.above = 1))) AS held_sma50d
     FROM sessions AS s
-    INNER JOIN leading AS l ON l.n = s.n - 20
-    INNER JOIN prices AS p ON p.permaticker = l.permaticker AND p.date = s.date
-    GROUP BY date
+    INNER JOIN rated AS r ON r.n = s.n - 20
+    LEFT JOIN leading AS l ON l.n = r.n
+    LEFT JOIN prices AS p ON p.permaticker = l.permaticker AND p.date = s.date
+    GROUP BY n
 )
 SELECT
     s.date AS date,
@@ -113,12 +129,12 @@ SELECT
     c.near_ema21d AS near_ema21d,
     c.trending AS trending,
     c.extended AS extended,
-    if(s.n > 20, f.leaders_20d_ago, NULL) AS leaders_20d_ago,
-    if(s.n > 20, f.held_sma50d, NULL) AS held_sma50d,
+    f.leaders_20d_ago AS leaders_20d_ago,
+    f.held_sma50d AS held_sma50d,
     now() AS lastupdated
 FROM sessions AS s
-LEFT JOIN counted AS c ON c.date = s.date
-LEFT JOIN followed AS f ON f.date = s.date
+LEFT JOIN counted AS c ON c.n = s.n
+LEFT JOIN followed AS f ON f.n = s.n
 WHERE s.date >= toDate({chunk_start_date:String})
   -- A session whose prices are not loaded has no row, rather than a row of no leaders.
   AND s.date IN (SELECT date FROM prices);

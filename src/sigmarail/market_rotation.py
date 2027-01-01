@@ -1,9 +1,10 @@
 """Rotation of the market's sectors, industries or stocks over many weeks (ADR 0164).
 
 :func:`market_rotation` reads stored rows only, from ``market_group_daily`` and ``market_stock_daily``. The
-session is the latest stored one on or before the date asked for, and the sessions shown are every fifth one
-back from it, so each row's two lists line up with ``sessions``. A figure that is stored unknown, or a
-session on which the group or stock has no row, is ``None``.
+session is the latest stored one on or before the date asked for. The sessions shown are every fifth one of the
+trading calendar back from it, stored or not, so a gap in the stored rows never makes two weeks look adjacent.
+Each row's two lists line up with ``sessions``. A figure that is stored unknown, or a session on which the
+group or stock has no row, is ``None``.
 
 The rows are the groups with at least five members, or the broad-market stocks, of that session. A stock also
 carries its figures of that session, with its leader state worked out as ``market_leaders_daily`` counts it.
@@ -11,8 +12,10 @@ carries its figures of that session, with its leader state worked out as ``marke
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
+
+from .condition_counts import calendar_sessions
 
 LEVELS = ("sector", "industry", "stock")
 MAX_WEEKS = 28
@@ -59,7 +62,7 @@ WHERE g.level = {level:String} AND g.date = {as_of:Date} AND g.member_count >= {
 ORDER BY id
 """
 _STOCKS = """
-SELECT s.permaticker AS id, s.ticker AS ticker, if(c.company_name = '', s.ticker, c.company_name) AS name,
+SELECT s.permaticker AS id, s.ticker AS ticker, if(ifNull(c.company_name, '') = '', s.ticker, c.company_name) AS name,
        s.sector AS sector, s.industry AS industry, CAST(NULL, 'Nullable(UInt32)') AS member_count,
        s.rs_rating AS rs_rating, s.average_dollar_volume_20d AS average_dollar_volume_20d,
        s.ema21d_distance_atr AS ema21d_distance_atr, s.above_sma50d AS above_sma50d, r.total_return AS total_return
@@ -75,6 +78,14 @@ ORDER BY ticker, id
 """
 
 
+def _every_fifth_session(client: Any, as_of: date, weeks: int) -> list[date]:
+    """``as_of`` and every fifth trading session before it, ``weeks`` in all, oldest first."""
+    back = (weeks - 1) * SESSIONS_IN_A_WEEK
+    # Twice as many days as sessions, and ten more, is always enough: weekends and holidays are under a third.
+    earlier = calendar_sessions(as_of - timedelta(days=2 * back + 10), as_of - timedelta(days=1), client=client)
+    return [*earlier, as_of][::-1][: back + 1 : SESSIONS_IN_A_WEEK][::-1]
+
+
 def market_rotation(client: Any, *, as_of_date: date, level: str, weeks: int = MAX_WEEKS) -> dict[str, Any]:
     """The rotation figures of every group or stock of ``level``, on every fifth session back from the latest."""
     if level not in LEVELS:
@@ -87,11 +98,11 @@ def market_rotation(client: Any, *, as_of_date: date, level: str, weeks: int = M
         else ("market_group_daily", "group_name", "level = {level:String}")
     )
     found = client.query(
-        f"SELECT DISTINCT date FROM {table} FINAL WHERE {only} AND date <= {{as_of:Date32}} "
-        "ORDER BY date DESC LIMIT {sessions:UInt32}",
-        parameters={"as_of": as_of_date, "level": level, "sessions": (weeks - 1) * SESSIONS_IN_A_WEEK + 1},
+        f"SELECT date FROM {table} FINAL WHERE {only} AND date <= {{as_of:Date32}} "
+        "ORDER BY date DESC LIMIT 1",
+        parameters={"as_of": as_of_date, "level": level},
     ).result_rows
-    sessions = [row[0] for row in found[::SESSIONS_IN_A_WEEK]][::-1]
+    sessions = _every_fifth_session(client, found[0][0], weeks) if found else []
     answer: dict[str, Any] = {
         "as_of": sessions[-1].isoformat() if sessions else None,
         "level": level,

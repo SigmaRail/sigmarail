@@ -15,6 +15,7 @@ import pytest
 
 from sigmarail import market_figures as mf
 from sigmarail import populate, ticker_gate
+from sigmarail.condition_counts import CALENDAR_TABLE
 from sigmarail.market_rotation import leader_state, market_rotation
 from sigmarail.query import query_dataset
 from sigmarail.sql_script import split_sql_statements
@@ -84,6 +85,9 @@ class Market:
     def fill(self, first: int, last: int) -> None:
         mf.fill(self.client, DAYS[first - 1], DAYS[last - 1], build_id=7, settings={})
 
+    def delete(self, table: str, where: str) -> None:
+        self.client.command(f"ALTER TABLE {table} DELETE WHERE {where} SETTINGS mutations_sync = 2")
+
     def group(self, level: str, name: str, number: int, *columns: str):
         return self._one(GROUP, f"level = '{level}' AND group_name = '{name}'", number, columns)
 
@@ -117,8 +121,9 @@ def market(port, request):
             client.command(statement.strip().rstrip(";"))
         ddl = {m[1]: s for path in SCHEMA.glob("*.sql") for s in split_sql_statements(path.read_text())
                if (m := re.search(r"(?m)^CREATE TABLE IF NOT EXISTS (\w+)", s))}
-        for table in (mf.MEMBERS, *mf.SOURCES, *mf.TABLES):
+        for table in (mf.MEMBERS, *mf.SOURCES, *mf.TABLES, CALENDAR_TABLE):
             client.command(ddl[table])
+        client.insert(CALENDAR_TABLE, [[day] for day in DAYS], column_names=["date"])
         made = Market(client)
         for ticker, sector in SECTORS.items():
             made.stock(ticker, sector)
@@ -280,19 +285,37 @@ def test_leaders_are_counted_by_state_and_the_reader_names_the_same_states(marke
 
 def test_leaders_of_20_sessions_earlier_are_followed_wherever_they_went(market) -> None:
     """Four led on session 41. On 61 E is above, F below, G out of the broad market but above, H unknown.
-    D led on sessions 40 and 42 only, so it is no leader of session 41."""
-    for ticker in "EFGH":
+    D led on sessions 40 and 42 only, so it is no leader of session 41. I's place was unknown on 41, so it
+    was not counted then and is not followed, although it is above its average on 61."""
+    for ticker in "EFGHI":
         market.stock(ticker, "Energy", rs_rating=95.0, adv20_dollar=2e8)
     for n in (40, 42):
         market.on("D", n, rs_rating=95.0, adv20_dollar=2e8)
+    market.on("I", 41, atr_14=None)
+    market.on("I", 61, rs_rating=40.0)
     market.on("F", 61, close=8.0)
     market.on("G", 61, member=False, rs_rating=40.0)
     market.on("H", 61, sma50d=None)
     market.load()
     market.fill(1, 61)
+    assert market.leaders(41, "leaders") == 4
     assert market.leaders(61, "leaders", "leaders_20d_ago", "held_sma50d") == (2, 3, 2)
-    assert market.leaders(20, "leaders", "leaders_20d_ago", "held_sma50d") == (4, None, None)
-    assert market.leaders(21, "leaders_20d_ago", "held_sma50d") == (4, 4)
+    assert market.leaders(20, "leaders", "leaders_20d_ago", "held_sma50d") == (5, None, None)
+    assert market.leaders(21, "leaders_20d_ago", "held_sma50d") == (5, 5)
+
+
+@pytest.mark.parametrize("unknown", ["rs_rating", "adv20_dollar"])
+def test_leaders_are_unknown_when_no_stock_can_be_judged_and_none_when_all_fall_short(market, unknown) -> None:
+    """Session 40 has figures and no leader: 0. On session 41 one of the two figures is unknown for every stock."""
+    for ticker in SECTORS:
+        market.on(ticker, 41, **{unknown: None})
+    market.load()
+    market.fill(40, 61)
+    counts = ("leaders", "below_sma50d", "near_ema21d", "trending", "extended")
+    assert market.leaders(40, *counts) == (0, 0, 0, 0, 0)
+    assert market.leaders(41, *counts) == (None, None, None, None, None)
+    assert market.leaders(60, "leaders", "leaders_20d_ago", "held_sma50d") == (0, 0, 0)
+    assert market.leaders(61, "leaders", "leaders_20d_ago", "held_sma50d") == (0, None, None)
 
 
 @pytest.mark.parametrize("unknown", range(4))
@@ -327,11 +350,21 @@ def test_a_refill_gives_the_same_rows_whatever_range_it_covers(market) -> None:
 def test_a_refill_removes_the_rows_of_a_stock_that_left_and_only_inside_its_range(market) -> None:
     market.load()
     market.fill(60, 61)
-    market.client.command(f"ALTER TABLE {mf.MEMBERS} DELETE WHERE ticker = 'D' SETTINGS mutations_sync = 2")
+    market.delete(mf.MEMBERS, "ticker = 'D'")
     market.fill(61, 61)
     assert market.held("D", 61, "ticker") is None
     assert market.held("D", 60, "ticker") == "D"
     assert market.group("sector", "Energy", 61, "member_count") == 1
+
+
+def test_a_refill_removes_the_row_of_a_group_that_lost_its_last_member(market) -> None:
+    market.load()
+    market.fill(60, 61)
+    market.delete(mf.MEMBERS, f"ticker IN ('C', 'D') AND date = '{DAYS[60]}'")
+    market.fill(61, 61)
+    assert market.group("sector", "Energy", 60, "member_count") == 2
+    assert market.group("sector", "Energy", 61, "member_count") is None
+    assert market.group("sector", "Technology", 61, "member_count") == 2
 
 
 def test_a_range_is_cut_into_months_newest_first() -> None:
@@ -357,17 +390,29 @@ def test_the_command_fills_its_range_and_a_plan_writes_nothing(market, monkeypat
     assert "market_stock_daily: 20 rows, 0 removed" in capsys.readouterr().out
 
 
-def test_the_command_refuses_sessions_without_source_rows_and_keeps_what_is_stored(
-        market, monkeypatch, tmp_path, capsys) -> None:
-    """Session 10 is read by the lookback of session 61 and has no returns any more."""
+@pytest.mark.parametrize("source", mf.SOURCES)
+def test_the_command_refuses_a_partly_loaded_session_and_keeps_what_is_stored(
+        market, monkeypatch, tmp_path, capsys, source) -> None:
+    """Session 61 reads 10 and 12 too. One of the four stocks has no row on 10, and none has on 12."""
     market.load()
     market.fill(61, 61)
     before = _stored(market.client)
-    market.client.command(f"ALTER TABLE {RETURNS} DELETE WHERE date = '{DAYS[9]}' SETTINGS mutations_sync = 2")
+    market.delete(source, f"(date = '{DAYS[9]}' AND ticker = 'D') OR date = '{DAYS[11]}'")
     assert _command(market, monkeypatch, tmp_path, "--start", str(DAYS[60]), "--end", str(DAYS[60])) == 2
-    assert f"daily_total_return has no rows for 1 of the sessions this range reads, from {DAYS[9]}" in (
-        capsys.readouterr().err)
+    assert (f"{source} has rows for 75.0% of the broad-market stocks of {DAYS[9]}, the first of 2 sessions with too "
+            "few; at least 99% is needed. Nothing was written.") in capsys.readouterr().err
     assert _stored(market.client) == before
+
+
+def test_a_session_passes_at_99_percent_of_its_members_and_not_below(market) -> None:
+    for n in range(96):
+        market.stock(f"S{n}", "Energy", days=DAYS[:2])
+    market.load()
+    market.delete(SPLIT, f"ticker = 'S0' AND date = '{DAYS[0]}'")
+    assert mf.refuse_missing_sessions(market.client, DAYS[0], DAYS[1]) == 2
+    market.delete(SPLIT, f"ticker = 'S1' AND date = '{DAYS[0]}'")
+    with pytest.raises(mf.FillError, match=f"{SPLIT} has rows for 98.0% of the broad-market stocks of {DAYS[0]};"):
+        mf.refuse_missing_sessions(market.client, DAYS[0], DAYS[1])
 
 
 @pytest.mark.parametrize(("start", "end", "reason"), [
@@ -421,6 +466,27 @@ def test_the_reader_gives_every_fifth_session_back_and_lines_the_figures_up(mark
     # A's 40% counts as 30%: it makes the market's average of seven stocks 0.3 / 7 on session 62.
     assert energy["strength"] == [None, 0.0, 0.0, 0.0, pytest.approx(strength(1 / (1 + 0.3 / 7), 4)),
                                   pytest.approx(strength(1 / (1 + 0.3 / 7), 9))]
+
+
+def test_a_gap_in_the_stored_sessions_leaves_its_figures_unknown_and_the_weeks_in_place(market) -> None:
+    market.stock("E", "Energy")
+    market.stock("F", "Energy")
+    market.stock("G", "Energy")
+    market.load()
+    market.fill(50, 59)
+    market.fill(63, 70)
+    answer = market_rotation(market.client, as_of_date=DAYS[74], level="sector", weeks=5)
+    assert (answer["as_of"], answer["sessions"]) == (str(DAYS[69]), [str(DAYS[n - 1]) for n in (50, 55, 60, 65, 70)])
+    assert answer["rows"][0]["strength"] == [0.0, 0.0, None, 0.0, 0.0]
+    assert answer["rows"][0]["change"] == [None, None, None, 0.0, 0.0]
+
+
+def test_a_stock_without_a_company_name_is_called_by_its_ticker(market) -> None:
+    market.load()
+    market.fill(61, 61)
+    market.delete(CORE, f"ticker = 'B' AND date = '{DAYS[60]}'")
+    rows = market_rotation(market.client, as_of_date=DAYS[60], level="stock", weeks=1)["rows"]
+    assert [r["name"] for r in rows] == ["A Company", "B", "C Company", "D Company"]
 
 
 def test_the_reader_gives_an_industry_its_sector_and_a_stock_its_figures(market) -> None:
