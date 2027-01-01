@@ -68,7 +68,7 @@ function MeasureChart({ measure, days, asOf, words }: { measure: Measure; days: 
           ))}
         </div>
       </div>
-      <div className="h-56 min-w-0 flex-1 p-2 xl:h-auto xl:min-h-[220px]">
+      <div className="h-56 min-w-0 p-2 xl:h-auto xl:min-h-[220px] xl:flex-1">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 4, left: 0 }}>
             <CartesianGrid vertical={false} {...gridDefaults} />
