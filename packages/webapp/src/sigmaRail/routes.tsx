@@ -63,6 +63,18 @@ export function tabForPath(pathname: string): WorkbenchTab {
 export const BACKTEST_SECTIONS = ["overview", "trades", "attribution", "scrubber", "universe", "alpha", "portfolio", "risk", "execution"] as const;
 export type BacktestSection = (typeof BACKTEST_SECTIONS)[number];
 
+/** The Market page's tabs, in reading order; each has its own address. */
+export const MARKET_SECTIONS = ["overview", "breadth", "rotation", "leaders"] as const;
+export type MarketSection = (typeof MARKET_SECTIONS)[number];
+
+/** The Market tab an address names; /market, or an unknown tab, is the overview. */
+export function marketSectionFromPath(pathname: string): MarketSection {
+  const [page, section] = routeSegments(pathname);
+  return page === "market" ? (MARKET_SECTIONS.find((id) => id === section) ?? "overview") : "overview";
+}
+
+export const marketPath = (section: MarketSection): string => (section === "overview" ? "/market" : `/market/${section}`);
+
 /** Parse /backtests/:runId/:section into its parts (section defaults to overview). */
 export function backtestRunFromPath(pathname: string): {
   runId: string | null;

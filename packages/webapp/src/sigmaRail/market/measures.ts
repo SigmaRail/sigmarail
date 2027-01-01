@@ -141,37 +141,6 @@ export function measureReading(measure: Measure, days: MarketDay[], asOf: string
   return { date: days[at].date, value, line, side, crossing, spark };
 }
 
-/** One industry's stored strength figures on one session. */
-export type GroupStrengthRow = { group_name: string; member_count: number | null; group_rank: number | null };
-
-export type IndustryMove = { name: string; members: number; before: number; now: number; change: number };
-
-/** Industries with fewer stocks than this on either session are left out. */
-export const MIN_INDUSTRY_MEMBERS = 5;
-
-/**
- * The industries whose strength percentile rose and fell most between two sessions. The stored
- * percentile runs from 0 (the weakest group) to 100 (the strongest), so a rise is a gain in
- * strength. A group with fewer than five stocks on either session, or with a figure missing on
- * either, is left out; an unchanged group is in neither list.
- */
-export function industryMoves(now: GroupStrengthRow[], before: GroupStrengthRow[], limit = 8): { rose: IndustryMove[]; fell: IndustryMove[] } {
-  const earlier = new Map(before.map((row) => [row.group_name, row]));
-  const moves: IndustryMove[] = [];
-  for (const row of now) {
-    const prior = earlier.get(row.group_name);
-    if (!prior || !known(row.group_rank) || !known(prior.group_rank)) continue;
-    if (!known(row.member_count) || !known(prior.member_count)) continue;
-    if (row.member_count < MIN_INDUSTRY_MEMBERS || prior.member_count < MIN_INDUSTRY_MEMBERS) continue;
-    moves.push({ name: row.group_name, members: row.member_count, before: prior.group_rank, now: row.group_rank, change: row.group_rank - prior.group_rank });
-  }
-  const byName = (a: IndustryMove, b: IndustryMove) => a.name.localeCompare(b.name);
-  return {
-    rose: moves.filter((m) => m.change > 0).sort((a, b) => b.change - a.change || byName(a, b)).slice(0, limit),
-    fell: moves.filter((m) => m.change < 0).sort((a, b) => a.change - b.change || byName(a, b)).slice(0, limit),
-  };
-}
-
 const MARKET_FIELD = /sigmarail\.field\.(market_context_daily|broad_market_breadth)\.([a-z0-9_]+)\./g;
 
 /**

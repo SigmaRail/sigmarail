@@ -3,7 +3,7 @@ import {
 } from "./rotation";
 
 const item = (key: string, points: Array<[number | null, number | null]>): RotationItem => ({
-  key, ticker: null, name: key, sector: null, industry: null, strength: points.map((p) => p[0]), change: points.map((p) => p[1]),
+  key, label: key, ticker: null, name: key, sector: null, industry: null, strength: points.map((p) => p[0]), change: points.map((p) => p[1]),
 });
 
 describe("the zone a group is in", () => {

@@ -18,8 +18,9 @@ export type Position = { strength: number; change: number };
 
 /** One group or stock: its figures at each week's session, oldest first; a missing one is null. */
 export type RotationItem = {
-  /** What the page picks it by: a stock's ticker, a group's name. */
   key: string;
+  /** What the chart writes beside its point: a stock's ticker, a group's name. */
+  label: string;
   ticker: string | null;
   name: string;
   sector: string | null;
@@ -189,7 +190,7 @@ export function layoutChart({ items, level, week, range, size, trail, picked, ho
   const labels: NameLabel[] = [];
   for (const spot of order) {
     if (level !== "sector" && !spot.active && labels.length >= most) break;
-    const text = spot.item.key;
+    const text = spot.item.label;
     const length = text.length * 6.6 + 4;
     const place = NAME_PLACES.find(([dx, dy, align]) => {
       const left = align === "left" ? spot.x + dx : align === "right" ? spot.x + dx - length : spot.x - length / 2;
