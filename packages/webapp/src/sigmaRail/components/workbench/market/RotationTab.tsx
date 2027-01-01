@@ -388,18 +388,22 @@ export function RotationTab({ asOf, view, onView }: { asOf: string; view: Rotati
   const current = useRotation(asOf, view.level);
   const [passing, setPassing] = useState<number | null>(null);
   const back = passing ?? view.back;
-  const lead = ({ rows, sessions }: NonNullable<typeof sectors.data>) => {
-    const last = sessions.length - 1;
-    const week = Math.max(Math.min(1, last), last - back);
-    return rotationLead(rows, week, week < last ? formatDate(sessions[week]) : undefined);
-  };
+  const stands = sectors.data;
+  const last = (stands?.sessions.length ?? 0) - 1;
+  const first = Math.min(1, last);
+  /** The headline for each week the slider reaches, the first of them first. */
+  const leads = useMemo(
+    () => (stands?.sessions ?? []).slice(first).map((date, i) => rotationLead(stands!.rows, first + i, first + i < last ? formatDate(date) : undefined)),
+    [stands, first, last],
+  );
+  const longest = leads.reduce((a, b) => (b.length > a.length ? b : a), "");
   return (
     <>
       <Loaded query={sectors} what="the sectors' rotation" empty={(answer) => nothing(answer, asOf)}>
         {(answer) => (
           <>
             <SessionNote asOf={asOf} read={answer.sessions[answer.sessions.length - 1]} testId="rotation-session-note" />
-            <Lead title={lead(answer)}>
+            <Lead title={leads[Math.max(0, leads.length - 1 - back)]} room={longest}>
               <p className="text-[12px] text-ink-muted">
                 Groups usually move clockwise: Improving, Leading, Weakening, Lagging. Choose one to follow its path, then open its industries and stocks.
               </p>
