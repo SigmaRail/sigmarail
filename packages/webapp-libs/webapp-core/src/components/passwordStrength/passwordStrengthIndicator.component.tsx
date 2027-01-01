@@ -62,9 +62,9 @@ export const PasswordStrengthIndicator = ({ password, className }: PasswordStren
         <span
           className={cn('text-xs font-medium', {
             'text-destructive': strength === 'weak',
-            'text-amber-600': strength === 'fair',
+            'text-caution': strength === 'fair',
             'text-blue-600': strength === 'good',
-            'text-green-600': strength === 'strong',
+            'text-positive': strength === 'strong',
           })}
         >
           {label}

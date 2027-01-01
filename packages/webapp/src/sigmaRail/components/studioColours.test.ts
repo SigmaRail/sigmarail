@@ -7,7 +7,7 @@ const ROOT = join(__dirname, "..");
 const sources = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
-    if (entry.isDirectory()) return entry.name === "stories" ? [] : sources(path);
+    if (entry.isDirectory()) return ["stories", "__tests__"].includes(entry.name) ? [] : sources(path);
     return /\.tsx?$/.test(entry.name) && !/\.(test|stories)\.tsx?$/.test(entry.name) ? [path] : [];
   });
 
@@ -35,9 +35,17 @@ const IDENTITY_COLOURS = [
 // The Market page is being rewritten on these names in its own change.
 const studio = FILES.filter(({ name }) => !name.startsWith("market/") && name !== "components/workbench/MarketView.tsx");
 
+const RAW = /-(emerald|green|lime|rose|red|amber|yellow|orange)-\d/;
+
 it("says good, bad and warning only with the shared colours", () => {
-  const raw = studio.filter(({ text }) => /-(emerald|green|lime|rose|red|amber|yellow|orange)-\d/.test(text));
+  const raw = studio.filter(({ text }) => RAW.test(text));
   expect(raw.map(({ name }) => name).sort()).toEqual([...IDENTITY_COLOURS].sort());
+});
+
+it.each(["webapp-core", "webapp-backup"])("says good, bad and warning only with the shared colours in %s", (library) => {
+  const src = join(ROOT, "../../../webapp-libs", library, "src");
+  const raw = sources(src).filter((path) => RAW.test(readFileSync(path, "utf-8")));
+  expect(raw.map((path) => relative(src, path))).toEqual([]);
 });
 
 const HEADING = /<(?:h[1-6]|DialogTitle|AlertDialogTitle|CardTitle)\b(?:[^>"{]|"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\})*>/g;

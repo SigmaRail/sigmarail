@@ -91,7 +91,7 @@ const formatModelCountsForTooltip = (modelCounts: any): ReactNode => {
             <div className="font-medium text-xs mb-1">{modelName}</div>
             <div className="space-y-0.5 text-xs">
               {counts.created > 0 && (
-                <div className="text-green-600">
+                <div className="text-positive">
                   <FormattedMessage
                     defaultMessage="  • {count, plural, one {# created} other {# created}}"
                     id="Backup Settings / Restore Tooltip Created"
@@ -118,7 +118,7 @@ const formatModelCountsForTooltip = (modelCounts: any): ReactNode => {
                 </div>
               )}
               {counts.failed > 0 && (
-                <div className="text-red-600">
+                <div className="text-negative">
                   <FormattedMessage
                     defaultMessage="  • {count, plural, one {# failed} other {# failed}}"
                     id="Backup Settings / Restore Tooltip Failed"
@@ -853,7 +853,7 @@ export const BackupSettings = () => {
                                   <TooltipTrigger asChild>
                                     <div className="flex flex-wrap gap-2 text-xs cursor-help">
                                       {restore?.totalCreated > 0 && (
-                                        <span className="text-green-600">
+                                        <span className="text-positive">
                                           <FormattedMessage defaultMessage="{count} created" id="Backup Settings / Restore Created Count" values={{ count: restore.totalCreated }} />
                                         </span>
                                       )}
@@ -868,7 +868,7 @@ export const BackupSettings = () => {
                                         </span>
                                       )}
                                       {restore?.totalFailed > 0 && (
-                                        <span className="text-red-600">
+                                        <span className="text-negative">
                                           <FormattedMessage defaultMessage="{count} failed" id="Backup Settings / Restore Failed Count" values={{ count: restore.totalFailed }} />
                                         </span>
                                       )}
@@ -890,7 +890,7 @@ export const BackupSettings = () => {
                               </TooltipProvider>
                             )}
                           {status === BackupRestoreRecordStatusChoices.FAILED && restore?.errorMessage && (
-                            <span className="text-xs text-red-600">{restore.errorMessage}</span>
+                            <span className="text-xs text-negative">{restore.errorMessage}</span>
                           )}
                           {status === BackupRestoreRecordStatusChoices.PROCESSING && (
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />

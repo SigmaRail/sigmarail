@@ -24,7 +24,7 @@ const Checkbox = forwardRef<
         className={cn(
           `border-primary ring-offset-background focus-visible:ring-ring data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground peer h-4 w-4 shrink-0 rounded-sm border transition-all duration-200 ease-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50`,
           {
-            'border-red-500': !!error,
+            'border-negative': !!error,
           }
         )}
         {...props}
@@ -35,13 +35,13 @@ const Checkbox = forwardRef<
       </CheckboxPrimitive.Root>
       <p
         className={cn('ml-2 text-xs font-medium leading-none', {
-          'text-red-500': !!error,
+          'text-negative': !!error,
         })}
       >
         {label}
       </p>
     </label>
-    <p className="absolute top-[calc(100%+4px)] m-0 text-xs leading-3 text-red-500">{error}</p>
+    <p className="absolute top-[calc(100%+4px)] m-0 text-xs leading-3 text-negative">{error}</p>
   </div>
 ));
 Checkbox.displayName = CheckboxPrimitive.Root.displayName;

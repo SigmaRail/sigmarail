@@ -257,8 +257,8 @@ export const StatCard = ({ title, value, description, icon, trend, className, ac
         {trend && (
           <span
             className={cn('flex items-center text-sm font-medium', {
-              'text-emerald-600 dark:text-emerald-400': trend.isPositive,
-              'text-rose-600 dark:text-rose-400': !trend.isPositive,
+              'text-positive': trend.isPositive,
+              'text-negative': !trend.isPositive,
             })}
           >
             <span className="mr-0.5">{trend.isPositive ? '↑' : '↓'}</span>

@@ -28,8 +28,8 @@ export const BackupReady = ({
   return (
     <Notification
       {...restProps}
-      icon={<FileArchive className="h-4 w-4 text-emerald-600" />}
-      iconClassName="bg-emerald-100"
+      icon={<FileArchive className="h-4 w-4 text-positive" />}
+      iconClassName="bg-positive-soft"
       title={<FormattedMessage defaultMessage="Backup Ready" id="Notifications / Backup Ready / Title" />}
       content={
         <>
