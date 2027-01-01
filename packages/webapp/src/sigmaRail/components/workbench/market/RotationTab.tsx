@@ -4,14 +4,14 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import type { RotationRow } from "../../../api/marketData";
 import { formatDate, formatNumber, plural } from "../../../lib/format";
 import { REDUCED_MOTION, useMediaQuery } from "../../../lib/useMediaQuery";
-import { chartRange, positionAt, weeksInZone, ZONE_WORDS, zoneAt, zoneMoves, ZONES, type RotationItem, type RotationLevel } from "../../../market/rotation";
-import { READINGS_ABOUT, THRESHOLDS, zoneSignal } from "../../../market/signals";
+import { chartRange, positionAt, weeksInZone, ZONE_WORDS, zoneAt, zoneMoves, ZONES, type RotationItem, type RotationLevel, type Zone } from "../../../market/rotation";
+import { READINGS_ABOUT, zoneSignal } from "../../../market/signals";
 import { useRotation } from "../../../market/useMarketData";
-import { rotationLead, signed } from "../../../market/words";
+import { rotationLead, signed, zonesKnown } from "../../../market/words";
 import { About } from "../../About";
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
-import { CardTitle, Lead, Loaded, NameButton, SessionNote, Toggle, fitPhone } from "./parts";
+import { CardTitle, Lead, Loaded, NameButton, SessionNote, StateReading, Toggle, fitPhone } from "./parts";
 import { RotationChart, type RotationChartHandle } from "./RotationChart";
 
 /** What the Rotation tab shows, kept by the page so another tab can open it on a sector or an industry. */
@@ -153,11 +153,13 @@ function Selected({ item, week, level, onOpen }: { item: RotationItem; week: num
 
 const Moves = memo(function Moves({ items, week, picked, onPick }: { items: RotationItem[]; week: number; picked: string | null; onPick: (key: string) => void }) {
   const moves = useMemo(() => zoneMoves(items, week), [items, week]);
+  const compared = useMemo(() => zonesKnown(items, week - 1, week), [items, week]);
   return (
     <Card data-testid="rotation-moves" className="p-0 shadow-none">
-      <CardTitle title="Changed zone that week" note={`${formatNumber(moves.length)} of ${formatNumber(items.length)}`} />
+      <CardTitle title="Changed zone that week" note={compared ? `${formatNumber(moves.length)} of ${formatNumber(compared)}` : null} />
+      {compared ? null : <p className="px-3 py-2 text-[12px] text-ink-muted">Unknown: nothing here has figures for this week and the week before.</p>}
       <div className="max-h-[24rem] divide-y overflow-y-auto">
-        {ZONES.map((zone) => {
+        {(compared ? ZONES : []).map((zone) => {
           const into = moves.filter((move) => move.to === zone);
           return (
             <section key={zone} className="px-3 py-2 text-[12px]">
@@ -201,8 +203,14 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
   const selected = items.find((item) => item.key === view.picked) ?? null;
   const picked = selected?.key ?? null;
   const range = useMemo(() => chartRange(items, view.level, selected), [items, view.level, selected]);
-  const sectors = useMemo(() => unique(rows.map((row) => row.sector)), [rows]);
-  const industries = useMemo(() => unique(rows.filter((row) => !view.sector || row.sector === view.sector).map((row) => row.industry)), [rows, view.sector]);
+  // A chosen sector or industry stays in its list when this session has none of it, so what filters the chart is always shown.
+  const sectors = useMemo(() => unique([...rows.map((row) => row.sector), view.sector || null]), [rows, view.sector]);
+  const industries = useMemo(
+    () => unique([...rows.filter((row) => !view.sector || row.sector === view.sector).map((row) => row.industry), view.industry || null]),
+    [rows, view.sector, view.industry],
+  );
+  const filter = view.industry || view.sector;
+  const nothingIn = filter && shown(rows, { ...view, leadersOnly: false }).length === 0 ? filter : null;
 
   /** Industries stored without a sector because their stocks sit in several; choosing a sector leaves them out. */
   const spanning = view.level === "industry" && view.sector ? rows.filter((row) => row.sector === null).length : 0;
@@ -293,6 +301,11 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
               </>
             ) : null}
           </div>
+          {nothingIn ? (
+            <p data-testid="rotation-filter-empty" className="px-3 pt-2 text-[12px] text-ink-muted">
+              No {view.level === "stock" ? "stocks" : "industries"} in {nothingIn} are stored for this session.
+            </p>
+          ) : null}
           <RotationChart ref={chart} items={items} level={view.level} week={settled} range={range} trail={view.trail} picked={picked} onPick={pick} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12px]">
             <Button type="button" size="sm" variant="secondary" disabled={last <= first} onClick={play}>
@@ -344,6 +357,8 @@ function Rotation({ rows, sessions, view, onView }: { rows: RotationRow[]; sessi
   );
 }
 
+/** The zones in the order a group usually passes through them. */
+const KEY_ORDER: readonly Zone[] = ["Improving", "Leading", "Weakening", "Lagging"];
 const LEVEL_WORDS: Record<RotationLevel, string> = { sector: "sectors'", industry: "industries'", stock: "stocks'" };
 const nothing = (answer: { rows: unknown[]; sessions: unknown[] }, asOf: string) =>
   answer.rows.length === 0 || answer.sessions.length === 0 ? `No rotation figures are stored on or before ${formatDate(asOf)}.` : null;
@@ -361,8 +376,14 @@ export function RotationTab({ asOf, view, onView }: { asOf: string; view: Rotati
               <p className="text-[12px] text-ink-muted">
                 Groups usually move clockwise: Improving, Leading, Weakening, Lagging. Click one to follow its path, then open its industries and stocks.
               </p>
-              <div className="flex flex-wrap items-center gap-x-1 text-[12px] text-ink-muted">
-                <span>{THRESHOLDS.zone}</span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <ul data-testid="zone-key" aria-label="What each zone favors" className="flex flex-wrap gap-x-4 gap-y-1">
+                  {KEY_ORDER.map((zone) => (
+                    <li key={zone}>
+                      <StateReading tone={zoneSignal(zone)} name={zone} />
+                    </li>
+                  ))}
+                </ul>
                 <About what="these readings">{READINGS_ABOUT}</About>
               </div>
             </Lead>

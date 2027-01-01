@@ -1245,6 +1245,7 @@ function SigmaRailAppContent() {
           onSelectDate={(d) => setAsOf(d)}
           section={marketSectionFromPath(location.pathname)}
           onSelectSection={(s) => navigate(withLocalePath(generateLocalePath, marketPath(s)))}
+          onOpenStock={(t) => navigate(withLocalePath(generateLocalePath, stockChartPath(t, { asOf })))}
         />
       ) : activeTab === "monitor" || activeTab === "accounts" ? (
         <DashboardView page={activeTab === "accounts" ? "accounts" : "dashboard"} asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />

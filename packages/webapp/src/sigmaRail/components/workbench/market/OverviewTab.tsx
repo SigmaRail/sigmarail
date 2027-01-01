@@ -1,17 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Card } from "@sb/webapp-core/components/ui/card";
-import { INDEX_FUNDS, WHOLE_MARKET, type GroupDay, type IndexDay, type RotationRow } from "../../../api/marketData";
+import { INDEX_FUNDS, WHOLE_MARKET, type GroupDay, type IndexDay, type LeaderDay, type Rotation } from "../../../api/marketData";
 import { formatDate, formatMoney, formatNumber } from "../../../lib/format";
 import { joinWords } from "../../../lib/joinWords";
 import { zoneMoves, type ZoneMove } from "../../../market/rotation";
 import { indexSignal, shareSignal, THRESHOLDS } from "../../../market/signals";
 import { useGroupSeries, useGroupsOn, useIndexDays, useLeaderDays, useLeaderStocks, useRotation } from "../../../market/useMarketData";
-import { ago, comparedSessions, fromAverage, highsLessLows, inZone, leaderChanges, MONTH, overviewLead, sectorChangeWords, share, signed, WEEK } from "../../../market/words";
+import { ago, comparedSessions, fromAverage, highsLessLows, inZone, leaderChanges, leadersUnknownOn, MONTH, overviewLead, sectorChangeWords, share, signed, WEEK, zonesKnown } from "../../../market/words";
 import type { MarketSection } from "../../../routes";
 import { DataTable, type GridColumn } from "../../DataTable";
+import type { QueryState } from "../../PanelState";
 import { Signal } from "../../Signal";
 import { Measures } from "./Measures";
-import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, Statement, fitPhone } from "./parts";
+import { CardTitle, Change, Lead, Loaded, NameButton, Reading, Statement, fitPhone } from "./parts";
 import type { RotationView } from "./RotationTab";
 import { LINE, SeriesChart } from "./SeriesChart";
 
@@ -19,9 +20,8 @@ const CHART_SESSIONS = 90;
 
 type Fund = { ticker: string; name: string; now: IndexDay | undefined };
 
-/** Each fund on the newest stored session; one with no row that day is unknown, not its older row. */
-function fundsNow(days: IndexDay[]): Fund[] {
-  const date = days[days.length - 1]?.date;
+/** Each fund on the page's session; one with no row that day is unknown, not its older row. */
+function fundsOn(days: IndexDay[], date: string): Fund[] {
   return INDEX_FUNDS.map((fund) => ({ ...fund, now: days.find((day) => day.ticker === fund.ticker && day.date === date) }));
 }
 
@@ -58,9 +58,9 @@ const distanceColumn = (id: "ema21d" | "sma50d" | "sma200d", label: string): Gri
   },
 });
 
-function Indexes({ days }: { days: IndexDay[] }) {
+function Indexes({ days, session }: { days: IndexDay[]; session: string }) {
   const [ticker, setTicker] = useState<string>(INDEX_FUNDS[0].ticker);
-  const funds = useMemo(() => fundsNow(days), [days]);
+  const funds = useMemo(() => fundsOn(days, session), [days, session]);
   const own = useMemo(() => days.filter((day) => day.ticker === ticker), [days, ticker]);
   const fund = funds.find((f) => f.ticker === ticker)!;
   const from21 = fromAverage(fund.now, "ema21d");
@@ -145,72 +145,101 @@ function ChangeRow({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
+const isFor = (answer: Rotation, session: string) => ago(answer.sessions, 0) === session;
+const noRotation = (session: string) => `No rotation figures are stored for ${formatDate(session)}.`;
+
 /** What moved over the last week, each name opening Rotation on it. */
-function WeekChanges({ asOf, market, onRotation, onSection }: { asOf: string; market: GroupDay[]; onRotation: (view: Partial<RotationView>) => void; onSection: (section: MarketSection) => void }) {
-  const sectors = useRotation(asOf, "sector");
-  const industries = useRotation(asOf, "industry");
-  const sessions = sectors.data?.sessions ?? [];
-  const date = sessions[sessions.length - 1] ?? null;
-  const before = sessions[sessions.length - 2] ?? null;
-  const leadersNow = useLeaderStocks(date);
+function WeekChanges({ session, market, leaders, onRotation, onSection }: { session: string; market: GroupDay[]; leaders: QueryState<LeaderDay[]>; onRotation: (view: Partial<RotationView>) => void; onSection: (section: MarketSection) => void }) {
+  const sectors = useRotation(session, "sector");
+  const industries = useRotation(session, "industry");
+  const before = sectors.data && isFor(sectors.data, session) ? (ago(sectors.data.sessions, 1) ?? null) : null;
+  const leadersNow = useLeaderStocks(before ? session : null);
   const leadersBefore = useLeaderStocks(before);
-  const moves = (rows: RotationRow[]) => zoneMoves(rows, (rows[0]?.strength.length ?? 0) - 1);
-  const names = (list: ZoneMove[], level: "sector" | "industry", words?: (move: ZoneMove) => string) =>
-    list.length === 0 ? (
-      "None."
-    ) : (
-      <ul className="flex flex-wrap gap-x-3">
-        {list.map((move) => (
-          <li key={move.item.key}>
-            <NameButton onClick={() => onRotation({ level, picked: move.item.key })}>{move.item.name}</NameButton>
-            {words ? `: ${words(move)}` : null}
-          </li>
-        ))}
-      </ul>
+  /** Why a rotation answer can't be compared with the week before, or null. */
+  const notCompared = (answer: Rotation) =>
+    !isFor(answer, session) ? noRotation(session) : answer.sessions.length < 2 ? "No session a week earlier is stored to compare with." : null;
+  const names = ({ rows, sessions }: Rotation, level: "sector" | "industry", which: (move: ZoneMove) => boolean, words?: (move: ZoneMove) => string) => {
+    const last = sessions.length - 1;
+    const unknown = rows.length - zonesKnown(rows, last - 1, last);
+    if (unknown === rows.length) return "Unknown.";
+    const list = zoneMoves(rows, last).filter(which);
+    return (
+      <>
+        {list.length === 0 ? (
+          "None. "
+        ) : (
+          <ul className="flex flex-wrap gap-x-3">
+            {list.map((move) => (
+              <li key={move.item.key}>
+                <NameButton onClick={() => onRotation({ level, picked: move.item.key })}>{move.item.name}</NameButton>
+                {words ? `: ${words(move)}` : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        {unknown ? <span className="text-ink-muted">Unknown for {`${formatNumber(unknown)} of ${formatNumber(rows.length)}`}.</span> : null}
+      </>
     );
-  const net = highsLessLows(ago(market, 0));
-  const netBefore = highsLessLows(ago(market, WEEK));
+  };
+  const highs = (day: GroupDay | undefined) => {
+    const net = highsLessLows(day);
+    return net === null ? "unknown" : signed(net, 0);
+  };
+  const weekAgo = ago(market, WEEK);
   return (
     <Card data-testid="market-week" className="min-w-0 p-0 shadow-none">
-      <CardTitle title="What changed this week" note={before ? `Since ${formatDate(before)}` : null} />
+      <CardTitle title="What changed this week" note={before ? `${formatDate(before)} to ${formatDate(session)}` : null} />
       <div className="divide-y">
         <ChangeRow title="Sectors that changed zone">
-          <Loaded query={sectors} what="the sectors' rotation" empty={(a) => (a.sessions.length < 2 ? "No session a week earlier is stored to compare with." : null)}>
-            {(answer) => names(moves(answer.rows), "sector", (move) => `${move.from} to ${move.to}`)}
+          <Loaded query={sectors} what="the sectors' rotation" empty={notCompared}>
+            {(answer) => names(answer, "sector", () => true, (move) => `${move.from} to ${move.to}`)}
           </Loaded>
         </ChangeRow>
         <ChangeRow title="Industries now leading">
-          <Loaded query={industries} what="the industries' rotation" empty={(a) => (a.sessions.length < 2 ? "No session a week earlier is stored to compare with." : null)}>
-            {(answer) => names(moves(answer.rows).filter((move) => move.to === "Leading"), "industry")}
+          <Loaded query={industries} what="the industries' rotation" empty={notCompared}>
+            {(answer) => names(answer, "industry", (move) => move.to === "Leading")}
           </Loaded>
         </ChangeRow>
         <ChangeRow title="Industries that stopped leading">
-          <Loaded query={industries} what="the industries' rotation" empty={(a) => (a.sessions.length < 2 ? "No session a week earlier is stored to compare with." : null)}>
-            {(answer) => names(moves(answer.rows).filter((move) => move.from === "Leading"), "industry")}
+          <Loaded query={industries} what="the industries' rotation" empty={notCompared}>
+            {(answer) => names(answer, "industry", (move) => move.from === "Leading")}
           </Loaded>
         </ChangeRow>
         <ChangeRow title="Leading stocks">
-          {sectors.data && !before ? (
-            "No session a week earlier is stored to compare with."
-          ) : (
-            <Loaded query={leadersNow} what="the leading stocks">
-              {(now) => (
-                <Loaded query={leadersBefore} what="the leading stocks a week earlier">
-                  {(earlier) => {
-                    const changes = leaderChanges(now, earlier);
-                    return (
-                      <>
-                        {changes.joined.size} joined the list and {changes.left} left it. <NameButton onClick={() => onSection("leaders")}>See the leaders</NameButton>
-                      </>
-                    );
-                  }}
-                </Loaded>
-              )}
-            </Loaded>
-          )}
+          {/* The week before comes from the sectors' answer, so its failure is said here too. */}
+          <Loaded query={sectors} what="the week to compare" empty={notCompared}>
+            {() => (
+              <Loaded
+                query={leaders}
+                what="the leaders"
+                empty={(rows) => {
+                  const unknownOn = leadersUnknownOn(rows, [session, before!]);
+                  return unknownOn ? `Unknown: the leaders of ${formatDate(unknownOn)} aren't known.` : null;
+                }}
+              >
+                {() => (
+                  <Loaded query={leadersNow} what="the leading stocks">
+                    {(now) => (
+                      <Loaded query={leadersBefore} what="the leading stocks a week earlier">
+                        {(earlier) => {
+                          const changes = leaderChanges(now, earlier);
+                          return (
+                            <>
+                              {changes.joined.size} joined the list and {changes.left} left it. <NameButton onClick={() => onSection("leaders")}>See the leaders</NameButton>
+                            </>
+                          );
+                        }}
+                      </Loaded>
+                    )}
+                  </Loaded>
+                )}
+              </Loaded>
+            )}
+          </Loaded>
         </ChangeRow>
         <ChangeRow title="New highs and lows">
-          New 52-week highs minus lows: {net === null ? "unknown" : signed(net, 0)} today, {netBefore === null ? "unknown" : signed(netBefore, 0)} a week ago.
+          New 52-week highs minus lows: {highs(ago(market, 0))} on {formatDate(session)}
+          {weekAgo ? `, ${highs(weekAgo)} on ${formatDate(weekAgo.date)}` : ""}.
         </ChangeRow>
       </div>
     </Card>
@@ -219,13 +248,17 @@ function WeekChanges({ asOf, market, onRotation, onSection }: { asOf: string; ma
 
 export function OverviewTab({ asOf, onSection, onRotation }: { asOf: string; onSection: (section: MarketSection) => void; onRotation: (view: Partial<RotationView>) => void }) {
   const market = useGroupSeries(asOf, "market", WHOLE_MARKET);
-  const indexes = useIndexDays(asOf);
+  // Every figure on the tab is for one session: the latest the market's tables hold by the chosen date.
+  // Without one, each part reads the chosen date itself and says when it has nothing for it.
+  const stored = ago(market.data ?? [], 0)?.date;
+  const session = stored ?? (market.isPending ? "" : asOf);
+  const indexes = useIndexDays(session);
   const compared = useMemo(() => comparedSessions(market.data ?? []), [market.data]);
   const groups = useGroupsOn(compared);
-  const sectors = useRotation(asOf, "sector");
-  const leaders = useLeaderDays(asOf);
+  const sectors = useRotation(session, "sector");
+  const leaders = useLeaderDays(session);
 
-  const funds = useMemo(() => fundsNow(indexes.data ?? []), [indexes.data]);
+  const funds = useMemo(() => fundsOn(indexes.data ?? [], session), [indexes.data, session]);
   const spy = funds[0].now;
   const known = funds.filter((fund) => fromAverage(fund.now, "ema21d") !== null);
   const waiting = (query: { data?: unknown; error?: unknown }) => query.data === undefined && !query.error;
@@ -234,8 +267,11 @@ export function OverviewTab({ asOf, onSection, onRotation }: { asOf: string; onS
   const days = market.data ?? [];
   const now = ago(days, 0);
   const above = now?.above.sma50d;
-  const held = ago(leaders.data ?? [], 0)?.held;
-  const leading = sectors.data ? inZone(sectors.data.rows, "Leading", sectors.data.sessions.length - 1) : null;
+  const held = leaders.data?.find((day) => day.date === session)?.held;
+  const rotation = sectors.data && isFor(sectors.data, session) ? sectors.data : null;
+  const last = (rotation?.sessions.length ?? 0) - 1;
+  const zoned = rotation ? zonesKnown(rotation.rows, last) : 0;
+  const leading = rotation && zoned ? inZone(rotation.rows, "Leading", last) : null;
   const sectorsChanged = (rows: GroupDay[]) => {
     const on = (date: string | undefined) => new Map(rows.filter((g) => g.level === "sector" && g.date === date).map((g) => [g.name, g.above.sma50d]));
     const before = on(ago(days, MONTH)?.date);
@@ -247,7 +283,11 @@ export function OverviewTab({ asOf, onSection, onRotation }: { asOf: string; onS
       <Loaded query={market} what="the market's breadth" empty={(rows) => (rows.length ? null : `No breadth figures are stored on or before ${formatDate(asOf)}.`)}>
         {(rows) => (
           <>
-            <SessionNote asOf={asOf} read={now?.date} testId="overview-session-note" />
+            {stored && stored !== asOf ? (
+              <p data-testid="overview-session-note" className="text-xs text-ink-muted">
+                No market figures are stored for {formatDate(asOf)}. Every figure here is for {formatDate(stored)}, the latest session that has them.
+              </p>
+            ) : null}
             {waiting(indexes) ? null : (
               <Lead title={overviewLead(spy, above, ago(rows, MONTH)?.above.sma50d)}>
                 {groups.data ? <p className="text-[12px] text-ink-muted">{sectorChangeWords(sectorsChanged(groups.data))}</p> : null}
@@ -269,17 +309,21 @@ export function OverviewTab({ asOf, onSection, onRotation }: { asOf: string; onS
           of stocks above their 50-day average; {share(ago(days, WEEK)?.above.sma50d)} a week ago
         </Step>
         <Step title="3. Rotation" figure={figure(sectors, leading ? `${leading.length} leading` : "Unknown")} onOpen={() => onSection("rotation")}>
-          {sectors.data ? `of ${sectors.data.rows.length} sectors${leading?.length ? `: ${joinWords(leading)}` : ""}` : "of the sectors"}
+          {rotation && leading
+            ? `of ${zoned} sectors${leading.length ? `: ${joinWords(leading)}` : ""}${zoned < rotation.rows.length ? `; unknown for ${rotation.rows.length - zoned}` : ""}`
+            : waiting(sectors)
+              ? "of the sectors"
+              : "No sector's zone is known."}
         </Step>
         <Step title="4. Leaders" figure={figure(leaders, held == null ? "Unknown" : share(held))} onOpen={() => onSection("leaders")} reading={<Reading tone={shareSignal(held)} threshold={THRESHOLDS.share} />}>
           of the leaders of 20 sessions ago are above their 50-day average
         </Step>
       </div>
-      <Loaded query={indexes} what="the index funds' prices" empty={(rows) => (rows.length ? null : `No index fund prices are stored on or before ${formatDate(asOf)}.`)}>
-        {(rows) => <Indexes days={rows} />}
+      <Loaded query={indexes} what="the index funds' prices" empty={(rows) => (rows.some((row) => row.date === session) ? null : `No index fund prices are stored for ${formatDate(session)}.`)}>
+        {(rows) => <Indexes days={rows} session={session} />}
       </Loaded>
-      <WeekChanges asOf={asOf} market={days} onRotation={onRotation} onSection={onSection} />
-      <Measures asOf={asOf} />
+      <WeekChanges session={session} market={days} leaders={leaders} onRotation={onRotation} onSection={onSection} />
+      <Measures asOf={session} exact={stored !== undefined} />
     </>
   );
 }

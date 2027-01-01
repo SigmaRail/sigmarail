@@ -263,7 +263,7 @@ export async function fetchIndexDays(startDate: string, endDate: string): Promis
 export type StockFigures = {
   /** 0 to 100. */
   rating: number | null;
-  /** The close less the 21-day average, in average daily ranges. */
+  /** The close less the 21-day average, in 14-day average true ranges. */
   rangesFromEma21d: number | null;
   /** The session's return, a fraction. */
   dayReturn: number | null;

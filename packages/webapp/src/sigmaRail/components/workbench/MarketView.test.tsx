@@ -33,8 +33,18 @@ const stock = (id: number, ticker: string, state: string | null, more: Row = {})
 
 let rotationRows: Record<string, Row[]>;
 let tables: Record<string, Row[] | ((query: string) => Row[])>;
+let sectorsFail: boolean;
+/** A session stored with its leader counts unknown, and so no rating to find a leader by. */
+function leadersUnknownOn(session: string) {
+  const counts = { leaders: null, below_sma50d: null, near_ema21d: null, trending: null, extended: null };
+  tables.market_leaders_daily = (tables.market_leaders_daily as Row[]).map((row) => (row.date === session ? { ...row, ...counts } : row));
+  const listed = tables.market_stock_daily as (query: string) => Row[];
+  tables.market_stock_daily = (query) => (query.includes(`"${session}"`) ? [] : listed(query));
+}
 
 beforeEach(() => {
+  sectorsFail = false;
+  openStock.mockClear();
   stubBrowserLayout();
   HTMLCanvasElement.prototype.getContext = jest.fn().mockReturnValue(null);
   setActiveTenantId("tenant-1");
@@ -77,6 +87,7 @@ beforeEach(() => {
   };
   jest.mocked(authenticatedFetch).mockImplementation(async (_url, init) => {
     const { variables } = JSON.parse(String(init?.body));
+    if (variables.level === "sector" && sectorsFail) return new Response(JSON.stringify({ errors: [{ message: "down" }] }));
     if (variables.level) return new Response(JSON.stringify({ data: { sigmarailMarketRotation: { as_of: LAST, level: variables.level, sessions: WEEKS, rows: rotationRows[variables.level] } } }));
     const held = tables[variables.query.dataset_id.replace("sigmarail.core.", "")] ?? [];
     return new Response(JSON.stringify({ data: { sigmarailCoreQuery: { rows: typeof held === "function" ? held(JSON.stringify(variables.query.where)) : held } } }));
@@ -87,23 +98,28 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
+const openStock = jest.fn();
 function Page({ start, asOf = LAST }: { start: MarketSection; asOf?: string }) {
   const [section, setSection] = useState(start);
-  return <MarketView asOf={asOf} availableDates={[...SESSIONS].reverse()} onSelectDate={jest.fn()} section={section} onSelectSection={setSection} />;
+  return <MarketView asOf={asOf} availableDates={[...SESSIONS].reverse()} onSelectDate={jest.fn()} section={section} onSelectSection={setSection} onOpenStock={openStock} />;
 }
-const open = (start: MarketSection, asOf?: string) =>
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <Page start={start} asOf={asOf} />
-    </QueryClientProvider>,
+const open = (start: MarketSection, asOf?: string) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (date?: string) => (
+    <QueryClientProvider client={client}>
+      <Page start={start} asOf={date} />
+    </QueryClientProvider>
   );
+  const view = render(page(asOf));
+  return { ...view, choose: (date: string) => view.rerender(page(date)) };
+};
 const rowOf = (name: string, inside: HTMLElement) => within(inside).getByRole("button", { name }).closest("tr")!;
 const cells = (row: HTMLElement) => [...row.querySelectorAll("td")].map((cell) => cell.textContent);
 
 describe("Overview", () => {
   it("leads with the index, breadth against a month ago, and the sectors that rose", async () => {
     open("overview");
-    expect(await screen.findByText("The S&P 500 is above its 21-day average and below its 50-day, while 46% of stocks are above their own 50-day, down from 55% a month ago.")).toBeInTheDocument();
+    expect(await screen.findByText("The S&P 500 is above its 21-day average and below its 50-day, while 46.0% of stocks are above their own 50-day, down from 55.0% a month ago.")).toBeInTheDocument();
     // Energy's month-ago figure isn't stored, so only Utilities is compared.
     expect(await screen.findByText("More stocks are above their 50-day average than a month ago in 0 of 1 sectors. The largest falls are in Utilities (−10 points).")).toBeInTheDocument();
   });
@@ -113,9 +129,9 @@ describe("Overview", () => {
     const steps = screen.getByTestId("market-steps");
     await waitFor(() => expect(steps).not.toHaveTextContent("…"));
     expect(steps).toHaveTextContent("1. Price2 of 3 aboveindex funds above their 21-day average; not stored for RSP and QQQES&P 500:CautionFavors holding, and being selective");
-    expect(steps).toHaveTextContent("2. Breadth46%of stocks above their 50-day average; 50% a week agoCaution");
-    expect(steps).toHaveTextContent("3. Rotation1 leadingof 4 sectors: Energy");
-    expect(steps).toHaveTextContent("4. Leaders63%of the leaders of 20 sessions ago are above their 50-day averagePositiveFavors new buys");
+    expect(steps).toHaveTextContent("2. Breadth46.0%of stocks above their 50-day average; 50.0% a week agoCaution");
+    expect(steps).toHaveTextContent("3. Rotation1 leadingof 3 sectors: Energy; unknown for 1");
+    expect(steps).toHaveTextContent("4. Leaders62.5%of the leaders of 20 sessions ago are above their 50-day averagePositiveFavors new buys");
     fireEvent.click(within(steps).getByRole("button", { name: /2\. Breadth/ }));
     expect(screen.getByRole("tab", { name: "Breadth" })).toHaveAttribute("aria-selected", "true");
   });
@@ -124,8 +140,8 @@ describe("Overview", () => {
     open("overview");
     const week = screen.getByTestId("market-week");
     await waitFor(() => expect(week).toHaveTextContent("1 joined the list and 2 left it."));
-    await waitFor(() => expect(week).toHaveTextContent("New 52-week highs minus lows: −8 today, +20 a week ago."));
-    expect(week).toHaveTextContent("Utilities: Weakening to Lagging");
+    await waitFor(() => expect(week).toHaveTextContent("New 52-week highs minus lows: −8 on 29 Nov 2026, +20 on 24 Nov 2026."));
+    expect(week).toHaveTextContent("Utilities: Weakening to LaggingUnknown for 1 of 4.");
     expect(week).toHaveTextContent("Industries now leadingDrilling");
     expect(week).toHaveTextContent("Industries that stopped leadingWater");
     fireEvent.click(within(week).getByRole("button", { name: "Water" }));
@@ -144,6 +160,61 @@ describe("Overview", () => {
     expect(chart).toHaveTextContent("S&P 500 is 5.0% above its 21-day averageThat average is higher than a week ago.");
     fireEvent.click(fund("Nasdaq-100QQQ"));
     expect(chart).toHaveTextContent("Nasdaq-100 is 10.0% below its 21-day averageThat average is the same as a week ago.");
+  });
+
+  it("reads every figure for the latest session the market tables hold, the index prices too", async () => {
+    // Prices go one session further than the market tables.
+    const NEXT = "2026-11-30";
+    tables.screener_split_prices_daily = [
+      ...(tables.screener_split_prices_daily as Row[]),
+      { ticker: "SPY", date: NEXT, close: 50, ema21d: 100, sma50d: 110, sma200d: 90 },
+    ];
+    const held = tables.screener_split_prices_daily;
+    tables.screener_split_prices_daily = (query) => held.filter((row) => query.includes(NEXT) || row.date !== NEXT);
+    open("overview", NEXT);
+    expect(await screen.findByTestId("overview-session-note")).toHaveTextContent(
+      "No market figures are stored for 30 Nov 2026. Every figure here is for 29 Nov 2026, the latest session that has them.",
+    );
+    expect(await screen.findByText(/The S&P 500 is above its 21-day average/)).toBeInTheDocument();
+    expect(screen.getByTestId("market-index-chart")).toHaveTextContent("S&P 500 is 5.0% above its 21-day average");
+    await waitFor(() => expect(screen.getByTestId("market-week")).toHaveTextContent("24 Nov 2026 to 29 Nov 2026"));
+    expect(screen.getByTestId("market-week")).not.toHaveTextContent(/today/i);
+  });
+
+  it("says so for the index card when that session has no index prices, instead of reading an older one", async () => {
+    tables.screener_split_prices_daily = (tables.screener_split_prices_daily as Row[]).filter((row) => row.date !== LAST);
+    open("overview");
+    expect(await screen.findByText("No index fund prices are stored for 29 Nov 2026.")).toBeInTheDocument();
+    expect(screen.getByTestId("market-steps")).toHaveTextContent("1. PriceUnknown");
+    expect(await screen.findByText(/^Where the S&P 500 stands against its averages is unknown, while 46\.0%/)).toBeInTheDocument();
+  });
+
+  it("says the zones are unknown, not that none leads, when no sector has a strength", async () => {
+    rotationRows.sector = [path("Energy", "Energy", [null, null, null, null], [null, null, null, null])];
+    rotationRows.industry = [];
+    open("overview");
+    const steps = screen.getByTestId("market-steps");
+    await waitFor(() => expect(steps).toHaveTextContent("3. RotationUnknownNo sector's zone is known."));
+    const week = screen.getByTestId("market-week");
+    await waitFor(() => expect(week).toHaveTextContent("Sectors that changed zoneUnknown."));
+    await waitFor(() => expect(week).toHaveTextContent("Industries now leadingUnknown."));
+    expect(week).not.toHaveTextContent("None.");
+  });
+
+  it("doesn't compare the leaders with a session whose leaders are unknown", async () => {
+    leadersUnknownOn(SESSIONS[54]);
+    open("overview");
+    await waitFor(() => expect(screen.getByTestId("market-week")).toHaveTextContent("Leading stocksUnknown: the leaders of 24 Nov 2026 aren't known."));
+  });
+
+  it("gives the leading stocks an error and a retry when the sectors couldn't be loaded", async () => {
+    sectorsFail = true;
+    open("overview");
+    const row = (await screen.findByText("Leading stocks")).parentElement!;
+    expect(await within(row).findByRole("button", { name: /try again/i })).toBeInTheDocument();
+    sectorsFail = false;
+    fireEvent.click(within(row).getByRole("button", { name: /try again/i }));
+    await waitFor(() => expect(row).toHaveTextContent("1 joined the list and 2 left it."));
   });
 
   it("says a figure couldn't be loaded instead of drawing an empty list", async () => {
@@ -170,10 +241,10 @@ describe("Breadth", () => {
     const table = await screen.findByTestId("breadth-table");
     fireEvent.click(within(table).getByRole("button", { name: "Utilities" }));
     fireEvent.click(screen.getByRole("button", { name: "200-day" }));
-    expect(screen.getByTestId("market-lead")).toHaveTextContent("20% of Utilities stocks are above their 200-day average, against 30% a month ago.NegativeFavors selling or waiting");
+    expect(screen.getByTestId("market-lead")).toHaveTextContent("20.0% of Utilities stocks are above their 200-day average, against 30.0% a month ago.NegativeFavors selling or waiting");
     expect(screen.getByTestId("breadth-compare")).toHaveTextContent("Utilities: percent above the 200-day average");
     fireEvent.click(within(screen.getByTestId("breadth-table")).getByRole("button", { name: "Utilities" }));
-    expect(screen.getByTestId("market-lead")).toHaveTextContent("46% of stocks are above their 200-day average");
+    expect(screen.getByTestId("market-lead")).toHaveTextContent("46.0% of stocks are above their 200-day average");
   });
 
   it("reads the McClellan pair for the stocks chosen", async () => {
@@ -185,6 +256,13 @@ describe("Breadth", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Broad market" }));
     await waitFor(() => expect(card).toHaveTextContent("The summation index is below its 10-day average"));
     expect(card).toHaveTextContent("CautionFavors holding, and being selective");
+  });
+
+  it("explains the scale of the McClellan figures", async () => {
+    open("breadth");
+    const card = screen.getByTestId("breadth-mcclellan");
+    fireEvent.click(within(card).getByRole("button", { name: "About the McClellan figures" }));
+    expect(card).toHaveTextContent("Charts that multiply the share by 1,000 show figures 1,000 times larger than these.");
   });
 
   it("keeps the decimals of the McClellan figures, which are stored as small ratios", async () => {
@@ -210,7 +288,7 @@ describe("Rotation", () => {
     expect(cells(rowOf("Energy", table()))).toEqual(["Energy", "Leading", "Leading", "+2.0%", "+2.0"]);
     expect([...table().querySelectorAll("tbody button")].map((button) => button.textContent)).toEqual(["Energy", "Utilities", "Materials"]);
     expect(screen.getByTestId("rotation-without")).toHaveTextContent("1 of 4 has no figures for this week and is left out.");
-    expect(screen.getByTestId("rotation-moves")).toHaveTextContent("Changed zone that week1 of 4");
+    expect(screen.getByTestId("rotation-moves")).toHaveTextContent("Changed zone that week1 of 3");
     expect(screen.getByTestId("rotation-moves")).toHaveTextContent("Into Lagging1Utilities from Weakening");
   });
 
@@ -257,6 +335,26 @@ describe("Rotation", () => {
     expect(table().querySelectorAll("tbody tr")).toHaveLength(2);
   });
 
+  it("keeps a chosen industry in view when the new session has no stocks of it", async () => {
+    const view = open("leaders");
+    fireEvent.click(within(await screen.findByTestId("leader-industries")).getByRole("button", { name: "Drilling" }));
+    await screen.findByTestId("rotation-table");
+    rotationRows.stock = [stock(5, "EEEE", "trending", { sector: "Utilities", industry: "Water" })];
+    view.choose(SESSIONS[58]);
+    expect(await screen.findByTestId("rotation-filter-empty")).toHaveTextContent("No stocks in Drilling are stored for this session.");
+    expect(screen.getByRole("combobox", { name: "Industry" })).toHaveValue("Drilling");
+    fireEvent.change(screen.getByRole("combobox", { name: "Industry" }), { target: { value: "" } });
+    await waitFor(() => expect(table()).toHaveTextContent("EEEE"));
+    expect(screen.queryByTestId("rotation-filter-empty")).toBeNull();
+  });
+
+  it("gives each zone its reading and direction once, in the key", async () => {
+    open("rotation");
+    expect(await screen.findByTestId("zone-key")).toHaveTextContent(
+      "Improving: CautionFavors holding, and being selective.Leading: PositiveFavors new buys.Weakening: CautionFavors holding, and being selective.Lagging: NegativeFavors selling or waiting.",
+    );
+  });
+
   it("names the point under the pointer and follows it on a click", async () => {
     open("rotation");
     const chart = await screen.findByTestId("rotation-chart");
@@ -301,7 +399,7 @@ describe("Leaders", () => {
   it("says how the earlier leaders did, how many there are, and who joined and left", async () => {
     open("leaders");
     const lead = await screen.findByTestId("market-lead");
-    expect(lead).toHaveTextContent("63% of the leaders of 20 sessions ago are still above their 50-day average, against 75% two weeks ago.PositiveFavors new buys");
+    expect(lead).toHaveTextContent("62.5% of the leaders of 20 sessions ago are still above their 50-day average, against 75.0% two weeks ago.PositiveFavors new buys");
     await waitFor(() => expect(lead).toHaveTextContent("There are 3 now: 1 joined this week and 2 left."));
   });
 
@@ -313,7 +411,7 @@ describe("Leaders", () => {
     expect([...list.querySelectorAll("tbody a")].map((link) => link.textContent)).toEqual(["DDDD", "BBBB", "AAAA"]);
     expect(list.querySelectorAll("tbody tr")[0]).toHaveTextContent("Unknown");
     const extended = screen.getByRole("button", { name: /Extended/ });
-    expect(extended).toHaveTextContent("1ExtendedMore than 3 average daily ranges above it. Two weeks ago: 7");
+    expect(extended).toHaveTextContent("1Extended: CautionFavors holding, and being selective.More than 3 average true ranges above it. Two weeks ago: 7");
     fireEvent.click(extended);
     expect(list).toHaveTextContent("Extended1 stock");
     fireEvent.click(extended);
@@ -323,6 +421,32 @@ describe("Leaders", () => {
   it("links a stock to its own page on this session", async () => {
     open("leaders");
     expect(await screen.findByRole("link", { name: "AAAA" })).toHaveAttribute("href", `/en/stock/AAAA/chart?as_of=${LAST}`);
+  });
+
+  it("opens a stock inside the app on a plain click, and leaves a modified click to the browser", async () => {
+    open("leaders");
+    const link = await screen.findByRole("link", { name: "AAAA" });
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(openStock).not.toHaveBeenCalled();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(openStock.mock.calls).toEqual([["AAAA"]]);
+  });
+
+  it("says the lists can't be compared when either session's leaders are unknown, and never counts none", async () => {
+    leadersUnknownOn(SESSIONS[54]);
+    open("leaders");
+    const lead = await screen.findByTestId("market-lead");
+    await waitFor(() => expect(lead).toHaveTextContent("There are 3 now. Who joined and who left this week is unknown: the leaders of 24 Nov 2026 aren't known."));
+    expect(screen.getByTestId("leader-stocks")).not.toHaveTextContent("joined this week");
+  });
+
+  it("says which stocks lead is unknown when the session's leaders are", async () => {
+    leadersUnknownOn(LAST);
+    rotationRows.stock = [stock(1, "AAAA", null), stock(2, "BBBB", null)];
+    open("leaders");
+    expect(await screen.findByTestId("leaders-unknown")).toHaveTextContent("Which stocks lead on 29 Nov 2026 is unknown.");
+    expect(screen.queryByTestId("leader-stocks")).toBeNull();
+    expect(screen.getByTestId("market-lead")).toHaveTextContent("How many there are now is unknown.");
   });
 
   it("counts an industry's leaders among its stocks, and opens them in Rotation", async () => {
@@ -339,7 +463,8 @@ it.each([["overview", "overview"], ["breadth", "breadth"], ["rotation", "rotatio
   "%s says when its figures are for an earlier session, and its charts have a table of the same figures",
   async (section, id) => {
     open(section, "2026-11-30");
-    expect(await screen.findByTestId(`${id}-session-note`)).toHaveTextContent("No figures are stored for 30 Nov 2026. These are for 29 Nov 2026, the latest session before it.");
+    const note = section === "overview" ? "No market figures are stored for 30 Nov 2026. Every figure here is for 29 Nov 2026, the latest session that has them." : "No figures are stored for 30 Nov 2026. These are for 29 Nov 2026, the latest session before it.";
+    expect(await screen.findByTestId(`${id}-session-note`)).toHaveTextContent(note);
     if (section === "rotation") return;
     const details = (await screen.findAllByText("The same figures in a table"))[0].closest("details")!;
     details.open = true;

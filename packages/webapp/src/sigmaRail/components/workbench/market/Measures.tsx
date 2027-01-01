@@ -70,7 +70,7 @@ function MeasureChart({ measure, days, asOf, words }: { measure: Measure; days: 
 }
 
 /** The measures a rule can read, each against its own line, and the chart of the chosen one. */
-export function Measures({ asOf }: { asOf: string }) {
+export function Measures({ asOf, exact = false }: { asOf: string; /** Only this session's figures: an older one's aren't shown in their place. */ exact?: boolean }) {
   const [measureId, setMeasureId] = useState<string>(MEASURES[0].id);
   const measure = measureById(measureId) ?? MEASURES[0];
 
@@ -93,6 +93,7 @@ export function Measures({ asOf }: { asOf: string }) {
   };
 
   if (status.kind !== "ready") return <PanelState size="inline" testId="market-state" status={status} />;
+  if (exact && read !== asOf) return <PanelState size="inline" testId="market-state" status={{ kind: "empty", text: `No figures for the measures are stored for ${formatDate(asOf)}.` }} />;
   return (
     <>
       <SessionNote asOf={asOf} read={read} testId="market-session-note" />

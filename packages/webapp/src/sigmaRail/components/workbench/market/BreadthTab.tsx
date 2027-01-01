@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import { Card } from "@sb/webapp-core/components/ui/card";
 import { WHOLE_MARKET, type Average, type GroupDay, type GroupLevel, type McclellanDay, type McclellanUniverse } from "../../../api/marketData";
 import { axisSpanDays, formatAxisDate, formatDate, formatNumber, formatPercent, MISSING } from "../../../lib/format";
-import { mcclellanSignal, shareSignal, THRESHOLDS } from "../../../market/signals";
+import { MCCLELLAN_ABOUT, mcclellanSignal, shareSignal, THRESHOLDS } from "../../../market/signals";
 import { useGroupSeries, useGroupsOn, useMcclellan } from "../../../market/useMarketData";
-import { ago, AVERAGE_WORDS, breadthLead, comparedSessions, HEAT_STEPS, MONTH } from "../../../market/words";
+import { ago, AVERAGE_WORDS, breadthLead, comparedSessions, HEAT_STEPS, MONTH, pointsChange, share } from "../../../market/words";
+import { About } from "../../About";
 import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, Statement, Toggle } from "./parts";
 import { LINE, SeriesChart } from "./SeriesChart";
 
@@ -33,7 +34,7 @@ function heatRow(group: Group, title: string, days: GroupDay[], dates: Array<str
     title,
     members: byDate.get(dates[dates.length - 1] ?? "")?.members ?? null,
     values,
-    change: now === null || before === null ? null : Math.round(now * 100) - Math.round(before * 100),
+    change: pointsChange(now, before),
   };
 }
 
@@ -121,7 +122,6 @@ function HeatTable({ market, groups, average, picked, onPick }: { market: GroupD
 function Compare({ asOf, market, group, average }: { asOf: string; market: GroupDay[]; group: Group | null; average: Average }) {
   const own = useGroupSeries(asOf, group?.level ?? "market", group?.name ?? WHOLE_MARKET);
   const words = `percent above the ${AVERAGE_WORDS[average]} average`;
-  const format = (value: number) => formatPercent(value, { digits: 0 });
   return (
     <Card data-testid="breadth-compare" className="min-w-0 p-0 shadow-none">
       <CardTitle title={`${group?.name ?? "All stocks"}: ${words}`} />
@@ -136,7 +136,8 @@ function Compare({ asOf, market, group, average }: { asOf: string; market: Group
               name={`${group?.name ?? "All stocks"}, ${words}`}
               data={data}
               series={group ? [{ key: "group" as const, name: group.name, color: LINE.main }, all] : [all]}
-              format={format}
+              format={share}
+              tick={(value) => formatPercent(value, { digits: 0 })}
               level={0.5}
             />
           );
@@ -226,6 +227,7 @@ export function BreadthTab({ asOf }: { asOf: string }) {
       </Loaded>
       <Card data-testid="breadth-mcclellan" className="min-w-0 p-0 shadow-none">
         <CardTitle title="McClellan summation index">
+          <About what="the McClellan figures">{MCCLELLAN_ABOUT}</About>
           <div className="sm:ml-auto">
             <Toggle label="Stocks counted" value={universe} options={UNIVERSES} onChange={setUniverse} />
           </div>

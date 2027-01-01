@@ -57,11 +57,15 @@ export const zoneSignal = (zone: Zone | null): SignalTone => (zone ? ZONE_SIGNAL
 const LEADER_SIGNAL: Record<LeaderState, SignalTone> = { trending: "positive", near_ema21d: "positive", extended: "caution", below_sma50d: "negative" };
 export const leaderSignal = (state: LeaderState | null): SignalTone => (state ? LEADER_SIGNAL[state] : "unknown");
 
-/** The thresholds of each reading, in words, shown beside its figure. */
+export const MCCLELLAN_ABOUT =
+  "Both start from each day's advancing stocks minus declining ones, as a share of the stocks that moved. The oscillator is the 19-day exponential average of that share less the 39-day one, and the summation index is the running total of the oscillator. Charts that multiply the share by 1,000 show figures 1,000 times larger than these.";
+
+export const ATR_ABOUT =
+  "An average true range (ATR) is how far a stock usually moves in a day, here the average of its last 14 days. It counts a gap from the day before.";
+
+/** The thresholds of each reading, in words, shown beside its figure. A zone's or a leader state's reading is in its key. */
 export const THRESHOLDS = {
   index: "Above both its 21-day and 50-day averages is Positive, above one is Caution, above neither is Negative.",
   share: "60% or more is Positive, 40% to 60% is Caution, under 40% is Negative.",
   mcclellan: "An oscillator above zero and a summation index above its 10-day average are Positive together, one of the two is Caution, neither is Negative.",
-  zone: "Leading is Positive, Improving and Weakening are Caution, Lagging is Negative.",
-  leader: "Trending above the 21-day average or near it is Positive, extended is Caution, below the 50-day average is Negative.",
 } as const;

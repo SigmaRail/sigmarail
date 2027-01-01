@@ -7,7 +7,7 @@ import { signed } from "../../../market/words";
 import { About } from "../../About";
 import type { GridColumn } from "../../DataTable";
 import { PanelState, panelStatus, type QueryState } from "../../PanelState";
-import { Signal, type SignalTone } from "../../Signal";
+import { Signal, SIGNAL_WORD, type SignalTone } from "../../Signal";
 
 /** The sentence at the top of a tab, and what it rests on. */
 export function Lead({ title, children }: { title: ReactNode; children?: ReactNode }) {
@@ -49,6 +49,18 @@ export function Reading({ tone, of, threshold, first = false }: { tone: SignalTo
       {first ? <About what="these readings">{READINGS_ABOUT}</About> : null}
       <span className="basis-full text-[11px] text-ink-muted">{threshold}</span>
     </div>
+  );
+}
+
+/** What a zone or a state reads as and favors, said once where it is explained; elsewhere its name and icon stand alone. */
+export function StateReading({ tone, name }: { tone: SignalTone; name: string }) {
+  return (
+    <span className="flex flex-wrap items-center gap-x-1.5 text-[12px]">
+      <Signal tone={tone}>
+        {name}: {SIGNAL_WORD[tone]}
+      </Signal>
+      <span className="text-ink">{DIRECTION[tone]}.</span>
+    </span>
   );
 }
 

@@ -3,21 +3,22 @@ import { Card } from "@sb/webapp-core/components/ui/card";
 import type { LeaderDay, RotationRow } from "../../../api/marketData";
 import { formatDate, formatNumber, formatPercent, plural } from "../../../lib/format";
 import { zoneAt } from "../../../market/rotation";
-import { leaderSignal, shareSignal, THRESHOLDS, zoneSignal, type LeaderState } from "../../../market/signals";
+import { ATR_ABOUT, leaderSignal, shareSignal, THRESHOLDS, zoneSignal, type LeaderState } from "../../../market/signals";
 import { useLeaderDays, useLeaderStocks, useRotation } from "../../../market/useMarketData";
-import { ago, leaderChanges, leadersLead, TWO_WEEKS } from "../../../market/words";
+import { ago, leaderChanges, leadersLead, leadersUnknownOn, share, TWO_WEEKS } from "../../../market/words";
+import { About } from "../../About";
 import { DataTable, type GridColumn } from "../../DataTable";
 import { Signal } from "../../Signal";
 import { TickerLink } from "../../TickerLink";
-import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, fitPhone } from "./parts";
+import { CardTitle, Change, Lead, Loaded, NameButton, Reading, SessionNote, StateReading, fitPhone } from "./parts";
 import type { RotationView } from "./RotationTab";
 import { LINE, SeriesChart } from "./SeriesChart";
 
 const STATES: ReadonlyArray<{ id: LeaderState; label: string; means: string }> = [
   { id: "below_sma50d", label: "Below the 50-day average", means: "Closed under its 50-day average" },
-  { id: "near_ema21d", label: "Near the 21-day average", means: "Within 1 average daily range of it, or under it" },
-  { id: "trending", label: "Trending above it", means: "1 to 3 average daily ranges above it" },
-  { id: "extended", label: "Extended", means: "More than 3 average daily ranges above it" },
+  { id: "near_ema21d", label: "Near the 21-day average", means: "Within 1 average true range of it, or under it" },
+  { id: "trending", label: "Trending above it", means: "1 to 3 average true ranges above it" },
+  { id: "extended", label: "Extended", means: "More than 3 average true ranges above it" },
 ];
 const CHART_SESSIONS = 90;
 const MOST_INDUSTRIES = 25;
@@ -31,7 +32,7 @@ function States({ now, before, state, onState }: { now: LeaderDay; before: Leade
           <Card key={id} className={`min-w-0 p-0 shadow-none ${state === id ? "border-ink bg-surface-sunk" : ""}`}>
             <button type="button" aria-pressed={state === id} onClick={() => onState(state === id ? null : id)} className="flex h-full w-full flex-col items-start px-3 py-2 text-left text-[12px]">
               <span className="block text-xl font-semibold tabular-nums text-ink">{now[id] === null ? "Unknown" : formatNumber(now[id])}</span>
-              <Signal tone={leaderSignal(id)}>{label}</Signal>
+              <StateReading tone={leaderSignal(id)} name={label} />
               <span className="block text-[11px] text-ink-muted">
                 {means}. Two weeks ago: {before?.[id] == null ? "unknown" : formatNumber(before[id])}
               </span>
@@ -39,7 +40,9 @@ function States({ now, before, state, onState }: { now: LeaderDay; before: Leade
           </Card>
         ))}
       </div>
-      <p className="px-1 pt-1 text-[11px] text-ink-muted">{THRESHOLDS.leader}</p>
+      <div className="flex flex-wrap items-center px-1 pt-1 text-[11px] text-ink-muted">
+        Distances are in average true ranges (ATRs). <About what="average true ranges">{ATR_ABOUT}</About>
+      </div>
     </div>
   );
 }
@@ -102,7 +105,7 @@ function ByIndustry({ rows, onRotation }: { rows: RotationRow[]; onRotation: (vi
   );
 }
 
-function Stocks({ rows, week, asOf, state, joined }: { rows: RotationRow[]; week: number; asOf: string; state: LeaderState | null; joined: Set<string> | null }) {
+function Stocks({ rows, week, asOf, state, joined, onOpenStock }: { rows: RotationRow[]; week: number; asOf: string; onOpenStock: (ticker: string) => void; state: LeaderState | null; joined: Set<string> | null }) {
   const leaders = useMemo(
     () =>
       rows
@@ -118,7 +121,7 @@ function Stocks({ rows, week, asOf, state, joined }: { rows: RotationRow[]; week
       accessor: (row) => row.label,
       cell: (row) => (
         <span>
-          {row.ticker ? <TickerLink ticker={row.ticker} asOf={asOf} /> : row.name}{" "}
+          {row.ticker ? <TickerLink ticker={row.ticker} asOf={asOf} onOpen={onOpenStock} /> : row.name}{" "}
           <span className="text-ink-muted">
             <span className="hidden sm:inline">{row.ticker ? row.name : null}</span>
             {joined?.has(row.key) ? <span className="whitespace-nowrap"> · joined this week</span> : null}
@@ -143,7 +146,7 @@ function Stocks({ rows, week, asOf, state, joined }: { rows: RotationRow[]; week
     },
     {
       id: "ranges",
-      label: "Daily ranges from 21-day",
+      label: "ATRs from 21-day",
       align: "right",
       accessor: (row) => row.stock?.rangesFromEma21d,
       cell: (row) => formatNumber(row.stock?.rangesFromEma21d, { digits: 1, sign: "always" }),
@@ -170,15 +173,23 @@ function Stocks({ rows, week, asOf, state, joined }: { rows: RotationRow[]; week
   );
 }
 
-export function LeadersTab({ asOf, onRotation }: { asOf: string; onRotation: (view: Partial<RotationView>) => void }) {
+export function LeadersTab({ asOf, onRotation, onOpenStock }: { asOf: string; onOpenStock: (ticker: string) => void; onRotation: (view: Partial<RotationView>) => void }) {
   const [state, setState] = useState<LeaderState | null>(null);
   const days = useLeaderDays(asOf);
   const stocks = useRotation(asOf, "stock");
   const sessions = stocks.data?.sessions ?? [];
   const read = sessions[sessions.length - 1] ?? null;
   const now = useLeaderStocks(read);
-  const before = useLeaderStocks(sessions[sessions.length - 2] ?? null);
-  const changes = useMemo(() => (now.data && before.data ? leaderChanges(now.data, before.data) : null), [now.data, before.data]);
+  const weekAgo = sessions[sessions.length - 2] ?? null;
+  const before = useLeaderStocks(weekAgo);
+  /** The session that can't be compared because its leaders aren't known. */
+  const unknownOn = days.data && read && weekAgo ? leadersUnknownOn(days.data, [read, weekAgo]) : null;
+  const changes = useMemo(
+    () => (days.data && !unknownOn && now.data && before.data ? leaderChanges(now.data, before.data) : null),
+    [days.data, unknownOn, now.data, before.data],
+  );
+  /** Who leads can't be told: no stock is marked as a leader, and the stored count isn't a known 0. */
+  const noneTold = (rows: RotationRow[]) => read !== null && !rows.some((row) => row.stock?.leaderState != null) && leadersUnknownOn(days.data ?? [], [read]) !== null;
 
   return (
     <>
@@ -193,7 +204,7 @@ export function LeadersTab({ asOf, onRotation }: { asOf: string; onRotation: (vi
                 <Reading first tone={shareSignal(today.held)} threshold={THRESHOLDS.share} />
                 <p className="text-[12px] text-ink-muted">
                   A leader is a stock in the top tenth for relative strength that trades at least $100 million a day.{" "}
-                  {today.leaders === null ? "How many there are now is unknown." : `There are ${formatNumber(today.leaders)} now${changes ? `: ${changes.joined.size} joined this week and ${changes.left} left` : ""}.`}
+                  {today.leaders === null ? "How many there are now is unknown." : `There are ${formatNumber(today.leaders)} now${changes ? `: ${changes.joined.size} joined this week and ${changes.left} left` : ""}.${unknownOn ? ` Who joined and who left this week is unknown: the leaders of ${formatDate(unknownOn)} aren't known.` : ""}`}
                 </p>
               </Lead>
               <States now={today} before={earlier} state={state} onState={setState} />
@@ -203,7 +214,8 @@ export function LeadersTab({ asOf, onRotation }: { asOf: string; onRotation: (vi
                   name="Leaders still above the 50-day average"
                   data={rows.slice(-CHART_SESSIONS)}
                   series={[{ key: "held", name: "Still above the 50-day average", color: LINE.main }]}
-                  format={(value) => formatPercent(value, { digits: 0 })}
+                  format={share}
+                  tick={(value) => formatPercent(value, { digits: 0 })}
                   level={0.5}
                 />
               </Card>
@@ -216,8 +228,18 @@ export function LeadersTab({ asOf, onRotation }: { asOf: string; onRotation: (vi
           <>
             {/* The list's own session, when it isn't the one named above. */}
             {days.data && read !== days.data[days.data.length - 1]?.date ? <SessionNote asOf={asOf} read={read} /> : null}
-            <ByIndustry rows={answer.rows} onRotation={onRotation} />
-            <Stocks rows={answer.rows} week={answer.sessions.length - 1} asOf={asOf} state={state} joined={changes?.joined ?? null} />
+            {noneTold(answer.rows) ? (
+              days.isPending ? null : (
+                <p data-testid="leaders-unknown" className="px-3 py-2 text-[12px] text-ink-muted">
+                  Which stocks lead on {formatDate(read)} is unknown.
+                </p>
+              )
+            ) : (
+              <>
+                <ByIndustry rows={answer.rows} onRotation={onRotation} />
+                <Stocks rows={answer.rows} week={answer.sessions.length - 1} asOf={asOf} state={state} joined={changes?.joined ?? null} onOpenStock={onOpenStock} />
+              </>
+            )}
           </>
         )}
       </Loaded>

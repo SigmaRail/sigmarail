@@ -18,10 +18,12 @@ interface MarketViewProps {
   /** The tab shown, from the address. */
   section: MarketSection;
   onSelectSection: (section: MarketSection) => void;
+  /** Opens a stock's own page on the chosen session, inside the app. */
+  onOpenStock: (ticker: string) => void;
 }
 
 /** The Market page (issue 1654): four tabs, read in order, about one session. */
-export function MarketView({ asOf, availableDates, onSelectDate, section, onSelectSection }: MarketViewProps) {
+export function MarketView({ asOf, availableDates, onSelectDate, section, onSelectSection, onOpenStock }: MarketViewProps) {
   // Kept here so a link from another tab, or leaving and returning, finds Rotation as it was set.
   const [rotation, setRotation] = useState<RotationView>(ROTATION_START);
   const [session, setSession] = useState(asOf);
@@ -49,7 +51,7 @@ export function MarketView({ asOf, availableDates, onSelectDate, section, onSele
         {section === "overview" ? <OverviewTab asOf={asOf} onSection={onSelectSection} onRotation={openRotation} /> : null}
         {section === "breadth" ? <BreadthTab asOf={asOf} /> : null}
         {section === "rotation" ? <RotationTab asOf={asOf} view={rotation} onView={setRotation} /> : null}
-        {section === "leaders" ? <LeadersTab asOf={asOf} onRotation={openRotation} /> : null}
+        {section === "leaders" ? <LeadersTab asOf={asOf} onRotation={openRotation} onOpenStock={onOpenStock} /> : null}
       </TabsContent>
     </Tabs>
   );
