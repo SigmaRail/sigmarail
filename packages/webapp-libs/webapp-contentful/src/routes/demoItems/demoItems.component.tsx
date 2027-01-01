@@ -244,7 +244,7 @@ export const DemoItems = () => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <FileText className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Content Items" id="Contentful Items / Title" />
             </h1>
           </div>

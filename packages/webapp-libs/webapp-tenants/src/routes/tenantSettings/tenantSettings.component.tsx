@@ -74,7 +74,7 @@ export const TenantSettings = () => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Building2 className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Organization settings" id="Tenant settings / Header" />
             </h1>
           </div>

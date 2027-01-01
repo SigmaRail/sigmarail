@@ -49,7 +49,7 @@ export const CancelSubscription = () => {
           </RouterLink>
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-6 w-6 text-destructive" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Cancel Subscription" id="Cancel subscription / Header" />
             </h1>
           </div>

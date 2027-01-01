@@ -136,7 +136,7 @@ export const WelcomeModal = () => {
                 <Mail className="h-5 w-5 text-primary-foreground" />
               </div>
               <div className="space-y-0.5">
-                <h3 className="font-semibold text-sm text-foreground">
+                <h3 className="font-semibold text-sm text-heading">
                   <FormattedMessage
                     defaultMessage="Verify your email"
                     id="Welcome Modal / email title"
@@ -154,7 +154,7 @@ export const WelcomeModal = () => {
 
           {/* Quick start tips */}
           <div className="space-y-3">
-            <h4 className="text-sm font-semibold text-foreground">
+            <h4 className="text-sm font-semibold text-heading">
               <FormattedMessage
                 defaultMessage="Quick start"
                 id="Welcome Modal / tips title"

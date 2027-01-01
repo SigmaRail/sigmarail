@@ -214,7 +214,7 @@ export const SaasIdeas = () => {
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="SaaS Ideas Generator" id="SaaS ideas / title" />
             </h1>
           </div>

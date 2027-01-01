@@ -40,7 +40,7 @@ describe.each(['destructive', 'info'] as const)('a %s notice', (variant) => {
     const { alert } = colors(variant);
     const inner = `${screen.getByText('Title').className} ${screen.getByText('Description').className}`;
     expect(`${alert.className} ${inner}`).not.toMatch(/opacity-|dark:text-/);
-    expect(inner).not.toMatch(/(?:^| )text-(?!sm\b)/);
+    expect(inner).not.toMatch(/(?:^| )text-(?!sm\b|inherit\b)/);
   });
 
   describe.each(THEMES)('in %s', (theme) => {

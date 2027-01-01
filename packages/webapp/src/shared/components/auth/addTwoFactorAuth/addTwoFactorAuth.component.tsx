@@ -168,7 +168,7 @@ export const AddTwoFactorAuth = ({ closeModal }: AddTwoFactorAuthProps) => {
             1
           </div>
           <div className="flex-1 space-y-2">
-            <h3 className="text-sm font-medium">
+            <h3 className="text-sm font-semibold">
               <FormattedMessage defaultMessage="Install Authenticator App" id="Auth / Add Two-factor / Step 1 title" />
             </h3>
             <p className="text-sm text-muted-foreground">
@@ -192,7 +192,7 @@ export const AddTwoFactorAuth = ({ closeModal }: AddTwoFactorAuthProps) => {
             2
           </div>
           <div className="flex-1 space-y-3">
-            <h3 className="text-sm font-medium">
+            <h3 className="text-sm font-semibold">
               <FormattedMessage defaultMessage="Scan QR Code" id="Auth / Add Two-factor / Scan QR Code" />
             </h3>
             <p className="text-sm text-muted-foreground">
@@ -235,7 +235,7 @@ export const AddTwoFactorAuth = ({ closeModal }: AddTwoFactorAuthProps) => {
                   className="h-8 w-8 shrink-0 p-0"
                   disabled={!base32}
                 >
-                  <Copy className={`h-3.5 w-3.5 ${copied ? 'text-green-500' : ''}`} />
+                  <Copy className={`h-3.5 w-3.5 ${copied ? 'text-positive' : ''}`} />
                 </Button>
               </div>
             </div>
@@ -248,7 +248,7 @@ export const AddTwoFactorAuth = ({ closeModal }: AddTwoFactorAuthProps) => {
             3
           </div>
           <div className="flex-1 space-y-3">
-            <h3 className="text-sm font-medium">
+            <h3 className="text-sm font-semibold">
               <FormattedMessage defaultMessage="Enter Verification Code" id="Auth / Add Two-factor / Verify Code" />
             </h3>
             <p className="text-sm text-muted-foreground">
