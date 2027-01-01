@@ -54,22 +54,27 @@
 }
 
 @layer base {
+  /*
+   * The ocean theme is the default. The other themes change the heading, page, card and border colours only.
+   * Light themes come before `.dark`, so dark mode wins over them; the dark ones follow it (#1691).
+   */
   :root {
     --font-sans: 'Inter Regular, sans-serif';
-    --background: 0 0% 100%;
+    --background: 210 50% 98%;
     --foreground: 0 0% 9%;
+    --heading: 213 75% 32%;
 
     --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
+    --muted-foreground: 0 0% 36%;
 
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 9%;
 
-    --card: 0 0% 100%;
+    --card: 210 60% 99.5%;
     --card-foreground: 0 0% 9%;
 
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
+    --border: 212 28% 87%;
+    --input: 212 28% 87%;
 
     --primary: 0 0% 9%;
     --primary-foreground: 0 0% 98%;
@@ -81,11 +86,13 @@
     --accent-foreground: 0 0% 9%;
 
     --destructive: 0 84.2% 60.2%;
-    /* Danger as text: readable on the page, a card and the soft danger fill (#1396). */
-    --danger-text: 0 73.7% 41.8%;
-    /* Warning as text, and its soft fill: at least 4.5:1 on the page, a card and the fills (#885). */
-    --warn-text: 30 92% 30%;
-    --warn-soft: 48 96% 89%;
+    /* Good, take care and bad: as text, and as a soft fill behind it. They are the same in every theme (#1691). */
+    --positive: 158 90% 20%;
+    --positive-soft: 150 55% 92%;
+    --caution: 30 92% 28%;
+    --caution-soft: 48 96% 89%;
+    --negative: 0 74% 39%;
+    --negative-soft: 0 80% 95%;
     /* Info as text: at least 4.5:1 on the page and a card in both themes (#1491). */
     --info-text: 224.3 76.3% 48%;
     --destructive-foreground: 0 0% 98%;
@@ -95,21 +102,54 @@
     --radius: 0.5rem;
   }
 
+  [data-theme-preset='forest'] {
+    --heading: 155 65% 21%;
+    --background: 145 30% 97.5%;
+    --card: 140 40% 99.4%;
+    --border: 148 16% 86%;
+    --input: 148 16% 86%;
+  }
+
+  [data-theme-preset='plum'] {
+    --heading: 285 50% 35%;
+    --background: 290 35% 98%;
+    --card: 290 45% 99.5%;
+    --border: 286 18% 88%;
+    --input: 286 18% 88%;
+  }
+
+  [data-theme-preset='copper'] {
+    --heading: 20 70% 30%;
+    --background: 32 50% 97.5%;
+    --card: 35 60% 99.3%;
+    --border: 28 24% 86%;
+    --input: 28 24% 86%;
+  }
+
+  [data-theme-preset='neutral'] {
+    --heading: 0 0% 9%;
+    --background: 0 0% 100%;
+    --card: 0 0% 100%;
+    --border: 0 0% 89.8%;
+    --input: 0 0% 89.8%;
+  }
+
   .dark {
-    --background: 0 0% 3.9%;
+    --background: 215 32% 6%;
     --foreground: 0 0% 98%;
+    --heading: 210 90% 76%;
 
     --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
+    --muted-foreground: 0 0% 72%;
 
     --popover: 0 0% 3.9%;
     --popover-foreground: 0 0% 98%;
 
-    --card: 0 0% 3.9%;
+    --card: 215 28% 8.5%;
     --card-foreground: 0 0% 98%;
 
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
+    --border: 215 20% 18%;
+    --input: 215 20% 18%;
 
     --primary: 0 0% 98%;
     --primary-foreground: 0 0% 9%;
@@ -121,15 +161,50 @@
     --accent-foreground: 0 0% 98%;
 
     --destructive: 0 62.8% 30.6%;
-    --danger-text: 0 90.6% 70.8%;
-    --warn-text: 43 96% 56%;
-    --warn-soft: 40 60% 14%;
+    --positive: 152 60% 58%;
+    --positive-soft: 155 45% 11%;
+    --caution: 43 96% 56%;
+    --caution-soft: 40 60% 14%;
+    --negative: 0 91% 75%;
+    --negative-soft: 0 45% 15%;
     --info-text: 213.1 93.9% 67.8%;
     --destructive-foreground: 0 0% 98%;
 
     --ring: 0 0% 83.1%;
 
     --radius: 0.5rem;
+  }
+
+  .dark[data-theme-preset='forest'] {
+    --heading: 145 48% 68%;
+    --background: 155 24% 5.5%;
+    --card: 155 20% 8%;
+    --border: 152 14% 17%;
+    --input: 152 14% 17%;
+  }
+
+  .dark[data-theme-preset='plum'] {
+    --heading: 285 75% 82%;
+    --background: 285 22% 6.5%;
+    --card: 285 18% 9%;
+    --border: 285 13% 18.5%;
+    --input: 285 13% 18.5%;
+  }
+
+  .dark[data-theme-preset='copper'] {
+    --heading: 26 75% 72%;
+    --background: 24 22% 6%;
+    --card: 24 18% 8.5%;
+    --border: 24 13% 18%;
+    --input: 24 13% 18%;
+  }
+
+  .dark[data-theme-preset='neutral'] {
+    --heading: 0 0% 98%;
+    --background: 0 0% 3.9%;
+    --card: 0 0% 3.9%;
+    --border: 0 0% 14.9%;
+    --input: 0 0% 14.9%;
   }
 }
 
