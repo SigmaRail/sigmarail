@@ -1,6 +1,6 @@
 # 0165. One heading colour, three signal colours and five colour themes
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-31, after the Architect's review, #1691)
 - **Date:** 2026-12-31
 - **Context doc:** [System architecture](../architecture/system-architecture.md)
 - **Need:** the owner's request of 2026-12-31, quoted and decided in [#1691](https://github.com/SigmaRail/sigmarail/issues/1691): "We need a single heading color", "some basic theming available", and "some clear understanding of when things are negative or positive"

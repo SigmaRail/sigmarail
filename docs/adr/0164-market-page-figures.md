@@ -1,6 +1,6 @@
 # 0164. The Market page reads stored figures, and says Positive, Caution or Negative beside each
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-31, after the Architect's review, #1654)
 - **Date:** 2026-12-31
 - **Context doc:** [contracts.md](../architecture/contracts.md), "Screener and catalog fields". Builds on [0023](0023-breadth-by-universe.md), [0016](0016-security-type-universe.md), [0003](0003-three-valued-logic.md) and [0071](0071-permaticker-join-identity.md).
 - **Need:** the owner asked for the new Market page ("I like it a lot. Let's implement it now") and for it to say "whether something is a positive thing or a cautious thing or a negative thing. Buy, hold, sell, that kind of stuff." Decided on [#1654](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8270703338).
