@@ -1059,6 +1059,7 @@ type CurrentUserType {
   lastName: String
   language: String
   appearance: String
+  themePreset: String
   chartPreferences: JSONString
   watchlistPreferences: JSONString
   tablePreferences: JSONString
@@ -2432,6 +2433,7 @@ type UserProfileType implements Node {
   "User's preferred language for emails and notifications"
   language: UsersUserProfileLanguageChoices!
   appearance: String
+  themePreset: String
   "User's SigmaRail chart display preferences"
   chartPreferences: JSONString!
   "User's saved SigmaRail watchlists"
@@ -3507,6 +3509,7 @@ input UpdateCurrentUserMutationInput {
   avatar: Upload
   language: String
   appearance: String
+  themePreset: String
   chartPreferences: JSONString
   watchlistPreferences: JSONString
   tablePreferences: JSONString

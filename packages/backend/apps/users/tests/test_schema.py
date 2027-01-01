@@ -239,6 +239,46 @@ class TestCurrentUserQuery:
         assert user.profile.chart_preferences == preferences
         assert json.loads(executed["data"]["updateCurrentUser"]["userProfile"]["chartPreferences"]) == preferences
 
+    def test_theme_preset_is_ocean_for_a_new_profile(self, graphene_client, user_factory):
+        graphene_client.force_authenticate(user_factory())
+
+        executed = graphene_client.query("query { currentUser { themePreset } }")
+
+        assert executed["data"]["currentUser"]["themePreset"] == "ocean"
+
+    @pytest.mark.parametrize("preset", ["ocean", "forest", "plum", "copper", "neutral"])
+    def test_theme_preset_is_saved_through_the_profile_mutation(self, graphene_client, user_factory, preset):
+        user = user_factory()
+        graphene_client.force_authenticate(user)
+
+        executed = graphene_client.mutate(self.UPDATE_THEME_PRESET, variable_values={"input": {"themePreset": preset}})
+
+        user.profile.refresh_from_db()
+        assert user.profile.theme_preset == preset
+        assert executed["data"]["updateCurrentUser"]["userProfile"]["themePreset"] == preset
+
+    def test_an_unknown_theme_preset_is_refused_and_the_saved_one_kept(self, graphene_client, user_factory):
+        user = user_factory(profile__theme_preset="plum")
+        graphene_client.force_authenticate(user)
+
+        executed = graphene_client.mutate(self.UPDATE_THEME_PRESET, variable_values={"input": {"themePreset": "pink"}})
+
+        user.profile.refresh_from_db()
+        assert user.profile.theme_preset == "plum"
+        assert executed["errors"][0]["extensions"] == {
+            "theme_preset": [{"message": '"pink" is not a valid choice.', "code": "invalid_choice"}]
+        }
+
+    UPDATE_THEME_PRESET = """
+        mutation UpdateThemePreset($input: UpdateCurrentUserMutationInput!) {
+          updateCurrentUser(input: $input) {
+            userProfile {
+              themePreset
+            }
+          }
+        }
+    """
+
     def test_watchlist_preferences_are_saved_on_the_authenticated_user_profile(self, graphene_client, user_factory):
         preferences = [{"id": "core", "name": "Core", "symbols": [{"ticker": "NVDA"}]}]
         user = user_factory()
