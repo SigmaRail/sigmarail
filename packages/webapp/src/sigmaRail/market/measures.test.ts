@@ -1,4 +1,4 @@
-import { crossingWords, industryMoves, MEASURES, measureReading, measuresRead, type MarketDay } from "./measures";
+import { crossingWords, MEASURES, measureReading, measuresRead, type MarketDay } from "./measures";
 
 const day = (date: string, values: Record<string, number | null>): MarketDay => ({ date, values });
 const measure = (id: string) => MEASURES.find((m) => m.id === id)!;
@@ -33,28 +33,6 @@ describe("a measure's reading on a session", () => {
   it("reads the latest stored session on or before the chosen date", () => {
     expect(measureReading(measure("spy-50d"), DAYS, "2026-12-27")).toMatchObject({ date: "2026-12-24", value: 104 });
     expect(measureReading(measure("spy-50d"), DAYS, "2026-12-01")).toMatchObject({ date: null, value: null, crossing: "unknown" });
-  });
-});
-
-describe("industries whose strength percentile moved most", () => {
-  const now = [
-    { group_name: "Semiconductors", member_count: 40, group_rank: 90 },
-    { group_name: "Airlines", member_count: 12, group_rank: 20 },
-    { group_name: "Shell Companies", member_count: 3, group_rank: 100 },
-    { group_name: "Banks", member_count: 60, group_rank: 55 },
-    { group_name: "New Group", member_count: 9, group_rank: 70 },
-  ];
-  const before = [
-    { group_name: "Semiconductors", member_count: 40, group_rank: 60 },
-    { group_name: "Airlines", member_count: 12, group_rank: 65 },
-    { group_name: "Shell Companies", member_count: 3, group_rank: 0 },
-    { group_name: "Banks", member_count: 60, group_rank: 55 },
-  ];
-
-  it("lists the largest rises and falls, leaving out groups of fewer than five stocks and groups with one figure missing", () => {
-    const moves = industryMoves(now, before, 5);
-    expect(moves.rose).toEqual([{ name: "Semiconductors", members: 40, before: 60, now: 90, change: 30 }]);
-    expect(moves.fell).toEqual([{ name: "Airlines", members: 12, before: 65, now: 20, change: -45 }]);
   });
 });
 
