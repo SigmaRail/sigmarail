@@ -38,8 +38,17 @@ const luminance = (rgb: Rgb) => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-/** `theme` is one of `THEMES`; `one` and `other` are token names without the leading `--`. */
+/** The token as painted; `positive/25` is that token at 25% over the page. */
+function painted(theme: string, paint: string): Rgb {
+  const [name, percent] = paint.split('/');
+  const top = color(theme, name);
+  if (!percent) return top;
+  const under = color(theme, 'background');
+  return top.map((channel, i) => under[i] + (channel - under[i]) * (Number(percent) / 100)) as Rgb;
+}
+
+/** `theme` is one of `THEMES`; `one` and `other` are token names without the leading `--`, or `token/percent`. */
 export function tokenContrast(theme: string, one: string, other: string): number {
-  const [low, high] = [luminance(color(theme, one)), luminance(color(theme, other))].sort((x, y) => x - y);
+  const [low, high] = [luminance(painted(theme, one)), luminance(painted(theme, other))].sort((x, y) => x - y);
   return (high + 0.05) / (low + 0.05);
 }

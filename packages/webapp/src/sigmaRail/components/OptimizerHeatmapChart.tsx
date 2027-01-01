@@ -14,31 +14,40 @@ import {
 
 export type MetricChoice = "sharpe" | "return" | "drawdown";
 
+// Steps of the positive colour, strongest first. Each has its own fill, so neighbouring results can be told apart.
+const BEST = "bg-positive text-surface font-bold border-positive";
+const STRONG = "bg-positive/45 text-ink font-semibold border-positive";
+const GOOD = "bg-positive/25 text-ink border-positive/40";
+const FAIR = "bg-positive/10 text-ink border-positive/40";
+const FLAT = "bg-surface-raised text-ink-muted border-line";
+const CAUTION = "bg-caution-soft text-caution border-caution/40";
+const BAD = "bg-negative-soft text-negative border-negative/40";
+
 function getCellColor(metric: MetricChoice, val: number | null | undefined): string {
   if (val == null) return "bg-surface-raised border-line text-ink-faint";
 
   if (metric === "sharpe") {
-    if (val >= 2.5) return "bg-positive text-background font-bold border-positive";
-    if (val >= 1.8) return "bg-positive-soft text-positive font-semibold border-positive";
-    if (val >= 1.2) return "bg-positive-soft text-positive border-positive/40";
-    if (val >= 0.5) return "bg-positive-soft text-positive border-positive/40";
-    if (val >= 0) return "bg-surface-raised text-ink-muted border-line";
-    return "bg-negative-soft text-negative border-negative/40";
+    if (val >= 2.5) return BEST;
+    if (val >= 1.8) return STRONG;
+    if (val >= 1.2) return GOOD;
+    if (val >= 0.5) return FAIR;
+    if (val >= 0) return FLAT;
+    return BAD;
   }
 
   if (metric === "return") {
-    if (val >= 0.3) return "bg-positive text-background font-bold border-positive";
-    if (val >= 0.15) return "bg-positive-soft text-positive font-semibold border-positive";
-    if (val >= 0.05) return "bg-positive-soft text-positive border-positive/40";
-    if (val >= 0) return "bg-surface-raised text-ink-muted border-line";
-    return "bg-negative-soft text-negative border-negative/40";
+    if (val >= 0.3) return BEST;
+    if (val >= 0.15) return STRONG;
+    if (val >= 0.05) return GOOD;
+    if (val >= 0) return FLAT;
+    return BAD;
   }
 
   // Drawdown (lower is better)
-  if (val <= 0.04) return "bg-positive-soft text-positive font-semibold border-positive";
-  if (val <= 0.08) return "bg-positive-soft text-positive border-positive/40";
-  if (val <= 0.15) return "bg-caution-soft text-caution border-caution/40";
-  return "bg-negative-soft text-negative font-bold border-negative/40";
+  if (val <= 0.04) return STRONG;
+  if (val <= 0.08) return GOOD;
+  if (val <= 0.15) return CAUTION;
+  return BAD;
 }
 
 function formatVal(metric: MetricChoice, val: number | null | undefined): string {
@@ -162,7 +171,9 @@ export function OptimizerHeatmapChart({
           <span>Scale:</span>
           <span className="inline-block h-2.5 w-6 rounded bg-negative-soft" />
           <span>Lower / Risk</span>
-          <span className="inline-block h-2.5 w-6 rounded bg-positive-soft" />
+          <span className="inline-block h-2.5 w-6 rounded bg-positive/10" />
+          <span className="inline-block h-2.5 w-6 rounded bg-positive/25" />
+          <span className="inline-block h-2.5 w-6 rounded bg-positive/45" />
           <span className="inline-block h-2.5 w-6 rounded bg-positive" />
           <span>Optimal / Peak</span>
         </div>
