@@ -57,7 +57,9 @@ COLUMNS = ("permaticker, ticker, date, action, value, status, reason, vendor_val
            "previous_value, trade_date, closeunadj")
 
 #: ClickHouse settings of the recorder and the comparison: a missing row of a LEFT JOIN reads as NULL.
-SETTINGS = {"join_use_nulls": 1, "max_memory_usage": int(MAX_MEMORY_GB * 1e9)}
+#: Aggregating in key order matters for memory: reading with FINAL, ClickHouse otherwise keeps one hash
+#: table per monthly partition, 2.3 GiB for 25 stocks' first dates against 0.4.
+SETTINGS = {"join_use_nulls": 1, "max_memory_usage": int(MAX_MEMORY_GB * 1e9), "optimize_aggregation_in_order": 1}
 
 _STOCKS = """
 stocks AS (
