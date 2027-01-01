@@ -42,12 +42,15 @@ test("the share of earlier leaders still holding is worked out from the two stor
 
 test("a stock whose place against its averages is unknown isn't among the leaders", async () => {
   rows([
-    { permaticker: 1, above_sma50d: true, ext21d_atr: 2 },
-    { permaticker: 2, above_sma50d: false, ext21d_atr: null },
-    { permaticker: 3, above_sma50d: null, ext21d_atr: 2 },
-    { permaticker: 4, above_sma50d: 1, ext21d_atr: null },
+    { ticker: "AAAA", above_sma50d: true, ext21d_atr: 2 },
+    { ticker: "BBBB", above_sma50d: false, ext21d_atr: null },
+    { ticker: "CCCC", above_sma50d: null, ext21d_atr: 2 },
+    { ticker: "DDDD", above_sma50d: 1, ext21d_atr: null },
   ]);
-  expect(await fetchLeaderStocks("2026-12-22")).toEqual(["1", "2"]);
+  expect(await fetchLeaderStocks("2026-12-22")).toEqual(["AAAA", "BBBB"]);
+  // The permanent number only joins tables; the service refuses a query that returns it.
+  expect(sent().query.select.map((item: { alias: string }) => item.alias)).toEqual(["ticker", "above_sma50d", "ext21d_atr"]);
+  expect(sent().query.order_by).toEqual([{ field_id: field("market_stock_daily", "ticker"), direction: "asc" }]);
   expect(sent().query.where.items.slice(1)).toEqual([
     { op: "gte", field_id: field("market_stock_daily", "rs_rating"), value: 90 },
     { op: "gte", field_id: field("market_stock_daily", "adv20_dollar"), value: 100_000_000 },

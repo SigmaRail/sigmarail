@@ -389,7 +389,7 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
       .filter((el) => el.getAttribute("text-anchor") === "middle" && /^\d+$/.test(el.textContent!))
       .map((el) => el.textContent);
 
-  // The theme's colours as the stylesheet sets them, light (`:root`) and dark (`.dark`).
+  // The default theme's colours as the stylesheet sets them, light (`:root`, shared with Ocean) and dark (`.dark`).
   const css = readFileSync(join(__dirname, "../../../styles.css"), "utf8");
   const theme = (selector: string) => {
     const block = css.slice(css.indexOf(`${selector} {`)).split("}")[0]!;
@@ -466,7 +466,7 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
   });
 
   it.each([
-    ["light", ":root"],
+    ["light", "[data-theme-preset='ocean']"],
     ["dark", ".dark"],
   ])("gives every label at least 4.5:1 against the card in the %s theme", async (_name, selector) => {
     renderPanel({ isV3: false });

@@ -82,7 +82,7 @@ beforeEach(() => {
       date, leaders: 3, below_sma50d: 1, near_ema21d: 0, trending: 1, extended: date === SESSIONS[49] ? 7 : 1,
       leaders_20d_ago: 8, held_sma50d: date === SESSIONS[49] ? 6 : 5,
     })),
-    market_stock_daily: (query) => (query.includes(`"${LAST}"`) ? [1, 2, 4] : [2, 4, 8, 9]).map((permaticker) => ({ permaticker, above_sma50d: true, ext21d_atr: 1 })),
+    market_stock_daily: (query) => (query.includes(`"${LAST}"`) ? ["AAAA", "BBBB", "DDDD"] : ["BBBB", "DDDD", "HHHH", "IIII"]).map((ticker) => ({ ticker, above_sma50d: true, ext21d_atr: 1 })),
     breadth_mcclellan_daily: (query) => SESSIONS.map((date) => ({ date, mco: 0.0424, mcsi: query.includes('"sp500"') ? 5.25 : 3.25, mcsi_sma10: 4.1 })),
   };
   jest.mocked(authenticatedFetch).mockImplementation(async (_url, init) => {
@@ -410,6 +410,14 @@ describe("Rotation", () => {
 });
 
 describe("Leaders", () => {
+  it("says so when who joined and who left couldn't be loaded", async () => {
+    tables.market_stock_daily = () => {
+      throw new Error("down");
+    };
+    open("leaders");
+    await waitFor(() => expect(screen.getByTestId("market-lead")).toHaveTextContent("There are 3 now. Couldn't load who joined and who left this week."));
+  });
+
   it("says how the earlier leaders did, how many there are, and who joined and left", async () => {
     open("leaders");
     const lead = await screen.findByTestId("market-lead");
