@@ -49,7 +49,7 @@ function HeatTable({ market, groups, average, picked, onPick }: { market: GroupD
     );
   const now = (row: HeatRow) => row.values[row.values.length - 1] ?? -1;
   const sizeAt = (row: HeatRow) => (SIZES.includes(row.name) ? SIZES.indexOf(row.name) : SIZES.length);
-  const all = heatRow({ level: "market", name: WHOLE_MARKET }, "All stocks", market, dates, monthDate, average);
+  const all = heatRow({ level: "market", name: WHOLE_MARKET }, "Broad market", market, dates, monthDate, average);
   const sectors = rowsOf("sector").sort((a, b) => now(b) - now(a) || a.name.localeCompare(b.name));
   const sizes = rowsOf("size").sort((a, b) => sizeAt(a) - sizeAt(b));
   const narrow = (back: number) => (back > NARROW_STEPS ? "hidden sm:table-cell" : "");
@@ -124,16 +124,16 @@ function Compare({ asOf, market, group, average }: { asOf: string; market: Group
   const words = `percent above the ${AVERAGE_WORDS[average]} average`;
   return (
     <Card data-testid="breadth-compare" className="min-w-0 p-0 shadow-none">
-      <CardTitle title={`${group?.name ?? "All stocks"}: ${words}`} />
+      <CardTitle title={`${group?.name ?? "Broad market"}: ${words}`} />
       <p className="px-3 pt-2 text-[12px] text-ink-muted">The line across the middle marks half of the stocks.</p>
       <Loaded query={own} what="this group's breadth" empty={(rows) => (rows.length ? null : "No breadth figures are stored for this group.")}>
         {(rows) => {
           const ofGroup = new Map(rows.map((day) => [day.date, day.above[average]]));
           const data = market.slice(-CHART_SESSIONS).map((day) => ({ date: day.date, group: ofGroup.get(day.date) ?? null, all: day.above[average] }));
-          const all = { key: "all" as const, name: "All stocks", color: group ? LINE.second : LINE.main, dash: group ? "5 4" : undefined };
+          const all = { key: "all" as const, name: "Broad market", color: group ? LINE.second : LINE.main, dash: group ? "5 4" : undefined };
           return (
             <SeriesChart
-              name={`${group?.name ?? "All stocks"}, ${words}`}
+              name={`${group?.name ?? "Broad market"}, ${words}`}
               data={data}
               series={group ? [{ key: "group" as const, name: group.name, color: LINE.main }, all] : [all]}
               format={share}
@@ -164,7 +164,7 @@ function Mcclellan({ days }: { days: McclellanDay[] }) {
           <Statement
             title={now.mcsi === null || now.mcsi_sma10 === null ? "Where the summation index stands against its 10-day average is unknown" : `The summation index is ${against(now.mcsi, now.mcsi_sma10)} its 10-day average`}
           >
-            It adds up daily advances minus declines. Above its average, participation is improving.
+            It is the running total of the oscillator. It rises on days the oscillator is above zero and falls on days it is below.
           </Statement>
           <SeriesChart
             name="McClellan summation index"
@@ -175,7 +175,7 @@ function Mcclellan({ days }: { days: McclellanDay[] }) {
           />
         </div>
         <div className="min-w-0">
-          <Statement title={now.mco === null ? "The oscillator is unknown" : `The oscillator is ${against(now.mco, 0)} zero`}>This is the faster reading, and it turns first.</Statement>
+          <Statement title={now.mco === null ? "The oscillator is unknown" : `The oscillator is ${against(now.mco, 0)} zero`}>It moves faster than the summation index, which turns when the oscillator crosses zero.</Statement>
           <SeriesChart name="McClellan oscillator" data={data} series={[{ key: "mco", name: "Oscillator", color: LINE.main }]} format={to(3)} tick={to(2)} level={0} />
         </div>
       </div>
@@ -209,7 +209,7 @@ export function BreadthTab({ asOf }: { asOf: string }) {
             <SessionNote asOf={asOf} read={nowDate} testId="breadth-session-note" />
             <Lead title={breadthLead(group?.name ?? null, average, shareOn(nowDate), shareOn(monthDate))}>
               <Reading first tone={shareSignal(shareOn(nowDate))} threshold={THRESHOLDS.share} />
-              <p className="text-[12px] text-ink-muted">Pick a sector or size to compare it with the whole market.</p>
+              <p className="text-[12px] text-ink-muted">Pick a sector or size to compare it with the broad market.</p>
             </Lead>
             <Card className="min-w-0 p-0 shadow-none">
               <CardTitle title="Breadth by sector, one column a week">
@@ -226,7 +226,7 @@ export function BreadthTab({ asOf }: { asOf: string }) {
         )}
       </Loaded>
       <Card data-testid="breadth-mcclellan" className="min-w-0 p-0 shadow-none">
-        <CardTitle title="McClellan summation index">
+        <CardTitle title="McClellan oscillator and summation index">
           <About what="the McClellan figures">{MCCLELLAN_ABOUT}</About>
           <div className="sm:ml-auto">
             <Toggle label="Stocks counted" value={universe} options={UNIVERSES} onChange={setUniverse} />

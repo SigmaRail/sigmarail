@@ -16,9 +16,9 @@ import { LINE, SeriesChart } from "./SeriesChart";
 
 const STATES: ReadonlyArray<{ id: LeaderState; label: string; means: string }> = [
   { id: "below_sma50d", label: "Below the 50-day average", means: "Closed under its 50-day average" },
-  { id: "near_ema21d", label: "Near the 21-day average", means: "Within 1 average true range of it, or under it" },
-  { id: "trending", label: "Trending above it", means: "1 to 3 average true ranges above it" },
-  { id: "extended", label: "Extended", means: "More than 3 average true ranges above it" },
+  { id: "near_ema21d", label: "Near the 21-day average", means: "No more than 1 average true range above it, or under it" },
+  { id: "trending", label: "Trending above the 21-day average", means: "More than 1 and up to 3 average true ranges above it" },
+  { id: "extended", label: "Extended", means: "More than 3 average true ranges above the 21-day average" },
 ];
 const CHART_SESSIONS = 90;
 const MOST_INDUSTRIES = 25;
@@ -136,10 +136,10 @@ function Stocks({ rows, week, asOf, state, joined, onOpenStock }: { rows: Rotati
       accessor: (row) => zoneAt(row, week),
       cell: (row) => <Signal tone={zoneSignal(zoneAt(row, week))}>{zoneAt(row, week) ?? undefined}</Signal>,
     },
-    { id: "rating", label: "Strength rank", align: "right", accessor: (row) => row.stock?.rating, cell: (row) => formatNumber(row.stock?.rating, { digits: 0 }), ...NARROW },
+    { id: "rating", label: "Relative strength rating", align: "right", accessor: (row) => row.stock?.rating, cell: (row) => formatNumber(row.stock?.rating, { digits: 0 }), ...NARROW },
     {
       id: "day",
-      label: "Day",
+      label: "Day's return",
       align: "right",
       accessor: (row) => row.stock?.dayReturn,
       cell: (row) => <Change value={row.stock?.dayReturn == null ? null : row.stock.dayReturn * 100} unit="%" />,
@@ -166,7 +166,7 @@ function Stocks({ rows, week, asOf, state, joined, onOpenStock }: { rows: Rotati
           showDensityToggle={false}
           persistColumns={false}
           enableSorting={false}
-          emptyLabel="None."
+          emptyLabel="No leaders are in this state."
         />
       </div>
     </Card>
@@ -203,7 +203,7 @@ export function LeadersTab({ asOf, onRotation, onOpenStock }: { asOf: string; on
               <Lead title={leadersLead(today, earlier)}>
                 <Reading first tone={shareSignal(today.held)} threshold={THRESHOLDS.share} />
                 <p className="text-[12px] text-ink-muted">
-                  A leader is a stock in the top tenth for relative strength that trades at least $100 million a day.{" "}
+                  A leader has a relative strength rating of 90 or more and trades at least $100 million a day on average.{" "}
                   {today.leaders === null ? "How many there are now is unknown." : `There are ${formatNumber(today.leaders)} now${changes ? `: ${changes.joined.size} joined this week and ${changes.left} left` : ""}.${unknownOn ? ` Who joined and who left this week is unknown: the leaders of ${formatDate(unknownOn)} aren't known.` : ""}`}
                 </p>
               </Lead>

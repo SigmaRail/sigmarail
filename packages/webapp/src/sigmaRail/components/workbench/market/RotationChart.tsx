@@ -224,7 +224,7 @@ export const RotationChart = forwardRef<RotationChartHandle, Props>(function Rot
             {zone}: {ZONE_WORDS[zone].toLowerCase()}
           </p>
           <p className="tabular-nums">
-            Strength {signed(hover.at.strength)}%, two-week change {signed(hover.at.change)}
+            Strength {signed(hover.at.strength)}%, two-week change {signed(hover.at.change)} points
           </p>
         </div>
       ) : null}

@@ -195,7 +195,7 @@ function WeekChanges({ session, market, leaders, onRotation, onSection }: { sess
             {(answer) => names(answer, "sector", () => true, (move) => `${move.from} to ${move.to}`)}
           </Loaded>
         </ChangeRow>
-        <ChangeRow title="Industries now leading">
+        <ChangeRow title="Industries that started leading">
           <Loaded query={industries} what="the industries' rotation" empty={notCompared}>
             {(answer) => names(answer, "industry", (move) => move.to === "Leading")}
           </Loaded>

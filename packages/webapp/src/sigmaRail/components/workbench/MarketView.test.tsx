@@ -142,7 +142,7 @@ describe("Overview", () => {
     await waitFor(() => expect(week).toHaveTextContent("1 joined the list and 2 left it."));
     await waitFor(() => expect(week).toHaveTextContent("New 52-week highs minus lows: −8 on 29 Nov 2026, +20 on 24 Nov 2026."));
     expect(week).toHaveTextContent("Utilities: Weakening to LaggingUnknown for 1 of 4.");
-    expect(week).toHaveTextContent("Industries now leadingDrilling");
+    expect(week).toHaveTextContent("Industries that started leadingDrilling");
     expect(week).toHaveTextContent("Industries that stopped leadingWater");
     fireEvent.click(within(week).getByRole("button", { name: "Water" }));
     expect(await screen.findByTestId("rotation-selected")).toHaveTextContent("WaterWeakeningWeakening for 1 week.");
@@ -197,7 +197,7 @@ describe("Overview", () => {
     await waitFor(() => expect(steps).toHaveTextContent("3. RotationUnknownNo sector's zone is known."));
     const week = screen.getByTestId("market-week");
     await waitFor(() => expect(week).toHaveTextContent("Sectors that changed zoneUnknown."));
-    await waitFor(() => expect(week).toHaveTextContent("Industries now leadingUnknown."));
+    await waitFor(() => expect(week).toHaveTextContent("Industries that started leadingUnknown."));
     expect(week).not.toHaveTextContent("None.");
   });
 
@@ -230,8 +230,8 @@ describe("Breadth", () => {
   it("shows every fifth session back to fifty, the sectors by share and the sizes largest first", async () => {
     open("breadth");
     const table = await screen.findByTestId("breadth-table");
-    expect([...table.querySelectorAll("tbody button")].map((button) => button.textContent)).toEqual(["All stocks", "Energy", "Utilities", "Over $200 billion", "Under $2 billion"]);
-    expect(cells(rowOf("All stocks", table))).toEqual([...Array(10).fill("50%"), "46%", "−9"]);
+    expect([...table.querySelectorAll("tbody button")].map((button) => button.textContent)).toEqual(["Broad market", "Energy", "Utilities", "Over $200 billion", "Under $2 billion"]);
+    expect(cells(rowOf("Broad market", table))).toEqual([...Array(10).fill("50%"), "46%", "−9"]);
     expect(cells(rowOf("Utilities", table)).slice(-2)).toEqual(["20%", "−10"]);
     expect(cells(rowOf("Energy", table)).slice(-2)).toEqual(["70%", "—"]);
   });
@@ -303,7 +303,7 @@ describe("Rotation", () => {
     open("rotation");
     await screen.findByTestId("rotation-table");
     fireEvent.click(within(table()).getByRole("button", { name: "Energy" }));
-    expect(screen.getByTestId("rotation-selected")).toHaveTextContent("Leading for at least 4 weeks. Ahead of the market and gaining. 2.0% above its usual strength, +2.0 points over two weeks.");
+    expect(screen.getByTestId("rotation-selected")).toHaveTextContent("Leading for at least 4 weeks. Ahead of the market, and stronger than two weeks ago. Strength +2.0%, +2.0 points over two weeks.");
     fireEvent.click(screen.getByRole("button", { name: "Its industries" }));
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Sector" })).toHaveValue("Energy"));
     expect(within(table()).queryByRole("button", { name: "Water" })).toBeNull();
@@ -335,13 +335,27 @@ describe("Rotation", () => {
     expect(table().querySelectorAll("tbody tr")).toHaveLength(2);
   });
 
+  it.each([
+    [false, "No leaders match these choices."],
+    [true, "is unknown."],
+  ])("says why Leaders only leaves nothing (who leads unknown: %s)", async (unknown, words) => {
+    rotationRows.stock = rotationRows.stock.map((row) => ({ ...row, leader_state: null }));
+    if (unknown) leadersUnknownOn(LAST);
+    open("rotation");
+    await screen.findByTestId("rotation-table");
+    fireEvent.click(screen.getByRole("button", { name: "Stocks" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Leaders only" }));
+    await waitFor(() => expect(table()).toHaveTextContent(words));
+    expect(screen.getByTestId("rotation-moves")).toHaveTextContent(words);
+  });
+
   it("keeps a chosen industry in view when the new session has no stocks of it", async () => {
     const view = open("leaders");
     fireEvent.click(within(await screen.findByTestId("leader-industries")).getByRole("button", { name: "Drilling" }));
     await screen.findByTestId("rotation-table");
     rotationRows.stock = [stock(5, "EEEE", "trending", { sector: "Utilities", industry: "Water" })];
     view.choose(SESSIONS[58]);
-    expect(await screen.findByTestId("rotation-filter-empty")).toHaveTextContent("No stocks in Drilling are stored for this session.");
+    expect(await screen.findByTestId("rotation-filter-empty")).toHaveTextContent("No stocks in Drilling can be shown for this session.");
     expect(screen.getByRole("combobox", { name: "Industry" })).toHaveValue("Drilling");
     fireEvent.change(screen.getByRole("combobox", { name: "Industry" }), { target: { value: "" } });
     await waitFor(() => expect(table()).toHaveTextContent("EEEE"));
@@ -367,7 +381,7 @@ describe("Rotation", () => {
         found = screen.queryByTestId("rotation-hover")?.textContent?.startsWith("Materials") ?? false;
         if (found) fireEvent.click(chart, { clientX: x, clientY: y });
       }
-    expect(screen.getByTestId("rotation-hover")).toHaveTextContent("MaterialsImproving: behind the market but gainingStrength −2.0%, two-week change +1.0");
+    expect(screen.getByTestId("rotation-hover")).toHaveTextContent("MaterialsImproving: behind the market, but stronger than two weeks agoStrength −2.0%, two-week change +1.0 points");
     expect(screen.getByTestId("rotation-selected")).toHaveTextContent("Materials");
   });
 
@@ -411,7 +425,7 @@ describe("Leaders", () => {
     expect([...list.querySelectorAll("tbody a")].map((link) => link.textContent)).toEqual(["DDDD", "BBBB", "AAAA"]);
     expect(list.querySelectorAll("tbody tr")[0]).toHaveTextContent("Unknown");
     const extended = screen.getByRole("button", { name: /Extended/ });
-    expect(extended).toHaveTextContent("1Extended: CautionFavors holding, and being selective.More than 3 average true ranges above it. Two weeks ago: 7");
+    expect(extended).toHaveTextContent("1Extended: CautionFavors holding, and being selective.More than 3 average true ranges above the 21-day average. Two weeks ago: 7");
     fireEvent.click(extended);
     expect(list).toHaveTextContent("Extended1 stock");
     fireEvent.click(extended);

@@ -14893,7 +14893,7 @@
     },
     {
       "column": "new_highs_52w",
-      "description": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
+      "description": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
       "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
       "lineage_roots": [
         "actions",
@@ -14906,7 +14906,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
+        "definition": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
         "id": "sigmarail.mart.market_group_daily.new_highs_52w",
         "kind": "concept",
         "title": "New 52-week highs",
@@ -14915,11 +14915,11 @@
       "name": "new_highs_52w",
       "sql": "market_group_daily.new_highs_52w",
       "table": "market_group_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "new_lows_52w",
-      "description": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
+      "description": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
       "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
       "lineage_roots": [
         "actions",
@@ -14932,7 +14932,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
+        "definition": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
         "id": "sigmarail.mart.market_group_daily.new_lows_52w",
         "kind": "concept",
         "title": "New 52-week lows",
@@ -14941,7 +14941,7 @@
       "name": "new_lows_52w",
       "sql": "market_group_daily.new_lows_52w",
       "table": "market_group_daily",
-      "type": "UInt32"
+      "type": "Nullable(UInt32)"
     },
     {
       "column": "pct_above_ema21d",
@@ -15049,7 +15049,7 @@
     },
     {
       "column": "rotation_strength",
-      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
       "id": "sigmarail.field.market_group_daily.rotation_strength.rotation_strength",
       "lineage_roots": [
         "actions",
@@ -15062,7 +15062,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
         "id": "sigmarail.mart.market_group_daily.rotation_strength",
         "kind": "concept",
         "title": "Rotation strength",
@@ -16913,7 +16913,7 @@
     },
     {
       "column": "permaticker",
-      "description": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+      "description": "A number that identifies the security. It stays the same when the ticker changes.",
       "id": "sigmarail.field.market_stock_daily.permaticker.permaticker",
       "lineage_roots": [
         "actions",
@@ -16926,7 +16926,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+        "definition": "A number that identifies the security. It stays the same when the ticker changes.",
         "id": "sigmarail.mart.market_stock_daily.permaticker",
         "kind": "concept",
         "title": "Security identifier",
@@ -16965,7 +16965,7 @@
     },
     {
       "column": "rotation_strength",
-      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
       "id": "sigmarail.field.market_stock_daily.rotation_strength.rotation_strength",
       "lineage_roots": [
         "actions",
@@ -16978,7 +16978,7 @@
       ],
       "metadata": {
         "computability": "sigmarail_native",
-        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
         "id": "sigmarail.mart.market_stock_daily.rotation_strength",
         "kind": "concept",
         "title": "Rotation strength",

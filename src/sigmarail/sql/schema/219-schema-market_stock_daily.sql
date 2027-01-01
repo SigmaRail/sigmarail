@@ -4,12 +4,12 @@
 -- is worked out as market_group_daily does it, from the same rows, so a fill needs no row of that table.
 CREATE TABLE IF NOT EXISTS market_stock_daily
 (
-    `permaticker` String COMMENT 'The vendor''s identifier for the security (tickers.permaticker). It stays the same when the ticker changes.',
+    `permaticker` String COMMENT 'A number that identifies the security. It stays the same when the ticker changes.',
     `date` Date COMMENT 'Trading date on which the stock is in the broad market',
     `ticker` String COMMENT 'The security''s current ticker, on every date',
     `sector` Nullable(String) COMMENT 'The stock''s sector as classified on that date. On past dates this is mostly the label given later.',
     `industry` Nullable(String) COMMENT 'The stock''s industry as classified on that date. On past dates this is mostly the label given later.',
-    `rotation_strength` Nullable(Float64) COMMENT 'The 5-session average of a running line of daily returns against the market, as a percentage above or below the line''s own 50-session average. Above zero, the stock has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.',
+    `rotation_strength` Nullable(Float64) COMMENT 'The 5-session average of a running line of daily returns against the market, as a percentage above or below the line''s own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.',
     `rotation_change` Nullable(Float64) COMMENT 'The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.',
     `rs_rating` Nullable(Float64) COMMENT 'Relative strength rating, 0 to 100: the stock''s rank by price performance among all stocks and funds',
     `adv20_dollar` Nullable(Float64) COMMENT 'Average daily dollar volume over the last 20 sessions, in dollars',

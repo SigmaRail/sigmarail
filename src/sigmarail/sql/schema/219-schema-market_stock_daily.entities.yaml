@@ -5,7 +5,7 @@ entities:
   kind: concept
   title: Security identifier
   unit: text
-  definition: The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.
+  definition: A number that identifies the security. It stays the same when the ticker changes.
   binds:
     column: permaticker
     table: market_stock_daily
@@ -50,7 +50,7 @@ entities:
   kind: concept
   title: Rotation strength
   unit: percent
-  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.
+  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.
   binds:
     column: rotation_strength
     table: market_stock_daily

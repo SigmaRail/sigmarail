@@ -2,9 +2,9 @@
 
 - **Status:** Accepted (2026-12-31, after the Architect's review, #1654)
 - **Date:** 2026-12-31
-- **Context doc:** [contracts.md](../architecture/contracts.md), "Screener and catalog fields". Builds on [0023](0023-breadth-by-universe.md), [0016](0016-security-type-universe.md), [0003](0003-three-valued-logic.md) and [0071](0071-permaticker-join-identity.md).
+- **Context doc:** [contracts.md](../architecture/contracts.md), "Screener and catalog fields". Builds on [0023](0023-breadth-by-universe.md), [0016](0016-security-type-universe.md), [0003](0003-three-valued-logic.md) and [0142](0142-vendor-tables-keyed-by-permaticker.md).
 - **Need:** the owner asked for the new Market page ("I like it a lot. Let's implement it now") and for it to say "whether something is a positive thing or a cautious thing or a negative thing. Buy, hold, sell, that kind of stuff." Decided on [#1654](https://github.com/SigmaRail/sigmarail/issues/1654#issuecomment-8270703338).
-- **Cost:** three tables: about 150 group rows, 1,500 stock rows and one leader row a session. A month takes about 1 to 2 seconds and under 1 GB per table, measured read only on staging. One GraphQL query.
+- **Cost:** three tables: about 150 group rows, 1,500 stock rows and one leader row a session. A month takes about 1 to 2 seconds and under 1 GB per table, measured read only on staging. One GraphQL query. The nightly job doesn't fill the tables while their sources are on hold, so the Lead fills them by hand until then.
 
 ## Decision
 

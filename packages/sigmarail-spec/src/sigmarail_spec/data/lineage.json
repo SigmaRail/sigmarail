@@ -11342,7 +11342,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included",
+          "comment": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
           "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -11355,11 +11355,11 @@
             "tickers"
           ],
           "name": "new_highs_52w",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
-          "comment": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included",
+          "comment": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
           "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -11372,7 +11372,7 @@
             "tickers"
           ],
           "name": "new_lows_52w",
-          "type": "UInt32"
+          "type": "Nullable(UInt32)"
         },
         {
           "classification": "sharadar_derived",
@@ -11393,7 +11393,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
           "id": "sigmarail.field.market_group_daily.rotation_strength.rotation_strength",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -12678,7 +12678,7 @@
       "columns": [
         {
           "classification": "sharadar_derived",
-          "comment": "The vendor's identifier for the security (tickers.permaticker). It stays the same when the ticker changes.",
+          "comment": "A number that identifies the security. It stays the same when the ticker changes.",
           "id": "sigmarail.field.market_stock_daily.permaticker.permaticker",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
@@ -12763,7 +12763,7 @@
         },
         {
           "classification": "sharadar_derived",
-          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately done better against the market than over the last 50 sessions. Unknown when a return in those 50 sessions is unknown.",
+          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
           "id": "sigmarail.field.market_stock_daily.rotation_strength.rotation_strength",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
           "lineage_roots": [
