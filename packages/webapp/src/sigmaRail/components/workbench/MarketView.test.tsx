@@ -20,8 +20,8 @@ const groupRow = (level: string, name: string, date: string, above: number | nul
   level, group_name: name, date, member_count: 40, pct_above_ema21d: above, pct_above_sma50d: above, pct_above_sma200d: above,
   new_highs_52w: date === SESSIONS[54] ? 30 : 12, new_lows_52w: date === SESSIONS[54] ? 10 : 20,
 });
-/** 46% now, 50% a week ago, 55% a month (21 sessions) ago. */
-const marketShare: Record<string, number> = { [LAST]: 0.46, [SESSIONS[38]]: 0.55 };
+/** 46% now, 50% a week ago, 55% a month (20 sessions) ago. */
+const marketShare: Record<string, number> = { [LAST]: 0.46, [SESSIONS[39]]: 0.55 };
 
 const path = (id: string, name: string, strength: Array<number | null>, change: Array<number | null>, more: Row = {}): Row => ({
   id, name, ticker: null, sector: name, industry: null, member_count: 40, strength, change, ...more,
@@ -69,7 +69,7 @@ beforeEach(() => {
         ? SESSIONS.map((date) => groupRow("market", "Broad market", date, marketShare[date] ?? 0.5))
         : SESSIONS.flatMap((date) => [
             groupRow("sector", "Utilities", date, date === LAST ? 0.2 : 0.3),
-            groupRow("sector", "Energy", date, date === LAST ? 0.7 : date === SESSIONS[38] ? null : 0.6),
+            groupRow("sector", "Energy", date, date === LAST ? 0.7 : date === SESSIONS[39] ? null : 0.6),
             groupRow("size", "Under $2 billion", date, 0.4),
             groupRow("size", "Over $200 billion", date, 0.5),
           ]).filter((row) => query.includes(`"${row.date}"`)),
@@ -231,7 +231,9 @@ describe("Breadth", () => {
     open("breadth");
     const table = await screen.findByTestId("breadth-table");
     expect([...table.querySelectorAll("tbody button")].map((button) => button.textContent)).toEqual(["Broad market", "Energy", "Utilities", "Over $200 billion", "Under $2 billion"]);
-    expect(cells(rowOf("Broad market", table))).toEqual([...Array(10).fill("50%"), "46%", "−9"]);
+    // The month change is the last column less the one 20 sessions earlier, both on show.
+    expect(cells(rowOf("Broad market", table))).toEqual([...Array(6).fill("50%"), "55%", ...Array(3).fill("50%"), "46%", "−9"]);
+    expect(table).toHaveTextContent("Month change is against the column 20 sessions earlier, in points.");
     expect(cells(rowOf("Utilities", table)).slice(-2)).toEqual(["20%", "−10"]);
     expect(cells(rowOf("Energy", table)).slice(-2)).toEqual(["70%", "—"]);
   });
@@ -294,7 +296,10 @@ describe("Rotation", () => {
 
   it("goes back a week with the slider", async () => {
     open("rotation");
-    fireEvent.change(await screen.findByRole("slider", { name: "Week" }), { target: { value: "2" } });
+    const slider = await screen.findByRole("slider", { name: "Week" });
+    expect(screen.getByTestId("market-lead")).toHaveTextContent(/^Energy is leading\. Materials is behind the market but stronger than two weeks ago\./);
+    fireEvent.change(slider, { target: { value: "2" } });
+    expect(screen.getByTestId("market-lead")).toHaveTextContent(/^Week to 24 Nov 2026: Energy is leading\. Materials is behind the market but stronger than two weeks earlier\./);
     expect(screen.getByTestId("rotation-week")).toHaveTextContent("Week to 24 Nov 2026");
     expect(cells(rowOf("Utilities", table()))).toEqual(["Utilities", "Weakening", "Weakening", "+1.0%", "−1.0"]);
   });
@@ -397,6 +402,7 @@ describe("Rotation", () => {
     frame(0);
     frame(455); // 0.7 of a week
     expect(screen.getByTestId("rotation-week")).toHaveTextContent("Week to 24 Nov 2026");
+    expect(screen.getByTestId("market-lead")).toHaveTextContent(/^Week to 24 Nov 2026: Energy is leading/);
     expect(table()).toHaveTextContent("Week to 29 Nov 2026");
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(table()).toHaveTextContent("Week to 24 Nov 2026");

@@ -47,7 +47,8 @@ export function MarketView({ asOf, availableDates, onSelectDate, section, onSele
         </TabsList>
         <DateNavigator currentDate={asOf} availableDates={availableDates} onChangeDate={onSelectDate} compact />
       </div>
-      <TabsContent value={section} className="mt-0 min-h-0 flex-1 space-y-2 overflow-y-auto p-2 sm:p-3">
+      {/* The tabs lay themselves out by this width: Learn takes its share of the window. */}
+      <TabsContent value={section} className="mt-0 min-h-0 flex-1 [container-name:market] [container-type:inline-size] space-y-2 overflow-y-auto p-2 sm:p-3">
         {section === "overview" ? <OverviewTab asOf={asOf} onSection={onSelectSection} onRotation={openRotation} /> : null}
         {section === "breadth" ? <BreadthTab asOf={asOf} /> : null}
         {section === "rotation" ? <RotationTab asOf={asOf} view={rotation} onView={setRotation} /> : null}

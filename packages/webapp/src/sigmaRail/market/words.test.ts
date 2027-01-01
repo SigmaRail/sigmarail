@@ -54,6 +54,8 @@ it("names the leading and the improving sectors, and those close to a line", () 
   expect(rotationLead([sector("Materials", -2, -1), { ...sector("Energy", 0, 0), strength: [null] }], 0)).toBe(
     "No sector is leading. None is behind the market but stronger than two weeks ago. Unknown for 1 of 2 sectors.",
   );
+  expect(rotationLead([sector("Energy", 2, 2)], 0, "4 Sep 2026")).toBe("Week to 4 Sep 2026: Energy is leading. None is behind the market but stronger than two weeks earlier.");
+  expect(rotationLead([], 0, "4 Sep 2026")).toBe("Week to 4 Sep 2026: which sectors are leading is unknown.");
   // With no zone known there is nothing to say none of.
   expect([rotationLead([], 0), rotationLead([sector("Gone", null, 1)], 0)]).toEqual(Array(2).fill("Which sectors are leading is unknown."));
 });

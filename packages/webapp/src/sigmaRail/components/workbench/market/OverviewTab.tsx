@@ -90,7 +90,7 @@ function Indexes({ days, session }: { days: IndexDay[]; session: string }) {
     },
   ];
   return (
-    <div className="grid items-start gap-2 lg:grid-cols-2">
+    <div className="grid items-start gap-2 [@container_market_(min-width:800px)]:grid-cols-2">
       <Card data-testid="market-index-chart" className="min-w-0 p-0 shadow-none">
         <CardTitle title={fund.name} note={`Shown by ${fund.ticker}, the last ${Math.min(CHART_SESSIONS, own.length)} sessions`} />
         <Statement

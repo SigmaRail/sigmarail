@@ -14,7 +14,7 @@ const UNIVERSES = [["sp500", "S&P 500"], ["broad_market", "Broad market"]] as co
 /** The company sizes, largest first, as they are stored. */
 const SIZES = ["Over $200 billion", "$10 to $200 billion", "$2 to $10 billion", "Under $2 billion"];
 const CHART_SESSIONS = 90;
-/** Steps further back than this are left out on a narrow screen. */
+/** Steps further back than this are left out where the page is narrow. */
 const NARROW_STEPS = 20;
 
 type Group = { level: GroupLevel; name: string };
@@ -52,7 +52,7 @@ function HeatTable({ market, groups, average, picked, onPick }: { market: GroupD
   const all = heatRow({ level: "market", name: WHOLE_MARKET }, "Broad market", market, dates, monthDate, average);
   const sectors = rowsOf("sector").sort((a, b) => now(b) - now(a) || a.name.localeCompare(b.name));
   const sizes = rowsOf("size").sort((a, b) => sizeAt(a) - sizeAt(b));
-  const narrow = (back: number) => (back > NARROW_STEPS ? "hidden sm:table-cell" : "");
+  const narrow = (back: number) => (back > NARROW_STEPS ? "hidden [@container_market_(min-width:640px)]:table-cell" : "");
 
   const row = (r: HeatRow) => {
     const chosen = r.level === "market" ? picked === null : picked?.level === r.level && picked.name === r.name;
@@ -84,7 +84,7 @@ function HeatTable({ market, groups, average, picked, onPick }: { market: GroupD
   return (
     <table data-testid="breadth-table" className="w-full border-collapse text-[12px]">
       <caption className="px-3 py-1.5 text-left text-[11px] text-ink-muted">
-        Percent of stocks above their {AVERAGE_WORDS[average]} average. The stronger a cell&apos;s color, the more stocks are above it. Month change is in points.
+        Percent of stocks above their {AVERAGE_WORDS[average]} average. The stronger a cell&apos;s color, the more stocks are above it. Month change is against the column {MONTH} sessions earlier, in points.
       </caption>
       <thead>
         <tr className="border-b text-[11px] text-ink-muted">
@@ -159,7 +159,7 @@ function Mcclellan({ days }: { days: McclellanDay[] }) {
       <div className="px-3 pt-2">
         <Reading tone={mcclellanSignal(now.mco, now.mcsi, now.mcsi_sma10)} threshold={THRESHOLDS.mcclellan} />
       </div>
-      <div className="grid lg:grid-cols-2">
+      <div className="grid [@container_market_(min-width:800px)]:grid-cols-2">
         <div className="min-w-0">
           <Statement
             title={now.mcsi === null || now.mcsi_sma10 === null ? "Where the summation index stands against its 10-day average is unknown" : `The summation index is ${against(now.mcsi, now.mcsi_sma10)} its 10-day average`}

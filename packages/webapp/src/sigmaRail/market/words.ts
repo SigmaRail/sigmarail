@@ -6,10 +6,10 @@ import { joinWords } from "../lib/joinWords";
 import { shareSignal } from "./signals";
 import { nearLine, positionAt, zoneAt, type RotationItem, type Zone } from "./rotation";
 
-/** Sessions in a week, in two weeks and in a month, for every "ago" on the page. */
+/** Sessions in a week, in two weeks and in a month, for every "ago" on the page. Each is a column of the Breadth table. */
 export const WEEK = 5;
 export const TWO_WEEKS = 10;
-export const MONTH = 21;
+export const MONTH = 20;
 
 /** Rows come oldest first, one a session: the one `sessions` before the last, or undefined. */
 export const ago = <T>(rows: T[], sessions: number): T | undefined => rows[rows.length - 1 - sessions];
@@ -88,12 +88,14 @@ export function inZone(items: RotationItem[], zone: Zone, week: number): string[
 /** How many items have a known zone in every one of the weeks. */
 export const zonesKnown = (items: RotationItem[], ...weeks: number[]): number => items.filter((item) => weeks.every((week) => zoneAt(item, week) !== null)).length;
 
-export function rotationLead(sectors: RotationItem[], week: number): string {
+/** Where the sectors stand in one week; `weekTo` is its date in words when it isn't the latest. */
+export function rotationLead(sectors: RotationItem[], week: number, weekTo?: string): string {
+  const when = weekTo ? `Week to ${weekTo}: ` : "";
   const unknown = sectors.length - zonesKnown(sectors, week);
-  if (unknown === sectors.length) return "Which sectors are leading is unknown.";
+  if (unknown === sectors.length) return when ? `${when}which sectors are leading is unknown.` : "Which sectors are leading is unknown.";
   const leading = inZone(sectors, "Leading", week);
   const improving = inZone(sectors, "Improving", week);
-  return `${joinWords(leading) || "No sector"} ${leading.length > 1 ? "are" : "is"} leading. ${joinWords(improving) || "None"} ${improving.length > 1 ? "are" : "is"} behind the market but stronger than two weeks ago.${unknown ? ` Unknown for ${unknown} of ${sectors.length} sectors.` : ""}`;
+  return `${when}${joinWords(leading) || "No sector"} ${leading.length > 1 ? "are" : "is"} leading. ${joinWords(improving) || "None"} ${improving.length > 1 ? "are" : "is"} behind the market but stronger than two weeks ${when ? "earlier" : "ago"}.${unknown ? ` Unknown for ${unknown} of ${sectors.length} sectors.` : ""}`;
 }
 
 export function leadersLead(now: LeaderDay | undefined, twoWeeksAgo: LeaderDay | undefined): string {
@@ -119,7 +121,7 @@ export function leaderChanges(now: string[], before: string[]): { joined: Set<st
 /** The sessions the Breadth table shows, oldest first: this one and every fifth back to fifty. */
 export const HEAT_STEPS = [50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0] as const;
 
-/** The stored sessions the page compares sectors on: the table's, and the one a month back. */
+/** The stored sessions the page compares sectors on: the table's, one of them a month back. */
 export function comparedSessions(days: Array<{ date: string }>): string[] {
-  return [...HEAT_STEPS, MONTH].flatMap((back) => ago(days, back)?.date ?? []).sort();
+  return HEAT_STEPS.flatMap((back) => ago(days, back)?.date ?? []);
 }
