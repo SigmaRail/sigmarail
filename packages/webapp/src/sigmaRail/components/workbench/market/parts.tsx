@@ -9,11 +9,16 @@ import type { GridColumn } from "../../DataTable";
 import { PanelState, panelStatus, type QueryState } from "../../PanelState";
 import { Signal, SIGNAL_WORD, type SignalTone } from "../../Signal";
 
-/** The sentence at the top of a tab, and what it rests on. */
-export function Lead({ title, children }: { title: ReactNode; children?: ReactNode }) {
+/** The sentence at the top of a tab, and what it rests on. A title that changes in place gives its longest one as `room`, so nothing below it moves. */
+export function Lead({ title, room, children }: { title: ReactNode; room?: string; children?: ReactNode }) {
   return (
     <Card data-testid="market-lead" className="space-y-1 px-4 py-3 shadow-none">
-      <h2 className="text-base font-semibold leading-snug text-heading sm:text-lg">{title}</h2>
+      <h2
+        data-room={room}
+        className={`text-base font-semibold leading-snug text-heading sm:text-lg ${room ? "grid before:invisible before:content-[attr(data-room)] before:[grid-area:1/1]" : ""}`}
+      >
+        {room ? <span className="[grid-area:1/1]">{title}</span> : title}
+      </h2>
       {children}
     </Card>
   );

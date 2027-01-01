@@ -403,6 +403,8 @@ describe("Rotation", () => {
     frame(455); // 0.7 of a week
     expect(screen.getByTestId("rotation-week")).toHaveTextContent("Week to 24 Nov 2026");
     expect(screen.getByTestId("market-lead")).toHaveTextContent(/^Week to 24 Nov 2026: Energy is leading/);
+    // Room is kept for the longest headline, so the chart stays where it is.
+    expect(within(screen.getByTestId("market-lead")).getByRole("heading")).toHaveAttribute("data-room", expect.stringMatching(/^Week to /));
     expect(table()).toHaveTextContent("Week to 29 Nov 2026");
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     expect(table()).toHaveTextContent("Week to 24 Nov 2026");
