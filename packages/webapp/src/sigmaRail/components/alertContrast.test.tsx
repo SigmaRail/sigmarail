@@ -52,16 +52,16 @@ describe.each(['destructive', 'info'] as const)('a %s notice', (variant) => {
   });
 });
 
-it('measures error text on the page at 6.46:1 in the light theme and 7.16:1 in the dark', () => {
+it('measures error text on the page at 6.82:1 in the light theme and 8.03:1 in the dark', () => {
   const { text } = colors('destructive');
-  expect(text).toBe('danger-text');
-  expect(tokenContrast(':root', text, 'background')).toBeCloseTo(6.46, 2);
-  expect(tokenContrast('.dark', text, 'background')).toBeCloseTo(7.16, 2);
+  expect(text).toBe('negative');
+  expect(tokenContrast(':root', text, 'background')).toBeCloseTo(6.82, 2);
+  expect(tokenContrast('.dark', text, 'background')).toBeCloseTo(8.03, 2);
 });
 
-it('measures info text on the page at 6.71:1 in the light theme and 7.78:1 in the dark', () => {
+it('measures info text on the page at 6.41:1 in the light theme and 7.58:1 in the dark', () => {
   const { text } = colors('info');
   expect(text).toBe('info-text');
-  expect(tokenContrast(':root', text, 'background')).toBeCloseTo(6.71, 2);
-  expect(tokenContrast('.dark', text, 'background')).toBeCloseTo(7.78, 2);
+  expect(tokenContrast(':root', text, 'background')).toBeCloseTo(6.41, 2);
+  expect(tokenContrast('.dark', text, 'background')).toBeCloseTo(7.58, 2);
 });

@@ -416,7 +416,7 @@ describe("the chart reads in both themes and at any width (#1485)", () => {
   const TOKEN: Record<string, string> = {
     "fill-ink": "foreground",
     "fill-ink-muted": "muted-foreground",
-    "fill-current text-warn": "warn-text",
+    "fill-current text-warn": "caution",
   };
 
   it("works a contrast out the way WCAG does", () => {

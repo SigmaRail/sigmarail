@@ -36,11 +36,25 @@ module.exports = {
         },
         warn: {
           DEFAULT: 'hsl(38 92% 42%)',
-          soft: 'hsl(var(--warn-soft) / <alpha-value>)',
+          soft: 'hsl(var(--caution-soft) / <alpha-value>)',
         },
         danger: {
           DEFAULT: 'hsl(var(--destructive))',
-          soft: 'hsl(var(--destructive) / 0.12)',
+          soft: 'hsl(var(--negative-soft) / <alpha-value>)',
+        },
+        heading: 'hsl(var(--heading) / <alpha-value>)',
+        // Good, take care and bad. `warn` and `danger` above and below paint with the same colours (#1691).
+        positive: {
+          DEFAULT: 'hsl(var(--positive) / <alpha-value>)',
+          soft: 'hsl(var(--positive-soft) / <alpha-value>)',
+        },
+        caution: {
+          DEFAULT: 'hsl(var(--caution) / <alpha-value>)',
+          soft: 'hsl(var(--caution-soft) / <alpha-value>)',
+        },
+        negative: {
+          DEFAULT: 'hsl(var(--negative) / <alpha-value>)',
+          soft: 'hsl(var(--negative-soft) / <alpha-value>)',
         },
         highlight: {
           DEFAULT: 'hsl(var(--ring))',
@@ -49,10 +63,10 @@ module.exports = {
       },
       // Text only: `bg-` and `border-` keep the fill, and a filled button its `-foreground` text.
       textColor: {
-        danger: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
-        warn: { DEFAULT: 'hsl(var(--warn-text) / <alpha-value>)' },
+        danger: { DEFAULT: 'hsl(var(--negative) / <alpha-value>)' },
+        warn: { DEFAULT: 'hsl(var(--caution) / <alpha-value>)' },
         info: { DEFAULT: 'hsl(var(--info-text) / <alpha-value>)' },
-        destructive: { DEFAULT: 'hsl(var(--danger-text) / <alpha-value>)' },
+        destructive: { DEFAULT: 'hsl(var(--negative) / <alpha-value>)' },
       },
       boxShadow: {
         panel: '0 1px 0 rgb(15 23 42 / 0.06)',
