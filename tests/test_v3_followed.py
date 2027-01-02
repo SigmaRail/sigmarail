@@ -367,15 +367,31 @@ def test_an_order_loads_the_days_other_stocks_with_it_once():
 def test_the_stocks_used_longest_ago_are_let_go_and_a_followed_one_never(monkeypatch):
     gone = []
     monkeypatch.setattr(followed, "evict_prices", lambda provider, tickers: gone.append(list(tickers)))
-    monkeypatch.setattr(followed, "PRICES_KEPT", 3)
-    lean, stocks = _made({MON: {"A": A_MON, "B": A_MON, "C": A_MON}, TUE: {"A": A_TUE, "D": A_TUE, "E": A_TUE}})
-    _decide(stocks, MON, "at_close", ["A"])
-    _order(lean, "A", "limit_day")
-    _decide(stocks, TUE, "at_close", ["D"])
+    monkeypatch.setattr(followed, "PRICES_KEPT", 4)
+    lean, stocks = _made({MON: {"A": A_MON}})
+    stocks._loaded = dict.fromkeys(["X", "A", "Z", "Y"])
+    lean._symbols["A"] = "sym-A"  # held
+    stocks._bars = dict.fromkeys(["E", "D", "Y"])
+    stocks._load(["D"])
 
-    assert [sorted(query) for query in lean.queries] == [["A", "B", "C"], ["D", "E"]]
-    assert [sorted(let_go) for let_go in gone] == [[], ["B", "C"]]  # A has an order working
-    assert set(stocks._loaded) == {"A", "D", "E"}
+    assert lean.queries == [["E", "D"]]
+    assert gone == [["X", "Z"]]
+    assert list(stocks._loaded) == ["A", "Y", "E", "D"]
+
+
+def test_a_day_with_more_stocks_than_are_kept_loads_no_more_than_that(monkeypatch):
+    gone = []
+    monkeypatch.setattr(followed, "evict_prices", lambda provider, tickers: gone.append(list(tickers)))
+    monkeypatch.setattr(followed, "PRICES_KEPT", 3)
+    lean, stocks = _made({MON: {"A": A_MON}})
+    stocks._bars = dict.fromkeys(["F", "E", "D", "C", "B"])
+    for ticker in ("E", "F", "B"):
+        stocks._load([ticker])
+
+    # The day's others fill the room once; after that an order loads its own stock alone.
+    assert lean.queries == [["B", "C", "E"], ["F"], ["B"]]
+    assert gone == [[], ["B"], ["C"]]
+    assert len(stocks._loaded) == 3
 
 
 class _Private:

@@ -34,7 +34,7 @@
    The files are described in `sigmarail_lab/v3/run_requests.py`. Paper doesn't ask: its files already hold the stocks it follows ([0099](0099-live-session-inputs.md)).
 
 9. **The simulation follows only the stocks the run orders or holds.** A backtest starts with the benchmark alone. A stock joins when its first order is about to be sent, with the decision's bar from its file, and leaves once it has no shares, no open order and no fill still to count. It joins again at its next order. LEAN values, fills, splits and pays dividends on a followed stock as it always did.
-   - **Prices load with the day's orders.** The stocks a session orders are loaded together, each for the whole run: at most 250 in a statement, and at most 2,000 stocks' prices are kept. A stock dropped from memory is loaded again when it is needed.
+   - **Prices load with the day's orders.** The stocks a session orders are loaded together, each for the whole run, at most 250 in a statement. The day's other stocks are loaded with them while there is room: the prices of at most 2,000 stocks are kept, or of those followed if they are more. A stock dropped from memory is loaded again when it is needed.
    - **A stock's first session.** LEAN has no bar yet for a stock that just joined and doesn't trade that day, so the algorithm gives it the decision's bar again, as LEAN repeats the last bar of a stock it already follows. It does this before LEAN looks at the orders.
    - **Splits and dividends must have been read.** LEAN's price source goes on without them when its query fails. The algorithm checks after each load and at the end of the run, and stops with that reason.
    - **The record's `corporate_actions`** are those of the stocks followed that day, not of every stock ever listed.

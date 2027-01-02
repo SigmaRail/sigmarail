@@ -140,21 +140,28 @@ class FollowedStocks:
 
     def _load(self, tickers: list[str]) -> None:
         """Have the prices of ``tickers`` loaded. If some aren't, the day's other stocks are loaded in
-        the same queries, as the next orders are mostly for those; the stocks used longest ago go."""
-        if not all(ticker in self._loaded for ticker in tickers):
-            used = [*(ticker for ticker in self._bars if ticker not in tickers), *tickers]
-            self._algorithm._preload_prices([ticker for ticker in used if ticker not in self._loaded])
-        else:
-            used = tickers
-        for ticker in used:
-            self._loaded.pop(ticker, None)
-            self._loaded[ticker] = None
-        keep = {*self._algorithm._symbols, *tickers}
-        spare = [ticker for ticker in self._loaded if ticker not in keep]
-        gone = spare[:max(0, len(self._loaded) - PRICES_KEPT)]
+        the same queries, as the next orders are mostly for those, as far as there is room: they
+        replace stocks the day doesn't have, the one used longest ago first, and never each other."""
+        loaded = self._loaded
+        new = [ticker for ticker in tickers if ticker not in loaded]
+        needed = {*self._algorithm._symbols, *tickers}
+        if new:
+            day = sorted(ticker for ticker in self._bars if ticker not in needed)
+            for ticker in day:
+                if ticker in loaded:
+                    loaded[ticker] = loaded.pop(ticker)
+            have = sum(ticker in loaded for ticker in day) + len(needed)
+            new = [*[ticker for ticker in day if ticker not in loaded][:max(0, PRICES_KEPT - have)], *new]
+        for ticker in tickers:
+            loaded.pop(ticker, None)
+        loaded.update(dict.fromkeys([*(ticker for ticker in new if ticker not in tickers), *tickers]))
+        spare = [ticker for ticker in loaded if ticker not in needed]
+        gone = spare[:max(0, len(loaded) - PRICES_KEPT)]
         for ticker in gone:
-            del self._loaded[ticker]
+            del loaded[ticker]
         evict_prices(self._provider, gone)
+        if new:
+            self._algorithm._preload_prices(new)
 
     def release(self, ordered: Iterable[str]) -> None:
         """Drop each followed stock that is flat, with no order working, none about to be sent and no
