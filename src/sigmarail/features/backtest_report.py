@@ -817,35 +817,92 @@ def v3_side_changed(v3_sessions: Any) -> dict[str, Any] | None:
     return {"orders": len(found), "side_changed": found[:50]}
 
 
-def v3_assumed_fills(v3_sessions: Any) -> dict[str, Any] | None:
-    """ADR 0028 rule 4: how many fills the daily bar couldn't decide, and the P&L they account
-    for: each assumed sell's shares times its price less the position's average cost then.
-    ``None`` for a run whose orders carry no flag."""
-    orders = v3_sessions.get("orders") if isinstance(v3_sessions, dict) else None
-    if not isinstance(orders, list):
-        return None
-    fills = []
-    for order in orders:
+def _position_events(v3_sessions: Mapping[str, Any]) -> list[tuple[str, int, int, dict[str, Any]]]:
+    """Every fill and recorded split of a version 3 run, in the order the positions changed.
+
+    Each is ``(time, kind, order_id, event)``: kind 0 is a split, which LEAN applies before its
+    session's fills, and kind 1 a fill. The record gives fills of one minute the same time, and
+    order ids don't give their sequence: a protective stop placed days ago can sell shares an
+    order placed today bought. So a sale of more shares than the run held then comes after the
+    buys of that symbol at that time.
+    """
+    events: list[tuple[str, int, int, dict[str, Any]]] = []
+    for order in v3_sessions.get("orders") or []:
         if not isinstance(order, dict):
             continue
         for event in order.get("events") or []:
-            if isinstance(event, dict) and event.get("fill_quantity"):
-                fills.append((str(event.get("time") or ""), order, event))
-    fills.sort(key=lambda f: (f[0], f[1].get("order_id") or 0))
-    held: dict[str, tuple[float, float]] = {}
-    count, pnl, symbols = 0, 0.0, set()
-    for _, order, event in fills:
-        symbol, quantity, price = order.get("symbol"), float(event["fill_quantity"]), float(event.get("fill_price") or 0.0)
-        shares, cost = held.get(symbol, (0.0, 0.0))
-        if quantity > 0:
-            held[symbol] = (shares + quantity, (cost * shares + price * quantity) / (shares + quantity))
+            if isinstance(event, dict) and event.get("fill_quantity") and event.get("time"):
+                events.append((str(event["time"]), 1, int(order.get("order_id") or 0), {
+                    "symbol": str(order.get("symbol") or ""), "setup": order.get("setup"),
+                    "order": order, "event": event,
+                    "session": str(order.get("submitted_for") or str(event["time"])[:10]),
+                    "quantity": int(event["fill_quantity"]), "price": float(event.get("fill_price") or 0.0),
+                    "fee": float(event.get("fee") or 0.0)}))
+    for action in v3_sessions.get("corporate_actions") or []:
+        if isinstance(action, dict) and action.get("type") == "split":
+            after = action.get("quantity_after")
+            events.append((f"{action.get('session')}T00:00:00", 0, 0, {
+                "symbol": str(action.get("symbol") or ""),
+                "quantity_after": None if after is None else int(after)}))
+    events.sort(key=lambda e: e[:3])
+
+    held: dict[str, int] = {}
+    for index in range(len(events)):
+        time, kind, _, event = events[index]
+        symbol = event["symbol"]
+        if kind == 0:
+            if event["quantity_after"] is not None:
+                held[symbol] = event["quantity_after"]
             continue
-        if order.get("assumed_fill") and str(event.get("message") or "").startswith("SigmaRail assumed fill"):
+        if held.get(symbol, 0) + event["quantity"] < 0:
+            later = index + 1
+            while later < len(events) and events[later][0] == time:
+                if events[later][3]["symbol"] == symbol and events[later][3]["quantity"] > 0:
+                    events.insert(index, events.pop(later))
+                    break
+                later += 1
+            event = events[index][3]
+        held[symbol] = max(0, held.get(symbol, 0) + event["quantity"])
+    return events
+
+
+def v3_assumed_fills(v3_sessions: Any) -> dict[str, Any] | None:
+    """ADR 0028 rule 4: how many fills the daily bar couldn't decide, and the P&L they account
+    for: each assumed sell's shares times its price less the position's average cost then, in
+    the shares held after any split. ``None`` for a run whose orders carry no flag.
+
+    ``assumed_fill_pnl`` is ``None`` when an assumed sell's cost isn't known from the record: it
+    sells more shares than the fills and splits leave, or a split's share count wasn't recorded."""
+    if not isinstance(v3_sessions, dict) or not isinstance(v3_sessions.get("orders"), list):
+        return None
+    held: dict[str, tuple[int, float] | None] = {}  # shares and their total cost; None when not known
+    count, symbols = 0, set()
+    pnl: float | None = 0.0
+    for _, kind, _, event in _position_events(v3_sessions):
+        symbol, position = event["symbol"], held.get(event["symbol"], (0, 0.0))
+        if kind == 0:
+            after = event["quantity_after"]
+            if after is not None and position is not None:
+                held[symbol] = (after, position[1] if after else 0.0)
+            elif after == 0 or position == (0, 0.0):
+                held[symbol] = (0, 0.0)
+            else:
+                held[symbol] = None
+            continue
+        quantity, price = event["quantity"], event["price"]
+        if quantity > 0:
+            held[symbol] = None if position is None else (position[0] + quantity, position[1] + price * quantity)
+            continue
+        sold = -quantity
+        known = position is not None and position[0] >= sold
+        average = position[1] / position[0] if known else 0.0
+        if event["order"].get("assumed_fill") and str(event["event"].get("message") or "").startswith("SigmaRail assumed fill"):
             count += 1
             symbols.add(symbol)
-            pnl += -quantity * (price - cost)
-        remaining = shares + quantity
-        held[symbol] = (remaining, cost if remaining > 0 else 0.0)
+            pnl = pnl + sold * (price - average) if known and pnl is not None else None
+        if position is not None:
+            left = position[0] - sold
+            held[symbol] = (left, left * average) if left > 0 else (0, 0.0)
     return {"assumed_fills": count, "assumed_fill_pnl": pnl, "symbols": sorted(symbols)}
 
 
@@ -871,31 +928,13 @@ def v3_trades(v3_sessions: Mapping[str, Any],
     """
     if alpha_rules is None:
         alpha_rules = alpha_insight_rules(v3_sessions)
-    events: list[tuple[str, int, int, dict[str, Any]]] = []
-    for order in v3_sessions.get("orders") or []:
-        if not isinstance(order, dict):
-            continue
-        for event in order.get("events") or []:
-            if isinstance(event, dict) and event.get("fill_quantity") and event.get("time"):
-                events.append((str(event["time"]), 1, int(order.get("order_id") or 0), {
-                    "symbol": str(order.get("symbol") or ""), "setup": order.get("setup"),
-                    "order": order, "event": event,
-                    "session": str(order.get("submitted_for") or str(event["time"])[:10]),
-                    "quantity": int(event["fill_quantity"]), "price": float(event.get("fill_price") or 0.0),
-                    "fee": float(event.get("fee") or 0.0)}))
-    for action in v3_sessions.get("corporate_actions") or []:
-        if isinstance(action, dict) and action.get("type") == "split" and action.get("quantity_after") is not None:
-            events.append((f"{action.get('session')}T00:00:00", 0, 0, {
-                "symbol": str(action.get("symbol") or ""), "quantity_after": int(action["quantity_after"])}))
-    events.sort(key=lambda e: e[:3])
-
     open_trades: dict[str, dict[str, Any]] = {}
     closed: list[dict[str, Any]] = []
-    for time, kind, _, event in events:
+    for time, kind, _, event in _position_events(v3_sessions):
         symbol = event["symbol"]
         trade = open_trades.get(symbol)
         if kind == 0:
-            if trade is not None:
+            if trade is not None and event["quantity_after"] is not None:
                 trade["quantity"] = event["quantity_after"]
             continue
         quantity, price = event["quantity"], event["price"]

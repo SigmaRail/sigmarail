@@ -623,6 +623,60 @@ def test_v3_report_counts_assumed_fills_and_their_pnl():
     assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 1, "assumed_fill_pnl": -400.0, "symbols": ["AAA"]}
 
 
+def _fill(order_id, quantity, price, time, assumed=False):
+    return {"order_id": order_id, "symbol": "AAA", "quantity": quantity, "status": "filled", "submitted_for": time[:10],
+            "assumed_fill": assumed, "events": [{
+                "time": time, "status": "filled", "fill_price": price, "fill_quantity": quantity, "fee": 0.0,
+                "message": "SigmaRail assumed fill: unknown" if assumed else "SigmaRail fill: ok"}]}
+
+
+def _split(quantity_after):
+    return {"session": "2025-06-10", "symbol": "AAA", "type": "split", "split_factor": 0.2,
+            "reference_price": 500.0, "quantity_after": quantity_after}
+
+
+def test_v3_report_follows_a_split_through_a_sale_and_a_new_purchase():
+    # 2 shares at 500 are 10 at 100 after the 5-for-1. Counting the sale of 10 against 2 left -8,
+    # and buying 8 again then divided by zero shares (#1697).
+    orders = [_fill(1, 2, 500.0, "2025-06-03T16:00:00"),
+              _fill(2, -10, 110.0, "2025-06-17T16:00:00", assumed=True),
+              _fill(3, 8, 120.0, "2025-06-18T16:00:00"),
+              _fill(4, -8, 115.0, "2025-06-19T16:00:00", assumed=True)]
+    sessions = {**V3_SESSIONS, "orders": orders, "corporate_actions": [_split(10)]}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    # (110 - 100) * 10 = +100, then (115 - 120) * 8 = -40.
+    assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 2, "assumed_fill_pnl": 60.0, "symbols": ["AAA"]}
+    assert [t["gross_pnl"] for t in report["trades_by_setup"]["closed_trades"]] == [100.0, -40.0]
+
+
+def test_v3_report_puts_a_buy_before_the_same_minutes_sale_of_its_shares():
+    # The stop (order 2) was resized to 150 once the later order 3 bought 50, in the same minute.
+    orders = [_fill(1, 100, 40.0, "2025-06-03T16:00:00"),
+              _fill(3, 50, 46.0, "2025-06-04T16:00:00"),
+              _fill(2, -150, 41.0, "2025-06-04T16:00:00", assumed=True)]
+    sessions = {**V3_SESSIONS, "orders": orders}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    # The average cost is (4000 + 2300) / 150 = 42, so 150 * (41 - 42).
+    assert report["data_quality"]["assumed_fills"]["assumed_fill_pnl"] == -150.0
+    trades = report["trades_by_setup"]
+    assert [t["gross_pnl"] for t in trades["closed_trades"]] == [-150.0]
+    assert [row["open"] for row in trades["by_setup"]] == [0]
+
+
+@pytest.mark.parametrize("actions", [[], [_split(None)]],
+                         ids=["sells more than it held", "split with no share count"])
+def test_v3_report_says_the_assumed_profit_is_unknown_when_the_cost_is(actions):
+    orders = [_fill(1, 2, 500.0, "2025-06-03T16:00:00"),
+              _fill(2, -10, 110.0, "2025-06-17T16:00:00", assumed=True),
+              _fill(3, 8, 120.0, "2025-06-18T16:00:00")]
+    sessions = {**V3_SESSIONS, "orders": orders, "corporate_actions": actions}
+    report = get_backtest_report(_Client({"v3_sessions": json.dumps(sessions)}), RUN_ID)
+
+    assert report["data_quality"]["assumed_fills"] == {"assumed_fills": 1, "assumed_fill_pnl": None, "symbols": ["AAA"]}
+
+
 def test_v3_report_counts_orders_whose_side_changed_apart_from_unsized():
     records = [{"session": "2025-06-03", "side_changed": [{"symbol": "AAA", "rule": "e_buy", "side": "buy", "shares": 0}]}]
     sessions = {**V3_SESSIONS, "slot_records": records}
