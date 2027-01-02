@@ -26,7 +26,7 @@ from sigmarail_spec.lang.query import dump_query
 from sigmarail.universe import universe_session_dates
 from sigmarail.universe_v3 import run_held_rows_query, run_held_rows_range, why_not_by_range
 from sigmarail.v3_capture import cost_rows, in_pieces
-from sigmarail.v3_run_prices import run_action_rows, run_bar_rows
+from sigmarail.v3_run_prices import next_session_splits, run_action_rows, run_bar_rows
 from sigmarail.v3_session_capture import CAPTURE_DIR, canonical_bytes, run_marker
 from sigmarail_lab.v3.durable_files import replace_file
 from sigmarail_lab.v3.run_requests import FAILED, INDEX, file_hash, request_name
@@ -66,7 +66,7 @@ class RunAnswers:
         self._common = {name: value for name, value in capture.items()
                         if name in ("kind", "version", "fields", "cost_fields", "query_sql_hash")}
         self._connect, self._client = connect, None
-        self._marker = marker
+        self._marker, self._end = marker, end
         self._read_marker = lambda client: run_marker(client, strategy, capture.get("cost_fields") or (), end)
         self._sessions: list[str] = []
         self._by_range = False
@@ -165,6 +165,7 @@ class RunAnswers:
         priced = cost_rows(asked, list(costs), client=client) if costs else None
         return {"others": others, "bars": run_bar_rows(asked, client=client),
                 "actions": run_action_rows(asked, self._sessions, client=client),
+                "next_splits": next_session_splits(asked, [*self._sessions, self._end], client=client),
                 **({} if priced is None else {"cost_rows": {day: priced.get(day, {}) for day in dates}})}
 
 

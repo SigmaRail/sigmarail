@@ -12,7 +12,7 @@ shape they have:
 
 from __future__ import annotations
 
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections.abc import Iterable, Mapping
 from datetime import date
 from decimal import Decimal
@@ -92,4 +92,27 @@ def run_action_rows(tickers_by_date: Mapping[str, Iterable[str]], sessions: list
     return actions
 
 
-__all__ = ["BAR_FIELDS", "BAR_TABLE", "run_action_rows", "run_bar_rows"]
+def next_session_splits(tickers_by_date: Mapping[str, Iterable[str]], sessions: list[str], *,
+                        client: Any) -> dict[str, dict[str, float]]:
+    """``{date: {ticker: ratio}}``: the splits of each date's tickers that take effect at the session
+    after it, the one a decision before the open works in. A ticker with none is absent.
+
+    ``sessions`` go one further than the last date. A split is known before the session it takes
+    effect at, so a decision may read it.
+    """
+    shifted: dict[str, str] = {}
+    for day in tickers_by_date:
+        place = bisect_right(sessions, day)
+        if place < len(sessions):
+            shifted[sessions[place]] = day
+    actions = run_action_rows({after: tickers_by_date[day] for after, day in shifted.items()}, sessions, client=client)
+    splits: dict[str, dict[str, float]] = {day: {} for day in tickers_by_date}
+    for after, by_ticker in actions.items():
+        for ticker, events in by_ticker.items():
+            ratios = [event["value"] for event in events if event["action"] == "split"]
+            if ratios:
+                splits[shifted[after]][ticker] = prod(ratios)
+    return splits
+
+
+__all__ = ["BAR_FIELDS", "BAR_TABLE", "next_session_splits", "run_action_rows", "run_bar_rows"]

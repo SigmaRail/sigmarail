@@ -279,14 +279,14 @@ def _append_index(project: Path, data_date: str, sha256: str) -> None:
 # --- a backtest's files (ADR 0159) --------------------------------------------------------------
 
 #: The capture's sections keyed by data date; everything else describes the query.
-_DATED = ("members", "others", "market", "cost_rows", "classification", "bars", "actions")
+_DATED = ("members", "others", "market", "cost_rows", "classification", "bars", "actions", "next_splits")
 
 
 def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
     """The capture's fields and statement hash with no dates, as a paper package's initial capture,
     which names no prices."""
     return {name: {} if name in _DATED else value for name, value in capture.items()
-            if name not in ("bars", "actions")}
+            if name not in ("bars", "actions", "next_splits")}
 
 
 def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:

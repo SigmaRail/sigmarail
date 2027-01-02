@@ -38,6 +38,7 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3.durable_files import append_line, replace_file
+from sigmarail_lab.v3.followed import FollowedStocks
 from sigmarail_lab.v3.holdings import Holdings
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
@@ -53,7 +54,12 @@ from sigmarail_lab.v3.limits import (
     SESSION_RECORD_PROJECTION_AFTER,
 )
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
-from sigmarail_lab.v3.price_loading import lean_provider, preload_prices
+from sigmarail_lab.v3.price_loading import (
+    check_actions_loaded,
+    lean_listing_dates,
+    lean_provider,
+    preload_prices,
+)
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_requests import RunRequests
 from sigmarail_lab.v3.session_record_file import RecordWriter
@@ -202,6 +208,17 @@ def _daily_fill_model(algorithm, market=False):
             return event
 
     return SigmaRailDailyFillModel()
+
+
+def _bars_before_orders(followed):
+    """A margin interest model that charges nothing, as LEAN's own for an equity. LEAN calls it after
+    a step's bars and before it looks at the orders, which is when ``followed`` has bars to give."""
+
+    class SigmaRailBarsBeforeOrders:
+        def ApplyMarginInterestRate(self, parameters):
+            followed.give_bars()
+
+    return SigmaRailBarsBeforeOrders()
 
 
 def _minute_fill_model(algorithm):
@@ -763,6 +780,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     #: events come on another thread.
     _timer = None
     _holdings = None
+    #: A backtest's whose rows are in capture files: the stocks it follows come and go (ADR 0159).
+    _followed = None
+    #: LEAN's ClickHouse data provider, in a backtest on an engine that has it.
+    _provider = None
 
     def Initialize(self):
         if not getattr(self, "LiveMode", False):
@@ -829,7 +850,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if self.ObjectStore.ContainsKey(self._state_key):
                     self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
                     self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
-        # Subscribe every symbol the run could hold: the captured members and others. A paper
+        # A backtest with capture files subscribes a stock when it is ordered (``FollowedStocks``).
+        # Any other run subscribes every symbol it could hold: the captured members and others. A paper
         # deployment's capture starts empty; it also subscribes what its restored state holds or
         # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
@@ -837,7 +859,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
             | (self._account.tickers() if self._account is not None else set())
         )
+        if self._run_files:
+            tickers = []
         if not getattr(self, "LiveMode", False):
+            self._provider = lean_provider()
             self._preload_prices([*tickers, spec.benchmark])
         self._symbols = {}
         for ticker in tickers:
@@ -856,6 +881,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._orders = OrderLog(rescan=bool(getattr(self, "LiveMode", False)))
         # A backtest's positions change only with an order's event; an account at a broker can by itself.
         self._holdings = None if getattr(self, "LiveMode", False) else Holdings(self._symbols, self._read_position)
+        if self._run_files:
+            self._followed = FollowedStocks(
+                self, self._provider, self._session_trade_bar, self._lean_day_bars, lean_listing_dates())
+            self.Securities[anchor].SetMarginInterestRateModel(_bars_before_orders(self._followed))
         # ADR 0028 rule 3: each position's resting protective sell stop, by ticker.
         self._protective = {}
         self._invalid_orders = 0  # orders LEAN refused before giving them an id
@@ -901,10 +930,28 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._timer.leave()
             self._timer.mark("initialize_end")
 
-    def _subscribe(self, ticker):
-        equity = self.AddEquity(ticker, Resolution.Daily)
+    def _subscribe(self, ticker, **options):
+        equity = self.AddEquity(ticker, Resolution.Daily, **options)
         equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
         return equity.Symbol
+
+    def _session_trade_bar(self, symbol, bar, ratio):
+        """LEAN's daily bar of a session, with its prices and volume in the shares after a split of
+        ``ratio`` new shares per old, as LEAN restates a security's last bar."""
+        hours = self.Securities[self._anchor].Exchange.Hours
+        opens = hours.GetNextMarketOpen(datetime(bar.session.year, bar.session.month, bar.session.day), False)
+        closes = hours.GetNextMarketClose(opens, False)
+        return TradeBar(opens, symbol, bar.open / ratio, bar.high / ratio, bar.low / ratio, bar.close / ratio,
+                        bar.volume * ratio, closes - opens)
+
+    def _lean_day_bars(self, symbols, session):
+        """LEAN's bars of a session that has closed, by ticker; a stock without one isn't there.
+        Regular hours, asked for by name: a stock subscribed with extended hours would have its bar
+        start before an order made ahead of the open, and LEAN wouldn't fill the order with it."""
+        midnight = datetime(session.year, session.month, session.day)
+        history = self.History[TradeBar](symbols, midnight, midnight + timedelta(days=1), Resolution.Daily,
+                                         fillForward=False, extendedMarketHours=False)
+        return {self._ticker_of(bar.Symbol): bar for bars in history for bar in bars.Values}
 
     # -- a backtest's inputs, one file per data date (ADR 0159) -------------------
 
@@ -1466,7 +1513,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     @timed("preload_prices")
     def _preload_prices(self, tickers):
-        preload_prices(lean_provider(), tickers, self.Log)
+        preload_prices(self._provider, tickers, self.Log)
+        check_actions_loaded(self._provider)
 
     def _ticker_of(self, symbol) -> str:
         return str(symbol.Value)
@@ -1686,6 +1734,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             sha256 = self._take_run_file(previous)
             if sha256 is not None:
                 record["capture_sha256"] = sha256
+        check_actions_loaded(self._provider)
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -1697,11 +1746,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # A working order can fill in the skipped session, and its cost reads the stock's row.
             if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
                 self._take_answers(previous)
+                self._followed.read_splits(previous, mode)
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
         if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
             self._take_answers(previous)
+            self._followed.read_splits(previous, mode)
+        others = self._followed.bars(previous) if self._followed is not None else {}
         orders = self._order_log()
         last_orders = orders.last_by_symbol()
         # After a restart this process knows none of the orders still open at the broker; the
@@ -1717,11 +1769,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             params=self._package.params,
             cash=float(self.Portfolio.Cash),
             equity=float(self.Portfolio.TotalPortfolioValue),
-            bars={t: b for t, b in self._last_bars.items() if b.session == previous},
+            bars={**others, **{t: b for t, b in self._last_bars.items() if b.session == previous}},
             positions=positions,
             open_orders=(*orders.pending(), *broker_open),
             last_orders=last_orders,
-            splits=dict(self._pending_splits),
+            splits={**(self._followed.splits() if self._followed is not None else {}), **self._pending_splits},
             split_points=self._split_points(),
             fills=tuple(getattr(self, "_fills_since_decision", ())),
         )
@@ -1751,6 +1803,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if getattr(self, "_account", None) is not None:
                 self._account.note_decision()
             self._save_state()
+        if self._followed is not None:
+            ordered = {intent.symbol for intent in intents}
+            self._followed.release(ordered)
+            self._followed.follow(ordered, mode)
         placed = []
         protection = self._live_protection() if getattr(self, "LiveMode", False) else None
         for intent in intents:
@@ -3048,6 +3104,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 close=float(bar.Close),
                 volume=float(bar.Volume),
             )
+        if self._followed is not None and len(bars) and bars.ContainsKey(self._anchor):
+            has_bars = True  # with no stock followed, the benchmark's bar is the session's
+            self._followed.repeat_bars()
         # Split and dividend slices arrive before the session's bar; record one state per session.
         if has_bars:
             self._record_session()
@@ -3347,6 +3406,12 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._record_session()
 
     def OnEndOfAlgorithm(self):
+        try:
+            check_actions_loaded(self._provider)
+        except Exception as exc:
+            self._write_sessions_artifact(failure={"session": self._now().date().isoformat(),
+                                                   "error": f"{type(exc).__name__}: {exc}"})
+            raise
         self._write_sessions_artifact()
         if self._timer is not None:
             self._timer.mark("end")

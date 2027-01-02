@@ -247,7 +247,8 @@ EXPECTED_TEXT = (
     '"2032-03-02":[{"adv20_dollar":100000000.0,"closeunadj":11.0,"ticker":"A"},'
     '{"adv20_dollar":60000000.0,"closeunadj":31.0,"ticker":"C"}],'
     '"2032-03-03":[{"adv20_dollar":100000000.0,"closeunadj":12.0,"ticker":"A"},'
-    '{"adv20_dollar":40000000.0,"closeunadj":40.0,"ticker":"D"}]},"others":{},'
+    '{"adv20_dollar":40000000.0,"closeunadj":40.0,"ticker":"D"}]},'
+    '"next_splits":{"2032-03-01":{},"2032-03-02":{},"2032-03-03":{}},"others":{},'
     '"query_sql_hash":"QUERY_SQL_HASH","version":2}')
 
 

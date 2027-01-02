@@ -6,8 +6,8 @@ or has a live signal for, the engine asks the worker, through files in the run's
 * ``request-0001.json``, the engine's: ``{"request": 1, "date": D, "tickers": [...]}``. It names
   no later date: how far past D the answer goes is the worker's choice;
 * ``request-0001/<date>.json``, the worker's: D and the sessions after it, each a capture file
-  whose ``members`` are empty and whose ``others``, ``bars``, ``actions`` and ``cost_rows`` are
-  those of the tickers asked for;
+  whose ``members`` are empty and whose ``others``, ``bars``, ``actions``, ``next_splits`` and
+  ``cost_rows`` are those of the tickers asked for;
 * the files' lines at the end of ``index.jsonl``: ``{"date", "request", "sha256"}``;
 * ``request-0001.answer.json``, written last: ``{"request": 1, "sha256": H}``, with the hash of
   the whole index up to there;
