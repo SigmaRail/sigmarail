@@ -352,6 +352,10 @@ def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expressio
 # one aggregate over the ticker's whole partition, restricted to its last ``n`` sessions,
 # which gives the same value on the data date's row.
 #
+# A ``mean``, ``sum`` or ``std`` adds floats, whose total depends on the order they are added in.
+# Both forms add the window's values one at a time, oldest session first, so they give the same
+# number to the last digit, whatever blocks ClickHouse reads the rows in (ADR 0158).
+#
 # Measured (#182) on ClickHouse 26.5, 8,000 tickers with about 540 sessions read each: a flat
 # 504-session window takes 1.6 s; a nested node with a 500-session sliding frame takes 1.8 s in
 # all, the same as one with a 50-session frame; three levels take 2.0 s; five nested
@@ -397,16 +401,25 @@ class _Frame:
         return exp.GT(this=exp.Add(this=self.series.session.copy(), expression=self.rows.copy()),
                       expression=self.series.total.copy())
 
-    def agg(self, name: str, *args: exp.Expression, only: exp.Expression | None = None) -> exp.Expression:
-        """Aggregate ``name`` over the frame, of rows where ``only`` holds when given."""
+    def agg(self, name: str, *args: exp.Expression, only: exp.Expression | None = None,
+            in_order: bool = False) -> exp.Expression:
+        """Aggregate ``name`` over the frame, of rows where ``only`` holds when given.
+
+        ``in_order`` is for an aggregate whose value depends on the order of the rows: it takes them
+        oldest first. The sliding frame always does.
+        """
+        by_date = exp.Order(expressions=[exp.Ordered(this=self.series.date.copy(), desc=False)])
         if self.latest:
             cond = self._inside() if only is None else exp.and_(self._inside(), _paren(only.copy()))
-            return exp.Window(this=_fn(f"{name}If", *args, cond), partition_by=[self.series.stock.copy()])
+            whole = {"order": by_date, "spec": exp.WindowSpec(
+                kind="ROWS", start="UNBOUNDED", start_side="PRECEDING", end="UNBOUNDED", end_side="FOLLOWING")}
+            return exp.Window(this=_fn(f"{name}If", *args, cond), partition_by=[self.series.stock.copy()],
+                              **(whole if in_order else {}))
         func = _fn(name, *args) if only is None else _fn(f"{name}If", *args, only)
         return exp.Window(
             this=func,
             partition_by=[self.series.stock.copy()],
-            order=exp.Order(expressions=[exp.Ordered(this=self.series.date.copy(), desc=False)]),
+            order=by_date,
             spec=exp.WindowSpec(kind="ROWS", start=self.preceding.copy(), start_side="PRECEDING", end="CURRENT ROW"),
         )
 
@@ -439,15 +452,28 @@ def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
     return frame.when(frame.enough(), value)
 
 
-# std is stddevPopStable (#182): stddevPop's single-pass formula gives tiny nonzero values, or
-# NaN from a negative variance, for a constant window; the stable form gives 0.
-_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPopStable"}
+# ``avg`` and ``sum`` add a block's values several at a time, so their last digit changes with where
+# the blocks end. With the ``Array`` combinator, given each value as an array of one, they add one
+# value at a time. (``avgWeighted`` does too, but leaves out negative values, as of
+# ClickHouse 26.9.)
+# So does stddevPopStable, which std uses (#182) because stddevPop's single-pass
+# formula gives tiny nonzero values, or NaN from a negative variance, for a constant window.
+_IN_ORDER: dict[str, Callable[[exp.Expression], tuple[str, list[exp.Expression]]]] = {
+    "mean": lambda of: ("avgArray", [exp.Array(expressions=[of.copy()])]),
+    "sum": lambda of: ("sumArray", [exp.Array(expressions=[of.copy()])]),
+    "std": lambda of: ("stddevPopStable", [of]),
+}
 
 
 def _window(n: Window, lo: _Lowering) -> exp.Expression:
     frame = _Frame(n, lo)
     of = lo(n.of)
-    return frame.when(frame.all_known(of), frame.agg(_WINDOW_SQL[n.fn], of))
+    if n.fn in _IN_ORDER:
+        name, args = _IN_ORDER[n.fn](of)
+        value = frame.agg(name, *args, in_order=True)
+    else:
+        value = frame.agg(n.fn, of)  # max and min
+    return frame.when(frame.all_known(of), value)
 
 
 def _count(n: Count, lo: _Lowering) -> exp.Expression:
