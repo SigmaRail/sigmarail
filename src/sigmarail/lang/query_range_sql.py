@@ -29,8 +29,9 @@ That holds only while every node between two history nodes is unknown when an in
 that isn't, such as ``coalesce``, can make the per-date value known in fewer sessions than
 ``rows(node)``, where the range statement still says unknown. :func:`why_range_can_differ` finds
 it, for a reader that needs the per-date values exactly. Equal rows give an equal value to the last
-digit: a ``mean``, ``sum`` or ``std`` window adds its values one at a time, oldest session first, in
-both statements (:mod:`.sql`).
+digit where a ``mean``, ``sum`` or ``std`` window adds its values one at a time, oldest session first
+(:mod:`.sql`). :func:`query_range_rows_to_sql` and :func:`held_rows_range_to_sql`, which a backtest
+reads, do; they equal the per-date statements written with ``in_order``.
 """
 
 from __future__ import annotations
@@ -167,7 +168,7 @@ def _outer_history(roots: list[Node]) -> dict[str, Node]:
 
 def _range_history_source(
     query: Query, history: _History, column: Any, bag: SqlParams, basis: Any, reach: int,
-    also: Callable[[], exp.Expression] | None = None,
+    also: Callable[[], exp.Expression] | None = None, *, in_order: bool = False,
 ) -> tuple[exp.Expression, HistorySeries, bool]:
     """Each ticker's sessions in the range and its warm-up, every history node computed, aliased ``s``.
 
@@ -193,7 +194,7 @@ def _range_history_source(
     # Every node is computed on every row with a sliding frame (none is "latest"), so the
     # series' total is never read; the session number stands in for it.
     series = HistorySeries(stock=stock, date=day, session=col(SESSION_COLUMN), total=col(SESSION_COLUMN),
-                           sessions=history.sessions, latest=set())
+                           sessions=history.sessions, latest=set(), in_order=in_order)
     source = history_layers(history, source, names, series, column, bag, basis)
 
     days = bag.add_count(history_days(reach))
@@ -230,7 +231,7 @@ class _RangeLowering:
     """
 
     def __init__(self, query: Query, params: dict[str, Any] | None, roots: list[Node], *,
-                 warm_up_sessions: int = 0, listed: list[str] | None = None) -> None:
+                 warm_up_sessions: int = 0, listed: list[str] | None = None, in_order: bool = False) -> None:
         self.query = query
         self.params = dict(params or {})
         if query.from_ not in SOURCE_TABLES:
@@ -246,7 +247,7 @@ class _RangeLowering:
         also = None if listed is None else self.held
         if self.history.nodes:
             self.source, self.series, self.components = _range_history_source(
-                query, self.history, self._column, self.bag, self.basis, self.reach, also)
+                query, self.history, self._column, self.bag, self.basis, self.reach, also, in_order=in_order)
         else:
             self.source, self.components = spine_source(
                 query, roots, column=self._column, bag=self.bag, basis=self.basis, rows=_in_range, also=also)
@@ -317,7 +318,7 @@ def query_range_rows_to_sql(
 
     The columns are ``HELD_DATE``, ``HELD_TICKER`` and the fields, ordered by date and then by the
     query's own order. On every date the rows, their order and their values are those
-    ``query_to_sql`` returns for that ``as_of``: the population, order and limit are
+    ``query_to_sql`` returns for that ``as_of`` with ``in_order``: the population, order and limit are
     :func:`query_range_to_sql`'s, and a field's ranks are over the rows that pass ``where``.
     """
     return _range_statement(query, start=start, end=end, params=params, fields=True)
@@ -327,7 +328,7 @@ def _range_statement(query: Query, *, start: date, end: date, params: dict[str, 
                      fields: bool) -> tuple[str, dict[str, Any]]:
     _check_range(start, end)
     membership = [*([query.where] if query.where is not None else []), *(k.expr for k in query.order_by)]
-    lo = _RangeLowering(query, params, _roots(query) if fields else membership)
+    lo = _RangeLowering(query, params, _roots(query) if fields else membership, in_order=fields)
     # ``where`` is lowered before the keys, so the parameters keep their names and the
     # statement text, the ``sql_hash`` of a stored mask, stays (ADR 0051 rule 5).
     where = lo.where()
@@ -418,7 +419,7 @@ def held_rows_range_to_sql(
     if not tickers:
         raise SqlLoweringError("held_rows_range_to_sql needs at least one ticker")
     _check_range(start, end)
-    lo = _RangeLowering(query, params, _roots(query), listed=tickers)
+    lo = _RangeLowering(query, params, _roots(query), listed=tickers, in_order=True)
     ticker = exp.column("ticker", table=TABLE_ALIAS)
     held = lo.held()
     population: exp.Expression | None = None

@@ -160,7 +160,7 @@ def _members_by_statement(query_json: dict[str, Any], values: dict[str, Any], da
                           by_range: bool) -> Iterator[dict[str, list[dict[str, Any]]]]:
     """``{date: rows}`` for the dates of each statement in turn (ADR 0158)."""
     def read_date(day: str) -> list[dict[str, Any]]:
-        return execute_universe_query(query_json, day, values, client=client)["rows"]
+        return execute_universe_query(query_json, day, values, client=client, in_order=True)["rows"]
 
     def read(days: list[str]) -> dict[str, list[dict[str, Any]]]:
         found = run_universe_range(query_json, days[0], days[-1], values, client=client)
@@ -210,7 +210,7 @@ def build_capture(
     try:
         # The per-date statement names the capture's query, however it is read. Its text does not
         # depend on the date.
-        query_sql_hash = sql_hash(compile_universe_query(query_json, start, values)[1])
+        query_sql_hash = sql_hash(compile_universe_query(query_json, start, values, in_order=True)[1])
         reason = why_not_by_range(query_json, values)
         if reason is None:
             logger.info("Reading the Universe query for %s sessions a month at a time", len(dates))

@@ -148,7 +148,7 @@ class RunAnswers:
         client, tickers = self._client, sorted(tickers)
 
         def read_date(day: str) -> dict[str, Any]:
-            rows = run_held_rows_query(self._query, day, tickers, self._values, client=client)
+            rows = run_held_rows_query(self._query, day, tickers, self._values, client=client, in_order=True)
             return {str(row["ticker"]): row for row in rows}
 
         def read(days: list[str]) -> dict[str, dict[str, Any]]:

@@ -34,10 +34,10 @@ Each Studio slot tab should show what a run did: which tickers the Universe rule
 ### How the record is stored (amended 2027-01-02, #1669)
 
 - **A backtest writes its record as it goes.** Each session's items go to `sigmarail-v3-sessions.json.partial` once no later fill can change them, and the run lets them go from memory. The index is written last and the file then takes its own name, so a run that was killed leaves no file that reads as a finished record.
-- **The form** is one JSON object of compressed parts, one session of one list each, and an index of where each part is. The format is described in `src/sigmarail_lab/v3/session_record_file.py`, the one place that writes and reads it. Nothing is left out or rounded: read back whole, the record is the same JSON text, byte for byte.
+- **The form** is one JSON object of compressed parts, each holding one session of one list, and an index of where each part is. A slot record is two parts: its Universe and Alpha traces, and the rest of it. The format is described in `src/sigmarail_lab/v3/session_record_file.py`, the one place that writes and reads it. Nothing is left out or rounded: read back whole, the record is the same JSON text, byte for byte.
 - **Readers open the parts they need.** The first read of a run copies the stored file to disk; later reads use the copy.
 - **Two forms are read.** Records stored before this, and every paper run's, are one plain JSON text and still open. Nothing is converted.
-- **The limit is 200 MB of stored file** for a backtest, and stays 200 MB of plain JSON for a plain record, which has to be decoded whole. A backtest projected above its limit stops early and says so.
+- **The limit is 200 MB of stored file** for a backtest, and stays 200 MB of plain JSON for a plain record, which has to be decoded whole. A backtest projected above its limit stops early and says so. The record's overview returns both: `limit_stored_bytes` bounds a backtest's stored file, and `limit_json_bytes` bounds a plain record. A backtest's `json_bytes` can therefore be above `limit_json_bytes`.
 
 | Measured 2027-01-02 | Before | After |
 |---|---:|---:|
