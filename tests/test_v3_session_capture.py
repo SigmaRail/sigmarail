@@ -78,6 +78,10 @@ class _Warehouse(_FakeScreener):
     def query(self, sql, parameters=None):
         if "build_state" in sql:
             self.calls.append((sql, dict(parameters or {})))
+            if "end" in parameters:  # a backtest's marker, one number for every date up to its end
+                end = parameters["end"].isoformat()
+                return _Result(["marker"], [(str(sum(
+                    fp for (t, d), fp in self.pieces.items() if t in parameters["tables"] and d <= end)),)])
             day = parameters["day"].isoformat()
             out = [(t, str(self.pieces[(t, day)])) for t in parameters["tables"] if (t, day) in self.pieces]
             if self.after_marker is not None:

@@ -1221,6 +1221,7 @@ def run_job(
         capture_started_at = datetime.utcnow()
         capture_client = get_client()
         try:
+            v3_marker = v3_jobs.data_marker(strategy_document, stated_run_spec, client=capture_client)
             v3_package, v3_capture = v3_jobs.build_v3_run_package(
                 strategy_document, stated_run_spec, client=capture_client,
                 source=_clickhouse_source_name(),
@@ -1238,7 +1239,7 @@ def run_job(
         finally:
             v3_jobs.close_v3_capture(v3_capture)
             del v3_capture  # LEAN reads the rows from disk; the worker keeps none (issue #1234)
-        v3_answers = v3_jobs.run_answers(staged.root, v3_package, v3_index_hash, get_client)
+        v3_answers = v3_jobs.run_answers(staged.root, v3_package, v3_index_hash, get_client, v3_marker)
         # The worker keeps only what it passes on.
         v3_package = {"run_spec": v3_package["run_spec"], "hashes": v3_package["hashes"]}
     else:

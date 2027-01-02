@@ -1689,6 +1689,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # skip the session and alert. A single symbol without a bar is the rules' to handle
             # (sym.price_known, acct.stale_positions); the session is decided.
             reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
+            # A working order can fill in the skipped session, and its cost reads the stock's row.
+            if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
+                self._take_answers(previous)
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)

@@ -7,7 +7,7 @@ population (ADR 0041), its prices are LEAN's (``sigmarail.v3_run_prices``), and 
 written the way the run's others are.
 
 The same requests get the same answers in the same order, so a rerun on the same data ends with
-the same index. A load of the data while the run is under way isn't detected (ADR 0158 rule 5).
+the same index. An answer read after the data was loaded again stops the run (ADR 0159 rule 8).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from sigmarail.universe import universe_session_dates
 from sigmarail.universe_v3 import run_held_rows_query, run_held_rows_range, why_not_by_range
 from sigmarail.v3_capture import cost_rows, in_pieces
 from sigmarail.v3_run_prices import run_action_rows, run_bar_rows
-from sigmarail.v3_session_capture import CAPTURE_DIR, canonical_bytes
+from sigmarail.v3_session_capture import CAPTURE_DIR, canonical_bytes, run_marker
 from sigmarail_lab.v3.durable_files import replace_file
 from sigmarail_lab.v3.run_requests import FAILED, INDEX, file_hash, request_name
 
@@ -40,15 +40,21 @@ POLL_SECONDS = 0.02
 STOP_SECONDS = 15.0
 
 
+class DataLoadedDuringRun(RuntimeError):
+    """The data was loaded again between the run's capture and an answer."""
+
+
 class RunAnswers:
     """Answers one run's requests on a thread of its own, between :meth:`start` and :meth:`stop`.
 
     ``capture`` is the run package's (the fields and statement hash, without dates), ``connect``
     makes the ClickHouse client, at the first request, and ``index_hash`` is the staged index's.
+    ``marker`` is ``run_marker`` read before the capture, and ``end`` the run's last date.
     """
 
     def __init__(self, project: Path, *, strategy: Mapping[str, Any], params: Mapping[str, Any],
-                 capture: Mapping[str, Any], index_hash: str, connect: Callable[[], Any]) -> None:
+                 capture: Mapping[str, Any], index_hash: str, connect: Callable[[], Any],
+                 marker: str, end: str) -> None:
         self._folder = Path(project) / CAPTURE_DIR
         index = (self._folder / INDEX).read_bytes()
         if file_hash(index) != index_hash:
@@ -60,6 +66,8 @@ class RunAnswers:
         self._common = {name: value for name, value in capture.items()
                         if name in ("kind", "version", "fields", "cost_fields", "query_sql_hash")}
         self._connect, self._client = connect, None
+        self._marker = marker
+        self._read_marker = lambda client: run_marker(client, strategy, capture.get("cost_fields") or (), end)
         self._sessions: list[str] = []
         self._by_range = False
         self._stopping = threading.Event()
@@ -110,6 +118,9 @@ class RunAnswers:
             raise ValueError(f"{request_name(number)}.json holds request {request['request']}")
         place = self._dates.index(request["date"])
         sections = self._read(self._dates[place:place + BLOCK_SESSIONS], request["tickers"])
+        # After the read, so a load during it is seen too.
+        if self._read_marker(self._client) != self._marker:
+            raise DataLoadedDuringRun("The data was loaded again while the run was under way.")
         if self._stopping.is_set():
             return
         (self._folder / request_name(number)).mkdir()
@@ -157,4 +168,4 @@ class RunAnswers:
                 **({} if priced is None else {"cost_rows": {day: priced.get(day, {}) for day in dates}})}
 
 
-__all__ = ["BLOCK_SESSIONS", "RunAnswers"]
+__all__ = ["BLOCK_SESSIONS", "DataLoadedDuringRun", "RunAnswers"]

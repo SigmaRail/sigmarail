@@ -142,7 +142,8 @@ def test_an_answer_read_in_one_statement_has_the_rows_each_date_gives_a_held_sto
               "members": {day: [] for day in sessions}, "others": {}, "classification": {}, "query_sql_hash": "sha256:q"}
     client = _Warehouse()
     worker = RunAnswers(tmp_path, strategy=DOCUMENTS[name], params={}, capture=without_dates(staged),
-                        index_hash=write_run_files(tmp_path, staged), connect=lambda: client)
+                        index_hash=write_run_files(tmp_path, staged), connect=lambda: client,
+                        marker="", end=sessions[-1])
     tickers = ["CCC", "GAP", "HALT"]
 
     found = worker._read(sessions, tickers)

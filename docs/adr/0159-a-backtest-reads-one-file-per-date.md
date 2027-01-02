@@ -51,4 +51,4 @@ Rejected: a second hash over the rows in their old form. It would need every row
 - Paper's package has never held its rows, so rule 7 already describes paper.
 - The hash of an older run and of a new one can't be compared.
 - The fills, orders and values of a run don't change.
-- The listed stocks are still read before the run starts; the others are read while it runs. A load of the data between the two isn't noticed ([0158](0158-a-run-reads-its-universe-by-month.md) rule 5).
+- The listed stocks are still read before the run starts; the others are read while it runs. The worker reads the `build_state` date fingerprints of the tables the run uses, up to its last date, before the capture and after each answer. If they differ the data was loaded in between, and the run stops. A change that leaves no date fingerprint isn't noticed.
