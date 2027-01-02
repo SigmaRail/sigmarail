@@ -36,8 +36,10 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3.durable_files import append_line, replace_file
+from sigmarail_lab.v3.holdings import Holdings
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
+from sigmarail_lab.v3.order_log import OrderLog
 from sigmarail_lab.v3.order_records import (
     PROTECTIVE_STOP, closed_sessions, expired_line, has_filled, is_open, last_filled_on, order_line,
 )
@@ -224,15 +226,6 @@ def _minute_fill_model(algorithm):
             return algorithm._minute_fill(asset, order)
 
     return SigmaRailMinuteFillModel()
-
-
-def _rejected_on(record):
-    """The session a rejected order was rejected in: its last event's, or, refused at
-    submission with no event, the session it was decided for (ADR 0096 rule 3 amendment)."""
-    if record["status"] != "rejected":
-        return None
-    times = [e["time"] for e in record["events"] if e.get("time")]
-    return date.fromisoformat(times[-1][:10]) if times else date.fromisoformat(record["submitted_for"])
 
 
 def _enable_close_fills(decide):
@@ -760,6 +753,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     #: A backtest's seconds by stage, for its log (#1669). A live deployment has none: its broker
     #: events come on another thread.
     _timer = None
+    _holdings = None
 
     def Initialize(self):
         if not getattr(self, "LiveMode", False):
@@ -846,7 +840,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetBenchmark(spec.benchmark)
 
         self._last_bars = {}
-        self._orders = {}
+        self._orders = OrderLog(rescan=bool(getattr(self, "LiveMode", False)))
+        # A backtest's positions change only with an order's event; an account at a broker can by itself.
+        self._holdings = None if getattr(self, "LiveMode", False) else Holdings(self._symbols, self._read_position)
         # ADR 0028 rule 3: each position's resting protective sell stop, by ticker.
         self._protective = {}
         self._invalid_orders = 0  # orders LEAN refused before giving them an id
@@ -1436,22 +1432,23 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     def _ticker_of(self, symbol) -> str:
         return str(symbol.Value)
 
-    def _order_states(self):
-        return [
-            OrderState(
-                order_id=r["order_id"],
-                symbol=r["symbol"],
-                quantity=r["quantity"],
-                order_type=r["order_type"],
-                status=r["status"],
-                submitted_for=date.fromisoformat(r["submitted_for"]),
-                message=next((e["message"] for e in reversed(r["events"]) if e["message"]), ""),
-                rejected_on=_rejected_on(r),
-            )
-            # Submission order: an order LEAN refused at submission has a negative id. A
-            # protective stop is position state, not the target's order (ADR 0028 rule 3).
-            for r in self._orders.values() if r["order_type"] != PROTECTIVE_STOP
-        ]
+    def _order_log(self):
+        """The order records with the answers a session needs. Live and on paper each answer reads
+        every order, since an order's event can come on another thread."""
+        orders = self._orders
+        if not isinstance(orders, OrderLog):
+            orders = self._orders = OrderLog(orders, rescan=True)
+        return orders
+
+    def _read_position(self, ticker):
+        holding = self.Portfolio[self._symbols[ticker]]
+        return Position(symbol=ticker, quantity=int(holding.Quantity), average_price=float(holding.AveragePrice))
+
+    def _positions(self):
+        """Every subscribed ticker's position, as LEAN has it."""
+        if self._holdings is not None:
+            return self._holdings.positions()
+        return {ticker: self._read_position(ticker) for ticker in self._symbols}
 
     def _broker_open_orders(self):
         """Open broker orders this process didn't place or record, except protective stops.
@@ -1661,21 +1658,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
-        orders = self._order_states()
-        last_orders = {}
-        for state in orders:
-            last_orders[state.symbol] = state
+        orders = self._order_log()
+        last_orders = orders.last_by_symbol()
         # After a restart this process knows none of the orders still open at the broker; the
         # runtime needs them to tell an open order from one that ended (#224). They are only
         # open orders: they never replace a known order in ``last_orders``, and a protective
         # stop is position state, not an order the target waits on (ADR 0028 rule 3).
         broker_open = self._broker_open_orders() if getattr(self, "LiveMode", False) else []
-        positions = {}
-        for ticker, symbol in self._symbols.items():
-            holding = self.Portfolio[symbol]
-            positions[ticker] = Position(
-                symbol=ticker, quantity=int(holding.Quantity), average_price=float(holding.AveragePrice)
-            )
+        positions = self._positions()
         context = DecisionContext(
             session=session,
             data_through=previous,
@@ -1685,7 +1675,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             equity=float(self.Portfolio.TotalPortfolioValue),
             bars={t: b for t, b in self._last_bars.items() if b.session == previous},
             positions=positions,
-            open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
+            open_orders=(*orders.pending(), *broker_open),
             last_orders=last_orders,
             splits=dict(self._pending_splits),
             split_points=self._split_points(),
@@ -2050,7 +2040,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         an unfilled one, or the unfilled rest of a partly filled one, expires. On paper every
         order but a protective stop does (#1579). Returns how many were cancelled."""
         paper, count = getattr(self, "_paper", False), 0
-        for order_id, record in list(self._orders.items()):
+        for record in self._order_log().open_records():
+            order_id = record["order_id"]
             # ADR 0046 rule 4: the rest of a market order a fill limit capped expires too. A
             # market-on-close order works at its decision session's close only (ADR 0096).
             day_order = record["order_type"] in DAY_ORDER_TYPES or record["order_type"] == "moc" or (
@@ -2806,6 +2797,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Record one order event; live, return the ticker to reconcile."""
         live = getattr(self, "LiveMode", False)
         order_id = int(order_event.OrderId)
+        if self._holdings is not None:
+            self._holdings.changed(self._ticker_of(order_event.Symbol))
         record = self._orders.get(order_id)
         if record is None:
             order = self.Transactions.GetOrderById(order_id)
@@ -2964,14 +2957,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if not paper:  # a paper account's splits and dividends are its own (ADR 0150 rules 3 and 8)
             self._record_corporate_actions(data)
             self._record_benchmark(data)
-        has_bars = False
-        for ticker, symbol in self._symbols.items():
-            if not data.Bars.ContainsKey(symbol):
+        has_bars, bars = False, data.Bars
+        # LEAN sends a date's splits and dividends, and its end, in slices without bars.
+        for ticker, symbol in self._symbols.items() if len(bars) else ():
+            if not bars.ContainsKey(symbol):
                 continue
             has_bars = True
             if paper:
                 continue  # its bars and benchmark come from each date's file (ADR 0150 rules 3 and 8)
-            bar = data.Bars[symbol]
+            bar = bars[symbol]
             self._last_bars[ticker] = Bar(
                 session=_as_date(bar.Time),
                 open=float(bar.Open),
@@ -3018,7 +3012,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record by a share; the record is what this algorithm reads. ``stops=False`` leaves the
         protective stops as they are: on paper the broker doesn't rescale them, the protection does."""
         rescaled = {}  # order id -> its filled shares before the split
-        for record in self._orders.values():
+        for record in self._order_log().open_records():
             if record.get("symbol") != ticker or not is_open(record):
                 continue
             if not stops and record["order_type"] == PROTECTIVE_STOP:
@@ -3171,10 +3165,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
+        splits, dividends = data.Splits, data.Dividends
+        if not len(splits) and not len(dividends):
+            return
+        acted = {*splits.keys(), *dividends.keys()}
         for ticker, symbol in self._symbols.items():
+            if symbol not in acted:
+                continue
             holding = self.Portfolio[symbol]
-            if data.Splits.ContainsKey(symbol):
-                split = data.Splits[symbol]
+            if splits.ContainsKey(symbol):
+                split = splits[symbol]
                 if split.Type == SplitType.SplitOccurred:
                     # LEAN's SplitFactor is old/new (0.5 for 2-for-1); the runtime wants new/old.
                     self._on_split(ticker, float(split.SplitFactor), getattr(split, "Time", None))
@@ -3190,8 +3190,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                         }
                     )
                     self._count_record_bytes(self._corporate_actions[-1])
-            if data.Dividends.ContainsKey(symbol):
-                dividend = data.Dividends[symbol]
+            if dividends.ContainsKey(symbol):
+                dividend = dividends[symbol]
                 self._corporate_actions.append(
                     {
                         "session": _as_date(self.Time).isoformat(),
@@ -3211,8 +3211,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # Held symbols only (#188): every subscribed symbol for every session grew to hundreds
         # of megabytes on a wide universe and ran LEAN out of memory at the end of the run.
         positions = {}
-        for ticker, symbol in self._symbols.items():
-            holding = self.Portfolio[symbol]
+        for ticker in self._symbols if self._holdings is None else self._holdings.held():
+            holding = self.Portfolio[self._symbols[ticker]]
             if holding.Quantity == 0:
                 continue
             last = self._last_bars.get(ticker)
@@ -3233,8 +3233,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "positions": positions,
                 "orders": [
                     {k: v for k, v in r.items() if k != "events"}
-                    for r in sorted(self._orders.values(), key=lambda r: r["order_id"])
-                    if r["submitted_for"] == session or any(e["time"][:10] == session for e in r["events"])
+                    for r in self._order_log().of_day(session)
                 ],
             }
         )
