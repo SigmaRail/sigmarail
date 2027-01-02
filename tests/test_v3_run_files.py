@@ -15,6 +15,7 @@ import pytest
 
 from sigmarail_lab.v3.decision import Bar
 from sigmarail_lab.v3.runtime import CaptureFileError
+from sigmarail_lab.v3.session_record_file import RecordFile
 from tests.test_v3_capture import FAKE_ROWS
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
 from tests.test_v3_session_capture import COSTS, DATES, _Warehouse, market_document, produce
@@ -164,11 +165,20 @@ def _decided(algorithm):
     return read
 
 
+def _recorded(algorithm):
+    """Every slot record and decision of the run: those already in its file, and the last, still in memory."""
+    algorithm._record_file.finish({}, {"slot_records": algorithm._runtime.records,
+                                       "decisions": algorithm._decisions})
+    whole = RecordFile.of_text(algorithm._record_file._path.read_text()).whole()
+    return whole["slot_records"], whole["decisions"]
+
+
 def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness, tmp_path, monkeypatch):  # noqa: F811
     from sigmarail.v3_session_capture import without_dates, write_run_files
 
     capture = _capture()
     staged = write_run_files(tmp_path, capture)
+    (tmp_path / "none").mkdir()  # the run writes its record there as it goes
     in_package = {name: dict(value) if hasattr(value, "keys") else value for name, value in capture.items()}
     before = _started(harness, monkeypatch, tmp_path / "none", in_package)
     after = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
@@ -183,15 +193,16 @@ def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness,
     assert new[1]["bars"] == {"A": Bar(date(2032, 3, 2), 10.0, 11.5, 10.0, 11.0, 9e6),
                               "C": Bar(date(2032, 3, 2), 30.0, 32.0, 29.5, 31.0, 2e6)}
     assert new[1]["costs"]["C"] == {"adv20_dollar": 60e6, "closeunadj": 31.0}
-    assert after._runtime.records == before._runtime.records and len(after._runtime.records) == 3
+    (slots_before, decisions_before), (slots_after, decisions_after) = _recorded(before), _recorded(after)
+    assert slots_after == slots_before and len(slots_after) == 3
     assert after.subscribed == before.subscribed == ["A", "B", "C", "D", "SPY"]
     assert after._classification == before._classification == {"rows": 6, "not_pit": 1}
     assert after._runtime._data_dates == before._runtime._data_dates == DATES
     assert not [line for line in after.logged if "the capture has" in line]  # 3 data dates for 3 sessions
     # Each decision also names its file's hash, as a paper session's does.
     hashes = [json.loads(line)["sha256"] for line in (tmp_path / "capture/index.jsonl").read_text().splitlines()]
-    assert [d.pop("capture_sha256") for d in after._decisions] == hashes
-    assert after._decisions == before._decisions
+    assert [d.pop("capture_sha256") for d in decisions_after] == hashes
+    assert decisions_after == decisions_before
 
 
 @pytest.mark.parametrize("break_it, error", [
@@ -267,12 +278,12 @@ def test_the_hash_is_added_to_the_record_the_harness_writes(harness, tmp_path, m
     monkeypatch.setattr(harness, "Path", lambda p: tmp_path / "absent" if p == "/Results" else type(tmp_path)(p))
     algorithm._write_sessions_artifact()
     (path,) = tmp_path.rglob(v3_jobs.SESSIONS_ARTIFACT)
-    written = json.loads(path.read_text())
+    written = RecordFile.of_text(path.read_text()).whole()
 
     v3_jobs.record_capture_hash(tmp_path, path, staged)
 
     index = (tmp_path / "capture/index.jsonl").read_bytes()
-    assert json.loads(path.read_text()) == {**written, "capture_index_sha256": _sha(index)}
+    assert RecordFile.of_text(path.read_text()).whole() == {**written, "capture_index_sha256": _sha(index)}
     assert written["universe_classification"] == {"rows": 6, "not_pit": 1}
 
 
@@ -287,3 +298,16 @@ def test_a_record_cut_short_gets_no_hash(tmp_path):
     with pytest.raises(v3_jobs.V3JobError, match="sessions.json does not end as a JSON object"):
         v3_jobs.record_capture_hash(tmp_path, record, staged)
     assert record.read_text() == '{"decisions":['
+
+
+def test_a_backtest_loads_its_prices_before_it_subscribes(harness, tmp_path, monkeypatch):  # noqa: F811
+    """All the run's tickers and the benchmark in one query (#1669)."""
+    queries, seen = [], []
+    provider = SimpleNamespace(PreHydrate=lambda tickers: queries.append(tickers) or len(tickers))
+    monkeypatch.setattr(harness, "lean_provider", lambda: provider)
+    subscribe = harness.SigmaRailV3Algorithm._subscribe
+    monkeypatch.setattr(harness.SigmaRailV3Algorithm, "_subscribe",
+                        lambda self, ticker: seen.append((ticker, len(queries))) or subscribe(self, ticker))
+    _started(harness, monkeypatch, tmp_path / "none", _capture())
+    assert queries == [["A", "B", "C", "D", "SPY"]]
+    assert seen == [("A", 1), ("B", 1), ("C", 1), ("D", 1)]

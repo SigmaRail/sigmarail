@@ -20,7 +20,7 @@ from functools import lru_cache
 from typing import Any
 
 from .backtest_report import _is_delisting_sale, v3_trades
-from .session_record import SessionRecord
+from .session_record import AnyRecord
 
 NOT_RECORDED = "Not recorded"
 NO_VALUE = "No value"
@@ -120,7 +120,7 @@ def _is_protective(order: Mapping[str, Any]) -> bool:
 class _Records(Mapping[str, dict[str, Any]]):
     """Each session's slot record, read when it is asked for and kept with only one ticker's items."""
 
-    def __init__(self, record: SessionRecord, ticker: str) -> None:
+    def __init__(self, record: AnyRecord, ticker: str) -> None:
         self._record, self._ticker = record, ticker
         self._days = record.days("slot_records")
         self._read: dict[str, dict[str, Any]] = {}
@@ -427,13 +427,13 @@ def _fill(order: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
             "slippage_gap": NOT_RECORDED if slippage is None or bps is None else None}
 
 
-def explain_trade(kept: SessionRecord, ticker: str, entry_session: str,
+def explain_trade(kept: AnyRecord, ticker: str, entry_session: str,
                   doc: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """The trade in ``ticker`` whose first fill was on ``entry_session``, or None if there is none.
 
     ``doc`` is the strategy copy stored with the run; without it rules are named by their IDs.
     """
-    record, insights = kept.part(("orders",)), kept.insights(ticker)
+    record, insights = kept.part(("orders", "corporate_actions")), kept.insights(ticker)
     # In the order they opened. Only this ticker's trades are used, so only its insights are needed.
     in_ticker = [t for t in v3_trades(record, {ticker: insights}) if t["symbol"] == ticker]
     trades = [t for t in in_ticker if t["entry_time"][:10] == entry_session]

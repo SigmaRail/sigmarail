@@ -7,6 +7,9 @@ small JSON envelope holding its gzip-compressed bytes in base64::
     {"kind": "sigmarail.compressed_artifact", "version": 1, "encoding": "gzip+base64",
      "json_bytes": <n>, "sha256": "<hex of the JSON bytes>", "data": "<base64>"}
 
+A backtest's session record file (:mod:`sigmarail_lab.v3.session_record_file`) is compressed
+already and is stored as it is, whatever its size. :mod:`.features.session_record` reads it.
+
 Readers call :func:`loads` (or :func:`decode`) for every artifact, so both forms read back to
 the same JSON. The envelope's key order is fixed so it is recognised without parsing a large
 artifact twice.
@@ -20,7 +23,8 @@ import hashlib
 import json
 from typing import Any
 
-from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_MAX_STORED_BYTES
+from sigmarail_lab.v3.session_record_file import is_record_file
 
 COMPRESSED_KIND = "sigmarail.compressed_artifact"
 #: Artifacts up to this many bytes of JSON are stored uncompressed.
@@ -39,6 +43,11 @@ class ArtifactCodecError(ValueError):
 def encode(text: str, *, inline_bytes: int = INLINE_BYTES) -> str:
     """The stored form of an artifact's JSON text."""
     raw = text.encode("utf-8")
+    if is_record_file(text):
+        if len(raw) > SESSION_RECORD_MAX_STORED_BYTES:
+            raise ArtifactCodecError(
+                f"the session record is {len(raw)} bytes, above the supported {SESSION_RECORD_MAX_STORED_BYTES}")
+        return text
     if len(raw) > MAX_JSON_BYTES:
         raise ArtifactCodecError(f"artifact JSON is {len(raw)} bytes, above the supported {MAX_JSON_BYTES}")
     if len(raw) <= inline_bytes:

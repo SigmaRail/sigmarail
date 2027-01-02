@@ -8,7 +8,7 @@ still holds. A stored copy is invalidated by:
 - a change to the run's ``strategy_runs`` row (every column);
 - any artifact of the run added, removed or rewritten (``cityHash64`` of each ``artifact_json``);
 - a change to the code that builds it (the source of ``sigmarail``, ``sigmarail_spec`` and
-  ``sigmarail_lab.v3.limits``);
+  the two ``sigmarail_lab.v3`` modules that say how a session record is stored);
 - any other query the build made returning different rows, re-run on each view. Today that is
   only the benchmark read at report time from ``daily_prices`` for a run that captured none,
   which also states the day it was read, so such a copy is also rebuilt on a new UTC day. A
@@ -42,11 +42,12 @@ def code_version() -> str:
     """A digest of the source that builds a report; a deploy that changes it invalidates every copy."""
     import sigmarail
     import sigmarail_spec
-    from sigmarail_lab.v3 import limits
+    from sigmarail_lab.v3 import limits, session_record_file
 
     digest = hashlib.sha256()
     roots = [Path(sigmarail.__file__).parent, Path(sigmarail_spec.__file__).parent]
-    files = sorted(path for root in roots for path in root.rglob("*.py")) + [Path(limits.__file__)]
+    files = sorted(path for root in roots for path in root.rglob("*.py")) + [
+        Path(limits.__file__), Path(session_record_file.__file__)]
     for path in files:
         digest.update(str(path.name).encode())
         digest.update(path.read_bytes())

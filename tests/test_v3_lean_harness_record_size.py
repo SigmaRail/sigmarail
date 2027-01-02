@@ -36,7 +36,9 @@ def harness(monkeypatch):
     stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
-    yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    module = importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    monkeypatch.setattr(module, "lean_provider", lambda: None)  # LEAN's engine isn't here
+    yield module
     sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
 
 
@@ -94,13 +96,13 @@ def test_orders_count_toward_the_projection_and_the_partial_artifact_states_the_
     for order_id in range(1, 201):
         _place_order(algorithm, order_id, events=200)
 
-    with pytest.raises(RuntimeError, match="above the supported 200 MB"):
+    with pytest.raises(RuntimeError, match="SigmaRail stores up to 200 MB"):
         algorithm._decide_session_or_record_failure()
 
     artifact = json.loads((tmp_path / harness.SESSIONS_ARTIFACT).read_text())
     assert artifact["failure"]["session"] == "2025-06-04"
-    assert "the session record is projected at" in artifact["failure"]["error"]
-    assert "above the supported 200 MB; narrow the universe or shorten the period" in artifact["failure"]["error"]
+    assert "This run's session record would reach about " in artifact["failure"]["error"]
+    assert "Shorten the period or narrow the universe, then run it again." in artifact["failure"]["error"]
     assert len(artifact["decisions"]) == 20  # the partial record keeps the decisions so far
 
 

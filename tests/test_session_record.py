@@ -22,6 +22,7 @@ from sigmarail.features import report_cache, session_record
 from sigmarail.features.backtest_report import get_backtest_accounting, get_backtest_report
 from sigmarail.features.run_facts import SLOT_VIEWS, get_run_facts
 from sigmarail.features.session_record import read_session_record
+from sigmarail_lab.v3.session_record_file import RecordFile
 from tests.test_backtest_report_v3 import DIVIDEND_SESSIONS, RUN_ID as REPORT_RUN
 from tests.test_report_cache import _CountingClient
 from tests.test_run_facts import DAYS, RECORD
@@ -167,13 +168,22 @@ def test_a_trade_explains_the_same_from_the_copy(tmp_path, monkeypatch, decodes)
 def test_a_later_call_reads_only_its_own_sessions(cache_dir, monkeypatch):
     client = _Client()
     get_run_facts(client, RUN, "overview")
-    loaded, load = [], session_record._Copy._load
-    monkeypatch.setattr(session_record._Copy, "_load", lambda self, *part: loaded.append(part) or load(self, *part))
+    loaded, load = [], RecordFile._load
+
+    def counted(file, *place):
+        found = [(name, run[0]) for name, runs in file._lists.items() for run in runs
+                 if list(place) in (run[2:4], run[4:])]
+        loaded.extend(found or ["head"])
+        return load(file, *place)
+
+    monkeypatch.setattr(RecordFile, "_load", counted)
 
     get_run_facts(client, RUN, "alpha", from_session=DAYS[10], to_session=DAYS[11])
 
-    assert sorted(loaded) == [(name, day) for name in ("decisions", "orders", "sessions", "slot_records")
-                              for day in (DAYS[10], DAYS[11])]
+    # A slot record is two parts: its traces, and the rest of it.
+    assert loaded.pop(0) == "head"
+    assert sorted(loaded) == sorted((name, day) for day in (DAYS[10], DAYS[11]) for name in (
+        "decisions", "orders", "sessions", "slot_records", "slot_records"))
 
 
 def test_the_report_and_its_accounting_share_the_copy(cache_dir, decodes):

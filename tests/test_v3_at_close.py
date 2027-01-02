@@ -22,6 +22,7 @@ import pytest
 from sigmarail_lab.v3.decision import Bar, DecisionContext, Fill, OrderIntent, OrderState, Position as BrokerPosition
 from sigmarail_lab.v3.runtime import Capture, NotRunnable, StrategyRuntime
 from sigmarail_lab.v3.fills import DailyBar
+from sigmarail_lab.v3.order_log import rejected_on
 from sigmarail_lab.v3.state import StateError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -686,12 +687,12 @@ def test_a_split_between_d_and_d1_leaves_the_resting_order_to_leans_adjusted_pri
     assert context.bars["AAA"].close == 50.0
 
 
-def test_an_order_rejected_at_the_close_carries_its_rejection_session(harness):
+def test_an_order_rejected_at_the_close_carries_its_rejection_session():
     record = {"status": "rejected", "submitted_for": "2024-12-03", "events": []}
-    assert harness._rejected_on(record) == D[3]  # refused at submission, no event
+    assert rejected_on(record) == D[3]  # refused at submission, no event
     record["events"] = [{"time": "2024-12-03T16:00:00"}, {"time": "2024-12-04T16:00:00"}]
-    assert harness._rejected_on(record) == D[4]
-    assert harness._rejected_on({**record, "status": "canceled"}) is None
+    assert rejected_on(record) == D[4]
+    assert rejected_on({**record, "status": "canceled"}) is None
 
 
 def test_only_at_close_turns_on_the_images_close_fill(harness):
