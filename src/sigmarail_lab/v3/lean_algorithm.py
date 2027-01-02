@@ -20,6 +20,7 @@ import json
 import os
 import re
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -45,6 +46,7 @@ from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_INDEX_SHA256,
     LEAN_PARAMETER_PATH,
@@ -755,8 +757,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     #: Decision hook ``decide(context) -> list[OrderIntent]``. Initialize binds the
     #: five-slot runtime for the package's strategy document unless a test replaced it.
     decide = None
+    #: A backtest's seconds by stage, for its log (#1669). A live deployment has none: its broker
+    #: events come on another thread.
+    _timer = None
 
     def Initialize(self):
+        if not getattr(self, "LiveMode", False):
+            self._timer = StageTimer()
+            self._timer.mark("initialize_start")
+            self._timer.enter("initialize")
         package_path = resolve_package_path(_PROJECT_ROOT, self.GetParameter(LEAN_PARAMETER_PATH) or "")
         # Verify the package before subscribing to any data (design section 4.11).
         self._package = load_run_package(
@@ -876,6 +885,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._price_source = _paper_price_source()
             self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(paper_clock.PRICE_PASS_EVERY),
                              self._price_pass)
+        if self._timer is not None:
+            self._timer.leave()
+            self._timer.mark("initialize_end")
 
     def _subscribe(self, ticker):
         equity = self.AddEquity(ticker, Resolution.Daily)
@@ -894,6 +906,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
         return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
 
+    @timed("check_files")
     def _scan_run_files(self):
         """Check every file against the index before the run starts; return the tickers in them and
         the classification totals. One date's rows are in memory at a time."""
@@ -907,6 +920,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             counts.update(date_file.classification)
         return tickers, _classification_totals({"classification": counts} if counts else {})
 
+    @timed("read_file")
     def _take_run_file(self, data_date):
         """Put the data date's file in the capture in place of the date before; return its hash. A
         file that can't be read stops the run. ``None`` for a date the run has no file for, which
@@ -1571,6 +1585,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return False
         return True
 
+    @timed("decide_step")
     def _decide_session_now(self, now):
         session = now.date()
         if session in self._decided_sessions:
@@ -1679,7 +1694,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._pending_splits = {}
         self._split_marks = {}
         self._fills_since_decision = []
-        intents = list(self._decide(context))
+        with self._timer.stage("decide") if self._timer is not None else nullcontext():
+            intents = list(self._decide(context))
         record.update(
             {
                 "skipped": False,
@@ -2785,6 +2801,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return
         self._handle_order_event(order_event)
 
+    @timed("order_events")
     def _handle_order_event(self, order_event):
         """Record one order event; live, return the ticker to reconcile."""
         live = getattr(self, "LiveMode", False)
@@ -2932,7 +2949,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def OnData(self, data):
         self._ingest_slice(data)
+        if self._timer is not None:
+            self._timer.mark("first_data", first=True)
+            self._timer.mark("last_data")
 
+    @timed("ingest")
     def _ingest_slice(self, data):
         """Record a slice's corporate actions, benchmark close and bars, once per slice: a
         decision at the close takes its slice before OnData does (ADR 0096 rule 1)."""
@@ -3184,6 +3205,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 )
                 self._count_record_bytes(self._corporate_actions[-1])
 
+    @timed("record")
     def _record_session(self):
         session = _as_date(self.Time).isoformat()
         # Held symbols only (#188): every subscribed symbol for every session grew to hundreds
@@ -3251,7 +3273,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def OnEndOfAlgorithm(self):
         self._write_sessions_artifact()
+        if self._timer is not None:
+            self._timer.mark("end")
+            self.Log(self._timer.line())
 
+    @timed("write_record")
     def _write_sessions_artifact(self, failure=None):
         artifact = {
             "kind": ARTIFACT_KIND,
