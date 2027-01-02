@@ -25,7 +25,7 @@
 | `run_package.package` | the document, parameters, run spec and that `capture` | the same, with the rows |
 | `run_package.run_spec` | the run spec, whose `data_snapshot` names the ClickHouse source only | the run spec with the rows' hash in `data_snapshot` |
 
-8. **A run asks for the other stocks it needs.** At each session the run may hold a stock, have an open order for it or have a live signal for it although the Universe doesn't list it that day. The algorithm then asks the worker, through a small file in the run's `capture` folder that names the session's data date and the stocks. The worker answers with those stocks' rows, cost rows, bars, dividends and splits for that date and the run's next sessions, 21 in all, so a stock held for a year is asked for about once a month.
+8. **A run asks for the other stocks it needs.** At each session the run may hold a stock, have an order for it that is still working or have a live signal for it although the Universe doesn't list it that day. An order that ended with the session before doesn't count. The algorithm then asks the worker, through a small file in the run's `capture` folder that names the session's data date and the stocks. The worker answers with those stocks' rows, cost rows, bars, dividends and splits for that date and the run's next sessions, 21 in all, so a stock held for a year is asked for about once a month.
    - **No later data is read.** A request names no date after the one being decided. The answer is one file per date, and the algorithm opens a date's file only when it decides on that date.
    - **A missing answer is never an unknown value.** An answer that fails, doesn't come within two minutes, or isn't what the index says stops the run with that reason. So does reading a row for a stock that is neither listed nor asked for. A stock that was asked for and has no row that day reads as unknown, as before.
    - **The hash covers the answers.** The worker adds each answer file's line, with its request number, to the end of the index. The algorithm checks that the lines it already had are unchanged, and each file against its line.
@@ -41,7 +41,7 @@ The package hash had to be known before LEAN started, so every row had to be rea
 
 Reading every stock the run ever lists on every date (rule 8's reason) grew with stocks times dates: in a run of 633 sessions, 1,037,162 such rows were read and 145 were needed.
 
-Rejected: keeping a stock's rows in the files for some sessions after it leaves the list. In that run 21 sessions would have covered every need, with 126,554 extra rows and at least one more statement a month. Without them, 22 requests cover it, and a longer holding would still need requests.
+Rejected: keeping a stock's rows in the files for some sessions after it leaves the list. In that run 21 sessions would have covered every need, with 126,554 extra rows and at least one more statement a month. Without them, the run made 21 requests, and a longer holding would still need requests.
 
 Rejected: a second hash over the rows in their old form. It would need every row in one place again, only to compare new runs with old ones.
 
