@@ -49,6 +49,12 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     next: "Run it again.",
   },
   {
+    // LEAN's price source read prices without their splits and dividends (ADR 0159 rule 9).
+    test: /could not read the splits and dividends, so this backtest was stopped/,
+    sentence: "The data service failed while the backtest ran.",
+    next: "Run it again in a few minutes.",
+  },
+  {
     // The engine's own refusal of a record larger than SigmaRail stores, shown as written.
     test: /This backtest was stopped after [\d,]+ of its [\d,]+ sessions because its session record would reach about [\d,]+ MB, and SigmaRail stores up to [\d,]+ MB\./,
     sentence: (m) => m[0],

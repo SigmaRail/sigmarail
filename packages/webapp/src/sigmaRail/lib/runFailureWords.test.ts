@@ -104,6 +104,17 @@ describe("failed runs in words (#567)", () => {
     expect(failureWords(`lean exited rc=1: RuntimeError: ${sentence} ${next}`)).toMatchObject({ sentence, next });
   });
 
+  it("says unread splits and dividends are not the strategy's error", () => {
+    expect(
+      failureWords(
+        "lean exited rc=1: ClickHouseDataProvider could not read the splits and dividends, so this backtest was stopped. Start it again.",
+      ),
+    ).toMatchObject({
+      sentence: "The data service failed while the backtest ran.",
+      next: "Run it again in a few minutes.",
+    });
+  });
+
   it("falls back to a plain sentence, and says when nothing was recorded", () => {
     expect(failureWords("something odd")).toEqual({
       sentence: "The run stopped with an error.",

@@ -101,8 +101,8 @@ def test_orders_count_toward_the_projection_and_the_partial_artifact_states_the_
 
     artifact = json.loads((tmp_path / harness.SESSIONS_ARTIFACT).read_text())
     assert artifact["failure"]["session"] == "2025-06-04"
-    assert "This run's session record would reach about " in artifact["failure"]["error"]
-    assert "Shorten the period or narrow the universe, then run it again." in artifact["failure"]["error"]
+    assert "sessions because its session record would reach about " in artifact["failure"]["error"]
+    assert "Shorten the date range or narrow the universe, then run it again." in artifact["failure"]["error"]
     assert len(artifact["decisions"]) == 20  # the partial record keeps the decisions so far
 
 
