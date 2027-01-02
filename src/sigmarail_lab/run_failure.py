@@ -231,6 +231,12 @@ LEAN_FILES_MISSING_NEXT = "Restart the backtest worker, then run the backtest ag
 _CAPTURE_FILE = r"capture/(?:index\.jsonl|failed\.json|request-\d+(?:\.answer)?\.json|(?:request-\d+/)?\d{4}-\d{2}-\d{2}\.json)"
 _DATA_FILES_CHANGED = re.compile(rf"No such file or directory: '[^']*/{_CAPTURE_FILE}'|^{_CAPTURE_FILE} ")
 
+#: The engine's refusal of a record larger than SigmaRail stores (``_check_record_size``). It is shown
+#: as written; the same pattern is in Studio's ``runFailureWords.ts``.
+_RECORD_TOO_LARGE = re.compile(
+    r"This backtest was stopped after [\d,]+ of its [\d,]+ sessions because its session record would reach "
+    r"about [\d,]+ MB, and SigmaRail stores up to [\d,]+ MB\.")
+
 _SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."
 _OPEN_LOG = "Open the execution log to see the error, then run it again."
 
@@ -318,6 +324,9 @@ def _classify(text: str) -> dict[str, Any]:
         if _CLICKHOUSE.search(cause):
             return _reason("data_service_error", "The data service failed while the backtest ran.",
                            "Run it again in a few minutes.", True)
+        too_large = _RECORD_TOO_LARGE.search(cause)
+        if too_large is not None:
+            return _reason("result_too_large", too_large[0], _SMALLER_RUN, False)
         if _DATA_FILES_CHANGED.search(cause):
             return _reason("worker_error",
                            "The backtest stopped because its data files were missing or did not match what was "

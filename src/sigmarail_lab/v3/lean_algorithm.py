@@ -18,6 +18,7 @@ from AlgorithmImports import *
 import gc
 import hashlib
 import json
+import math
 import os
 import re
 from collections import deque
@@ -1888,9 +1889,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         projected = int(written + rate * max(total - recorded, 0))
         if projected > SESSION_RECORD_MAX_STORED_BYTES:
             raise RuntimeError(
-                f"This run's session record would reach about {projected / 1e6:.0f} MB over its {total} sessions, "
-                f"and SigmaRail stores up to {SESSION_RECORD_MAX_STORED_BYTES / 1e6:.0f} MB, so the run was "
-                f"stopped after {recorded} sessions. Shorten the period or narrow the universe, then run it again."
+                f"This backtest was stopped after {recorded:,} of its {total:,} sessions because its session record "
+                f"would reach about {math.ceil(projected / 1e6):,} MB, and SigmaRail stores up to "
+                f"{SESSION_RECORD_MAX_STORED_BYTES / 1e6:,.0f} MB. Shorten the date range or narrow the universe, "
+                "then run it again."
             )
 
     def _new_order_record(self, order_id, intent, session):

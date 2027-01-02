@@ -243,6 +243,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     # Issue #1234: once the package is on disk the worker lets go of its capture while LEAN runs.
     build = v3_jobs.build_v3_run_package
     held = {}
+    gc.collect()  # a file an earlier test left open must not close during this one
     open_before = _open_unnamed_files()
 
     def _build(*args, **kwargs):

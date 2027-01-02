@@ -97,6 +97,13 @@ describe("failed runs in words (#567)", () => {
     );
   });
 
+  it("shows the engine's own sentence when the session record is too large to store", () => {
+    const sentence =
+      "This backtest was stopped after 2,410 of its 5,030 sessions because its session record would reach about 417 MB, and SigmaRail stores up to 200 MB.";
+    const next = "Shorten the date range or narrow the universe, then run it again.";
+    expect(failureWords(`lean exited rc=1: RuntimeError: ${sentence} ${next}`)).toMatchObject({ sentence, next });
+  });
+
   it("falls back to a plain sentence, and says when nothing was recorded", () => {
     expect(failureWords("something odd")).toEqual({
       sentence: "The run stopped with an error.",
