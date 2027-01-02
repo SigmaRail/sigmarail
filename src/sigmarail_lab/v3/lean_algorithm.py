@@ -46,7 +46,11 @@ from sigmarail_lab.v3.order_records import (
 )
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
-from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_STORED_BYTES, SESSION_RECORD_PROJECTION_AFTER
+from sigmarail_lab.v3.limits import (
+    SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE,
+    SESSION_RECORD_MAX_STORED_BYTES,
+    SESSION_RECORD_PROJECTION_AFTER,
+)
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.price_loading import lean_provider, preload_prices
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
@@ -1833,7 +1837,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         The record grows with universe width times sessions, and it can grow faster later in the
         run as holdings build up or turnover rises (#208). What a backtest has written is counted
         at its size in the file; what it keeps to the end (orders and their events, benchmark) is
-        counted as plain JSON, which is more than it will take. Once enough sessions are recorded,
+        counted at a cautious estimate of its compressed size. Once enough sessions are recorded,
         and after every later one, the remaining sessions are projected at the faster of the average
         rate so far and the recent rate; the run stops with the limit stated rather than failing
         after LEAN finishes.
@@ -1841,7 +1845,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         written = getattr(self, "_record_bytes", 0)
         if getattr(self, "_record_file", None) is not None:
             self._write_recorded()
-            written += self._record_file.bytes
+            # Kept to the end, then written compressed like the rest.
+            written = written / SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE + self._record_file.bytes
         window = getattr(self, "_written_at", None)
         if window is None:
             window = self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)

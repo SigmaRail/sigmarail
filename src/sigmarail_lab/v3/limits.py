@@ -22,6 +22,10 @@ SESSION_RECORD_MAX_JSON_BYTES = REPORT_MEMORY_BUDGET_BYTES // REPORT_MEMORY_PER_
 #: ``docs/adr/0061-run-facts-and-tab-readers.md`` has the measurements behind it (#1669).
 SESSION_RECORD_MAX_STORED_BYTES = 200_000_000
 
+#: Bytes of plain JSON counted as one stored byte for what a backtest keeps to the end (orders and
+#: their events, benchmark). Low on purpose: a test holds real-shaped orders to it.
+SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE = 3
+
 #: The LEAN harness projects the record's final size once this many sessions are recorded,
 #: and again after every later session. Each projection uses the faster of the average rate
 #: so far and the rate over the last this-many sessions, so a record that grows faster later
