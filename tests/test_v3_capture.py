@@ -517,8 +517,9 @@ def test_capture_ranks_held_rows_against_the_population_on_clickhouse(seeded):
     capture = build_capture(document, {}, start="2032-03-02", end="2032-03-04", client=seeded)
 
     members = {(d, r["ticker"]): r["adv_pct"] for d, rows in capture["members"].items() for r in rows}
+    values = {name: param["value"] for name, param in document["params"].items()}
     held = {d: {r["ticker"]: r for r in run_held_rows_query(document["universe"]["query"], d, [f"V3C{t}" for t in ranks],
-                                                            {}, client=seeded)}
+                                                            values, client=seeded)}
             for d, ranks in EXPECTED_OTHER_RANKS.items()}
     others = {(d, t): r["adv_pct"] for d, rows in held.items() for t, r in rows.items()}
     assert members == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_MEMBER_RANKS.items() for t, v in ranks.items()})

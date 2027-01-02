@@ -343,8 +343,8 @@ class _Client:
             return _Rows(["artifact_type", "json_bytes"], [(t, len(j)) for t, j in self.artifacts.items()])
         if "SELECT artifact_type FROM" in sql:
             return _Rows(["artifact_type"], [(t,) for t in self.artifacts])
-        if "CAST(artifact_type AS String)" in sql:
-            return _Rows(["artifact_type", "artifact_json"], list(self.artifacts.items()))
+        if "'strategy_lineage'" in sql:
+            return _Rows(["artifact_json"], [])
         for name in ("summary", "backtest_results", "v3_sessions"):
             if f"artifact_type = '{name}'" in sql:
                 artifact_type = name

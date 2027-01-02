@@ -207,8 +207,7 @@ def test_a_backtest_is_stopped_at_the_size_of_its_file(harness, tmp_path, monkey
     _run(harness, algorithm, DAYS[:20])  # small: 20 sessions of under 1 KB
 
     algorithm._total_sessions = 5000
-    with pytest.raises(RuntimeError, match="over its 5000 sessions, and SigmaRail stores up to 0 MB, so the run was "
-                                           "stopped after 20 sessions"):
+    with pytest.raises(RuntimeError, match="stopped after 20 of its 5,000 sessions because its session record"):
         algorithm._check_record_size()
 
 

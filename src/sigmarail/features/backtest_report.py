@@ -1565,9 +1565,11 @@ def _read_v3_sessions(client: Any, run_id: str, artifact_types: list[str],
 
 def _strategy_lineage(client: Any, run_id: str, ir_content_hash: Any) -> dict[str, Any]:
     """Resolve only a run-bound snapshot; never substitute today's mutable spec."""
+    # As text: no run stores this type today, so the column's enum has no such name, and comparing the
+    # enum itself with one it doesn't have is an error in ClickHouse, not an empty answer.
     rows = client.query(
         "SELECT artifact_json FROM strategy_run_artifacts FINAL"
-        " WHERE run_id = %(run_id)s AND artifact_type = 'strategy_lineage' LIMIT 1",
+        " WHERE run_id = %(run_id)s AND CAST(artifact_type AS String) = 'strategy_lineage' LIMIT 1",
         parameters={"run_id": run_id},
     )
     lineage_payload = rows.result_rows[0][0] if rows.result_rows else None

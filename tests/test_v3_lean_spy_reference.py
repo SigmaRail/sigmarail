@@ -190,9 +190,9 @@ def _lean_paths() -> tuple[Path, Path, str]:
 
 def _assert_case_1(artifact: dict, engine_text: str, package_hash: str) -> None:
     assert f"SigmaRail v3 run package {package_hash}" in engine_text
-    # Bars came from the seeded database through the custom ClickHouse provider.
+    # Bars came from the seeded database through the custom ClickHouse provider, in one read before the first session.
     assert f"db={DATABASE}" in engine_text, engine_text[-12000:]
-    assert "ClickHouseDataProvider.Fetch(): cache MISS live ClickHouse SPY" in engine_text, engine_text[-12000:]
+    assert "ClickHouseDataProvider.PreHydrate(): hydrated 1/1 symbols" in engine_text, engine_text[-12000:]
     assert artifact["run_package"]["package"] == package_hash
     assert [s["session"] for s in artifact["sessions"]] == [D0, D1, D2, D3]
     # The benchmark's raw closes are captured with the run, one per session.
