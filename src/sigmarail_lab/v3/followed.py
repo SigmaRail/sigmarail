@@ -3,15 +3,21 @@
 A Universe lists thousands of stocks over a run and orders a few. LEAN needs a stock's prices only to
 fill its orders, value its shares and apply its splits and dividends, so a stock is subscribed when
 its first order is about to be sent and dropped once it is flat with no order working. A later order
-subscribes it again. The prices loaded last are kept for that, up to ``PRICES_KEPT`` stocks. The rules read every other stock's bar and splits from the run's capture files
-(ADR 0159), which hold the same rows.
+subscribes it again. The prices loaded last are kept for that, up to ``PRICES_KEPT`` stocks. The
+rules read every other stock's bar and splits from the run's capture files (ADR 0159), which hold the
+same rows.
 
 LEAN is to see what it would have seen had it followed the stock all along:
 
 * the security starts with the bar of the decision's data date, in the share terms LEAN would have
   it in at the decision, so an order is accepted, or fills at that close, as before;
+* a stock outside its listing dates has no bar: LEAN reads no prices there, though a file can have some;
+* a subscription made before the open starts after that session's bar, as LEAN runs the decision in
+  the step of the session's close, whose bars are already gathered. That bar is asked of LEAN's history;
 * LEAN repeats a stock's last bar, without volume, in a session it has none; but not before the
   subscription's own first bar, so until then the repeat is made here;
+* a split or dividend of the session after the decision is applied, and a stock subscribed again
+  counts in the account's value at once (``follow``);
 * LEAN's totals of fees, profit and sales forget a security that is added again, so they are given
   to the new one.
 
@@ -37,10 +43,16 @@ PRICES_KEPT = 2000
 class FollowedStocks:
     """Which stocks a backtest has subscribed, in ``algorithm._symbols``, and the others' prices."""
 
-    def __init__(self, algorithm: Any, provider: Any, trade_bar: Callable[[Any, Bar, float], Any]):
+    def __init__(self, algorithm: Any, provider: Any, trade_bar: Callable[[Any, Bar, float], Any],
+                 day_bars: Callable[[list[Any], date], dict[str, Any]],
+                 listing_dates: Callable[[str], tuple[date, date] | None]):
         self._algorithm = algorithm
         self._provider = provider
         self._trade_bar = trade_bar
+        #: LEAN's own bars of a session for some symbols, by ticker.
+        self._day_bars = day_bars
+        self._listing_dates = listing_dates
+        self._listings: dict[str, tuple[date, date] | None] = {}
         #: The last decision's bar of each stock that isn't followed.
         self._bars: dict[str, Bar] = {}
         #: Their splits since the last decision, new shares per old.
@@ -54,6 +66,12 @@ class FollowedStocks:
 
     # -- what the rules read --------------------------------------------------
 
+    def _listed(self, ticker: str, session: date) -> bool:
+        if ticker not in self._listings:
+            self._listings[ticker] = self._listing_dates(ticker)
+        dates = self._listings[ticker]
+        return dates is None or dates[0] <= session <= dates[1]
+
     def read_splits(self, data_date: date, mode: str) -> None:
         """Take the splits of the stocks that aren't followed that LEAN would have applied by the
         decision: at the close those of the data date, before the open those of the session to come."""
@@ -64,7 +82,7 @@ class FollowedStocks:
             ratios = {ticker: prod(event["value"] for event in events if event["action"] == "split")
                       for ticker, events in capture.actions.get(data_date.isoformat(), {}).items()}
         for ticker, ratio in ratios.items():
-            if ratio != 1 and ticker not in algorithm._symbols:
+            if ratio != 1 and ticker not in algorithm._symbols and self._listed(ticker, data_date):
                 self._splits[ticker] = self._splits.get(ticker, 1.0) * ratio
 
     def splits(self) -> dict[str, float]:
@@ -76,7 +94,7 @@ class FollowedStocks:
         algorithm, capture = self._algorithm, self._algorithm._runtime.capture
         bars = {}
         for ticker in capture.tickers():
-            if ticker in algorithm._symbols:
+            if ticker in algorithm._symbols or not self._listed(ticker, data_date):
                 continue
             bar = capture.bar(data_date, ticker)
             if bar is not None:
@@ -100,8 +118,13 @@ class FollowedStocks:
             if ticker == benchmark:
                 symbol = algorithm._anchor  # subscribed throughout, so LEAN has its bar
             else:
-                symbol = algorithm._subscribe(ticker)
+                # With extended hours, a subscription made at the close still has the day it is made
+                # on, in which LEAN looks for the next session's split or dividend.
+                symbol = algorithm._subscribe(ticker, extendedMarketHours=True)
                 security = algorithm.Securities[symbol]
+                # LEAN counts a security it had dropped in the account's value only from its next
+                # step: count it from now, as the order can fill in this one.
+                algorithm.Securities.Add(symbol, security)
                 self._give_totals(ticker, security)
                 if bar is not None:
                     ratio = self._splits.get(ticker, 1.0) if mode == "before_open" else 1.0
@@ -170,30 +193,41 @@ class FollowedStocks:
 
     # -- a session without a bar, before the subscription's first ------------------
 
-    def repeat_bar(self, security: Any) -> None:
-        """Before an order of ``security`` is judged: give it the session's bar if it has to be the
-        last one again. Its session is the benchmark's latest, which has a bar in every one."""
+    def give_bars(self) -> None:
+        """Once LEAN has given the securities a session's bars, and before it looks at their orders:
+        give one to every stock still waiting for its own. LEAN checks an order, its cost included,
+        with the security's last bar. The session is the benchmark's latest, which has a bar in each."""
         algorithm = self._algorithm
-        ticker = algorithm._ticker_of(security.Symbol)
-        bar = self._waiting.get(ticker)
-        if bar is None:
-            return
-        latest = algorithm._last_bar_of(security)
-        if latest is not None and latest[0] > bar.session.isoformat():
-            del self._waiting[ticker]  # its own bars have begun
+        if not self._waiting:
             return
         session = date.fromisoformat(algorithm._last_bar_of(algorithm.Securities[algorithm._anchor])[0])
-        if session > bar.session:
-            self._waiting[ticker] = bar = replace(bar, session=session, volume=0.0)
-            security.SetMarketPrice(self._trade_bar(security.Symbol, bar, 1.0))
+        behind = {}
+        for ticker, bar in list(self._waiting.items()):
+            if session <= bar.session:
+                continue
+            latest = algorithm._last_bar_of(algorithm.Securities[algorithm._symbols[ticker]])
+            if latest is not None and latest[0] > bar.session.isoformat():
+                del self._waiting[ticker]  # its own bars have begun
+            else:
+                behind[ticker] = bar
+        if not behind:
+            return
+        own = self._day_bars([algorithm._symbols[ticker] for ticker in behind], session)
+        for ticker, bar in behind.items():
+            symbol = algorithm._symbols[ticker]
+            given = own.get(ticker)
+            if given is None:
+                bar = replace(bar, session=session, volume=0.0)
+                given = self._trade_bar(symbol, bar, 1.0)
+            else:
+                bar = Bar(session, *(float(v) for v in (given.Open, given.High, given.Low, given.Close, given.Volume)))
+            self._waiting[ticker] = bar
+            algorithm.Securities[symbol].SetMarketPrice(given)
 
     def repeat_bars(self) -> None:
-        """At a session's bars: the same for every stock still without one of its own."""
-        algorithm = self._algorithm
-        for ticker in list(self._waiting):
-            self.repeat_bar(algorithm.Securities[algorithm._symbols[ticker]])
-            if ticker in self._waiting:
-                algorithm._last_bars[ticker] = self._waiting[ticker]
+        """At a session's bars: the rules read the same bars for those stocks."""
+        self.give_bars()
+        self._algorithm._last_bars.update(self._waiting)
 
 
 __all__ = ["FollowedStocks"]

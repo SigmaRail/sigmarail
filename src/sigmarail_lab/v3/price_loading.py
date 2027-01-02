@@ -13,6 +13,7 @@ are done on its private fields, and a field that is not there stops the run.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from datetime import date
 
 #: Tickers a query: the provider holds a query's whole answer in memory while it builds the files.
 TICKERS_PER_QUERY = 250
@@ -66,7 +67,7 @@ def evict_prices(provider, tickers: Iterable[str]) -> None:
 def check_actions_loaded(provider) -> None:
     """Stop the run if a query for splits and dividends has failed: LEAN logs it and goes on."""
     if provider is not None and int(_private(provider, "_actionsUnavailableLogged")):
-        raise ActionsNotLoaded("The splits and dividends could not be read from the database, so this "
+        raise ActionsNotLoaded("ClickHouseDataProvider could not read the splits and dividends, so this "
                                "backtest was stopped. Start it again.")
 
 
@@ -80,5 +81,24 @@ def lean_provider():
     return ClickHouseDataProvider.Current
 
 
-__all__ = ["TICKERS_PER_QUERY", "ActionsNotLoaded", "check_actions_loaded", "evict_prices", "lean_provider",
-           "preload_prices"]
+def lean_listing_dates() -> Callable[[str], tuple[date, date] | None]:
+    """The first and last dates LEAN reads a ticker's prices for, from its map files (one ticker, two
+    dates); None for a ticker without a map file, which LEAN reads for every date."""
+    from QuantConnect.Data.Auxiliary import AuxiliaryDataKey
+    from QuantConnect.Interfaces import IMapFileProvider
+    from QuantConnect.Util import Composer
+
+    files = Composer.Instance.GetPart[IMapFileProvider]().Get(AuxiliaryDataKey.EquityUsa)
+
+    def dates(ticker: str) -> tuple[date, date] | None:
+        file = files.GetByPermtick(ticker)
+        if file is None:
+            return None
+        first, last = file.FirstDate, file.DelistingDate
+        return date(first.year, first.month, first.day), date(last.year, last.month, last.day)
+
+    return dates
+
+
+__all__ = ["TICKERS_PER_QUERY", "ActionsNotLoaded", "check_actions_loaded", "evict_prices",
+           "lean_listing_dates", "lean_provider", "preload_prices"]

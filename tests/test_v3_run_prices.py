@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from sigmarail.v3_run_prices import run_action_rows, run_bar_rows
+from sigmarail.v3_run_prices import next_session_splits, run_action_rows, run_bar_rows
 from tests.test_condition_counts import LocalClient
 
 pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
@@ -92,6 +92,17 @@ def test_an_action_is_only_in_the_file_of_a_date_that_lists_its_stock():
     client = LocalClient(TABLES + ACTIONS)
     assert run_action_rows({"2032-03-08": ["ZRO"], "2032-03-09": ["WKD"]}, SESSIONS, client=client) == {
         "2032-03-08": {}, "2032-03-09": {"WKD": [{"action": "dividend", "value": 0.1}, {"action": "split", "value": 3.0}]}}
+
+
+def test_a_split_is_in_the_file_of_the_session_before_it():
+    client = LocalClient(TABLES + ACTIONS)
+    listed = {"2032-03-04": ["WKD"], "2032-03-05": ["UNK", "WKD"], "2032-03-08": ["WKD", "ZRO"], "2032-03-09": ["WKD"]}
+    assert next_session_splits(listed, SESSIONS, client=client) == {
+        # Sunday's 2:1 takes effect on Monday, so Friday's file has it; Tuesday's 3:1 is in Monday's.
+        "2032-03-04": {}, "2032-03-05": {"WKD": 2.0}, "2032-03-08": {"WKD": 3.0},
+        # The last session has no next one.
+        "2032-03-09": {}}
+    assert next_session_splits({"2032-03-08": ["ZRO"]}, SESSIONS, client=client) == {"2032-03-08": {}}
 
 
 def test_no_stock_listed_reads_nothing():

@@ -54,7 +54,12 @@ from sigmarail_lab.v3.limits import (
     SESSION_RECORD_PROJECTION_AFTER,
 )
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
-from sigmarail_lab.v3.price_loading import check_actions_loaded, lean_provider, preload_prices
+from sigmarail_lab.v3.price_loading import (
+    check_actions_loaded,
+    lean_listing_dates,
+    lean_provider,
+    preload_prices,
+)
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.run_requests import RunRequests
 from sigmarail_lab.v3.session_record_file import RecordWriter
@@ -191,8 +196,6 @@ def _daily_fill_model(algorithm, market=False):
             return EquityFillModel.MarketOnCloseFill(self, asset, order)
 
         def MarketOnOpenFill(self, asset, order):
-            if algorithm._followed is not None:
-                algorithm._followed.repeat_bar(asset)
             event = EquityFillModel.MarketOnOpenFill(self, asset, order)
             if market:
                 # ADR 0046: expression costs cap and price every fill, market-on-open orders too.
@@ -205,6 +208,17 @@ def _daily_fill_model(algorithm, market=False):
             return event
 
     return SigmaRailDailyFillModel()
+
+
+def _bars_before_orders(followed):
+    """A margin interest model that charges nothing, as LEAN's own for an equity. LEAN calls it after
+    a step's bars and before it looks at the orders, which is when ``followed`` has bars to give."""
+
+    class SigmaRailBarsBeforeOrders:
+        def ApplyMarginInterestRate(self, parameters):
+            followed.give_bars()
+
+    return SigmaRailBarsBeforeOrders()
 
 
 def _minute_fill_model(algorithm):
@@ -868,7 +882,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         # A backtest's positions change only with an order's event; an account at a broker can by itself.
         self._holdings = None if getattr(self, "LiveMode", False) else Holdings(self._symbols, self._read_position)
         if self._run_files:
-            self._followed = FollowedStocks(self, self._provider, self._session_trade_bar)
+            self._followed = FollowedStocks(
+                self, self._provider, self._session_trade_bar, self._lean_day_bars, lean_listing_dates())
+            self.Securities[anchor].SetMarginInterestRateModel(_bars_before_orders(self._followed))
         # ADR 0028 rule 3: each position's resting protective sell stop, by ticker.
         self._protective = {}
         self._invalid_orders = 0  # orders LEAN refused before giving them an id
@@ -914,8 +930,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._timer.leave()
             self._timer.mark("initialize_end")
 
-    def _subscribe(self, ticker):
-        equity = self.AddEquity(ticker, Resolution.Daily)
+    def _subscribe(self, ticker, **options):
+        equity = self.AddEquity(ticker, Resolution.Daily, **options)
         equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
         return equity.Symbol
 
@@ -927,6 +943,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         closes = hours.GetNextMarketClose(opens, False)
         return TradeBar(opens, symbol, bar.open / ratio, bar.high / ratio, bar.low / ratio, bar.close / ratio,
                         bar.volume * ratio, closes - opens)
+
+    def _lean_day_bars(self, symbols, session):
+        """LEAN's bars of a session that has closed, by ticker; a stock without one isn't there.
+        Regular hours, asked for by name: a stock subscribed with extended hours would have its bar
+        start before an order made ahead of the open, and LEAN wouldn't fill the order with it."""
+        midnight = datetime(session.year, session.month, session.day)
+        history = self.History[TradeBar](symbols, midnight, midnight + timedelta(days=1), Resolution.Daily,
+                                         fillForward=False, extendedMarketHours=False)
+        return {self._ticker_of(bar.Symbol): bar for bars in history for bar in bars.Values}
 
     # -- a backtest's inputs, one file per data date (ADR 0159) -------------------
 
@@ -2597,8 +2622,6 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # the cancel pending. A full exit's market sale and the stop it canceled then can't
             # both sell on a gap down below the stop.
             return event
-        if self._followed is not None:
-            self._followed.repeat_bar(asset)
         latest = self._last_bar_of(asset)
         if latest is None or latest[0] < record.get("submitted_for", "") or latest[0] <= record.get("data_through", ""):
             return event  # no bar of a session the order works in yet (ADR 0096 rule 2)

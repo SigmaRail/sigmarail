@@ -1,7 +1,7 @@
-"""The shares LEAN holds of each subscribed ticker, without asking it for each one every session.
+"""The shares LEAN holds of each ticker, without asking it for each one every session.
 
-A run subscribes every ticker it could hold, often thousands, and holds a few; each answer from
-LEAN's portfolio costs a call into .NET (#1669). In a backtest shares start only with an order's
+A run may list thousands of tickers and holds a few; each answer from LEAN's portfolio costs a call
+into .NET (#1669). In a backtest shares start only with an order's
 fill, and LEAN reports each fill's event, so a ticker neither held nor with an event since the last
 reading still has the position read then. Live the broker's account can change by itself, so this
 is for backtests only.

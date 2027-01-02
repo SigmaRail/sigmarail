@@ -22,7 +22,7 @@ from sigmarail_lab.v3.runtime import Capture
 from sigmarail_spec.lang.screener import use_screener_components
 from tests.test_v3_capture import FAKE_ROWS
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
-from tests.test_v3_run_files import _capture, _started
+from tests.test_v3_run_files import _Symbol, _capture, _started
 from tests.test_v3_session_capture import DATES, _Warehouse, market_document
 
 PARAMS = {"target": 0.5, "min_adv": 20e6}
@@ -85,7 +85,8 @@ def test_one_request_gets_the_stock_on_that_date_and_the_sessions_after_it(run):
         "others": {"2032-03-02": {"B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}}},
         "bars": {"2032-03-02": {"B": {"open": 20.0, "high": 21.5, "low": 19.5, "closeunadj": 21.0, "volume": 5e5}}},
         "actions": {"2032-03-02": {"B": [{"action": "dividend", "value": 0.25}, {"action": "split", "value": 2.0}]}},
-        "cost_rows": {"2032-03-02": {"B": {"adv20_dollar": 10e6, "closeunadj": 21.0}}}}
+        "cost_rows": {"2032-03-02": {"B": {"adv20_dollar": 10e6, "closeunadj": 21.0}}},
+        "next_splits": {"2032-03-02": {}}}
     assert json.loads(second[1])["others"] == {
         "2032-03-03": {"B": {"ticker": "B", "closeunadj": 22.0, "adv20_dollar": 5e6}}}
 
@@ -253,6 +254,8 @@ def _follow(algorithm, why):
     held, live = ({"B"}, set()) if why == "held" else (set(), {"B"})
     algorithm._runtime.tickers_followed = lambda: (set(held), set(live))
     if why == "held":
+        algorithm._symbols["B"] = _Symbol("sym-B")  # a stock with a position is subscribed
+        algorithm._holdings.add("B")
         holding = SimpleNamespace(Quantity=5, AveragePrice=20.0, HoldingsValue=100.0)
         other = algorithm.Portfolio["sym-A"]
         type(algorithm.Portfolio).__getitem__ = lambda self, symbol: holding if symbol == "sym-B" else other
