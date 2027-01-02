@@ -74,8 +74,8 @@ def test_each_date_is_a_canonical_file_and_the_index_has_its_hash(tmp_path):
         "classification": {}, "query_sql_hash": "sha256:q"}
 
 
-def test_a_backtests_file_is_papers_without_what_lean_supplies(tmp_path):
-    """On the run's last data date: before it, a backtest's others include tickers seen later."""
+def test_a_backtests_file_has_papers_values_for_the_stocks_the_universe_lists(tmp_path):
+    """What is paper's only: the load's time and the stocks it follows off the list (rule 8 has those)."""
     from sigmarail.v3_session_capture import write_run_files
 
     for day in DATES:
@@ -85,8 +85,16 @@ def test_a_backtests_file_is_papers_without_what_lean_supplies(tmp_path):
     paper = json.loads((tmp_path / "paper/capture/2032-03-03.json").read_bytes())
     backtest = json.loads((tmp_path / "capture/2032-03-03.json").read_bytes())
     assert backtest["members"]["2032-03-03"][1] == {"ticker": "D", "closeunadj": 40.0, "adv20_dollar": 40e6}
-    assert set(paper) - set(backtest) == {"bars", "actions", "loaded"}
-    assert backtest == {name: paper[name] for name in backtest}
+    assert set(paper) - set(backtest) == {"loaded"} and set(backtest) <= set(paper)
+    assert backtest["bars"] == {"2032-03-03": {
+        "A": {"open": 11.0, "high": 12.5, "low": 11.0, "closeunadj": 12.0, "volume": 8e6},
+        "D": {"open": 39.0, "high": 41.0, "low": 38.0, "closeunadj": 40.0, "volume": 1e6}}}
+    for name in ("bars", "cost_rows"):
+        assert backtest[name]["2032-03-03"] == {t: paper[name]["2032-03-03"][t] for t in ("A", "D")}
+    assert backtest["others"] == {}
+    by_ticker = ("bars", "cost_rows", "others")
+    assert {n: v for n, v in backtest.items() if n not in by_ticker} == {
+        n: v for n, v in paper.items() if n not in (*by_ticker, "loaded")}
 
 
 # ----- what the algorithm reads --------------------------------------------------------------------
@@ -140,8 +148,9 @@ def _decided(algorithm):
         intents = decide(context)
         read.append({
             "date": day.isoformat(), "members": [dict(r) for r in capture.rows(day)],
-            "others": {t: capture.other(day, t) for t in "ABCD"}, "market": capture.market_row(day),
-            "costs": {t: capture.cost_row(day.isoformat(), t) for t in "ABCD"},
+            "bars": {r["ticker"]: capture.bar(day, r["ticker"]) for r in capture.rows(day)},
+            "costs": {r["ticker"]: capture.cost_row(day.isoformat(), r["ticker"]) for r in capture.rows(day)},
+            "market": capture.market_row(day),
             "held in memory": len(capture.members),
             "orders": [(i.symbol, i.quantity, i.order_type) for i in intents]})
         return []
@@ -171,8 +180,8 @@ def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness,
     assert new == old
     assert new[1]["members"] == [{"ticker": "A", "closeunadj": 11.0, "adv20_dollar": 100e6},
                                  {"ticker": "C", "closeunadj": 31.0, "adv20_dollar": 60e6}]
-    assert new[1]["others"] == {"A": None, "C": None, "D": None,
-                                "B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}}
+    assert new[1]["bars"] == {"A": Bar(date(2032, 3, 2), 10.0, 11.5, 10.0, 11.0, 9e6),
+                              "C": Bar(date(2032, 3, 2), 30.0, 32.0, 29.5, 31.0, 2e6)}
     assert new[1]["costs"]["C"] == {"adv20_dollar": 60e6, "closeunadj": 31.0}
     assert after._runtime.records == before._runtime.records and len(after._runtime.records) == 3
     assert after.subscribed == before.subscribed == ["A", "B", "C", "D", "SPY"]

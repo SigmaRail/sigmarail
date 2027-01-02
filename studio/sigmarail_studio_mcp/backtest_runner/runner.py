@@ -531,7 +531,7 @@ def _read_sim_progress(output_path: Path) -> dict[str, Any] | None:
 
 
 #: What each capture phase reads, in plain words (#871); see sigmarail.v3_capture.
-CAPTURE_PHASE_TEXT = {"members": "Universe rows", "others": "rows for tickers the Universe lists during the run"}
+CAPTURE_PHASE_TEXT = {"members": "Universe rows"}
 
 
 def _capture_progress_line(phase: str, done: int, total: int) -> str:
@@ -1211,6 +1211,7 @@ def run_job(
     lean_root = lean_workspace_root()
     _require_lean_data_files(lean_root)
     v3_package: dict[str, Any] | None = None
+    v3_answers = None
     capture_started_at: datetime | None = None
     if v3_jobs.is_v3_job(extra_env):
         if detach:
@@ -1237,6 +1238,7 @@ def run_job(
         finally:
             v3_jobs.close_v3_capture(v3_capture)
             del v3_capture  # LEAN reads the rows from disk; the worker keeps none (issue #1234)
+        v3_answers = v3_jobs.run_answers(staged.root, v3_package, v3_index_hash, get_client)
         # The worker keeps only what it passes on.
         v3_package = {"run_spec": v3_package["run_spec"], "hashes": v3_package["hashes"]}
     else:
@@ -1447,6 +1449,8 @@ def run_job(
         from sigmarail_lab.container_watch import ContainerWatch
 
         watch = ContainerWatch(_lean_container_name(job_id)).start()
+        if v3_answers is not None:
+            v3_answers.start()
         returncode = _run_lean_process(
             cmd, lean_root=lean_root, log_path=log_path, job_id=job_id, ir_id=ir_id,
             start_date=start_date, end_date=end_date, started_at=started_at, output_path=output_path,
@@ -1455,6 +1459,8 @@ def run_job(
             paused=paused, writes_progress=v3_package is not None,
         )
     finally:
+        if v3_answers is not None:
+            v3_answers.stop()
         if watch is not None:
             container_exit = watch.result()
         lean_config_path.unlink(missing_ok=True)
@@ -1519,7 +1525,8 @@ def run_job(
     if succeeded and not is_cancelled:
         try:
             if v3_package is not None and (output_path / v3_jobs.SESSIONS_ARTIFACT).is_file():
-                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT, v3_index_hash)
+                v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT,
+                                            v3_answers.index_hash)
             if postgres_control:
                 # PostgreSQL owns tenant-scoped job state and the compact
                 # summary. ClickHouse remains the analytical store for the

@@ -46,6 +46,7 @@ from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from sigmarail_lab.v3.run_requests import RunRequests
 from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_INDEX_SHA256,
@@ -797,6 +798,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         capture = Capture.from_json(self._package.capture)
         self._run_files = {} if self._paper or capture.members else self._read_run_index()
+        if self._run_files:
+            capture = replace(capture, answered={})  # its files hold listed stocks only (ADR 0159 rule 8)
         captured, self._classification = self._scan_run_files() if self._run_files else (
             capture.tickers(), _classification_totals(self._package.capture))
         self._record_bytes = 0  # the session record's size so far (#206)
@@ -904,6 +907,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         found = "sha256:" + hashlib.sha256(raw).hexdigest()
         if found != staged:
             raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
+        self._requests = RunRequests(_PROJECT_ROOT / CAPTURE_DIR, raw)
         return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
 
     @timed("check_files")
@@ -922,15 +926,33 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     @timed("read_file")
     def _take_run_file(self, data_date):
-        """Put the data date's file in the capture in place of the date before; return its hash. A
-        file that can't be read stops the run. ``None`` for a date the run has no file for, which
+        """Put the data date's file in the capture in place of the date before, with the rows of the
+        stocks the run follows that it doesn't list; return the file's hash. A file that can't be
+        read stops the run. ``None`` for a date the run has no file for, which
         the runtime records as not captured."""
         as_of = data_date.isoformat()
         self._runtime.capture.forget_dates()
         if as_of not in self._run_files:
             return None
-        return self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
-                                              data_date=data_date, sha256=self._run_files[as_of])
+        sha256 = self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
+                                                data_date=data_date, sha256=self._run_files[as_of])
+        self._take_answers(data_date)
+        return sha256
+
+    @timed("read_answers")
+    def _take_answers(self, data_date):
+        """Add the rows of the stocks that are held, ordered or have a live signal and that the
+        date's file doesn't list, asking the worker for those not asked for yet (ADR 0159 rule 8)."""
+        capture = self._runtime.capture
+        held, live = self._runtime.tickers_followed()
+        held |= {fill.symbol for fill in getattr(self, "_fills_since_decision", ())}
+        held = {t for t in held if t in self._symbols and self.Portfolio[self._symbols[t]].Quantity != 0}
+        ordered = {record["symbol"] for record in self._orders.values() if is_open(record)}
+        needed = (held | live | ordered) - {str(row["ticker"]) for row in capture.rows(data_date)}
+        if not needed:
+            return
+        for name, raw, sha256, tickers in self._requests.files(data_date.isoformat(), needed):
+            capture.add_answer(raw, data_date=data_date, name=name, sha256=sha256, tickers=tickers)
 
     # -- a paper deployment's inputs (ADR 0099) ---------------------------------
 

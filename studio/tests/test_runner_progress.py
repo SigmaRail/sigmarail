@@ -39,7 +39,6 @@ def test_after_the_last_session_lean_is_finishing(tmp_path):
 
 @pytest.mark.parametrize("phase, line", [
     ("members", "Preparing data: Universe rows, 12 of 42 sessions"),
-    ("others", "Preparing data: rows for tickers the Universe lists during the run, 12 of 42 sessions"),
 ])
 def test_the_capture_reads_in_plain_words(phase, line):
     """#871: no phase codes in the status line."""

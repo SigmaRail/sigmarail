@@ -72,16 +72,13 @@ from .allocation import AllocationConfig, AllocationResult, Desired, allocate, r
 from .decision import Bar, DecisionContext, Fill, OrderIntent, split_shares, whole_shares
 from .state_store import STATE_KIND, STATE_VERSION, ReconciliationError, book_from_json, book_to_json
 from .regime import RegimeState
+from .run_requests import CaptureFileError
 from .session_rows import SessionRows
 from .state import ClosedTrade, StateBook
 
 
 class NotRunnable(RuntimeError):
     """A target matched no Execution rule (ADR 0006), or an effect cannot be executed."""
-
-
-class CaptureFileError(ValueError):
-    """A live session's capture file can't be read: missing from the index, or not what it says (ADR 0099 rule 3)."""
 
 
 def _by_date(section: Mapping[str, Any], rows_as: type) -> Mapping[str, Any]:
@@ -126,11 +123,16 @@ class Capture:
     #: ADR 0099 (amended): the hash of the query's compiled statement; each session's file
     #: must carry the same one. Extra keys a file carries (``loaded``) aren't read here.
     query_sql_hash: str | None = None
-    #: ADR 0150 rule 3, a paper deployment's only: ``bars[as_of][symbol]`` is the as-traded bar
-    #: of every ticker in the date's file, ``None`` for one without a bar that day.
+    #: ADR 0150 rule 3, ADR 0159 rule 1: ``bars[as_of][symbol]`` is the as-traded bar of every
+    #: ticker in the date's file, ``None`` for one without a bar that day.
     bars: Mapping[str, Mapping[str, Mapping[str, Any] | None]] = field(default_factory=dict)
-    #: ADR 0150 rule 8: ``benchmark[as_of]`` is ``{ticker, closeunadj, actions}``.
+    #: ``actions[as_of][symbol]`` is the dividends and splits that take effect at the date's session.
+    actions: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: ADR 0150 rule 8, a paper deployment's only: ``benchmark[as_of]`` is ``{ticker, closeunadj, actions}``.
     benchmark: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: ADR 0159 rule 8, a backtest's only: the tickers it asked for on each date. ``None`` for a
+    #: paper deployment and for a package with rows, whose files hold every row they will have.
+    answered: Mapping[str, set[str]] | None = None
 
     @staticmethod
     def _parse(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -158,6 +160,7 @@ class Capture:
             "classification": {d: dict(c) for d, c in (data.get("classification") or {}).items()},
             "query_sql_hash": data.get("query_sql_hash"),
             "bars": {d: {t: _bar_values(bar) for t, bar in bars.items()} for d, bars in (data.get("bars") or {}).items()},
+            "actions": _by_date(data.get("actions") or {}, dict),
             "benchmark": _by_date(data.get("benchmark") or {}, dict),
         }
 
@@ -174,31 +177,12 @@ class Capture:
         hash doesn't match, the date is already here, or the file holds anything else.
         """
         as_of = data_date.isoformat()
-        computed = "sha256:" + hashlib.sha256(raw).hexdigest()
-        if computed != sha256:
-            raise CaptureFileError(f"capture/{as_of}.json hashes to {computed}, but the index says {sha256}")
         if as_of in self.members:
             raise CaptureFileError(f"capture {as_of} is already part of the run")
-        try:
-            parsed = self._parse(json.loads(raw))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise CaptureFileError(f"capture/{as_of}.json is not a capture: {exc}") from exc
-        if parsed["fields"] != self.fields:
-            raise CaptureFileError(f"capture/{as_of}.json has fields {list(parsed['fields'])}, "
-                                   f"not the run's {list(self.fields)}")
-        if parsed["cost_fields"] != self.cost_fields:
-            raise CaptureFileError(f"capture/{as_of}.json has cost fields {list(parsed['cost_fields'])}, "
-                                   f"not the run's {list(self.cost_fields)}")
-        if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
-            raise CaptureFileError(f"capture/{as_of}.json was queried with {parsed['query_sql_hash']}, "
-                                   f"not the run's {self.query_sql_hash}")
-        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"],
-                 *parsed["bars"], *parsed["benchmark"]]
-        if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
-            raise CaptureFileError(f"capture/{as_of}.json must hold the one date {as_of}")
+        computed, parsed = self._read_file(raw, as_of, f"capture/{as_of}.json", sha256)
         # The frozen fields keep their mappings; a date is added once and never changes.
         self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
-        for name in ("others", "cost_rows", "classification", "bars", "benchmark"):
+        for name in ("others", "cost_rows", "classification", "bars", "actions", "benchmark"):
             if as_of in parsed[name]:
                 getattr(self, name)[as_of] = parsed[name][as_of]
         # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
@@ -206,9 +190,45 @@ class Capture:
             self.market[as_of] = parsed["market"][as_of]  # type: ignore[index]
         return computed
 
+    def _read_file(self, raw: bytes, as_of: str, name: str, sha256: str) -> tuple[str, dict[str, Any]]:
+        """The hash and the sections of a file that is what the index says, for this run's query,
+        and holds the one date ``as_of``."""
+        computed = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if computed != sha256:
+            raise CaptureFileError(f"{name} hashes to {computed}, but the index says {sha256}")
+        try:
+            parsed = self._parse(json.loads(raw))
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise CaptureFileError(f"{name} is not a capture: {exc}") from exc
+        if parsed["fields"] != self.fields:
+            raise CaptureFileError(f"{name} has fields {list(parsed['fields'])}, not the run's {list(self.fields)}")
+        if parsed["cost_fields"] != self.cost_fields:
+            raise CaptureFileError(f"{name} has cost fields {list(parsed['cost_fields'])}, "
+                                   f"not the run's {list(self.cost_fields)}")
+        if self.query_sql_hash is not None and parsed["query_sql_hash"] != self.query_sql_hash:
+            raise CaptureFileError(f"{name} was queried with {parsed['query_sql_hash']}, "
+                                   f"not the run's {self.query_sql_hash}")
+        dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"],
+                 *parsed["bars"], *parsed["actions"], *parsed["benchmark"]]
+        if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
+            raise CaptureFileError(f"{name} must hold the one date {as_of}")
+        return computed, parsed
+
+    def add_answer(self, raw: bytes, *, data_date: date, name: str, sha256: str, tickers: Iterable[str]) -> None:
+        """Add the rows and prices of ``tickers`` on a date already here, from the file of a
+        request's answer (ADR 0159 rule 8). A ticker the date's own file lists keeps what it says."""
+        as_of = data_date.isoformat()
+        _, parsed = self._read_file(raw, as_of, name, sha256)
+        listed = {str(row["ticker"]) for row in self.members[as_of]}
+        for section in ("others", "cost_rows", "bars", "actions"):
+            kept = getattr(self, section).setdefault(as_of, {})
+            kept.update((t, value) for t, value in parsed[section].get(as_of, {}).items() if t not in listed)
+        self.answered.setdefault(as_of, set()).update(tickers)  # type: ignore[union-attr]
+
     def forget_dates(self) -> None:
         """Drop every date. A backtest holds one at a time: its files stay on disk (ADR 0159)."""
-        for section in (self.members, self.others, self.cost_rows, self.classification, self.market):
+        for section in (self.members, self.others, self.cost_rows, self.classification, self.market,
+                        self.bars, self.actions, self.benchmark, self.answered):
             if section is not None:
                 section.clear()  # type: ignore[attr-defined]
 
@@ -217,7 +237,19 @@ class Capture:
         return None if rows is None else tuple(rows)
 
     def other(self, as_of: date, symbol: str) -> Mapping[str, Any] | None:
-        return self.others.get(as_of.isoformat(), {}).get(symbol)
+        """The query's fields for a symbol it doesn't list that day; ``None`` without a screener row."""
+        row = self.others.get(as_of.isoformat(), {}).get(symbol)
+        if row is None:
+            self._check_known(as_of.isoformat(), symbol)
+        return row
+
+    def _check_known(self, as_of: str, symbol: str) -> None:
+        """A missing row is unknown only when the date's files were read for the symbol. A backtest
+        that didn't ask for it stops (ADR 0159 rule 8)."""
+        if self.answered is None or as_of not in self.members or symbol in self.answered.get(as_of, ()):
+            return
+        if all(str(row["ticker"]) != symbol for row in self.members[as_of]):
+            raise CaptureFileError(f"capture/{as_of}.json does not list {symbol}, and the run did not ask for it")
 
     def bar(self, as_of: date, symbol: str) -> Bar | None:
         """The symbol's bar in the date's file, as it traded: it already includes every split up
@@ -244,7 +276,11 @@ class Capture:
 
     def cost_row(self, as_of: str, symbol: str) -> dict[str, Any]:
         """ADR 0046: the cost fields' values for a symbol on a data date (``None`` when unknown)."""
-        row = self.cost_rows.get(as_of, {}).get(symbol, {})
+        row = self.cost_rows.get(as_of, {}).get(symbol)
+        if row is None:
+            if self.cost_fields:
+                self._check_known(as_of, symbol)
+            row = {}
         return {f: row.get(f) for f in self.cost_fields}
 
 
@@ -381,6 +417,12 @@ class StrategyRuntime:
         computed = self.capture.add_date_file(raw, data_date=data_date, sha256=sha256)
         self._note_data_date(data_date.isoformat())
         return computed
+
+    def tickers_followed(self) -> tuple[set[str], set[str]]:
+        """What the next decision may read a row for though the Universe doesn't list it: the tickers
+        held at the last decision or filled since, and those whose signal is still live then."""
+        return (set(self.book.positions) | {fill.symbol for fill in self._held_fills},
+                {s for s, i in self.insights.items() if i.expires_after_session > self.book.session})
 
     def note_data_dates(self, data_dates: Iterable[str]) -> None:
         """A backtest's data dates are all known when it starts (ADR 0159)."""

@@ -22,7 +22,8 @@ class SessionRows(Mapping[str, Any]):
     """``{as_of: rows}`` read from ``file`` one date at a time; read-only.
 
     A date's rows are a list of rows (``members``) or ``{ticker: row}`` (``others``,
-    ``cost_rows``). Several sections may share one file, and closing one closes it.
+    ``cost_rows``). Several sections may share one file, and closing one closes it. A section whose
+    values aren't rows (``bars``, ``actions``) is filled by :meth:`add_values`.
     """
 
     def __init__(self, file: IO[bytes]):
@@ -47,7 +48,14 @@ class SessionRows(Mapping[str, Any]):
 
     def add(self, as_of: str, rows: Any) -> None:
         """Write one date's rows to the end of the file."""
-        data = CANONICAL.encode(rows).encode("utf-8")
+        self._write(as_of, rows, rows)
+
+    def add_values(self, as_of: str, values: Any) -> None:
+        """:meth:`add` for a date's values that aren't rows of fields."""
+        self._write(as_of, values, ())
+
+    def _write(self, as_of: str, value: Any, rows: Any) -> None:
+        data = CANONICAL.encode(value).encode("utf-8")
         offset = self._file.seek(0, os.SEEK_END)
         self._file.write(data)
         self._file.flush()
