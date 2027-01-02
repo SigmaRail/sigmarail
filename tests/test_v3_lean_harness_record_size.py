@@ -118,6 +118,24 @@ def test_each_order_event_is_counted_as_it_is_recorded(harness, tmp_path, monkey
     assert abs(counted - stored) < 100
 
 
+def test_what_a_backtest_keeps_to_the_end_is_projected_at_its_compressed_size(harness, tmp_path, monkeypatch):
+    """A burst of orders that the file stores in a fraction of its plain JSON doesn't stop the run (#1669)."""
+    algorithm = _algorithm(harness, tmp_path, monkeypatch)
+    algorithm._record_bytes, algorithm._total_sessions = 0, 5_000
+    algorithm._record_file = harness.RecordWriter(tmp_path / "record.json")
+    for order_id in range(1, 1_201):
+        _place_order(algorithm, order_id, events=2)
+    plain = algorithm._record_bytes
+    assert plain / 20 * 5_000 > harness.SESSION_RECORD_MAX_STORED_BYTES  # as plain JSON it would be stopped
+
+    algorithm._decide_session_or_record_failure()
+
+    with (tmp_path / "orders.json").open("w+b") as file:
+        harness.RecordWriter(file).finish({}, {"orders": list(algorithm._orders.values())})
+    stored = (tmp_path / "orders.json").stat().st_size
+    assert stored < plain / harness.SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE
+
+
 def test_a_run_without_heavy_orders_is_decided(harness, tmp_path, monkeypatch):
     algorithm = _algorithm(harness, tmp_path, monkeypatch)
     _place_order(algorithm, 1, events=200)

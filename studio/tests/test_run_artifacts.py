@@ -119,6 +119,21 @@ def test_get_run_artifact_preview() -> None:
     assert '"ok": true' in out["preview"].lower() or '"ok": true' in out["preview"]
 
 
+def test_a_session_records_preview_shows_its_head_and_its_lists_lengths() -> None:
+    import io
+
+    from screens.run_artifacts import get_run_artifact_preview
+    from sigmarail_lab.v3.session_record_file import write_record
+
+    file = io.BytesIO()
+    write_record(file, {"kind": "sigmarail.v3.sessions", "decisions": [{"session": "2025-01-02"}], "orders": []})
+    client = MagicMock()
+    client.query.return_value.result_rows = [(file.getvalue().decode(),)]
+    preview = json.loads(get_run_artifact_preview(client, "run-1", "v3_sessions")["preview"])
+    assert preview["kind"] == "sigmarail.v3.sessions"
+    assert preview["decisions"] == "1 items, not shown in this preview"
+
+
 @pytest.mark.django_db
 def test_equity_endpoint_mocked() -> None:
     with patch("api.views.get_ch_client") as mock_ch, patch(
