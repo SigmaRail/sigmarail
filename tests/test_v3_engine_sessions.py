@@ -89,6 +89,15 @@ def test_a_sessions_reads_do_not_grow_with_the_orders_already_closed():
     assert _reads_of_a_session(1000, rescan=True) > 4000  # live and on paper, every order each time
 
 
+def test_a_live_runs_answers_are_not_rebuilt_under_another_thread():
+    """The broker's thread can ask while the algorithm's thread reads an earlier answer."""
+    log = OrderLog({1: _order(1), 2: _order(2, status="pending")}, rescan=True)
+    kept = (log._states, log._by_day, log._last, log._days)
+    before = [(id(part), len(part)) for part in kept]
+    _ids(log)
+    assert [(id(part), len(part)) for part in (log._states, log._by_day, log._last, log._days)] == before
+
+
 def test_holdings_read_again_what_is_held_or_had_an_event():
     shares, read = {"A": 0, "B": 5, "C": 0}, []
 

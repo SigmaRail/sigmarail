@@ -110,16 +110,22 @@ class OrderLog(MutableMapping[int, Record]):
 
     def pending(self) -> list[OrderState]:
         """The open orders a decision waits on: a protective stop is position state (ADR 0028 rule 3)."""
+        if self._rescan:
+            return self._afresh().pending()
         self._refresh()
         return [state for i in self._in_order(self._open) if (state := self._states[i]) is not None]
 
     def last_by_symbol(self) -> dict[str, OrderState]:
         """Each ticker's last order that is not a protective stop, by the ticker's first order."""
+        if self._rescan:
+            return self._afresh().last_by_symbol()
         self._refresh()
         return {symbol: self._states[order_id] for symbol, order_id in self._last.items()}
 
     def of_day(self, day: str) -> list[Record]:
         """The records decided for ``day`` or with an event on it, by order id."""
+        if self._rescan:
+            return self._afresh().of_day(day)
         self._refresh()
         return [self._records[i] for i in sorted(self._by_day.get(day, ()))]
 
@@ -128,9 +134,12 @@ class OrderLog(MutableMapping[int, Record]):
     def _in_order(self, ids: set[int]) -> list[int]:
         return sorted(ids, key=self._place.__getitem__)
 
+    def _afresh(self) -> OrderLog:
+        """A log of its own over the same records: in a live run the broker's thread and the
+        algorithm's both ask, so neither may rebuild answers the other is reading."""
+        return OrderLog(dict(self._records))
+
     def _refresh(self) -> None:
-        if self._rescan:
-            self._clear()
         ids = self._in_order(self._open | self._changed)
         self._changed = set()
         for order_id in ids:
