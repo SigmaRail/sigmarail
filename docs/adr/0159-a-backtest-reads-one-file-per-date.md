@@ -1,6 +1,6 @@
 # 0159. A backtest's Universe rows are one file per date, and their hash is recorded when the run ends
 
-- **Status:** Accepted (2026-12-28, #1647)
+- **Status:** Accepted (2026-12-28, #1647). Rules 1, 3 and 5 amended and rule 8 added 2027-01-02 ([#1669](https://github.com/SigmaRail/sigmarail/issues/1669)): a file holds the stocks the Universe lists that day, with their prices, and the run asks for any other stock it needs
 - **Date:** 2026-12-28
 - **Context doc:** [strategy-expression-architecture.md](../architecture/strategy-expression-architecture.md), section 4.11. Changes [0014](0014-run-input-capture.md): where a backtest's Universe rows are kept, and where and when their hash is recorded. Extends [0099](0099-live-session-inputs.md) rules 2 and 3 to backtests.
 - **Need:** a backtest should start sooner and read its data as paper does ([#1642](https://github.com/SigmaRail/sigmarail/issues/1642), part B of the [design](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8168802167)). The owner agreed on 2026-12-28 that the hash is recorded when the run ends: "Yes to everything" ([comment](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8173544181)).
@@ -8,13 +8,13 @@
 
 ## Decision
 
-1. **One file per data date.** A backtest's Universe rows are written to `capture/<date>.json`, with one line per file in `capture/index.jsonl` holding its date and hash. This is the format paper reads. A backtest's files leave out what LEAN supplies to it (price bars, dividends, splits, the benchmark) and the load time.
+1. **One file per data date.** A backtest's Universe rows are written to `capture/<date>.json`, with one line per file in `capture/index.jsonl` holding its date and hash. This is the format paper reads. Each date's file holds the stocks the Universe query lists that day: their fields, their cost rows, their price bar, and the dividends and splits that take effect that day. The bars and dividends have the values LEAN's own price source gives the simulation: the same rows, scaling and rounding. A backtest's files leave out the benchmark and the load time, and `others` is empty: rule 8 covers the stocks a date doesn't list.
 2. **One reader.** The algorithm reads a backtest's file with the code that reads a paper session's file, and each decision records the file's hash, as in paper. A backtest keeps one date in memory at a time.
-3. **The files are written and checked before the first decision.** The worker gives the run the hash of the index it wrote, as a LEAN parameter beside the package's hash. An index with another hash, a missing file, or a file whose hash isn't the one in the index stops the run. The worker compares the index again before it records the hash; if it changed, the run fails.
+3. **The files are written and checked before the first decision.** The worker gives the run the hash of the index it wrote, as a LEAN parameter beside the package's hash. An index with another hash, a missing file, or a file whose hash isn't the one in the index stops the run. The worker compares the index again before it records the hash, with the lines it added for the run's requests (rule 8); if anything else changed, the run fails.
 4. **The package holds no rows.** Its `capture` has the fields and the statement hash, as a paper package's does. The run spec's `data_snapshot` names the ClickHouse source only. So the package hash covers the document, the settings and the query, and no longer the rows.
 5. **The hash of the rows is recorded when the run ends.** A finished run's session record has `capture_index_sha256`, the hash of `capture/index.jsonl`. A run that is unfinished, failed or cancelled has none, and nothing is shown in its place.
 
-   It covers what the run's data files hold for each date: the Universe rows (its members, and the tickers read during the run), the market rows and cost rows the strategy uses, the classification counts, the fields and the statement hash. It doesn't cover the price bars, dividends, splits or benchmark prices used in the simulation. LEAN supplies those while the run is under way and no hash records them. None of the three hashes in rule 7 covers them either, before this record or after it: the run spec names only the benchmark's ticker.
+   It covers what the run's data files hold, the answers to its requests included: the Universe rows, the market rows and cost rows the strategy uses, the bars, dividends and splits in the files, the classification counts, the fields and the statement hash. It doesn't cover the price bars, dividends, splits or benchmark prices used in the simulation, which are still read separately. LEAN supplies those while the run is under way and no hash records them. None of the three hashes in rule 7 covers them either, before this record or after it: the run spec names only the benchmark's ticker.
 6. **Runs made before this keep what they recorded.** Their hash stays in `data_snapshot`, and a package that holds its rows can still be run.
 
 7. **Three served hashes change meaning for new backtests.** Equal values no longer mean equal rows; an equal `capture_index_sha256` is what shows that.
@@ -25,18 +25,30 @@
 | `run_package.package` | the document, parameters, run spec and that `capture` | the same, with the rows |
 | `run_package.run_spec` | the run spec, whose `data_snapshot` names the ClickHouse source only | the run spec with the rows' hash in `data_snapshot` |
 
+8. **A run asks for the other stocks it needs.** At each session the run may hold a stock, have an open order for it or have a live signal for it although the Universe doesn't list it that day. The algorithm then asks the worker, through a small file in the run's `capture` folder that names the session's data date and the stocks. The worker answers with those stocks' rows, cost rows, bars, dividends and splits for that date and the run's next sessions, 21 in all, so a stock held for a year is asked for about once a month.
+   - **No later data is read.** A request names no date after the one being decided. The answer is one file per date, and the algorithm opens a date's file only when it decides on that date.
+   - **A missing answer is never an unknown value.** An answer that fails, doesn't come within two minutes, or isn't what the index says stops the run with that reason. So does reading a row for a stock that is neither listed nor asked for. A stock that was asked for and has no row that day reads as unknown, as before.
+   - **The hash covers the answers.** The worker adds each answer file's line, with its request number, to the end of the index. The algorithm checks that the lines it already had are unchanged, and each file against its line.
+   - **A rerun asks the same.** Requests depend only on the strategy's own state, so the same inputs and data give the same requests, answers and index.
+
+   The files are described in `sigmarail_lab/v3/run_requests.py`. Paper doesn't ask: its files already hold the stocks it follows ([0099](0099-live-session-inputs.md)).
+
 **Owner's answer on rule 7 (2026-12-28):** asked "Is it OK for the three starting fingerprints to stop covering the data itself?", the owner answered "Yes" ([comment](https://github.com/SigmaRail/sigmarail/issues/1642#issuecomment-8174358312)).
 
 ## Why
 
 The package hash had to be known before LEAN started, so every row had to be read first. A hash over the index of files can be completed as files are added, which part C of the issue needs. With one format, a difference between paper and a backtest can't come from two readers.
 
+Reading every stock the run ever lists on every date (rule 8's reason) grew with stocks times dates: in a run of 633 sessions, 1,037,162 such rows were read and 145 were needed.
+
+Rejected: keeping a stock's rows in the files for some sessions after it leaves the list. In that run 21 sessions would have covered every need, with 126,554 extra rows and at least one more statement a month. Without them, 22 requests cover it, and a longer holding would still need requests.
+
 Rejected: a second hash over the rows in their old form. It would need every row in one place again, only to compare new runs with old ones.
 
 ## Consequences
 
-- Two finished runs with the same `capture_index_sha256` read the same Universe, market and cost rows. They can still differ in price bars, dividends, splits or benchmark prices (rule 5), so an equal hash alone doesn't show that two runs had all the same data. To see on which date two runs differ, compare `capture_sha256` in the `decisions` of their session records (`strategy_run_artifacts`, type `v3_sessions`). No API serves it: run facts returns `capture_index_sha256` only.
+- Two finished runs with the same `capture_index_sha256` read the same Universe, market and cost rows, and the same prices in their files. They can still differ in the prices the simulation used (rule 5), so an equal hash alone doesn't show that two runs had all the same data. To see on which date two runs differ, compare `capture_sha256` in the `decisions` of their session records (`strategy_run_artifacts`, type `v3_sessions`). No API serves it: run facts returns `capture_index_sha256` only.
 - Paper's package has never held its rows, so rule 7 already describes paper.
 - The hash of an older run and of a new one can't be compared.
-- The rows, fills, orders and values of a run don't change.
-- The whole capture is still read before the run starts. Reading it as the run goes is part C.
+- The fills, orders and values of a run don't change.
+- The listed stocks are still read before the run starts; the others are read while it runs. A load of the data between the two isn't noticed ([0158](0158-a-run-reads-its-universe-by-month.md) rule 5).
