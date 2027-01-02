@@ -36,7 +36,9 @@ def harness(monkeypatch):
     stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
-    yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    module = importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    monkeypatch.setattr(module, "lean_provider", lambda: None)  # LEAN's engine isn't here
+    yield module
     sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
 
 

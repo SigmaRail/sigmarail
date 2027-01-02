@@ -15,6 +15,7 @@ applied event under ``corporate_actions``.
 # region imports
 from AlgorithmImports import *
 # endregion
+import gc
 import hashlib
 import json
 import os
@@ -47,6 +48,7 @@ from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
 from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
+from sigmarail_lab.v3.price_loading import lean_provider, preload_prices
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
 from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
@@ -826,6 +828,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
             | (self._account.tickers() if self._account is not None else set())
         )
+        if not getattr(self, "LiveMode", False):
+            self._preload_prices([*tickers, spec.benchmark])
         self._symbols = {}
         for ticker in tickers:
             self._symbols[ticker] = self._subscribe(ticker)
@@ -1428,6 +1432,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "error": f"{type(exc).__name__}: {exc}",
             })
             raise
+
+    @timed("preload_prices")
+    def _preload_prices(self, tickers):
+        preload_prices(lean_provider(), tickers, self.Log)
 
     def _ticker_of(self, symbol) -> str:
         return str(symbol.Value)
@@ -3275,6 +3283,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if self._timer is not None:
             self._timer.mark("end")
             self.Log(self._timer.line())
+        if not getattr(self, "LiveMode", False):
+            # As the process exits, Python.NET has Python look for garbage again and again. Each
+            # pass reads all the run still holds, 40 seconds in all for 633 sessions; frozen
+            # objects are left out, and the exit frees them anyway (#1669).
+            gc.freeze()
 
     @timed("write_record")
     def _write_sessions_artifact(self, failure=None):

@@ -10,6 +10,7 @@ import pytest
 from sigmarail_lab.v3.decision import Position
 from sigmarail_lab.v3.holdings import Holdings
 from sigmarail_lab.v3.order_log import OrderLog
+from sigmarail_lab.v3.price_loading import preload_prices
 from tests.test_v3_at_close import D, _algorithm, _close, _fill_event, _Keyed, harness  # noqa: F401
 
 
@@ -171,3 +172,42 @@ def test_live_and_paper_read_every_position_and_order_each_time(harness):  # noq
     algorithm._positions(), algorithm.Portfolio.read.clear()
     assert [p.quantity for p in algorithm._positions().values()] == [7, 7, 7]
     assert algorithm.Portfolio.read == ["sym-AAA", "sym-BBB", "sym-CCC"]
+
+
+class _Provider:
+    """LEAN's data provider: the tickers of each query, and the query that fails."""
+
+    def __init__(self, fails_at=None):
+        self.queries, self.fails_at = [], fails_at
+
+    def PreHydrate(self, tickers):
+        if len(self.queries) == self.fails_at:
+            raise RuntimeError("no connection")
+        self.queries.append(tickers)
+        return len(tickers) - ("T000" in tickers)  # T000 has no prices
+
+
+def test_prices_load_250_tickers_a_query_each_ticker_once():
+    provider, logged = _Provider(), []
+    tickers = [f"T{i:03}" for i in range(501)]
+    assert preload_prices(provider, [*reversed(tickers), "T007"], logged.append) == 500
+    assert provider.queries == [tickers[:250], tickers[250:500], ["T500"]]
+    assert logged == []
+
+
+def test_a_failed_query_leaves_the_rest_to_lean():
+    provider, logged = _Provider(fails_at=1), []
+    assert preload_prices(provider, [f"T{i:03}" for i in range(501)], logged.append) == 249
+    assert len(provider.queries) == 1
+    assert logged == ["SigmaRail v3: loading prices together stopped after 249 tickers: no connection"]
+    assert preload_prices(None, ["AAA"], logged.append) == 0  # an engine with another provider
+
+
+@pytest.mark.parametrize("live, steps", [(False, ["written", "frozen"]), (True, ["written"])])
+def test_a_backtest_leaves_its_objects_out_of_the_exits_collections(harness, monkeypatch, live, steps):  # noqa: F811
+    algorithm, done = _three(harness), []
+    algorithm.LiveMode = live
+    algorithm._write_sessions_artifact = lambda: done.append("written")
+    monkeypatch.setattr(harness.gc, "freeze", lambda: done.append("frozen"))
+    algorithm.OnEndOfAlgorithm()
+    assert done == steps

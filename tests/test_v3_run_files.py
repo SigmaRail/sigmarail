@@ -278,3 +278,16 @@ def test_a_record_cut_short_gets_no_hash(tmp_path):
     with pytest.raises(v3_jobs.V3JobError, match="sessions.json does not end as a JSON object"):
         v3_jobs.record_capture_hash(tmp_path, record, staged)
     assert record.read_text() == '{"decisions":['
+
+
+def test_a_backtest_loads_its_prices_before_it_subscribes(harness, tmp_path, monkeypatch):  # noqa: F811
+    """All the run's tickers and the benchmark in one query (#1669)."""
+    queries, seen = [], []
+    provider = SimpleNamespace(PreHydrate=lambda tickers: queries.append(tickers) or len(tickers))
+    monkeypatch.setattr(harness, "lean_provider", lambda: provider)
+    subscribe = harness.SigmaRailV3Algorithm._subscribe
+    monkeypatch.setattr(harness.SigmaRailV3Algorithm, "_subscribe",
+                        lambda self, ticker: seen.append((ticker, len(queries))) or subscribe(self, ticker))
+    _started(harness, monkeypatch, tmp_path / "none", _capture())
+    assert queries == [["A", "B", "C", "D", "SPY"]]
+    assert seen == [("A", 1), ("B", 1), ("C", 1), ("D", 1)]
