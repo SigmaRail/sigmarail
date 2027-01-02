@@ -110,7 +110,7 @@ def test_a_part_that_fills_after_the_cancel_is_cancelled_again_with_real_money(h
 def test_protective_stops_are_not_the_targets_orders(harness):
     algorithm = _algorithm(harness)
     algorithm._orders = {1: _record(1, "stop_day", 10), 2: _record(2, harness.PROTECTIVE_STOP, -10)}
-    assert [o.order_id for o in algorithm._order_states()] == [1]
+    assert [o.order_id for o in algorithm._order_log().pending()] == [1]
 
 
 BAR = DailyBar(100, 106, 94, 99)

@@ -15,9 +15,10 @@ import pytest
 
 from sigmarail_lab.v3.decision import Bar
 from sigmarail_lab.v3.runtime import CaptureFileError
+from sigmarail_lab.v3.session_record_file import RecordFile
 from tests.test_v3_capture import FAKE_ROWS
 from tests.test_v3_lean_harness_unpriced import harness  # noqa: F401
-from tests.test_v3_session_capture import COSTS, DATES, _Warehouse, market_document, produce
+from tests.test_v3_session_capture import COSTS, DATES, FAKE_BARS, _Warehouse, market_document, produce
 from sigmarail_spec.lang.screener import use_screener_components
 
 
@@ -74,8 +75,8 @@ def test_each_date_is_a_canonical_file_and_the_index_has_its_hash(tmp_path):
         "classification": {}, "query_sql_hash": "sha256:q"}
 
 
-def test_a_backtests_file_is_papers_without_what_lean_supplies(tmp_path):
-    """On the run's last data date: before it, a backtest's others include tickers seen later."""
+def test_a_backtests_file_has_papers_values_for_the_stocks_the_universe_lists(tmp_path):
+    """What is paper's only: the load's time and the stocks it follows off the list (rule 8 has those)."""
     from sigmarail.v3_session_capture import write_run_files
 
     for day in DATES:
@@ -85,11 +86,34 @@ def test_a_backtests_file_is_papers_without_what_lean_supplies(tmp_path):
     paper = json.loads((tmp_path / "paper/capture/2032-03-03.json").read_bytes())
     backtest = json.loads((tmp_path / "capture/2032-03-03.json").read_bytes())
     assert backtest["members"]["2032-03-03"][1] == {"ticker": "D", "closeunadj": 40.0, "adv20_dollar": 40e6}
-    assert set(paper) - set(backtest) == {"bars", "actions", "loaded"}
-    assert backtest == {name: paper[name] for name in backtest}
+    assert set(paper) - set(backtest) == {"loaded"} and set(backtest) - set(paper) == {"next_splits"}
+    assert backtest["bars"] == {"2032-03-03": {
+        "A": {"open": 11.0, "high": 12.5, "low": 11.0, "closeunadj": 12.0, "volume": 8e6},
+        "D": {"open": 39.0, "high": 41.0, "low": 38.0, "closeunadj": 40.0, "volume": 1e6}}}
+    for name in ("bars", "cost_rows"):
+        assert backtest[name]["2032-03-03"] == {t: paper[name]["2032-03-03"][t] for t in ("A", "D")}
+    assert backtest["others"] == {}
+    by_ticker = ("bars", "cost_rows", "others")
+    assert {n: v for n, v in backtest.items() if n not in (*by_ticker, "next_splits")} == {
+        n: v for n, v in paper.items() if n not in (*by_ticker, "loaded")}
 
 
 # ----- what the algorithm reads --------------------------------------------------------------------
+
+
+class _Symbol(str):
+    """LEAN's symbol of a ticker."""
+
+    @property
+    def Value(self):
+        return self.removeprefix("sym-")
+
+
+class _Securities(dict):
+    """LEAN's: an addition never replaces a security that is there."""
+
+    def Add(self, symbol, security):
+        self.setdefault(symbol, security)
 
 
 def _started(harness, monkeypatch, project, capture, staged=None):  # noqa: F811
@@ -116,18 +140,26 @@ def _started(harness, monkeypatch, project, capture, staged=None):  # noqa: F811
     algorithm.GetParameter = {"sigmarail-capture-index-sha256": staged}.get
     algorithm.logged, algorithm.subscribed = [], []
     algorithm.Log = algorithm.Debug = algorithm.logged.append
-    algorithm.AddEquity = lambda ticker, resolution: (
-        algorithm.subscribed.append(ticker) or MagicMock(Symbol=f"sym-{ticker}"))
+    algorithm.AddEquity = lambda ticker, resolution, **options: (
+        algorithm.subscribed.append(ticker) or MagicMock(Symbol=_Symbol(f"sym-{ticker}")))
+    monkeypatch.setattr(harness, "TradeBar", lambda *values: values, raising=False)
     hours = SimpleNamespace(GetPreviousTradingDay=lambda at: at - timedelta(days=1),
+                            GetNextMarketClose=lambda at, extended: datetime(at.year, at.month, at.day, 16),
                             GetNextMarketOpen=lambda at, extended: datetime(at.year, at.month, at.day, 9, 30))
-    security = SimpleNamespace(Exchange=SimpleNamespace(Hours=hours), Price=10.0)
-    algorithm.Securities = {f"sym-{t}": security for t in ("A", "B", "C", "D", "SPY")}
+    security = SimpleNamespace(Exchange=SimpleNamespace(Hours=hours), Price=10.0,
+                               SetMarginInterestRateModel=lambda model: None, SetMarketPrice=lambda bar: None,
+                               Holdings=MagicMock(TotalFees=0, TotalSaleVolume=0))
+    algorithm.Securities = _Securities({_Symbol(f"sym-{t}"): security for t in ("A", "B", "C", "D", "SPY")})
     holding = SimpleNamespace(Quantity=0, AveragePrice=0.0, HoldingsValue=0.0)
     algorithm.Portfolio = type("P", (), {"Cash": 100_000.0, "TotalPortfolioValue": 100_000.0, "TotalFees": 0.0,
                                          "__getitem__": lambda self, symbol: holding})()
     algorithm.Initialize()
     algorithm._pending_splits = {}
     return algorithm
+
+
+#: The splits of ``FAKE_ACTIONS`` that take effect the session after each date.
+NEXT_SPLITS = {"2032-03-01": {"B": 2.0}, "2032-03-02": {"C": 2.0}, "2032-03-03": {}}
 
 
 def _decided(algorithm):
@@ -140,8 +172,9 @@ def _decided(algorithm):
         intents = decide(context)
         read.append({
             "date": day.isoformat(), "members": [dict(r) for r in capture.rows(day)],
-            "others": {t: capture.other(day, t) for t in "ABCD"}, "market": capture.market_row(day),
-            "costs": {t: capture.cost_row(day.isoformat(), t) for t in "ABCD"},
+            "bars": {r["ticker"]: capture.bar(day, r["ticker"]) for r in capture.rows(day)},
+            "costs": {r["ticker"]: capture.cost_row(day.isoformat(), r["ticker"]) for r in capture.rows(day)},
+            "market": capture.market_row(day),
             "held in memory": len(capture.members),
             "orders": [(i.symbol, i.quantity, i.order_type) for i in intents]})
         return []
@@ -149,10 +182,23 @@ def _decided(algorithm):
     algorithm._decide = reading
     for day in DATES:
         data_date = date.fromisoformat(day)
-        algorithm._last_bars = {t: Bar(data_date, 10.0, 10.0, 10.0, 10.0, 1e6) for t in "ABCD"}
+        # LEAN gives each stock it has subscribed the day's bar and the splits before the next open.
+        algorithm._pending_splits = {t: ratio for t, ratio in NEXT_SPLITS[day].items() if t in algorithm._symbols}
+        algorithm._last_bars = {
+            t: Bar(data_date, *(row[3] if v is None else v for v in row[:4]), row[4])
+            for t, row in FAKE_BARS[day].items() if t in algorithm._symbols}
+        algorithm._benchmark["closes"] = [{"session": day, "close": 500.0}]
         algorithm.Time = datetime(2032, 3, data_date.day + 1, 9, 0)
         algorithm._decide_session()
     return read
+
+
+def _recorded(algorithm):
+    """Every slot record and decision of the run: those already in its file, and the last, still in memory."""
+    algorithm._record_file.finish({}, {"slot_records": algorithm._runtime.records,
+                                       "decisions": algorithm._decisions})
+    whole = RecordFile.of_text(algorithm._record_file._path.read_text()).whole()
+    return whole["slot_records"], whole["decisions"]
 
 
 def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness, tmp_path, monkeypatch):  # noqa: F811
@@ -160,6 +206,7 @@ def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness,
 
     capture = _capture()
     staged = write_run_files(tmp_path, capture)
+    (tmp_path / "none").mkdir()  # the run writes its record there as it goes
     in_package = {name: dict(value) if hasattr(value, "keys") else value for name, value in capture.items()}
     before = _started(harness, monkeypatch, tmp_path / "none", in_package)
     after = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
@@ -171,18 +218,20 @@ def test_the_rules_get_the_same_rows_from_the_files_as_from_the_package(harness,
     assert new == old
     assert new[1]["members"] == [{"ticker": "A", "closeunadj": 11.0, "adv20_dollar": 100e6},
                                  {"ticker": "C", "closeunadj": 31.0, "adv20_dollar": 60e6}]
-    assert new[1]["others"] == {"A": None, "C": None, "D": None,
-                                "B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}}
+    assert new[1]["bars"] == {"A": Bar(date(2032, 3, 2), 10.0, 11.5, 10.0, 11.0, 9e6),
+                              "C": Bar(date(2032, 3, 2), 30.0, 32.0, 29.5, 31.0, 2e6)}
     assert new[1]["costs"]["C"] == {"adv20_dollar": 60e6, "closeunadj": 31.0}
-    assert after._runtime.records == before._runtime.records and len(after._runtime.records) == 3
-    assert after.subscribed == before.subscribed == ["A", "B", "C", "D", "SPY"]
+    (slots_before, decisions_before), (slots_after, decisions_after) = _recorded(before), _recorded(after)
+    assert slots_after == slots_before and len(slots_after) == 3
+    assert before.subscribed == ["A", "B", "C", "D", "SPY"]  # a package made before the files
+    assert after.subscribed == ["SPY"]  # the others when they are ordered: test_v3_followed.py
     assert after._classification == before._classification == {"rows": 6, "not_pit": 1}
     assert after._runtime._data_dates == before._runtime._data_dates == DATES
     assert not [line for line in after.logged if "the capture has" in line]  # 3 data dates for 3 sessions
     # Each decision also names its file's hash, as a paper session's does.
     hashes = [json.loads(line)["sha256"] for line in (tmp_path / "capture/index.jsonl").read_text().splitlines()]
-    assert [d.pop("capture_sha256") for d in after._decisions] == hashes
-    assert after._decisions == before._decisions
+    assert [d.pop("capture_sha256") for d in decisions_after] == hashes
+    assert decisions_after == decisions_before
 
 
 @pytest.mark.parametrize("break_it, error", [
@@ -258,12 +307,12 @@ def test_the_hash_is_added_to_the_record_the_harness_writes(harness, tmp_path, m
     monkeypatch.setattr(harness, "Path", lambda p: tmp_path / "absent" if p == "/Results" else type(tmp_path)(p))
     algorithm._write_sessions_artifact()
     (path,) = tmp_path.rglob(v3_jobs.SESSIONS_ARTIFACT)
-    written = json.loads(path.read_text())
+    written = RecordFile.of_text(path.read_text()).whole()
 
     v3_jobs.record_capture_hash(tmp_path, path, staged)
 
     index = (tmp_path / "capture/index.jsonl").read_bytes()
-    assert json.loads(path.read_text()) == {**written, "capture_index_sha256": _sha(index)}
+    assert RecordFile.of_text(path.read_text()).whole() == {**written, "capture_index_sha256": _sha(index)}
     assert written["universe_classification"] == {"rows": 6, "not_pit": 1}
 
 
@@ -278,3 +327,21 @@ def test_a_record_cut_short_gets_no_hash(tmp_path):
     with pytest.raises(v3_jobs.V3JobError, match="sessions.json does not end as a JSON object"):
         v3_jobs.record_capture_hash(tmp_path, record, staged)
     assert record.read_text() == '{"decisions":['
+
+
+def test_a_backtest_starts_with_the_benchmarks_prices_and_no_other(harness, tmp_path, monkeypatch):  # noqa: F811
+    """The stocks are loaded as they are ordered (#1669)."""
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+
+    queries, seen = [], []
+    provider = SimpleNamespace(PreHydrate=lambda tickers: queries.append(tickers) or len(tickers))
+    monkeypatch.setattr(harness, "lean_provider", lambda: provider)
+    monkeypatch.setattr(harness, "check_actions_loaded", lambda provider: seen.append(list(queries)))
+    capture = _capture()
+    staged = write_run_files(tmp_path, capture)
+
+    algorithm = _started(harness, monkeypatch, tmp_path, without_dates(capture), staged)
+
+    assert queries == [["SPY"]]
+    assert algorithm.subscribed == ["SPY"]
+    assert seen == [[["SPY"]]]  # the splits and dividends are checked after the loading

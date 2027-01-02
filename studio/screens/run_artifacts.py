@@ -523,7 +523,9 @@ def get_run_closed_trades(
         # one share basis, with or without orders (#1499). Whether a sale reduced a lot doesn't
         # depend on them.
         wants_splits = with_open_lots and bool(raw_trades or _extract_orders_from_payload(payload))
-        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_splits else None
+        v3_sessions = (
+            _read_v3_sessions(client, run_id, ["v3_sessions"], ("sessions", "corporate_actions")) if wants_splits
+            else None)
         splits = recorded_splits(v3_sessions)
         lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
         held = [_open_lot(sym, lot) for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots
@@ -878,6 +880,20 @@ def get_run_day_snapshots(client: Any, run_id: str) -> dict[str, Any]:
     }
 
 
+def _preview_payload(raw: Any) -> Any:
+    """A backtest's record is a file of compressed parts: what it opens with, and how long each list is (#1669)."""
+    from sigmarail.artifact_codec import decode
+    from sigmarail_lab.v3.session_record_file import LISTS, RecordFile, is_record_file
+
+    stored = decode(raw)
+    if not is_record_file(stored):
+        return _parse_json(raw)
+    record = RecordFile.of_text(stored)
+    head = record.head()
+    return {**head, **{name: f"{record.count(name)} items, not shown in this preview"
+                       for name in LISTS if name in head}}
+
+
 def get_run_artifact_preview(
     client: Any,
     run_id: str,
@@ -909,7 +925,7 @@ def get_run_artifact_preview(
             "error": "artifact not found",
         }
     try:
-        payload = _parse_json(rows.result_rows[0][0])
+        payload = _preview_payload(rows.result_rows[0][0])
     except (json.JSONDecodeError, ValueError) as exc:
         return {
             "run_id": run_id,

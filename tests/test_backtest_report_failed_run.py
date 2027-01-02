@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from sigmarail.features.backtest_report import get_backtest_report
+from tests.test_session_record_file import in_parts
 
 FAILURE = {
     "kind": "sigmarail.run_failure", "version": 1, "status": "failed", "returncode": 1,
@@ -39,11 +42,18 @@ class _Client:
     def query(self, sql, parameters=None):
         if "FROM strategy_runs" in sql:
             return _Rows([], [])
-        return _Rows(["artifact_type", "artifact_json"], [(t, json.dumps(p)) for t, p in self.artifacts.items()])
+        stored = {t: p if isinstance(p, str) else json.dumps(p) for t, p in self.artifacts.items()}
+        if "artifact_type = 'v3_sessions'" in sql:
+            return _Rows(["artifact_json"], [(p,) for t, p in stored.items() if t == "v3_sessions"])
+        if "artifact_json" not in sql:
+            return _Rows(["artifact_type"], [(t,) for t in stored])
+        assert "artifact_type != 'v3_sessions'" in sql  # the large one is never read with the others
+        return _Rows(["artifact_type", "artifact_json"], [(t, p) for t, p in stored.items() if t != "v3_sessions"])
 
 
-def test_a_failed_run_report_shows_the_failure_and_partial_sessions():
-    client = _Client({"algorithm_log": FAILURE, "order_events": [], "v3_sessions": PARTIAL_SESSIONS})
+@pytest.mark.parametrize("sessions", [PARTIAL_SESSIONS, in_parts(PARTIAL_SESSIONS)], ids=["plain", "in parts"])
+def test_a_failed_run_report_shows_the_failure_and_partial_sessions(sessions):
+    client = _Client({"algorithm_log": FAILURE, "order_events": [], "v3_sessions": sessions})
 
     report = get_backtest_report(client, "failed-run")
 

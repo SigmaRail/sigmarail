@@ -43,10 +43,22 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
   },
   { test: /OOMKilled|out of memory|rc=137\b/i, ...OUT_OF_MEMORY },
   {
-    // A data file or the list of them, missing or changed when the run read it (ADR 0159).
-    test: /^lean exited rc=-?\d+: (?:[\s\S]*No such file or directory: '[^']*\/capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json)'|capture\/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json) )/i,
+    // A data file, the list of them or an answer, missing or changed when the run read it (ADR 0159).
+    test: /^lean exited rc=-?\d+: (?:[\s\S]*No such file or directory: '[^']*\/capture\/(?:index\.jsonl|failed\.json|request-\d+(?:\.answer)?\.json|(?:request-\d+\/)?\d{4}-\d{2}-\d{2}\.json)'|capture\/(?:index\.jsonl|failed\.json|request-\d+(?:\.answer)?\.json|(?:request-\d+\/)?\d{4}-\d{2}-\d{2}\.json) )/i,
     sentence: "The backtest stopped because its data files were missing or did not match what was prepared.",
     next: "Run it again.",
+  },
+  {
+    // LEAN's price source could not read prices, or their splits and dividends (ADR 0159 rule 9).
+    test: /could not read the (?:prices|splits and dividends), so this backtest was stopped/,
+    sentence: "The data service failed while the backtest ran.",
+    next: "Run it again in a few minutes.",
+  },
+  {
+    // The engine's own refusal of a record larger than SigmaRail stores, shown as written.
+    test: /This backtest was stopped after [\d,]+ of its [\d,]+ sessions because its session record would reach about [\d,]+ MB, and SigmaRail stores up to [\d,]+ MB\./,
+    sentence: (m) => m[0],
+    next: "Shorten the date range or narrow the universe, then run it again.",
   },
   {
     test: /Traceback \(most recent call last\)|\bRuntime Error\b|Exception:/,

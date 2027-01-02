@@ -130,6 +130,7 @@ HISTORY_QUERIES = {
 HISTORY_FIELDS = {
     "max_of_lag": window("max", lag(ref("close"), 2), 4),
     "std": window("std", ref("close"), 6),
+    "total": window("sum", ref("close"), 7),
     "value_at": {"type": "value_at", "when": gt(ref("close"), lit(25)), "of": ref("highadj"), "sessions": lit(15)},
     "since": {"type": "since", "when": gt(ref("close"), lit(40)), "sessions": lit(12)},
     "raw_mean": {"type": "as_raw", "of": window("mean", ref("close"), 3)},
@@ -171,6 +172,7 @@ def _per_date(build) -> dict[str, list[list[str]]]:
 
 
 def _close(a: str, b: str) -> bool:
+    """Equal, or apart only by the order ClickHouse added a window's values in."""
     if a == b:
         return True
     try:
@@ -237,7 +239,7 @@ def test_a_ticker_back_from_a_halt_is_unknown_until_its_warm_up_window_holds_the
 
 #: History fields whose values over a range are the per-date ones to the last digit (ADR 0158).
 EXACT_FIELDS = {
-    **{name: node for name, node in HISTORY_FIELDS.items() if name not in ("raw_mean", "std")},
+    **HISTORY_FIELDS, "mean_before": lag(window("mean", ref("highadj"), 5), 1),
     "lowest": window("min", ref("close"), 8), "before": lag(ref("close"), 1), "up_days": UP_DAYS["left"],
     "high_pct": {"type": "rank", "of": window("max", ref("close"), 6), "direction": "desc", "within": ref("sector")},
 }
@@ -289,7 +291,7 @@ def test_listed_tickers_history_rows_over_a_range_equal_the_per_date_rows_on_eve
     got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
     batch = []
     for day in SESSIONS[SESSIONS.index(start):]:
-        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED, in_order=True)
         batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
     assert got == _tsv(_ch(" ".join(batch)))
     # Seven tickers on each session but NO_ROWS, less the sessions HALT, NEW and GAP miss.
@@ -305,7 +307,7 @@ def test_a_look_back_inside_each_strict_node_over_a_range_equals_the_per_date_ro
     got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
     batch = []
     for day in SESSIONS[SESSIONS.index(START):]:
-        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED, in_order=True)
         batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
     assert got == _tsv(_ch(" ".join(batch)))
     # A count over 3 sessions that each look back 20 needs 23 sessions, and NEW lists at SESSIONS[49].
@@ -323,13 +325,9 @@ def test_every_node_of_the_language_is_proven_or_read_per_date():
 
 
 @pytest.mark.parametrize("node, reason", [
-    *((window(fn, ref("close"), 5),
-        f"it reads the {word} of close over the last 5 sessions, which can differ in the last digit")
-      for fn, word in (("mean", "average"), ("sum", "total"), ("std", "standard deviation"))),
-    (lag(window("mean", ref("close"), 5), 2),
-     "it reads the average of close over the last 5 sessions, which can differ in the last digit"),
-    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"},
-     "it reads the total of close over the last 5 sessions, which can differ in the last digit"),
+    *((window(fn, ref("close"), 5), None) for fn in ("mean", "sum", "std")),
+    (lag(window("mean", ref("close"), 5), 2), None),
+    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"}, None),
     *(({"type": "count", "when": HIDING_NODES[kind], "sessions": lit(3)},
        f"it looks back over sessions at “{title}”, which can be known before the stock has every session "
        "looked back at inside it")

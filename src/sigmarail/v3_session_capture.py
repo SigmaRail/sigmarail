@@ -160,6 +160,22 @@ def loaded_marker(client: Any, tables: Iterable[str], data_date: date | str) -> 
     return {str(t): str(fp) for t, fp in result.result_rows}
 
 
+def run_marker(client: Any, document: Mapping[str, Any], cost_fields: Iterable[str], end: date | str) -> str:
+    """One number for what is loaded, up to ``end``, in the tables a backtest's capture reads.
+
+    The dates before a run's first count too: its averages and ranks read them. A later date
+    doesn't, so a new day's load leaves a run that ends before it alone.
+    """
+    tables = sorted({*marker_tables(document, cost_fields), "actions"})
+    day = end if isinstance(end, date) else date.fromisoformat(str(end))
+    result = client.query(
+        "SELECT toString(sum(cityHash64(`table`, period_start, fp))) FROM build_state FINAL "
+        "WHERE kind = 'date' AND `table` IN {tables:Array(String)} AND period_start <= {end:Date}",
+        parameters={"tables": tables, "end": day},
+    )
+    return str(result.result_rows[0][0])
+
+
 def _corrections(data_date: str, recorded: Mapping[str, str], current: Mapping[str, str]) -> tuple[Correction, ...]:
     return tuple(Correction(data_date, t, str(recorded[t]), current.get(t))
                  for t in sorted(recorded) if current.get(t) != str(recorded[t]))
@@ -263,20 +279,23 @@ def _append_index(project: Path, data_date: str, sha256: str) -> None:
 # --- a backtest's files (ADR 0159) --------------------------------------------------------------
 
 #: The capture's sections keyed by data date; everything else describes the query.
-_DATED = ("members", "others", "market", "cost_rows", "classification")
+_DATED = ("members", "others", "market", "cost_rows", "classification", "bars", "actions", "next_splits")
 
 
 def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
-    """The capture's fields and statement hash with no dates, as a paper package's initial capture."""
-    return {name: {} if name in _DATED else value for name, value in capture.items()}
+    """The capture's fields and statement hash with no dates, as a paper package's initial capture,
+    which names no prices."""
+    return {name: {} if name in _DATED else value for name, value in capture.items()
+            if name not in ("bars", "actions", "next_splits")}
 
 
 def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:
     """Write a backtest's whole capture as one file per data date and their index; return the
     index's hash.
 
-    The files and the index lines are the ones this module's docstring describes, without what a
-    backtest leaves to LEAN (bars, dividends, splits, benchmark) and without ``loaded``. LEAN
+    The files and the index lines are the ones this module's docstring describes, without the
+    benchmark, which a backtest leaves to LEAN, and without ``loaded``. The rows and prices of stocks
+    outside the Universe come when the run asks for them (``sigmarail.v3_run_answers``). LEAN
     starts only after this returns, and a run that stops here is run again from the start, so
     nothing is synced to disk one file at a time. One date's rows are in memory at a time.
     """
@@ -429,4 +448,5 @@ def _count(rows: Iterable[Mapping[str, Any]] | None, action: str) -> int:
 
 __all__ = ["CAPTURE_DIR", "INDEX_NAME", "LOADED_KEY", "CaptureIndexError", "Correction", "LateAction", "NotLoaded",
            "ProduceResult", "canonical_bytes", "capture_path", "file_hash", "find_corrections",
-           "find_late_actions", "loaded_marker", "marker_tables", "produce_session_capture", "read_index"]
+           "find_late_actions", "loaded_marker", "marker_tables", "produce_session_capture", "read_index",
+           "run_marker"]

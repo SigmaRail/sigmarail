@@ -12,10 +12,12 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import types
 import weakref
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sigmarail_studio_mcp.backtest_runner import runner
@@ -58,6 +60,8 @@ class _SpyScreener:
             if "_sigmarail_ticker" in sql:
                 return _Result(["_sigmarail_date", "_sigmarail_ticker", "ticker"], [(d, "SPY", "SPY") for d in days])
             return _Result(["date", "ticker", "position"], [(d, "SPY", 1) for d in days])
+        if "build_state" in sql:  # what is loaded for the run (ADR 0159 rule 8)
+            return _Result(["marker"], [("1",)])
         if " IN " in sql:
             return _Result(["ticker"], [])
         return _Result(["ticker"], [("SPY",)])
@@ -240,6 +244,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     # Issue #1234: once the package is on disk the worker lets go of its capture while LEAN runs.
     build = v3_jobs.build_v3_run_package
     held = {}
+    gc.collect()  # a file an earlier test left open must not close during this one
     open_before = _open_unnamed_files()
 
     def _build(*args, **kwargs):
@@ -283,7 +288,7 @@ def test_run_job_v3_runs_lean_with_the_package_and_records_the_sessions_artifact
     assert stages.index("capture") < stages.index("backtest")
     capture = [u for u in updates if u.get("stage") == "capture"]
     assert [(u["capture_phase"], u["capture_dates_done"], u["capture_dates_total"]) for u in capture] == [
-        ("members", 0, 4), ("members", 4, 4), ("others", 0, 4), ("others", 4, 4)]
+        ("members", 0, 4), ("members", 4, 4)]
     assert all(u["last_heartbeat"] and u["last_log_line"].startswith("Preparing data: ") and "of 4 sessions" in u["last_log_line"] for u in capture)
     # Issue #183: the run's clock starts with its capture, and LEAN's updates keep that start.
     started = capture[0]["started_at"]
@@ -391,7 +396,7 @@ def test_a_database_hiccup_does_not_stop_the_capture(monkeypatch):
     runner._v3_capture_progress("job-v3", _env())("members", 0, 4)
 
 
-@pytest.mark.parametrize("stop_at", [("members", 0), ("members", 1), ("others", 4)])
+@pytest.mark.parametrize("stop_at", [("members", 0), ("members", 1), ("members", 4)])
 def test_the_captured_rows_file_never_has_a_name_and_goes_away_on_a_cancel(tmp_path, monkeypatch, stop_at):
     """Issue #1331: a run's rows are gigabytes on disk while they are captured. The file has no name,
     so a killed worker leaves nothing behind; a cancel frees it at once."""
@@ -538,3 +543,64 @@ def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeyp
     if lost_line:
         assert ("The list of the run's data files changed while it was running, so its result was not saved. "
                 "Run it again.") in str(result), result
+
+
+def test_a_result_whose_data_was_loaded_again_during_the_run_is_refused():
+    from sigmarail.v3_run_answers import DataLoadedDuringRun
+
+    def changed():
+        raise DataLoadedDuringRun("The data was loaded again while the run was under way.")
+
+    with pytest.raises(v3_jobs.V3JobError, match="^The data was loaded again while the backtest ran, so its "
+                                                 "result was not saved. Run it again.$"):
+        v3_jobs.check_data_unchanged(SimpleNamespace(check_data_unchanged=changed))
+
+
+def test_the_worker_answers_a_run_while_lean_is_up_and_records_the_hash_with_its_answers(tmp_path, monkeypatch):
+    """ADR 0159 rule 8: the engine asks through the run's folder; the record's hash covers the answer."""
+    from sigmarail_lab.v3.run_requests import RunRequests
+
+    monkeypatch.setattr("sigmarail_studio_mcp.backtest_runner.ch_client.get_client", _SpyScreener)
+    monkeypatch.setattr(runner, "lean_workspace_root", lambda: tmp_path)
+    _lean_files(tmp_path)
+    monkeypatch.setattr(runner, "python_for_lean", lambda: "python")
+    monkeypatch.setattr(runner, "_clickhouse_host_for_lean_container", lambda: "ch-host")
+    monkeypatch.setattr(runner, "_insert_strategy_run", lambda **kw: None)
+    monkeypatch.setattr(runner, "_read_strategy_run_summary", lambda job_id: None)
+    monkeypatch.setattr(runner, "_read_lean_result_summary", lambda path: {"total_return": 0.01})
+    monkeypatch.setattr(runner, "_update_postgres_job", lambda job_id, *, status, **kw: True)
+    _workspace_reference(monkeypatch, cancelled=False)
+    monkeypatch.setattr(runner, "_postgres_job_status", lambda job_id: "running")
+    folder = tmp_path / ".sigmarail/runs/job-v3/project/capture"
+    launched = {}
+
+    class _Proc:
+        returncode = 0
+
+        def __init__(self, cmd, cwd, stdout, stderr):
+            launched["record"] = tmp_path / cmd[cmd.index("--output") + 1] / v3_jobs.SESSIONS_ARTIFACT
+            launched["record"].write_text('{"kind":"sigmarail.v3.sessions"}')
+            launched["staged"] = (folder / "index.jsonl").read_bytes()
+            requests = RunRequests(folder, launched["staged"], wait_seconds=30)
+            launched["answers"] = requests.files(SESSIONS[0], {"SPY"})
+            stdout.write(b"Engine.Main(): Analysis Complete\n")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(runner.subprocess, "Popen", _Proc)
+
+    result = runner.run_job("job-v3", "spy", "2024-12-02", "2024-12-05", extra_env=_env(), detach=False)
+
+    assert result["status"] == "done", result
+    ((name, raw, _, _),) = launched["answers"]
+    assert name == f"capture/request-0001/{SESSIONS[0]}.json"
+    assert json.loads(raw)["others"] == {SESSIONS[0]: {"SPY": {"ticker": "SPY"}}}
+    index = (folder / "index.jsonl").read_bytes()
+    assert index.startswith(launched["staged"]) and index != launched["staged"]
+    assert json.loads(launched["record"].read_text())["capture_index_sha256"] == (
+        "sha256:" + hashlib.sha256(index).hexdigest())
+    assert not [t for t in threading.enumerate() if t.name == "run-answers"]

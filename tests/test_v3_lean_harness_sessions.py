@@ -94,8 +94,10 @@ def test_a_record_projected_above_the_supported_size_stops_the_run_early(harness
     # #206: 20 sessions at 1 MB each project to 500 MB over 500 sessions, above 200 MB.
     algorithm = _projecting(harness, recorded=20, record_bytes=20_000_000, total=500)
 
-    with pytest.raises(RuntimeError, match=r"projected at 500 MB over 500 sessions \(20.0 MB after 20\), "
-                                           r"above the supported 200 MB"):
+    with pytest.raises(RuntimeError, match=(
+            r"^This backtest was stopped after 20 of its 500 sessions because its session record would reach about "
+            r"500 MB, and SigmaRail stores up to 200 MB\. Shorten the date range or narrow the universe, then run "
+            r"it again\.$")):
         algorithm._check_record_size()
 
 
@@ -127,7 +129,7 @@ def test_a_record_that_grows_faster_later_is_stopped_at_its_recent_rate(harness)
             algorithm._check_record_size()
         except RuntimeError as exc:
             stopped = session
-            assert "above the supported 200 MB" in str(exc)
+            assert "This backtest was stopped after 317 of its 500 sessions because its session record" in str(exc)
             break
 
     assert stopped == 317
