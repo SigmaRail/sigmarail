@@ -171,6 +171,16 @@ def _per_date(build) -> dict[str, list[list[str]]]:
     return out
 
 
+def _close(a: str, b: str) -> bool:
+    """Equal, or apart only by the order ClickHouse added a window's values in."""
+    if a == b:
+        return True
+    try:
+        return abs(float(a) - float(b)) <= 1e-9 * max(1.0, abs(float(b)))
+    except ValueError:
+        return False
+
+
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
 
@@ -207,7 +217,7 @@ def test_history_values_over_a_range_equal_the_per_date_values_on_every_date():
         for row in rows:
             mine = got.pop((day, row[0]))
             for name, a, b in zip(names, mine, row[1:], strict=True):
-                assert a == b, f"{name} of {row[0]} on {day}: range {a}, per date {b}"
+                assert _close(a, b), f"{name} of {row[0]} on {day}: range {a}, per date {b}"
             compared += 1
     assert not got, "the range returns no row the per-date statement doesn't"
     assert compared > 300
@@ -281,7 +291,7 @@ def test_listed_tickers_history_rows_over_a_range_equal_the_per_date_rows_on_eve
     got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
     batch = []
     for day in SESSIONS[SESSIONS.index(start):]:
-        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED, in_order=True)
         batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
     assert got == _tsv(_ch(" ".join(batch)))
     # Seven tickers on each session but NO_ROWS, less the sessions HALT, NEW and GAP miss.
@@ -297,7 +307,7 @@ def test_a_look_back_inside_each_strict_node_over_a_range_equals_the_per_date_ro
     got = _tsv(_ch(f"{_set(values)} {sql} FORMAT TSV;"))
     batch = []
     for day in SESSIONS[SESSIONS.index(START):]:
-        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED)
+        per_sql, per_values = held_rows_to_sql(query, as_of=day, tickers=LISTED, in_order=True)
         batch.append(f"{_set(per_values)} SELECT '{day}', ticker, * FROM ({per_sql}) FORMAT TSV;")
     assert got == _tsv(_ch(" ".join(batch)))
     # A count over 3 sessions that each look back 20 needs 23 sessions, and NEW lists at SESSIONS[49].

@@ -1,12 +1,13 @@
 """An average, total or standard deviation over sessions is the same number however it is read (ADR 0158).
 
-The per-date and the range statements add a window's values one at a time, oldest session first, so
+A backtest's per-date and range statements add a window's values one at a time, oldest session first, so
 the blocks ClickHouse reads the rows in can't change the last digit. The close of most tickers is
 the session's number, 1 to 60, so their values are worked out by hand.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -19,7 +20,8 @@ from sigmarail_spec.lang.screener import use_screener_components
 
 from sigmarail.lang.query_range_sql import held_rows_range_to_sql, why_range_can_differ
 from sigmarail.lang.query_sql import held_rows_to_sql
-from sigmarail.universe_v3 import why_not_by_range
+from sigmarail.universe_v3 import compile_universe_query, why_not_by_range
+from sigmarail.v3_capture import initial_capture
 from tests.test_v3_capture import liquidity_document
 
 pytestmark = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
@@ -151,7 +153,7 @@ def _over_a_range(stored, block: int) -> dict[tuple[str, str], tuple]:
 def _on_dates(stored, block: int, numbers) -> dict[tuple[str, str], tuple]:
     found = {}
     for number in numbers:
-        sql, values = held_rows_to_sql(parse_query(query()), as_of=DAYS[number - 1], tickers=LISTED)
+        sql, values = held_rows_to_sql(parse_query(query()), as_of=DAYS[number - 1], tickers=LISTED, in_order=True)
         found.update({(day(number), row[0]): row[1:] for row in Local(stored, block).query(sql, values).result_rows})
     return found
 
@@ -227,3 +229,21 @@ def test_a_run_that_averages_sessions_is_the_same_read_by_month_or_per_date(stor
 def test_an_average_total_or_deviation_is_read_over_a_range(fn):
     assert why_range_can_differ(parse_query(query(where={
         "type": "gt", "left": ref("close"), "right": window(fn, ref("close"), 50)}))) is None
+
+
+@pytest.mark.parametrize("fn, plain", [("mean", "avgIf(s.close,"), ("sum", "sumIf(s.close,"), ("std", "stddevPopStableIf(s.close,")])
+def test_only_a_statement_asked_for_in_order_adds_in_order(fn, plain):
+    """A paper deployment refuses a capture whose statement changed, so the plain text stays."""
+    data = {"type": "query", "version": 3, "from": "screener",
+            "fields": {"ticker": ref("ticker"), "a": window(fn, ref("close"), 20)}}
+    in_order = 'ORDER BY "s"."date" ASC ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING'
+    default = compile_universe_query(data, DAYS[30])[1]
+    assert plain in default and in_order not in default
+    assert in_order in compile_universe_query(data, DAYS[30], in_order=True)[1]
+
+
+def test_a_paper_package_keeps_the_plain_statement():
+    document = liquidity_document()
+    document["universe"]["query"]["fields"]["a"] = window("mean", ref("close"), 20)
+    plain = compile_universe_query(document["universe"]["query"], DAYS[30], {"min_adv": 20e6})[1]
+    assert initial_capture(document, {})["query_sql_hash"] == "sha256:" + hashlib.sha256(plain.encode()).hexdigest()

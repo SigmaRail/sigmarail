@@ -113,7 +113,7 @@ class HistorySeries:
     read, which is the data date's ``session``. ``sessions`` resolves a node's ``sessions``
     to a whole number. ``computed`` maps :func:`history_key` of a nested history node to the
     column an earlier step computed it into. ``latest`` holds the keys of nodes that only the
-    data date's row reads.
+    data date's row reads. ``in_order`` adds a window's values oldest session first (``_IN_ORDER``).
     """
 
     stock: exp.Expression
@@ -123,6 +123,7 @@ class HistorySeries:
     sessions: Callable[[Node], int]
     computed: dict[str, exp.Expression] = field(default_factory=dict)
     latest: set[str] = field(default_factory=set)
+    in_order: bool = False
 
 
 def history_key(node: Node) -> str:
@@ -353,8 +354,10 @@ def _placed_rank(population: exp.Expression, window: Callable[..., exp.Expressio
 # which gives the same value on the data date's row.
 #
 # A ``mean``, ``sum`` or ``std`` adds floats, whose total depends on the order they are added in.
-# Both forms add the window's values one at a time, oldest session first, so they give the same
-# number to the last digit, whatever blocks ClickHouse reads the rows in (ADR 0158).
+# A backtest's statements ask for ``HistorySeries.in_order``: both forms then add the window's values
+# one at a time, oldest session first, so they give the same number to the last digit, whatever
+# blocks ClickHouse reads the rows in (ADR 0158). Every other statement keeps its text: a
+# paper deployment refuses a capture whose statement is not the one it was built with (ADR 0099).
 #
 # Measured (#182) on ClickHouse 26.5, 8,000 tickers with about 540 sessions read each: a flat
 # 504-session window takes 1.6 s; a nested node with a 500-session sliding frame takes 1.8 s in
@@ -452,12 +455,15 @@ def _lag(n: Lag, lo: _Lowering) -> exp.Expression:
     return frame.when(frame.enough(), value)
 
 
+# std is stddevPopStable (#182): stddevPop's single-pass formula gives tiny nonzero values, or
+# NaN from a negative variance, for a constant window; the stable form gives 0.
+_WINDOW_SQL = {"mean": "avg", "max": "max", "min": "min", "sum": "sum", "std": "stddevPopStable"}
+
 # ``avg`` and ``sum`` add a block's values several at a time, so their last digit changes with where
 # the blocks end. With the ``Array`` combinator, given each value as an array of one, they add one
 # value at a time. (``avgWeighted`` does too, but leaves out negative values, as of
 # ClickHouse 26.9.)
-# So does stddevPopStable, which std uses (#182) because stddevPop's single-pass
-# formula gives tiny nonzero values, or NaN from a negative variance, for a constant window.
+# So does stddevPopStable.
 _IN_ORDER: dict[str, Callable[[exp.Expression], tuple[str, list[exp.Expression]]]] = {
     "mean": lambda of: ("avgArray", [exp.Array(expressions=[of.copy()])]),
     "sum": lambda of: ("sumArray", [exp.Array(expressions=[of.copy()])]),
@@ -468,11 +474,11 @@ _IN_ORDER: dict[str, Callable[[exp.Expression], tuple[str, list[exp.Expression]]
 def _window(n: Window, lo: _Lowering) -> exp.Expression:
     frame = _Frame(n, lo)
     of = lo(n.of)
-    if n.fn in _IN_ORDER:
+    if frame.series.in_order and n.fn in _IN_ORDER:
         name, args = _IN_ORDER[n.fn](of)
         value = frame.agg(name, *args, in_order=True)
     else:
-        value = frame.agg(n.fn, of)  # max and min
+        value = frame.agg(_WINDOW_SQL[n.fn], of)
     return frame.when(frame.all_known(of), value)
 
 
