@@ -10,7 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 LINEAGE = json.loads((ROOT / "spec/lineage-manifest.json").read_text(encoding="utf-8"))
 ON_HOLD = {"screener_vcp_pivot_daily", "screener_core_daily", "screener_split_prices_daily",
-           "daily_total_return"}
+           "daily_total_return", "market_group_daily", "market_stock_daily", "market_leaders_daily"}
 EMPTY_SOURCE_FIXTURES = {"metrics", "sf2"}
 
 

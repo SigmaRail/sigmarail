@@ -106,7 +106,7 @@ export const SidebarExpandableItem = ({
               if (item.type === 'divider') {
                 return (
                   <div key={`divider-${index}`} className="mx-1.5 my-1.5">
-                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-500">
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-caution">
                       <Construction className="h-3.5 w-3.5" />
                       <span>{item.label}</span>
                     </div>
@@ -164,7 +164,7 @@ export const SidebarExpandableItem = ({
           if (item.type === 'divider') {
             return (
               <div key={`divider-${index}`} className="pl-11 pr-3 py-2 mt-1">
-                <div className="flex items-center gap-2 text-xs font-medium text-amber-600 dark:text-amber-500 mb-1.5">
+                <div className="flex items-center gap-2 text-xs font-medium text-caution mb-1.5">
                   <Construction className="h-3.5 w-3.5" />
                   <span>{item.label}</span>
                 </div>

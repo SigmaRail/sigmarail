@@ -26,7 +26,7 @@ export type HowToBeginProps = {
 
 // Every button is a 44px target, and a long label wraps instead of widening its card.
 const ACTION = "h-auto min-h-11 whitespace-normal";
-const SECTION_TITLE = "text-[16px] font-semibold text-ink";
+const SECTION_TITLE = "text-[16px] font-semibold text-heading";
 const BODY = "text-[14px] text-ink-muted [overflow-wrap:anywhere]";
 
 /**
@@ -39,7 +39,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
       <div className="mx-auto w-full max-w-7xl space-y-5 px-3 py-5 sm:px-6">
         <header className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-ink">
+            <h1 {...focusHome("page")} tabIndex={-1} className="min-w-0 text-[20px] font-semibold text-heading">
               How do you want to begin?
             </h1>
             <Button type="button" variant="outline" className={ACTION} onClick={onOpenSaved}>
@@ -90,7 +90,7 @@ export function HowToBegin({ examples, draft, onContinue, onOpenSaved, onRead, o
                 return (
                   <li key={example.id} className="min-w-0">
                     <Card className="flex h-full flex-col gap-3 px-4 py-3 shadow-none" data-testid={`example-${example.id}`}>
-                      <h3 className="text-[15px] font-semibold text-ink [overflow-wrap:anywhere]">{example.name}</h3>
+                      <h3 className="text-[15px] [overflow-wrap:anywhere] font-semibold text-heading">{example.name}</h3>
                       <p className={BODY}>{example.description}</p>
                       {facts ? (
                         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">

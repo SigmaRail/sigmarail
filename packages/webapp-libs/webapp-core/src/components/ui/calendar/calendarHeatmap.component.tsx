@@ -699,7 +699,7 @@ export function CalendarHeatmap({
               {daysInSelection} day{daysInSelection !== 1 ? 's' : ''} selected
             </span>
           ) : selected?.from && !selected?.to ? (
-            <span className="text-amber-600 dark:text-amber-400">
+            <span className="text-caution">
               Click to select end date
             </span>
           ) : (

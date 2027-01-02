@@ -539,6 +539,43 @@
       "schema_ref": "sigmarail-spec://v1/data/schema"
     },
     {
+      "dataset_id": "sigmarail.core.market_group_daily",
+      "table": "market_group_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.market_leaders_daily",
+      "table": "market_leaders_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
       "dataset_id": "sigmarail.core.market_regime_signals",
       "table": "market_regime_signals",
       "frequency": "unspecified",
@@ -570,6 +607,25 @@
         "sep",
         "sfp",
         "sp500",
+        "tickers"
+      ],
+      "schema_ref": "sigmarail-spec://v1/data/schema"
+    },
+    {
+      "dataset_id": "sigmarail.core.market_stock_daily",
+      "table": "market_stock_daily",
+      "frequency": "unspecified",
+      "entity_grain": [],
+      "time_key": "date",
+      "as_of_semantics": "unspecified",
+      "completion": "unspecified",
+      "source_ids": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
         "tickers"
       ],
       "schema_ref": "sigmarail-spec://v1/data/schema"

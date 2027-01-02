@@ -96,7 +96,7 @@ export function FieldDetailCard({
       <div className="flex items-start justify-between gap-2 border-b border-line px-3 py-2 flex-shrink-0 bg-surface">
         <div className="min-w-0">
           {/* The served title; the exact name is in the hover and under Details (#1004). */}
-          <h4 className="truncate text-[12px] font-bold text-ink" title={`Exact name: ${exactName}`}>
+          <h4 className="truncate text-[12px] font-semibold text-heading" title={`Exact name: ${exactName}`}>
             {servedLabel(screenFieldName([field], field.name))}
           </h4>
         </div>
@@ -132,7 +132,7 @@ export function FieldDetailCard({
                   className={cn(
                     "flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-medium border",
                     isWarning
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      ? "border-caution/40 bg-caution-soft text-caution"
                       : "border-line bg-surface-sunk text-ink-muted"
                   )}
                 >
@@ -177,24 +177,24 @@ export function FieldDetailCard({
               </summary>
               <div className="space-y-0.5 rounded border border-line bg-surface-sunk p-2 text-[9.5px] text-ink-muted">
                 <div className="flex justify-between gap-2">
-                  <span className="text-ink-muted/70">Exact name</span>
+                  <span className="text-ink-muted">Exact name</span>
                   <span className="font-mono font-semibold text-ink">{exactName}</span>
                 </div>
                 {field.type && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted/70">Type</span>
+                    <span className="text-ink-muted">Type</span>
                     <span className="truncate font-mono text-ink">{field.type}</span>
                   </div>
                 )}
                 {field.table && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted/70">Table</span>
+                    <span className="text-ink-muted">Table</span>
                     <span className="truncate font-mono text-ink">{field.table}</span>
                   </div>
                 )}
                 {field.sql_expr && (
                   <div className="flex justify-between gap-2">
-                    <span className="text-ink-muted/70">Expression</span>
+                    <span className="text-ink-muted">Expression</span>
                     <span className="truncate font-mono font-semibold text-accent">{field.sql_expr}</span>
                   </div>
                 )}
@@ -238,7 +238,7 @@ export function FieldDetailCard({
                           <span>{step}</span>
                         </Button>
                         {idx < lineageChain.length - 1 && (
-                          <span className="text-ink-muted/50 text-[9px]">-</span>
+                          <span className="text-ink-muted text-[9px]">-</span>
                         )}
                       </React.Fragment>
                     );

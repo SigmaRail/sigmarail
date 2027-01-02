@@ -174,7 +174,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
         <div>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+          <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Asset Traded Volume Treemap
           </h3>
           <p className="mt-0.5 text-[11px] text-ink-muted">
@@ -193,7 +193,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
             <span className="text-ink-faint">Net profit/loss: </span>
             <span
               className={`font-semibold ${
-                data.total_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                data.total_pnl >= 0 ? "text-positive" : "text-negative"
               }`}
             >
               {formatMoney(data.total_pnl, { sign: "always" })}
@@ -293,7 +293,7 @@ export function AssetAllocationTreemap({ runId }: { runId: string }) {
               </span>
               <span
                 className={`font-semibold ${
-                  hoveredSymbol.realized_pnl >= 0 ? "text-emerald-400" : "text-rose-400"
+                  hoveredSymbol.realized_pnl >= 0 ? "text-positive" : "text-negative"
                 }`}
               >
                 Profit: {formatMoney(hoveredSymbol.realized_pnl, { digits: 2, sign: "always" })}

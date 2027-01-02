@@ -28,8 +28,8 @@ describe.each(THEMES)('a switch that is off, in %s', (theme) => {
   });
 });
 
-it('measures the off track on a card at 4.74:1 in the light theme and 7.85:1 in the dark', () => {
+it('measures the off track on a card at 6.63:1 in the light theme and 9.22:1 in the dark', () => {
   const { track } = colors();
-  expect(tokenContrast(':root', track, 'card')).toBeCloseTo(4.74, 2);
-  expect(tokenContrast('.dark', track, 'card')).toBeCloseTo(7.85, 2);
+  expect(tokenContrast(':root', track, 'card')).toBeCloseTo(6.63, 2);
+  expect(tokenContrast('.dark', track, 'card')).toBeCloseTo(9.22, 2);
 });

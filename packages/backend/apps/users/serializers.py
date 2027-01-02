@@ -35,6 +35,10 @@ class UserProfileSerializer(serializers.ModelSerializer):
         choices=models.AppearanceChoices.choices,
         required=False,
     )
+    theme_preset = serializers.ChoiceField(
+        choices=models.ThemePresetChoices.choices,
+        required=False,
+    )
     chart_preferences = serializers.JSONField(required=False)
     watchlist_preferences = serializers.JSONField(required=False, allow_null=True)
     table_preferences = serializers.JSONField(required=False, allow_null=True)
@@ -51,6 +55,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "avatar",
             "language",
             "appearance",
+            "theme_preset",
             "chart_preferences",
             "watchlist_preferences",
             "table_preferences",

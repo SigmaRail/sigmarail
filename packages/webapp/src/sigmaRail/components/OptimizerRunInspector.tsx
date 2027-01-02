@@ -72,7 +72,7 @@ export function OptimizerRunInspector({
       <div className="flex items-start justify-between border-b border-line pb-2.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[13px] font-bold text-ink">Variant Diagnostics</span>
+            <span className="text-[13px] font-semibold text-heading">Variant Diagnostics</span>
             <IdBadge kind="backtest" id={runId} />
           </div>
           <div className="mt-1">
@@ -119,7 +119,7 @@ export function OptimizerRunInspector({
 
       {/* Parameter Set Pill Badges */}
       <div className="rounded border border-line bg-surface-sunk p-2.5">
-        <span className="block text-[9.5px] font-bold uppercase tracking-wider text-ink-faint">
+        <span className="block text-[12px] uppercase tracking-wider font-semibold text-heading">
           Evaluated Parameter Set:
         </span>
         <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[11px]">
@@ -135,19 +135,19 @@ export function OptimizerRunInspector({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Sharpe</span>
-          <span className="block text-[14px] font-bold text-emerald-400">
+          <span className="block text-[14px] font-bold text-ink">
             {formatNumber(metrics.sharpe, { digits: 2 })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Return</span>
-          <span className={`block text-[14px] font-bold ${metrics.total_return >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+          <span className={`block text-[14px] font-bold ${metrics.total_return >= 0 ? "text-positive" : "text-negative"}`}>
             {formatPercent(metrics.total_return, { sign: "always" })}
           </span>
         </div>
         <div className="rounded border border-line bg-surface-sunk p-2">
           <span className="block text-[9px] uppercase text-ink-faint">Max Drawdown</span>
-          <span className="block text-[14px] font-bold text-rose-400">
+          <span className="block text-[14px] font-bold text-negative">
             {formatPercent(metrics.max_drawdown == null ? null : Math.abs(metrics.max_drawdown))}
           </span>
         </div>
@@ -178,7 +178,7 @@ export function OptimizerRunInspector({
         {stability != null ? (
           <div className="rounded border border-line bg-surface-sunk p-2">
             <span className="block text-[9px] uppercase text-ink-faint">Stability</span>
-            <span className={`block text-[13px] font-bold ${isPlateau ? "text-emerald-400" : "text-amber-400"}`}>
+            <span className={`block text-[13px] font-bold ${isPlateau ? "text-positive" : "text-caution"}`}>
               {formatPercent(stability, { digits: 0 })} {isPlateau ? "🛡️" : "⚠️"}
             </span>
           </div>
@@ -188,7 +188,7 @@ export function OptimizerRunInspector({
       {/* Equity Curve */}
       <div className="space-y-1">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
+          <span className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Cumulative Equity Curve
           </span>
         </div>
@@ -202,7 +202,7 @@ export function OptimizerRunInspector({
 
       {/* Monthly Returns Heatmap */}
       <div className="space-y-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-ink-faint">
+        <span className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Monthly Returns Matrix
         </span>
         <MonthlyReturnsHeatmap

@@ -14728,6 +14728,584 @@
       "type": "Date"
     },
     {
+      "column": "average_return",
+      "description": "The day's plain average total return of the stocks that were in the group the session before, as a fraction. One stock's move counts as at most 30% up or down, and a stock without a known return is not counted.",
+      "id": "sigmarail.field.market_group_daily.average_return.average_return",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The day's plain average total return of the stocks that were in the group the session before, as a fraction. One stock's move counts as at most 30% up or down, and a stock without a known return is not counted.",
+        "id": "sigmarail.mart.market_group_daily.average_return",
+        "kind": "concept",
+        "title": "Average return for the day",
+        "unit": "fraction"
+      },
+      "name": "average_return",
+      "sql": "market_group_daily.average_return",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_group_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_group_daily.build_id",
+      "table": "market_group_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date",
+      "id": "sigmarail.field.market_group_daily.date.date",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Trading date",
+        "id": "sigmarail.mart.market_group_daily.date",
+        "kind": "concept",
+        "title": "Date",
+        "unit": "date"
+      },
+      "name": "date",
+      "sql": "market_group_daily.date",
+      "table": "market_group_daily",
+      "type": "Date"
+    },
+    {
+      "column": "group_name",
+      "description": "The sector or industry name, the size range by market value, or Broad market for the whole market. A stock with no known market value is in no size group.",
+      "id": "sigmarail.field.market_group_daily.group_name.group_name",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The sector or industry name, the size range by market value, or Broad market for the whole market. A stock with no known market value is in no size group.",
+        "id": "sigmarail.mart.market_group_daily.group_name",
+        "kind": "concept",
+        "title": "Group",
+        "unit": "text"
+      },
+      "name": "group_name",
+      "sql": "market_group_daily.group_name",
+      "table": "market_group_daily",
+      "type": "String"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.market_group_daily.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "market_group_daily.is_deleted",
+      "table": "market_group_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.market_group_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "market_group_daily.lastupdated",
+      "table": "market_group_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "level",
+      "description": "What the group is: market (every broad-market stock), sector, industry or size",
+      "id": "sigmarail.field.market_group_daily.level.level",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "What the group is: market (every broad-market stock), sector, industry or size",
+        "id": "sigmarail.mart.market_group_daily.level",
+        "kind": "concept",
+        "title": "Kind of group",
+        "unit": "text"
+      },
+      "name": "level",
+      "sql": "market_group_daily.level",
+      "table": "market_group_daily",
+      "type": "LowCardinality(String)"
+    },
+    {
+      "column": "member_count",
+      "description": "How many broad-market stocks are in the group on the session",
+      "id": "sigmarail.field.market_group_daily.member_count.member_count",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many broad-market stocks are in the group on the session",
+        "id": "sigmarail.mart.market_group_daily.member_count",
+        "kind": "concept",
+        "title": "Stocks in the group",
+        "unit": "count"
+      },
+      "name": "member_count",
+      "sql": "market_group_daily.member_count",
+      "table": "market_group_daily",
+      "type": "UInt32"
+    },
+    {
+      "column": "new_highs_52w",
+      "description": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+      "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+        "id": "sigmarail.mart.market_group_daily.new_highs_52w",
+        "kind": "concept",
+        "title": "New 52-week highs",
+        "unit": "count"
+      },
+      "name": "new_highs_52w",
+      "sql": "market_group_daily.new_highs_52w",
+      "table": "market_group_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "new_lows_52w",
+      "description": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+      "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+        "id": "sigmarail.mart.market_group_daily.new_lows_52w",
+        "kind": "concept",
+        "title": "New 52-week lows",
+        "unit": "count"
+      },
+      "name": "new_lows_52w",
+      "sql": "market_group_daily.new_lows_52w",
+      "table": "market_group_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "pct_above_ema21d",
+      "description": "Share of the group's stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+      "id": "sigmarail.field.market_group_daily.pct_above_ema21d.pct_above_ema21d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Share of the group's stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+        "id": "sigmarail.mart.market_group_daily.pct_above_ema21d",
+        "kind": "concept",
+        "title": "Share above the 21-day average",
+        "unit": "fraction"
+      },
+      "name": "pct_above_ema21d",
+      "sql": "market_group_daily.pct_above_ema21d",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "pct_above_sma200d",
+      "description": "Share of the group's stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+      "id": "sigmarail.field.market_group_daily.pct_above_sma200d.pct_above_sma200d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Share of the group's stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+        "id": "sigmarail.mart.market_group_daily.pct_above_sma200d",
+        "kind": "concept",
+        "title": "Share above the 200-day average",
+        "unit": "fraction"
+      },
+      "name": "pct_above_sma200d",
+      "sql": "market_group_daily.pct_above_sma200d",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "pct_above_sma50d",
+      "description": "Share of the group's stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+      "id": "sigmarail.field.market_group_daily.pct_above_sma50d.pct_above_sma50d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Share of the group's stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+        "id": "sigmarail.mart.market_group_daily.pct_above_sma50d",
+        "kind": "concept",
+        "title": "Share above the 50-day average",
+        "unit": "fraction"
+      },
+      "name": "pct_above_sma50d",
+      "sql": "market_group_daily.pct_above_sma50d",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rotation_change",
+      "description": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+      "id": "sigmarail.field.market_group_daily.rotation_change.rotation_change",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+        "id": "sigmarail.mart.market_group_daily.rotation_change",
+        "kind": "concept",
+        "title": "Rotation change over 10 sessions",
+        "unit": "percentage_points"
+      },
+      "name": "rotation_change",
+      "sql": "market_group_daily.rotation_change",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rotation_strength",
+      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+      "id": "sigmarail.field.market_group_daily.rotation_strength.rotation_strength",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+        "id": "sigmarail.mart.market_group_daily.rotation_strength",
+        "kind": "concept",
+        "title": "Rotation strength",
+        "unit": "percent"
+      },
+      "name": "rotation_strength",
+      "sql": "market_group_daily.rotation_strength",
+      "table": "market_group_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "below_sma50d",
+      "description": "How many leaders did not close above their 50-day average",
+      "id": "sigmarail.field.market_leaders_daily.below_sma50d.below_sma50d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many leaders did not close above their 50-day average",
+        "id": "sigmarail.mart.market_leaders_daily.below_sma50d",
+        "kind": "concept",
+        "title": "Leaders below their 50-day average",
+        "unit": "count"
+      },
+      "name": "below_sma50d",
+      "sql": "market_leaders_daily.below_sma50d",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_leaders_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_leaders_daily.build_id",
+      "table": "market_leaders_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date",
+      "id": "sigmarail.field.market_leaders_daily.date.date",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Trading date",
+        "id": "sigmarail.mart.market_leaders_daily.date",
+        "kind": "concept",
+        "title": "Date",
+        "unit": "date"
+      },
+      "name": "date",
+      "sql": "market_leaders_daily.date",
+      "table": "market_leaders_daily",
+      "type": "Date"
+    },
+    {
+      "column": "extended",
+      "description": "How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average",
+      "id": "sigmarail.field.market_leaders_daily.extended.extended",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average",
+        "id": "sigmarail.mart.market_leaders_daily.extended",
+        "kind": "concept",
+        "title": "Leaders extended",
+        "unit": "count"
+      },
+      "name": "extended",
+      "sql": "market_leaders_daily.extended",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "held_sma50d",
+      "description": "How many of the leaders of 20 sessions earlier closed above their 50-day average on this session, whether or not they still lead",
+      "id": "sigmarail.field.market_leaders_daily.held_sma50d.held_sma50d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many of the leaders of 20 sessions earlier closed above their 50-day average on this session, whether or not they still lead",
+        "id": "sigmarail.mart.market_leaders_daily.held_sma50d",
+        "kind": "concept",
+        "title": "Earlier leaders still above their 50-day average",
+        "unit": "count"
+      },
+      "name": "held_sma50d",
+      "sql": "market_leaders_daily.held_sma50d",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.market_leaders_daily.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "market_leaders_daily.is_deleted",
+      "table": "market_leaders_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.market_leaders_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "market_leaders_daily.lastupdated",
+      "table": "market_leaders_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "leaders",
+      "description": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
+      "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
+        "id": "sigmarail.mart.market_leaders_daily.leaders",
+        "kind": "concept",
+        "title": "Leading stocks",
+        "unit": "count"
+      },
+      "name": "leaders",
+      "sql": "market_leaders_daily.leaders",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "leaders_20d_ago",
+      "description": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
+      "id": "sigmarail.field.market_leaders_daily.leaders_20d_ago.leaders_20d_ago",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
+        "id": "sigmarail.mart.market_leaders_daily.leaders_20d_ago",
+        "kind": "concept",
+        "title": "Leaders 20 sessions earlier",
+        "unit": "count"
+      },
+      "name": "leaders_20d_ago",
+      "sql": "market_leaders_daily.leaders_20d_ago",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "near_ema21d",
+      "description": "How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it",
+      "id": "sigmarail.field.market_leaders_daily.near_ema21d.near_ema21d",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it",
+        "id": "sigmarail.mart.market_leaders_daily.near_ema21d",
+        "kind": "concept",
+        "title": "Leaders near their 21-day average",
+        "unit": "count"
+      },
+      "name": "near_ema21d",
+      "sql": "market_leaders_daily.near_ema21d",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
+      "column": "trending",
+      "description": "How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average",
+      "id": "sigmarail.field.market_leaders_daily.trending.trending",
+      "lineage_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average",
+        "id": "sigmarail.mart.market_leaders_daily.trending",
+        "kind": "concept",
+        "title": "Leaders trending",
+        "unit": "count"
+      },
+      "name": "trending",
+      "sql": "market_leaders_daily.trending",
+      "table": "market_leaders_daily",
+      "type": "Nullable(UInt32)"
+    },
+    {
       "column": "allocation_fraction",
       "description": "v3 weekly target allocation fraction (0..1) AFTER asymmetric hysteresis + true min-dwell",
       "id": "sigmarail.field.market_regime_signals.allocation_fraction.allocation_fraction",
@@ -16168,6 +16746,325 @@
       "sql": "market_regime_signals_daily.weekly_date",
       "table": "market_regime_signals_daily",
       "type": "Date"
+    },
+    {
+      "column": "above_sma50d",
+      "description": "Whether the stock closed above its 50-day average",
+      "id": "sigmarail.field.market_stock_daily.above_sma50d.above_sma50d",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Whether the stock closed above its 50-day average",
+        "id": "sigmarail.mart.market_stock_daily.above_sma50d",
+        "kind": "concept",
+        "title": "Above the 50-day average",
+        "unit": "bool"
+      },
+      "name": "above_sma50d",
+      "sql": "market_stock_daily.above_sma50d",
+      "table": "market_stock_daily",
+      "type": "Nullable(Bool)"
+    },
+    {
+      "column": "adv20_dollar",
+      "description": "Average daily dollar volume over the last 20 sessions, in dollars",
+      "id": "sigmarail.field.market_stock_daily.adv20_dollar.adv20_dollar",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Average daily dollar volume over the last 20 sessions, in dollars",
+        "id": "sigmarail.mart.market_stock_daily.adv20_dollar",
+        "kind": "concept",
+        "title": "Average daily dollar volume, 20 sessions",
+        "unit": "dollars"
+      },
+      "name": "adv20_dollar",
+      "sql": "market_stock_daily.adv20_dollar",
+      "table": "market_stock_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "build_id",
+      "description": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+      "id": "sigmarail.field.market_stock_daily.build_id.build_id",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "build_id",
+      "sql": "market_stock_daily.build_id",
+      "table": "market_stock_daily",
+      "type": "UInt64"
+    },
+    {
+      "column": "date",
+      "description": "Trading date on which the stock is in the broad market",
+      "id": "sigmarail.field.market_stock_daily.date.date",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Trading date on which the stock is in the broad market",
+        "id": "sigmarail.mart.market_stock_daily.date",
+        "kind": "concept",
+        "title": "Date",
+        "unit": "date"
+      },
+      "name": "date",
+      "sql": "market_stock_daily.date",
+      "table": "market_stock_daily",
+      "type": "Date"
+    },
+    {
+      "column": "ext21d_atr",
+      "description": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
+      "id": "sigmarail.field.market_stock_daily.ext21d_atr.ext21d_atr",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
+        "id": "sigmarail.mart.market_stock_daily.ext21d_atr",
+        "kind": "concept",
+        "title": "Distance from the 21-day average",
+        "unit": "atr"
+      },
+      "name": "ext21d_atr",
+      "sql": "market_stock_daily.ext21d_atr",
+      "table": "market_stock_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "industry",
+      "description": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
+      "id": "sigmarail.field.market_stock_daily.industry.industry",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
+        "id": "sigmarail.mart.market_stock_daily.industry",
+        "kind": "concept",
+        "title": "Industry",
+        "unit": "text"
+      },
+      "name": "industry",
+      "sql": "market_stock_daily.industry",
+      "table": "market_stock_daily",
+      "type": "Nullable(String)"
+    },
+    {
+      "column": "is_deleted",
+      "description": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+      "id": "sigmarail.field.market_stock_daily.is_deleted.is_deleted",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "is_deleted",
+      "sql": "market_stock_daily.is_deleted",
+      "table": "market_stock_daily",
+      "type": "UInt8"
+    },
+    {
+      "column": "lastupdated",
+      "description": "When the row was written; the version of the row",
+      "id": "sigmarail.field.market_stock_daily.lastupdated.lastupdated",
+      "lineage_roots": [],
+      "metadata": {},
+      "name": "lastupdated",
+      "sql": "market_stock_daily.lastupdated",
+      "table": "market_stock_daily",
+      "type": "DateTime('America/New_York')"
+    },
+    {
+      "column": "permaticker",
+      "description": "A number that identifies the security. It stays the same when the ticker changes.",
+      "id": "sigmarail.field.market_stock_daily.permaticker.permaticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "A number that identifies the security. It stays the same when the ticker changes.",
+        "id": "sigmarail.mart.market_stock_daily.permaticker",
+        "kind": "concept",
+        "title": "Security identifier",
+        "unit": "text"
+      },
+      "name": "permaticker",
+      "sql": "market_stock_daily.permaticker",
+      "table": "market_stock_daily",
+      "type": "String"
+    },
+    {
+      "column": "rotation_change",
+      "description": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+      "id": "sigmarail.field.market_stock_daily.rotation_change.rotation_change",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+        "id": "sigmarail.mart.market_stock_daily.rotation_change",
+        "kind": "concept",
+        "title": "Rotation change over 10 sessions",
+        "unit": "percentage_points"
+      },
+      "name": "rotation_change",
+      "sql": "market_stock_daily.rotation_change",
+      "table": "market_stock_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rotation_strength",
+      "description": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+      "id": "sigmarail.field.market_stock_daily.rotation_strength.rotation_strength",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+        "id": "sigmarail.mart.market_stock_daily.rotation_strength",
+        "kind": "concept",
+        "title": "Rotation strength",
+        "unit": "percent"
+      },
+      "name": "rotation_strength",
+      "sql": "market_stock_daily.rotation_strength",
+      "table": "market_stock_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "rs_rating",
+      "description": "Relative strength rating, 0 to 100: the stock's rank by price performance among all stocks and funds",
+      "id": "sigmarail.field.market_stock_daily.rs_rating.rs_rating",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "Relative strength rating, 0 to 100: the stock's rank by price performance among all stocks and funds",
+        "id": "sigmarail.mart.market_stock_daily.rs_rating",
+        "kind": "concept",
+        "title": "Relative strength rating",
+        "unit": "percentile"
+      },
+      "name": "rs_rating",
+      "sql": "market_stock_daily.rs_rating",
+      "table": "market_stock_daily",
+      "type": "Nullable(Float64)"
+    },
+    {
+      "column": "sector",
+      "description": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
+      "id": "sigmarail.field.market_stock_daily.sector.sector",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
+        "id": "sigmarail.mart.market_stock_daily.sector",
+        "kind": "concept",
+        "title": "Sector",
+        "unit": "text"
+      },
+      "name": "sector",
+      "sql": "market_stock_daily.sector",
+      "table": "market_stock_daily",
+      "type": "Nullable(String)"
+    },
+    {
+      "column": "ticker",
+      "description": "The security's current ticker, on every date",
+      "id": "sigmarail.field.market_stock_daily.ticker.ticker",
+      "lineage_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "metadata": {
+        "computability": "sigmarail_native",
+        "definition": "The security's current ticker, on every date",
+        "id": "sigmarail.mart.market_stock_daily.ticker",
+        "kind": "concept",
+        "title": "Ticker",
+        "unit": "text"
+      },
+      "name": "ticker",
+      "sql": "market_stock_daily.ticker",
+      "table": "market_stock_daily",
+      "type": "String"
     },
     {
       "column": "build_id",

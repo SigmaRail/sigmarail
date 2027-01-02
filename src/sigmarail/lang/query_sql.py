@@ -389,6 +389,7 @@ def _subquery(select: exp.Select) -> exp.Expression:
 
 def query_to_sql(
     query: Query, *, as_of: date, params: dict[str, Any] | None = None, warm_up_sessions: int = 0,
+    in_order: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Return ClickHouse SQL and its parameter values for ``query`` on session ``as_of``.
 
@@ -407,6 +408,9 @@ def query_to_sql(
     ``warm_up_sessions`` widens the warm-up window to hold at least that many sessions: a
     statement computing part of a larger query passes the larger query's
     :func:`history_reach`, so its values equal the larger query's.
+
+    ``in_order`` adds each window's values oldest session first, as a backtest's range statements
+    do, so the values equal theirs to the last digit (ADR 0158). It changes the statement's text.
     """
     params = dict(params or {})
     if query.from_ not in SOURCE_TABLES:
@@ -428,7 +432,7 @@ def query_to_sql(
 
     series: HistorySeries | None = None
     if history.nodes:
-        source, series, components = _history_source(query, history, column, bag, basis)
+        source, series, components = _history_source(query, history, column, bag, basis, in_order=in_order)
     else:
         source, components = spine_source(query, _roots(query), column=column, bag=bag, basis=basis, rows=_on_as_of)
 
@@ -464,6 +468,7 @@ HELD_TICKER = "_sigmarail_ticker"
 
 def held_rows_to_sql(
     query: Query, *, as_of: date, tickers: list[str], params: dict[str, Any] | None = None,
+    in_order: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """SQL for the query's fields of the listed tickers on ``as_of``, ranked against the population.
 
@@ -504,7 +509,7 @@ def held_rows_to_sql(
     if history.nodes:
         # ADR 0039 history fields: read each ticker's sessions as query_to_sql does, and also
         # the listed tickers, which may fail the parts of ``where`` that prune the read.
-        source, series, components = _history_source(query, history, column, bag, basis, also=held)
+        source, series, components = _history_source(query, history, column, bag, basis, also=held, in_order=in_order)
     else:
         source, components = spine_source(
             query, _roots(query), column=column, bag=bag, basis=basis, rows=_on_as_of, also=held.copy)
@@ -542,7 +547,7 @@ def held_rows_to_sql(
 
 def _history_source(
     query: Query, history: _History, column: Any, bag: SqlParams, basis: Any,
-    *, also: exp.Expression | None = None,
+    *, also: exp.Expression | None = None, in_order: bool = False,
 ) -> tuple[exp.Expression, HistorySeries, bool]:
     """The ticker sessions with every history node computed, as a subquery aliased ``s``.
 
@@ -586,7 +591,7 @@ def _history_source(
     source = _subquery(base.where(window))
 
     series = HistorySeries(stock=stock, date=day, session=col(SESSION_COLUMN), total=col(TOTAL_COLUMN),
-                           sessions=history.sessions, latest=history.latest)
+                           sessions=history.sessions, latest=history.latest, in_order=in_order)
     return history_layers(history, source, names, series, column, bag, basis), series, components
 
 

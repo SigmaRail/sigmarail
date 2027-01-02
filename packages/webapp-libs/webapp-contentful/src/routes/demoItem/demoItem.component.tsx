@@ -77,7 +77,7 @@ const NotConfiguredState: FC<{ listPath: string }> = ({ listPath }) => {
           </Link>
           <div className="flex items-center gap-2">
             <FileText className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Content Item" id="Contentful Item / Title" />
             </h1>
           </div>
@@ -143,7 +143,7 @@ const ErrorState: FC<ErrorStateProps> = ({ error, onRetry, listPath, isRefetchin
           </Link>
           <div className="flex items-center gap-2">
             <FileText className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Content Item" id="Contentful Item / Error Title" />
             </h1>
           </div>

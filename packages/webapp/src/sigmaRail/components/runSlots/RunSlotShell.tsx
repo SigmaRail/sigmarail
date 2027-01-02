@@ -103,7 +103,7 @@ export function SessionDetail({
       aria-label={`${slot} on ${formatDate(row.session)}`}
       className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px]"
     >
-      <h4 className="text-[12px] font-semibold text-ink">
+      <h4 className="text-[12px] font-semibold text-heading">
         {slot} on {formatDate(row.session)}
         {row.data_through ? <span className="font-normal text-ink-muted"> · data through {formatDate(row.data_through)}</span> : null}
       </h4>

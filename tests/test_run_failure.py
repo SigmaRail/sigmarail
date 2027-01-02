@@ -189,6 +189,15 @@ def test_each_failure_the_issue_found_has_a_reason_a_sentence_and_a_retry_answer
         assert reason["code"] in FAILURE_REASONS
 
 
+def test_a_session_record_too_large_to_store_is_said_in_the_engines_own_sentence():
+    sentence = ("This backtest was stopped after 2,410 of its 5,030 sessions because its session record would "
+                "reach about 417 MB, and SigmaRail stores up to 200 MB.")
+    next_step = "Shorten the date range or narrow the universe, then run it again."
+    reason = failure_reason("failed", f"lean exited rc=1: RuntimeError: {sentence} {next_step}")
+    assert (reason["code"], reason["sentence"], reason["next_step"], reason["retry_may_help"]) == (
+        "result_too_large", sentence, next_step, False)
+
+
 def test_the_details_keep_the_error_without_local_paths():
     reason = failure_reason("failed", PERSISTENCE_TRACEBACK)
     assert "Artifact too large (> 15000000 bytes)" in reason["details"]
@@ -235,6 +244,7 @@ def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
     """#1642: the errors a decision raises for its date's file, as LEAN's engine log records them."""
     from datetime import date
 
+    from sigmarail_lab.v3.run_requests import RunRequests
     from sigmarail_lab.v3.runtime import Capture, CaptureFileError
 
     path = tmp_path / "capture" / "2024-01-03.json"
@@ -244,7 +254,17 @@ def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
     with pytest.raises(CaptureFileError) as changed:
         capture.add_date_file(b"{}", data_date=date(2024, 1, 3), sha256="sha256:aa")
 
-    for error in (missing.value, changed.value):
+    # A request the worker didn't answer, or couldn't (ADR 0159 rule 8).
+    requests = RunRequests(tmp_path, b"", wait_seconds=0)
+    with pytest.raises(CaptureFileError) as late:
+        requests.files("2024-01-03", {"AAA"})
+    (tmp_path / "failed.json").write_text('{"request":2,"reason":"builtins.TimeoutError"}')
+    with pytest.raises(CaptureFileError) as failed:
+        requests.files("2024-01-03", {"AAA"})
+    with pytest.raises(CaptureFileError) as gone:
+        requests._read("request-0001/2024-01-03.json")
+
+    for error in (missing.value, changed.value, late.value, failed.value, gone.value):
         log = ("2026-12-28T10:00:00Z ERROR:: Extensions.SetRuntimeError(): Extensions.SetRuntimeError(): RuntimeError "
                "at 01/04/2024 14:00:00 UTC. Context: Scheduled event: 'SPY: EveryDay: SPY: 30 min before MarketOpen' "
                f"at 1/4/2024 2:00:00 PM Python.Runtime.PythonException: {error}")

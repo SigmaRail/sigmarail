@@ -62,7 +62,7 @@ export function PortfolioEditorView() {
     <div className="space-y-4">
       {/* Portfolio name */}
       <div className="rounded border border-line bg-surface px-3 py-3">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Portfolio</h3>
+        <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Portfolio</h3>
         <input
           value={portfolio.name}
           onChange={(e) => setPortfolio((p) => ({ ...p, name: e.target.value }))}
@@ -73,7 +73,7 @@ export function PortfolioEditorView() {
       {/* Legs */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+          <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Legs ({portfolio.legs.length})
           </h3>
           <button
@@ -107,7 +107,7 @@ export function PortfolioEditorView() {
 
       {/* Allocation policy */}
       <div className="rounded border border-line bg-surface px-3 py-3">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Allocation</h3>
+        <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Allocation</h3>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {BASE_OPTIONS.map((b) => (
             <button

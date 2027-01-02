@@ -17,7 +17,7 @@ export function Part({ title, description, quiet = false, testId, heading, child
   return (
     <Card data-testid={testId} className={`overflow-hidden p-0 shadow-none ${quiet ? "opacity-70" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-1.5 border-b px-3 py-1">
-        <h3 ref={heading} tabIndex={heading ? -1 : undefined} data-testid={heading ? "opened-heading" : undefined} className="text-[13px] font-semibold outline-none">
+        <h3 ref={heading} tabIndex={heading ? -1 : undefined} data-testid={heading ? "opened-heading" : undefined} className="text-[13px] outline-none font-semibold text-heading">
           {title}
         </h3>
         {description ? <About what={title}>{description}</About> : null}
@@ -30,7 +30,7 @@ export function Part({ title, description, quiet = false, testId, heading, child
 /** A part with one sentence and nothing else to show: a line, not a card. */
 export const PartLine = ({ title, testId, children }: { title: string; testId: string; children: ReactNode }) => (
   <div data-testid={testId} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[12px]">
-    <h3 className="font-semibold text-ink">{title}</h3>
+    <h3 className="font-semibold text-heading">{title}</h3>
     {children}
   </div>
 );

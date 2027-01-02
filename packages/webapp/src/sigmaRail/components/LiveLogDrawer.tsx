@@ -66,7 +66,7 @@ export function LiveLogDrawer({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 aria-hidden="true"
-                className={isLive ? "h-2.5 w-2.5 rounded-full bg-emerald-500" : "h-2.5 w-2.5 rounded-full bg-muted-foreground"}
+                className={isLive ? "h-2.5 w-2.5 rounded-full bg-positive" : "h-2.5 w-2.5 rounded-full bg-muted-foreground"}
               />
               <DialogTitle className="text-sm font-semibold">Execution log</DialogTitle>
               <IdBadge kind="backtest" id={jobId} />

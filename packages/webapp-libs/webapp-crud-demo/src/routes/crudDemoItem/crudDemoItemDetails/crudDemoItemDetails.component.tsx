@@ -103,7 +103,7 @@ export const CrudDemoItemDetails = () => {
           </Link>
           <div className="flex items-center gap-2">
             <Database className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">{itemData.name}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{itemData.name}</h1>
           </div>
           <Paragraph className="text-lg text-muted-foreground">
             <FormattedMessage defaultMessage="View item details" id="CrudDemoItemDetails / Description" />

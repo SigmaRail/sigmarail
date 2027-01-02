@@ -537,7 +537,7 @@ export function FieldBrowserModal({
             <span className="flex h-6 w-6 items-center justify-center rounded bg-accent/15 text-accent text-xs font-bold">
               {purpose === "filter" ? "ƒ" : purpose === "sort" ? "⇅" : purpose === "number" ? "Σ" : "ℹ"}
             </span>
-            <DialogTitle className="max-w-full truncate text-sm font-bold text-ink">{title ?? "Field & Expression Browser"}</DialogTitle>
+            <DialogTitle className="max-w-full truncate text-sm">{title ?? "Field & Expression Browser"}</DialogTitle>
             {purposeLabel && (
               <span className="rounded-full bg-accent/10 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-accent">
                 {purposeLabel}
@@ -565,7 +565,7 @@ export function FieldBrowserModal({
                 <span
                   className={cn(
                     "rounded px-1.5 py-0.5 font-mono text-[9.5px] font-bold",
-                    freeValidation.valid ? "bg-emerald-500/10 text-emerald-500" : "bg-amber-500/10 text-amber-500",
+                    freeValidation.valid ? "bg-positive-soft text-positive" : "bg-caution-soft text-caution",
                   )}
                 >
                   {freeValidation.valid ? "✓ valid" : "incomplete"}
@@ -639,9 +639,9 @@ export function FieldBrowserModal({
             </div>
 
             {freeError ? (
-              <p className="mt-1 text-[10px] font-semibold text-rose-500">{freeError}</p>
+              <p className="mt-1 text-[10px] font-semibold text-negative">{freeError}</p>
             ) : freeText.trim() && !freeValidation.valid ? (
-              <p className="mt-1 text-[10px] text-amber-500">{freeValidation.error || "Incomplete expression"}</p>
+              <p className="mt-1 text-[10px] text-caution">{freeValidation.error || "Incomplete expression"}</p>
             ) : null}
 
             {/* Default join operator + quick-insert chips */}
@@ -939,7 +939,7 @@ export function FieldBrowserModal({
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {/* Add/Edit Form */}
             <div className="border border-line/60 rounded-lg p-4 space-y-3">
-              <h4 className="text-[11px] font-bold text-ink">{editingRecipe ? "Edit Expression" : "Add New Expression"}</h4>
+              <h4 className="text-[12px] font-semibold text-heading">{editingRecipe ? "Edit Expression" : "Add New Expression"}</h4>
               <div className="space-y-2">
                 <div>
                   <label className="block text-[10px] font-bold text-ink-muted mb-1">Label</label>
@@ -1052,7 +1052,7 @@ export function FieldBrowserModal({
 
             {/* Presets List */}
             <div className="space-y-2">
-              <h4 className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">Your Expressions</h4>
+              <h4 className="text-[12px] uppercase tracking-wider font-semibold text-heading">Your Expressions</h4>
               <div className="divide-y divide-line/40">
                 {availableRecipes.map((r) => {
                   const isStaticRecipe = staticRecipeIds.has(r.id);

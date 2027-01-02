@@ -106,6 +106,14 @@ class AppearanceChoices(models.TextChoices):
     SYSTEM = "system", "System"
 
 
+class ThemePresetChoices(models.TextChoices):
+    OCEAN = "ocean", "Ocean"
+    FOREST = "forest", "Forest"
+    PLUM = "plum", "Plum"
+    COPPER = "copper", "Copper"
+    NEUTRAL = "neutral", "Neutral"
+
+
 class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     first_name = models.CharField(max_length=40, blank=True, default="")
@@ -121,6 +129,12 @@ class UserProfile(models.Model):
         choices=AppearanceChoices.choices,
         default=AppearanceChoices.SYSTEM,
         help_text="User's preferred color appearance across devices",
+    )
+    theme_preset = models.CharField(
+        max_length=10,
+        choices=ThemePresetChoices.choices,
+        default=ThemePresetChoices.OCEAN,
+        help_text="User's preferred colour theme across devices",
     )
     chart_preferences = models.JSONField(
         default=dict,

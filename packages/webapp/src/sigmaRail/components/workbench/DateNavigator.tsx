@@ -169,7 +169,7 @@ export function DateNavigator({
           >
             <div className="mb-3 flex items-start justify-between gap-2 border-b pb-2">
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold">As-of date</h3>
+                <h3 className="text-sm font-semibold text-heading">As-of date</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {availableDates.length} trading sessions
                   {oldestDate && latestDate ? ` · ${formatDate(oldestDate)} to ${formatDate(latestDate)}` : ""}

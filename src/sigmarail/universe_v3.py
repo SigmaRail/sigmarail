@@ -27,7 +27,7 @@ from sigmarail_spec.lang import (
 from sigmarail.lang.query_range_sql import (
     HELD_DATE,
     held_rows_range_to_sql,
-    query_range_to_sql,
+    query_range_rows_to_sql,
     why_range_can_differ,
 )
 from sigmarail.lang.query_sql import HELD_TICKER, held_rows_to_sql, query_to_sql
@@ -88,12 +88,16 @@ def _checked_query(query_json: dict[str, Any] | Query, params: dict[str, Any]) -
 
 def compile_universe_query(
     query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None,
+    *, in_order: bool = False,
 ) -> tuple[Query, str, dict[str, Any]]:
-    """Validate ``query_json`` and return the query, its SQL and the SQL parameters."""
+    """Validate ``query_json`` and return the query, its SQL and the SQL parameters.
+
+    ``in_order`` is for a backtest's reads: see :func:`sigmarail.lang.query_sql.query_to_sql`.
+    """
     params = dict(params or {})
     query = _checked_query(query_json, params)
     try:
-        sql, values = query_to_sql(query, as_of=_as_date(as_of), params=params)
+        sql, values = query_to_sql(query, as_of=_as_date(as_of), params=params, in_order=in_order)
     except SqlLoweringError as exc:
         raise UniverseQueryError([{"code": "not_compilable", "path": "$", "message": str(exc)}]) from exc
     return query, sql, values
@@ -142,9 +146,10 @@ def _rows(query: Query, params: dict[str, Any] | None, result: Any,
 
 def execute_universe_query(
     query_json: dict[str, Any] | Query, as_of: date | str, params: dict[str, Any] | None = None, client=None,
+    *, in_order: bool = False,
 ) -> dict[str, Any]:
     """Validate, run and return ``{"rows": [...], "sql_hash": "sha256:..."}``."""
-    query, sql, values = compile_universe_query(query_json, as_of, params)
+    query, sql, values = compile_universe_query(query_json, as_of, params, in_order=in_order)
     if client is None:
         from sigmarail.database import get_client
 
@@ -155,7 +160,7 @@ def execute_universe_query(
 
 def run_held_rows_query(
     query_json: dict[str, Any] | Query, as_of: date | str, tickers: list[str],
-    params: dict[str, Any] | None = None, client=None,
+    params: dict[str, Any] | None = None, client=None, *, in_order: bool = False,
 ) -> list[dict[str, Any]]:
     """The query's fields for ``tickers`` on ``as_of``, ranked against the Universe population.
 
@@ -167,7 +172,8 @@ def run_held_rows_query(
     if not tickers:
         return []
     try:
-        sql, values = held_rows_to_sql(query, as_of=_as_date(as_of), tickers=list(tickers), params=params)
+        sql, values = held_rows_to_sql(query, as_of=_as_date(as_of), tickers=list(tickers), params=params,
+                                       in_order=in_order)
     except SqlLoweringError as exc:
         raise UniverseQueryError([{"code": "not_compilable", "path": "$", "message": str(exc)}]) from exc
     if client is None:
@@ -190,7 +196,7 @@ def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] 
         return reason
     day = date(2000, 1, 3)  # the statements' text doesn't depend on the dates
     try:
-        query_range_to_sql(query, start=day, end=day, params=params)
+        query_range_rows_to_sql(query, start=day, end=day, params=params)
         held_rows_range_to_sql(query, start=day, end=day, tickers=["A"], params=params)
     except SqlLoweringError as exc:
         return str(exc)
@@ -200,17 +206,18 @@ def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] 
 def run_universe_range(
     query_json: dict[str, Any] | Query, start: date | str, end: date | str, params: dict[str, Any] | None = None,
     *, client: Any,
-) -> dict[str, list[str]]:
-    """``{date: tickers}``: the Universe of every session in ``[start, end]``, each in query order.
+) -> dict[str, list[tuple[str, dict[str, Any]]]]:
+    """``{date: [(ticker, row), ...]}``: the Universe of every session in ``[start, end]``.
 
-    On every date the tickers are those :func:`run_universe_query` returns. A date with none is absent.
+    On every date the rows, and their order, are those :func:`execute_universe_query` returns with ``in_order``. A date
+    with none is absent.
     """
     params = dict(params or {})
     query = _checked_query(query_json, params)
-    sql, values = query_range_to_sql(query, start=_as_date(start), end=_as_date(end), params=params)
-    found: dict[str, list[str]] = {}
-    for day, ticker, _position in client.query(sql, parameters=values).result_rows:
-        found.setdefault(str(day), []).append(str(ticker))
+    sql, values = query_range_rows_to_sql(query, start=_as_date(start), end=_as_date(end), params=params)
+    found: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for row in _rows(query, params, client.query(sql, parameters=values), keys=(HELD_DATE, HELD_TICKER)):
+        found.setdefault(str(row.pop(HELD_DATE)), []).append((str(row.pop(HELD_TICKER)), row))
     return found
 
 
@@ -220,8 +227,8 @@ def run_held_rows_range(
 ) -> dict[str, dict[str, dict[str, Any]]]:
     """``{date: {ticker: row}}``: the query's fields for ``tickers`` on every session in ``[start, end]``.
 
-    On every date the rows are those :func:`run_held_rows_query` returns, and a listed ticker that
-    is in the Universe has the row :func:`run_universe_query` returns.
+    On every date the rows are those :func:`run_held_rows_query` returns with ``in_order``, and a
+    listed ticker that is in the Universe has the row :func:`run_universe_range` returns.
     """
     params = dict(params or {})
     query = _checked_query(query_json, params)

@@ -18,6 +18,9 @@
     "sector_factor_residuals_daily",
     "ticker_rvab_daily",
     "market_context_daily",
+    "market_group_daily",
+    "market_stock_daily",
+    "market_leaders_daily",
     "regime_signals_canonical",
     "symbol_technical_features_daily"
   ],
@@ -274,7 +277,10 @@
     "214-schema-screener_core_daily.sql",
     "215-schema-screener_split_prices_daily.sql",
     "216-schema-checked_actions.sql",
-    "217-schema-daily_total_return.sql"
+    "217-schema-daily_total_return.sql",
+    "218-schema-market_group_daily.sql",
+    "219-schema-market_stock_daily.sql",
+    "220-schema-market_leaders_daily.sql"
   ],
   "source_metadata_check": "Every included transform COMMENT source list matches physical SQL table references; unresolved relations block manifest generation.",
   "support_views": [
@@ -11217,6 +11223,444 @@
       "columns": [
         {
           "classification": "sharadar_derived",
+          "comment": "What the group is: market (every broad-market stock), sector, industry or size",
+          "id": "sigmarail.field.market_group_daily.level.level",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "level",
+          "type": "LowCardinality(String)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The sector or industry name, the size range by market value, or Broad market for the whole market. A stock with no known market value is in no size group.",
+          "id": "sigmarail.field.market_group_daily.group_name.group_name",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "group_name",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date",
+          "id": "sigmarail.field.market_group_daily.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many broad-market stocks are in the group on the session",
+          "id": "sigmarail.field.market_group_daily.member_count.member_count",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "member_count",
+          "type": "UInt32"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Share of the group's stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+          "id": "sigmarail.field.market_group_daily.pct_above_ema21d.pct_above_ema21d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "pct_above_ema21d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Share of the group's stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+          "id": "sigmarail.field.market_group_daily.pct_above_sma50d.pct_above_sma50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "pct_above_sma50d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Share of the group's stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.",
+          "id": "sigmarail.field.market_group_daily.pct_above_sma200d.pct_above_sma200d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "pct_above_sma200d",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+          "id": "sigmarail.field.market_group_daily.new_highs_52w.new_highs_52w",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "new_highs_52w",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.",
+          "id": "sigmarail.field.market_group_daily.new_lows_52w.new_lows_52w",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "new_lows_52w",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The day's plain average total return of the stocks that were in the group the session before, as a fraction. One stock's move counts as at most 30% up or down, and a stock without a known return is not counted.",
+          "id": "sigmarail.field.market_group_daily.average_return.average_return",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "average_return",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+          "id": "sigmarail.field.market_group_daily.rotation_strength.rotation_strength",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "rotation_strength",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+          "id": "sigmarail.field.market_group_daily.rotation_change.rotation_change",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "rotation_change",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "When the row was written; the version of the row",
+          "id": "sigmarail.field.market_group_daily.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_group_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+          "id": "sigmarail.field.market_group_daily.is_deleted.is_deleted",
+          "lineage_method": "1 on the marker that hides a key the transform no longer returns (#1682)",
+          "lineage_roots": [],
+          "name": "is_deleted",
+          "type": "UInt8"
+        }
+      ],
+      "direct_inputs": [
+        "broad_market_constituents",
+        "tickers",
+        "security_type_map",
+        "actions",
+        "screener_core_daily",
+        "screener_split_prices_daily",
+        "daily_total_return"
+      ],
+      "kind": "derived",
+      "name": "market_group_daily",
+      "schema_file": "src/sigmarail/sql/schema/218-schema-market_group_daily.sql",
+      "sharadar_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.market_group_daily"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date",
+          "id": "sigmarail.field.market_leaders_daily.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many broad-market stocks lead: a relative strength rating of 90 or more and an average of at least $100 million traded a day. A stock whose place against its averages is unknown is not counted. Unknown when no stock's rating, dollar volume or place against its averages is known.",
+          "id": "sigmarail.field.market_leaders_daily.leaders.leaders",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "leaders",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many leaders did not close above their 50-day average",
+          "id": "sigmarail.field.market_leaders_daily.below_sma50d.below_sma50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "below_sma50d",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many leaders closed above their 50-day average and no more than 1 average true range above their 21-day exponential average, or under it",
+          "id": "sigmarail.field.market_leaders_daily.near_ema21d.near_ema21d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "near_ema21d",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many leaders closed above their 50-day average and more than 1, up to 3, average true ranges above their 21-day exponential average",
+          "id": "sigmarail.field.market_leaders_daily.trending.trending",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "trending",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many leaders closed above their 50-day average and more than 3 average true ranges above their 21-day exponential average",
+          "id": "sigmarail.field.market_leaders_daily.extended.extended",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "extended",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many stocks led 20 sessions earlier. A stock whose 50-day average is unknown now is not counted. Unknown when there is no session 20 earlier, or when that session's leaders are unknown.",
+          "id": "sigmarail.field.market_leaders_daily.leaders_20d_ago.leaders_20d_ago",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "leaders_20d_ago",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How many of the leaders of 20 sessions earlier closed above their 50-day average on this session, whether or not they still lead",
+          "id": "sigmarail.field.market_leaders_daily.held_sma50d.held_sma50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "held_sma50d",
+          "type": "Nullable(UInt32)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "When the row was written; the version of the row",
+          "id": "sigmarail.field.market_leaders_daily.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_leaders_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+          "id": "sigmarail.field.market_leaders_daily.is_deleted.is_deleted",
+          "lineage_method": "1 on the marker that hides a key the transform no longer returns (#1682)",
+          "lineage_roots": [],
+          "name": "is_deleted",
+          "type": "UInt8"
+        }
+      ],
+      "direct_inputs": [
+        "broad_market_constituents",
+        "tickers",
+        "security_type_map",
+        "actions",
+        "screener_core_daily",
+        "screener_split_prices_daily"
+      ],
+      "kind": "derived",
+      "name": "market_leaders_daily",
+      "schema_file": "src/sigmarail/sql/schema/220-schema-market_leaders_daily.sql",
+      "sharadar_roots": [
+        "actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.market_leaders_daily"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
           "comment": "ISO week start (Monday); closed weeks only",
           "id": "sigmarail.field.market_regime_signals.date.date",
           "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
@@ -12228,6 +12672,247 @@
         "tickers"
       ],
       "transform_id": "sigmarail.transform.market_regime_signals_daily"
+    },
+    {
+      "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",
+      "columns": [
+        {
+          "classification": "sharadar_derived",
+          "comment": "A number that identifies the security. It stays the same when the ticker changes.",
+          "id": "sigmarail.field.market_stock_daily.permaticker.permaticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "permaticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Trading date on which the stock is in the broad market",
+          "id": "sigmarail.field.market_stock_daily.date.date",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "date",
+          "type": "Date"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The security's current ticker, on every date",
+          "id": "sigmarail.field.market_stock_daily.ticker.ticker",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ticker",
+          "type": "String"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The stock's sector as classified on that date. On past dates this is mostly the label given later.",
+          "id": "sigmarail.field.market_stock_daily.sector.sector",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "sector",
+          "type": "Nullable(String)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The stock's industry as classified on that date. On past dates this is mostly the label given later.",
+          "id": "sigmarail.field.market_stock_daily.industry.industry",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "industry",
+          "type": "Nullable(String)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.",
+          "id": "sigmarail.field.market_stock_daily.rotation_strength.rotation_strength",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "rotation_strength",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.",
+          "id": "sigmarail.field.market_stock_daily.rotation_change.rotation_change",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "rotation_change",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Relative strength rating, 0 to 100: the stock's rank by price performance among all stocks and funds",
+          "id": "sigmarail.field.market_stock_daily.rs_rating.rs_rating",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "rs_rating",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Average daily dollar volume over the last 20 sessions, in dollars",
+          "id": "sigmarail.field.market_stock_daily.adv20_dollar.adv20_dollar",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "adv20_dollar",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.",
+          "id": "sigmarail.field.market_stock_daily.ext21d_atr.ext21d_atr",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "ext21d_atr",
+          "type": "Nullable(Float64)"
+        },
+        {
+          "classification": "sharadar_derived",
+          "comment": "Whether the stock closed above its 50-day average",
+          "id": "sigmarail.field.market_stock_daily.above_sma50d.above_sma50d",
+          "lineage_method": "transitive SQL table-input closure; exact expression-level source columns are not asserted",
+          "lineage_roots": [
+            "actions",
+            "checked_actions",
+            "daily",
+            "security_type_map",
+            "sep",
+            "sfp",
+            "tickers"
+          ],
+          "name": "above_sma50d",
+          "type": "Nullable(Bool)"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "When the row was written; the version of the row",
+          "id": "sigmarail.field.market_stock_daily.lastupdated.lastupdated",
+          "lineage_method": "generated by the transform at load time",
+          "lineage_roots": [],
+          "name": "lastupdated",
+          "type": "DateTime('America/New_York')"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "Populate run that wrote the row (ADR 0068 rule 10); 0 for a row written outside the populate",
+          "id": "sigmarail.field.market_stock_daily.build_id.build_id",
+          "lineage_method": "written by the populate run that inserted the row (ADR 0068 rule 10)",
+          "lineage_roots": [],
+          "name": "build_id",
+          "type": "UInt64"
+        },
+        {
+          "classification": "operational_metadata",
+          "comment": "1 for a marker: the key no longer has a row. A read with FINAL leaves markers out",
+          "id": "sigmarail.field.market_stock_daily.is_deleted.is_deleted",
+          "lineage_method": "1 on the marker that hides a key the transform no longer returns (#1682)",
+          "lineage_roots": [],
+          "name": "is_deleted",
+          "type": "UInt8"
+        }
+      ],
+      "direct_inputs": [
+        "broad_market_constituents",
+        "tickers",
+        "security_type_map",
+        "actions",
+        "screener_core_daily",
+        "screener_split_prices_daily",
+        "daily_total_return"
+      ],
+      "kind": "derived",
+      "name": "market_stock_daily",
+      "schema_file": "src/sigmarail/sql/schema/219-schema-market_stock_daily.sql",
+      "sharadar_roots": [
+        "actions",
+        "checked_actions",
+        "daily",
+        "security_type_map",
+        "sep",
+        "sfp",
+        "tickers"
+      ],
+      "transform_id": "sigmarail.transform.market_stock_daily"
     },
     {
       "column_lineage_basis": "Each column records the table-level source roots of its defining table or transform. Exact expression-level source-column mapping is not asserted.",

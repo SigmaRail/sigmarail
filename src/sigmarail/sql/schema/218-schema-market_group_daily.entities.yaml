@@ -1,0 +1,111 @@
+version: 1
+source: 218-schema-market_group_daily.sql
+entities:
+- id: sigmarail.mart.market_group_daily.level
+  kind: concept
+  title: Kind of group
+  unit: text
+  definition: 'What the group is: market (every broad-market stock), sector, industry or size'
+  binds:
+    column: level
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.group_name
+  kind: concept
+  title: Group
+  unit: text
+  definition: The sector or industry name, the size range by market value, or Broad market for the whole market. A stock with no known market value is in no size group.
+  binds:
+    column: group_name
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.date
+  kind: concept
+  title: Date
+  unit: date
+  definition: Trading date
+  binds:
+    column: date
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.member_count
+  kind: concept
+  title: Stocks in the group
+  unit: count
+  definition: How many broad-market stocks are in the group on the session
+  binds:
+    column: member_count
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.pct_above_ema21d
+  kind: concept
+  title: Share above the 21-day average
+  unit: fraction
+  definition: Share of the group's stocks that closed above their 21-day exponential average, as a fraction (0.4 = 40%). A stock without the average is not counted.
+  binds:
+    column: pct_above_ema21d
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.pct_above_sma50d
+  kind: concept
+  title: Share above the 50-day average
+  unit: fraction
+  definition: Share of the group's stocks that closed above their 50-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.
+  binds:
+    column: pct_above_sma50d
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.pct_above_sma200d
+  kind: concept
+  title: Share above the 200-day average
+  unit: fraction
+  definition: Share of the group's stocks that closed above their 200-day average, as a fraction (0.4 = 40%). A stock without the average is not counted.
+  binds:
+    column: pct_above_sma200d
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.new_highs_52w
+  kind: concept
+  title: New 52-week highs
+  unit: count
+  definition: How many of the group's stocks traded at or above their highest high of the last 252 trading days, the session included. Unknown when it is known for none of them.
+  binds:
+    column: new_highs_52w
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.new_lows_52w
+  kind: concept
+  title: New 52-week lows
+  unit: count
+  definition: How many of the group's stocks traded at or below their lowest low of the last 252 trading days, the session included. Unknown when it is known for none of them.
+  binds:
+    column: new_lows_52w
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.average_return
+  kind: concept
+  title: Average return for the day
+  unit: fraction
+  definition: The day's plain average total return of the stocks that were in the group the session before, as a fraction. One stock's move counts as at most 30% up or down, and a stock without a known return is not counted.
+  binds:
+    column: average_return
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.rotation_strength
+  kind: concept
+  title: Rotation strength
+  unit: percent
+  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the group has lately been beating the market. Unknown when a return in those 50 sessions is unknown.
+  binds:
+    column: rotation_strength
+    table: market_group_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_group_daily.rotation_change
+  kind: concept
+  title: Rotation change over 10 sessions
+  unit: percentage_points
+  definition: The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.
+  binds:
+    column: rotation_change
+    table: market_group_daily
+  computability: sigmarail_native

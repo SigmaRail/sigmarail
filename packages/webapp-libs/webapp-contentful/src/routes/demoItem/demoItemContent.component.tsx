@@ -62,7 +62,7 @@ export const DemoItemContent: FC<DemoItemContentProps> = ({ data, routesConfig }
           </Link>
           <div className="flex items-center gap-2">
             <FileText className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">{item.title}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{item.title}</h1>
           </div>
           <Paragraph className="text-lg text-muted-foreground">
             <FormattedMessage

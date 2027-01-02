@@ -36,7 +36,7 @@ import { LearnSurface } from "./learn/LearnSurface";
 import { learnContentFromSpec, specTeachingFromAuthoring } from "./learn/specContent";
 import { EXAMPLE_WALK_STRATEGY, deployTours, exampleWalkTours } from "./learn/tours";
 import { useCommonQuery } from "@sb/webapp-api-client/providers";
-import { backtestRunPath, chartSearch, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, movedPath, tabForPath, TAB_PATHS } from "./routes";
+import { backtestRunPath, chartSearch, marketPath, marketSectionFromPath, stockChartPath, stockFromPath, type ChartOrigin, stockPath, strategyIrIdFromPath, strategyPath, movedPath, tabForPath, TAB_PATHS } from "./routes";
 import { buildScreenerSearch, readScreenerState } from "./lib/screenerUrl";
 import { isScreenQuery } from "./components/strategyV3/screenDocument";
 import { useUnsavedDraftQuestion, type DraftAnswer } from "./components/strategyV3/useUnsavedDraftQuestion";
@@ -1243,6 +1243,9 @@ function SigmaRailAppContent() {
           asOf={asOf}
           availableDates={datesDesc}
           onSelectDate={(d) => setAsOf(d)}
+          section={marketSectionFromPath(location.pathname)}
+          onSelectSection={(s) => navigate(withLocalePath(generateLocalePath, marketPath(s)))}
+          onOpenStock={(t) => navigate(withLocalePath(generateLocalePath, stockChartPath(t, { asOf })))}
         />
       ) : activeTab === "monitor" || activeTab === "accounts" ? (
         <DashboardView page={activeTab === "accounts" ? "accounts" : "dashboard"} asOf={asOf} onModeChange={(m) => handleTabChange(m as WorkbenchTab)} />

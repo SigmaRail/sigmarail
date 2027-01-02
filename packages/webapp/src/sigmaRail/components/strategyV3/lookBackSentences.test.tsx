@@ -335,7 +335,7 @@ describe("one look (#1385)", () => {
     open({ [place]: "refused" });
     await says(place);
     const sentence = [placeOf(place), ...placeOf(place).querySelectorAll("*")].filter((el) => el.textContent === SENTENCES[place]).pop();
-    expect(sentence?.closest(".border-l-amber-700")).toHaveClass(...PROBLEM_LOOK.split(" "));
+    expect(sentence?.closest(".border-l-caution")).toHaveClass(...PROBLEM_LOOK.split(" "));
   });
 });
 

@@ -670,7 +670,7 @@ const RoleEditorDialog = ({
           <div className="p-6 space-y-6">
             {/* Role Details Section */}
             <div className="space-y-4">
-              <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+              <h3 className="text-sm font-semibold text-heading uppercase tracking-wider">
                 <FormattedMessage defaultMessage="Role Details" id="Roles / Details Section" />
               </h3>
               
@@ -750,7 +750,7 @@ const RoleEditorDialog = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+                  <h3 className="text-sm font-semibold text-heading uppercase tracking-wider">
                     <FormattedMessage defaultMessage="Permissions" id="Roles / Permissions Label" />
                   </h3>
                   <p className="text-xs text-muted-foreground mt-1">
@@ -1071,7 +1071,7 @@ export const TenantRoles = () => {
           <div className="space-y-8">
             {/* System Roles */}
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <h3 className="text-xs font-semibold text-heading uppercase tracking-wider">
                 <FormattedMessage defaultMessage="System Roles" id="Roles / System Roles Header" />
               </h3>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1089,7 +1089,7 @@ export const TenantRoles = () => {
 
             {/* Custom Roles */}
             <div className="space-y-4">
-              <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <h3 className="text-xs font-semibold text-heading uppercase tracking-wider">
                 <FormattedMessage defaultMessage="Custom Roles" id="Roles / Custom Roles Header" />
               </h3>
               {customRoles.length > 0 ? (

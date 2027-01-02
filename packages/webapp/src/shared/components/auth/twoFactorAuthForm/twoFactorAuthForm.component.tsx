@@ -56,8 +56,8 @@ export const TwoFactorAuthForm = ({ isEnabled }: TwoFactorAuthFormProps) => {
           <div className="rounded-lg border bg-card p-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-                  <CheckCircle2 className="h-5 w-5 text-green-600 dark:text-green-400" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-positive-soft">
+                  <CheckCircle2 className="h-5 w-5 text-positive" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
@@ -67,7 +67,7 @@ export const TwoFactorAuthForm = ({ isEnabled }: TwoFactorAuthFormProps) => {
                         id="Auth / Two-factor / Status label"
                       />
                     </p>
-                    <Badge variant="outline" className="border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-900/30 dark:text-green-400">
+                    <Badge variant="outline" className="border-positive/40 bg-positive-soft text-positive">
                       <FormattedMessage defaultMessage="Enabled" id="Auth / Two-factor / Enabled badge" />
                     </Badge>
                   </div>

@@ -1,0 +1,102 @@
+version: 1
+source: 219-schema-market_stock_daily.sql
+entities:
+- id: sigmarail.mart.market_stock_daily.permaticker
+  kind: concept
+  title: Security identifier
+  unit: text
+  definition: A number that identifies the security. It stays the same when the ticker changes.
+  binds:
+    column: permaticker
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.date
+  kind: concept
+  title: Date
+  unit: date
+  definition: Trading date on which the stock is in the broad market
+  binds:
+    column: date
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.ticker
+  kind: concept
+  title: Ticker
+  unit: text
+  definition: The security's current ticker, on every date
+  binds:
+    column: ticker
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.sector
+  kind: concept
+  title: Sector
+  unit: text
+  definition: The stock's sector as classified on that date. On past dates this is mostly the label given later.
+  binds:
+    column: sector
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.industry
+  kind: concept
+  title: Industry
+  unit: text
+  definition: The stock's industry as classified on that date. On past dates this is mostly the label given later.
+  binds:
+    column: industry
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.rotation_strength
+  kind: concept
+  title: Rotation strength
+  unit: percent
+  definition: The 5-session average of a running line of daily returns against the market, as a percentage above or below the line's own 50-session average. Above zero, the stock has lately been beating the market. Unknown when a return in those 50 sessions is unknown.
+  binds:
+    column: rotation_strength
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.rotation_change
+  kind: concept
+  title: Rotation change over 10 sessions
+  unit: percentage_points
+  definition: The rotation strength less the rotation strength 10 sessions earlier, in percentage points. Unknown when either is unknown.
+  binds:
+    column: rotation_change
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.rs_rating
+  kind: concept
+  title: Relative strength rating
+  unit: percentile
+  definition: 'Relative strength rating, 0 to 100: the stock''s rank by price performance among all stocks and funds'
+  binds:
+    column: rs_rating
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.adv20_dollar
+  kind: concept
+  title: Average daily dollar volume, 20 sessions
+  unit: dollars
+  definition: Average daily dollar volume over the last 20 sessions, in dollars
+  binds:
+    column: adv20_dollar
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.ext21d_atr
+  kind: concept
+  title: Distance from the 21-day average
+  unit: atr
+  definition: How far the close is above its 21-day exponential average, in 14-day average true ranges. Negative when the close is below the average.
+  binds:
+    column: ext21d_atr
+    table: market_stock_daily
+  computability: sigmarail_native
+- id: sigmarail.mart.market_stock_daily.above_sma50d
+  kind: concept
+  title: Above the 50-day average
+  unit: bool
+  definition: Whether the stock closed above its 50-day average
+  binds:
+    column: above_sma50d
+    table: market_stock_daily
+  computability: sigmarail_native

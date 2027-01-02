@@ -35,7 +35,7 @@ export const TransactionHistory = () => {
           </Link>
           <div className="flex items-center gap-2">
             <History className="h-6 w-6 text-primary" />
-            <h1 className="text-3xl font-bold tracking-tight">
+            <h1 className="text-3xl font-semibold tracking-tight">
               <FormattedMessage defaultMessage="Transaction history" id="Stripe / Transaction History / Header" />
             </h1>
           </div>

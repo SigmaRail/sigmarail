@@ -10,8 +10,8 @@ const SEVERITY_LABEL: Record<RecommendationSeverity, string> = {
 };
 
 const SEVERITY_CLASS: Record<RecommendationSeverity, string> = {
-  action: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  watch: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  action: "bg-negative-soft text-negative border-negative/40",
+  watch: "bg-caution-soft text-caution border-caution/40",
   info: "bg-sky-500/15 text-sky-300 border-sky-500/30",
 };
 
@@ -22,7 +22,7 @@ export function RecommendationsPanel({ report }: { report: BacktestReport }) {
 
   return (
     <section className="mb-4">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+      <h3 className="text-[12px] uppercase tracking-wider font-semibold text-heading">
         Recommendations
       </h3>
       <ul className="mt-2 space-y-1.5">

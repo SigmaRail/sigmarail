@@ -1744,7 +1744,7 @@ export function StockChartEngine({
                   <span className={cn("whitespace-nowrap text-foreground", compact && "hidden sm:inline")}>
                     <strong className="text-ink-muted">L: </strong>{formatMoney(activeCandle.low, { digits: 2 })}
                   </span>
-                  <span className={cn("whitespace-nowrap font-semibold", typeof activeCandle.close === "number" && typeof activeCandle.open === "number" && activeCandle.close >= activeCandle.open ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+                  <span className={cn("whitespace-nowrap font-semibold", typeof activeCandle.close === "number" && typeof activeCandle.open === "number" && activeCandle.close >= activeCandle.open ? "text-positive" : "text-negative")}>
                     <strong className="text-ink-muted font-normal">C: </strong>{formatMoney(activeCandle.close, { digits: 2 })}
                   </span>
                   <span className="text-ink-muted hidden xl:inline">
@@ -1759,7 +1759,7 @@ export function StockChartEngine({
                 </span>
               )}
               {typeof activeCandle.eps_trailing_12m === "number" && (
-                <span className="text-emerald-400 font-bold hidden lg:inline" title="Trailing 12-Month EPS">
+                <span className="text-ink font-bold hidden lg:inline" title="Trailing 12-Month EPS">
                   EPS (TTM): {formatMoney(activeCandle.eps_trailing_12m, { digits: 2 })}
                 </span>
               )}

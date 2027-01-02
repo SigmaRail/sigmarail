@@ -59,7 +59,7 @@ export function SortPanel({
   return (
     <div className="shrink-0 border-b border-line">
       <div className="border-b border-line px-3 py-2">
-        <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
+        <div className="text-[12px] uppercase tracking-wider font-semibold text-heading">
           Sort &amp; limit
         </div>
         <div className="text-[11px] text-ink-muted">

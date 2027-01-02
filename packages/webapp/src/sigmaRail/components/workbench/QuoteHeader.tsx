@@ -60,7 +60,7 @@ export function QuoteHeader({
             </Button>
           </form>
         ) : (
-          <h1 className="truncate text-sm font-semibold text-foreground sm:text-base">{ticker}</h1>
+          <h1 className="truncate text-sm sm:text-base font-semibold text-heading">{ticker}</h1>
         )}
       </div>
 

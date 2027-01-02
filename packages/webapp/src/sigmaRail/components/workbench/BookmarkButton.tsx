@@ -101,7 +101,7 @@ export function BookmarkButton({ ticker, className }: BookmarkButtonProps) {
                   className="flex w-full items-center justify-between rounded px-2 py-1 text-left hover:bg-surface-sunk transition-colors"
                 >
                   <span className="truncate">{w.name}</span>
-                  <span className={cn("text-xs font-bold", inList ? "text-emerald-400" : "text-ink-muted")}>
+                  <span className={cn("text-xs font-bold", inList ? "text-positive" : "text-ink-muted")}>
                     {inList ? "✓" : "+"}
                   </span>
                 </button>

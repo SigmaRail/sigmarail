@@ -1,6 +1,9 @@
 import {
   chartSearch,
   formatChartOrigin,
+  MARKET_SECTIONS,
+  marketPath,
+  marketSectionFromPath,
   parseChartOrigin,
   stockChartPath,
   strategyRevision,
@@ -117,5 +120,17 @@ describe("Dashboard took over the Monitor page", () => {
     expect(tabForPath("/en/accounts")).toBe("accounts");
     expect(movedPath("/accounts")).toBeNull();
     expect(movedPath("/market")).toBeNull();
+  });
+});
+
+describe("the Market page's tabs", () => {
+  it("gives each tab its own address, and reads the tab back from it with or without a locale", () => {
+    expect(MARKET_SECTIONS.map(marketPath)).toEqual(["/market", "/market/breadth", "/market/rotation", "/market/leaders"]);
+    expect(MARKET_SECTIONS.map((section) => marketSectionFromPath(marketPath(section)))).toEqual(["overview", "breadth", "rotation", "leaders"]);
+    expect(marketSectionFromPath("/en/market/leaders")).toBe("leaders");
+    expect(MARKET_SECTIONS.map((section) => tabForPath(marketPath(section)))).toEqual(["market", "market", "market", "market"]);
+  });
+  it("opens the overview for a tab that doesn't exist", () => {
+    expect(marketSectionFromPath("/market/other")).toBe("overview");
   });
 });

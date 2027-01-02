@@ -107,9 +107,9 @@ it.each([["1W", 5], ["1M", 21], ["3M", 63], ["6M", 126], ["1Y", 252]] as const)(
 );
 
 it.each([
-  ["a gain", 110, "+10.0%", "text-emerald-500"],
-  ["a loss", 90, "−10.0%", "text-rose-500"],
-  ["a loss that rounds to zero", 99.99, "0.0%", "text-rose-500"],
+  ["a gain", 110, "+10.0%", "text-positive"],
+  ["a loss", 90, "−10.0%", "text-negative"],
+  ["a loss that rounds to zero", 99.99, "0.0%", "text-negative"],
   ["an unchanged price", 100, "0.0%", "text-ink-muted"],
 ])("colours %s by its sign (#1466)", (_, last, text, colour) => {
   renderChart("2026-12-18", daily("2026-12-18", [100, 100, 100, 100, 100, last]));

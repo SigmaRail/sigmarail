@@ -131,7 +131,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
       {/* Market Regime Breakdown */}
       <div className="rounded border border-line bg-surface p-4 shadow-sm">
         <div className="border-b border-line pb-3">
-          <h3 className="text-sm font-semibold text-ink">Results by market regime</h3>
+          <h3 className="text-sm font-semibold text-heading">Results by market regime</h3>
           <p className="text-[11px] text-ink-muted">
             Closed trades grouped by market breadth in the week each was bought: the share of S&P 500 stocks above their 40-week average, measured weekly.
           </p>
@@ -145,16 +145,16 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
             const isBull = reg.regime.includes("Bull");
             const isBear = reg.regime.includes("Bear");
             const borderCol = isBull
-              ? "border-emerald-500/40 bg-emerald-500/5"
+              ? "border-positive/40 bg-positive-soft"
               : isBear
-                ? "border-rose-500/40 bg-rose-500/5"
-                : "border-amber-500/40 bg-amber-500/5";
+                ? "border-negative/40 bg-negative-soft"
+                : "border-caution/40 bg-caution-soft";
 
             const badgeCol = isBull
-              ? "bg-emerald-500/20 text-emerald-400"
+              ? "bg-surface text-positive"
               : isBear
-                ? "bg-rose-500/20 text-rose-400"
-                : "bg-amber-500/20 text-amber-400";
+                ? "bg-surface text-negative"
+                : "bg-surface text-caution";
 
             return (
               <div
@@ -165,7 +165,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4 className="text-[12.5px] font-bold text-ink">{reg.regime}</h4>
+                      <h4 className="text-[12.5px] font-semibold text-heading">{reg.regime}</h4>
                       <p className="text-[10.5px] text-ink-muted">{REGIME_WORDS[reg.regime] ?? reg.description}</p>
                     </div>
                     <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeCol}`}>
@@ -209,7 +209,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
       {/* Sector Breakdown */}
       <div className="rounded border border-line bg-surface p-4 shadow-sm">
         <div className="border-b border-line pb-3">
-          <h3 className="text-sm font-semibold text-ink">Results by sector</h3>
+          <h3 className="text-sm font-semibold text-heading">Results by sector</h3>
           <p className="text-[11px] text-ink-muted">Net profit of closed trades, and the share that made money, by sector</p>
         </div>
 
@@ -264,7 +264,7 @@ export function RegimeSectorAttribution({ runId }: { runId: string }) {
         <div className="rounded border border-line bg-surface p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
             <div>
-              <h3 className="text-sm font-semibold text-ink">Results by industry</h3>
+              <h3 className="text-sm font-semibold text-heading">Results by industry</h3>
               <p className="text-[11px] text-ink-muted">Each industry's closed trades and the share that made money</p>
             </div>
             <Input

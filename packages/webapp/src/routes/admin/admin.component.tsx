@@ -113,7 +113,7 @@ export const Admin = () => {
                   <Lock className="mr-1 h-3 w-3" />
                   <FormattedMessage defaultMessage="Admin Only" id="Admin / Badge" />
                 </Badge>
-                <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
+                <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
                   <FormattedMessage defaultMessage="Role-Based Access Control" id="Admin / Hero Title" />
                 </h1>
               </div>

@@ -542,8 +542,17 @@
   "App / Page title": {
     "defaultMessage": "SigmaRail Studio"
   },
+  "Appearance menu / Color theme": {
+    "defaultMessage": "Color theme"
+  },
+  "Appearance menu / Copper": {
+    "defaultMessage": "Copper"
+  },
   "Appearance menu / Dark": {
     "defaultMessage": "Dark"
+  },
+  "Appearance menu / Forest": {
+    "defaultMessage": "Forest"
   },
   "Appearance menu / Label": {
     "defaultMessage": "Appearance"
@@ -551,8 +560,20 @@
   "Appearance menu / Light": {
     "defaultMessage": "Light"
   },
+  "Appearance menu / Neutral": {
+    "defaultMessage": "Neutral"
+  },
+  "Appearance menu / Ocean": {
+    "defaultMessage": "Ocean"
+  },
+  "Appearance menu / Plum": {
+    "defaultMessage": "Plum"
+  },
   "Appearance menu / System": {
     "defaultMessage": "System"
+  },
+  "Appearance settings / Mode": {
+    "defaultMessage": "Light or dark"
   },
   "Audit / All events": {
     "defaultMessage": "All events"
@@ -817,6 +838,12 @@
   },
   "Auth / Passkey / loading": {
     "defaultMessage": "Authenticating..."
+  },
+  "Auth / Profile details / Appearance header": {
+    "defaultMessage": "Appearance"
+  },
+  "Auth / Profile details / Appearance label": {
+    "defaultMessage": "Choose how SigmaRail looks on every device you sign in to"
   },
   "Auth / Profile details / Change password header": {
     "defaultMessage": "Change password"
@@ -2053,9 +2080,6 @@
   },
   "FormDateRangePicker / Start placeholder": {
     "defaultMessage": "Start"
-  },
-  "Header / Edit profile": {
-    "defaultMessage": "Edit profile"
   },
   "Header / Home menu link aria label": {
     "defaultMessage": "Open menu"
@@ -3817,5 +3841,8 @@
   },
   "Welcome Modal / tips title": {
     "defaultMessage": "Quick start"
+  },
+  "Header / Edit profile": {
+    "defaultMessage": "Edit profile"
   }
 }

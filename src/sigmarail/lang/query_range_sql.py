@@ -27,10 +27,11 @@ nested node needs no check of its own: the node around it needs its sessions too
 
 That holds only while every node between two history nodes is unknown when an input is. One
 that isn't, such as ``coalesce``, can make the per-date value known in fewer sessions than
-``rows(node)``, where the range statement still says unknown. And equal rows give an equal value
-to the last digit only where nothing accumulates floats: for a ``mean``, ``sum`` or ``std`` window
-the result depends on the order and the blocks ClickHouse reads the rows in.
-:func:`why_range_can_differ` finds both, for a reader that needs the per-date values exactly.
+``rows(node)``, where the range statement still says unknown. :func:`why_range_can_differ` finds
+it, for a reader that needs the per-date values exactly. Equal rows give an equal value to the last
+digit where a ``mean``, ``sum`` or ``std`` window adds its values one at a time, oldest session first
+(:mod:`.sql`). :func:`query_range_rows_to_sql` and :func:`held_rows_range_to_sql`, which a backtest
+reads, do; they equal the per-date statements written with ``in_order``.
 """
 
 from __future__ import annotations
@@ -104,6 +105,7 @@ from .sql import HistorySeries, SqlLoweringError, SqlParams, history_key, lower
 KEY_COLUMN = "_key_{}"
 POSITION_COLUMN = "position"
 GUARD_COLUMN = "_guarded_{}"
+FIELD_COLUMN = "_field_{}"
 HELD_DATE = "_sigmarail_date"
 
 #: Nodes that are unknown whenever an input is, so the history around one needs every session the
@@ -112,7 +114,8 @@ STRICT_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, Not, Add, Sub, Mul, Div, Min, Max, Abs, Pow, AsRaw)
 #: History nodes that pick or count sessions, so their value doesn't depend on the order of the rows.
 EXACT_HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Count, Since, ValueAt)
-EXACT_WINDOWS = ("max", "min")
+#: Windows that pick a value, and those both statements add up in the same order.
+EXACT_WINDOWS = ("max", "min", "mean", "sum", "std")
 
 
 def has_history(query: Query) -> bool:
@@ -165,7 +168,7 @@ def _outer_history(roots: list[Node]) -> dict[str, Node]:
 
 def _range_history_source(
     query: Query, history: _History, column: Any, bag: SqlParams, basis: Any, reach: int,
-    also: Callable[[], exp.Expression] | None = None,
+    also: Callable[[], exp.Expression] | None = None, *, in_order: bool = False,
 ) -> tuple[exp.Expression, HistorySeries, bool]:
     """Each ticker's sessions in the range and its warm-up, every history node computed, aliased ``s``.
 
@@ -191,7 +194,7 @@ def _range_history_source(
     # Every node is computed on every row with a sliding frame (none is "latest"), so the
     # series' total is never read; the session number stands in for it.
     series = HistorySeries(stock=stock, date=day, session=col(SESSION_COLUMN), total=col(SESSION_COLUMN),
-                           sessions=history.sessions, latest=set())
+                           sessions=history.sessions, latest=set(), in_order=in_order)
     source = history_layers(history, source, names, series, column, bag, basis)
 
     days = bag.add_count(history_days(reach))
@@ -228,7 +231,7 @@ class _RangeLowering:
     """
 
     def __init__(self, query: Query, params: dict[str, Any] | None, roots: list[Node], *,
-                 warm_up_sessions: int = 0, listed: list[str] | None = None) -> None:
+                 warm_up_sessions: int = 0, listed: list[str] | None = None, in_order: bool = False) -> None:
         self.query = query
         self.params = dict(params or {})
         if query.from_ not in SOURCE_TABLES:
@@ -244,7 +247,7 @@ class _RangeLowering:
         also = None if listed is None else self.held
         if self.history.nodes:
             self.source, self.series, self.components = _range_history_source(
-                query, self.history, self._column, self.bag, self.basis, self.reach, also)
+                query, self.history, self._column, self.bag, self.basis, self.reach, also, in_order=in_order)
         else:
             self.source, self.components = spine_source(
                 query, roots, column=self._column, bag=self.bag, basis=self.basis, rows=_in_range, also=also)
@@ -305,19 +308,44 @@ def query_range_to_sql(
     rows after ``limit`` are not returned. The query should pass ``check_query``; ``param``
     references are bound from ``params``. Fields are not computed: membership needs none.
     """
+    return _range_statement(query, start=start, end=end, params=params, fields=False)
+
+
+def query_range_rows_to_sql(
+    query: Query, *, start: date, end: date, params: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """SQL returning each session's Universe rows with the query's fields, for ``[start, end]``.
+
+    The columns are ``HELD_DATE``, ``HELD_TICKER`` and the fields, ordered by date and then by the
+    query's own order. On every date the rows, their order and their values are those
+    ``query_to_sql`` returns for that ``as_of`` with ``in_order``: the population, order and limit are
+    :func:`query_range_to_sql`'s, and a field's ranks are over the rows that pass ``where``.
+    """
+    return _range_statement(query, start=start, end=end, params=params, fields=True)
+
+
+def _range_statement(query: Query, *, start: date, end: date, params: dict[str, Any] | None,
+                     fields: bool) -> tuple[str, dict[str, Any]]:
     _check_range(start, end)
     membership = [*([query.where] if query.where is not None else []), *(k.expr for k in query.order_by)]
-    lo = _RangeLowering(query, params, membership)
+    lo = _RangeLowering(query, params, _roots(query) if fields else membership, in_order=fields)
     # ``where`` is lowered before the keys, so the parameters keep their names and the
     # statement text, the ``sql_hash`` of a stored mask, stays (ADR 0051 rule 5).
     where = lo.where()
     keys = [(lo.lower(k.expr), k.direction == "desc") for k in query.order_by]
     if not (query.order_by and _is_ticker(query.order_by[-1].expr)):
         keys.append((exp.column("ticker", table=TABLE_ALIAS), False))
+    # A field can have any name, ``date`` and ``position`` included, so with fields the statement's
+    # own columns have names no field has, and the fields get their names in the last SELECT.
+    day, ticker = (HELD_DATE, HELD_TICKER) if fields else ("date", "ticker")
+    place = f"_{POSITION_COLUMN}" if fields else POSITION_COLUMN
+    carried = [(FIELD_COLUMN.format(i), name, lo.lower(node))
+               for i, (name, node) in enumerate(query.fields.items())] if fields else []
     inner = exp.Select(expressions=[
-        exp.alias_(lo.day.copy(), "date", quoted=True),
-        exp.alias_(exp.column("ticker", table=TABLE_ALIAS), "ticker", quoted=True),
+        exp.alias_(lo.day.copy(), day, quoted=True),
+        exp.alias_(exp.column("ticker", table=TABLE_ALIAS), ticker, quoted=True),
         *(exp.alias_(key, KEY_COLUMN.format(i), quoted=True) for i, (key, _) in enumerate(keys)),
+        *(exp.alias_(value, column, quoted=True) for column, _, value in carried),
     ]).from_(lo.source).where(where)
     inner, joined = lo.join(inner)
 
@@ -326,23 +354,26 @@ def query_range_to_sql(
         for i, (_, desc) in enumerate(keys)
     ])
     position = exp.Window(this=exp.Anonymous(this="row_number"),
-                          partition_by=[exp.column("date", quoted=True)], order=order)
+                          partition_by=[exp.column(day, quoted=True)], order=order)
     ranked = exp.Select(expressions=[
-        exp.column("date", quoted=True), exp.column("ticker", quoted=True),
-        exp.alias_(position, POSITION_COLUMN, quoted=True),
+        exp.column(day, quoted=True), exp.column(ticker, quoted=True),
+        exp.alias_(position, place, quoted=True),
+        *(exp.column(column, quoted=True) for column, _, _ in carried),
     ]).from_(exp.Subquery(this=inner, alias=exp.TableAlias(this=exp.to_identifier("k"))))
 
     outer = exp.Select(expressions=[
-        exp.column("date", quoted=True), exp.column("ticker", quoted=True), exp.column(POSITION_COLUMN, quoted=True),
+        exp.column(day, quoted=True), exp.column(ticker, quoted=True),
+        *([] if fields else [exp.column(place, quoted=True)]),
+        *(exp.alias_(exp.column(column, quoted=True), name, quoted=True) for column, name, _ in carried),
     ]).from_(exp.Subquery(this=ranked, alias=exp.TableAlias(this=exp.to_identifier("r"))))
     values = lo.values(start, end)
     limit = resolve_limit(query, lo.params)
     if limit is not None:
-        outer = outer.where(exp.LTE(this=exp.column(POSITION_COLUMN, quoted=True),
+        outer = outer.where(exp.LTE(this=exp.column(place, quoted=True),
                                     expression=_placeholder("row_limit", "UInt64")))
         values["row_limit"] = limit
-    outer = outer.order_by(exp.Ordered(this=exp.column("date", quoted=True)),
-                           exp.Ordered(this=exp.column(POSITION_COLUMN, quoted=True)))
+    outer = outer.order_by(exp.Ordered(this=exp.column(day, quoted=True)),
+                           exp.Ordered(this=exp.column(place, quoted=True)))
     if joined:
         outer = with_join_nulls(outer)
     return outer.sql(dialect="clickhouse"), values
@@ -388,7 +419,7 @@ def held_rows_range_to_sql(
     if not tickers:
         raise SqlLoweringError("held_rows_range_to_sql needs at least one ticker")
     _check_range(start, end)
-    lo = _RangeLowering(query, params, _roots(query), listed=tickers)
+    lo = _RangeLowering(query, params, _roots(query), listed=tickers, in_order=True)
     ticker = exp.column("ticker", table=TABLE_ALIAS)
     held = lo.held()
     population: exp.Expression | None = None
@@ -422,6 +453,7 @@ __all__ = [
     "has_history",
     "held_rows_range_to_sql",
     "query_range_columns_sql",
+    "query_range_rows_to_sql",
     "query_range_to_sql",
     "why_range_can_differ",
 ]

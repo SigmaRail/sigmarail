@@ -100,7 +100,7 @@ export function TopicBody({ entry }: { entry: LearnEntry }) {
       ) : null}
       {topic.fixed?.length ? (
         <section aria-label="What SigmaRail does on its own" className="space-y-1">
-          <h3 className="text-[12px] font-semibold text-ink-muted">What SigmaRail does on its own</h3>
+          <h3 className="text-[12px] font-semibold text-heading">What SigmaRail does on its own</h3>
           <ul className="list-disc space-y-1 pl-4 text-[12px]">
             {topic.fixed.map((item) => (
               <li key={item.id}>{item.text}</li>
@@ -115,14 +115,14 @@ export function TopicBody({ entry }: { entry: LearnEntry }) {
       ) : null}
       {topic.example ? (
         <section aria-label="Example" className="space-y-1">
-          <h3 className="text-[12px] font-semibold text-ink-muted">Example</h3>
+          <h3 className="text-[12px] font-semibold text-heading">Example</h3>
           <p data-testid="learn-example" className="text-[12px]">{topic.example}</p>
         </section>
       ) : null}
       {related.length ? (
         <section aria-label={topic.group?.title ?? (topic.ownTopics ? "Topics" : "Related")} className="space-y-1">
           {/* A node's siblings sit under its served group's title and meaning (ADR 0088, #730). */}
-          <h3 className="text-[12px] font-semibold text-ink-muted">{topic.group?.title ?? (topic.ownTopics ? "Topics" : "Related")}</h3>
+          <h3 className="text-[12px] font-semibold text-heading">{topic.group?.title ?? (topic.ownTopics ? "Topics" : "Related")}</h3>
           {topic.group?.meaning ? (
             <p data-testid="learn-group" className="text-[11px] text-ink-muted">
               {topic.group.meaning}
@@ -286,7 +286,7 @@ export function LearnSidecar() {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
         {showIntro ? (
           <section aria-label="How Learn works" className="space-y-2 rounded border border-line bg-surface p-2.5">
-            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] focus:outline-none font-semibold text-heading">
               Learn
             </h2>
             <LearnIntro />
@@ -295,7 +295,7 @@ export function LearnSidecar() {
         ) : null}
         {noTopic && !showIntro ? (
           <section aria-label="Learn" className="space-y-2">
-            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+            <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] focus:outline-none font-semibold text-heading">
               Learn
             </h2>
             <p className="text-[12px] text-ink-muted" data-testid="learn-empty">
@@ -305,12 +305,12 @@ export function LearnSidecar() {
           </section>
         ) : null}
         {activeTour && !entry ? (
-          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none">
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] focus:outline-none font-semibold text-heading">
             Tour
           </h2>
         ) : null}
         {entry ? (
-          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
+          <h2 id={headingId} ref={headingRef} tabIndex={-1} className="text-[15px] focus:outline-none font-semibold text-heading" aria-live="polite">
             {topic?.title ?? topicName(entry.topic)}
           </h2>
         ) : null}

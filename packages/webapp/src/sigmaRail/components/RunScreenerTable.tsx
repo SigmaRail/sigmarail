@@ -381,7 +381,7 @@ export function RunScreenerTable({
                     {r.total_return != null ? (
                       <span
                         className={`font-bold ${
-                          isProfit ? "text-emerald-400" : "text-rose-400"
+                          isProfit ? "text-positive" : "text-negative"
                         }`}
                       >
                         {isProfit ? "+" : ""}
@@ -398,12 +398,12 @@ export function RunScreenerTable({
                       <span
                         className={`inline-block rounded px-1.5 py-0.5 text-[10.5px] font-bold ${
                           sharpe >= 1.5
-                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                            ? "bg-positive-soft text-positive border border-positive/40"
                             : sharpe >= 1.0
-                              ? "bg-emerald-500/10 text-emerald-400"
+                              ? "bg-positive-soft text-positive"
                               : sharpe >= 0.0
                                 ? "bg-sky-500/10 text-sky-300"
-                                : "bg-rose-500/10 text-rose-400"
+                                : "bg-negative-soft text-negative"
                         }`}
                       >
                         {formatNum(sharpe)}
@@ -416,7 +416,7 @@ export function RunScreenerTable({
                   {/* Max Drawdown % */}
                   <WorkspaceTableCell className="px-2.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                     {r.max_drawdown != null ? (
-                      <span className="font-semibold text-rose-400/90">
+                      <span className="font-semibold text-negative">
                         {formatPct(r.max_drawdown)}
                       </span>
                     ) : (

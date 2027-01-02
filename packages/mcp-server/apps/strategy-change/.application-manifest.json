@@ -3,7 +3,7 @@
   "version": "1",
   "name": "strategy-change",
   "description": "Shows a person the changes proposed to a SigmaRail strategy, lets them tick which to keep, and saves only when they press Save.",
-  "hash": "a91a91d8fef0face",
+  "hash": "3c003f9d0fe76070",
   "resource": "index.html",
   "operations": [
     {

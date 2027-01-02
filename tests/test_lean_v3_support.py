@@ -17,16 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = ("market-hours/market-hours-database.json", "symbol-properties/symbol-properties-database.csv")
 
 #: Records what a LEAN CLI would find in its home folder, and leaves a session artifact.
-STAND_IN = """
+STAND_IN = f"""
 import json, os, pathlib, sys
+sys.path.insert(0, {str(ROOT / "src")!r})
+from sigmarail_lab.v3.session_record_file import write_record
 settings = pathlib.Path("~/.lean").expanduser()
 output = pathlib.Path(sys.argv[2])
 output.mkdir(parents=True)
-(output / "sigmarail-v3-sessions.json").write_text(json.dumps({
-    "home": os.environ["HOME"], "docker": os.environ["DOCKER_CONFIG"],
-    "config": json.loads((settings / "config").read_text()),
-    "checked": sorted(json.loads((settings / "cache").read_text())),
-}))
+with open(output / "sigmarail-v3-sessions.json", "wb") as file:
+    write_record(file, {{
+        "home": os.environ["HOME"], "docker": os.environ["DOCKER_CONFIG"],
+        "config": json.loads((settings / "config").read_text()),
+        "checked": sorted(json.loads((settings / "cache").read_text())),
+    }})
 """
 
 

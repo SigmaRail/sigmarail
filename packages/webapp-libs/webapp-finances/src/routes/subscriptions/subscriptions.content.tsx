@@ -83,7 +83,7 @@ const SubscriptionsContent = () => {
                       <div className="rounded-full bg-muted p-4 mb-4">
                         <Package className="h-8 w-8 text-muted-foreground" />
                       </div>
-                      <h3 className="text-lg font-medium mb-2">
+                      <h3 className="text-lg font-semibold mb-2">
                         <FormattedMessage defaultMessage="No active plan" id="My subscription / No active plan" />
                       </h3>
                       <p className="text-sm text-muted-foreground max-w-sm mb-4">

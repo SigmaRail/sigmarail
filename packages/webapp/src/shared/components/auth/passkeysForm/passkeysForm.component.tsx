@@ -544,11 +544,11 @@ export const PasskeysForm = () => {
 
               {step === 'success' && (
                 <div className="flex h-full flex-col items-center justify-center space-y-6 py-8">
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
-                    <CheckCircle2 className="h-12 w-12 text-green-600 dark:text-green-400" />
+                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-positive-soft">
+                    <CheckCircle2 className="h-12 w-12 text-positive" />
                   </div>
                   <div className="space-y-2 text-center">
-                    <h3 className="text-lg font-semibold text-green-700 dark:text-green-300">
+                    <h3 className="text-lg font-semibold text-heading">
                       <FormattedMessage
                         defaultMessage="Passkey Registered!"
                         id="Add Passkey Modal / Success Title"
@@ -570,11 +570,11 @@ export const PasskeysForm = () => {
 
               {step === 'error' && (
                 <div className="flex h-full flex-col items-center justify-center space-y-6 py-8">
-                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
-                    <XCircle className="h-12 w-12 text-red-600 dark:text-red-400" />
+                  <div className="flex h-24 w-24 items-center justify-center rounded-full bg-negative-soft">
+                    <XCircle className="h-12 w-12 text-negative" />
                   </div>
                   <div className="space-y-2 text-center">
-                    <h3 className="text-lg font-semibold text-red-700 dark:text-red-300">
+                    <h3 className="text-lg font-semibold text-heading">
                       <FormattedMessage
                         defaultMessage="Registration Failed"
                         id="Add Passkey Modal / Error Title"

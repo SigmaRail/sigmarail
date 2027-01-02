@@ -196,7 +196,7 @@ export function LearnModal() {
           </button>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
-          <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-[15px] font-semibold focus:outline-none" aria-live="polite">
+          <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-[15px] focus:outline-none font-semibold text-heading" aria-live="polite">
             {entry ? (topic?.title ?? topicName(entry.topic)) : "Tour"}
           </h2>
           {entry ? <TopicBody entry={entry} /> : null}

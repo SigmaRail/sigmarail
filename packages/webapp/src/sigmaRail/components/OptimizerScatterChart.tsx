@@ -104,7 +104,7 @@ export function OptimizerScatterChart({
       {/* Top Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
         <div className="flex items-center gap-1.5">
-          <span className="text-[12px] font-bold text-ink">Parameter Response Surface</span>
+          <span className="text-[12px] font-semibold text-heading">Parameter Response Surface</span>
           <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-accent">
             {strategyType.toUpperCase()}
           </span>

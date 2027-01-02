@@ -20,7 +20,7 @@ function renderMarkdownContent(text: string) {
   function flushList(keyPrefix: string) {
     if (currentList.length === 0) return;
     elements.push(
-      <ul key={`${keyPrefix}-list`} className="my-2 space-y-1 pl-5 list-disc text-ink/90 text-[12.5px]">
+      <ul key={`${keyPrefix}-list`} className="my-2 space-y-1 pl-5 list-disc text-ink text-[12.5px]">
         {currentList.map((item, idx) => (
           <li key={idx} className="leading-relaxed">
             {renderInlineSpans(item)}
@@ -76,7 +76,7 @@ function renderMarkdownContent(text: string) {
     // Headers
     if (trimmed.startsWith("# ")) {
       elements.push(
-        <h2 key={idx} className="mt-3 mb-2 text-[15px] font-bold text-ink border-b border-line pb-1">
+        <h2 key={idx} className="mt-3 mb-2 text-[15px] border-b border-line pb-1 font-semibold text-heading">
           {renderInlineSpans(trimmed.slice(2))}
         </h2>
       );
@@ -84,7 +84,7 @@ function renderMarkdownContent(text: string) {
     }
     if (trimmed.startsWith("## ")) {
       elements.push(
-        <h3 key={idx} className="mt-3.5 mb-1.5 text-[13.5px] font-semibold text-accent flex items-center gap-1.5">
+        <h3 key={idx} className="mt-3.5 mb-1.5 text-[13.5px] flex items-center gap-1.5 font-semibold text-heading">
           <span className="w-1.5 h-1.5 rounded-full bg-accent/80" />
           <span>{renderInlineSpans(trimmed.slice(3))}</span>
         </h3>
@@ -93,7 +93,7 @@ function renderMarkdownContent(text: string) {
     }
     if (trimmed.startsWith("### ")) {
       elements.push(
-        <h4 key={idx} className="mt-2.5 mb-1 text-[12.5px] font-semibold text-ink-muted">
+        <h4 key={idx} className="mt-2.5 mb-1 text-[12.5px] font-semibold text-heading">
           {renderInlineSpans(trimmed.slice(4))}
         </h4>
       );
@@ -102,7 +102,7 @@ function renderMarkdownContent(text: string) {
 
     // Standard paragraph line
     elements.push(
-      <p key={idx} className="my-1.5 text-[12px] leading-relaxed text-ink/80">
+      <p key={idx} className="my-1.5 text-[12px] leading-relaxed text-ink">
         {renderInlineSpans(trimmed)}
       </p>
     );
@@ -178,7 +178,7 @@ export function StrategyDocumentationBanner({
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px]">📖</span>
-          <span className="text-[12px] font-bold text-ink">Strategy Rationale & Notes</span>
+          <span className="text-[12px] font-semibold text-heading">Strategy Rationale & Notes</span>
 
           {lineage?.mutation_type && (
             <span className="rounded bg-accent/10 border border-accent/30 px-1.5 py-0.5 text-[10px] font-semibold text-accent capitalize">
@@ -223,8 +223,8 @@ export function StrategyDocumentationBanner({
             <span
               className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
                 (currentRun.total_return ?? 0) >= 0
-                  ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-                  : "bg-rose-500/15 text-rose-400 border border-rose-500/30"
+                  ? "bg-positive-soft text-positive border border-positive/40"
+                  : "bg-negative-soft text-negative border border-negative/40"
               }`}
             >
               Return: {((currentRun.total_return ?? 0) * 100).toFixed(1)}%
@@ -256,14 +256,14 @@ export function StrategyDocumentationBanner({
                   <div className="hidden sm:flex items-center gap-1.5 text-[10.5px] font-mono">
                     <span
                       className={`font-semibold ${
-                        sharpeDiff >= 0 ? "text-emerald-400" : "text-rose-400"
+                        sharpeDiff >= 0 ? "text-positive" : "text-negative"
                       }`}
                     >
                       {sharpeDiff >= 0 ? `▲ +${sharpeDiff.toFixed(2)} Sharpe` : `▼ ${sharpeDiff.toFixed(2)} Sharpe`}
                     </span>
                     <span
                       className={`font-semibold ${
-                        retDiff >= 0 ? "text-emerald-400" : "text-rose-400"
+                        retDiff >= 0 ? "text-positive" : "text-negative"
                       }`}
                     >
                       ({retDiff >= 0 ? `+${retDiff.toFixed(1)}%` : `${retDiff.toFixed(1)}%`})
@@ -308,8 +308,8 @@ export function StrategyDocumentationBanner({
         <div className="px-4 py-3.5 bg-surface text-ink text-left space-y-3 max-h-[500px] overflow-y-auto">
           {/* Changelog Callout if present */}
           {lineage?.changelog_notes && (
-            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11.5px] text-amber-200 leading-snug">
-              <span className="font-bold text-amber-300">Version Changelog: </span>
+            <div className="rounded-md border border-line bg-surface-sunk p-2.5 text-[11.5px] text-ink leading-snug">
+              <span className="font-bold">Version Changelog: </span>
               <span>{lineage.changelog_notes}</span>
             </div>
           )}

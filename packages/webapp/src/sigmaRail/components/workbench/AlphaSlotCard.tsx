@@ -98,7 +98,7 @@ export function AlphaSlotCard({
   return (
     <div className="space-y-3 rounded-lg border border-line bg-surface p-3.5 shadow-sm">
       <div className="flex items-center justify-between border-b border-line pb-2">
-        <h4 className="text-[12.5px] font-bold text-ink">2. Alpha Model</h4>
+        <h4 className="text-[12.5px] font-semibold text-heading">2. Alpha Model</h4>
         <span className="font-mono text-[10px] text-ink-muted">
           {activeCount > 1 ? `CompositeAlphaModel (${activeCount} active)` : "Single Alpha"}
         </span>
@@ -251,7 +251,7 @@ export function AlphaSlotCard({
       {/* Model 4: Standard Technical Oscillators (RSI / MACD / EMA Cross) */}
       <div className="rounded border border-line bg-surface-raised/40 p-2.5 space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
+          <span className="text-[12px] uppercase tracking-wider font-semibold text-heading">
             Indicator Overlay Alphas
           </span>
         </div>

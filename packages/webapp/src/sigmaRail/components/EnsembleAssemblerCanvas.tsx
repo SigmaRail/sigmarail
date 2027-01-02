@@ -460,7 +460,7 @@ export function EnsembleAssemblerCanvas({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3.5">
         <div>
           <div className="flex items-center gap-2">
-            <h3 className="text-[13px] font-bold text-ink">
+            <h3 className="text-[13px] font-semibold text-heading">
               Interactive Ensemble Strategy Assembler
             </h3>
             <span className="rounded bg-accent/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-accent-ink">
@@ -627,7 +627,7 @@ export function EnsembleAssemblerCanvas({
           <div className="flex items-center justify-between border-b border-line pb-1.5">
             <div>
               <span className="font-mono text-[10px] font-bold uppercase text-accent">Slot 2</span>
-              <h4 className="text-[12px] font-bold text-ink">Alpha Models (Multi-Model Fusion)</h4>
+              <h4 className="text-[12px] font-semibold text-heading">Alpha Models (Multi-Model Fusion)</h4>
             </div>
             <span className="font-mono text-[10px] text-ink-muted">
               {activeAlphaCount > 1 ? "CompositeAlphaModel" : "Single Alpha"}
@@ -854,7 +854,7 @@ export function EnsembleAssemblerCanvas({
             <div className="flex items-center justify-between border-b border-line/60 pb-1.5">
               <div>
                 <span className="font-mono text-[10px] font-bold uppercase text-ink-faint">Slot 3</span>
-                <h4 className="text-[12px] font-bold text-ink">Portfolio Construction Model (PCM)</h4>
+                <h4 className="text-[12px] font-semibold text-heading">Portfolio Construction Model (PCM)</h4>
               </div>
               <span className="text-[10px] text-ink-muted">Insight Reconciliation</span>
             </div>
@@ -916,7 +916,7 @@ export function EnsembleAssemblerCanvas({
             <div className="flex items-center justify-between border-b border-line/60 pb-1.5">
               <div>
                 <span className="font-mono text-[10px] font-bold uppercase text-danger">Slot 4</span>
-                <h4 className="text-[12px] font-bold text-ink">Stacked Risk Management Defense</h4>
+                <h4 className="text-[12px] font-semibold text-heading">Stacked Risk Management Defense</h4>
               </div>
               <span className="font-mono text-[10px] text-danger">
                 {activeRiskCount > 1 ? "CompositeRiskManagementModel" : "Active Layers"}
@@ -1123,7 +1123,7 @@ export function EnsembleAssemblerCanvas({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-md rounded-lg border border-line bg-surface p-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-line pb-3">
-              <h3 className="text-[14px] font-bold text-ink">💾 Save Strategy Framework Template</h3>
+              <h3 className="text-[14px] font-semibold text-heading">💾 Save Strategy Framework Template</h3>
               <button
                 type="button"
                 onClick={() => setIsSaveModalOpen(false)}

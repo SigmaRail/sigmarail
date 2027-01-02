@@ -172,7 +172,7 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
   });
   const LOW_DEBT: V3Expr = { type: "lte", left: { type: "ref", ns: "row", field: "arq_de" }, right: { type: "lit", value: 1 } };
   const problemsIn = (place: HTMLElement) =>
-    [...place.querySelectorAll<HTMLElement>(".border-l-amber-700")].map((e) => e.textContent);
+    [...place.querySelectorAll<HTMLElement>(".border-l-caution")].map((e) => e.textContent);
 
   test("in the filter: under the condition that reads it, once", () => {
     const query: V3Query = { ...QUERY, where: { type: "all", items: [A, LOW_DEBT, B] } };
@@ -208,7 +208,7 @@ describe("a look-back problem shows at what reads the field (#1360)", () => {
   test("in the sort: after Sort by and before Keep", () => {
     renderEditor({ diagnostics: [problem("order_by[0].expr")] });
     const shown = screen.getByText(problemOf(DEBT));
-    expect(shown.closest(".border-l-amber-700")).not.toBeNull();
+    expect(shown.closest(".border-l-caution")).not.toBeNull();
     const follows = (a: HTMLElement, b: HTMLElement) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(follows(screen.getByTestId("query-sort-row"), shown)).toBe(true);
     expect(follows(shown, screen.getByTestId("query-keep-row"))).toBe(true);

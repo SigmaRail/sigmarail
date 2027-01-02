@@ -151,7 +151,8 @@ def test_its_report_is_complete_and_states_the_largest_supported_record(stored):
     index = report["v3_sessions"]
     assert index["inline"] is False
     assert index["json_bytes"] > 45_000_000
-    assert index["limit_json_bytes"] == SESSION_RECORD_MAX_JSON_BYTES
+    assert index["limit_json_bytes"] == SESSION_RECORD_MAX_JSON_BYTES == 200_000_000
+    assert index["limit_stored_bytes"] == 200_000_000
     assert (index["decision_sessions"], index["first_session"], index["last_session"]) == (466, DAYS[0], DAYS[-1])
     assert report["costs"]["stated"] is True
     assert report["metric_metadata"]["benchmark"]["status"] == "available"  # captured with the run

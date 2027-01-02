@@ -33,7 +33,7 @@ export function V3SlotTitle({ slot, authoring }: V3SlotTitleProps) {
 
   return (
     <div className="flex items-center gap-1.5" data-testid="slot-title">
-      <h2 className="text-[15px] font-semibold leading-tight text-ink">
+      <h2 className="text-[15px] leading-tight font-semibold text-heading">
         {learn ? (
           <Learnable topic={topic} id={topic}>
             <button

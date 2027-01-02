@@ -133,7 +133,7 @@ export function RunFunnelPanel({ runId }: { runId: string }) {
 
   return (
     <section data-testid="run-funnel" aria-label="Run funnel" className="space-y-2 rounded border border-line bg-surface px-3 py-2 text-[12px]">
-      <h2 className="text-sm font-semibold text-foreground">Where the result comes from</h2>
+      <h2 className="text-sm font-semibold text-heading">Where the result comes from</h2>
       {body}
     </section>
   );

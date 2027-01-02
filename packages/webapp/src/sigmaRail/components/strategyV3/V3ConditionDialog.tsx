@@ -512,12 +512,11 @@ function ConditionBody({
                   <TryAgainButton inText className="text-accent hover:underline" onClick={retryCheck} />
                 </p>
               ) : current && shown.length ? (
-                // Ink on the dialog's own surface; the amber edge and underline are 5.0:1 on the light
-                // surface (amber-700) and 11.9:1 on the dark one (amber-400).
+                // Ink on the dialog's own surface; the edge and underline take the shared warning colour.
                 <ul
                   role="alert"
                   data-testid="condition-diagnostics"
-                  className="space-y-1 rounded border border-line border-l-4 border-l-amber-700 bg-surface dark:border-l-amber-400 px-2 py-1.5 text-[12px] text-ink"
+                  className="space-y-1 rounded border border-line border-l-4 border-l-caution bg-surface px-2 py-1.5 text-[12px] text-ink"
                 >
                   {shown.map((d, i) => (
                     <li key={`${d.code}-${i}`} data-diagnostic-path={d.path}>
@@ -529,7 +528,7 @@ function ConditionBody({
                           className="ml-1 font-mono text-ink hover:underline"
                           onClick={() => selectSpan(d)}
                         >
-                          <mark className="bg-transparent text-ink underline decoration-amber-700 decoration-wavy dark:decoration-amber-400 underline-offset-2">
+                          <mark className="bg-transparent text-ink underline decoration-caution decoration-wavy underline-offset-2">
                             {text.slice(d.span[0], d.span[1])}
                           </mark>
                         </button>

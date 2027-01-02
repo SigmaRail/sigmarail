@@ -26,6 +26,7 @@ from typing import Any, Iterable, Mapping
 import requests
 
 from sigmarail_lab.v3.run_package import LEAN_PARAMETER_PATH, LEAN_PARAMETER_SHA256, write_run_package
+from sigmarail_lab.v3.session_record_file import RecordFile
 from sigmarail_studio_mcp.backtest_runner.project_staging import stage_lean_project
 
 #: LEAN's market hours and symbol files, the same committed copies the backtest worker uses (#1541).
@@ -186,7 +187,7 @@ def run_lean(command: list[str], workspace: Path, tmp_path: Path) -> LeanRun:
     engine_text = engine_log.read_text(encoding="utf-8", errors="replace") if engine_log.is_file() else ""
     artifact_path = output / "sigmarail-v3-sessions.json"
     assert artifact_path.is_file(), f"no session artifact; engine log:\n{engine_text[-12000:]}\n{log[-6000:]}"
-    return LeanRun(json.loads(artifact_path.read_text(encoding="utf-8")), engine_text, log)
+    return LeanRun(RecordFile.of_text(artifact_path.read_text(encoding="utf-8")).whole(), engine_text, log)
 
 
 def run_v3_package(

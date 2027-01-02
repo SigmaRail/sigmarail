@@ -54,6 +54,9 @@ ADDITIONAL_SHARADAR_OUTPUTS = [
     "sector_factor_residuals_daily",
     "ticker_rvab_daily",
     "market_context_daily",
+    "market_group_daily",  # the Market page (ADR 0164), on hold
+    "market_stock_daily",  # the Market page (ADR 0164), on hold
+    "market_leaders_daily",  # the Market page (ADR 0164), on hold
     "regime_signals_canonical",
     "symbol_technical_features_daily",
 ]

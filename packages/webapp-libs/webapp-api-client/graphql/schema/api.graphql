@@ -182,6 +182,8 @@ type Query {
   sigmarailLivePerformance(deploymentId: String!, days: Int, tenantId: ID!): GenericScalar
   "Read the market-regime and allocation context for one session date."
   sigmarailMarketRegime(asOfDate: String!, tenantId: ID!): GenericScalar
+  "Read how the market's sectors, industries or stocks have done against the whole market, week by week. level is sector, industry or stock. weeks is how many weekly points to return, from 1 to 28; 28 when left out. sessions lists the trading days, oldest first, one every 5 trading days back from as_of, the latest stored day on or before asOfDate. Each row has one strength and one change for each of them. strength is the 5-day average of the row's running return against the market, as a percentage above or below its own 50-day average, and change is its change over 10 trading days, in percentage points. An unknown figure is null. Groups with fewer than 5 stocks on as_of are left out."
+  sigmarailMarketRotation(asOfDate: String!, level: String!, weeks: Int, tenantId: ID!): GenericScalar
   "Explain the regime allocation for a ticker and session date, optionally for a named policy."
   sigmarailRegimeAllocation(asOfDate: String!, policyName: String, ticker: String, tenantId: ID!): GenericScalar
   "Compare market breadth and regime allocation aggregates across two date windows."
@@ -1059,6 +1061,7 @@ type CurrentUserType {
   lastName: String
   language: String
   appearance: String
+  themePreset: String
   chartPreferences: JSONString
   watchlistPreferences: JSONString
   tablePreferences: JSONString
@@ -2432,6 +2435,7 @@ type UserProfileType implements Node {
   "User's preferred language for emails and notifications"
   language: UsersUserProfileLanguageChoices!
   appearance: String
+  themePreset: String
   "User's SigmaRail chart display preferences"
   chartPreferences: JSONString!
   "User's saved SigmaRail watchlists"
@@ -3507,6 +3511,7 @@ input UpdateCurrentUserMutationInput {
   avatar: Upload
   language: String
   appearance: String
+  themePreset: String
   chartPreferences: JSONString
   watchlistPreferences: JSONString
   tablePreferences: JSONString

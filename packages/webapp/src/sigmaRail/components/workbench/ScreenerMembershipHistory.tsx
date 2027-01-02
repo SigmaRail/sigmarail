@@ -41,7 +41,7 @@ export function ScreenerMembershipHistory({
         className="h-auto w-full justify-between rounded-none px-3 py-1.5 text-left"
         aria-expanded={open}
       >
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-muted">Membership history</span>
+        <span className="text-[12px] uppercase tracking-wide font-semibold text-heading">Membership history</span>
         <span className="font-mono text-[10px] text-ink-muted" aria-hidden="true">{open ? "⌄" : "›"}</span>
       </Button>
       {open ? <div className="border-t border-line px-3 py-2">{children}</div> : null}

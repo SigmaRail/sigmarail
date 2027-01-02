@@ -70,7 +70,7 @@ export function HistoryNavigation({ current, heading = true }: { current?: strin
       </Button>
       {current ? (
         heading ? (
-          <h1 data-testid="current-tab" className="min-w-0 truncate pl-1 text-[13px] font-semibold text-ink sm:sr-only">{current}</h1>
+          <h1 data-testid="current-tab" className="min-w-0 truncate pl-1 text-[13px] sm:sr-only font-semibold text-heading">{current}</h1>
         ) : (
           <p data-testid="current-tab" className="min-w-0 truncate pl-1 text-[13px] font-semibold text-ink sm:hidden">{current}</p>
         )

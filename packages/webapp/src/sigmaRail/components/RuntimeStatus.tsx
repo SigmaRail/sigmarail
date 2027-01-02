@@ -158,7 +158,7 @@ export function RuntimeStatus() {
       {open ? createPortal(
         <section ref={panelRef} className="fixed bottom-3 right-3 z-50 max-h-[70vh] w-[min(92vw,28rem)] overflow-y-auto rounded-md border border-line bg-surface p-3 text-xs shadow-xl" aria-label="Runtime identity">
           <div className="mb-2 flex items-start gap-2">
-            <h2 className="flex-1 font-semibold">Running build identity</h2>
+            <h2 className="flex-1 font-semibold text-heading">Running build identity</h2>
             <button
               type="button"
               aria-label="Close build identity"

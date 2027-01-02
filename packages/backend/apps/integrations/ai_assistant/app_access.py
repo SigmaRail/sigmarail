@@ -94,7 +94,7 @@ QUERY_FIELDS = _place(
         sigmarailQueryPreview sigmarailQueryConditionCounts
         sigmarailUniverseFacts sigmarailUniverseAfterRules
         sigmarailTemplates sigmarailTemplate sigmarailGlossary
-        sigmarailMarketRegime sigmarailRegimeAllocation sigmarailRegimeComparePeriods
+        sigmarailMarketRegime sigmarailMarketRotation sigmarailRegimeAllocation sigmarailRegimeComparePeriods
         sigmarailRegimeEntryGate sigmarailRegimeTransitionWeight sigmarailRegimeRankCandidates
     """,
     strategies_read="""

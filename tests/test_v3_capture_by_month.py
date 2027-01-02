@@ -36,13 +36,25 @@ def _one_screener_table():
         yield
 
 PITS = "ALTER TABLE screener_price_tech_daily ADD COLUMN classification_pit Bool DEFAULT cityHash64(ticker, date) % 3 > 0;"
+#: Each screener row's bar, less CCC's on one date, and a dividend and a split of one ticker.
+PRICES = """
+CREATE TABLE daily_prices (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
+  close Nullable(Float64), volume Nullable(Float64), closeunadj Nullable(Float64), lastupdated DateTime)
+  ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+INSERT INTO daily_prices SELECT ticker, date, close - 1, close + 1, NULL, close, 1000, closeunadj, now()
+FROM screener_price_tech_daily WHERE NOT (ticker = 'CCC' AND date = '2024-03-13');
+CREATE TABLE actions (date Date, action LowCardinality(String), ticker String, value Nullable(Float64), lastupdated DateTime)
+  ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date, action);
+INSERT INTO actions SELECT date, 'dividend', ticker, 0.5, now() FROM screener_price_tech_daily WHERE date = '2024-04-02';
+INSERT INTO actions SELECT '2024-04-10', 'split', ticker, 2, now() FROM screener_price_tech_daily WHERE date = '2024-04-10';
+"""
 RUN = {"start": "2024-03-14", "end": "2024-05-03"}
 MONTHS = [("2024-03-13", "2024-03-29"), ("2024-04-01", "2024-04-30"), ("2024-05-01", "2024-05-02")]
 
 
 class _Warehouse(LocalClient):
     def __init__(self):
-        super().__init__(FIXTURE + PITS)
+        super().__init__(FIXTURE + PITS + PRICES)
         self.parameters = []
 
     def query(self, sql, parameters=None, settings=None):
@@ -102,11 +114,49 @@ def test_a_capture_read_by_month_is_the_per_date_capture_byte_for_byte(name, mon
 
     assert canonical_json(capture) == canonical_json(expected)
     assert content_hash(capture) == content_hash(expected)
-    assert by_month.ranges() == MONTHS + MONTHS and per_date.ranges() == []
+    assert by_month.ranges() == MONTHS and per_date.ranges() == []
     # 13 March to 2 May is 37 sessions, one of them with no screener rows.
     assert len(capture["members"]) == 36
     assert {len(rows) for rows in capture["members"].values()} <= {0, 1, 2, 3}
-    assert sum(len(rows) for rows in capture["others"].values()) > 100
+    assert capture["others"] == {}
+    listed = {d: sorted(r["ticker"] for r in rows) for d, rows in capture["members"].items()}
+    assert {d: sorted(bars) for d, bars in capture["bars"].items()} == listed
+    # The dividend was paid on shares the split later made two of, but GAP has no split.
+    assert {d: found for d, found in capture["actions"].items() if found} == {
+        "2024-04-02": {t: [{"action": "dividend", "value": 0.5 if t == "GAP" else 1.0}]
+                       for t in listed["2024-04-02"]},
+        "2024-04-10": {t: [{"action": "split", "value": 2.0}] for t in listed["2024-04-10"]}}
+
+
+@pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
+@pytest.mark.parametrize("name", sorted(DOCUMENTS))
+def test_an_answer_read_in_one_statement_has_the_rows_each_date_gives_a_held_stock(name, monkeypatch, tmp_path):
+    """ADR 0159 rule 8: a request's rows, ranked in each date's whole population (ADR 0041)."""
+    from sigmarail.universe_v3 import run_held_rows_query
+    from sigmarail.v3_run_answers import RunAnswers
+    from sigmarail.v3_session_capture import without_dates, write_run_files
+    from sigmarail_spec.document import load_document
+
+    sessions = [f"2024-03-{d:02d}" for d in (25, 26, 27, 28, 29)] + [f"2024-04-{d:02d}" for d in (1, 2, 3, 4)]
+    staged = {"kind": "sigmarail.universe_capture", "version": 2, "fields": ["ticker"],
+              "members": {day: [] for day in sessions}, "others": {}, "classification": {}, "query_sql_hash": "sha256:q"}
+    client = _Warehouse()
+    worker = RunAnswers(tmp_path, strategy=DOCUMENTS[name], params={}, capture=without_dates(staged),
+                        index_hash=write_run_files(tmp_path, staged), connect=lambda: client,
+                        marker="", end=sessions[-1])
+    tickers = ["CCC", "GAP", "HALT"]
+
+    found = worker._read(sessions, tickers)
+
+    assert client.ranges() == [("2024-03-25", "2024-04-04")]
+    query = load_document(DOCUMENTS[name]).universe.query
+    per_date = {day: {row["ticker"]: row for row in run_held_rows_query(query, day, tickers, {}, client=client)}
+                for day in sessions}
+    assert canonical_json(found["others"]) == canonical_json(per_date)
+    # HALT is back on 25 March; GAP misses every fourth session, where its row is absent.
+    assert all("HALT" in rows for rows in found["others"].values())
+    assert {"GAP" in rows for rows in found["others"].values()} == {True, False}
+    assert {day: sorted(bars) for day, bars in found["bars"].items()} == dict.fromkeys(sessions, tickers)
 
 
 @pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")

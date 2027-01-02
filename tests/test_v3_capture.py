@@ -99,18 +99,33 @@ class _FakeScreener:
         if "GROUP BY date" in sql:
             through = parameters["through"]
             return _Result(["date"], [(date.fromisoformat(d),) for d in sorted(self.rows, reverse=True) if d <= through])
+        if "FROM daily_prices" in sql:
+            return _Result(["date", "ticker", "open", "high", "low", "closeunadj", "volume"],
+                           [(d.isoformat(), t, *self.bar(d.isoformat(), t)) for d in parameters["days"]
+                            for t in parameters["tickers"] if self.bar(d.isoformat(), t) is not None])
+        if "FROM actions" in sql:
+            return _Result(["ticker", "date", "action", "value"],
+                           [row for row in self.actions if row[0] in parameters["tickers"]])
         names = ["ticker", "closeunadj", "adv20_dollar"]
         held = "has(" in sql
         if "as_of" in parameters:
             day = parameters["as_of"]
             return _Result(names, [self.fields(day, t) for t in self.picked(day, parameters, held)])
         # The range statements (ADR 0158): the same rows for every session of the range.
-        found = [(date.fromisoformat(day), t, i) for day in self.sessions(parameters)
-                 for i, t in enumerate(self.picked(day, parameters, held), start=1)]
-        if not held:
-            return _Result(["date", "ticker", "position"], found)
         return _Result(["_sigmarail_date", "_sigmarail_ticker", *names],
-                       [(day, t, *self.fields(day.isoformat(), t)) for day, t, _ in found])
+                       [(date.fromisoformat(day), t, *self.fields(day, t)) for day in self.sessions(parameters)
+                        for t in self.picked(day, parameters, held)])
+
+    #: ``(ticker, date, action, value)``, as the actions statement answers.
+    actions: tuple = ()
+
+    def bar(self, as_of, ticker):
+        """The stored whole numbers: an open and low a dollar under the close, a high a dollar over."""
+        row = self.rows[as_of].get(ticker)
+        if row is None:
+            return None
+        close = round(row["closeunadj"] * 10000)
+        return close - 10000, close + 10000, close - 10000, close, 1000
 
     def sessions(self, parameters):
         return [d for d in sorted(self.rows) if parameters["range_start"] <= d <= parameters["range_end"]]
@@ -155,44 +170,45 @@ EXPECTED_MEMBERS = {
     "2032-03-03": [{"ticker": "A", "closeunadj": 12.0, "adv20_dollar": 100e6},
                    {"ticker": "D", "closeunadj": 40.0, "adv20_dollar": 40e6}],
 }
-EXPECTED_OTHERS = {
-    # D has no 03-01 row; C has no 03-03 row.
-    "2032-03-01": {"C": {"ticker": "C", "closeunadj": 30.0, "adv20_dollar": 30e6}},
-    "2032-03-02": {"B": {"ticker": "B", "closeunadj": 21.0, "adv20_dollar": 10e6}},
-    "2032-03-03": {"B": {"ticker": "B", "closeunadj": 22.0, "adv20_dollar": 5e6}},
-}
 
 
-def test_capture_has_members_in_query_order_and_others_for_every_member_ticker():
+def _dollar_bar(close):
+    return {"open": close - 1, "high": close + 1, "low": close - 1, "closeunadj": close, "volume": 1000.0}
+
+
+def test_capture_has_members_in_query_order_with_their_prices_and_no_other_row():
     from sigmarail.v3_capture import build_capture
     from sigmarail_lab.v3.runtime import Capture
 
     client = _FakeScreener(FAKE_ROWS)
+    client.actions = (("A", "2032-03-02", "dividend", "0.5"), ("C", "2032-03-03", "split", "2"))
     capture = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=client)
 
     assert capture["kind"] == "sigmarail.universe_capture" and capture["version"] == 2
     assert capture["fields"] == ["ticker", "closeunadj", "adv20_dollar"]
     assert capture["members"] == EXPECTED_MEMBERS
-    assert capture["others"] == EXPECTED_OTHERS
+    assert capture["others"] == {}
+    assert capture["bars"] == {"2032-03-01": {"A": _dollar_bar(10.0), "B": _dollar_bar(20.0)},
+                               "2032-03-02": {"A": _dollar_bar(11.0), "C": _dollar_bar(31.0)},
+                               "2032-03-03": {"A": _dollar_bar(12.0), "D": _dollar_bar(40.0)}}
+    # C isn't listed on the date of its split.
+    assert capture["actions"] == {"2032-03-01": {}, "2032-03-02": {"A": [{"action": "dividend", "value": 0.5}]},
+                                  "2032-03-03": {}}
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", capture["query_sql_hash"])
     # A strategy that does not read the market carries no market rows (ADR 0033).
     assert "market" not in capture and not any("regime_signals_canonical" in sql for sql, _ in client.calls)
     # The session listing never looks at the end session itself.
     assert client.calls[0][1] == {"through": "2032-03-03"}
-    # The field rows keep the fields, read the population (rows passing where) with the run's
-    # tickers, keep only those tickers and have no limit (ADR 0041).
-    others = [(sql, params) for sql, params in client.calls
-              if "has(" in sql and "regime_signals_canonical" not in sql and "classification_pit" not in sql]
-    assert len(others) == 1  # one statement for the month (ADR 0158)
-    assert all("LIMIT" not in sql and "s.adv20_dollar >= " in sql and '"_sigmarail_held"' in sql for sql, _ in others)
-    assert [next(v for v in params.values() if isinstance(v, list)) for _, params in others] == [["A", "B", "C", "D"]]
+    # One statement for the month's rows (ADR 0158), and none for a stock the query doesn't list (ADR 0159).
+    assert len([1 for _, params in client.calls if "range_start" in params]) == 1
+    assert not [sql for sql, _ in client.calls if '"_sigmarail_held"' in sql]
+    assert [params["tickers"] for sql, params in client.calls if "FROM daily_prices" in sql] == [["A", "B", "C", "D"]]
     # ADR 0047: each date's members, and those read without a point-in-time classification.
     assert capture["classification"] == {"2032-03-01": {"rows": 2, "not_pit": 0},
                                          "2032-03-02": {"rows": 2, "not_pit": 1},
                                          "2032-03-03": {"rows": 2, "not_pit": 0}}
     # The runtime accepts it.
-    parsed = Capture.from_json(capture)
-    assert parsed.other(date(2032, 3, 2), "B")["closeunadj"] == 21.0
+    assert [row["ticker"] for row in Capture.from_json(capture).rows(date(2032, 3, 2))] == ["A", "C"]
 
 
 def test_capture_is_deterministic_and_binds_parameter_overrides():
@@ -207,26 +223,32 @@ def test_capture_is_deterministic_and_binds_parameter_overrides():
                            client=_FakeScreener(FAKE_ROWS))
     assert {d: [r["ticker"] for r in rows] for d, rows in strict["members"].items()} == {
         "2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]}
-    assert strict["others"] == {}
+    assert {d: list(bars) for d, bars in strict["bars"].items()} == {
+        "2032-03-01": ["A"], "2032-03-02": ["A"], "2032-03-03": ["A"]}
 
 
 #: The capture of ``FAKE_ROWS`` with market rows left out, as text written by hand.
 EXPECTED_TEXT = (
-    '{"classification":{"2032-03-01":{"not_pit":0,"rows":2},"2032-03-02":{"not_pit":1,"rows":2},'
+    '{"actions":{"2032-03-01":{},"2032-03-02":{},"2032-03-03":{}},"bars":{'
+    '"2032-03-01":{"A":{"closeunadj":10.0,"high":11.0,"low":9.0,"open":9.0,"volume":1000.0},'
+    '"B":{"closeunadj":20.0,"high":21.0,"low":19.0,"open":19.0,"volume":1000.0}},'
+    '"2032-03-02":{"A":{"closeunadj":11.0,"high":12.0,"low":10.0,"open":10.0,"volume":1000.0},'
+    '"C":{"closeunadj":31.0,"high":32.0,"low":30.0,"open":30.0,"volume":1000.0}},'
+    '"2032-03-03":{"A":{"closeunadj":12.0,"high":13.0,"low":11.0,"open":11.0,"volume":1000.0},'
+    '"D":{"closeunadj":40.0,"high":41.0,"low":39.0,"open":39.0,"volume":1000.0}}},'
+    '"classification":{"2032-03-01":{"not_pit":0,"rows":2},"2032-03-02":{"not_pit":1,"rows":2},'
     '"2032-03-03":{"not_pit":0,"rows":2}},"cost_fields":["adv20_dollar"],"cost_rows":{'
-    '"2032-03-01":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":50000000.0},"C":{"adv20_dollar":30000000.0}},'
-    '"2032-03-02":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":10000000.0},"C":{"adv20_dollar":60000000.0}},'
-    '"2032-03-03":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":5000000.0},"D":{"adv20_dollar":40000000.0}}},'
+    '"2032-03-01":{"A":{"adv20_dollar":100000000.0},"B":{"adv20_dollar":50000000.0}},'
+    '"2032-03-02":{"A":{"adv20_dollar":100000000.0},"C":{"adv20_dollar":60000000.0}},'
+    '"2032-03-03":{"A":{"adv20_dollar":100000000.0},"D":{"adv20_dollar":40000000.0}}},'
     '"fields":["ticker","closeunadj","adv20_dollar"],"kind":"sigmarail.universe_capture","members":{'
     '"2032-03-01":[{"adv20_dollar":100000000.0,"closeunadj":10.0,"ticker":"A"},'
     '{"adv20_dollar":50000000.0,"closeunadj":20.0,"ticker":"B"}],'
     '"2032-03-02":[{"adv20_dollar":100000000.0,"closeunadj":11.0,"ticker":"A"},'
     '{"adv20_dollar":60000000.0,"closeunadj":31.0,"ticker":"C"}],'
     '"2032-03-03":[{"adv20_dollar":100000000.0,"closeunadj":12.0,"ticker":"A"},'
-    '{"adv20_dollar":40000000.0,"closeunadj":40.0,"ticker":"D"}]},"others":{'
-    '"2032-03-01":{"C":{"adv20_dollar":30000000.0,"closeunadj":30.0,"ticker":"C"}},'
-    '"2032-03-02":{"B":{"adv20_dollar":10000000.0,"closeunadj":21.0,"ticker":"B"}},'
-    '"2032-03-03":{"B":{"adv20_dollar":5000000.0,"closeunadj":22.0,"ticker":"B"}}},'
+    '{"adv20_dollar":40000000.0,"closeunadj":40.0,"ticker":"D"}]},'
+    '"next_splits":{"2032-03-01":{},"2032-03-02":{},"2032-03-03":{}},"others":{},'
     '"query_sql_hash":"QUERY_SQL_HASH","version":2}')
 
 
@@ -243,10 +265,9 @@ class _CostScreener(_FakeScreener):
 
 
 def test_a_capture_kept_on_disk_has_the_text_hash_and_queries_it_had_in_memory(monkeypatch):
-    """Issue #1331 changes where the rows wait, not what a run package holds. The hash is the one the
-    code before #1331 computed for this capture."""
+    """Issue #1331: the rows wait in a file, and what they say is the same as in memory."""
     from sigmarail import v3_capture
-    from sigmarail_lab.v3.run_package import canonical_json, content_hash
+    from sigmarail_lab.v3.run_package import canonical_json
 
     monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)
     monkeypatch.setattr(v3_capture, "CLASSIFICATION_BATCH_KEYS", 3)
@@ -255,10 +276,9 @@ def test_a_capture_kept_on_disk_has_the_text_hash_and_queries_it_had_in_memory(m
                                        cost_fields=["adv20_dollar"])
     capture["query_sql_hash"] = "QUERY_SQL_HASH"  # the statement's own hash may change with its compiler
     assert canonical_json(capture) == EXPECTED_TEXT
-    assert content_hash(capture) == "sha256:032a6a4dacd98c9f645e7e97d446f464e189d27b54f81bfaf16498049c7d45ef"
     days = [date(2032, 3, 1), date(2032, 3, 2), date(2032, 3, 3)]
     assert [p for sql, p in client.calls if "AS d, ticker," in sql] == [
-        {"dates": days[:2], "tickers": ["A", "B", "C"]}, {"dates": days[2:], "tickers": ["A", "B", "D"]}]
+        {"dates": days[:2], "tickers": ["A", "B", "C"]}, {"dates": days[2:], "tickers": ["A", "D"]}]
     assert [p for sql, p in client.calls if "classification_pit" in sql] == [
         {"dates": days[:2], "tickers": ["A", "B"], "keys": ["2032-03-01|A", "2032-03-01|B", "2032-03-02|A"]},
         {"dates": days[1:], "tickers": ["A", "C", "D"], "keys": ["2032-03-02|C", "2032-03-03|A", "2032-03-03|D"]}]
@@ -282,8 +302,8 @@ def test_capture_rejects_invalid_documents_and_undeclared_parameters():
 # --- a long, wide run's memory (issue #1331) ----------------------------------------------------
 
 class _WideScreener(_FakeScreener):
-    """Every ticker has a row on every session; each session's five members are the next five, so
-    over the run each is a member and the run may hold every one. Rows are made per query, so the client holds none."""
+    """Every ticker has a row on every session, and the Universe lists them all. Rows are made per
+    query, so the client holds none."""
 
     def __init__(self, sessions: int):
         super().__init__({})
@@ -308,10 +328,10 @@ class _WideScreener(_FakeScreener):
         return ticker, 10.0 + n + self.days.index(as_of) / 100, 50e6 + n
 
     def picked(self, as_of, parameters, held):
-        if held:
-            return next(v for v in parameters.values() if isinstance(v, list))
-        first = 5 * self.days.index(as_of) % len(self.tickers)
-        return self.tickers[first: first + 5]
+        return self.tickers
+
+    def bar(self, as_of, ticker):
+        return 90000, 110000, 90000, 100000, 1000 + int(ticker[1:])
 
 
 def _wide_capture(sessions: int) -> dict:
@@ -324,13 +344,13 @@ def _wide_capture(sessions: int) -> dict:
 
 def test_a_wide_capture_keeps_its_rows_out_of_memory(monkeypatch):
     """Issue #1331: the rows of every session were held as Python objects, about 18 GB for 2008-2026.
-    The peak counts, since that is what gets a worker killed: one field statement's rows, one cost
-    statement's, and what Python has yet to collect. As objects these rows are about five times their text."""
+    The peak counts, since that is what gets a worker killed: one month's rows and prices, one cost
+    statement's rows, and what Python has yet to collect. As objects these rows are about five times their text."""
     from sigmarail import v3_capture
     from sigmarail_lab.v3.run_package import canonical_json
 
     monkeypatch.setattr(v3_capture, "COST_ROWS_BATCH_DATES", 2)  # of 400 sessions here
-    monkeypatch.setattr(v3_capture, "MAX_FIELD_ROWS", 600)  # two sessions of 300 tickers
+    monkeypatch.setattr(v3_capture, "MAX_MEMBER_ROWS", 600)  # two sessions of 300 tickers
 
     _wide_capture(2)  # what the queries cache is not the capture's
     gc.collect()
@@ -341,9 +361,11 @@ def test_a_wide_capture_keeps_its_rows_out_of_memory(monkeypatch):
     finally:
         tracemalloc.stop()
     assert len(capture["members"]) == 400
-    assert {len(rows) for rows in capture["others"].values()} == {295}
+    assert {len(rows) for rows in capture["members"].values()} == {300}
+    assert capture["bars"]["2031-01-02"]["T0299"] == {
+        "open": 9.0, "high": 11.0, "low": 9.0, "closeunadj": 10.0, "volume": 1299.0}
     assert {len(rows) for rows in capture["cost_rows"].values()} == {300}
-    assert capture["others"]["2031-01-02"]["T0299"] == {
+    assert capture["members"]["2031-01-02"][299] == {
         "ticker": "T0299", "closeunadj": 309.01, "adv20_dollar": 50000299.0}
     assert capture["cost_rows"]["2031-01-02"]["T0299"] == {"adv20_dollar": 50000299.0}
     assert peak < len(canonical_json(capture)) // 2
@@ -395,7 +417,6 @@ def test_capture_on_clickhouse_matches_the_seeded_screener(seeded):
     capture = build_capture(doc, {}, start="2032-03-02", end="2032-03-04", client=seeded)
 
     assert capture["members"] == _prefixed(EXPECTED_MEMBERS)
-    assert capture["others"] == _prefixed(EXPECTED_OTHERS)
     assert list(capture["members"]) == ["2032-03-01", "2032-03-02", "2032-03-03"]
 
 
@@ -421,15 +442,15 @@ def test_capture_reports_progress_per_statement_and_phase():
     calls = []
     build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS),
                   progress=lambda phase, done, total: calls.append((phase, done, total)))
-    assert calls == [("members", 0, 3), ("members", 3, 3), ("others", 0, 3), ("others", 3, 3)]
+    assert calls == [("members", 0, 3), ("members", 3, 3)]
 
 
 def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field_limit():
     """Issue #141: ClickHouse refuses more than ``http_max_fields`` (1000) query parameters."""
     from sigmarail.v3_capture import build_capture
 
-    # 1500 tickers are members on 2032-03-01 and none of them on 2032-03-02, so the second
-    # date's others are 1500 tickers: the run's 1501 are still one list parameter.
+    # 1500 tickers are members on 2032-03-01 and another on 2032-03-02: the month's 1501 are one
+    # list parameter of the prices statement.
     tickers = [f"T{i:04d}" for i in range(1500)]
     rows = {
         "2032-03-01": {t: _row(10.0, 100e6) for t in tickers},
@@ -443,14 +464,12 @@ def test_capture_of_a_universe_wider_than_one_in_list_stays_under_the_form_field
 
     assert [r["ticker"] for r in capture["members"]["2032-03-01"]] == tickers
     assert [r["ticker"] for r in capture["members"]["2032-03-02"]] == ["Z"]
-    assert sorted(capture["others"]["2032-03-02"]) == tickers
-    others_calls = [(sql, params) for sql, params in client.calls if "has(" in sql and "classification_pit" not in sql]
-    assert len(others_calls) == 1  # both dates are in one month
+    assert list(capture["bars"]["2032-03-01"]) == tickers and list(capture["bars"]["2032-03-02"]) == ["Z"]
+    assert [params["tickers"] for sql, params in client.calls if "FROM daily_prices" in sql] == [[*tickers, "Z"]]
     # The classification counts are one statement too, with list parameters (ADR 0047).
     assert len([sql for sql, _ in client.calls if "classification_pit" in sql]) == 1
     # Every statement sends a handful of parameters, never one per ticker.
     assert max(len(params) for _, params in client.calls) < 10
-    assert sorted(len(v) for _, params in others_calls for v in params.values() if isinstance(v, list)) == [1501]
 
 
 # --- holding ranks (ADR 0041) ---------------------------------------------------------------
@@ -484,23 +503,29 @@ def test_a_capture_with_ranks_is_version_2_and_the_runtime_reads_both_versions()
     capture = build_capture(liquidity_document(), {}, start="2032-03-02", end="2032-03-04", client=_FakeScreener(FAKE_ROWS))
     assert CAPTURE_VERSION == 2 and capture["version"] == 2
     old = {**capture, "version": 1}
-    assert Capture.from_json(old).other(date(2032, 3, 2), "B") == Capture.from_json(capture).other(date(2032, 3, 2), "B")
+    assert Capture.from_json(old).rows(date(2032, 3, 2)) == Capture.from_json(capture).rows(date(2032, 3, 2))
     with pytest.raises(ValueError, match="version"):
         Capture.from_json({**capture, "version": 3})
 
 
 @pytest.mark.integration
 def test_capture_ranks_held_rows_against_the_population_on_clickhouse(seeded):
+    from sigmarail.universe_v3 import run_held_rows_query
     from sigmarail.v3_capture import build_capture
 
-    capture = build_capture(ranked_document(), {}, start="2032-03-02", end="2032-03-04", client=seeded)
+    document = ranked_document()
+    capture = build_capture(document, {}, start="2032-03-02", end="2032-03-04", client=seeded)
 
     members = {(d, r["ticker"]): r["adv_pct"] for d, rows in capture["members"].items() for r in rows}
-    others = {(d, t): r["adv_pct"] for d, rows in capture["others"].items() for t, r in rows.items()}
+    values = {name: param["value"] for name, param in document["params"].items()}
+    held = {d: {r["ticker"]: r for r in run_held_rows_query(document["universe"]["query"], d, [f"V3C{t}" for t in ranks],
+                                                            values, client=seeded)}
+            for d, ranks in EXPECTED_OTHER_RANKS.items()}
+    others = {(d, t): r["adv_pct"] for d, rows in held.items() for t, r in rows.items()}
     assert members == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_MEMBER_RANKS.items() for t, v in ranks.items()})
     assert others == pytest.approx({(d, f"V3C{t}"): v for d, ranks in EXPECTED_OTHER_RANKS.items() for t, v in ranks.items()})
     # Every other field is still the ticker's own row.
-    assert capture["others"]["2032-03-02"]["V3CB"]["adv20_dollar"] == 10e6
+    assert held["2032-03-02"]["V3CB"]["adv20_dollar"] == 10e6
 
 
 def test_classification_counts_stay_under_the_form_field_limit_however_wide_and_long():
@@ -569,15 +594,15 @@ MONTHS_ROWS = {
 }
 MONTHS_MEMBERS = {"2032-03-31": ["A", "B"], "2032-04-01": ["A", "C"], "2032-04-30": [],
                   "2032-05-03": ["A", "B"], "2032-05-04": ["D", "B"]}
-MONTHS_OTHERS = {"2032-03-31": ["C"], "2032-04-01": ["B"], "2032-04-30": ["A", "B"], "2032-05-03": ["D"]}
 MONTHS_RUN = {"start": "2032-04-01", "end": "2032-05-05"}
 
 
-def averaged_document() -> dict:
-    """The liquidity document with a 5-session average, which is read per date."""
+def filled_look_back_document() -> dict:
+    """The liquidity document with the highest of a look-back that is filled in, which is read per date."""
     doc = liquidity_document()
-    doc["universe"]["query"]["fields"]["avg"] = {
-        "type": "window", "fn": "mean", "of": ref("adv20_dollar"), "sessions": lit(5)}
+    before = {"type": "lag", "of": ref("adv20_dollar"), "sessions": lit(5)}
+    doc["universe"]["query"]["fields"]["top"] = {
+        "type": "window", "fn": "max", "of": {"type": "coalesce", "args": [before, lit(0)]}, "sessions": lit(5)}
     return doc
 
 
@@ -604,11 +629,15 @@ def _per_date_calls(client) -> list[tuple[bool, str]]:
     return [("has(" in sql, p["as_of"]) for sql, p in client.calls if "as_of" in p]
 
 
-def _held_to(capture) -> dict:
-    return {d: list(rows) for d, rows in capture["others"].items()}
+def _listed(capture) -> dict:
+    return {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()}
 
 
-def test_a_run_is_read_with_two_statements_for_each_month(caplog):
+def _priced(capture) -> dict:
+    return {d: list(bars) for d, bars in capture["bars"].items()}
+
+
+def test_a_run_is_read_with_one_statement_for_each_month(caplog):
     from sigmarail.v3_capture import build_capture
 
     client = _FakeScreener(MONTHS_ROWS)
@@ -617,51 +646,54 @@ def test_a_run_is_read_with_two_statements_for_each_month(caplog):
         capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client,
                                 progress=lambda *call: progress.append(call))
 
-    assert {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()} == MONTHS_MEMBERS
-    assert _held_to(capture) == MONTHS_OTHERS
-    # D joins in May: its rows of earlier months would be others, and it has none. A, from March,
-    # has one in April. Each month starts and ends at the run's own dates.
+    assert _listed(capture) == MONTHS_MEMBERS
+    assert _priced(capture) == {d: sorted(tickers) for d, tickers in MONTHS_MEMBERS.items()}
+    # Each month starts and ends at the run's own dates.
     months = [("2032-03-31", "2032-03-31"), ("2032-04-01", "2032-04-30"), ("2032-05-03", "2032-05-04")]
-    assert _ranges(client) == [(False, *m) for m in months] + [(True, *m) for m in months]
+    assert _ranges(client) == [(False, *m) for m in months]
+    # Its prices are two more: no date of another month is in them.
+    assert [[str(d) for d in p["days"]] for sql, p in client.calls if "FROM daily_prices" in sql] == [
+        ["2032-03-31"], ["2032-04-01", "2032-04-30"], ["2032-05-03", "2032-05-04"]]
+    assert [p["tickers"] for sql, p in client.calls if "FROM daily_prices" in sql] == [["A", "B"], ["A", "C"], ["A", "B", "D"]]
     assert _per_date_calls(client) == []
-    assert progress == [("members", 0, 5), ("members", 1, 5), ("members", 3, 5), ("members", 5, 5),
-                        ("others", 0, 5), ("others", 1, 5), ("others", 3, 5), ("others", 5, 5)]
+    assert progress == [("members", 0, 5), ("members", 1, 5), ("members", 3, 5), ("members", 5, 5)]
     assert [r.getMessage() for r in caplog.records] == ["Reading the Universe query for 5 sessions a month at a time"]
 
 
-def test_a_run_of_many_tickers_reads_fewer_dates_in_each_statement(monkeypatch):
+def test_a_run_of_a_wide_universe_reads_fewer_dates_in_each_statement(monkeypatch):
     from sigmarail import v3_capture
 
-    monkeypatch.setattr(v3_capture, "MAX_FIELD_ROWS", 7)  # four tickers over the run: one date a statement
+    monkeypatch.setattr(v3_capture, "MAX_MEMBER_ROWS", 3)  # two stocks a date: one date a statement
     client = _FakeScreener(MONTHS_ROWS)
     capture = v3_capture.build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client)
-    assert [(a, b) for held, a, b in _ranges(client) if held] == [(d, d) for d in MONTHS_MEMBERS]
-    assert _held_to(capture) == MONTHS_OTHERS
+    assert _ranges(client) == [(False, d, d) for d in MONTHS_MEMBERS]
+    assert _listed(capture) == MONTHS_MEMBERS
+    # A month's prices are still one statement.
+    assert len([1 for sql, _ in client.calls if "FROM daily_prices" in sql]) == 3
 
 
-def test_a_query_that_averages_sessions_is_read_per_date_for_the_whole_run(caplog):
+def test_a_query_that_fills_in_a_look_back_is_read_per_date_for_the_whole_run(caplog):
     from sigmarail.v3_capture import build_capture
 
-    class Averages(_FakeScreener):
+    class Filled(_FakeScreener):
         def query(self, sql, parameters=None):
             result = super().query(sql, parameters)
             if "as_of" in (parameters or {}):
-                result = _Result([*result.column_names, "avg"], [(*row, 1.5) for row in result.result_rows])
+                result = _Result([*result.column_names, "top"], [(*row, 1.5) for row in result.result_rows])
             return result
 
-    client = Averages(MONTHS_ROWS)
+    client = Filled(MONTHS_ROWS)
     progress = []
     with caplog.at_level("INFO", logger="sigmarail.v3_capture"):
-        capture = build_capture(averaged_document(), {}, **MONTHS_RUN, client=client,
+        capture = build_capture(filled_look_back_document(), {}, **MONTHS_RUN, client=client,
                                 progress=lambda *call: progress.append(call))
-    assert {d: [r["ticker"] for r in rows] for d, rows in capture["members"].items()} == MONTHS_MEMBERS
-    assert _held_to(capture) == MONTHS_OTHERS
+    assert _listed(capture) == MONTHS_MEMBERS
     assert _ranges(client) == []
-    assert _per_date_calls(client) == [(False, d) for d in MONTHS_MEMBERS] + [(True, d) for d in MONTHS_MEMBERS]
-    assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
+    assert _per_date_calls(client) == [(False, d) for d in MONTHS_MEMBERS]
+    assert progress == [("members", n, 5) for n in range(6)]
     assert [r.getMessage() for r in caplog.records] == [
-        "Reading the Universe query for 5 sessions one session at a time, because of this query: it reads the average "
-        "of adv20_dollar over the last 5 sessions, which can differ in the last digit"]
+        "Reading the Universe query for 5 sessions one session at a time, because of this query: it looks back "
+        "over sessions at “First known”, which can be known before the stock has every session looked back at inside it"]
 
 
 def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):
@@ -673,11 +705,11 @@ def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):
     def refuse(*_, **__):
         raise SqlLoweringError("not over a range")
 
-    monkeypatch.setattr(universe_v3, "held_rows_range_to_sql", refuse)
+    monkeypatch.setattr(universe_v3, "query_range_rows_to_sql", refuse)
     client = _FakeScreener(MONTHS_ROWS)
     capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client)
-    assert _held_to(capture) == MONTHS_OTHERS
-    assert _ranges(client) == [] and len(_per_date_calls(client)) == 10
+    assert _listed(capture) == MONTHS_MEMBERS
+    assert _ranges(client) == [] and len(_per_date_calls(client)) == 5
 
 
 @pytest.mark.parametrize("most, ranges, per_date", [
@@ -689,8 +721,7 @@ def test_a_query_the_range_statements_refuse_is_read_per_date(monkeypatch):
     (0, [("2032-03-31", "2032-03-31"), ("2032-04-01", "2032-04-30"), ("2032-04-01", "2032-04-01"),
          ("2032-04-30", "2032-04-30"), ("2032-05-03", "2032-05-04"), ("2032-05-03", "2032-05-03"),
          ("2032-05-04", "2032-05-04")],
-     [(False, d) for d in MONTHS_MEMBERS]
-     + [(held, d) for d in MONTHS_MEMBERS for held in (False, True)]),
+     [(False, d) for d in MONTHS_MEMBERS]),
 ])
 def test_a_month_clickhouse_has_no_memory_for_is_read_in_smaller_pieces(most, ranges, per_date):
     from sigmarail.v3_capture import build_capture
@@ -701,10 +732,10 @@ def test_a_month_clickhouse_has_no_memory_for_is_read_in_smaller_pieces(most, ra
     progress = []
     capture = build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client,
                             progress=lambda *call: progress.append(call))
-    assert _ranges(client) == [(False, *r) for r in ranges] + [(True, *r) for r in ranges]
+    assert _ranges(client) == [(False, *r) for r in ranges]
     assert _per_date_calls(client) == per_date
     assert content_hash(capture) == content_hash(whole)
-    assert progress == [(phase, n, 5) for phase in ("members", "others") for n in range(6)]
+    assert progress == [("members", n, 5) for n in range(6)]
 
 
 def test_any_other_clickhouse_error_ends_the_run_at_once():
@@ -730,15 +761,3 @@ def test_a_cancelled_run_stops_after_the_statement_it_is_on():
     with pytest.raises(Stopped):
         build_capture(liquidity_document(), {}, **MONTHS_RUN, client=client, progress=progress)
     assert _ranges(client) == [(False, "2032-03-31", "2032-03-31")]
-
-
-def test_data_that_changes_between_the_two_statements_ends_the_run():
-    from sigmarail.v3_capture import build_capture
-
-    class Changing(_FakeScreener):
-        def picked(self, as_of, parameters, held):
-            found = super().picked(as_of, parameters, held)
-            return [t for t in found if t != "C"] if held else found
-
-    with pytest.raises(RuntimeError, match="The market data for 2032-04-01 changed while"):
-        build_capture(liquidity_document(), {}, **MONTHS_RUN, client=Changing(MONTHS_ROWS))

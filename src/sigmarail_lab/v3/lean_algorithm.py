@@ -15,11 +15,14 @@ applied event under ``corporate_actions``.
 # region imports
 from AlgorithmImports import *
 # endregion
+import gc
 import hashlib
 import json
+import math
 import os
 import re
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -35,16 +38,32 @@ from sigmarail_lab.v3.decision import (
     split_shares,
 )
 from sigmarail_lab.v3.durable_files import append_line, replace_file
+from sigmarail_lab.v3.followed import FollowedStocks
+from sigmarail_lab.v3.holdings import Holdings
 from sigmarail_lab.v3 import fills as daily_fills
 from sigmarail_lab.v3 import minute_fills, paper_actions, paper_clock, paper_sale
+from sigmarail_lab.v3.order_log import OrderLog
 from sigmarail_lab.v3.order_records import (
     PROTECTIVE_STOP, closed_sessions, expired_line, has_filled, is_open, last_filled_on, order_line,
 )
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
-from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
+from sigmarail_lab.v3.limits import (
+    SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE,
+    SESSION_RECORD_MAX_STORED_BYTES,
+    SESSION_RECORD_PROJECTION_AFTER,
+)
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
+from sigmarail_lab.v3.price_loading import (
+    check_actions_loaded,
+    lean_listing_dates,
+    lean_provider,
+    preload_prices,
+)
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from sigmarail_lab.v3.run_requests import RunRequests
+from sigmarail_lab.v3.session_record_file import RecordWriter
+from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_INDEX_SHA256,
     LEAN_PARAMETER_PATH,
@@ -191,6 +210,17 @@ def _daily_fill_model(algorithm, market=False):
     return SigmaRailDailyFillModel()
 
 
+def _bars_before_orders(followed):
+    """A margin interest model that charges nothing, as LEAN's own for an equity. LEAN calls it after
+    a step's bars and before it looks at the orders, which is when ``followed`` has bars to give."""
+
+    class SigmaRailBarsBeforeOrders:
+        def ApplyMarginInterestRate(self, parameters):
+            followed.give_bars()
+
+    return SigmaRailBarsBeforeOrders()
+
+
 def _minute_fill_model(algorithm):
     """A paper deployment's fill model (ADR 0150 rule 3): every order type goes to
     ``_minute_fill``, so none is filled by LEAN's own rules, its last data or a daily bar."""
@@ -222,15 +252,6 @@ def _minute_fill_model(algorithm):
             return algorithm._minute_fill(asset, order)
 
     return SigmaRailMinuteFillModel()
-
-
-def _rejected_on(record):
-    """The session a rejected order was rejected in: its last event's, or, refused at
-    submission with no event, the session it was decided for (ADR 0096 rule 3 amendment)."""
-    if record["status"] != "rejected":
-        return None
-    times = [e["time"] for e in record["events"] if e.get("time")]
-    return date.fromisoformat(times[-1][:10]) if times else date.fromisoformat(record["submitted_for"])
 
 
 def _enable_close_fills(decide):
@@ -755,8 +776,20 @@ class SigmaRailV3Algorithm(QCAlgorithm):
     #: Decision hook ``decide(context) -> list[OrderIntent]``. Initialize binds the
     #: five-slot runtime for the package's strategy document unless a test replaced it.
     decide = None
+    #: A backtest's seconds by stage, for its log (#1669). A live deployment has none: its broker
+    #: events come on another thread.
+    _timer = None
+    _holdings = None
+    #: A backtest's whose rows are in capture files: the stocks it follows come and go (ADR 0159).
+    _followed = None
+    #: LEAN's ClickHouse data provider, in a backtest on an engine that has it.
+    _provider = None
 
     def Initialize(self):
+        if not getattr(self, "LiveMode", False):
+            self._timer = StageTimer()
+            self._timer.mark("initialize_start")
+            self._timer.enter("initialize")
         package_path = resolve_package_path(_PROJECT_ROOT, self.GetParameter(LEAN_PARAMETER_PATH) or "")
         # Verify the package before subscribing to any data (design section 4.11).
         self._package = load_run_package(
@@ -788,6 +821,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         capture = Capture.from_json(self._package.capture)
         self._run_files = {} if self._paper or capture.members else self._read_run_index()
+        if self._run_files:
+            capture = replace(capture, answered={})  # its files hold listed stocks only (ADR 0159 rule 8)
         captured, self._classification = self._scan_run_files() if self._run_files else (
             capture.tickers(), _classification_totals(self._package.capture))
         self._record_bytes = 0  # the session record's size so far (#206)
@@ -815,7 +850,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 if self.ObjectStore.ContainsKey(self._state_key):
                     self._runtime.restore(json.loads(self.ObjectStore.Read(self._state_key)))
                     self.Log(f"SigmaRail v3: restored the live state {self._state_key}")
-        # Subscribe every symbol the run could hold: the captured members and others. A paper
+        # A backtest with capture files subscribes a stock when it is ordered (``FollowedStocks``).
+        # Any other run subscribes every symbol it could hold: the captured members and others. A paper
         # deployment's capture starts empty; it also subscribes what its restored state holds or
         # has ordered, and each session's new tickers as their files arrive (ADR 0099 rule 4).
         tickers = sorted(
@@ -823,6 +859,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             | (set(self._runtime.book.positions) | set(self._runtime.book.orders) if self._paper else set())
             | (self._account.tickers() if self._account is not None else set())
         )
+        if self._run_files:
+            tickers = []
+        if not getattr(self, "LiveMode", False):
+            self._provider = lean_provider()
+            self._preload_prices([*tickers, spec.benchmark])
         self._symbols = {}
         for ticker in tickers:
             self._symbols[ticker] = self._subscribe(ticker)
@@ -837,13 +878,22 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self.SetBenchmark(spec.benchmark)
 
         self._last_bars = {}
-        self._orders = {}
+        self._orders = OrderLog(rescan=bool(getattr(self, "LiveMode", False)))
+        # A backtest's positions change only with an order's event; an account at a broker can by itself.
+        self._holdings = None if getattr(self, "LiveMode", False) else Holdings(self._symbols, self._read_position)
+        if self._run_files:
+            self._followed = FollowedStocks(
+                self, self._provider, self._session_trade_bar, self._lean_day_bars, lean_listing_dates())
+            self.Securities[anchor].SetMarginInterestRateModel(_bars_before_orders(self._followed))
         # ADR 0028 rule 3: each position's resting protective sell stop, by ticker.
         self._protective = {}
         self._invalid_orders = 0  # orders LEAN refused before giving them an id
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
+        # A backtest's record is written to disk as the run goes; a paper run keeps its own in memory.
+        self._record_file = None if self._paper or spec.end is None else RecordWriter(
+            _record_path(), sort_keys=True)
         self._decided_sessions = set()
         # The sessions the run will record (#206, #208): the exchange's sessions in the run's
         # dates, which the schedule below decides.
@@ -876,11 +926,32 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             self._price_source = _paper_price_source()
             self.Schedule.On(self.DateRules.EveryDay(anchor), self.TimeRules.Every(paper_clock.PRICE_PASS_EVERY),
                              self._price_pass)
+        if self._timer is not None:
+            self._timer.leave()
+            self._timer.mark("initialize_end")
 
-    def _subscribe(self, ticker):
-        equity = self.AddEquity(ticker, Resolution.Daily)
+    def _subscribe(self, ticker, **options):
+        equity = self.AddEquity(ticker, Resolution.Daily, **options)
         equity.SetDataNormalizationMode(DataNormalizationMode.Raw)
         return equity.Symbol
+
+    def _session_trade_bar(self, symbol, bar, ratio):
+        """LEAN's daily bar of a session, with its prices and volume in the shares after a split of
+        ``ratio`` new shares per old, as LEAN restates a security's last bar."""
+        hours = self.Securities[self._anchor].Exchange.Hours
+        opens = hours.GetNextMarketOpen(datetime(bar.session.year, bar.session.month, bar.session.day), False)
+        closes = hours.GetNextMarketClose(opens, False)
+        return TradeBar(opens, symbol, bar.open / ratio, bar.high / ratio, bar.low / ratio, bar.close / ratio,
+                        bar.volume * ratio, closes - opens)
+
+    def _lean_day_bars(self, symbols, session):
+        """LEAN's bars of a session that has closed, by ticker; a stock without one isn't there.
+        Regular hours, asked for by name: a stock subscribed with extended hours would have its bar
+        start before an order made ahead of the open, and LEAN wouldn't fill the order with it."""
+        midnight = datetime(session.year, session.month, session.day)
+        history = self.History[TradeBar](symbols, midnight, midnight + timedelta(days=1), Resolution.Daily,
+                                         fillForward=False, extendedMarketHours=False)
+        return {self._ticker_of(bar.Symbol): bar for bars in history for bar in bars.Values}
 
     # -- a backtest's inputs, one file per data date (ADR 0159) -------------------
 
@@ -892,8 +963,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         found = "sha256:" + hashlib.sha256(raw).hexdigest()
         if found != staged:
             raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
+        self._requests = RunRequests(_PROJECT_ROOT / CAPTURE_DIR, raw)
         return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
 
+    @timed("check_files")
     def _scan_run_files(self):
         """Check every file against the index before the run starts; return the tickers in them and
         the classification totals. One date's rows are in memory at a time."""
@@ -907,6 +980,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             counts.update(date_file.classification)
         return tickers, _classification_totals({"classification": counts} if counts else {})
 
+    @timed("read_file")
     def _take_run_file(self, data_date):
         """Put the data date's file in the capture in place of the date before; return its hash. A
         file that can't be read stops the run. ``None`` for a date the run has no file for, which
@@ -917,6 +991,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return None
         return self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
                                               data_date=data_date, sha256=self._run_files[as_of])
+
+    @timed("read_answers")
+    def _take_answers(self, data_date):
+        """Add the rows of the stocks that are held, ordered or have a live signal and that the
+        date's file doesn't list, asking the worker for those not asked for yet (ADR 0159 rule 8).
+
+        Called once the day orders of the session before have expired: nothing reads a row for a
+        stock whose order has ended, and most such stocks leave the list the next day."""
+        capture = self._runtime.capture
+        held, live = self._runtime.tickers_followed()
+        held |= {fill.symbol for fill in getattr(self, "_fills_since_decision", ())}
+        held = {t for t in held if t in self._symbols and self.Portfolio[self._symbols[t]].Quantity != 0}
+        ordered = {record["symbol"] for record in self._order_log().open_records()}
+        needed = (held | live | ordered) - {str(row["ticker"]) for row in capture.rows(data_date)}
+        if not needed:
+            return
+        for name, raw, sha256, tickers in self._requests.files(data_date.isoformat(), needed):
+            capture.add_answer(raw, data_date=data_date, name=name, sha256=sha256, tickers=tickers)
 
     # -- a paper deployment's inputs (ADR 0099) ---------------------------------
 
@@ -1419,25 +1511,31 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             })
             raise
 
+    @timed("preload_prices")
+    def _preload_prices(self, tickers):
+        preload_prices(self._provider, tickers, self.Log)
+        check_actions_loaded(self._provider)
+
     def _ticker_of(self, symbol) -> str:
         return str(symbol.Value)
 
-    def _order_states(self):
-        return [
-            OrderState(
-                order_id=r["order_id"],
-                symbol=r["symbol"],
-                quantity=r["quantity"],
-                order_type=r["order_type"],
-                status=r["status"],
-                submitted_for=date.fromisoformat(r["submitted_for"]),
-                message=next((e["message"] for e in reversed(r["events"]) if e["message"]), ""),
-                rejected_on=_rejected_on(r),
-            )
-            # Submission order: an order LEAN refused at submission has a negative id. A
-            # protective stop is position state, not the target's order (ADR 0028 rule 3).
-            for r in self._orders.values() if r["order_type"] != PROTECTIVE_STOP
-        ]
+    def _order_log(self):
+        """The order records with the answers a session needs. Live and on paper each answer reads
+        every order, since an order's event can come on another thread."""
+        orders = self._orders
+        if not isinstance(orders, OrderLog):
+            orders = self._orders = OrderLog(orders, rescan=True)
+        return orders
+
+    def _read_position(self, ticker):
+        holding = self.Portfolio[self._symbols[ticker]]
+        return Position(symbol=ticker, quantity=int(holding.Quantity), average_price=float(holding.AveragePrice))
+
+    def _positions(self):
+        """Every subscribed ticker's position, as LEAN has it."""
+        if self._holdings is not None:
+            return self._holdings.positions()
+        return {ticker: self._read_position(ticker) for ticker in self._symbols}
 
     def _broker_open_orders(self):
         """Open broker orders this process didn't place or record, except protective stops.
@@ -1571,6 +1669,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return False
         return True
 
+    @timed("decide_step")
     def _decide_session_now(self, now):
         session = now.date()
         if session in self._decided_sessions:
@@ -1635,6 +1734,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             sha256 = self._take_run_file(previous)
             if sha256 is not None:
                 record["capture_sha256"] = sha256
+        check_actions_loaded(self._provider)
         closes = self._benchmark["closes"]
         loaded = any(b.session == previous for b in self._last_bars.values()) or (
             bool(closes) and closes[-1]["session"] == previous.isoformat())
@@ -1643,24 +1743,25 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             # skip the session and alert. A single symbol without a bar is the rules' to handle
             # (sym.price_known, acct.stale_positions); the session is decided.
             reason = f"no completed {previous.isoformat()} bar for any symbol: data not loaded"
+            # A working order can fill in the skipped session, and its cost reads the stock's row.
+            if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
+                self._take_answers(previous)
+                self._followed.read_splits(previous, mode)
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
-        orders = self._order_states()
-        last_orders = {}
-        for state in orders:
-            last_orders[state.symbol] = state
+        if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
+            self._take_answers(previous)
+            self._followed.read_splits(previous, mode)
+        others = self._followed.bars(previous) if self._followed is not None else {}
+        orders = self._order_log()
+        last_orders = orders.last_by_symbol()
         # After a restart this process knows none of the orders still open at the broker; the
         # runtime needs them to tell an open order from one that ended (#224). They are only
         # open orders: they never replace a known order in ``last_orders``, and a protective
         # stop is position state, not an order the target waits on (ADR 0028 rule 3).
         broker_open = self._broker_open_orders() if getattr(self, "LiveMode", False) else []
-        positions = {}
-        for ticker, symbol in self._symbols.items():
-            holding = self.Portfolio[symbol]
-            positions[ticker] = Position(
-                symbol=ticker, quantity=int(holding.Quantity), average_price=float(holding.AveragePrice)
-            )
+        positions = self._positions()
         context = DecisionContext(
             session=session,
             data_through=previous,
@@ -1668,18 +1769,19 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             params=self._package.params,
             cash=float(self.Portfolio.Cash),
             equity=float(self.Portfolio.TotalPortfolioValue),
-            bars={t: b for t, b in self._last_bars.items() if b.session == previous},
+            bars={**others, **{t: b for t, b in self._last_bars.items() if b.session == previous}},
             positions=positions,
-            open_orders=tuple(o for o in orders if o.is_pending) + tuple(broker_open),
+            open_orders=(*orders.pending(), *broker_open),
             last_orders=last_orders,
-            splits=dict(self._pending_splits),
+            splits={**(self._followed.splits() if self._followed is not None else {}), **self._pending_splits},
             split_points=self._split_points(),
             fills=tuple(getattr(self, "_fills_since_decision", ())),
         )
         self._pending_splits = {}
         self._split_marks = {}
         self._fills_since_decision = []
-        intents = list(self._decide(context))
+        with self._timer.stage("decide") if self._timer is not None else nullcontext():
+            intents = list(self._decide(context))
         record.update(
             {
                 "skipped": False,
@@ -1701,6 +1803,10 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             if getattr(self, "_account", None) is not None:
                 self._account.note_decision()
             self._save_state()
+        if self._followed is not None:
+            ordered = {intent.symbol for intent in intents}
+            self._followed.release(ordered)
+            self._followed.follow(ordered, mode)
         placed = []
         protection = self._live_protection() if getattr(self, "LiveMode", False) else None
         for intent in intents:
@@ -1736,7 +1842,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if mode == "at_close":
             self._rerecord_session()  # with the orders the decision placed at the close
         runtime = getattr(self, "_runtime", None)
-        self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
+        self._count_listed(record, runtime.records[-1] if runtime is not None and runtime.records else None)
         self._check_record_size()
         if getattr(self, "_paper", False):
             self._write_paper_session(record)
@@ -1767,7 +1873,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
         self._alert(kind, message or f"session {record['session']} skipped, {reason}{retry}",
                     session=record["session"])
-        self._count_record_bytes(record)
+        self._count_listed(record)
         self._check_record_size()
         if getattr(self, "_paper", False):
             if getattr(self, "_state_key", None) is not None:
@@ -1781,6 +1887,30 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Take back what a new record replaces, so only what is kept is counted (#1422)."""
         self._record_bytes = getattr(self, "_record_bytes", 0) - self._stored_bytes(*items)
 
+    def _count_listed(self, *items):
+        """Count items of the record's long lists, unless they are counted as the file is written."""
+        if getattr(self, "_record_file", None) is None:
+            self._count_record_bytes(*items)
+
+    @timed("record")
+    def _write_recorded(self):
+        """Write what the run has recorded and no longer changes to the record's file, and let it go (#1669).
+
+        The last decision, slot record and session stay: the session's fills can still change it.
+        """
+        writer = self._record_file
+        for name, items, keep in (("decisions", self._decisions, 1), ("slot_records", self._runtime.records, 1),
+                                  ("sessions", self._sessions, 1), ("corporate_actions", self._corporate_actions, 0)):
+            done = len(items) - keep
+            if done > 0:
+                writer.add(name, items[:done])
+                del items[:done]
+
+    def _recorded(self, name, items):
+        """How many items of one of the record's lists the run has recorded, written or not."""
+        writer = getattr(self, "_record_file", None)
+        return len(items) + (writer.count(name) if writer is not None else 0)
+
     @staticmethod
     def _stored_bytes(*items):
         return sum(len(json.dumps(item, separators=(",", ":"), default=str)) for item in items if item is not None)
@@ -1789,30 +1919,36 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Stop the run early when its session record would be larger than SigmaRail stores (#206).
 
         The record grows with universe width times sessions, and it can grow faster later in the
-        run as holdings build up or turnover rises (#208). Every part it writes (decisions, slot
-        records, sessions, orders and their events, corporate actions, benchmark) is counted as
-        it is recorded. Once enough sessions are recorded, and after every later one, the
-        remaining sessions are projected at the faster of the average rate so far and the
-        recent rate; the run stops with the limit stated rather than failing after LEAN finishes.
+        run as holdings build up or turnover rises (#208). What a backtest has written is counted
+        at its size in the file; what it keeps to the end (orders and their events, benchmark) is
+        counted at a cautious estimate of its compressed size. Once enough sessions are recorded,
+        and after every later one, the remaining sessions are projected at the faster of the average
+        rate so far and the recent rate; the run stops with the limit stated rather than failing
+        after LEAN finishes.
         """
         written = getattr(self, "_record_bytes", 0)
+        if getattr(self, "_record_file", None) is not None:
+            self._write_recorded()
+            # Kept to the end, then written compressed like the rest.
+            written = written / SESSION_RECORD_KEPT_JSON_PER_STORED_BYTE + self._record_file.bytes
         window = getattr(self, "_written_at", None)
         if window is None:
             window = self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
         window.append(written)
         total = getattr(self, "_total_sessions", None)
-        recorded = len(self._decisions)
+        recorded = self._recorded("decisions", self._decisions)
         if not total or recorded < SESSION_RECORD_PROJECTION_AFTER:
             return
         rate = written / recorded
         if len(window) > 1:
             rate = max(rate, (window[-1] - window[0]) / (len(window) - 1))
         projected = int(written + rate * max(total - recorded, 0))
-        if projected > SESSION_RECORD_MAX_JSON_BYTES:
+        if projected > SESSION_RECORD_MAX_STORED_BYTES:
             raise RuntimeError(
-                f"the session record is projected at {projected / 1e6:.0f} MB over {total} sessions "
-                f"({written / 1e6:.1f} MB after {recorded}), above the supported "
-                f"{SESSION_RECORD_MAX_JSON_BYTES / 1e6:.0f} MB; narrow the universe or shorten the period"
+                f"This backtest was stopped after {recorded:,} of its {total:,} sessions because its session record "
+                f"would reach about {math.ceil(projected / 1e6):,} MB, and SigmaRail stores up to "
+                f"{SESSION_RECORD_MAX_STORED_BYTES / 1e6:,.0f} MB. Shorten the date range or narrow the universe, "
+                "then run it again."
             )
 
     def _new_order_record(self, order_id, intent, session):
@@ -2034,7 +2170,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         an unfilled one, or the unfilled rest of a partly filled one, expires. On paper every
         order but a protective stop does (#1579). Returns how many were cancelled."""
         paper, count = getattr(self, "_paper", False), 0
-        for order_id, record in list(self._orders.items()):
+        for record in self._order_log().open_records():
+            order_id = record["order_id"]
             # ADR 0046 rule 4: the rest of a market order a fill limit capped expires too. A
             # market-on-close order works at its decision session's close only (ADR 0096).
             day_order = record["order_type"] in DAY_ORDER_TYPES or record["order_type"] == "moc" or (
@@ -2785,10 +2922,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return
         self._handle_order_event(order_event)
 
+    @timed("order_events")
     def _handle_order_event(self, order_event):
         """Record one order event; live, return the ticker to reconcile."""
         live = getattr(self, "LiveMode", False)
         order_id = int(order_event.OrderId)
+        if self._holdings is not None:
+            self._holdings.changed(self._ticker_of(order_event.Symbol))
         record = self._orders.get(order_id)
         if record is None:
             order = self.Transactions.GetOrderById(order_id)
@@ -2932,7 +3072,11 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def OnData(self, data):
         self._ingest_slice(data)
+        if self._timer is not None:
+            self._timer.mark("first_data", first=True)
+            self._timer.mark("last_data")
 
+    @timed("ingest")
     def _ingest_slice(self, data):
         """Record a slice's corporate actions, benchmark close and bars, once per slice: a
         decision at the close takes its slice before OnData does (ADR 0096 rule 1)."""
@@ -2943,14 +3087,15 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if not paper:  # a paper account's splits and dividends are its own (ADR 0150 rules 3 and 8)
             self._record_corporate_actions(data)
             self._record_benchmark(data)
-        has_bars = False
-        for ticker, symbol in self._symbols.items():
-            if not data.Bars.ContainsKey(symbol):
+        has_bars, bars = False, data.Bars
+        # LEAN sends a date's splits and dividends, and its end, in slices without bars.
+        for ticker, symbol in self._symbols.items() if len(bars) else ():
+            if not bars.ContainsKey(symbol):
                 continue
             has_bars = True
             if paper:
                 continue  # its bars and benchmark come from each date's file (ADR 0150 rules 3 and 8)
-            bar = data.Bars[symbol]
+            bar = bars[symbol]
             self._last_bars[ticker] = Bar(
                 session=_as_date(bar.Time),
                 open=float(bar.Open),
@@ -2959,6 +3104,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 close=float(bar.Close),
                 volume=float(bar.Volume),
             )
+        if self._followed is not None and len(bars) and bars.ContainsKey(self._anchor):
+            has_bars = True  # with no stock followed, the benchmark's bar is the session's
+            self._followed.repeat_bars()
         # Split and dividend slices arrive before the session's bar; record one state per session.
         if has_bars:
             self._record_session()
@@ -2997,7 +3145,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         record by a share; the record is what this algorithm reads. ``stops=False`` leaves the
         protective stops as they are: on paper the broker doesn't rescale them, the protection does."""
         rescaled = {}  # order id -> its filled shares before the split
-        for record in self._orders.values():
+        for record in self._order_log().open_records():
             if record.get("symbol") != ticker or not is_open(record):
                 continue
             if not stops and record["order_type"] == PROTECTIVE_STOP:
@@ -3150,10 +3298,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     def _record_corporate_actions(self, data):
         """Record splits and dividends LEAN applied before this slice reached OnData."""
+        splits, dividends = data.Splits, data.Dividends
+        if not len(splits) and not len(dividends):
+            return
+        acted = {*splits.keys(), *dividends.keys()}
         for ticker, symbol in self._symbols.items():
+            if symbol not in acted:
+                continue
             holding = self.Portfolio[symbol]
-            if data.Splits.ContainsKey(symbol):
-                split = data.Splits[symbol]
+            if splits.ContainsKey(symbol):
+                split = splits[symbol]
                 if split.Type == SplitType.SplitOccurred:
                     # LEAN's SplitFactor is old/new (0.5 for 2-for-1); the runtime wants new/old.
                     self._on_split(ticker, float(split.SplitFactor), getattr(split, "Time", None))
@@ -3168,9 +3322,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                             "cash_after": float(self.Portfolio.Cash),
                         }
                     )
-                    self._count_record_bytes(self._corporate_actions[-1])
-            if data.Dividends.ContainsKey(symbol):
-                dividend = data.Dividends[symbol]
+                    self._count_listed(self._corporate_actions[-1])
+            if dividends.ContainsKey(symbol):
+                dividend = dividends[symbol]
                 self._corporate_actions.append(
                     {
                         "session": _as_date(self.Time).isoformat(),
@@ -3182,15 +3336,16 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                         "cash_after": float(self.Portfolio.Cash),
                     }
                 )
-                self._count_record_bytes(self._corporate_actions[-1])
+                self._count_listed(self._corporate_actions[-1])
 
+    @timed("record")
     def _record_session(self):
         session = _as_date(self.Time).isoformat()
         # Held symbols only (#188): every subscribed symbol for every session grew to hundreds
         # of megabytes on a wide universe and ran LEAN out of memory at the end of the run.
         positions = {}
-        for ticker, symbol in self._symbols.items():
-            holding = self.Portfolio[symbol]
+        for ticker in self._symbols if self._holdings is None else self._holdings.held():
+            holding = self.Portfolio[self._symbols[ticker]]
             if holding.Quantity == 0:
                 continue
             last = self._last_bars.get(ticker)
@@ -3211,19 +3366,18 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 "positions": positions,
                 "orders": [
                     {k: v for k, v in r.items() if k != "events"}
-                    for r in sorted(self._orders.values(), key=lambda r: r["order_id"])
-                    if r["submitted_for"] == session or any(e["time"][:10] == session for e in r["events"])
+                    for r in self._order_log().of_day(session)
                 ],
             }
         )
-        self._count_record_bytes(self._sessions[-1])
+        self._count_listed(self._sessions[-1])
         self._write_progress()
 
     def _write_progress(self):
         """#861: the session just recorded, out of the run's sessions, in a small file the worker
         reads while the run goes on. Written whole and renamed into place, so a reader never sees
         half a file; only when the count of recorded sessions changes."""
-        done = len(self._sessions)
+        done = self._recorded("sessions", self._sessions)
         if done == getattr(self, "_progress_written", None):
             return
         output = RESULTS_DIR
@@ -3246,13 +3400,37 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         orders and fills come after that record in the same step (ADR 0096 rules 1-2)."""
         sessions = getattr(self, "_sessions", None)
         if sessions and sessions[-1]["session"] == _as_date(self.Time).isoformat():
-            self._uncount_record_bytes(sessions.pop())
+            replaced = sessions.pop()
+            if getattr(self, "_record_file", None) is None:
+                self._uncount_record_bytes(replaced)
             self._record_session()
 
     def OnEndOfAlgorithm(self):
+        try:
+            check_actions_loaded(self._provider)
+        except Exception as exc:
+            self._write_sessions_artifact(failure={"session": self._now().date().isoformat(),
+                                                   "error": f"{type(exc).__name__}: {exc}"})
+            raise
         self._write_sessions_artifact()
+        if self._timer is not None:
+            self._timer.mark("end")
+            self.Log(self._timer.line())
+        if not getattr(self, "LiveMode", False):
+            # As the process exits, Python.NET has Python look for garbage again and again. Each
+            # pass reads all the run still holds, 40 seconds in all for 633 sessions; frozen
+            # objects are left out, and the exit frees them anyway (#1669).
+            gc.freeze()
 
+    @timed("write_record")
     def _write_sessions_artifact(self, failure=None):
+        lists = {
+            "decisions": self._decisions,
+            "slot_records": self._runtime.records,
+            "sessions": self._sessions,
+            "corporate_actions": self._corporate_actions,
+            "orders": [r for _, r in sorted(self._orders.items())],
+        }
         artifact = {
             "kind": ARTIFACT_KIND,
             "version": 0,
@@ -3262,12 +3440,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "params": dict(self._runtime.params),
             "decide": self._decide_mode,
             "decision_minutes_before_open": DECISION_MINUTES_BEFORE_OPEN if self._decide_mode == "before_open" else None,
-            "decisions": self._decisions,
-            "slot_records": self._runtime.records,
-            "sessions": self._sessions,
-            "corporate_actions": self._corporate_actions,
             "benchmark": self._benchmark,
-            "orders": [r for _, r in sorted(self._orders.items())],
         }
         classification = getattr(self, "_classification", None)
         if classification is not None:
@@ -3276,13 +3449,21 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if failure is not None:
             # A partial artifact: the run stopped at this decision.
             artifact["failure"] = failure
-        results = Path("/Results")
-        output = results if results.is_dir() else _PROJECT_ROOT
-        # Streamed and compact (#188): building one indented string of a wide run doubled its
-        # memory at the end of the run.
-        with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
-            json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
-        self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
+        writer = getattr(self, "_record_file", None)
+        if writer is not None:
+            writer.finish(artifact, lists)
+        else:
+            # Streamed and compact (#188): building one indented string of a wide run doubled its
+            # memory at the end of the run.
+            with _record_path().open("w", encoding="utf-8") as handle:
+                json.dump({**artifact, **lists}, handle, separators=(",", ":"), sort_keys=True)
+        sessions = self._recorded("sessions", self._sessions)
+        self.Log(f"SigmaRail v3 sessions written: {sessions} sessions, {len(self._orders)} orders")
+
+
+def _record_path():
+    results = Path("/Results")
+    return (results if results.is_dir() else _PROJECT_ROOT) / SESSIONS_ARTIFACT
 
 
 def _limit_of(record, order):

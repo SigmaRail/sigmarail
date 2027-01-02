@@ -1,6 +1,6 @@
 import { useCallback, useContext } from 'react';
 
-import { ThemeContext, ThemeMode } from '../../providers/themeProvider';
+import { ThemeContext, ThemeMode, ThemePreset } from '../../providers/themeProvider';
 
 export const useTheme = () => {
   const context = useContext(ThemeContext);
@@ -8,7 +8,7 @@ export const useTheme = () => {
   if (!context) throw new Error('ThemeContext used outside of Provider');
 
   const {
-    themeState: { preference, theme },
+    themeState: { preference, theme, preset },
     dispatch,
   } = context;
 
@@ -19,9 +19,16 @@ export const useTheme = () => {
     [dispatch]
   );
 
+  const setThemePreset = useCallback(
+    (next: ThemePreset) => {
+      dispatch({ type: 'SET_THEME_PRESET', payload: next });
+    },
+    [dispatch]
+  );
+
   const toggleTheme = useCallback(() => {
     dispatch({ type: 'TOGGLE_THEME', payload: undefined });
   }, [dispatch]);
 
-  return { theme, themePreference: preference, setTheme, toggleTheme };
+  return { theme, themePreference: preference, themePreset: preset, setTheme, setThemePreset, toggleTheme };
 };
