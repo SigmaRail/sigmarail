@@ -54,6 +54,7 @@ from sigmarail_lab.v3.limits import (
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.price_loading import lean_provider, preload_prices
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from sigmarail_lab.v3.run_requests import RunRequests
 from sigmarail_lab.v3.session_record_file import RecordWriter
 from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
@@ -798,6 +799,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
         capture = Capture.from_json(self._package.capture)
         self._run_files = {} if self._paper or capture.members else self._read_run_index()
+        if self._run_files:
+            capture = replace(capture, answered={})  # its files hold listed stocks only (ADR 0159 rule 8)
         captured, self._classification = self._scan_run_files() if self._run_files else (
             capture.tickers(), _classification_totals(self._package.capture))
         self._record_bytes = 0  # the session record's size so far (#206)
@@ -912,6 +915,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         found = "sha256:" + hashlib.sha256(raw).hexdigest()
         if found != staged:
             raise CaptureFileError(f"{CAPTURE_DIR}/{CAPTURE_INDEX} hashes to {found}; the run was staged with {staged}")
+        self._requests = RunRequests(_PROJECT_ROOT / CAPTURE_DIR, raw)
         return {entry["date"]: entry["sha256"] for entry in map(json.loads, raw.splitlines())}
 
     @timed("check_files")
@@ -939,6 +943,24 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return None
         return self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
                                               data_date=data_date, sha256=self._run_files[as_of])
+
+    @timed("read_answers")
+    def _take_answers(self, data_date):
+        """Add the rows of the stocks that are held, ordered or have a live signal and that the
+        date's file doesn't list, asking the worker for those not asked for yet (ADR 0159 rule 8).
+
+        Called once the day orders of the session before have expired: nothing reads a row for a
+        stock whose order has ended, and most such stocks leave the list the next day."""
+        capture = self._runtime.capture
+        held, live = self._runtime.tickers_followed()
+        held |= {fill.symbol for fill in getattr(self, "_fills_since_decision", ())}
+        held = {t for t in held if t in self._symbols and self.Portfolio[self._symbols[t]].Quantity != 0}
+        ordered = {record["symbol"] for record in self._order_log().open_records()}
+        needed = (held | live | ordered) - {str(row["ticker"]) for row in capture.rows(data_date)}
+        if not needed:
+            return
+        for name, raw, sha256, tickers in self._requests.files(data_date.isoformat(), needed):
+            capture.add_answer(raw, data_date=data_date, name=name, sha256=sha256, tickers=tickers)
 
     # -- a paper deployment's inputs (ADR 0099) ---------------------------------
 
@@ -1674,6 +1696,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
+        if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
+            self._take_answers(previous)
         orders = self._order_log()
         last_orders = orders.last_by_symbol()
         # After a restart this process knows none of the orders still open at the broker; the

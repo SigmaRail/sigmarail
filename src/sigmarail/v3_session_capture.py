@@ -263,20 +263,23 @@ def _append_index(project: Path, data_date: str, sha256: str) -> None:
 # --- a backtest's files (ADR 0159) --------------------------------------------------------------
 
 #: The capture's sections keyed by data date; everything else describes the query.
-_DATED = ("members", "others", "market", "cost_rows", "classification")
+_DATED = ("members", "others", "market", "cost_rows", "classification", "bars", "actions")
 
 
 def without_dates(capture: Mapping[str, Any]) -> dict[str, Any]:
-    """The capture's fields and statement hash with no dates, as a paper package's initial capture."""
-    return {name: {} if name in _DATED else value for name, value in capture.items()}
+    """The capture's fields and statement hash with no dates, as a paper package's initial capture,
+    which names no prices."""
+    return {name: {} if name in _DATED else value for name, value in capture.items()
+            if name not in ("bars", "actions")}
 
 
 def write_run_files(project: Path, capture: Mapping[str, Any]) -> str:
     """Write a backtest's whole capture as one file per data date and their index; return the
     index's hash.
 
-    The files and the index lines are the ones this module's docstring describes, without what a
-    backtest leaves to LEAN (bars, dividends, splits, benchmark) and without ``loaded``. LEAN
+    The files and the index lines are the ones this module's docstring describes, without the
+    benchmark, which a backtest leaves to LEAN, and without ``loaded``. The rows and prices of stocks
+    outside the Universe come when the run asks for them (``sigmarail.v3_run_answers``). LEAN
     starts only after this returns, and a run that stops here is run again from the start, so
     nothing is synced to disk one file at a time. One date's rows are in memory at a time.
     """

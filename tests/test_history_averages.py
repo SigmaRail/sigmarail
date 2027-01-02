@@ -69,6 +69,11 @@ FROM (
   WHERE NOT (t = 'GAP' AND i BETWEEN 20 AND 29) AND NOT (t = 'AWAY' AND i BETWEEN 10 AND 49)
     AND NOT (t = 'NEW' AND i < 50)
 );
+CREATE TABLE daily_prices (ticker String, date Date, open Nullable(Float64), high Nullable(Float64), low Nullable(Float64),
+  close Nullable(Float64), volume Nullable(Float64), closeunadj Nullable(Float64), lastupdated DateTime)
+  ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date);
+CREATE TABLE actions (date Date, action LowCardinality(String), ticker String, value Nullable(Float64), lastupdated DateTime)
+  ENGINE = ReplacingMergeTree(lastupdated) ORDER BY (ticker, date, action);
 """
 LISTED = ["AWAY", "F10", "F17", "F29", "GAP", "HUGE", "NEW", "NUL", "SPLIT"]
 
@@ -191,7 +196,7 @@ def test_the_values_are_the_ones_worked_out_by_hand(stored, read):
 
 
 def test_a_run_that_averages_sessions_is_the_same_read_by_month_or_per_date(stored, monkeypatch):
-    """Whole captures: the members in order, every value, and the rows of the tickers off the list."""
+    """Whole captures: the members in order and every value."""
     from sigmarail import v3_capture
     from sigmarail_lab.v3.run_package import canonical_json, content_hash
 
@@ -205,18 +210,17 @@ def test_a_run_that_averages_sessions_is_the_same_read_by_month_or_per_date(stor
     by_month = Local(stored)
     month = v3_capture.build_capture(document, {}, **run, client=by_month)
     assert not [p for p in by_month.statements if "as_of" in p]
-    assert [(p["range_start"], p["range_end"]) for p in by_month.statements if "range_start" in p] == 2 * [
+    assert [(p["range_start"], p["range_end"]) for p in by_month.statements if "range_start" in p] == [
         (day(40), day(44)), (day(45), day(55))]
 
     monkeypatch.setattr(v3_capture, "why_not_by_range", lambda *_: "the test asks for it")
     per_date = Local(stored, 7)
     dates = v3_capture.build_capture(document, {}, **run, client=per_date)
-    assert len([p for p in per_date.statements if "as_of" in p]) == 32
+    assert len([p for p in per_date.statements if "as_of" in p]) == 16
     assert canonical_json(month) == canonical_json(dates)
     assert content_hash(month) == content_hash(dates)
-    # Six of the 20 F tickers each day; the run's other tickers have rows off the list.
+    # Six of the 20 F tickers each day.
     assert {d: len(rows) for d, rows in month["members"].items()} == {day(n): 6 for n in range(40, 56)}
-    assert all(len(month["others"][day(n)]) >= 6 for n in range(40, 56))
 
 
 @pytest.mark.parametrize("fn", ["mean", "sum", "std"])

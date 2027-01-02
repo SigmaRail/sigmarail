@@ -225,10 +225,10 @@ FAILURE_REASONS: dict[str, str] = {
 LEAN_FILES_MISSING = "This backtest didn't start because LEAN's market hours file or symbol file is missing."
 LEAN_FILES_MISSING_NEXT = "Restart the backtest worker, then run the backtest again."
 
-#: A capture file or its index missing or changed when the run read it (ADR 0159 rule 3): Python's
+#: A capture file, its index or an answer missing or changed when the run read it (ADR 0159 rules 3 and 8): Python's
 #: missing-file error, or ``CaptureFileError``, whose messages start with the file. The same words
 #: and pattern are in Studio's ``runFailureWords.ts``.
-_CAPTURE_FILE = r"capture/(?:index\.jsonl|\d{4}-\d{2}-\d{2}\.json)"
+_CAPTURE_FILE = r"capture/(?:index\.jsonl|failed\.json|request-\d+(?:\.answer)?\.json|(?:request-\d+/)?\d{4}-\d{2}-\d{2}\.json)"
 _DATA_FILES_CHANGED = re.compile(rf"No such file or directory: '[^']*/{_CAPTURE_FILE}'|^{_CAPTURE_FILE} ")
 
 _SMALLER_RUN = "Shorten the date range or narrow the universe, then run it again."

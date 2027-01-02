@@ -235,6 +235,7 @@ def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
     """#1642: the errors a decision raises for its date's file, as LEAN's engine log records them."""
     from datetime import date
 
+    from sigmarail_lab.v3.run_requests import RunRequests
     from sigmarail_lab.v3.runtime import Capture, CaptureFileError
 
     path = tmp_path / "capture" / "2024-01-03.json"
@@ -244,7 +245,17 @@ def test_a_missing_or_changed_data_file_is_not_the_strategys_error(tmp_path):
     with pytest.raises(CaptureFileError) as changed:
         capture.add_date_file(b"{}", data_date=date(2024, 1, 3), sha256="sha256:aa")
 
-    for error in (missing.value, changed.value):
+    # A request the worker didn't answer, or couldn't (ADR 0159 rule 8).
+    requests = RunRequests(tmp_path, b"", wait_seconds=0)
+    with pytest.raises(CaptureFileError) as late:
+        requests.files("2024-01-03", {"AAA"})
+    (tmp_path / "failed.json").write_text('{"request":2,"reason":"builtins.TimeoutError"}')
+    with pytest.raises(CaptureFileError) as failed:
+        requests.files("2024-01-03", {"AAA"})
+    with pytest.raises(CaptureFileError) as gone:
+        requests._read("request-0001/2024-01-03.json")
+
+    for error in (missing.value, changed.value, late.value, failed.value, gone.value):
         log = ("2026-12-28T10:00:00Z ERROR:: Extensions.SetRuntimeError(): Extensions.SetRuntimeError(): RuntimeError "
                "at 01/04/2024 14:00:00 UTC. Context: Scheduled event: 'SPY: EveryDay: SPY: 30 min before MarketOpen' "
                f"at 1/4/2024 2:00:00 PM Python.Runtime.PythonException: {error}")

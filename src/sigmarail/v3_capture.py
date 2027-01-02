@@ -6,22 +6,20 @@ each screener session in that range: the latest session before ``start`` (when t
 screener has one) and every session from ``start`` up to, but not including, ``end``.
 
 Each decision date's ``members`` are the rows of the document's Universe query on that
-date, in query order. Every ticker that is a member on any date may be held, so on each
-date where such a ticker is not a member, its query fields are its ``others`` row, as
-``sigmarail.universe_v3.run_held_rows_query`` returns it: the same fields, no order or
-limit. Held symbols that leave the universe keep a row (``row.in_universe`` false). A
-ticker with no screener row on a date has none.
+date, in query order. A backtest's capture holds no other rows: when the run holds, has ordered or
+has a live signal for a stock the query doesn't list, the engine asks for its rows
+(``sigmarail.v3_run_answers``, ADR 0159). :func:`capture_date`, a paper deployment's, holds them
+as the date's ``others``, as ``sigmarail.universe_v3.run_held_rows_query`` returns them: the same
+fields, no order or limit. A ticker with no screener row on a date has none.
 
-ADR 0158: those per-date statements define the rows, and a run reads them a calendar month at
-a time. One statement per month returns each date's members in order. Once every month's
-members are known, a second returns the query fields of every member of the run on each date
-of the month. A month ClickHouse has too little memory for is read in smaller pieces, down to
-the per-date statements for one date. A query whose range statements can't be written, or
-could give another value, uses the per-date statements for the whole run.
+ADR 0158: the per-date statement defines the members, and a run reads them a calendar month at
+a time. A month ClickHouse has too little memory for is read in smaller pieces, down to
+the per-date statement for one date. A query whose range statements can't be written, or
+could give another value, uses the per-date statement for the whole run. A change to the
+screener's data between two statements isn't detected.
 
-The two statements of a month are not one snapshot. If the screener's data changes between them,
-a member can keep its place from before the change with fields from after it; only a member whose
-row is gone ends the run. Per-date reading has the same limit between a date's members and others.
+A date also holds the ``bars`` of its members and the ``actions`` (dividends and splits) that
+take effect at its session, as LEAN reads them (``sigmarail.v3_run_prices``).
 
 ADR 0041: an ``others`` row ranks against the Universe population, the rows that pass
 ``where`` on that date. A ticker that passed ``where`` but fell outside the limit has its
@@ -43,6 +41,7 @@ carries (``sigmarail_lab.v3.runtime.Capture``)::
 
     {"kind": "sigmarail.universe_capture", "version": 2, "fields": [...],
      "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
+     "bars": {as_of: {ticker: bar or None}}, "actions": {as_of: {ticker: [{action, value}, ...]}},
      "market": {as_of: {field: value}},
      "classification": {as_of: {"rows": n, "not_pit": k}}, "query_sql_hash": "sha256:..."}
 
@@ -50,13 +49,13 @@ Output is deterministic: dates ascending, members in query order (the compiled q
 always ends its ordering with ``ticker``), others keyed by ticker in ascending order.
 
 ``progress``, when given, is called as ``progress(phase, done, total)`` with phase
-``"members"`` and then ``"others"``: before the first date of each phase (``done`` 0) and after
-each statement, with the number of decision dates read so far.
+``"members"``: before the first date (``done`` 0) and after each statement, with the number of
+decision dates read so far.
 
 The rows of a long, wide run don't fit in memory (issue #1331), so :func:`build_capture` keeps
-each date's rows in a temporary file as they arrive: its ``members``, ``others`` and
+each date's rows in a temporary file as they arrive: its ``members``, ``bars``, ``actions`` and
 ``cost_rows`` are ``sigmarail_lab.v3.session_rows.SessionRows``, which read like the mappings
-above. ``close_sessions`` frees the file once the package is written.
+above. ``close_sessions`` frees the file once the files are written.
 """
 
 from __future__ import annotations
@@ -85,11 +84,11 @@ from sigmarail.universe_v3 import (
     compile_universe_query,
     execute_universe_query,
     run_held_rows_query,
-    run_held_rows_range,
     run_universe_range,
     sql_hash,
     why_not_by_range,
 )
+from sigmarail.v3_run_prices import BAR_FIELDS, BAR_TABLE, run_action_rows, run_bar_rows
 from sigmarail_lab.v3.session_rows import SessionRows
 
 logger = logging.getLogger(__name__)
@@ -98,15 +97,11 @@ CAPTURE_KIND = "sigmarail.universe_capture"
 #: Version 2: ``others`` rank against the Universe population (ADR 0041).
 CAPTURE_VERSION = 2
 
-#: The daily price bars a session's file holds (ADR 0150 rule 3), and their fields there.
-BAR_TABLE = "daily_prices"
-BAR_FIELDS = ("open", "high", "low", "closeunadj", "volume")
+#: About the most rows one statement returns to a run. The rows a date has aren't known before it is
+#: read, so the widest date read so far sets how many the next statement covers.
+MAX_MEMBER_ROWS = 50_000
 
-#: Most rows one statement returns to a run: a month of about 1,100 tickers. A run with more
-#: tickers reads fewer dates at a time, so one statement's rows stay small in memory.
-MAX_FIELD_ROWS = 25_000
-
-#: ``progress(phase, done, total)``: phase is ``"members"`` or ``"others"``.
+#: ``progress(phase, done, total)``: the phase is ``"members"``.
 Progress = Callable[[str, int, int], None]
 
 
@@ -130,42 +125,14 @@ def decision_dates(sessions: Iterable[str], *, start: date | str, end: date | st
     return [d.isoformat() for d in (before[-1:] + inside)]
 
 
-def _others(query_json: dict[str, Any], values: dict[str, Any], as_of: str, universe: list[str],
-            present: set[str], client: Any) -> dict[str, dict[str, Any]]:
-    """The per-date statement's rows for the run's tickers that aren't members on ``as_of``."""
-    missing = [t for t in universe if t not in present]
-    # One statement however many tickers: they are one Array parameter (issue #141).
-    return {str(row["ticker"]): row for row in run_held_rows_query(query_json, as_of, missing, values, client=client)}
-
-
-def _read_per_date(query_json: dict[str, Any], values: dict[str, Any], dates: list[str], members: SessionRows,
-                   others: SessionRows, client: Any, report: Progress) -> None:
-    """Fill ``members`` and ``others`` with one or two statements for each date."""
-    report("members", 0, len(dates))
-    for done, as_of in enumerate(dates, start=1):
-        members.add(as_of, execute_universe_query(query_json, as_of, values, client=client)["rows"])
-        report("members", done, len(dates))
-
-    universe = sorted(members.tickers)
-    report("others", 0, len(dates))
-    for done, as_of in enumerate(dates, start=1):
-        found = _others(query_json, values, as_of, universe, {str(row["ticker"]) for row in members[as_of]}, client)
-        if found:
-            others.add(as_of, found)
-        # Every date counts toward progress, including one with nothing to look up.
-        report("others", done, len(dates))
-
-
-def _months(dates: list[str], most: int | None = None) -> Iterator[list[str]]:
-    """The ascending ISO ``dates`` by calendar month, each month in runs of at most ``most`` dates."""
+def _months(dates: list[str]) -> Iterator[list[str]]:
+    """The ascending ISO ``dates`` by calendar month."""
     for _, month in groupby(dates, key=lambda d: d[:7]):
-        days = list(month)
-        size = most or len(days)
-        yield from (days[i: i + size] for i in range(0, len(days), size))
+        yield list(month)
 
 
-def _in_pieces(dates: list[str], read: Callable[[list[str]], dict[str, Any]],
-               read_date: Callable[[str], Any]) -> Iterator[tuple[list[str], dict[str, Any]]]:
+def in_pieces(dates: list[str], read: Callable[[list[str]], dict[str, Any]],
+              read_date: Callable[[str], Any]) -> Iterator[tuple[list[str], dict[str, Any]]]:
     """``(dates, read(dates))``, halving the dates after each ClickHouse memory error.
 
     ``read_date`` reads a single date that still doesn't fit. Any other error is the run's.
@@ -184,54 +151,32 @@ def _in_pieces(dates: list[str], read: Callable[[list[str]], dict[str, Any]],
         yield dates, {dates[0]: read_date(dates[0])}
         return
     half = len(dates) // 2
-    yield from _in_pieces(dates[:half], read, read_date)
-    yield from _in_pieces(dates[half:], read, read_date)
+    yield from in_pieces(dates[:half], read, read_date)
+    yield from in_pieces(dates[half:], read, read_date)
 
 
-def _read_by_month(query_json: dict[str, Any], values: dict[str, Any], dates: list[str], members: SessionRows,
-                   others: SessionRows, client: Any, report: Progress) -> None:
-    """Fill ``members`` and ``others`` with two statements for each month (ADR 0158)."""
-    def member_tickers(days: list[str]) -> dict[str, list[str]]:
-        return run_universe_range(query_json, days[0], days[-1], values, client=client)
+def _members_by_statement(query_json: dict[str, Any], values: dict[str, Any], dates: list[str], client: Any,
+                          by_range: bool) -> Iterator[dict[str, list[dict[str, Any]]]]:
+    """``{date: rows}`` for the dates of each statement in turn (ADR 0158)."""
+    def read_date(day: str) -> list[dict[str, Any]]:
+        return execute_universe_query(query_json, day, values, client=client)["rows"]
 
-    def member_tickers_on(day: str) -> list[str]:
-        return [str(row["ticker"]) for row in execute_universe_query(query_json, day, values, client=client)["rows"]]
+    def read(days: list[str]) -> dict[str, list[dict[str, Any]]]:
+        found = run_universe_range(query_json, days[0], days[-1], values, client=client)
+        return {day: [row for _, row in rows] for day, rows in found.items()}
 
-    in_order: dict[str, list[str]] = {}
-    done = 0
-    report("members", 0, len(dates))
+    if not by_range:
+        yield from ({day: read_date(day)} for day in dates)
+        return
+    widest = 1
     for month in _months(dates):
-        for days, found in _in_pieces(month, member_tickers, member_tickers_on):
-            in_order.update((day, found.get(day, [])) for day in days)
-            done += len(days)
-            report("members", done, len(dates))
-
-    universe = sorted({ticker for tickers in in_order.values() for ticker in tickers})
-
-    def field_rows(days: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
-        if not universe:
-            return {}
-        return run_held_rows_range(query_json, days[0], days[-1], universe, values, client=client)
-
-    def field_rows_on(day: str) -> dict[str, dict[str, Any]]:
-        rows = {str(row["ticker"]): row
-                for row in execute_universe_query(query_json, day, values, client=client)["rows"]}
-        return {**rows, **_others(query_json, values, day, universe, set(rows), client)}
-
-    done = 0
-    report("others", 0, len(dates))
-    for block in _months(dates, max(1, MAX_FIELD_ROWS // max(1, len(universe)))):
-        for days, found in _in_pieces(block, field_rows, field_rows_on):
-            for day in days:
-                rows = found.get(day, {})
-                if any(ticker not in rows for ticker in in_order[day]):
-                    raise RuntimeError(f"The market data for {day} changed while the run's data was being read. "
-                                       "Start the run again.")
-                members.add(day, [rows.pop(ticker) for ticker in in_order[day]])
-                if rows:
-                    others.add(day, rows)
-            done += len(days)
-            report("others", done, len(dates))
+        while month:
+            most = max(1, MAX_MEMBER_ROWS // widest)
+            block, month = month[:most], month[most:]
+            for days, found in in_pieces(block, read, read_date):
+                rows = {day: found.get(day, []) for day in days}
+                widest = max(widest, *(len(listed) for listed in rows.values()))
+                yield rows
 
 
 def build_capture(
@@ -242,7 +187,7 @@ def build_capture(
 
     ``params`` are overrides of the document's declared parameters (``{}`` for the
     declared values). ``client`` is a clickhouse-connect client for the screener's
-    database. ``progress`` is told how many decision dates each phase has done (see the
+    database. ``progress`` is told how many decision dates have been read (see the
     module docstring). Read-only.
     """
     report = progress or (lambda phase, done, total: None)
@@ -260,7 +205,7 @@ def build_capture(
         day = max(missing for _, missing in unloaded.values())
         raise RuntimeError(f"The market data for {day} is not fully loaded yet. Start the run again once it is.")
 
-    members, others, cost_values = SessionRows.spool(3)
+    members, bars, actions, cost_values = SessionRows.spool(4)
     try:
         # The per-date statement names the capture's query, however it is read. Its text does not
         # depend on the date.
@@ -268,32 +213,46 @@ def build_capture(
         reason = why_not_by_range(query_json, values)
         if reason is None:
             logger.info("Reading the Universe query for %s sessions a month at a time", len(dates))
-            _read_by_month(query_json, values, dates, members, others, client, report)
         else:
             logger.info("Reading the Universe query for %s sessions one session at a time, because of this query: %s",
                         len(dates), reason)
-            _read_per_date(query_json, values, dates, members, others, client, report)
+        ordered_sessions, listed = sorted(sessions), {}
+        report("members", 0, len(dates))
+        for found in _members_by_statement(query_json, values, dates, client, reason is None):
+            for day, rows in found.items():
+                members.add(day, rows)
+                listed[day] = [str(row["ticker"]) for row in rows]
+            # A month's prices are read together, however many statements its members took.
+            if len(members) == len(dates) or dates[len(members)][:7] != day[:7]:
+                for section, by_date in ((bars, run_bar_rows(listed, client=client)),
+                                         (actions, run_action_rows(listed, ordered_sessions, client=client))):
+                    for priced, prices in by_date.items():
+                        section.add_values(priced, prices)
+                listed = {}
+            report("members", len(members), len(dates))
 
         # Only strategies that read the market carry market rows (ADR 0033).
         market = market_rows(dates, client=client) if reads_market(dict(document)) else None
-        # ADR 0046: the screener fields the run's cost expressions read, for every symbol the run
-        # could trade on each decision date (members and held others).
+        # ADR 0046: the screener fields the run's cost expressions read, for every symbol the Universe
+        # lists on each decision date.
         costs = sorted(set(cost_fields))
         if costs:
-            tickers = ((d, sorted({str(r["ticker"]) for r in members[d]} | set(others.get(d, {})))) for d in dates)
+            tickers = ((d, sorted({str(r["ticker"]) for r in members[d]})) for d in dates)
             for batch in _cost_row_batches(tickers, costs, client=client):
                 for as_of, rows in batch.items():
                     cost_values.add(as_of, rows)
         classification = classification_counts(members, client=client)
     except BaseException:
-        members.close()  # the file all three share
+        members.close()  # the file they all share
         raise
     return {
         "kind": CAPTURE_KIND,
         "version": CAPTURE_VERSION,
         "fields": fields,
         "members": members,
-        "others": others,
+        "others": {},
+        "bars": bars,
+        "actions": actions,
         **({} if market is None else {"market": market}),
         **({"cost_fields": costs, "cost_rows": cost_values} if costs else {}),
         "classification": classification,
@@ -336,13 +295,12 @@ def capture_date(
     market row when the strategy reads the market, the classification counts, and the cost
     rows of ``cost_fields``.
 
-    The others differ from a backtest's, which take members of every date of the run. As of
-    ``data_date`` they are ``earlier_members`` (every ticker that was a member in an earlier
+    A backtest asks for its others as it needs them (ADR 0159). Here, as of ``data_date``, they
+    are ``earlier_members`` (every ticker that was a member in an earlier
     session of the deployment) and ``held`` (tickers the deployment holds or has an open order
     in), less the date's own members. A ticker with no screener row on the date has none.
 
-    A date also holds what a backtest's capture leaves to LEAN's own price files (ADR 0150 rules
-    3 and 8), each keyed by the date:
+    A date also holds its prices (ADR 0150 rules 3 and 8), each keyed by the date:
 
     * ``bars``: the as-traded bar (:func:`bar_rows`) of every member, earlier member and held
       ticker, with or without a screener row. ``None`` says the ticker has no bar that day, so no
@@ -400,8 +358,9 @@ def bar_rows(data_date: date | str, tickers: list[str], *, client: Any) -> dict[
 
     ``daily_prices`` restates every column but ``closeunadj`` for later splits, so the others are
     put back by ``closeunadj / close``. The rows, the scaling and the rounding are those of LEAN's
-    ClickHouse provider, which a backtest's bars come from; but an unknown open, high or low stays
-    ``None``, where the provider reads the close. A ticker without a bar that day is absent.
+    ClickHouse provider, which a backtest's bars come from (``sigmarail.v3_run_prices``); but an
+    unknown open, high or low stays ``None``, where the provider reads the close. A ticker without
+    a bar that day is absent.
     """
     if not tickers:
         return {}

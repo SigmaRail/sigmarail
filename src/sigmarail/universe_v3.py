@@ -27,7 +27,7 @@ from sigmarail_spec.lang import (
 from sigmarail.lang.query_range_sql import (
     HELD_DATE,
     held_rows_range_to_sql,
-    query_range_to_sql,
+    query_range_rows_to_sql,
     why_range_can_differ,
 )
 from sigmarail.lang.query_sql import HELD_TICKER, held_rows_to_sql, query_to_sql
@@ -190,7 +190,7 @@ def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] 
         return reason
     day = date(2000, 1, 3)  # the statements' text doesn't depend on the dates
     try:
-        query_range_to_sql(query, start=day, end=day, params=params)
+        query_range_rows_to_sql(query, start=day, end=day, params=params)
         held_rows_range_to_sql(query, start=day, end=day, tickers=["A"], params=params)
     except SqlLoweringError as exc:
         return str(exc)
@@ -200,17 +200,18 @@ def why_not_by_range(query_json: dict[str, Any] | Query, params: dict[str, Any] 
 def run_universe_range(
     query_json: dict[str, Any] | Query, start: date | str, end: date | str, params: dict[str, Any] | None = None,
     *, client: Any,
-) -> dict[str, list[str]]:
-    """``{date: tickers}``: the Universe of every session in ``[start, end]``, each in query order.
+) -> dict[str, list[tuple[str, dict[str, Any]]]]:
+    """``{date: [(ticker, row), ...]}``: the Universe of every session in ``[start, end]``.
 
-    On every date the tickers are those :func:`run_universe_query` returns. A date with none is absent.
+    On every date the rows, and their order, are those :func:`run_universe_query` returns. A date
+    with none is absent.
     """
     params = dict(params or {})
     query = _checked_query(query_json, params)
-    sql, values = query_range_to_sql(query, start=_as_date(start), end=_as_date(end), params=params)
-    found: dict[str, list[str]] = {}
-    for day, ticker, _position in client.query(sql, parameters=values).result_rows:
-        found.setdefault(str(day), []).append(str(ticker))
+    sql, values = query_range_rows_to_sql(query, start=_as_date(start), end=_as_date(end), params=params)
+    found: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for row in _rows(query, params, client.query(sql, parameters=values), keys=(HELD_DATE, HELD_TICKER)):
+        found.setdefault(str(row.pop(HELD_DATE)), []).append((str(row.pop(HELD_TICKER)), row))
     return found
 
 

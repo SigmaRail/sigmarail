@@ -84,6 +84,19 @@ class _Warehouse(_FakeScreener):
                 hook, self.after_marker = self.after_marker, None
                 hook(self)
             return _Result(["table", "fp"], out)
+        if "days" in (parameters or {}):  # a backtest's bars, many dates to a statement (ADR 0159)
+            self.calls.append((sql, dict(parameters)))
+            return _Result(["date", "ticker", *BAR_FIELDS], [
+                (d.isoformat(), t, *[round((row[3] if v is None else v) * 10000) for v in row[:4]], row[4])
+                for d in parameters["days"] for t, row in FAKE_BARS.get(d.isoformat(), {}).items()
+                if t in parameters["tickers"]])
+        if "after" in (parameters or {}):  # and its dividends and splits
+            self.calls.append((sql, dict(parameters)))
+            return _Result(["ticker", "date", "action", "value"], sorted({
+                row for day, found in FAKE_ACTIONS.items() for t, (effective, later) in found.items()
+                if t in parameters["tickers"]
+                for row in [*((t, day, action, str(value)) for action, value in effective if value is not None),
+                            *((t, split.isoformat(), "split", str(ratio)) for split, ratio in later)]}))
         if "FROM actions" in sql or f"FROM {BARS}" in sql:
             self.calls.append((sql, dict(parameters or {})))
             rows = (FAKE_ACTIONS if "FROM actions" in sql else FAKE_BARS).get(parameters["day"].isoformat(), {})
@@ -129,8 +142,8 @@ def index_lines(tmp_path) -> list[str]:
 # --- the producer's content -------------------------------------------------------------------
 
 def test_each_date_equals_the_backtest_capture_of_a_run_through_it(tmp_path):
-    """Members, others, market row, classification and cost rows equal a backtest's entry for the
-    date, when the backtest's run starts with the deployment and its last data date is that date."""
+    """Members with their bars, actions and cost rows, the market row and the classification equal a
+    backtest's entry for the date. A backtest's file has no others (ADR 0159)."""
     from sigmarail.v3_capture import build_capture
 
     client = _Warehouse(FAKE_ROWS)
@@ -142,11 +155,13 @@ def test_each_date_equals_the_backtest_capture_of_a_run_through_it(tmp_path):
                                  client=_Warehouse(FAKE_ROWS), cost_fields=COSTS)
         assert list(backtest["members"])[-1] == day
         assert written["members"] == {day: backtest["members"][day]}
-        assert written["others"] == ({day: backtest["others"][day]} if day in backtest["others"] else {})
+        assert backtest["others"] == {}
+        listed = {row["ticker"] for row in backtest["members"][day]}
+        for section in ("bars", "actions", "cost_rows"):
+            assert {t: v for t, v in written[section][day].items() if t in listed} == backtest[section][day]
         assert written["market"] == ({day: backtest["market"][day]} if day in backtest["market"] else {})
         assert written["classification"] == {day: backtest["classification"][day]}
         assert written["cost_fields"] == COSTS
-        assert written["cost_rows"] == {day: backtest["cost_rows"][day]}
         for key in ("kind", "version", "fields", "query_sql_hash"):
             assert written[key] == backtest[key]
     # 03-02's others: B, a member on 03-01 that the 03-02 query drops.
@@ -261,17 +276,19 @@ def test_the_same_inputs_give_the_same_bytes_and_hash(tmp_path):
     assert {"bars", "actions", "benchmark"} <= set(json.loads(runs[0].path.read_bytes()))
 
 
-def test_a_backtests_capture_is_what_it_was_and_reads_no_bars():
-    """The hash is the one the code before #1573 computed for this capture."""
+def test_a_backtests_capture_has_the_prices_of_the_listed_stocks_only():
     from sigmarail.v3_capture import build_capture
-    from sigmarail_lab.v3.run_package import content_hash
 
     client = _Warehouse(FAKE_ROWS)
     capture = build_capture(market_document(), {}, start="2032-03-02", end="2032-03-04", client=client,
                             cost_fields=COSTS)
-    capture["query_sql_hash"] = "QUERY_SQL_HASH"  # the statement's own hash may change with its compiler
-    assert content_hash(capture) == "sha256:86bc527ab861733ed5ad8b03bfa84bc2a5f2637abf413fa9b80126afcc3da1e7"
-    assert not [sql for sql, _ in client.calls if BARS in sql or "FROM actions" in sql]
+    assert capture["bars"] == {"2032-03-01": {"A": _bar("2032-03-01", "A"), "B": _bar("2032-03-01", "B")},
+                               "2032-03-02": {"A": _bar("2032-03-02", "A"), "C": _bar("2032-03-02", "C")},
+                               "2032-03-03": {"A": _bar("2032-03-03", "A"), "D": _bar("2032-03-03", "D")}}
+    # B's dividend and split are of a date that doesn't list it.
+    assert capture["actions"] == {"2032-03-01": {}, "2032-03-02": {"C": [{"action": "dividend", "value": 0.3}]},
+                                  "2032-03-03": {}}
+    assert "benchmark" not in capture
 
 
 DB = "t1573_session_bars"

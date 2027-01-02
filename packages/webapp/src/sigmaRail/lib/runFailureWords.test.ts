@@ -82,6 +82,9 @@ describe("failed runs in words (#567)", () => {
       "lean exited rc=1: [Errno 2] No such file or directory: '/LeanCLI/capture/2024-01-03.json'",
       "lean exited rc=1: capture/2024-01-03.json hashes to sha256:bb, but the index says sha256:aa",
       "lean exited rc=1: capture/index.jsonl hashes to sha256:bb; the run was staged with sha256:aa",
+      "lean exited rc=1: capture/request-0001.answer.json did not come within 120 seconds",
+      "lean exited rc=1: capture/failed.json says request 1 could not be answered: builtins.TimeoutError",
+      "lean exited rc=1: capture/request-0001/2024-01-03.json hashes to sha256:bb, but the index says sha256:aa",
     ]) {
       expect(failureWords(error)).toMatchObject({
         sentence: "The backtest stopped because its data files were missing or did not match what was prepared.",
